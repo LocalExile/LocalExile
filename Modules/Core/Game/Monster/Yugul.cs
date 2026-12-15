@@ -144,7 +144,7 @@ public static class Yugul
             boss.Walk.Teleport(behind.X, behind.Y, now);
             await SendMonsterAction(c, id, boss, gen, () =>
                 [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, behind.X, behind.Y, LeapBehindSkill, c.NextActionSequence(), 0x0408),
-                 .. InstanceProtocol.Teleport(id, behind.X, behind.Y)],
+                 .. InstanceProtocol.Teleport(id, behind.X, behind.Y, worldZ: InstanceProtocol.FollowTerrainZ)],
                 "[Yugul] MonsterLeapSlamBehindEnemy[807]");
             await CampaignBossHelpers.SpawnTimedEffect(c, effects, behind, LeapImpactArt, now + duration + 0.5);
             leapHits.Add((now + duration * 0.6, gen, behind));

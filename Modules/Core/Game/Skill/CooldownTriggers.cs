@@ -31,34 +31,17 @@ public static partial class Game
     static GemSupports.Applied? CooldownTriggerSupport(SupportedGem gem) =>
         gem.Supports.FirstOrDefault(s => s.Effect.Id is AutomationSupport or AutoexertionSupport);
 
-    static bool CooldownTriggerSelfBuff(string? effect) => effect is "PhaseRun" or "PhaseRunRoyale" or "BloodRage"
-        or WitheringStepEffect or BerserkEffect or CorruptingFeverEffect or PlagueBearerEffect;
-
-    static bool IsFrostblinkEffect(string? effect) =>
-        effect is "Frostblink" or "FrostblinkHardMode" or "FrostblinkAltY" or "FrostblinkRoyale";
-
     static Buff CooldownTriggerBuff(Player player, ushort id, CooldownTrigger trigger) =>
         new(trigger.Row, player.Id, SourceSkill: id,
             ActiveSkill: SkillsFor(player).ActionHash(trigger.Effect) is ushort hash ? (id, hash) : null,
             Tag: id);
 
-    static bool CooldownTriggerExecutable(Player player, SupportedGem gem)
+    static bool CooldownTriggerExecutable(Player player, ushort skillId, SupportedGem gem)
     {
-        if (CooldownTriggerSupport(gem) is not { } support || gem.Supports.Count(s => s.Effect.Added.Contains(36)) != 1
-            || PlacedKind(gem) is not (false, false) || GolemStat(gem.Stats, Stat.IsTotem) != 0) return false;
-        var skills = SkillsFor(player);
-        if (skills.CooldownMs(gem.Effect, gem.Level) <= 0 || skills.IsVaal(gem.Effect)
-            || skills.IsRetaliation(gem.Effect)) return false;
-        if (support.Effect.Id == AutoexertionSupport) return skills.IsWarcry(gem.Effect);
-        string? effectId = skills.EffectId(gem.Effect);
-        return skills.IsSpell(gem.Effect) && skills.IsInstant(gem.Effect) && !skills.IsAttack(gem.Effect)
-            && skills.Reservation(gem.Effect, gem.Level) is null
-            && (CooldownTriggerSelfBuff(effectId)
-                || IsBrandRecall(player, gem.Effect)
-                || IsRighteousFireEffect(effectId) || IsMineDetonation(effectId)
-                || IsFrostblinkEffect(effectId) || BannerAuraRow(effectId) != 0
-                || IsBladefallTrarthus(gem.Effect)
-                || TriggerPayloadAvailable(player, gem));
+        if (CooldownTriggerSupport(gem) is not { } support) return false;
+        var family = support.Effect.Id == AutoexertionSupport
+            ? TriggerSourceFamily.Autoexertion : TriggerSourceFamily.Automation;
+        return TriggerPayloadExecutable(player, skillId, gem, family);
     }
 
     // Client skill-bar usability (0x140120f27..0x14012116e) and CanStart (0x141ae7a00) for Automation (0xb5c1) and
@@ -79,7 +62,7 @@ public static partial class Game
             var gem = SupportedSkill(player, source.Id);
             if (CooldownTriggerSupport(gem) is { } support && support.Effect.Id == supportId
                 && support.Gem.Socket == controller.Identity.Socket && gem.RequirementsMet
-                && CooldownTriggerExecutable(player, gem))
+                && CooldownTriggerExecutable(player, source.Id, gem))
                 count++;
         }
         return count;
@@ -192,7 +175,7 @@ public static partial class Game
                 var gem = SupportedSkill(player, source.Id);
                 if (CooldownTriggerSupport(gem) is not { } support || support.Effect.Id != supportId
                     || support.Gem.Socket != trigger.Source.Key.Socket || !gem.RequirementsMet
-                    || !CooldownTriggerExecutable(player, gem)) continue;
+                    || !CooldownTriggerExecutable(player, source.Id, gem)) continue;
                 children.Add((id, trigger, source.Id, gem, support));
                 if (SkillsFor(player).Reservation(support.Gem.Effect, support.Gem.Level) is not { } raw
                     || GolemStat(gem.Stats, Stat.BaseSkillNoReservation) != 0) continue;
@@ -450,7 +433,7 @@ public static partial class Game
             || CooldownForSkill(player, skillId) is not { } cooldown
             || (TriggerGuardSpell(player, gem) && !GuardAvailableForTrigger(player, now))
             || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null
-            || now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) return;
+            || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) return;
         int epoch = player.ProjectileEpoch;
         var rules = CombatLifetime;
         bool Current() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules) && player.ProjectileActive(epoch)
@@ -463,47 +446,17 @@ public static partial class Game
         var instantAim = aim;
         uint instantTarget = 0;
         var effect = SkillsFor(player).EffectId(gem.Effect);
-        bool warcry = trigger.Row == AutoexertionBuffRow;
-        bool guard = TriggerGuardSpell(player, gem);
+        var family = trigger.Row == AutoexertionBuffRow
+            ? TriggerSourceFamily.Autoexertion : TriggerSourceFamily.Automation;
+        var resolution = ResolveTriggerPayload(player, skillId, gem, family);
+        if (!resolution.Available) return;
+        bool warcry = resolution.Kind == TriggerPayloadKind.Warcry;
+        bool bladefall = resolution.Kind == TriggerPayloadKind.Bladefall;
+        bool frostblink = resolution.Kind == TriggerPayloadKind.Frostblink;
+        bool guard = resolution.Kind == TriggerPayloadKind.Guard;
         CooldownUseTicket? committedTicket = null;
         Action? release;
-        if (warcry) release = () => UseWarcry(player, gem.Effect, gem.Stats, skillId, triggered: true);
-        else if (IsMineDetonation(effect))
-        {
-            if (!player.Placed.All.Values.Any(mine => mine.Mine && double.IsPositiveInfinity(mine.DetonateAt)
-                && now < mine.Until && MineCanDetonateFrom(mine, aim, now))) return;
-            release = () => DetonateMinesLocked(player, now);
-        }
-        else if (IsBrandRecall(player, gem.Effect))
-        {
-            if (!BrandStates.TryGetValue(player, out var brands) || !brands.Brands.Any(b => !b.CannotBeRecalled)) return;
-            release = () => session.Enqueue(async () =>
-            {
-                if (Current() && GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId) is { Name: not null } skill)
-                    await CastBrandRecall(player, skillId, skill, Current);
-            });
-        }
-        else if (BannerAuraRow(effect) != 0)
-        {
-            if (!CanAutomateBanner(player, skillId)) return;
-            release = () => session.Enqueue(async () =>
-            {
-                if (Current()) await ToggleBanner(player, skillId, Current, allowRemove: false);
-            });
-        }
-        else if (IsBladefallTrarthus(gem.Effect))
-        {
-            if (player.BladefallTrarthus is not null) return;
-            var playerStats = CharacterPlayerStats(player);
-            bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, playerStats);
-            bool freeMana = playerStats.GetValueOrDefault(Stat.NoManaCost) != 0;
-            if (paysLife ? player.PlayerLife <= 1 : !freeMana && player.PlayerMana == 0) return;
-            release = () => session.Enqueue(async () =>
-            {
-                if (Current()) await ActivateBladefallTrarthus(player, skillId);
-            });
-        }
-        else if (effect == "SignalPrey")
+        if (effect == "SignalPrey")
         {
             const int SignalPreyRange = 120;
             var closest = player.Area.MonstersNear(aim, SignalPreyRange)
@@ -519,7 +472,8 @@ public static partial class Game
             instantTarget = preyId;
             release = () => SignalPreyLocked(player, skillId, gem, preyPos, preyId, now);
         }
-        else if (IsFrostblinkEffect(effect))
+        else if (bladefall) release = null; // Activated synchronously after ticket admission.
+        else if (frostblink)
         {
             var playerStats = CharacterPlayerStats(player);
             if (playerStats.GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0) return;
@@ -529,8 +483,8 @@ public static partial class Game
             instantAim = landing;
             release = () =>
             {
-                if (landing != aim) player.Walk.Teleport(landing.X, landing.Y, now);
-                RecordAcceptedGemUse(player, gem.Effect, landing, manualSkill: skillId);
+                if (landing != aim) player.Walk.TeleportForSkill(landing.X, landing.Y, now);
+                RecordAcceptedGemUse(player, gem.Effect, landing, manualSkill: skillId, triggered: true);
                 if (SkillsFor(player).IsTravel(gem.Effect))
                 {
                     QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel);
@@ -543,48 +497,11 @@ public static partial class Game
                 });
             };
         }
-        else if (effect == WitheringStepEffect)
-        {
-            if (player.ProjectileRuntime is { Active: true } wsRuntime)
-                wsRuntime.AdvanceTo(Math.Max(wsRuntime.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(now)));
-            if (CharacterPlayerStats(player).GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0
-                || !CanUseWitheringStepLocked(player, now)) return;
-            release = () => StartWitheringStepLocked(player, skillId, now);
-        }
-        else if (effect == BerserkEffect)
-        {
-            if (!CanStartBerserkLocked(player, skillId, gem.Effect)) return;
-            release = () => StartBerserkLocked(player, skillId, now);
-        }
-        else if (effect == CorruptingFeverEffect)
-            release = () => StartCorruptingFeverLocked(player, skillId, now);
-        else if (effect == PlagueBearerEffect)
-        {
-            if (!CanUsePlagueBearerLocked(player, automated: true)) return;
-            release = () => TogglePlagueBearerLocked(player, skillId, now, automated: true);
-        }
-        else if (CooldownTriggerSelfBuff(effect))
-            release = () => session.Enqueue(async () =>
-            {
-                if (Current()) await CastSelfBuff(player, skillId, gem.Effect);
-            });
-        else if (IsRighteousFireEffect(effect))
-        {
-            if (player.RighteousFire is not null) return;
-            release = () => session.Enqueue(async () =>
-            {
-                if (Current())
-                    await ActivateRighteousFire(player, skillId, gem.Effect, gem.Level, gem.Quality, gem.SourceGem?.TypeHash ?? 0);
-            });
-        }
-        else
-        {
-            if (guard && SelfBuffRefused(player, gem.Effect, skillId, triggered: true) is not null) return;
-            release = PrepareTriggeredPayload(player, session, skillId, aim, Current);
-        }
-        if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
+        else release = PrepareTriggeredPayload(player, session, skillId, aim, Current, family: family);
+        if ((!bladefall && release is null) || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
                 out var ticket, null, true, null, skillId, Current, triggered: true)
             || ticket?.TryExecute(player, gem.Effect) != true) return;
+        if (bladefall && (!Current() || !TryActivateBladefall(player, skillId, out _))) return;
         committedTicket = ticket;
         int supportCooldownMs = SkillsFor(player).CooldownMs(support.Gem.Effect, support.Gem.Level);
         if (supportCooldownMs > 0)
@@ -593,18 +510,23 @@ public static partial class Game
             double recovery = Math.Max(0.01, 1 + ((long)stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
                 + WardCooldownRecoveryPct(player, stats, gem.Stats)) / 100.0);
-            state.NextTriggerAt[id] = now + (supportCooldownMs / 1000.0) / recovery;
+            state.NextTriggerAt[id] = now + SingleUseCooldown.EffectiveSeconds(supportCooldownMs, recovery, uses: 1);
         }
         ticket.CommitNativeUse(player, skillId);
-        release();
+        if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
+        release?.Invoke();
         if (!guard)
         {
             var instant = InstanceProtocol.InstantAction(player.Id, skillId, instantAim.X, instantAim.Y,
                 targetObjectId: instantTarget == 0 ? null : instantTarget,
                 sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-            session.Enqueue(() => SendWorldRecord(player, player.Id, instant,
-                warcry ? $"0x01ce Autoexertion triggers {effect}" : $"0x01ce Automation triggers {effect}"));
+            // Keep IceDash in the frame whose delimiter the cooldown correction waits for.
+            if (frostblink && player.Connection.LockstepClient && InAreaFrame(player))
+                _ = SendWorldRecord(player, player.Id, instant, $"0x01ce Automation triggers {effect}");
+            else
+                session.Enqueue(() => SendWorldRecord(player, player.Id, instant,
+                    warcry ? $"0x01ce Autoexertion triggers {effect}" : $"0x01ce Automation triggers {effect}"));
         }
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
             session.Enqueue(() => SendSkillCost(player, paid.Life, warcry ? "Autoexertion cost" : "Automation cost"));

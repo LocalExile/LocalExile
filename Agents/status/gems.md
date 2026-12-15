@@ -9,6 +9,7 @@ Nothing yet.
 
 ## Partly working
 
+- Effective gem levels cap at 40, costs match 3.29.3c client order, and Blink/canonical cooldowns share 33 ms ticks.
 - Socketed gem kills (the player's own, and minion and brand kills) emit incremental `0x00c3` XP when exact client
   math matches, falling back to `0x00bf` otherwise.
 - Icicle Mine variants release their radial or aimed volleys, scale with the detonation chain, and apply their
@@ -17,6 +18,16 @@ Nothing yet.
 - Trap and mine payloads support Arc chains, Contagion, corpse Offerings, Hexes and Marks, damage brands,
   Storm Call, Firestorm, Frost Bomb and Vortex. Offline checks exercise the paid placement and timed effects.
   Chain Reaction queues nearby armed traps from the same owner on an accepted trigger.
+- The repeatable support audit (`scripts/re/support_coverage_audit.py`) includes quality stats and classifies 812
+  support stat rows: 761 consumed, 48 non-behavioural, 3 behavioural gaps (quality-granted gem experience gain,
+  Cast while Channelling Triggered skill damage and Ward/Edify/Magnetism/HarrowingThrong fishing line strength
+  have no consumer); 236 standard support effects, 391 item-granted effects and 116 quality stat rows (59 not in
+  any base stat set) are mapped.
+- Support stat consumers read item-granted shocked-kill/block triggers, General's Cry exertion count, Prismatic
+  Burst's unchosen-type penalty, golem Onslaught duration, Hiveborn targeting, Living Lightning spawn count,
+  Earthbreaker targeting, Rupture bleed speed and High-Impact/Locus mine duration overrides from skill stats.
+- High-Impact/Locus Mine duration overrides and terrain arrow attachment chance reduction are consumed by the
+  shared placed and arrow-presentation paths.
 - Eye of Winter variants emit their travel and final shards. Creeping Frost and its Floes variant release
   chilling ground that follows enemies. The timings and ground motion were checked offline.
 - Ruthless gems use native primary/companion effect alternatives, requirements and skill rows.
@@ -97,7 +108,7 @@ Nothing yet.
   Flight and arming times and the native multi-throw patterns remain open.
   Item-granted supports join the same compatibility, duplicate resolution, calculations and native badge records
   for gems in their source item, independently of links; automated tests cover their addition and removal.
-  Every third Ruthless-supported use is a Ruthless Blow ([25](../docs/protocol/25-gem-supports.md)).
+  Ruthless counts released uses. Cascade waves, Arrow Nova order and support DoT conditions need native checks.
   Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, with damage and resistance
   bonuses from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each counter's buff carries its amount,
   which fills the Resonance ring.
@@ -136,14 +147,22 @@ Nothing yet.
   ([25](../docs/protocol/25-gem-supports.md)).
   Intensify and Pinpoint gain Intensity on supported casts, lose it while moving or teleporting, and project their area
   and projectile modifiers from the cast's starting stack count ([25](../docs/protocol/25-gem-supports.md)).
-  Momentum uses paid attacks or channel time, loses stacks on movement, and spends the cap on timed Swiftness.
+  Momentum uses paid attacks or channel time, loses stacks on movement, and spends the cap on timed Swiftness. The
+  stacks show as the "momentum" buff (BuffDefinitions 2220).
   Immolate, Bloodthirst, Bonechill, Coursing Current, Fist of War, Sacrifice, Spellblade, Hallow and
   Excommunicate apply too. Devour recovers life/mana and consumes the killing blow's corpse. Sacrifice adds chaos
   damage at a valid spell release, including projectile hits and poison
   ([25](../docs/protocol/25-gem-supports.md)).
-  Mirage Archer fires linked bow skills with a native head attachment and default green art; autonomous actions
-  keep a separate sequence and expiry removes it. Independent model facing and reported client CPU spikes remain unresolved
-  ([25](../docs/protocol/25-gem-supports.md)).
+  Fist of War's counter buff keeps the blow's charge, ancestor and cooldown border on the gem level's interval.
+  Mirage Archer fires linked bow skills from a native head attachment with default green art.
+  Its autonomous actions keep a separate sequence, and expiry removes it.
+  It turns to each target and plays its attack through a granted proxy skill, as a totem does.
+  Its arrows play their skill's hit art on direct hits, Tornado Shot's burst at the primary split,
+  and Caustic Arrow's burst where they land.
+  The server draws its Tornado Shot and Arrow Nova arrows, which the client draws only for the player's own shot.
+  Its secondary arrows and its hit, burst and split art follow the gem's skill effect cosmetic.
+  Lightning Arrow's beams to extra targets are not drawn for it.
+  Reported client CPU spikes remain unresolved ([25](../docs/protocol/25-gem-supports.md)).
   Owner-only damage restriction overrides still await a client check.
   Arcane Surge tracks each spell's mana spent and grants its buff; Inspiration gains charges on mana spent; Controlled
   Blaze scales ignite damage and hit damage by enemies ignited recently
@@ -159,8 +178,11 @@ Nothing yet.
   Its mana cost starts fresh on each hold, including when the orb is still active.
   Infused Channelling reduces damage from hits by 12% (14% at 20% quality) while its supported skill is channelled,
   including self-hits and Labyrinth traps.
+  Predator's general damage and the Feeding Frenzy buff scale Infernal Legion's burn.
   Meat Shield reduces damage taken by supported minions and lets targetable minions taunt on hit.
-  Elemental Army scales supported minions' elemental damage and applies Exposure on hit.
+  Signal Prey keeps its current mark when an explicit target ceases to be eligible.
+  Elemental Army scales supported minions' elemental damage, including Infernal Legion and Minion Instability,
+  and applies Exposure on hit.
   Spell Cascade places its extra areas one effective radius apart in a line, and across the aim with Greater and
   Awakened `support_spell_cascade_sideways`, so the aimed centre still lands the main hit; captured from the 3.29.3b
   client (2026-11-04): Reap's five Awakened areas were 28-29 cells apart at a 28.5 effective radius.
@@ -196,7 +218,7 @@ Nothing yet.
   hit damage into the totem's life.
   Vaal Ice Shot fires Ice Shot's arrow and summons its Mirage Sharpshooters for the skill duration; each of the
   player's Ice Shot uses makes them fire Vaal Ice Shot at the target from where they stand, without projectile-count
-  modifiers. Their shooting animation is not played (as with Mirage Archer).
+  modifiers. They fire through the Mirage Archer's proxy skill, turning and drawing their bows in the client.
   Offline regressions cover Vaal Heavy Strike contact and knockback, Vaal Arctic Armour mitigation, Blazing Salvo
   impacts and the three Spectral Shield Throw variants.
   Unsupported Vaal casts remain refused even with souls; see [27](../docs/protocol/27-vaal-souls.md).
@@ -211,6 +233,8 @@ Nothing yet.
   (percent/100)^0.9 * k + 0.5)`, `k` 0.7 for a skill and 0.5 for a support, none below 14;
   fitted against 570 poedb tooltip cells with no mismatch: Haste 20 is 155 Dex, Clarity 20 119 Int, Fireball 20 155).
   Any gem fits any gem socket; a matching red, green or blue socket adds 10% quality (client tutorial and reminder text).
+  Gems also go into and out of items in a stash tab while the stash is open (0x30, 0x2f; retail does it in a normal tab;
+  trade and folder tabs are refused, not checked against retail), with no requirement check and no change to skills.
   Socketing a gem the character is too low or too weak for is refused (0x30, `GemRequirementsUnmet`), and a gem its
   requirements above the character's makes its item inactive (the item's requirements are the highest of its own and its
   gems', `EquipmentStatSources`; lost in PR #175, restored 2026-10-29), as a worn item the character is too low for is: the

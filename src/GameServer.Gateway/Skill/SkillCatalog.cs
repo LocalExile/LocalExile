@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -34,9 +35,11 @@ public sealed class SkillCatalog
         _weaponRestrictions = LoadWeaponRestrictions();
         _weaponTypes = LoadWeaponTypes();
         _skillArt = LoadSkillArt();
+        _skillAnimatedArt = LoadSkillAnimatedArt();
         _activeSkillOfEffect = LoadActiveSkillOfEffect();
         _projectileContacts = LoadProjectileContacts();
         _projectiles = LoadProjectiles();
+        _projectileAttachments = LoadProjectileAttachments();
         _projectileAos = LoadProjectileAos();
         _projectileClips = LoadProjectileClips();
         _monsterContacts = LoadMonsterContacts();
@@ -54,22 +57,27 @@ public sealed class SkillCatalog
 
     private readonly Tables? _tables;
     private readonly StatCatalog _stats = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (bool OnDeath, bool OverContacts)> _monsterActionStats = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (bool OnDeath, bool AttackOnDeath, bool OverContacts)> _monsterActionStats = new();
 
     public bool CastsOnDeath(int effect) => MonsterActionStats(effect).OnDeath;
 
+    /// <summary>attack_on_death_% (only the Porcupine Goliath spine novas in 3.29): fired by the death animation, so a
+    /// shattered monster, which plays none, does not fire it (poewiki Shatter). cast_on_death_% skills still fire.</summary>
+    public bool AttacksOnDeath(int effect) => MonsterActionStats(effect).AttackOnDeath;
+
     public bool DistributesProjectilesOverContactPoints(int effect) => MonsterActionStats(effect).OverContacts;
 
-    private (bool OnDeath, bool OverContacts) MonsterActionStats(int effect) =>
+    private (bool OnDeath, bool AttackOnDeath, bool OverContacts) MonsterActionStats(int effect) =>
         _monsterActionStats.GetOrAdd(effect, static (row, catalog) =>
         {
-            bool onDeath = false, overContacts = false;
+            bool onDeath = false, attackOnDeath = false, overContacts = false;
             foreach (var (stat, value) in catalog.EffectStats(row, 1))
             {
                 onDeath |= (stat == Stat.CastOnDeathPct || stat == Stat.AttackOnDeathPct) && value > 0;
+                attackOnDeath |= stat == Stat.AttackOnDeathPct && value > 0;
                 overContacts |= stat == Stat.DistributeProjectilesOverContactPoints && value != 0;
             }
-            return (onDeath, overContacts);
+            return (onDeath, attackOnDeath, overContacts);
         }, this);
 
     // Both sets of effects already have their own native rows and per-level stat sets. Only name-based lookups
@@ -428,11 +436,16 @@ public sealed class SkillCatalog
     public static bool IsEmptyAction(int effectRow) =>
         ActionTypeId(effectRow)?.StartsWith("EmptyAction", StringComparison.Ordinal) == true;
 
+    /// <summary>The <c>Animation.dat</c> row index assigned directly on <c>GrantedEffects.Animation</c>, or null when
+    /// <c>Animation</c> is NULL.</summary>
+    public static int? EffectAnimationRow(int effectRow) =>
+        ClientTables.TableOrNull("GrantedEffects")?.Row(effectRow)?.IntOrNull("Animation");
+
     /// <summary>The <c>Animation.dat</c> key assigned directly on <c>GrantedEffects.Animation</c>, or null when
     /// <c>Animation</c> is NULL.</summary>
     public static string? EffectAnimationName(int effectRow)
     {
-        if (ClientTables.TableOrNull("GrantedEffects")?.Row(effectRow)?.IntOrNull("Animation") is not int animRow)
+        if (EffectAnimationRow(effectRow) is not int animRow)
             return null;
         return ClientTables.TableOrNull("Animation")?.Row(animRow)?.Text("Id");
     }
@@ -732,6 +745,7 @@ public sealed class SkillCatalog
     public bool IsExceptional(int gemRow, int variantIndex) => _families.IsExceptional(gemRow, variantIndex);
 
     public bool GemHasTag(int gemRow, int variantIndex, string tag) => _families.HasTag(gemRow, variantIndex, tag);
+    public bool EffectHasGemTag(int effectRow, string tag) => _families.EffectHasTag(effectRow, tag);
 
     public bool IndexableGemMatches(int index, int gemRow) => _families.IndexableMatches(index, gemRow);
 
@@ -1009,8 +1023,75 @@ public sealed class SkillCatalog
             if (skill == active && row != effectRow) yield return row;
     }
 
+    /// <summary>The animated art an effect's skill names for its default look: the AnimatedArt of the SkillArtVariations
+    /// rows associated with the GrantedEffects row, then with its ActiveSkills row (as <see cref="SkillArtProjectile"/>
+    /// picks them), each a MiscAnimatedArtVariations row (its Id, e.g. <c>lightning_arrow_hit</c>) and the first
+    /// MiscAnimated AOFile it plays (<c>lightning_arrows/explode.ao</c>). The client plays these itself for its own uses.</summary>
+    public IEnumerable<(string Id, string Ao)> SkillAnimatedArt(int effectRow)
+    {
+        IEnumerable<int> rows = _skillArt.ByEffect.GetValueOrDefault(effectRow, []);
+        if (_activeSkillOfEffect.GetValueOrDefault(effectRow, -1) is >= 0 and var active)
+            rows = rows.Concat(_skillArt.ByActive.GetValueOrDefault(active, []));
+        foreach (int row in rows)
+            foreach (int art in _skillAnimatedArt.Rows.GetValueOrDefault(row, []))
+                if (_skillAnimatedArt.ArtIds.TryGetValue(art, out var id)
+                    && _skillAnimatedArt.DefaultAo.TryGetValue(id, out var ao))
+                    yield return (id, ao);
+    }
+
+    sealed record SkillAnimatedArts(Dictionary<int, IReadOnlyList<int>> Rows, Dictionary<int, string> ArtIds,
+        Dictionary<string, string> DefaultAo);
+
+    private readonly SkillAnimatedArts _skillAnimatedArt;
+
+    static SkillAnimatedArts LoadSkillAnimatedArt()
+    {
+        Dictionary<int, IReadOnlyList<int>> rows = [];
+        Dictionary<int, string> artIds = [];
+        Dictionary<string, string> defaultAo = [];
+        if (!ClientTables.Has("SkillArtVariations") || !ClientTables.Has("MiscAnimatedArtVariations") || !ClientTables.Has("MiscAnimated"))
+            return new(rows, artIds, defaultAo);
+        int index = 0;
+        foreach (var r in ClientTables.Table("SkillArtVariations")) rows[index++] = [.. r.Ints("AnimatedArt")];
+        var aos = ClientTables.Table("MiscAnimated").Select(m => m.Text("AOFile") ?? "").ToList();
+        index = 0;
+        foreach (var r in ClientTables.Table("MiscAnimatedArtVariations"))
+        {
+            string id = r.Text("Id") ?? "";
+            artIds[index++] = id;
+            if ((r.IntOrNull("Variant") ?? 0) == 0
+                && r.Ints("Animation").FirstOrDefault(a => a >= 0 && a < aos.Count && aos[a].Length > 0, -1) is >= 0 and var first)
+                defaultAo.TryAdd(id, aos[first]);
+        }
+        return new(rows, artIds, defaultAo);
+    }
+
     sealed record SkillArt(Dictionary<int, List<int>> ByEffect, Dictionary<int, List<int>> ByActive, List<IReadOnlyList<int>> ProjectileArt,
-        Dictionary<int, string> ArtIds, Dictionary<(string Id, int Variant), List<(string Id, int Speed, int CollisionRadius)>> Directory);
+        Dictionary<int, string> ArtIds, Dictionary<(string Id, int Variant), List<(string Id, int Speed, int CollisionRadius)>> Directory)
+    {
+        /// <summary>Each SkillArtVariations row's Variants count, by row.</summary>
+        public List<int> VariantCounts { get; init; } = [];
+    }
+
+    /// <summary>How many art variants (SkillArtVariations.Variants) the skill's art rows name: the largest among the rows
+    /// associated with the GrantedEffects row and with its ActiveSkills row. The client indexes them by
+    /// <c>skill_art_variation</c> and fails on one outside them ("GetArtVariationItemInternal failed"). Null without a row.</summary>
+    public int? ArtVariantCount(int effectRow)
+    {
+        var art = _skillArt;
+        int? most = null;
+        void Include(List<int>? rows)
+        {
+            if (rows is null) return;
+            foreach (int row in rows)
+                if ((uint)row < art.VariantCounts.Count && art.VariantCounts[row] > (most ?? 0))
+                    most = art.VariantCounts[row];
+        }
+        Include(art.ByEffect.GetValueOrDefault(effectRow));
+        if (_activeSkillOfEffect.TryGetValue(effectRow, out int active) && active >= 0)
+            Include(art.ByActive.GetValueOrDefault(active));
+        return most;
+    }
 
     private readonly SkillArt _skillArt;
 
@@ -1020,12 +1101,14 @@ public sealed class SkillCatalog
         List<IReadOnlyList<int>> projectileArt = [];
         Dictionary<int, string> artIds = [];
         Dictionary<(string, int), List<(string, int, int)>> directory = [];
+        List<int> variantCounts = [];
         if (!ClientTables.Has("SkillArtVariations") || !ClientTables.Has("ProjectilesArtVariations") || !ClientTables.Has("Projectiles"))
             return new(byEffect, byActive, projectileArt, artIds, directory);
         int index = 0;
         foreach (var r in ClientTables.Table("SkillArtVariations"))
         {
             projectileArt.Add([.. r.Ints("ProjectileArt")]);
+            variantCounts.Add(r.Texts("Variants").Length);
             foreach (int e in r.Ints("GrantedEffect")) { if (!byEffect.TryGetValue(e, out var l)) byEffect[e] = l = []; l.Add(index); }
             foreach (int a in r.Ints("ActiveSkill")) { if (!byActive.TryGetValue(a, out var l)) byActive[a] = l = []; l.Add(index); }
             index++;
@@ -1041,7 +1124,7 @@ public sealed class SkillCatalog
             directory.TryAdd((id, r.IntOrNull("Variant") ?? 0),
                 [.. r.Ints("Projectiles").Where(p => p >= 0 && p < projectiles.Count).Select(p => projectiles[p])]);
         }
-        return new(byEffect, byActive, projectileArt, artIds, directory);
+        return new(byEffect, byActive, projectileArt, artIds, directory) { VariantCounts = variantCounts };
     }
 
     private readonly Dictionary<int, int> _activeSkillOfEffect;
@@ -1243,6 +1326,30 @@ public sealed class SkillCatalog
         return result;
     }
 
+    /// <summary>The client's arrow attachment chances from a Projectiles.dat row: % chance to stick in a target
+    /// (__col17), in terrain (__col18), or to bounce off a target (__col20) or terrain (__col24). The client's arrow
+    /// terminal presentation reads these and divides the terrain chances by 1 + terrain_arrow_attachment_chance_reduction_+%
+    /// / 100 (3.29.3c client 0x141376850). Null when the row has no stuck arrow art.</summary>
+    public sealed record ProjectileAttachmentChances(int TargetStickChance, int TerrainStickChance,
+        int TargetBounceChance, int TerrainBounceChance);
+
+    public ProjectileAttachmentChances? ProjectileAttachment(string id) =>
+        _projectileAttachments.TryGetValue(id, out var chances) ? chances : null;
+
+    private readonly Dictionary<string, ProjectileAttachmentChances> _projectileAttachments;
+
+    Dictionary<string, ProjectileAttachmentChances> LoadProjectileAttachments()
+    {
+        var result = new Dictionary<string, ProjectileAttachmentChances>();
+        if (ClientTables.TableOrNull("Projectiles") is not { } d) return result;
+        static int Chances(ClientRow r, string key) => Math.Clamp(r.IntOrNull(key) ?? 0, 0, 100);
+        foreach (var r in d)
+            if (r.Text("Id") is { } id && r.Texts("Stuck_AOFile").Length > 0)
+                result.TryAdd(id, new(Chances(r, "__col17"), Chances(r, "__col18"),
+                    Chances(r, "__col20"), Chances(r, "__col24")));
+        return result;
+    }
+
     /// <summary>A Projectiles.dat row's first AOFiles entry: the art the client plays for that projectile object
     /// (SplitArrowDefault's split_arrow.ao, which Arrow Nova attaches to its rain rig).</summary>
     public string? ProjectileAo(string id) =>
@@ -1313,11 +1420,18 @@ public sealed class SkillCatalog
         /// SkillID: 183 for the Sand Spitter's, 55 for a Cannibal's ThrowFire); 0 for any other projectile, for the spell
         /// forms (<c>monster_mortar</c>, not traced) and for the skills whose SkillID is row 0.</summary>
         public int Variation { get; init; }
+        /// <summary>The MonsterMortar row (GrantedEffects SkillID) of a spell-form mortar (<c>monster_mortar</c>: the Tide
+        /// Strider's 181, <c>WaterElementalMortar</c>). Its client action draws the row the record's
+        /// skill_behaviour_variation names, row 0 (<c>MortarMolten</c>) without it, so the record carries this row and the
+        /// server's simulated shot stays hidden. 0 for any other projectile, and for a shot the server must draw itself.</summary>
+        public int SpellMortarRow { get; init; }
         /// <summary>The skill's <c>projectile_minimum_range</c> in grid cells (0x141b6c630; the Spitter's 50).</summary>
         public int MinimumRange { get; init; }
         public int SpreadRadius { get; init; }
         /// <summary>The spread of a multi-projectile release: a fan by default, a full turn for a ring.</summary>
         public double SpreadRadians { get; init; } = Math.PI / 6;
+        /// <summary>Optional separate animation played at a server-owned mortar's landing.</summary>
+        public string? LandingArt { get; init; }
         /// <summary>A lobbed shot's terminal area radius in cells (monster rows carry none; 10 is the development
         /// fallback, and a boss skill may name its own).</summary>
         public double AreaRadius { get; init; }
@@ -1391,8 +1505,7 @@ public sealed class SkillCatalog
     /// by the action's sequence (AnimationVariantSelector). Null without data for the variety or key.</summary>
     public MonsterClipContact? MonsterContact(string varietyId, string animationKey, ushort sequence)
     {
-        if (!_monsterContacts.TryGetValue(varietyId, out var pools) || !pools.TryGetValue(animationKey, out var pool)
-            || pool.Length == 0) return null;
+        if (MonsterContactPool(varietyId, animationKey) is not { Length: > 0 } pool) return null;
         Span<uint> weights = pool.Length <= 32 ? stackalloc uint[pool.Length] : new uint[pool.Length];
         for (int i = 0; i < pool.Length; i++) weights[i] = (uint)Math.Max(1, pool[i].Weight);
         return pool[AnimationVariantSelector.Select(sequence, weights)];
@@ -1405,11 +1518,84 @@ public sealed class SkillCatalog
             ? MonsterContact(varietyId, fallbackAnimationKey, sequence) : null);
 
     /// <summary>Whether <c>monster_contact_clips</c> has extracted animation pools for <paramref name="varietyId"/>.</summary>
-    public bool HasMonsterContacts(string varietyId) => _monsterContacts.ContainsKey(varietyId);
+    public bool HasMonsterContacts(string varietyId) => _monsterContacts.ContainsKey(MonsterCatalog.TimingId(varietyId));
 
-    /// <summary>A variety's whole pool for an animation key (every clip the selector may pick), or null.</summary>
+    /// <summary>A variety's whole pool for an animation key (every clip the selector may pick), or null. A pool a mod
+    /// registered (<see cref="RegisterMonsterClips"/>) comes first.</summary>
     public MonsterClipContact[]? MonsterContactPool(string varietyId, string animationKey) =>
-        _monsterContacts.TryGetValue(varietyId, out var pools) && pools.TryGetValue(animationKey, out var pool) ? pool : null;
+        RegisteredClips(varietyId, animationKey)
+        ?? (_monsterContacts.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pools) && pools.TryGetValue(animationKey, out var pool) ? pool : null);
+
+    sealed record RegisteredClipPool(long Id, string VarietyId, string AnimationKey, MonsterClipContact[] Pool);
+
+    static ImmutableArray<RegisteredClipPool> _registeredClips = [];
+    static long _registeredClipsNextId;
+
+    /// <summary>Registers the clips a monster plays for one animation key (<c>Melee</c>, <c>SpellProjectile</c>, …),
+    /// for a mod whose client side gives the variety new or retimed clips: a clip appended to a stock rig and named in
+    /// the variety's <c>.act</c>, with its index in the rig's animation list, its length and its contact (the mod's
+    /// <c>.amd</c>), in the <c>.act</c>'s order. The pool replaces the one client.db extracted for that variety and key
+    /// in this catalog's lookups (<see cref="MonsterContactPool"/>, <see cref="MonsterContact(string, string, ushort)"/>,
+    /// <see cref="MeleeClock"/>; other readers of the client tables do not see it); for <c>Melee</c> it is also the
+    /// ordinary melee clock, picked with the clips' weights, and each clip needs a contact. A registered clip counts as complete clock metadata:
+    /// set <c>SlowBeginMs</c>, <c>SlowEndMs</c> and <c>BudgetSeconds</c> when it has a slow span. Keys are separate:
+    /// a key the <c>.act</c> aliases (<c>Puncture = "@Melee"</c>) needs its own registration. A registration is for
+    /// the exact variety Id it names (case-insensitive, the comparison <see cref="MonsterCatalog.TimingId"/> uses) and
+    /// does not follow a re-skin's timing alias: a re-skin uses its stock variety's extracted pools until clips are
+    /// registered under its own Id, and clips registered under the stock Id stay on the stock variety. A weapon-stanced
+    /// variety (<see cref="SkillAnimations.IsStanced"/>, also a re-skin of one) times its stance attacks from the
+    /// client's stance tables: registrations do not change them. The latest
+    /// registration for a variety and key wins. Removed when disposed or when <paramref name="owner"/> unloads
+    /// (<see cref="GameEventOwners"/>).</summary>
+    public static IDisposable RegisterMonsterClips(string owner, string varietyId, string animationKey,
+        IReadOnlyList<MonsterClipContact> pool)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(varietyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(animationKey);
+        ArgumentNullException.ThrowIfNull(pool);
+        if (pool.Count == 0) throw new ArgumentException("A clip pool needs at least one clip.", nameof(pool));
+        for (int i = 0; i < pool.Count; i++)
+        {
+            if (pool[i] is not { } clip) throw new ArgumentException($"Clip {i} is null.", nameof(pool));
+            string? problem = string.IsNullOrWhiteSpace(clip.Animation) ? "Animation must not be blank"
+                : clip.LengthMs <= 0 ? "LengthMs must be positive"
+                : clip.ContactMs is < 0 ? "ContactMs must not be negative"
+                : clip.ContactMs is null && animationKey == "Melee" ? "a Melee clip needs ContactMs (the melee clock)"
+                : clip.Weight < 1 ? "Weight must be at least 1"
+                : clip.BudgetSeconds is { } budget && (!double.IsFinite(budget) || budget <= 0)
+                    ? "BudgetSeconds must be positive and finite"
+                : (clip.SlowBeginMs is null) != (clip.SlowEndMs is null)
+                    ? "SlowBeginMs and SlowEndMs must both be set or both be null"
+                : clip.SlowBeginMs is { } slowBegin && clip.SlowEndMs is { } slowEnd
+                    && (slowBegin < 0 || slowEnd <= slowBegin || slowEnd > clip.LengthMs)
+                    ? "SlowBeginMs..SlowEndMs must satisfy 0 <= SlowBeginMs < SlowEndMs <= LengthMs"
+                : null;
+            if (problem is not null) throw new ArgumentException($"Clip {i} ({clip.Animation}): {problem}.", nameof(pool));
+        }
+        MonsterClipContact[] clips = [.. pool.Select(c => c with { ClockMetadataAvailable = true })];
+        long id = Interlocked.Increment(ref _registeredClipsNextId);
+        ImmutableInterlocked.Update(ref _registeredClips, list => list.Add(new(id, varietyId, animationKey, clips)));
+        return GameEventOwners.Own(owner, new ClipUndo(() =>
+            ImmutableInterlocked.Update(ref _registeredClips, list => list.RemoveAll(e => e.Id == id))));
+    }
+
+    /// <summary>The latest registered pool for a variety and key, or null.</summary>
+    static MonsterClipContact[]? RegisteredClips(string varietyId, string animationKey)
+    {
+        var list = _registeredClips; // one array reference: replaced whole, never changed in place
+        for (int i = list.Length - 1; i >= 0; i--)
+            if (string.Equals(list[i].VarietyId, varietyId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(list[i].AnimationKey, animationKey, StringComparison.Ordinal))
+                return list[i].Pool;
+        return null;
+    }
+
+    sealed class ClipUndo(Action undo) : IDisposable
+    {
+        Action? _undo = undo;
+        public void Dispose() => Interlocked.Exchange(ref _undo, null)?.Invoke();
+    }
 
     private readonly Dictionary<string, Dictionary<string, MonsterClipContact[]>> _monsterContacts;
 
@@ -1417,9 +1603,12 @@ public sealed class SkillCatalog
     /// and boss contact corpus. Null when that separate metadata has not been extracted.</summary>
     public MonsterClipContact? MeleeClock(string varietyId, ushort sequence)
     {
-        if (!_monsterMeleeClocks.TryGetValue(varietyId, out var pool) || pool.Length == 0) return null;
+        var registered = RegisteredClips(varietyId, "Melee");
+        var pool = registered ?? _monsterMeleeClocks.GetValueOrDefault(MonsterCatalog.TimingId(varietyId));
+        if (pool is not { Length: > 0 }) return null;
         Span<uint> weights = pool.Length <= 32 ? stackalloc uint[pool.Length] : new uint[pool.Length];
-        weights.Fill(1);
+        // A registered pool is also MonsterContact's Melee pool: weigh it the same so both pick the same clip.
+        for (int i = 0; i < pool.Length; i++) weights[i] = registered is null ? 1 : (uint)pool[i].Weight;
         return pool[AnimationVariantSelector.Select(sequence, weights)];
     }
 
@@ -1521,6 +1710,14 @@ public sealed class SkillCatalog
     /// <c>number_of_projectiles_override</c> when set, else <c>base_number_of_projectiles</c> (1 without) plus
     /// <c>number_of_additional_projectiles</c> (the side-area Spitter's 3, the Elder Guardian's strafe 5).</summary>
     public MonsterProjectileInfo? MonsterProjectile(int effectRow) => MonsterProjectile(effectRow, includeWeaponAttacks: false);
+
+    /// <summary>The projectile of <c>mortar_with_ground_effects</c> by its <c>monster_projectile_variation</c> (0 without),
+    /// as the client's own table lists them (3.29.3c 0x1419ed840, jump table 0x1419ed8d8: 11 entries).</summary>
+    static readonly string[] GroundMortarProjectiles = [.. new[]
+    {
+        "MalachaiMortar", "MalachaiMortar", "TarMortar", "MalachaiMortar", "MalachaiMortar", "NetMortar", "WebMortar",
+        "CausticMortar", "BloodMortar", "ElderGuardianCausticMortar", "WebMortar",
+    }.Select(name => "Metadata/Projectiles/" + name)];
 
     /// <summary>Also reads weapon projectile metadata when the caller explicitly enables those attacks.</summary>
     public MonsterProjectileInfo? MonsterProjectile(int effectRow, bool includeWeaponAttacks)
@@ -1808,6 +2005,10 @@ public sealed class SkillCatalog
             .Where(a => a.r.TextOrNull("Id") is { } name
                 && (name.StartsWith("monster_mortar", StringComparison.Ordinal) || name == "mortar_with_ground_effects"))
             .ToDictionary(a => a.i, a => a.r.Text("Id") == "monster_mortar_attack");
+        int groundMortarSkill = active.Select((r, i) => (r, i))
+            .Where(a => a.r.TextOrNull("Id") == "mortar_with_ground_effects").Select(a => (int?)a.i).FirstOrDefault() ?? -1;
+        int spellMortarSkill = active.Select((r, i) => (r, i))
+            .Where(a => a.r.TextOrNull("Id") == "monster_mortar").Select(a => (int?)a.i).FirstOrDefault() ?? -1;
         var spellProjectileSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") is "monster_projectile_spell" or "monster_projectile_spell_self"
                 or "monster_projectile_spell_lightning" or "monster_projectile_spell_ally")
@@ -1838,6 +2039,7 @@ public sealed class SkillCatalog
             string? classAnimationKey;
             bool lobbed;
             int variation;
+            int spellMortarRow = 0;
             string? effectAnim = e.IntOrNull("Animation") is int ea && ea >= 0 && ea < animationIds.Count && animationIds[ea].Length > 0
                 ? animationIds[ea] : null;
             if (mortarSkills.TryGetValue(activeRow, out bool attackForm))
@@ -1846,6 +2048,17 @@ public sealed class SkillCatalog
                     || !mortarRows.TryGetValue(skill, out var mortar)) continue;
                 (projectileRow, classAnimationKey, lobbed) = (mortar.Projectile, mortar.AnimationKey ?? (attackForm ? "Melee" : "SpellProjectile"), true);
                 variation = attackForm ? skill : 0;
+                // The ground-effect mortars name their projectile in the client's code, not in MonsterMortar.
+                if (activeRow == groundMortarSkill && variationKey is uint groundKey)
+                {
+                    int ground = EffectStats(row, 1).Where(s => s.Item1 == groundKey).Select(s => s.Item2).FirstOrDefault();
+                    if (ground >= 0 && ground < GroundMortarProjectiles.Length)
+                    {
+                        int own = rows.FindIndex(p => p.Id == GroundMortarProjectiles[ground]);
+                        if (own >= 0) projectileRow = own;
+                    }
+                }
+                spellMortarRow = !attackForm && activeRow == spellMortarSkill ? skill : 0;
             }
             else if (spellProjectileSkills.Contains(activeRow))
             {
@@ -1896,7 +2109,7 @@ public sealed class SkillCatalog
                 : (includeWeaponAttacks && equipmentProjectileSkills.Contains(activeRow) && !string.Equals(animationKey, "SpellProjectile", StringComparison.Ordinal)
                     ? "SpellProjectile" : null);
             result[row] = new(p.Id, p.Speed, lobbed, Math.Max(1, p.Radius))
-                { AnimationKey = animationKey, FallbackAnimationKey = fallbackKey, Variation = variation };
+                { AnimationKey = animationKey, FallbackAnimationKey = fallbackKey, Variation = variation, SpellMortarRow = spellMortarRow };
         }
         return result;
     }
@@ -1977,6 +2190,7 @@ public sealed class SkillCatalog
         /// <summary>Raw item-local and weapon-scoped modifiers captured with this weapon, including penetration and impale chance.</summary>
         public IReadOnlyDictionary<uint, int>? LocalSources { get; init; }
         public string? ItemClass { get; init; }
+        public int UnlinkedSockets { get; init; }
         public static readonly Unarmed Witch = new(833, 2, 5, 8);
 
         /// <summary>The weapon's own added elemental/chaos damage (its local added damage mods, ItemWeapons), added to

@@ -101,12 +101,14 @@ public static partial class Game
         return UnhingedCorpseDestroy is var key && stats.GetValueOrDefault(key) != 0;
     }
 
+    static bool CanDestroyCorpse(Player player, SpawnedMonster m) => m.Hostile
+        && m.Effects[Stat.CorpseCannotBeDestroyed] == 0 && !IsSpectreCorpse(m)
+        && (MapModsOf(player)?.Get(Stat.MapCorpseCannotBeDestroyed) ?? 0) == 0;
+
     static bool HitKillDestroysCorpseLocked(Player player, SpawnedMonster m, bool directPlayerHit,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (!m.Hostile || m.Effects[Stat.CorpseCannotBeDestroyed] != 0 || IsSpectreCorpse(m)
-            || (MapModsOf(player)?.Get(Stat.MapCorpseCannotBeDestroyed) ?? 0) != 0)
-            return false;
+        if (!CanDestroyCorpse(player, m)) return false;
         var stats = playerStats ?? PlayerStatValues(player);
         if (stats.GetValueOrDefault(Stat.EnemiesExplodeOnKill) != 0) return true;
         if (directPlayerHit && UnhingedCorpseDestruction(player)) return true;
@@ -147,20 +149,18 @@ public static partial class Game
 
     /// <summary>Marks a hit-killed monster's corpse destroyed immediately in the kill commit so death skills (such as
     /// Porcupine spines), corpse consumption, warcries, Raise Zombie, Detonate Dead, and re-entry snapshots never see
-    /// the corpse. Returns true when the caller should send <c>0x02bd</c> removal (false if already consumed or
-    /// shattered natively).</summary>
+    /// the corpse. Returns true when the caller should send <c>0x02bd</c> removal (false if already consumed; a
+    /// shattered kill is removed before this by <c>ShatterCorpseLocked</c>).</summary>
     internal static bool DestroyHitKillCorpseLocked(Player player, uint id, SpawnedMonster m)
     {
-        if (m.CorpseConsumed) return false;
+        if (m.CorpseConsumed || !CanDestroyCorpse(player, m)) return false;
         m.CorpseConsumed = true;
+        ApplyJewelRound5CorpseConsumedRecoveryLocked(player, PlayerStatValues(player));
         var area = player.Area;
         area.Monsters.Remove(id);
         player.ReleaseCorpseBody(id, m);
         foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
-        if (!m.Ailments.Shattered) return true;
-        // The client shatters on zero life. The frame can no longer read it from the monster table.
-        area.Life.Set(id, AreaLife.LifePool, 0);
-        return false;
+        return true;
     }
 
     /// <summary>The gore burst a corpse destroyed on hit kill leaves where it was, for as long as Deathrattle's corpse

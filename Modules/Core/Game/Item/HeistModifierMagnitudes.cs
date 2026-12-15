@@ -4,6 +4,16 @@ namespace GameServer.Modules.Game;
 
 static class HeistModifierMagnitudes
 {
+    static readonly string[] ScaledValueInputs = ["value", "ordinary_effect", "effect", "more"];
+
+    internal static int ScaleValue(int value, long ordinaryEffect, long effect, int more)
+    {
+        decimal scaled = (decimal)value * (100 + ordinaryEffect + effect) / 100 * more;
+        int code = (int)Math.Clamp(decimal.Truncate(scaled), int.MinValue, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("heist_modifier_scaled_value", code, ScaledValueInputs, [value, ordinaryEffect, effect, more]), int.MinValue, int.MaxValue);
+    }
+
     public static ItemModStats.ModifierValueRule? For(Item item, ModCatalog mods)
     {
         Dictionary<string, long>? effects = null;
@@ -60,8 +70,7 @@ static class HeistModifierMagnitudes
 
             // Increased first, then the more multiplier, then one rounding toward zero (local rule: the order is not
             // published; the wiki only calls the doubling "more", multiplying with catalyst quality).
-            decimal scaled = (decimal)value * (100 + ordinaryEffect + effect) / 100 * more;
-            return (int)Math.Clamp(decimal.Truncate(scaled), int.MinValue, int.MaxValue);
+            return ScaleValue(value, ordinaryEffect, effect, more);
         }
     }
 

@@ -4,6 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     static readonly RuleTable<Player, MapThornsWindow> PlayerMapThornsReceived = new();
+    static readonly string[] ReflectedHitDamageInputs = ["raw_damage", "prevent_pct", "taken_factor", "physical"];
 
     static readonly (DamageType Type, uint Flat, uint Min, uint Max)[] MeleeThornsStats =
     [
@@ -41,16 +42,18 @@ public static partial class Game
     }
 
     static void ApplyMeleeThornsToMonsterLocked(Player player, uint id, SpawnedMonster m,
-        IReadOnlyDictionary<uint, int> stats, double now)
+        IReadOnlyDictionary<uint, int> stats, double now, bool byMinion = false, int reflectedPhysical = 0)
     {
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
-        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, player, null);
-        if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now);
+        var raw = BuildMeleeThornsPacket(stats, panelResolved: !byMinion, player, null);
+        if (reflectedPhysical > 0) raw = raw.Add(DamageType.Physical, new(reflectedPhysical, reflectedPhysical));
+        if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now, byMinion);
     }
 
-    static void ApplyMeleeThornsDamageLocked(Player player, uint id, SpawnedMonster m, DamagePacket raw, double now)
+    static void ApplyMeleeThornsDamageLocked(Player player, uint id, SpawnedMonster m, DamagePacket raw, double now,
+        bool byMinion = false)
     {
         bool physImmune = m.Effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
             || m.Effects[Stat.VirtualCannotTakeReflectedPhysicalDamage] != 0;
@@ -73,18 +76,35 @@ public static partial class Game
         }
 
         // Reflected thorns damage: mitigated by monster resistances (no penetration), PDR/armour, and damage taken;
-        // does not crit, trigger leech, inflict ailments, or re-reflect.
+        // cannot crit, inflict ailments or re-reflect. Only explicit reflected damage leech applies.
         var resisted = MitigateMonsterHit(m, raw, now, default);
         int totalDamage = MonsterTakesMitigated(m, resisted, spell: false, now);
         if (totalDamage <= 0) return;
         int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, totalDamage);
+        int initialChaosDamage = chaosDamage;
+        uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
         int afterShell = AbsorbSomaticShell(m, totalDamage, ref chaosDamage, now, bypassesShell: false);
-        int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterShell, chaosDamage, now);
-        if (lifeDamage <= 0) return;
+        int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, now);
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, now);
         uint before = m.Life;
-        (m.Life, bool stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
+        bool stageStarts = false;
+        if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
+        long removed = (long)before - m.Life;
+        if (shieldBefore > 0) removed += (long)shieldBefore - MonsterEnergyShieldOf(m).Current;
+        if (removed > 0 && player.PlayerLife > 0 && m.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
+            && m.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
+            && PlayerStat(player, Stat.DamageReflectedToEnemiesPctGainedAsLife) is > 0 and var leechPct)
+            LeechFromOwnedDamageLocked(player, m, removed * (leechPct / 100d), now);
+        if (lifeDamage <= 0)
+        {
+            ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
+                critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted);
+            return;
+        }
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
         if (stageStarts) CommitBossStage(player, id, m, now);
+        if (byMinion)
+            player.Minions.OutputQueue.Add(new([], "minion melee thorns", id, m, PlayerMinions.OutputKind.Life));
         if (m.Life == 0)
         {
             m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
@@ -93,8 +113,10 @@ public static partial class Game
             CleanupDeadMonsterLocked(player.Area, id, m);
             CollectVaalSoulAtDeathLocked(player, m);
             SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
-            player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byHit: false));
+            player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byMinion: byMinion, byHit: false));
         }
+        ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
+            critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted);
     }
 
     static bool PunishmentCastReflectImmune(Player player, IReadOnlyDictionary<uint, int> playerStats, double now) =>
@@ -211,17 +233,51 @@ public static partial class Game
         return (int)Math.Clamp(reduction, 0L, 100L);
     }
 
+    // Effective player block chance against reflected damage (attack or spell), enforcing 3.29 cannot-block sources
+    // without triggering any on-block effects or recovery.
+    internal static int ReflectBlockChanceLocked(Player player, SpawnedMonster? monster, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int>? skillStats, MapMods? map, double now, bool spell, bool projectile = false)
+    {
+        int StatOf(uint key) => stats.GetValueOrDefault(key);
+        if (StatOf(Stat.NeverBlock) != 0 || StatOf(Stat.VirtualCannotBlock) != 0
+            || StatOf(spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
+            || StatOf(spell ? Stat.VirtualCannotBlockSpells : Stat.VirtualCannotBlockAttacks) != 0
+            || StatOf(Stat.CannotBlockWhileNoEnergyShield) != 0 && player.EnergyShield.Current == 0
+            || StatOf(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0
+            || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
+                || map.Get(spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0)
+            || (skillStats?.GetValueOrDefault(Stat.CannotBeBlockedOrDodgedOrSuppressed) ?? 0) != 0
+            || monster is not null && monster.Effects[Stat.CannotBeBlockedOrDodgedOrSuppressed] != 0)
+            return 0;
+        return monster is not null
+            ? PlayerBlockChanceAgainst(player, monster, stats, map, now, spell: spell, projectile: projectile, attackHit: !spell)
+            : (spell ? player.Pools.SpellBlockChance : RecentFireBlock(player, stats, player.Pools.BlockChance, now));
+    }
+
+    static bool ReflectBlockedLocked(Player player, SpawnedMonster? monster, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int>? skillStats, MapMods? map, double now, bool spell, bool projectile = false)
+    {
+        int blockChance = ReflectBlockChanceLocked(player, monster, stats, skillStats, map, now, spell, projectile);
+        if (blockChance <= 0) return false;
+        bool lucky = spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky;
+        bool unlucky = spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky;
+        return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100, lucky, unlucky);
+    }
+
     static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
-        IReadOnlyDictionary<uint, int>? skillStats, bool critical)
+        IReadOnlyDictionary<uint, int>? skillStats, bool critical, SpawnedMonster? monster = null, bool projectile = false)
     {
         if (player.PlayerLife == 0) return;
         int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
         if (physical <= 0) return;
         int preventPct = PlayerReflectReductionPct(player, DamageType.Physical, playerStats, now, skillStats, critical);
         if (preventPct >= 100) return;
-        int remaining = preventPct <= 0 ? physical : (int)Math.Round(physical * (100 - preventPct) / 100d);
-        if (remaining <= 0) return;
-        ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, remaining, remaining), now,
+        double remaining = preventPct <= 0 ? physical : physical * (100 - preventPct) / 100d;
+        if (ReflectBlockedLocked(player, monster, playerStats, skillStats, MapModsOf(player), now, spell: false, projectile: projectile))
+            remaining *= PlayerDamageTaken.BlockedPct(DamageType.Physical, playerStats) / 100d;
+        int finalDamage = (int)Math.Round(remaining);
+        if (finalDamage <= 0) return;
+        ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, finalDamage, finalDamage), now,
             "death from reflected attack self-damage", reflectedPhysical: true);
     }
 
@@ -237,8 +293,7 @@ public static partial class Game
         int hitChance = AttackHitChanceAgainstPlayer(player, id, monster, stats, now, projectile: false, melee: false,
             attackHit: true, out bool cannotEvade, out _, out _);
         if (!cannotEvade && EvadesLocked(player, hitChance, Math.Max(now, player.LastEvasionAt))) return null;
-        int blockChance = PlayerBlockChanceAgainst(player, monster, stats, map, now, spell: false, projectile: false,
-            attackHit: true);
+        int blockChance = ReflectBlockChanceLocked(player, monster, stats, null, map, now, spell: false);
         if (!DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
                 player.Pools.AttackBlockLucky, player.Pools.AttackBlockUnlucky)) return 100;
         return PlayerDamageTaken.BlockedPct(type, stats);
@@ -246,7 +301,8 @@ public static partial class Game
 
     static void ApplyMonsterReflectToPlayerLocked(Player player, uint enemyId, SpawnedMonster monster,
         DamagePacket hit, int dealt, bool critical, double now, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skillStats, HitTakenRules? takenRules = null, bool spell = false)
+        IReadOnlyDictionary<uint, int>? skillStats, HitTakenRules? takenRules = null, bool spell = false, bool secondary = false,
+        bool projectile = false)
     {
         if (dealt <= 0 || !monster.Hostile || monster.Invulnerable || player.PlayerLife == 0 || player.Immune)
             return;
@@ -256,10 +312,10 @@ public static partial class Game
         if (effects.Ids.Count == 0 && mapMods is null) return;
         int physThorns = monster.Rarity == MonsterRarity.Rare ? effects[Stat.PhysicalThornsBaseDamage] : 0;
         int elemThorns = monster.Rarity == MonsterRarity.Rare ? effects[Stat.ElementalThornsBaseDamage] : 0;
-        int physPct = Math.Max(0, (mapMods?.Get(Stat.MapMonstersReflectPctPhysicalDamage) ?? 0)
-            + effects[Stat.MapMonstersReflectPctPhysicalDamage]);
-        int elemPct = Math.Max(0, (mapMods?.Get(Stat.MapMonstersReflectPctElementalDamage) ?? 0)
-            + effects[Stat.MapMonstersReflectPctElementalDamage]);
+        long physPct = Math.Max(0L, (long)(mapMods?.Get(Stat.MapMonstersReflectPctPhysicalDamage) ?? 0)
+            + effects[Stat.MapMonstersReflectPctPhysicalDamage] + effects[Stat.PhysicalDamageTakenPctToDealToAttacker]);
+        long elemPct = Math.Max(0L, (long)(mapMods?.Get(Stat.MapMonstersReflectPctElementalDamage) ?? 0)
+            + effects[Stat.MapMonstersReflectPctElementalDamage] + effects[Stat.ElementalDamageTakenPctToDealToAttacker]);
         if (physThorns <= 0 && elemThorns <= 0 && physPct <= 0 && elemPct <= 0) return;
         if (playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0) return;
         if (takenRules is { } rules) hit = MonsterTakenComponents(monster, hit, spell, now, rules);
@@ -267,21 +323,45 @@ public static partial class Game
         // its size; released impales are a separate reflected hit and cannot themselves reflect.
         double hitScale = (physPct > 0 || elemPct > 0) && hit.MinTotal > 0 ? dealt / hit.MinTotal : 0;
 
-        double rawPhys = 0;
-        var rawElem = DamagePacket.Empty;
-        bool anyElem = false;
+        double pctPhys = 0;
+        var pctElem = DamagePacket.Empty;
+        bool anyPctElem = false;
 
         if (physPct > 0 && hit[DamageType.Physical].Min > 0)
-            rawPhys += hit[DamageType.Physical].Min * hitScale * physPct / 100d;
+            pctPhys = hit[DamageType.Physical].Min * hitScale * physPct / 100d;
         if (elemPct > 0)
         {
             foreach (var (type, range) in hit.Components)
                 if (DamageTypes.IsElemental(type) && range.Min > 0)
                 {
                     double part = range.Min * hitScale * elemPct / 100d;
-                    if (part > 0) { rawElem = rawElem.Add(type, new(part, part)); anyElem = true; }
+                    if (part > 0) { pctElem = pctElem.Add(type, new(part, part)); anyPctElem = true; }
                 }
         }
+
+        // Percentage reflected attack/spell damage can be blocked (respecting Glancing Blows and cannot-block sources)
+        // without triggering any on-block effects or block recovery. Secondary reflected damage cannot be blocked.
+        if (!secondary && (pctPhys > 0 || anyPctElem)
+            && ReflectBlockedLocked(player, monster, playerStats, skillStats, mapMods, now, spell, projectile))
+        {
+            if (pctPhys > 0)
+                pctPhys *= PlayerDamageTaken.BlockedPct(DamageType.Physical, playerStats) / 100d;
+            if (anyPctElem)
+            {
+                var keptElem = DamagePacket.Empty;
+                anyPctElem = false;
+                foreach (var (type, range) in pctElem.Components)
+                {
+                    double part = range.Min * PlayerDamageTaken.BlockedPct(type, playerStats) / 100d;
+                    if (part > 0) { keptElem = keptElem.Add(type, new(part, part)); anyPctElem = true; }
+                }
+                pctElem = keptElem;
+            }
+        }
+
+        double rawPhys = pctPhys;
+        var rawElem = pctElem;
+        bool anyElem = anyPctElem;
 
         if (physThorns > 0 || elemThorns > 0)
         {
@@ -311,6 +391,9 @@ public static partial class Game
         {
             int preventPhys = PlayerReflectReductionPct(player, DamageType.Physical, playerStats, now, skillStats, critical);
             int finalPhys = preventPhys >= 100 ? 0 : (int)Math.Round(rawPhys * (100 - preventPhys) / 100d);
+            if (preventPhys < 100 && Quantities.HasOverrides)
+                finalPhys = (int)Math.Clamp(Quantities.OfDouble("reflected_hit_taken_damage", finalPhys,
+                    ReflectedHitDamageInputs, [rawPhys, preventPhys, 1, 1], LeagueFor(player)), 0, int.MaxValue);
             if (finalPhys > 0)
                 ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, finalPhys, finalPhys), now,
                     "death from reflected physical damage", reflectedPhysical: true);
@@ -330,6 +413,9 @@ public static partial class Game
                 int preventElem = PlayerReflectReductionPct(player, type, playerStats, now, skillStats, critical);
                 if (preventElem >= 100) continue;
                 int amount = (int)Math.Round(range.Min * ((100 - preventElem) / 100d) * takenFactor);
+                if (Quantities.HasOverrides)
+                    amount = (int)Math.Clamp(Quantities.OfDouble("reflected_hit_taken_damage", amount,
+                        ReflectedHitDamageInputs, [range.Min, preventElem, takenFactor, 0], LeagueFor(player)), 0, int.MaxValue);
                 if (amount > 0)
                 {
                     finalElem = finalElem.Add(type, new(amount, amount));

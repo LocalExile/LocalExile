@@ -22,7 +22,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the bar is restored with S→C 0x53 after login and area changes (binds are C→S 0x4e).
   Code: `CharacterSaves.cs`, `PlayerInventories.cs`, Gateway.
   Docs: [11](../docs/protocol/11-skills.md) §11, [13](../docs/protocol/13-items.md) §7.
-- Playable logins start at the character's last town's spawn point (after logging out, Exit to Character Selection,
+- Playable logins start next to the last town's waypoint (after logging out, Exit to Character Selection,
   a crash, a restart or a disconnect while dead);
   Auth records the town when a town ticket resolves (`Character.LastTown` in `data/characters.db`).
   Code: Auth (`InstanceDirectory`), `WorldAreaTowns.cs`.
@@ -30,7 +30,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Leagues and character creation: Standard and the league modules' (Allflame, Ruthless) with their variants on the create
   screen (S→C 0x1b), 24 character slots, any class in any league (C→S 0x12 → 0x15, 0x13), straight into the game;
   the league under the area name in game (0x1d); the hardcore death screen from the character's league;
-  `Game_LEAGUES`.
+  `Game_LEAGUES`; leagues and modes a user turns off (`data/disabled-leagues.json`).
   Code: `LeagueCatalog.cs`, `LoginServerSession.cs`, Auth, Gateway.
   Docs: [01](../docs/protocol/01-login.md) §7.
 - Character deletion on the character screen (C→S 0x0c → new list 0x15 + result 0x0d);
@@ -83,7 +83,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   columns: `character_saves` and its tables, `stash_saves` with its tab headers, and `items`/`item_mods` for every item
   (`SaveRows`); the first Gateway start moves the JSON saves over after a copy, reading each one back before it commits.
   The move was checked on a copy of a real save (a character and a 211-tab stash), not yet played on.
-  Solo saves stay buffered in an active area, with periodic dirty-owner checkpoints (`Game_SAVE_CHECKPOINT_SECONDS`).
+  Solo saves flush at area exit, disconnect, periodic checkpoints and graceful Gateway stops through `live.ps1`.
   Trades and Hardcore deaths also commit earlier personal stash changes.
   Stash moves, purchases, sales, currency used on items, gold respec, the map device and character deletion save all
   their parts in one transaction or none; a failed save rolls back, reloads what it changed and closes the connection.

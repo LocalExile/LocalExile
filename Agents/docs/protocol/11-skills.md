@@ -945,7 +945,9 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
   A bond, mark or souls effect is not an attack: the client links its action to a second entity the server never
   names. Dominus' first effect, `DominusChillingBond`, used as his swing crashed the client at `0x1401297ca` a frame
   after his first action: `0x141a2bbb0` looked up entity 0 and `0x141a2c120` linked the effect to the null result
-  (live 2026-11-05). `MavenNucleus.CombatEffect` skips them; Dominus swings `DominusLightningSlam`.
+  (live 2026-11-05). `MavenNucleus.CombatEffect` skips them; Dominus swings `DominusLightningSlam`. As his summon
+  (the generic AI's first granted effect) it raised a `ChillingBondTotem` whose own bond cast crashed the client at
+  the same address (#1952): `MonsterTotemOf` raises no `DominusChillingBond` totem.
   FireShield reads the action's target Life component at contact (`0x141d33500`); its monster self-cast points to
   the caster. Doedre's Screech likewise reads the target's height (`0x1414469a0`), using the caster as the target
   for the campaign's caster-centred version.
@@ -1254,6 +1256,8 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
     2026-11-13 it only walked, and the client's swing at the end hit nothing. A monster inside the skill's hit radius adds nothing to the decision: within reach the point is a swing (the
     hit still covers every monster within the skill's radius of it, the client aiming at the cell rather than the
     object: Holy Strike on a monster sends 0x25, live 2026-10-25), beyond reach it is an attack-move.
+    The reach is the action class's, as for a walk-up to a monster ([07](07-latency-visibility-movement.md) §5): a
+    slam's or sweep's area (Ground Slam's wave), 120 for Bladestorm or a sweep at a point, the weapon's for the rest.
     The client's threshold for that choice is not traced: its action's walk-up (`0x141e95400`) gives MoveTo the range
     less one as the max range with no branch on the kind of target, as for a monster ([07](07-latency-visibility-movement.md)
     §5). The predictive melee estimate keeps the whole range for its initial distance test. A projectile attack uses
@@ -1588,6 +1592,12 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   after the skill's duration; when the mana runs out it removes the buffs, sets the rate back to 0 and sends 0x2ca for
   the use. The Gateway does the same (`BladefallTrarthus.cs`) without the 0x2ca and the blob's one base-data entry
   (raw u32 `0x4ac375a4`), whose meaning is unknown; a second use while it runs is answered with nothing, as there.
+  The server checks affordability before spending the cooldown and collects the first frame of cost before
+  acknowledging the press with 0x1ce. It credits any rounding excess against later drain. For this skill the manual
+  cast hook sees only paid mana, after Energy Shield or Life conversion. A repeated press leaves the toggle running.
+  Each volley checks breakable props at impact, even without a monster target.
+  The server removes the buffs and shared objects on exhaustion. The contributor observed that Predictive mode can
+  keep drawing local rain and bursts until the gem is removed or the area changes (2026-12-13). Lockstep stopped both.
 - **Cooldowns.** The client keeps a skill's cooldown itself (manager +0x170 records, cooldown group from the data, 36 =
   per skill; entries `{remaining s, total s, recovery rate, -NaN}` added by `0x141ef2840` when the skill is used), but
   only when the skill's stats have **`virtual_total_cooldown_count`** (0x4806; `0x141ef0ca0` returns no cooldown
@@ -1789,6 +1799,18 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
 - **Per-level stats** add to a ConstantStats value of the same stat instead of replacing it (Righteous Fire's radius:
   18 + 0 at level 1).
 
+### Upfront skill cost effects
+
+3.29's ReminderTextUpfrontCost defines upfront costs as those that are not paid per second. Discrete payments include
+paid channelling ticks and triggered skills. Link skills and Bladefall of Trarthus pay per-second costs separately.
+Kitava's Thirst also requires the payment to use or trigger a skill, so an ongoing channelling tick does not qualify.
+
+Scold's Bridle bases each Physical self-hit on the Mana actually spent on a qualifying payment. Tawhanuku's Timing
+counts positive spell payments and recovers Energy Shield equal to the third payment, subject to recovery restrictions.
+The ring settles before payment self-hits can trigger another spell. The count carries through area transfers and
+clears when the ring's effect is lost or the resource state retires. Vaal resource costs count, but souls and
+sacrifices do not.
+
 ## 9a. Gem skills without a projectile (first version, 2026-10-23)
 
 Only projectile skills (Fireball) and Righteous Fire dealt damage: every other gem skill logged "no projectile". Now
@@ -1852,6 +1874,13 @@ when the skill starts (`Game.LandsAtAim`); keeping the starting cell made later 
 (live 2026-10-23). A resync follows at the end of the action ([07](07-latency-visibility-movement.md) §5).
 Shield Charge instead walks there at its charge speed and hits on the way (§10k).
 
+**Whirling Blades** (ActionTypes `BladeFlurry`, an old name: Blade Flurry itself is `ChargedAttackChannelled`) travels
+the aim's distance clamped to 40 … 55 cells (25 and 55 for its monster variants, `skill_behaviour_variation` 2 and 1),
+then stops before the first cell the player cannot stand on (setup `0x141b5cc70`). Its start check (`0x141b5dfe0`)
+refuses a use whose line meets such a cell within the weapon's reach plus the player's size, or a ground aim beyond
+120 cells; the client discards a refused use. Live 2026-12-08: the client discarded 9 uses into walls and 7 past 120
+cells, and after both changes all 56 landings of a session matched the server's within 2 cells.
+
 **Leap Slam** (ActionTypes `LeapSlam` 0x9779) resolves its range independently of its damage radius.
 `0x1412fafd0` gives range 60, or 30 for `skill_behaviour_variation` 2 (Groundbreaking, from GrantedEffects.SkillID).
 `0x1419fe630` scales the aim delta by `range / max(length - 1, 0)` when beyond range, rounding components with
@@ -1867,14 +1896,21 @@ For total base duration B, final hand speed S and action speed A, the clip durat
 local speed, before final speed (ordinary Leap Slam adds 550, Groundbreaking adds none).
 The native startup skip seeks to `leave_ground - 0.01` animation seconds (`0x141944380`), not immediately to impact.
 It requires behaviour other than 2, the character's skipping flag, and no active `instant_movement_skill_delay`
-buff belonging to another action (`0x1419fda80`, `0x141944d40`). The server does not create that buff yet; its official
-refresh/expiry policy is unknown, so current eligible uses skip startup without claiming the official recovery cadence.
+buff belonging to another action (`0x1419fda80`, `0x141944d40`). Flame Dash skips the same way (`0x141d397d6`).
+The client never creates that buff. The Gateway grants it for the use's own attack or cast time, after GGG's statement
+(Jatin_GGG, forum thread 2537995): movement skills are instant when first used and have their cast time when used
+consecutively, until a delay that attack or cast speed shortens (`MovementSkillDelay.cs`).
+Played live 2026-12-08 (held and repeated Flame Dash, Leap Slam): no end lag or snap back after a repeat.
 
 Landing occupancy is separate from a successful hit: `0x1419fe0f0` pushes overlapping enemy centers apart by
 source size + target size + 2, even without a hit roll. The server uses that geometry with its existing walkability,
 knockback-immunity guards and queued position update; native displacement speed is not reproduced.
 The `leap_slam_always_knockback_within_range` inner-circle argument reaches an empty default-client callback
 (`0x1419fdce0`, vtable +0x530), so it does not establish the server's complete forced-knockback policy.
+Server policy: a landing hit whose skill carries `leap_slam_always_knockback_within_range` forces knockback on every
+enemy hit inside the landing radius (the quality/area-scaled hit radius, with no chance roll), using the ordinary
+knockback immunity, distance, direction and native 0x1af presentation rules. The pre-hit occupancy displacement
+(`LeapSlamDisplaceOccupants`) stays separate and unchanged; Vaal Ground Slam does not carry the stat.
 Named movement-blocking regions and the native special-field landing gate also remain outside the server model.
 
 
@@ -2042,6 +2078,27 @@ Revalidate native gameplay against the current runtime; packet-layout evidence r
 The client's shared execution model is documented separately in [RE 012](../re/012-projectile-execution.md):
 animation/contact-based emission, fan/Volley layouts, integer motion, local contacts, history/continuations and results.
 Those static paths do not establish an official global 30 Hz cadence or a C→S per-projectile result-report contract.
+
+**Hostile weapon shots.** A weapon variation selects the projectile before the equipped bow or wand fallback
+(`DefaultArrow` or `WandProjectile`).
+The server publishes these flights and omits native volley totals from the actor record to avoid a second visual.
+In both network modes, a late joiner receives the active flight's creation before its movement.
+Straight native mortars keep their variation and totals so the client draws them.
+Both keep the windup aim, allowing a player to sidestep before contact.
+A prepared volley includes skill arrows and spawn modifiers once.
+A fixed skill count caps the volley.
+A sequential barrage applies live modifiers when scheduling the volley,
+so each scheduled release still produces one shot.
+
+**Contact.** Cell-based flight uses the signed body size once and skips negative sizes.
+Circular contact, pulses and area stages add the nonnegative body radius, treating a negative size as a point.
+Walking totems use their path at the simulation time of the hit.
+
+**Arrow modifiers.** The panel and release use the active hand and the supported attack's `skill_can_fire_arrows`.
+A golem or companion uses its own weapon and skill flags, including when its owner changes weapons.
+A bow attack's effective arrow pierce already includes generic pierce.
+Compare it with the raw sum including legacy quiver stats 6408 and 6415, counting each source once.
+A prohibition on piercing takes precedence over finite and always-pierce modifiers.
 
 **The client predicts its own spell gem projectiles (Frida 2026-10-29, 2026-10-31).** One Fireball cast built two Projectile
 components: one from the 0x2bb handler (`0x14218e5fa` → `0x141ec4a40`), one from the player's action
@@ -3056,22 +3113,29 @@ loot chance (0x4b75) or `open_nearby_chests_on_warcry` (0x4b74) is set.
 That scan lists Chest objects and eligible corpses with a delay of distance / radius × 0.22 s and counts living
 hostiles' power; which code consumes the list was not traced, so the server's removals and life updates stand.
 - Corpse explosion (`nearby_corpses_explode_dealing_%_maximum_life_physical_damage_on_warcry`): every corpse in the
-  radius explodes once.
+  radius explodes once. The eligible corpses are snapshotted at the release and each detonates after
+  `distance / radius × 0.22 s` (the client's wave scan delay), re-checking that it is still the same unconsumed corpse
+  when the wave reaches it.
   A corpse is a dead monster at zero Life whose Life type allows corpse use (`MonsterLifeData.IsUsableAsCorpse`) and
   that no explosion has consumed (`SpawnedMonster.CorpseConsumed`).
   The corpse is removed (S→C 0x2bd) and leaves `Player.Monsters`, so no later removal sends it again.
   The explosion hits living hostile monsters within 22 cells of it (PoB `EnemyExplode`, grown by area of effect) for
-  the percentage of the corpse's maximum Life as physical damage, scaled by the player's `damage_+%`,
+  the percentage of the corpse's maximum Life as physical damage plus the player's global flat added damage
+  (`DamageStats.AddGlobalBaseDamage` through the shared `WarcryCorpseDamage`), scaled by the player's `damage_+%`,
   `physical_damage_+%`, `area_damage_+%` and Frenzy Charge more damage (poewiki Explode).
   Then the player's global conversion and gain as extra apply (`DamageStats.Conversion` without the attack- and
   spell-only lines), after the increases as in every server hit.
-  It is neither an attack nor a spell: no block or evasion, and its base critical strike chance is 0%.
+  It is neither an attack nor a spell: no block or evasion, and its base critical strike chance is 0% before flat
+  added base chance (`CorpseExplosionRolls`; increases, more chance modifiers, double/triple damage and the target's
+  critical modifiers apply). On-hit effects run through the shared secondary-explosion pipeline: elemental ailments,
+  poison, blind, curses, exposure, wither, taunt, ignite (`IgniteOnHitLocked`) and stun (`OwnerStun`).
   Kills go through `MonsterKilled`.
   Each consumed corpse gets an effect object with the generic gore burst
   (`Metadata/Effects/Spells/monsters_effects/gore_explode/gore_explosion_no_gibs.ao`) for 2 s; the art the native
   warcry wave plays is not traced, so this choice is unverified.
-  Not modelled: global flat added damage and flat critical strike chance, which the wiki's Explode page says apply to
-  non-skill explosions; on-hit effects and the 0.22 s wave delay.
+  The same secondary-explosion damage, critical, on-hit and corpse helper is used by Infernal Cry's on-death fire
+  explosion (which is not wave-delayed: it detonates at the marked monster's death time while the mark lasts), and by
+  other skill corpse explosions. The 0.22 s scan delay for chests and corpse loot is not modelled yet.
 - Chests (`open_nearby_chests_on_warcry`): the quest chests the server has (the Twilight Strand support gem chest and
   the Mud Flats Rhoa Nests) open through the same core as walking up to them, which saves first.
 
@@ -3153,6 +3217,16 @@ that cancels the end animation preserves the arrival hit. A queued follow-up pre
 **Maximum distance.** The setup stops a charge aimed further away at 75 cells × (1 + `shield_charge_range_+%` / 100)
 (integer, `(100 + range) * 75 / 100`) along the aim; the Gateway clamps its walk the same way. The setup also adds
 `shield_charge_extra_distance` past the aim, and uses 14 cells instead while its +0x2d0 is below +0x2d4 (not read).
+
+**Walk-up.** Without flag 0x0001 the client walks a charge up first, as an attack's walk-up
+([07](07-latency-visibility-movement.md) §5): max range the maximum distance less one, precision the player's size + 1,
+and the line tested on the walk grid (layer 0) instead of the projectile grid. At a point the tolerance is 1 when the
+aim's cell has a walk value of 1 or more, else −1 (range alone: a charge into a wall goes at once and stops there); at
+a monster it is the monster's size. Live 2026-12-08: the client walked around a bonfire and a corner before charging,
+and the Gateway's goal test agreed with all 130 of the client's that a probe logged.
+A stats message during the charge changes only its speed: the client lays a walk again only for an active MoveTo
+(`0x141ea3840` tests Pathfinding `+0x54c` bit 0), and the charge's own speed message, just after it starts, had laid
+the server's charge again from a cell along it, clipping walls the client went past.
 
 `ShieldCrushAltX` uses a separate fire range. Its level 20 stat set gives 389-583 base off-hand fire damage
 and 16-24 added fire damage per 15 armour on the equipped shield.
@@ -3426,10 +3500,13 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   player, and monsters around burn to death.
 - **`/god`** toggles 1000% increased attack and cast speed, 200% increased area of effect
   (`base_skill_area_of_effect_+%`), life and mana regeneration (below), +10 000
-  maximum life and +1000 to each attribute (`GodStats`, `PoolsFor`); `/set_aoe <percent> | off` sets the character's
-  increased area of effect in place of it (a burning Righteous Fire is lit again with the new radius); `RunPlayerTick` applies the regeneration. Life
-  regenerates 100% of maximum life per second (`life_regeneration_rate_per_minute_%` 6000), not a flat 10 000: Righteous
-  Fire burns 90% per second, which outran a flat 10 000 once passives raised life above 11 111.
+  maximum life and +1000 to each attribute (`GodStats`, `PoolsFor`), and takes no damage and loses no life or
+  energy shield to enemies or the area (`Player.Immune`, so it cannot die; its skill costs, life costs and
+  Bladefall, still apply);
+  `/set_aoe <percent> | off` sets the character's increased area of effect in place of it (a burning Righteous Fire is
+  lit again with the new radius); `RunPlayerTick` applies the regeneration. Life regenerates 100% of maximum life per
+  second (`life_regeneration_rate_per_minute_%` 6000), not a flat 10 000: Righteous Fire burns 90% per second,
+  which outran a flat 10 000 once passives raised life above 11 111.
 - **Resistances** (`CharacterStats`, `DamageModel`): the passives' `base_resist_all_elements_%` and
   `base_fire/cold/lightning/chaos_damage_resistance_%` are summed from the character's 0% base into `Pools`; the client
   applies the two permanent Kitava quest penalties itself, and the Gateway mirrors them from the same flags

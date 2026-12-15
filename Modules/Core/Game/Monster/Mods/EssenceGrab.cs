@@ -24,7 +24,7 @@ public static partial class MapEssences
         var at = monster.Walk.Position(now);
         using (ProjectileMutation(target))
             target.Walk.Teleport(at.X, at.Y, ProjectileWorldTime(target));
-        await SendWorldRecord(target, target.Id, InstanceProtocol.Teleport(target.Id, at.X, at.Y),
+        await SendWorldRecord(target, target.Id, InstanceProtocol.Teleport(target.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ),
             $"essence grab to ({at.X}, {at.Y})");
     }
 }

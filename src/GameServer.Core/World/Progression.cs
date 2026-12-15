@@ -32,42 +32,65 @@ public static class Progression
         set => Volatile.Write(ref _experienceMultiplier, Math.Clamp(value, 0, 1000));
     }
 
+    static readonly string[] EffectiveMonsterLevelInputs = ["monster_level"];
+    static readonly string[] LevelPenaltyInputs = ["player_level", "effective_monster_level", "high_div"];
+    static readonly string[] RarityMultiplierInputs = ["rarity"];
+    static readonly string[] PartyMultiplierInputs = ["count", "level", "total_weight"];
+    static readonly string[] MonsterExperienceInputs = ["base_xp", "mult_pct", "rarity_mult", "penalty", "party_mult", "xp_mult"];
+    static readonly string[] PassivePointsInputs = ["level", "max_level", "points_per_level"];
+
     /// <summary>
     /// The monster level the experience penalty uses: above 70 a monster counts as a lower level,
     /// -0.03 * level² + 5.17 * level - 144.9 (the wiki's Experience page; 75 → 74.10, 82 → 77.32). It changes the
     /// penalty only, not the monster's stats, loot or base experience.
     /// </summary>
-    public static double EffectiveMonsterLevel(int monsterLevel) => monsterLevel > 70
-        ? -0.03 * monsterLevel * monsterLevel + 5.17 * monsterLevel - 144.9
-        : monsterLevel;
+    public static double EffectiveMonsterLevel(int monsterLevel)
+    {
+        double code = monsterLevel > 70 ? -0.03 * monsterLevel * monsterLevel + 5.17 * monsterLevel - 144.9 : monsterLevel;
+        return !CoreQuantities.HasOverrides ? code
+            : CoreQuantities.OfDouble("experience_effective_monster_level", code, EffectiveMonsterLevelInputs, [monsterLevel]);
+    }
 
     /// <summary>
     /// The level penalty (the wiki's Experience page): monsters within a safe zone of 3 + level / 16 levels give full
     /// experience; beyond it the experience is scaled by ((L + 5) / (L + 5 + d^2.5))^1.5, d the levels past the safe
     /// zone (L the player's level), at least 0.01. From level 95 another 1 / (1 + 0.1 * (L - 94)) applies, even in the
-    /// safe zone. Monsters above level 70 use <see cref="EffectiveMonsterLevel"/> for d.
+    /// safe zone, and the per-level divisor 3.1.0 added (<see cref="HighLevelPenalty"/>). Monsters above level 70 use
+    /// <see cref="EffectiveMonsterLevel"/> for d.
     /// </summary>
     public static double LevelPenalty(int playerLevel, int monsterLevel)
     {
+        double effMonster = EffectiveMonsterLevel(monsterLevel);
         int safeZone = 3 + playerLevel / 16;
-        double d = Math.Max(Math.Abs(playerLevel - EffectiveMonsterLevel(monsterLevel)) - safeZone, 0);
+        double d = Math.Max(Math.Abs(playerLevel - effMonster) - safeZone, 0);
         double l = playerLevel + 5;
         double penalty = Math.Pow(l / (l + Math.Pow(d, 2.5)), 1.5);
-        if (playerLevel >= 95) penalty /= 1 + 0.1 * (playerLevel - 94);
-        return Math.Max(0.01, penalty);
+        double highDiv = playerLevel >= 95 ? HighLevelPenalty[Math.Min(playerLevel, 99) - 95] : 1;
+        if (playerLevel >= 95) penalty /= (1 + 0.1 * (playerLevel - 94)) * highDiv;
+        double code = Math.Max(0.01, penalty);
+        return !CoreQuantities.HasOverrides ? code
+            : CoreQuantities.OfDouble("experience_level_penalty", code, LevelPenaltyInputs, [playerLevel, effMonster, highDiv]);
     }
+
+    /// <summary>The wiki's "3.1 XP Penalty" for levels 95 to 99 (Experience, Experience penalties).</summary>
+    static readonly double[] HighLevelPenalty = [1.065, 1.115, 1.187, 1.2825, 1.4];
 
     /// <summary>
     /// How much more experience a monster of this rarity gives than a normal one, from the hidden rarity mods in the
     /// client's Mods table (<c>monster_slain_experience_+%</c>): magic 250% (×3.5), rare 750% (×8.5), unique 450% (×5.5).
     /// </summary>
-    public static double RarityMultiplier(MonsterRarity rarity) => rarity switch
+    public static double RarityMultiplier(MonsterRarity rarity)
     {
-        MonsterRarity.Magic => 3.5,
-        MonsterRarity.Rare => 8.5,
-        MonsterRarity.Unique => 5.5,
-        _ => 1,
-    };
+        double code = rarity switch
+        {
+            MonsterRarity.Magic => 3.5,
+            MonsterRarity.Rare => 8.5,
+            MonsterRarity.Unique => 5.5,
+            _ => 1,
+        };
+        return !CoreQuantities.HasOverrides ? code
+            : CoreQuantities.OfDouble("monster_experience_from_rarity", code, RarityMultiplierInputs, [(int)rarity]);
+    }
 
     /// <summary>
     /// The party's share for one player (the wiki's Experience page): a monster's experience is multiplied by the
@@ -78,8 +101,9 @@ public static class Progression
         if (levels.Count <= 1) return 1;
         double total = 0;
         foreach (int level in levels) total += Math.Pow(level + 10, 2.71);
-        if (total <= 0) return 1;
-        return Math.Min(1, levels.Count * Math.Pow(levels[index] + 10, 2.71) / total);
+        double code = total <= 0 ? 1 : Math.Min(1, levels.Count * Math.Pow(levels[index] + 10, 2.71) / total);
+        return !CoreQuantities.HasOverrides ? code
+            : CoreQuantities.OfDouble("progression_party_xp_share", code, PartyMultiplierInputs, [levels.Count, levels[index], total]);
     }
 
     /// <summary>
@@ -91,12 +115,19 @@ public static class Progression
     public static uint MonsterExperience(int baseExperience, int multiplierPercent, MonsterRarity rarity, int playerLevel,
         int monsterLevel, bool levelPenalty = true, double partyMultiplier = 1)
     {
-        if (baseExperience <= 0 || multiplierPercent <= 0) return 0;
         double experienceMultiplier = ExperienceMultiplier;
-        if (experienceMultiplier <= 0) return 0;
-        double xp = baseExperience * (multiplierPercent / 100.0) * RarityMultiplier(rarity)
-            * (levelPenalty ? LevelPenalty(playerLevel, monsterLevel) : 1) * partyMultiplier * experienceMultiplier;
-        return (uint)Math.Max(1, Math.Round(xp));
+        double rarityMult = RarityMultiplier(rarity);
+        double penalty = levelPenalty ? LevelPenalty(playerLevel, monsterLevel) : 1;
+        uint code;
+        if (baseExperience <= 0 || multiplierPercent <= 0 || experienceMultiplier <= 0) code = 0;
+        else
+        {
+            double xp = baseExperience * (multiplierPercent / 100.0) * rarityMult * penalty * partyMultiplier * experienceMultiplier;
+            code = (uint)Math.Max(1, Math.Round(xp));
+        }
+        return !CoreQuantities.HasOverrides ? code
+            : (uint)Math.Clamp(CoreQuantities.OfDouble("progression_monster_experience", code, MonsterExperienceInputs,
+                [baseExperience, multiplierPercent, rarityMult, penalty, partyMultiplier, experienceMultiplier]), 0, uint.MaxValue);
     }
 
     /// <summary>The level an amount of experience reaches: the highest level whose start (<paramref name="levelStarts"/>,
@@ -133,6 +164,11 @@ public static class Progression
 
     /// <summary>The same calculation with an explicit per-level value, for tests and for callers that already resolved
     /// the setting.</summary>
-    public static int PassivePoints(int level, int pointsPerLevel) =>
-        Math.Max(0, Math.Clamp(level, 1, MaxLevel) - 1) * Math.Max(0, pointsPerLevel);
+    public static int PassivePoints(int level, int pointsPerLevel)
+    {
+        int maxLevel = MaxLevel;
+        int code = Math.Max(0, Math.Clamp(level, 1, maxLevel) - 1) * Math.Max(0, pointsPerLevel);
+        return !CoreQuantities.HasOverrides ? code
+            : (int)Math.Clamp(CoreQuantities.Of("progression_passive_points", code, PassivePointsInputs, [level, maxLevel, pointsPerLevel]), 0, int.MaxValue);
+    }
 }

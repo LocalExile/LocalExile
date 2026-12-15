@@ -43,7 +43,7 @@ static partial class Game
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.WorldHidden || monster.Invulnerable
                 || ArenaHazards.Untargetable(player, monster)
                 || Dist(centre, monster.Walk.Position(now)) > radius) continue;
-            ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, player.Id);
+            ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, totem ? null : player.Id, null, applyResistances: true);
             if (hinderSeconds <= 0 || slow == 0 || monster.Effects[Stat.ImmuneToHinder] != 0
                 || monster.Effects[Stat.YouCannotBeHindered] != 0) continue;
             int pct = (int)Math.Clamp(Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
@@ -64,6 +64,17 @@ static partial class Game
         if (monster.WitherHinders is { } hinders)
             foreach (var (until, pct) in hinders)
                 if (until > now) strongest = Math.Max(strongest, pct);
-        return strongest;
+        return Math.Max(strongest, CurseHinder(monster, now).Pct);
+    }
+
+    /// <summary>The hinder a curse on the monster applies while it lasts (Curse Mastery), scaled by the monster's
+    /// hinder effect and none against immunity, and the end of that curse.</summary>
+    internal static (double Until, int Pct) CurseHinder(SpawnedMonster monster, double now)
+    {
+        if (!monster.HasCurses) return (double.NegativeInfinity, 0);
+        var (until, raw) = monster.Curses.Hinder(now);
+        if (raw == 0 || monster.Effects[Stat.ImmuneToHinder] != 0 || monster.Effects[Stat.YouCannotBeHindered] != 0)
+            return (double.NegativeInfinity, 0);
+        return (until, (int)Math.Clamp(Math.Round(raw * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100));
     }
 }

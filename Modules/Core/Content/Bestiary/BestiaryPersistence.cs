@@ -67,6 +67,7 @@ public sealed partial class BestiaryEncounter
         var live = new Live(run, new Random(unchecked((int)(player.Seed ^ 0x42657374u))))
         {
             Einhar = kept.Einhar, EinharNpc = kept.Npc, EinharDialogueSent = kept.DialogueSent,
+            StayAfterMission = AreaLeagueStats(player).GetValueOrDefault(Stat.MapEinharIgnoresMissionCompletion) > 0,
             Left = kept.Left, Done = kept.Done, Clock = kept.Clock, KeptAt = kept.Clock, CompletedAt = kept.CompletedAt,
         };
         foreach (var wave in kept.Waves)

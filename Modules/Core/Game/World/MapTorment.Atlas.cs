@@ -41,7 +41,9 @@ public static partial class MapTorment
                 if (TormentCatalog.ByVariety(variety) is { } spirit)
                     area.Spirits!.Add(new() { Index = area.Spirits.Count, Row = spirit.Row, X = cells[cell].X, Y = cells[cell].Y });
         int chance = AreaStat(player, Stat.MapRareMonstersPossessedWithTouchedMinionsChancePct);
-        int seance = chance > 0 && random.Next(100) < chance ? AreaStat(player, Stat.MapRareMonstersPossessedWithTouchedMinionsNum) : 0;
+        // Side-area possession explicitly names the boss and a fixed number of rares, without a chance stat.
+        bool sideArea = AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) && AreaStat(player, Stat.MapBossIsPossessed) > 0;
+        int seance = sideArea || chance > 0 && random.Next(100) < chance ? AreaStat(player, Stat.MapRareMonstersPossessedWithTouchedMinionsNum) : 0;
         if (seance > 0) player.Instance.ContentState[SeanceKey] = seance.ToString();
     }
 
@@ -85,7 +87,8 @@ public static partial class MapTorment
             }
             else
             {
-                bool mapBoss = m.Variety is { } v && bosses.Contains(v.Row);
+                bool mapBoss = m.Variety is { } v && (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash)
+                    && MapModsOf(player) is { } mods ? VaalSideAreas.IsBoss(player.Layout.Id, v, mods) : bosses.Contains(v.Row));
                 if (mapBoss && boss) spirits++;
                 if (exileChance > 0 && IsMapRogueExile.For(player).Any(isExile => isExile(m))
                     && RandomRolls.Chance(exileChance, 100, random)) spirits++;
@@ -116,6 +119,21 @@ public static partial class MapTorment
         }
         if (player.Instance.ContentState.ContainsKey(SeanceKey)) player.Instance.ContentState[SeanceKey] = seance.ToString();
         return surround;
+    }
+
+    /// <summary>The native Grip an architect receives before its life, movement and active skills are built.</summary>
+    public static MonsterModSet? RollArchitectPossession(Player player, byte level, int chance, Random random)
+    {
+        if (!RandomRolls.Chance(chance, 100, random)) return null;
+        var pool = TormentCatalog.Pool(level, AreaStat(player, Stat.MapTormentedSpiritsRareVarieties) > 0);
+        if (TormentCatalog.Pick(pool, random, AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0) is not { } spirit) return null;
+        var (mods, stats) = RollGrip(player, spirit, random);
+        return new(mods, [], new MonsterModEffects(stats));
+    }
+
+    internal static void RegisterSpawnedPossession(Player player, uint id, SpawnedMonster monster)
+    {
+        if (Of(player) is { } area) Remark(player, area, id, monster);
     }
 
     /// <summary>Spirits that come with a map boss (Unrelenting Torment), waiting where they are put.</summary>

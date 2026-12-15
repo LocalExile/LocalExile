@@ -1,10 +1,42 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Delve;
 
 /// <summary>Native terrain windows: the camp entrance is only the first trip, later trips join two mine checkpoints.</summary>
 static class DelveTerrain
 {
+    static (byte Feature, int MinDepth, int Weight)[][] Destinations = [];
+
+    public static void LoadFeatures()
+    {
+        var rooms = ClientTables.Table("DelveRooms").ToLookup(row => row.Int("DelveBiomesKey"),
+            row => row.Int("DelveFeaturesKey"));
+        // Feature 7 is the starting room. The route rolls Breach separately on intermediate cells.
+        var features = ClientTables.Table("DelveFeatures")
+            .Where(row => row.Index is > BreachFeature and <= byte.MaxValue)
+            .Select(row => (Feature: (byte)row.Index, MinDepth: row.Ints("MinDepth").FirstOrDefault(),
+                Weight: row.Ints("SpawnWeight").FirstOrDefault()))
+            .Where(feature => feature.Weight > 0).ToArray();
+        Destinations = [.. Enumerable.Range(0, 7).Select(biome =>
+            features.Where(feature => rooms[biome].Contains(feature.Feature)).ToArray())];
+    }
+
+    static byte PickDestination(byte biome, int depth, byte previousFeature, Random random)
+    {
+        var eligible = Destinations[biome].Where(f => f.MinDepth <= depth && f.Feature != previousFeature).ToArray();
+        int total = eligible.Sum(feature => feature.Weight);
+        if (total == 0) throw new ArgumentException("The mine has no eligible destination at this depth");
+        int roll = random.Next(total);
+        foreach (var feature in eligible)
+        {
+            if (roll < feature.Weight) return feature.Feature;
+            roll -= feature.Weight;
+        }
+        throw new InvalidOperationException("Invalid Delve destination weight");
+    }
+
     public static DelveMine.Plan Procedural(DelveMine mine, DelveMine.Plan plan, Random random)
     {
         int minX = plan.Route.Min(p => p.X), minY = plan.Route.Min(p => p.Y);
@@ -19,12 +51,22 @@ static class DelveTerrain
         System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(terrain.AsSpan(2), (short)minX);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(terrain.AsSpan(4), (ushort)minY);
         byte previousFeature = mine.LastScene?.DestinationFeature ?? 7;
-        byte destination = (byte)random.Next(10, 21);
-        while (destination == previousFeature) destination = (byte)random.Next(10, 21);
+        byte destination = PickDestination(BiomeFor(mine.Seed, plan.Route[^1]), plan.Depth, previousFeature, random);
+        bool breach = false;
+        // Its own stream (from the trip's id), so the Breach roll leaves the shared draws, and the mines they made, as they were.
+        var breachRandom = new Random(plan.Id.GetHashCode());
         for (int i = 0; i < path.Count; i++)
         {
             int at = 10 + (path[i].Y * w + path[i].X) * 5;
-            terrain[at] = i == 0 ? previousFeature : i == path.Count - 1 ? destination : (byte)random.Next(10, 21);
+            byte biome = BiomeFor(mine.Seed, plan.Route[i]);
+            // Only the endpoints are checkpoints. Feature zero lets the native generator place dark side rooms.
+            byte feature = i == 0 ? previousFeature : i == path.Count - 1 ? destination : (byte)0;
+            // Feature 7 (Azurite1_Q) only exists in Mines (biome 0); map it to Azurite1_1 in deeper biomes.
+            if (biome != 0 && feature == 7) feature = 10;
+            // 3.28.0: a Breach room (DelveFeatures 8) sits on the way, one per trip, never on the start or the destination.
+            if (i > 0 && i < path.Count - 1 && !breach && BreachRoom(plan.Route[i].Depth, breachRandom)) { feature = BreachFeature; breach = true; }
+            terrain[at] = feature;
+            terrain[at + 1] = (byte)((terrain[at + 1] & 0xf0) | biome);
             if (i == 0) terrain[at + 4] = 1;
             if (i == 0) continue;
             var a = path[i - 1]; var b = path[i];
@@ -42,18 +84,116 @@ static class DelveTerrain
         return plan with { SceneSeed = seed, Terrain = terrain, DestinationFeature = destination };
     }
 
+    /// <summary>The client's Breach room feature (<c>DelveFeatures</c> row 8, "Whispering Gallery"): the Breach module places
+    /// its Unstable Breach in the room it brings.</summary>
+    const byte BreachFeature = 8;
+
+    /// <summary>Whether a mine cell at this depth becomes the Breach room: the feature's own minimum depth and spawn weight against
+    /// the Azurite cells (features 10-20) that depth can roll, as the client's table lists them.</summary>
+    static bool BreachRoom(int depth, Random random)
+    {
+        if (!ClientTables.Has("DelveFeatures")) return false;
+        var table = ClientTables.Table("DelveFeatures");
+        if (table.Row(BreachFeature) is not { } breach || breach.Text("Id") != "Breach") return false;
+        int Weight(ClientRow row) => row.IsNull("SpawnWeight") ? 0 : row.Ints("SpawnWeight").FirstOrDefault();
+        bool Reached(ClientRow row) => row.IsNull("MinDepth") || row.Ints("MinDepth") is not [var min, ..] || depth >= min;
+        int weight = Weight(breach);
+        if (weight <= 0 || !Reached(breach)) return false;
+        int total = weight;
+        for (int feature = 10; feature <= 20; feature++)
+            if (table.Row(feature) is { } azurite && Reached(azurite)) total += Weight(azurite);
+        return random.Next(total) < weight;
+    }
+
+    /// <summary>Picks a standard Delve biome (0..6) for a chart point from <c>DelveBiomes</c> depth weights,
+    /// grouped into 4×4 chart patches so nearby nodes share a biome while deeper delves cross biome borders.</summary>
+    static byte BiomeFor(uint mineSeed, DelveMine.Point point)
+    {
+        if (point.Depth <= 4 || !ClientTables.Has("DelveBiomes")) return 0;
+        var table = ClientTables.Table("DelveBiomes");
+        Span<int> weights = stackalloc int[7];
+        weights.Clear(); // Missing and zero-weight biomes must never enter the draw.
+        int total = 0;
+        for (int b = 0; b < 7; b++)
+        {
+            if (table.Row(b) is not { } row) continue;
+            int w = BiomeWeight(row.Ints("SpawnWeight_Depth"), row.Ints("SpawnWeight_Values"), point.Depth);
+            if (w <= 0) continue;
+            weights[b] = w;
+            total += w;
+        }
+        if (total <= 0) return 0;
+        // Deterministic patch hash over 4x4 chart regions so routes stay coherent inside a biome and transition cleanly.
+        int rx = point.X >= 0 ? point.X / 4 : (point.X - 3) / 4;
+        int ry = point.Y / 4;
+        uint h = unchecked(mineSeed * 0x9e3779b1u ^ (uint)rx * 0x85ebca77u ^ (uint)ry * 0xc2b2ae3du);
+        h ^= h >> 16; h = unchecked(h * 0x7feb352du); h ^= h >> 15;
+        int roll = (int)(h % (uint)total);
+        for (int b = 0; b < 7; b++)
+        {
+            if (roll < weights[b]) return (byte)b;
+            roll -= weights[b];
+        }
+        return 0;
+    }
+
+    static int BiomeWeight(int[] depths, int[] values, int depth)
+    {
+        if (depths.Length == 0 || values.Length == 0) return 0;
+        int n = Math.Min(depths.Length, values.Length);
+        if (depth <= depths[0]) return values[0];
+        for (int i = 1; i < n; i++)
+            if (depth <= depths[i])
+            {
+                int span = depths[i] - depths[i - 1];
+                return span <= 0 ? values[i] : values[i - 1] + (values[i] - values[i - 1]) * (depth - depths[i - 1]) / span;
+            }
+        return values[n - 1];
+    }
+
     public static (int X, int Y)? Anchor(byte[] terrain, bool destination)
     {
-        int w = terrain[8] & 15, h = terrain[8] >> 4;
+        if (!DelveGeneration.TryParseHeader(terrain, out _, out _, out int w, out int h, out int cellsOffset)) return null;
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                int at = 10 + (y * w + x) * 5;
-                bool start = (terrain[at + 4] & 1) != 0;
+                int at = cellsOffset + (y * w + x) * 5;
+                bool start = (terrain[at + 4] & 1) != 0 || terrain[at] == 1;
                 if (System.Numerics.BitOperations.PopCount((uint)(terrain[at + 1] >> 4)) == 1 && start != destination)
                     return ((4 + x * 25) * 23, (4 + (h - y - 1) * 25) * 23);
             }
         return null;
+    }
+
+    /// <summary>Grid cell origin of a chart <paramref name="point"/> inside an already-loaded <paramref name="terrain"/>
+    /// window, or null when the point lies outside the window or has no open cell there.</summary>
+    public static (int X, int Y)? CellOrigin(byte[] terrain, DelveMine.Point point)
+    {
+        if (!DelveGeneration.TryParseHeader(terrain, out short minX, out ushort minY, out int w, out int h, out int cellsOffset)) return null;
+        int lx = point.X - minX, ly = point.Y - minY;
+        if (lx < 0 || lx >= w || ly < 0 || ly >= h) return null;
+        int at = cellsOffset + (ly * w + lx) * 5;
+        if ((terrain[at + 1] & 0xf0) == 0) return null;
+        return ((4 + lx * 25) * 23, (4 + (h - ly - 1) * 25) * 23);
+    }
+
+    /// <summary>True when every step of <paramref name="route"/> is already present and reciprocally connected inside
+    /// <paramref name="terrain"/>, allowing a consecutive run without reloading the instance.</summary>
+    public static bool ContainsConnectedRoute(byte[] terrain, IReadOnlyList<DelveMine.Point> route)
+    {
+        if (route.Count < 2 || !DelveGeneration.TryParseHeader(terrain, out short minX, out ushort minY, out int w, out int h, out int cellsOffset)) return false;
+        for (int i = 1; i < route.Count; i++)
+        {
+            var a = route[i - 1]; var b = route[i];
+            int ax = a.X - minX, ay = a.Y - minY, bx = b.X - minX, by = b.Y - minY;
+            if (ax < 0 || ax >= w || ay < 0 || ay >= h || bx < 0 || bx >= w || by < 0 || by >= h) return false;
+            int side = b.X > a.X ? 1 : b.X < a.X ? 3 : b.Y > a.Y ? 0 : 2;
+            int opposite = (side + 2) % 4;
+            int atA = cellsOffset + (ay * w + ax) * 5, atB = cellsOffset + (by * w + bx) * 5;
+            if ((terrain[atA + 1] & (1 << (side + 4))) == 0 || (terrain[atB + 1] & (1 << (opposite + 4))) == 0)
+                return false;
+        }
+        return true;
     }
     public static uint Seed(DelveMine.Point from, DelveMine.Point to) =>
         from == new DelveMine.Point(2, 0) && to == new DelveMine.Point(2, 1) ? 1u :

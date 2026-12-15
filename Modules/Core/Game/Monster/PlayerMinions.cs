@@ -82,11 +82,16 @@ public static partial class Game
         if (!Current()) return;
         await TickMonsterModSkillTriggers(player);
         if (!Current()) return;
+        await TickMonsterGroundsAndMarks(player);
+        if (!Current()) return;
+        await TickMonsterModBeaconBlasts(player);
+        if (!Current()) return;
         MinionUtilityTick(player, now);
         InfernalLegionTickLocked(player, now);
         TickEssenceAurasLocked(player, now);
         TickRemnantAurasLocked(player, now);
         TickMinionStatBuffs(player, now);
+        MinionDelayedDeathsLocked(player, now);
         await GolemsTick(player, now);
         if (!Current()) return;
         await SummonsTick(player, now);
@@ -98,7 +103,7 @@ public static partial class Game
         await MirageWarriorsTick(player, now);
         if (!Current()) return;
         TickDeepwaterBarnaclesLocked(player, now);
-        if (player.Companion is not null)
+        if (player.Companion is not null || HasPendingAllyHits(player))
             using (ProjectileMutation(player))
                 if (Current() && !player.Closed && !player.LeavingArea)
                     CompanionIncomingContactsLocked(player, now);
@@ -170,7 +175,7 @@ public static partial class Game
                 var (x, y) = NextToPlayer(player, LivingCollision.Size(m), minion.Id);
                 m.Walk = player.NewMonsterWalk(minion.Id, x, y, m.Walk.Speed, LivingCollision.Size(m), false);
                 m.LastTarget = null;
-                bytes.AddRange(InstanceProtocol.Teleport(minion.Id, x, y));
+                bytes.AddRange(InstanceProtocol.Teleport(minion.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ));
             }
             if (bytes.Count > 0) player.Minions.OutputQueue.Add(new([.. bytes], "minion teleport", minion.Id, m, WorldId: minion.Id));
             bytes.Clear();
@@ -214,7 +219,7 @@ public static partial class Game
         void Include(PlayerMinions.Aura candidate)
         {
             string family = AuraCatalog.Family(candidate.EffectId);
-            long strength = candidate.Stats.Sum(stat => (long)stat.Value);
+            long strength = SharedAuraStrength(family, candidate.Stats, candidate.PoolBonus);
             strongest ??= new(StringComparer.Ordinal);
             if (!strongest.TryGetValue(family, out var current) || strength > current.Strength)
                 strongest[family] = (candidate, strength);
@@ -331,18 +336,20 @@ public static partial class Game
             amount = (int)Math.Min(int.MaxValue, minion.Monster.MaxLife * (long)blast.LifePct / 100);
             var packet = DamagePacket.Of(blast.Type, amount, amount);
             var ownerStats = PlayerStatValues(player);
+            bool coldOnly = ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
             var rng = AreaRng(player);
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
                 if (!m.Hostile || m.Dead || m.Life == 0 || Dist(m.Walk.Position(now), at) > blast.Radius) continue;
                 int physical = PoachersAddedPhysical(m, now).Roll(rng);
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
+                if (coldOnly) contact = ColdOnlyMinionHit(contact);
                 var resisted = MitigateMonsterHit(m, contact, now);
                 int damage = MonsterTakesMitigated(m, resisted, spell: false, now);
                 var cull = MinionIgniteKillRule(ownerStats, m, now);
                 int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, damage);
-                if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: at,
-                    cull: cull, cullPlayer: null, chaosDamage: chaosDamage) is not { } hit) continue;
+                if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: at,
+                    cull: cull, cullPlayer: null, chaosDamage: chaosDamage, breakdown: resisted) is not { } hit) continue;
                 if (hit.StageStarts)
                 {
                     CommitBossStage(player, id, m, ProjectileWorldTime(player));
@@ -359,7 +366,10 @@ public static partial class Game
     public static (int X, int Y) NextToPlayer(Player player) => NextToPlayer(player, bodySize: 1);
 
     // A walkable, collision-clear cell just outside the player's footprint for a mover of size bodySize.
-    public static (int X, int Y) NextToPlayer(Player player, int bodySize = 1, uint excludeId = 0)
+    public static (int X, int Y) NextToPlayer(Player player, int bodySize = 1, uint excludeId = 0) =>
+        FindNextToPlayer(player, bodySize, excludeId, requireClear: false) ?? player.Walk.Position(AreaTime(player));
+
+    static (int X, int Y)? FindNextToPlayer(Player player, int bodySize, uint excludeId, bool requireClear)
     {
         int size = Math.Max(0, bodySize);
         var (px, py) = player.Walk.Position(AreaTime(player));
@@ -380,10 +390,11 @@ public static partial class Game
         if (player.Layout.GridW > 0 && player.Layout.GridH > 0
             && CollisionEscape.Find((px, py), player.Layout.GridW, player.Layout.GridH, Floor, blockers, maxRadius: 24, moverSize: size) is { } escaped)
             return escaped;
+        if (requireClear) return null;
         ReadOnlySpan<(int Dx, int Dy)> fallback =
             [(r, 0), (-r, 0), (0, r), (0, -r), (r, r), (-r, -r), (r, -r), (-r, r)];
         foreach (var (dx, dy) in fallback)
             if (Floor(px + dx, py + dy)) return (px + dx, py + dy);
-        return (px, py);
+        return null;
     }
 }

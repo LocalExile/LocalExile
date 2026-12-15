@@ -65,8 +65,9 @@ is not in the client tables needs a source and a confidence note.
   40/35/20/5%, Hextoad 6%, Hexpass 10%, The Endless Darkness 15%.
 - [x] Record that exact per-boss unique chances are mostly unpublished; mark
   unknown rather than guess.
-- [x] Add the community scarab weights: 130 active 3.29 scarabs (109 from poedata.dev
-  3.28.0 MLE + 21 remaining active scarabs calibrated onto the same scale; 12
+- [x] Add the community scarab weights: 115 active 3.29 scarabs (109 from poedata.dev
+  3.28.0 MLE + 6 remaining active scarabs calibrated onto the same scale; 15
+  scarabs disabled as no longer obtainable in 3.29, e.g. the Harbinger ones; 12
   `DISABLED` Ruthless scarabs filtered in HardMode) seeded into `drop_item_weights`,
   plus all 7 remaining league categories (`essence`, `fossil`, `catalyst`,
   `delirium-orb`, `breachstone`, `legion-splinter`, `runegraft`) and 24 future-proof

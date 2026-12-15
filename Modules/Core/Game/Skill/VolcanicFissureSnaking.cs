@@ -12,17 +12,25 @@ public static partial class Game
 
     static void ScheduleSnakingFissureLocked(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack source,
-        (int X, int Y) from, (int X, int Y) aim, double now, ushort actionHash, ushort sequence, int repeat,
-        double radiusMore, SkillCriticalRoll criticalRoll, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted, int? rallyingDamage)
+        int? offCritical, bool ownSlam, (int X, int Y) from, (int X, int Y) aim, double now, ushort actionHash, ushort sequence, int repeat,
+        double radiusMore, SkillCriticalRoll criticalRoll, RuthlessUse ruthlessUse, bool cryExerted, bool seismicExerted, int? rallyingDamage,
+        VaalUseReservation? payment, IReadOnlyDictionary<uint, int> areaStats)
     {
         var session = ProjectilesFor(player);
-        var stats = SkillAreaStats(player, source.Gem.Stats, gem.Effect);
+        var stats = SkillAreaStats(player, areaStats, gem.Effect);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         int body = (int)Math.Floor(SkillArea.Radius(10, Get, spell: false) * radiusMore);
         int blast = (int)Math.Floor(SkillArea.Radius(14, Get, spell: false) * radiusMore);
         double speed = SnakingFissureSpeed * Math.Max(.01, 1 + Get(Stat.VolcanicFissureSpeedPlusPct) / 100d);
         int additional = Math.Max(0, Get(Stat.VaalVolcanicFissureCrackRepeatCount));
-        bool Current() => session.Active && player.PlayerLife != 0 && !player.LeavingArea && !player.Closed;
+        var volley = SkillsFor(player).EffectId(gem.Effect) == VaalVolcanicFissureEffect
+            ? CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: source.Hand,
+                sequence, cryExerted: cryExerted, repeat: repeat, from: from, capturedSkill: source.Gem with { Stats = areaStats },
+                hitAndAilmentMore: source.HitMore, rallyingDamage: rallyingDamage, seismicExerted: seismicExerted)
+            : null;
+        // Detached legs and their path hits belong to this cast even after a later Vaal use replaces player.VaalUse.
+        bool Current() => session.Active && player.PlayerLife != 0 && !player.LeavingArea && !player.Closed
+            && (payment is null || RetainedVaalPaymentCurrent(player, payment, skillId, gem.Effect));
         bool Walkable((int X, int Y) point) =>
             player.Layout.WalkableFor(point.X, point.Y, 0) && !player.Barrier.Contains(point);
         bool CanReach((int X, int Y) from, (int X, int Y) target) =>
@@ -56,7 +64,7 @@ public static partial class Game
                 strikeIndex: 0, firstContactAt: null, ruthlessUse, priorTargets: null, scaledBlastChaos: 0,
                 singleStrikeTarget: null, onHit, scheduledSession: session, cryExerted, prepaidRawExtra: 0, baseChaos: 0,
                 hammer: null, retainedAttack: source with { Phase = phase }, allowMeleeSplash: false, contactTargets: targets,
-                seismicExerted: seismicExerted, rallyingDamage: rallyingDamage);
+                seismicExerted: seismicExerted, rallyingDamage: rallyingDamage, savedVaalPayment: payment);
             if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled fissure contact must not yield.");
             hit.GetAwaiter().GetResult();
         }
@@ -186,7 +194,18 @@ public static partial class Game
                     if (contacted.Add(id)) targets.Add(id);
                 }
                 TriggerEarthshatterSpikesLocked(player, end, blast, time);
-                Hit(end, blast, targets, id => lastBlast.Add(id), "fissure eruption");
+                if (volley is null)
+                    Hit(end, blast, targets, id => lastBlast.Add(id), "fissure eruption");
+                else
+                {
+                    lastBlast.UnionWith(targets);
+                    ScheduleFissureEruption(player, session, skillId, gem, start, end, time, player.ProjectileEpoch,
+                        criticalRoll, sequence, repeat + additional - remaining, more: 1, cryExerted, seismicExerted,
+                        radiusMore, rallyingDamage, prepared: volley, arrived: true);
+                }
+                if (ownSlam && !first)
+                    TriggerSlamSupportLocked(player, skillId, source.Gem, source.Hand, source.Weapon, offCritical, end, time,
+                        Stat.SupportFissureTriggerFissureOnSlamSkillImpactChancePct, "TriggeredSupportFissure");
                 if (remaining > 0)
                     session.Runtime.Schedule(at + ProjectileRuntime.Time(SnakingFissureContinuation),
                         () => Continue(end, remaining - 1, lastBlast));

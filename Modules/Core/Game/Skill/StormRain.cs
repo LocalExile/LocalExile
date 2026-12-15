@@ -5,6 +5,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const string StormRainEffect = "StormRain";
     const string StormRainConduit = "StormRainAltX";
     const string StormRainFence = "StormRainAltY";
     const ushort StormRainBeamRow = 456;
@@ -12,7 +13,7 @@ public static partial class Game
     const double StormRainBeamSeconds = .325;
     const int StormRainLinkRange = 60;
 
-    static bool IsStormRain(string? id) => id is "StormRain" or StormRainConduit or StormRainFence;
+    static bool IsStormRain(string? id) => id is StormRainEffect or StormRainConduit or StormRainFence;
 
     static int StormRainArrowCount(Func<uint, int> get, int count, bool mirage = false) =>
         get(Stat.ModifiersToProjectileCountDoNotApply) != 0 || get(Stat.MaximumNumberOfProjectilesToFireIs1) != 0
@@ -147,6 +148,7 @@ public static partial class Game
             public ProjectileVector At { get; } = at;
             public uint Id { get; } = id;
             public int Remaining { get; set; } = pulses;
+            public Action? ResumeBeams { get; set; }
         }
 
         void ClearStormRain()
@@ -181,7 +183,17 @@ public static partial class Game
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(StormRainArrowType),
                     new GroundStormArrow((int)at.X, (int)at.Y, facing).Blob());
             }, wake: true);
-            Runtime.Schedule(Runtime.Now + plan.Period, Pulse);
+            bool waitForNeighbour = plan.Effect == StormRainEffect;
+            if (waitForNeighbour)
+                foreach (var other in arrows)
+                {
+                    if (other.ResumeBeams is not { } resume || !WithinStormRainLinkRange(other.At, at)) continue;
+                    other.ResumeBeams = null;
+                    resume();
+                }
+            SchedulePulse();
+
+            void SchedulePulse() => Runtime.Schedule(Runtime.Now + plan.Period, Pulse);
 
             void Pulse()
             {
@@ -220,7 +232,22 @@ public static partial class Game
                     Runtime.ImpactAlong(use, at, end, plan.HalfWidth, "Storm Rain beam");
                     ShowStormRainBeam(at, id, end, endId);
                 }
-                if (--arrow.Value.Remaining > 0) Runtime.Schedule(Runtime.Now + plan.Period, Pulse);
+                else if (waitForNeighbour)
+                {
+                    // A lone arrow keeps its shots without polling until another one lands nearby.
+                    arrow.Value.ResumeBeams = SchedulePulse;
+                    return;
+                }
+
+                if (--arrow.Value.Remaining > 0) SchedulePulse();
+                else if (waitForNeighbour)
+                {
+                    // Keep the spent endpoint available through the next beam cycle, including simultaneous pulses.
+                    Runtime.Schedule(Runtime.Now + plan.Period + 1, () =>
+                    {
+                        if (arrow.List is not null) Remove(arrow);
+                    });
+                }
                 else Remove(arrow);
             }
 
@@ -231,6 +258,12 @@ public static partial class Game
                 long removeAt = Runtime.Now + ProjectileRuntime.Time(StormRainBeamSeconds);
                 Runtime.Schedule(removeAt, () => RemoveStormRainObject(node.Value.Id));
             }
+        }
+
+        static bool WithinStormRainLinkRange(ProjectileVector from, ProjectileVector to)
+        {
+            var delta = to - from;
+            return delta.Dot(delta) < StormRainLinkRange * StormRainLinkRange + 1;
         }
 
         void ShowStormRainBeam(ProjectileVector from, uint fromId, ProjectileVector to, uint toId)

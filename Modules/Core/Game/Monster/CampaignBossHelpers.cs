@@ -11,6 +11,15 @@ using static Program;
 /// </summary>
 internal static class CampaignBossHelpers
 {
+    // The Shaman's Profane Thralls belong to the same heart phase as their summoner.
+    public static void IncludeGuardSummons(GameArea area, HashSet<uint> guards)
+    {
+        if (guards.Count == 0) return;
+        foreach (var (child, monster) in area.Monsters)
+            if (!monster.Dead && monster.Hostile && monster.SummonerId is uint guard && guards.Contains(guard))
+                guards.Add(child);
+    }
+
     public const string InvulnerableStatKey = "campaign_boss_invulnerable";
     public static readonly IReadOnlyDictionary<uint, int> CannotBeDamagedStats =
         new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
@@ -200,7 +209,7 @@ internal static class CampaignBossHelpers
     }
 
     public static async Task<uint> SpawnTimedEffect(Player runner, List<TimedEffect> list, (int X, int Y) at,
-        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true)
+        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true, Func<bool>? still = null)
     {
         uint id = runner.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, aoPath)
@@ -211,9 +220,32 @@ internal static class CampaignBossHelpers
         };
         var blob = obj.Blob();
         list.Add(new(id, at, ends, aoPath, scale));
-        await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-            null, wake: true, awaitBirth: false);
+        if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+            null, still, wake: true, awaitBirth: false))
+        {
+            list.RemoveAll(fx => fx.Id == id);
+            return 0;
+        }
         return id;
+    }
+
+    // Object endpoints follow their actors. For a rotating ray, update the free endpoint on the same beam.
+    public static Task<uint> UpdateBeam(Player runner, uint beamId, uint fromId, (int X, int Y) from,
+        uint toId, (int X, int Y) to, ushort row, Func<bool> current) =>
+        UpdateBeam(runner, beamId, new BeamEffectObject(from.X, from.Y, fromId, to.X * BeamEffectObject.WorldPerCell,
+            to.Y * BeamEffectObject.WorldPerCell, toId, row), current);
+
+    public static async Task<uint> UpdateBeam(Player runner, uint beamId, BeamEffectObject beam, Func<bool> current)
+    {
+        if (beamId != 0)
+        {
+            await SendWorldRecord(runner, beamId, InstanceEntities.BeamUpdate(beamId, beam), null, still: current);
+            return beamId;
+        }
+        uint id = runner.TakeObjectId();
+        return await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), null,
+            still: current, wake: true, awaitBirth: false) ? id : 0;
     }
 
     public static async Task ExpireEffects(Player runner, List<TimedEffect> list, double now)
@@ -259,31 +291,61 @@ internal static class CampaignBossHelpers
 
     public static async Task RetireMonsters(Player runner, IEnumerable<uint> ids)
     {
-        List<uint>? removed = null;
+        List<uint>? removed;
         using (ProjectileMutation(runner))
-        {
-            foreach (uint id in ids.ToArray())
-            {
-                if (!runner.Area.Monsters.TryGetValue(id, out var m)) continue;
-                m.NoRewards = true;
-                m.Dead = true;
-                m.Life = 0;
-                m.Aggro = false;
-                m.ActionGeneration++;
-                Game.ForgetMonsterAction(runner.Area, m);
-                ClearMonsterAuraCarrier(runner.Area, m);
-                runner.Area.Monsters.Remove(id);
-                runner.Instance.World.MonsterOrigins.TryRemove(id, out _);
-                (removed ??= []).Add(id);
-            }
-        }
+            removed = RetireMonstersLocked(runner.Area, runner.Instance.World, ids);
         if (removed is null) return;
         foreach (uint id in removed)
             await SendWorldRemoval(runner, id, null);
     }
 
+    internal static void RetireMonsters(GameArea area, InstanceWorld world, IEnumerable<uint> ids)
+    {
+        if (RetireMonstersLocked(area, world, ids) is not { } removed) return;
+        foreach (uint id in removed)
+            area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+    }
+
+    static List<uint>? RetireMonstersLocked(GameArea area, InstanceWorld world, IEnumerable<uint> ids)
+    {
+        List<uint>? removed = null;
+        foreach (uint id in ids.ToArray())
+        {
+            if (!area.Monsters.TryGetValue(id, out var m)) continue;
+            m.NoRewards = true;
+            m.Dead = true;
+            m.Life = 0;
+            m.Aggro = false;
+            m.ActionGeneration++;
+            Game.ForgetMonsterAction(area, m);
+            ClearMonsterAuraCarrier(area, m);
+            area.Monsters.Remove(id);
+            world.MonsterOrigins.TryRemove(id, out _);
+            (removed ??= []).Add(id);
+        }
+        return removed;
+    }
+
+    // The boss frame checks its life floor on life updates. During a form swap the incoming
+    // actor can inherit a higher floor than its own next phase. The overlay stays latched
+    // until the hidden flag clears, even when combat resumes without a life change.
+    public static void PublishBossBarProtection(GameArea area, uint id, SpawnedMonster boss, bool immune)
+    {
+        int floor = immune && boss.MaxLife > 0 ? (int)Math.Ceiling(100.0 * boss.Life / boss.MaxLife)
+            : boss.LifePhases?.NextPercent ?? 0;
+        area.Stats.Set(id, Stat.CannotDropBelowPctLife, floor);
+        area.Stats.Set(id, Stat.VirtualIsHiddenMonster, immune ? 1 : 0);
+    }
+
+    public static void ClearBossBarProtection(GameArea area, uint id)
+    {
+        area.Stats.Set(id, Stat.CannotDropBelowPctLife, 0);
+        area.Stats.Set(id, Stat.VirtualIsHiddenMonster, 0);
+    }
+
     public static void SetInvulnerable(Player runner, uint id, SpawnedMonster m, bool invulnerable, ushort? buffRow = null)
     {
+        m.DamageImmune = invulnerable;
         if (invulnerable)
         {
             m.SetTemporaryStats(InvulnerableStatKey, CannotBeDamagedStats);
@@ -301,6 +363,7 @@ internal static class CampaignBossHelpers
 
     public static void ClearInvulnerableOnUnload(GameArea area, uint id, SpawnedMonster m, ushort? buffRow = null)
     {
+        m.DamageImmune = false;
         m.RemoveTemporaryStats(InvulnerableStatKey);
         m.RebuildStats();
         if (buffRow is ushort b) area.Buffs.Clear(id, b, id);
@@ -363,6 +426,27 @@ internal static class CampaignBossHelpers
         PresentedGates.GetValue(runner, _ => []).Add(id);
         foreach (var p in ActivePlayers(runner))
             await PresentGateForPlayer(p, gate);
+        return gate;
+    }
+
+    /// <summary>Rehydrates an existing gate handle from persisted instance state after hot-reload without allocating a
+    /// new object id or emitting a duplicate <c>0x02bb</c> create.</summary>
+    public static ArenaGate? RestoreGate(InstanceState instance, uint id, string objectType, GlyphQuest.Placement at,
+        bool locked, byte lockedState, byte unlockedState, string? fallbackModel = null)
+    {
+        if (id == 0 || QuestObjectTypes.Find(objectType) is not { } info || !QuestObject.CanSerialize(info.Components))
+            return null;
+        int trIdx = QuestObject.TransitionableIndex(info.Components);
+        if (trIdx < 0) return null;
+        bool hasBlockage = info.Components.Contains("TriggerableBlockage");
+        int size = Math.Max(2, info.Size);
+        string? model = info.OwnModel ? null : (string.IsNullOrEmpty(at.Model) ? info.Model ?? fallbackModel : at.Model);
+        var gate = new ArenaGate(id, objectType, model, at.X, at.Y, at.Rotation, at.Z, trIdx, size, hasBlockage, lockedState, unlockedState)
+        {
+            Locked = locked,
+            Components = info.Components,
+        };
+        SaveGateSceneObject(instance, gate);
         return gate;
     }
 

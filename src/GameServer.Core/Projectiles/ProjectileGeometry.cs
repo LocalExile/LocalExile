@@ -35,6 +35,117 @@ public static class ProjectileGeometry
         }
     }
 
+    // The relative path is origin + linear * t + quadratic * t² for normalized step time t.
+    internal static double? AcceleratedContact(ProjectileVector origin, ProjectileVector linear,
+        ProjectileVector quadratic, double reach, bool square)
+    {
+        var end = origin + linear + quadratic;
+        if (Outside(origin.X, end.X, linear.X, quadratic.X, reach)
+            || Outside(origin.Y, end.Y, linear.Y, quadratic.Y, reach)) return null;
+
+        if (!square)
+        {
+            Span<double> distance = stackalloc double[]
+            {
+                origin.Dot(origin) - reach * reach, 2 * origin.Dot(linear),
+                linear.Dot(linear) + 2 * origin.Dot(quadratic), 2 * linear.Dot(quadratic),
+                quadratic.Dot(quadratic),
+            };
+            if (distance[0] <= 0) return 0;
+            Span<double> roots = stackalloc double[4];
+            return UnitRoots(distance, roots) > 0 ? roots[0] : null;
+        }
+
+        bool Inside(ProjectileVector point) => Math.Abs(point.X) <= reach + 1e-9 && Math.Abs(point.Y) <= reach + 1e-9;
+        if (Inside(origin)) return 0;
+        double? first = null;
+        Span<double> boundary = stackalloc double[3];
+        Span<double> crossings = stackalloc double[2];
+        for (int axis = 0; axis < 2; axis++)
+        {
+            boundary[1] = axis == 0 ? linear.X : linear.Y;
+            boundary[2] = axis == 0 ? quadratic.X : quadratic.Y;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                boundary[0] = (axis == 0 ? origin.X : origin.Y) - side * reach;
+                int count = UnitRoots(boundary, crossings);
+                for (int i = 0; i < count; i++)
+                {
+                    double t = crossings[i];
+                    if ((first is null || t < first) && Inside(origin + linear * t + quadratic * (t * t)))
+                        first = t;
+                }
+            }
+        }
+        return first;
+    }
+
+    static bool Outside(double from, double to, double linear, double quadratic, double reach)
+    {
+        double low = Math.Min(from, to), high = Math.Max(from, to);
+        if (quadratic != 0)
+        {
+            double t = -linear / (2 * quadratic);
+            if (t > 0 && t < 1)
+            {
+                double vertex = from + t * (linear + t * quadratic);
+                low = Math.Min(low, vertex);
+                high = Math.Max(high, vertex);
+            }
+        }
+        return low > reach || high < -reach;
+    }
+
+    // Derivative roots divide the step into monotone intervals. Include a zero at an extremum for tangency.
+    static int UnitRoots(ReadOnlySpan<double> coefficients, Span<double> roots)
+    {
+        while (coefficients.Length > 1 && coefficients[^1] == 0) coefficients = coefficients[..^1];
+        int degree = coefficients.Length - 1;
+        if (degree == 0) return 0;
+
+        Span<double> derivative = stackalloc double[4];
+        Span<double> extrema = stackalloc double[3];
+        double scale = Math.Abs(coefficients[0]);
+        for (int i = 1; i <= degree; i++)
+        {
+            derivative[i - 1] = i * coefficients[i];
+            scale += Math.Abs(coefficients[i]);
+        }
+        int extremaCount = degree == 1 ? 0 : UnitRoots(derivative[..degree], extrema);
+        double tolerance = scale * 1e-13;
+        double left = 0, leftValue = coefficients[0];
+        int count = 0;
+        if (Math.Abs(leftValue) <= tolerance) roots[count++] = left;
+        for (int i = 0; i <= extremaCount && count < degree; i++)
+        {
+            double right = i == extremaCount ? 1 : extrema[i];
+            if (right <= left) continue;
+            double rightValue = Evaluate(coefficients, right);
+            if (Math.Abs(rightValue) <= tolerance) roots[count++] = right;
+            else if (Math.Abs(leftValue) > tolerance && (leftValue < 0) != (rightValue < 0))
+            {
+                double a = left, b = right;
+                for (int step = 0; step < 48; step++)
+                {
+                    double mid = (a + b) / 2;
+                    if ((Evaluate(coefficients, mid) < 0) == (leftValue < 0)) a = mid;
+                    else b = mid;
+                }
+                roots[count++] = (a + b) / 2;
+            }
+            left = right;
+            leftValue = rightValue;
+        }
+        return count;
+    }
+
+    static double Evaluate(ReadOnlySpan<double> coefficients, double t)
+    {
+        double value = coefficients[^1];
+        for (int i = coefficients.Length - 2; i >= 0; i--) value = value * t + coefficients[i];
+        return value;
+    }
+
     /// <summary>Supercover grid traversal. Cells are centered on integer coordinates.</summary>
     public static TerrainContact? TraceGrid(ProjectileVector from, ProjectileVector to, Func<int, int, bool> blocked)
     {

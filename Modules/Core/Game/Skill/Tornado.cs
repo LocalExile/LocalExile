@@ -25,7 +25,8 @@ public static partial class Game
         bool Current() => session.Active && player.ProjectileActive(state.Epoch) && !player.Paused && player.PlayerLife > 0
             && SupportedSkill(player, skill.Id) is { RequirementsMet: true } live && live.WornGrant == grant
             && SameTriggerSource(source, live);
-        TryReleaseAutomaticPayload(player, session, skill.Id, source, null, aim, Current, now, "Tornado", out _);
+        TryReleaseAutomaticPayload(player, session, skill.Id, source, null, aim, Current, now, "Tornado", out _,
+            family: TriggerSourceFamily.ItemGrant);
     }
 
     static DamageType? TornadoElement(Player player, SupportedGem source) =>
@@ -136,7 +137,7 @@ public static partial class Game
                 variety.MovementSpeed * Math.Max(.01, 1 + Own(Stat.TornadoMovementSpeedPlusPct) / 100d),
                 Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, current, hit);
             tornado.Actor = new(new(tornado.Id, epoch), 2, tornado.Position, 0)
-                { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false };
+                { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false, InsideEndpoints = static (_, _) => true };
             tornadoes.Add(tornado.Id, tornado);
             AreaTornadoes.GetOrCreateValue(Player.Area).Add(tornado.Id, tornado);
             Player.TrackProjectileObject(tornado.Id);
@@ -223,18 +224,34 @@ public static partial class Game
             Runtime.Schedule(next, () => AdvanceTornado(orb));
         }
 
+        static double FreezingPulseFlightProgress(ProjectileEntity flight)
+        {
+            double range = Math.Min(flight.Profile.Range,
+                flight.Profile.Speed * flight.Profile.Lifetime / ProjectileRuntime.QuantaPerSecond);
+            return range > 0 ? Math.Clamp(flight.Distance / range, 0, 1) : 0;
+        }
+
         ProjectileHitResult ContactTornado(TornadoOrb orb, ProjectileDamage contact, ProjectileOffense shot)
         {
-            if (!orb.Absorbs(contact.At) || !orb.Current() || contact.IsArea || shot.ActualCaster is not null
+            if (!orb.Absorbs(contact.At) || !orb.Current() || !contact.IsDirectContact || shot.ActualCaster is not null
                 || shot.FromTrapOrMine || shot.FromTotem || contact.Projectile.Use.Owner.Id != Player.Id)
                 return ProjectileHitResult.Miss;
 
             var stats = CharacterPlayerStats(Player);
             var rng = contact.Projectile.RandomSource;
+            var addedFire = FlameWallAddedFire(contact.Projectile);
+            if (!addedFire.IsZero)
+                shot = shot.Against(false, 0, false, false, false, false,
+                    contact: new TargetContact { AddedFire = addedFire }, areaContact: false, random: rng);
+            double more = contact.Multiplier;
+            if (shot.FreezingPulseFalloff)
+                more *= 1 - FreezingPulseFlightProgress(contact.Projectile) * .5;
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
-                .Hit(shot.Hit).Scale(contact.Multiplier).Roll(rng);
-            if (RollCriticalStrike(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats, attack: !shot.Spell,
-                skillRoll: shot.CriticalRoll, playerStats: stats))
+                .Hit(shot.Hit).Scale(more).Roll(rng);
+            bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats,
+                !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
+            packet = HitRollModifiers.ApplyStrikeDamage(packet, critical, stats);
+            if (critical)
                 packet = packet.Scale(BifurcatedCriticalMultiplier(Math.Max(100, shot.CriticalMultiplier), twiceCritical) / 100d);
             orb.Absorbed = orb.Absorbed.Add(packet.Scale(orb.Absorb / 100d));
             orb.Hits++;
@@ -266,7 +283,8 @@ public static partial class Game
                 });
                 var (damage, _, mitigated, rules) = ResolveMonsterHit(monster, reflected, false, attack: false, now, default);
                 if (damage <= 0 || ApplyTypedMonsterHitLocked(Player, monster, damage,
-                    MonsterHitChaosDamage(monster, mitigated, spell: true, now, damage, rules), allyAt: centre) is not { } hit) continue;
+                    MonsterHitChaosDamage(monster, mitigated, spell: true, now, damage, rules), allyAt: centre,
+                    breakdown: mitigated, reflected: true) is not { } hit) continue;
                 if (hit.StageStarts) { CommitProjectileBossStage(this, id, monster, Runtime.Now); hit = hit with { StageStarts = false }; }
                 CommitAcceptedHitLocked(Player, id, monster, hit, damage, now, "Tornado reflection", playerKill: false, stun: new(0));
                 if (ServerTrace.Projectiles)

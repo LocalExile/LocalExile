@@ -31,7 +31,7 @@ public static partial class Game
         }
         if (members.Count == 0) return [];
         if (members.Count == 1) return [new(members[0], 1)];
-        var levels = members.Select(m => m.Pools.Level).ToList();
+        var levels = members.Select(EffectivePartyLevel).ToList();
         return [.. members.Select((m, i) => new PartyExperienceShare(m, Progression.PartyMultiplier(levels, i)))];
     }
 
@@ -91,7 +91,8 @@ public static partial class Game
                         && ClaimGravebindPartyKill(m))
                     {
                         RecordPlayerMonsterKill(other, m, AreaTime(other));
-                        ChargesOnKill(other, m, skillStats: null);
+                        if (ChargesOnKillEvent(other, m, skillStats: null) is { } killEvent && other.PlayerLife > 0)
+                            GainAfterKillRecovery(other, killEvent);
                         var sources = ReadEquippedLocalKillFlags(other);
                         QueueBloodRageOnKillLocked(other, m, sources.BloodRage);
                         if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(other, m, animateWeapon, at);

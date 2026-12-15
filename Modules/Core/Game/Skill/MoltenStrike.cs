@@ -28,13 +28,15 @@ public static class MoltenStrikeGeometry
     }
 
     public static (double MinDistance, double MaxDistance) DistanceBounds(int radiusPercent, int projectileSpeedPct,
+        int chainingRangePct) => DistanceBounds(radiusPercent, Math.Max(0, 100 + projectileSpeedPct) / 100.0, chainingRangePct);
+
+    internal static (double MinDistance, double MaxDistance) DistanceBounds(int radiusPercent, double projectileSpeedFactor,
         int chainingRangePct)
     {
         int aoePct = Math.Max(0, 100 + radiusPercent);
-        double speedFactor = Math.Max(0, 100 + projectileSpeedPct) / 100.0;
         double chainFactor = Math.Max(0, 100 + chainingRangePct) / 100.0;
-        int minScaled = (int)((int)(BaseMinDistance * aoePct / 100.0) * speedFactor * chainFactor);
-        int maxScaled = (int)((int)(BaseMaxDistance * aoePct / 100.0) * speedFactor * chainFactor);
+        int minScaled = (int)((int)(BaseMinDistance * aoePct / 100.0) * projectileSpeedFactor * chainFactor);
+        int maxScaled = (int)((int)(BaseMaxDistance * aoePct / 100.0) * projectileSpeedFactor * chainFactor);
         double min = Math.Max(BaseMinDistance, minScaled);
         double max = Math.Max(min, maxScaled);
         return (min, max);
@@ -340,6 +342,7 @@ public static partial class Game
                 }
 
             totalTargets = targets.Count;
+            ruthless = ruthless.Release();
             if (targets.Count == 0 && !vaalBehaviour)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: melee swing whiffed at ({to.X}, {to.Y}), no projectiles emitted (t={AreaTime(player):0.000})");
@@ -353,7 +356,7 @@ public static partial class Game
                 hand == AttackHand.Both ? OffhandWeaponFor(player) : null);
             var local = attackSource.LocalSources;
             bool offHand = hand == AttackHand.Off;
-            var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand);
+            var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand, weaponClass: attackSource.ItemClass);
             var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, skillStats, local), playerStats, skillStats, offHand);
             bool allDamageChills = MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, attackSource);
             var swingWeapon = OffHandSwing(player, hand);
@@ -384,7 +387,7 @@ public static partial class Game
                 return ruthless.HitMore == 1 ? hit : hit.Scale(ruthless.HitMore);
             }
             var meleeHit = hasRandomElement ? DamagePacket.Empty : MeleeHit(default);
-            int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon);
+            int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon, hand: hand);
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
             var leech = MasteryMechanics.WithClawHandGain(HitLeechSources(playerStats, true, skillStats, local, melee: true),
                 playerStats, attackSource, offHand);
@@ -416,11 +419,13 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) evaded ({hitChance}% chance to hit)");
                     continue;
                 }
+                int blockedPct = -1;
                 if (MonsterBlocksPlayerHit(player, m, AreaRng(player), spell: false, now, skillStats, attacker: playerStats,
                     weapon: attackSource))
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) blocked");
-                    continue;
+                    blockedPct = MonsterBlockedDamagePct(m);
+                    if (blockedPct == 0) continue;
                 }
                 var addedPhysical = PoachersAddedPhysical(m, now);
                 var resolvedMain = hasRandomElement && mainInputs is not null
@@ -439,27 +444,29 @@ public static partial class Game
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                     GameEvents.WithOutgoingDamage(player, playerStats, m,
-                        damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now, immolateResolved: true);
+                        damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck)), now, immolateResolved: true,
+                    controlledBlaze: ignite.ControlledBlaze);
                 var hallowingFlame = AddHallowingFlameDamageLocked(player, m, ref rolled, now);
                 rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted, otherWarcries, rallyingDamage,
                     playerStats, ambush: criticalRoll.AmbushExerted);
                 int exertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(totalExertWarcries, playerStats, skillStats)
                     + criticalRoll.AmbushBaseCrit);
-                int? moltenOffCrit = hand != AttackHand.Main && OffhandWeaponFor(player) is not null
+                int? moltenOffCrit = hand != AttackHand.Main && EquippedOffhandWeaponFor(player) is not null
                     ? HandWeaponCritical(player, AttackHand.Off, playerStats) : null;
                 int? moltenSwingCrit = SwingWeaponCritical(player, hand, playerStats);
                 int criticalChance = CriticalChanceOn(player, id,
                     SupportedCriticalChance(player, skillId, hand, moltenOffCrit, extraIncrease: 0, extraBaseCrit: exertedBaseCrit),
                     SupportedCriticalChanceVsBlinded(player, skillId, release: false, moltenSwingCrit, extraIncrease: 0, extraBaseCrit: exertedBaseCrit),
                     SupportedCriticalChanceVsGround(player, skillId, release: false, moltenSwingCrit, extraIncrease: 0, extraBaseCrit: exertedBaseCrit));
-                bool critical = RollCriticalStrike(player, criticalChance, skillStats, attack: true, skillRoll: criticalRoll, playerStats: playerStats)
+                bool critical = CanCritTarget(m, playerStats, now)
+                    && RollCriticalStrike(player, criticalChance, skillStats, attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                     && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
-                rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 int sourceMultiplier = CriticalMultiplierWithWeapon(
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
                 int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
                 var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now);
-                rolled = resonance.Packet;
+                rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var (damage, resistance, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now,
                     resonance.Mods, PenetrationAgainst(player, id, now, resonance.Penetration),
@@ -469,11 +476,20 @@ public static partial class Game
                 double more = repeatMore * splashMore.GetValueOrDefault(id, 1);
                 if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
+                if (blockedPct > 0)
+                {
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now,
+                        cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).CannotKill,
+                        skillStats: skillStats, meleeKill: true);
+                    continue;
+                }
                 LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
                 int directDamage = damage;
-                damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                     sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),
-                    critical ? criticalImpale : impale, more).Damage;
+                    critical ? criticalImpale : impale, more);
+                damage = impaleResult.Damage;
+                ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
                 var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
                 {
@@ -493,22 +509,27 @@ public static partial class Game
                 var mAt = m.Walk.Position(now);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, melee: true, playerStats);
                 bool pyreTarget = skillStats.GetValueOrDefault(PyreTriggerChance) > 0 && m.Ignites.IgnitedAt(now);
+                bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = MonsterEnergyShieldOf(m).Current;
                 var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
-                    cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
-                    chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
+                    cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).WithHand(playerStats, hand), cullPlayer: null,
+                    chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now),
+                    breakdown: taken, impaleBonus: damage - directDamage);
                 if (applied is not { } hit) continue;
                 IntimidateOnRuthlessHitLocked(m, ruthless.HitMore, playerStats, now);
                 if (hit.Life < lifeBefore || MonsterEnergyShieldOf(m).Current < shieldBefore)
                     RecordResonanceHitLocked(player, m, skillStats, rolled, now);
                 if (weapon.ItemClass is not null)
                 {
-                    RecordWeaponContactLocked(player, now, weaponContactSource);
+                    ClawStealChargeOnHitLocked(player, weapon.ItemClass, weapon.LocalSources, playerStats, m, now);
+                    RecordWeaponContactLocked(player, now, weaponContactSource, critical);
                     if (m.Hostile)
                         RecordWeaponHitEventsLocked(player, now, hand, weapon.ItemClass, weapon.LocalSources, critical);
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now, critical);
+                TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, now);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, now, targetFrozen, melee: true);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, now);
                 if (hit.Life == 0)
                 {
@@ -550,6 +571,9 @@ public static partial class Game
                     ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
                         capturedInputs: resolvedMain), ailmentMore)
                     : ignite;
+                if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
+                    hitIgnite = RepeatAilment(hitIgnite, igniteMore);
+                int ignitedBleedChance = IgnitedBleedChance(m, now, swingWeapon?.LocalSources);
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
@@ -557,7 +581,7 @@ public static partial class Game
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
                     && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
                         playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
-                        exerted: totalExertWarcries > 0) is { } cut)
+                        exerted: totalExertWarcries > 0, impaleToken: impaleToken, ignitedBleedChance: ignitedBleedChance) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
                 if (hit.StageStarts)
                 {
@@ -568,16 +592,19 @@ public static partial class Game
                 // chance to Fortify" rolls for this skill too.
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 var fortifySkill = WithStrikeFortifySkillStat(playerStats, skillStats, strike: true);
+                int overlordFortifyMs = ClusterNotableMechanics.OverlordFortifyMs(playerStats, weapon.ItemClass,
+                    hand == AttackHand.Both ? OffhandWeaponFor(player)?.ItemClass : null);
                 bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
-                    fortificationDamage, melee: true, playerStats, fortifySkill));
+                    fortificationDamage, melee: true, playerStats, fortifySkill, random: null, movement: false,
+                    extraFortifyMs: overlordFortifyMs));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                 if (!rageGranted)
                     rageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
                         weapon.ItemClass, skillStats, playerStats: playerStats, target: m);
-                CombatRushOnHit(player, skillStats, now);
+                CombatRushOnHit(player, skillStats, now, playerStats);
                 HallowOnMeleeHit(player, m, skillStats, now, playerStats);
-                ExcommunicateOnMeleeHit(player, m, skillStats, now);
+                ExcommunicateOnMeleeHit(player, m, skillStats, now, playerStats);
                 if (isStrikeTarget)
                 {
                     BeheadOnStrikeLocked(player, m, skillStats, hit.Life == 0, weapon.ItemClass is not null && weapon.Melee);
@@ -593,7 +620,7 @@ public static partial class Game
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
                 ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical);
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical, monster: m);
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }
 
@@ -665,7 +692,8 @@ public static partial class Game
             return 0;
         }
         var own = SupportedSkill(player, skillId).Stats;
-        var merged = MergeSkillStats(CharacterPlayerStats(player), own);
+        var playerStats = CharacterPlayerStats(player);
+        var merged = MergeSkillStats(playerStats, own);
         int Merged(uint k) => merged.GetValueOrDefault(k);
 
         int totalCount = baseUse.Profile.Count;
@@ -688,7 +716,9 @@ public static partial class Game
             ? own.GetValueOrDefault(name) + areaStats.GetValueOrDefault(Stat.MoltenStrikeRadiusPlusPct)
             : areaStats.GetValueOrDefault(name);
         int radiusPercent = SkillArea.RadiusPercent(AreaGet, spell: false);
-        var (minDist, maxDist) = MoltenStrikeGeometry.DistanceBounds(radiusPercent, Merged(Stat.ProjectileSpeedPlusPct), Merged(Stat.ChainingRangePlusPct));
+        double projectileSpeedFactor = ProjectileSpeed.Scale(1, playerStats.GetValueOrDefault, own.GetValueOrDefault);
+        var (minDist, maxDist) = MoltenStrikeGeometry.DistanceBounds(radiusPercent, projectileSpeedFactor,
+            Merged(Stat.ChainingRangePlusPct));
         double clipSeconds = (SkillsFor(player).Clips(baseUse.Profile.Id)?.Flight?.Ms ?? 633) / 1000.0;
         // Client 0x141b6b3cf..0x141b6b411 adds 10 * base projectile count (before Zenith's 5th-attack +5) to molten_strike_projectile_animation_speed_+%.
         int animSpeedPct = MoltenStrikeGeometry.EffectiveAnimationSpeedPct(
@@ -713,7 +743,7 @@ public static partial class Game
             {
                 Origin = origin,
                 Aim = targets[0],
-                Payload = shot,
+                Payload = launched == 0 ? shot : shot with { OwnerAttackProjectile = false },
                 Profile = baseUse.Profile with { Count = count },
                 ProjectileTargets = targets,
                 ProjectileSpeeds = speeds

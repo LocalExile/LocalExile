@@ -16,7 +16,11 @@ public static class SolarisLunaris
     const string Art = "Metadata/Effects/Spells/monsters_effects/Solaris_and_Lunaris/";
     // Rotation cadence is a development calibration; the native OT supplies the 1.6-second entrance timer.
     internal const double RotationSeconds = 20, EntranceSeconds = 1.6, TransformSeconds = 1.8;
-    static readonly string MoonActive = Quests.InstanceFlag("Sisters-MoonActive");
+    const double SpawnSyncTimeoutSeconds = 2.0;
+    static readonly int[] SisterPhaseThresholds = [75, 50, 25];
+    static readonly string MoonActive = Quests.InstanceFlag("Sisters-MoonActive"),
+        SunDead = Quests.InstanceFlag("Sisters-SunDead"),
+        MoonDead = Quests.InstanceFlag("Sisters-MoonDead");
     static readonly Store<InstanceState, Fight> Fights = new();
     public static bool IsBody(MonsterCatalog.Variety? v) => v?.Id is Sun or Moon;
     public static bool IsCelestial(MonsterCatalog.Variety? v) => v?.Id is Root + "SolarisCelestialForm" or Root + "LunarisCelestialForm";
@@ -60,7 +64,6 @@ public static class SolarisLunaris
         {
             var sun = c.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Sun);
             var moon = c.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Moon);
-            // Allow solo-survivor initialization when SavedMonster portal re-entry restores only one sister.
             if (sun.Value is null && moon.Value is null) return;
             f = Fights.GetValue(c.Instance, _ => new(sun.Key, sun.Value, moon.Key, moon.Value, c));
         }
@@ -70,36 +73,116 @@ public static class SolarisLunaris
     }
     public static IDisposable CleanupOnUnload() => new Cleanup();
     sealed class Cleanup : IDisposable { public void Dispose() { foreach (var f in Fights) f.Value.Stop(); } }
-    internal sealed class Fight(uint sunId, SpawnedMonster? sun, uint moonId, SpawnedMonster? moon, Player owner)
+    internal sealed class Fight
     {
         internal readonly SemaphoreSlim Gate = new(1);
-        readonly InstanceState instance = owner.Instance;
-        readonly GameArea area = owner.Area;
+        readonly InstanceState instance;
+        readonly GameArea area;
         readonly HashSet<Player> players = [];
         readonly List<CampaignBossHelpers.TimedEffect> effects = [];
         readonly List<(double At, uint SourceId, SpawnedMonster Source, int Effect, ushort SkillId, (int X, int Y) Spot, double Radius, int Gen)> pendingHits = [];
-        int active = owner.Instance.HasState(MoonActive) ? 1 : 0;
+        uint sunId, moonId;
+        SpawnedMonster? sun, moon;
+        (int X, int Y) arenaCenter;
+        int active;
         bool initialized, changing, stopped, entering;
         CelestialHazards? celestial;
-        double nextSwap, deadline, nextCorporeal;
+        double firstSeenAt, nextSwap, deadline, nextCorporeal;
         int corporealStep;
+
+        public Fight(uint sunId, SpawnedMonster? sun, uint moonId, SpawnedMonster? moon, Player owner)
+        {
+            this.sunId = sunId;
+            this.sun = sun;
+            this.moonId = moonId;
+            this.moon = moon;
+            instance = owner.Instance;
+            area = owner.Area;
+            active = owner.Instance.HasState(MoonActive) ? 1 : 0;
+            firstSeenAt = AreaTime(owner);
+            var first = sun ?? moon;
+            arenaCenter = first is not null ? first.Walk.Position(firstSeenAt) : (owner.Layout.SpawnX, owner.Layout.SpawnY);
+        }
+
         (uint Id, SpawnedMonster? Monster) Body(int index) => index == 0 ? (sunId, sun) : (moonId, moon);
+        static string PhaseKeyOf(int index) => index == 0 ? "Solaris" : "Lunaris";
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
         static bool Alive(SpawnedMonster? m) => m is { Dead: false, Life: > 0 };
-        public async Task Bind(Player c) { players.Add(c); if (celestial is not null) await celestial.Bind(c); }
-        async Task State(Player c, int index, byte state)
+        public async Task Bind(Player c)
+        {
+            players.RemoveWhere(p => p.Closed || p.LeavingArea || !ReferenceEquals(p.Instance, instance));
+            players.Add(c);
+            if (celestial is not null) await celestial.Bind(c);
+        }
+
+        void RefreshSisters(Player c)
+        {
+            if (sun is null || sunId == 0 || !c.Area.Monsters.TryGetValue(sunId, out var curSun) || !ReferenceEquals(curSun, sun))
+            {
+                var found = c.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Sun);
+                if (found.Value is not null) { sunId = found.Key; sun = found.Value; }
+            }
+            if (moon is null || moonId == 0 || !c.Area.Monsters.TryGetValue(moonId, out var curMoon) || !ReferenceEquals(curMoon, moon))
+            {
+                var found = c.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Moon);
+                if (found.Value is not null) { moonId = found.Key; moon = found.Value; }
+            }
+            if (sun is not null && !Alive(sun)) instance.SetState(SunDead);
+            if (moon is not null && !Alive(moon)) instance.SetState(MoonDead);
+            bool bothAlive = Alive(sun) && Alive(moon);
+            if (bothAlive)
+            {
+                CampaignBossHelpers.SyncSavedPhases(instance, sun!, PhaseKeyOf(0), SisterPhaseThresholds);
+                CampaignBossHelpers.SyncSavedPhases(instance, moon!, PhaseKeyOf(1), SisterPhaseThresholds);
+            }
+            else
+            {
+                if (sun is not null && Alive(sun)) sun.LifePhases = null;
+                if (moon is not null && Alive(moon)) moon.LifePhases = null;
+            }
+        }
+
+        async Task State(Player c, int index, byte state, (int X, int Y)? returnSpot = null)
         {
             var (id, m) = Body(index);
             if (m is null || id == 0) return;
-            if (c.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                c.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { TransitionState = state } };
             int component = m.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable");
-            if (component >= 0 && Present.FirstOrDefault(p => MonsterShown(p, id) && !MonsterAsleep(p, id)) is { } p)
+            if (state == 4)
             {
-                await SendWorldRecord(p, id,
+                if (c.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+                    c.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { TransitionState = 4 } };
+                if (!m.WorldHidden && component >= 0 && Present.FirstOrDefault(p => MonsterShown(p, id) && !MonsterAsleep(p, id)) is { } p)
+                    await SendWorldRecord(p, id, InstanceEntities.TransitionableUpdate(id, (byte)component, 4), $"[Sisters] {m.Variety.Name} state 4");
+                await SetWorldHidden(c, id, m, true);
+                return;
+            }
+            bool wasState1 = !m.WorldHidden
+                && c.Instance.World.MonsterOrigins.TryGetValue(id, out var currentOrigin)
+                && currentOrigin.Object.TransitionState == 1;
+            if (m.WorldHidden)
+            {
+                if (returnSpot is { } spot)
+                    m.Walk.Teleport(spot.X, spot.Y, AreaTime(c));
+                // Recreate in state 1 before transitioning to 2 (so on_transition_to_2 plays *break.ao + 1.6 s Timer ->
+                // EnableRendering/EnableTargetable), or in state 4 before transitioning to 5 (state 4 keeps rendering
+                // enabled so on_transition_to_5 adds *_CelestialPowers.epk and MakeCollidable without hiding the model).
+                byte createState = state == 2 ? (byte)1 : (byte)4;
+                if (c.Instance.World.MonsterOrigins.TryGetValue(id, out var preOrigin))
+                    c.Instance.World.MonsterOrigins[id] = preOrigin with { Object = preOrigin.Object with { TransitionState = createState } };
+                await SetWorldHidden(c, id, m, false);
+            }
+            if (c.Instance.World.MonsterOrigins.TryGetValue(id, out var afterOrigin))
+                c.Instance.World.MonsterOrigins[id] = afterOrigin with { Object = afterOrigin.Object with { TransitionState = state } };
+            if (component >= 0 && Present.FirstOrDefault(p => MonsterShown(p, id) && !MonsterAsleep(p, id)) is { } viewer)
+            {
+                // Entering state 5 directly from create_state_1 (DisableRendering) needs state 2's 1.6 s Timer first
+                // so Timer.on_finish runs EnableRendering() and EnableTargetable() before Super Form takes over.
+                if (state == 5 && wasState1)
+                    await SendWorldRecord(viewer, id,
+                        InstanceEntities.TransitionableUpdate(id, (byte)component, 2), $"[Sisters] {m.Variety.Name} state 2 (enable render)");
+                await SendWorldRecord(viewer, id,
                     InstanceEntities.TransitionableUpdate(id, (byte)component, state), $"[Sisters] {m.Variety.Name} state {state}");
             }
-            await SetWorldHidden(c, id, m, state == 4);
         }
         static void Hold(Player c, uint id, SpawnedMonster? m, bool held, double now)
         {
@@ -155,12 +238,34 @@ public static class SolarisLunaris
         }
         async Task Activate(Player c, double now)
         {
+            var returnSpot = CampaignBossHelpers.WalkableNear(c, arenaCenter);
+            if (c.Area.Monsters.Values.FirstOrDefault(m => IsCelestial(m.Variety) && Alive(m)) is { } orb)
+                returnSpot = CampaignBossHelpers.WalkableNear(c, orb.Walk.Position(now));
             await RemoveOrbs(c);
             int other = 1 - active;
-            bool otherAlive = Alive(Body(other).Monster);
+            var (_, otherMonster) = Body(other);
+            bool otherAlive = Alive(otherMonster);
             if (otherAlive)
-            { await State(c, other, 4); await Orb(c, other, now); }
-            await State(c, active, otherAlive ? (byte)2 : (byte)5);
+            {
+                if (otherMonster?.LifePhases is { Active: true } otherPhases)
+                {
+                    CampaignBossHelpers.MarkPhaseCompleted(instance, PhaseKeyOf(other), otherPhases.Completed);
+                    otherPhases.Finish();
+                }
+                await State(c, other, 4);
+                await Orb(c, other, now);
+            }
+            var (activeId, activeMonster) = Body(active);
+            await State(c, active, otherAlive ? (byte)2 : (byte)5, returnSpot);
+            if (activeMonster is not null && activeId != 0 && !activeMonster.BossBarShown
+                && activeMonster.Variety is { BossHealthBar: true } && activeMonster.States?.IndexOf("boss_life_bar") >= 0)
+            {
+                activeMonster.BossBarShown = true;
+                BossBars(c).Add(activeId);
+                await ShowBossLifeBar(activeId, activeMonster, c);
+                if (activeMonster.States is not null && c.Instance.World.MonsterOrigins.TryGetValue(activeId, out var barOrigin))
+                    c.Instance.World.MonsterOrigins[activeId] = barOrigin with { Object = barOrigin.Object with { StateMachine = activeMonster.States } };
+            }
             if (!otherAlive) await StartSoloFinaleHazards(c);
             entering = true; changing = false; deadline = now + EntranceSeconds;
             nextSwap = deadline + RotationSeconds;
@@ -217,11 +322,13 @@ public static class SolarisLunaris
                     : facing + Math.PI;
                 double hop = effect == SolarisBackflipEffect ? 24 : 16;
                 var dest = CampaignBossHelpers.RingSpot(c, pos, offsetAngle, hop);
-                body.Walk.Teleport(dest.X, dest.Y, now);
+                body.Walk.Order(dest.X, dest.Y, now);
                 await SendMonsterAction(c, id, body, generation, () =>
-                    [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, c.NextActionSequence(), 0x0408),
-                     .. InstanceProtocol.Teleport(id, dest.X, dest.Y)],
-                    $"[Sisters] {body.Variety?.Name} evade {effect}");
+                {
+                    ushort seq = c.Connection.LockstepClient ? body.NextSequence() : c.NextActionSequence();
+                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, seq, c.MonsterOrderFlags),
+                            .. InstanceProtocol.ActionEnded(id)];
+                }, $"[Sisters] {body.Variety?.Name} evade {effect}");
                 if (effect == SolarisBackflipEffect)
                 {
                     await CampaignBossHelpers.SpawnTimedEffect(c, effects, aim, Art + "Solaris_e/solarspear_main.ao", now + 1.4);
@@ -230,10 +337,14 @@ public static class SolarisLunaris
             }
             else if (effect == SolarisSkyBeamEffect)
             {
-                body.Walk.Order(pos.X, pos.Y, now);
+                body.Walk.Cancel(now);
+                body.Walk.Teleport(pos.X, pos.Y, now);
                 await SendMonsterAction(c, id, body, generation, () =>
-                    InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, skillId, c.NextActionSequence(), 0x0408),
-                    "[Sisters] Solaris sky beam");
+                {
+                    ushort seq = c.Connection.LockstepClient ? body.NextSequence() : c.NextActionSequence();
+                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, aim.X, aim.Y, skillId, seq, c.MonsterOrderFlags),
+                            .. InstanceProtocol.ActionEnded(id)];
+                }, "[Sisters] Solaris sky beam");
                 await CampaignBossHelpers.SpawnTimedEffect(c, effects, aim, Art + "Solaris_e/solarbeam_impact.ao", now + duration + 0.6);
                 await CampaignBossHelpers.SpawnTimedEffect(c, effects, aim, Art + "Solaris_e/solarbeam_groundfire_01.ao", now + duration + 3.0);
                 pendingHits.Add((now + duration * 0.55, id, body, effect, skillId, aim, 14, generation));
@@ -243,8 +354,11 @@ public static class SolarisLunaris
                 var dest = CampaignBossHelpers.WalkableNear(c, aim);
                 body.Walk.Order(dest.X, dest.Y, now);
                 await SendMonsterAction(c, id, body, generation, () =>
-                    InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, c.NextActionSequence(), 0x0408),
-                    "[Sisters] Lunaris cyclone");
+                {
+                    ushort seq = c.Connection.LockstepClient ? body.NextSequence() : c.NextActionSequence();
+                    return [.. InstanceProtocol.ActionStarted(id, pos.X, pos.Y, dest.X, dest.Y, skillId, seq, c.MonsterOrderFlags),
+                            .. InstanceProtocol.ActionEnded(id)];
+                }, "[Sisters] Lunaris cyclone");
                 await CampaignBossHelpers.SpawnTimedEffect(c, effects, dest, Art + "Lunaris_e/lunaris_cyclone_new.ao", now + duration);
                 var mid = ((pos.X + dest.X) / 2, (pos.Y + dest.Y) / 2);
                 pendingHits.Add((now + duration * 0.35, id, body, effect, skillId, mid, 12, generation));
@@ -269,6 +383,7 @@ public static class SolarisLunaris
         public async Task Step(Player c, double now)
         {
             if (stopped || !CurrentGameWork || c.Paused) return;
+            RefreshSisters(c);
             await CampaignBossHelpers.ExpireEffects(c, effects, now);
             await ResolvePendingHits(c, now);
             if (celestial is not null) await celestial.Step(c, now);
@@ -282,11 +397,31 @@ public static class SolarisLunaris
             if (!Present.Any(p => p.PlayerLife > 0 && ((sunId != 0 && MonsterShown(p, sunId)) || (moonId != 0 && MonsterShown(p, moonId))))) return;
             if (!initialized)
             {
+                // Act8.cs spawns Lunaris and Solaris sequentially via SpawnQuestEncounter; wait for both sisters to
+                // finish spawning unless one sister's death was already persisted (solo-survivor portal re-entry).
+                bool expectingBoth = !instance.HasState(SunDead) && !instance.HasState(MoonDead);
+                if (expectingBoth && (sun is null || moon is null) && now - firstSeenAt < SpawnSyncTimeoutSeconds)
+                {
+                    Hold(c, sunId, sun, true, now);
+                    Hold(c, moonId, moon, true, now);
+                    return;
+                }
                 initialized = true;
+                arenaCenter = (sun ?? moon)!.Walk.Position(now);
                 Hold(c, sunId, sun, true, now);
                 Hold(c, moonId, moon, true, now);
                 if (!Alive(Body(active).Monster)) active = 1 - active;
                 await Activate(c, now); return;
+            }
+            // If the second sister appeared after initialization (e.g. delayed spawn or restore) while active is in duo
+            // combat, ensure she is immediately held and converted into her celestial orb rather than fighting alongside.
+            int inactive = 1 - active;
+            var (inactiveId, inactiveBody) = Body(inactive);
+            if (Alive(inactiveBody) && !inactiveBody!.WorldHidden && !changing)
+            {
+                Hold(c, inactiveId, inactiveBody, true, now);
+                await State(c, inactive, 4);
+                await Orb(c, inactive, now);
             }
             if (!Alive(Body(active).Monster))
             {
@@ -307,8 +442,11 @@ public static class SolarisLunaris
                 active = 1 - active; await Activate(c, now); return;
             }
             bool otherAlive = Alive(Body(1 - active).Monster);
-            await StepCorporeal(c, activeId, activeBody, !otherAlive, now);
-            if (!otherAlive || now < nextSwap) return;
+            bool hpPhaseTriggered = otherAlive && activeBody.LifePhases is { } phases
+                && (phases.Active || phases.Begin(activeBody.Life, activeBody.MaxLife));
+            if (!hpPhaseTriggered)
+                await StepCorporeal(c, activeId, activeBody, !otherAlive, now);
+            if (!otherAlive || !hpPhaseTriggered && now < nextSwap) return;
             // Stop admitting new AI orders while the current action finishes, or continuous attacks can starve the handoff.
             activeBody.EntranceGrace = true;
             if (now < activeBody.BusyUntil) return;

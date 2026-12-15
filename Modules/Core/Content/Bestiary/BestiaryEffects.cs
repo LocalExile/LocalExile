@@ -79,6 +79,24 @@ public static class BestiaryEffects
         return body.ToArray();
     }
 
+    /// <summary>The Blood Altar's effects (preloaded by MenagerieCraftingBench and MenagerieCraftSpawner): the altar lighting
+    /// up, a released beast's soul bursting where it dies, and the blood rig at the altar as each soul arrives.</summary>
+    public const string AltarActiveAo = "Metadata/Effects/Spells/monsters_effects/League_Bestiary/MenagerieAltar/altar_active/altaractive.ao";
+    public const string SoulBurstAo = "Metadata/Effects/Spells/monsters_effects/League_Bestiary/MenagerieAltar/beasts_death/soul_burst.ao";
+    public const string AltarBloodAo = "Metadata/Effects/Spells/monsters_effects/League_Bestiary/MenagerieAltar/monster_death/rig_bloodVariation.ao";
+
+    /// <summary>Any one-shot effect at a cell, laid out as <see cref="ArriveBody"/>.</summary>
+    public static byte[] EffectBody((int X, int Y) cell, double rotation, string ao)
+    {
+        var body = new List<byte> { 2, 0 };
+        body.AddRange(Positioned(cell, rotation));
+        body.AddRange(new byte[4]);
+        body.Add(0x01);
+        AnimatedPath(body, ao);
+        body.Add(0);
+        return body.ToArray();
+    }
+
     /// <summary>The disappear.ao at one end of Einhar's teleport, 217 bytes: the 2 properties, Positioned, 4 zero bytes,
     /// Animated 01, the ao, 00.</summary>
     public static byte[] TeleportBody((int X, int Y) cell, double rotation, uint einharEid)

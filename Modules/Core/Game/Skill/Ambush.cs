@@ -75,7 +75,7 @@ public static partial class Game
                     session.Enqueue(() => SendPlayerMana(player, "Ambush: target or cost unavailable at release"));
                     return;
                 }
-                RecordAcceptedGemUse(player, effect, to, manualSkill: skill);
+                RecordAcceptedGemUse(player, effect, to, manualSkill: skill, manaCost: use.Paid?.Mana ?? 0);
                 RecordNonInstantSpellUseLocked(player, effect, now);
                 PhaseRunOnSkillUse(player, skill);
                 WitheringStepOnSkillUse(player, skill);
@@ -103,9 +103,9 @@ public static partial class Game
         double blind = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration),
             stats.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Secondary)
             * Math.Max(0, 1 + Get(Stat.BlindDurationPlusPct) / 100d);
-        player.Walk.Teleport(to.X, to.Y, now);
-        session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), "Ambush landing");
-        InflictMonsterBlind(player, target.Id, target.Monster, now, (100, Get(Stat.BlindEffectPlusPct), blind));
+        player.Walk.TeleportForSkill(to.X, to.Y, now);
+        session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Ambush landing");
+        InflictMonsterBlind(player, target.Id, target.Monster, now, (100, Get(Stat.BlindEffectPlusPct), blind), random: null, ownerStats: stats);
         if (duration <= 0) return;
         int multiplier = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.VanishingAmbushCriticalStrikeMultiplierPlus)
             + Get(Stat.AmbushBuffCriticalStrikeMultiplierPlus));
@@ -146,13 +146,13 @@ public static partial class Game
         buff.Area.Buffs.Clear(player.Id, AmbushBuffRow, player.Id);
     }
 
-    static bool ConsumeAmbush(Player player, SkillCatalog.Unarmed weapon, SkillCriticalRoll attack)
+    static bool ConsumeAmbush(Player player, SkillCatalog.Unarmed weapon, SkillCriticalRoll? attack)
     {
-        if (attack.AmbushExerted) return true;
+        if (attack?.AmbushExerted == true) return true;
         if (!AmbushBuffs.TryGetValue(player, out var buff) || !AmbushBuffCurrent(player, buff)
             || weapon.ItemClass is not ("One Hand Sword" or "Thrusting One Hand Sword" or "One Hand Axe"
                 or "One Hand Mace" or "Sceptre" or "Claw" or "Dagger" or "Rune Dagger")) return false;
-        attack.SetAmbush(buff.CriticalChance, buff.CriticalMultiplier);
+        attack?.SetAmbush(buff.CriticalChance, buff.CriticalMultiplier);
         ClearAmbush(player);
         return true;
     }

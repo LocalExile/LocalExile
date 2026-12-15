@@ -37,28 +37,49 @@ public static class VolcanicFissureSweep
 
 public static partial class Game
 {
+    internal const string VaalVolcanicFissureEffect = "VaalVolcanicFissure";
+
     static bool IsVolcanicFissure(int effect) => Skills.EffectId(effect) == "VolcanicFissure";
+
+    static bool IsDirectedFissure(string? effect) => effect is "VolcanicFissureAltX" or VaalVolcanicFissureEffect;
 
     static void ScheduleFissureEruption(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) end, double now, int epoch, SkillCriticalRoll roll,
         ushort sequence, int repeat, double more, bool cryExerted, bool seismicExerted, double radiusMore,
-        int? rallyingDamage, ProjectileUse? prepared = null, uint? mirage = null)
+        int? rallyingDamage, int fistArea = 0, ProjectileUse? prepared = null, uint? mirage = null, bool arrived = false,
+        SupportedGem? slam = null, AttackHand hand = default, SkillCatalog.Unarmed? weapon = null, int? offCritical = null)
     {
         var origin = ProjectileSession.Vector(end);
         var direction = (origin - ProjectileSession.Vector(from)).Unit;
         var aim = direction.Length > 0 ? origin + direction * 20 : origin + new ProjectileVector(20, 0);
         var target = ((int)Math.Round(aim.X), (int)Math.Round(aim.Y));
+        SupportedGem? source = null;
+        if (fistArea != 0)
+        {
+            var supported = SupportedSkill(player, skillId);
+            source = supported with { Stats = WithIncreasedSkillArea(supported.Stats, fistArea) };
+        }
         var use = prepared ?? CaptureGemProjectile(player, session, skillId, gem, target, roll, weaponHand: null, sequence: sequence,
-            cryExerted: cryExerted, repeat: repeat, otherWarcryExertions: seismicExerted ? 1 : 0, rallyingDamage: rallyingDamage,
+            cryExerted: cryExerted, repeat: repeat, capturedSkill: source, otherWarcryExertions: seismicExerted ? 1 : 0, rallyingDamage: rallyingDamage,
             seismicExerted: seismicExerted);
         var shot = (ProjectileOffense)use.Payload!;
+        if (weapon is not null && slam is { } parent && parent.Stats.GetValueOrDefault(Stat.SupportCrystalfallChanceToTriggerCrystalfallOnHitPct) > 0)
+        {
+            shot = shot with
+            {
+                CrystalfallContact = (enemy, at) => TriggerSlamSupportLocked(player, skillId, parent, hand, weapon,
+                    offCritical, enemy.Walk.Position(at), at, Stat.SupportCrystalfallChanceToTriggerCrystalfallOnHitPct,
+                    "TriggeredSupportCrystalfall"),
+            };
+        }
         var profile = use.Profile with
         {
             NativeVolley = new() { Angles = RandomVolleyAngles(sequence, use.Profile.Count, mirage ?? player.Id, aim - origin, (uint)repeat) },
             EndArea = use.Profile.EndArea is { } area ? area with { Radius = area.Radius * radiusMore } : null
         };
-        session.Schedule(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(Dist(from, end))),
+        double travel = arrived ? 0 : GroundSlamWave.AdvanceSeconds(Dist(from, end));
+        session.Schedule(ProjectileRuntime.Time(now + travel),
             () => player.ProjectileActive(epoch) && player.PlayerLife > 0,
             () => use with
             {
@@ -70,7 +91,7 @@ public static partial class Game
             },
             released: () =>
             {
-                if (mirage is null && profile.EndArea is { Radius: > 0 } eruption)
+                if (!arrived && mirage is null && profile.EndArea is { Radius: > 0 } eruption)
                     TriggerEarthshatterSpikesLocked(player, end, eruption.Radius, ProjectileWorldTime(player));
             });
     }

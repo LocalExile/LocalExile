@@ -6,9 +6,12 @@ public static partial class Game
     public static (int Life, int Mana, uint EnergyShield) BlockRecovery(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         long Pct(uint key, long maximum) => maximum * Math.Max(0, stats.GetValueOrDefault(key)) / 100;
-        if (ItemEffectRules.Enabled && ItemEffectRules.Current is { HasBlockRecoveryRules: true } rules)
+        long FromEvasion(uint key) => stats.GetValueOrDefault(key) is > 0 and var pct
+            ? (long)PlayerEvasion(player, stats) * pct / 100 : 0;
+        long flatShield = Math.Max(0, stats.GetValueOrDefault(Stat.EnergyShieldGainedOnBlock));
+        if (ItemEffectRules.Enabled && ItemEffectRules.For(player) is { HasBlockRecoveryRules: true } rules)
         {
-            long life = 0, mana = 0, shield = 0;
+            long life = 0, mana = 0, shield = flatShield;
             var list = rules.BlockRecoveryRules;
             for (int i = 0; i < list.Count; i++)
             {
@@ -24,13 +27,16 @@ public static partial class Game
                         shield += Pct(r.Stat, player.EnergyShield.Maximum); break;
                     case ItemEffectRules.BlockRecoveryKind.EnergyShieldPctOfArmour:
                         shield += Pct(r.Stat, player.Pools.Armour); break;
+                    case ItemEffectRules.BlockRecoveryKind.EnergyShieldPctOfEvasion:
+                        shield += FromEvasion(r.Stat); break;
                 }
             }
             return ((int)life, (int)mana, (uint)Math.Min(uint.MaxValue, shield));
         }
         return ((int)Pct(Stat.RecoverPctOfMaximumLifeOnBlock, player.PlayerMaxLife), (int)Pct(Stat.ManaPctGainedOnBlock, player.Pools.Mana),
-            (uint)(Pct(Stat.EnergyShieldPctGainedOnBlock, player.EnergyShield.Maximum)
-                + Pct(Stat.EnergyShieldPctOfArmourRatingGainedOnBlock, player.Pools.Armour)));
+            (uint)Math.Min(uint.MaxValue, flatShield + Pct(Stat.EnergyShieldPctGainedOnBlock, player.EnergyShield.Maximum)
+                + Pct(Stat.EnergyShieldPctOfArmourRatingGainedOnBlock, player.Pools.Armour)
+                + FromEvasion(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock)));
     }
 
     // "When you Block" effects occur before the blocked hit's damage, including the damage retained by Glancing Blows:
@@ -53,7 +59,7 @@ public static partial class Game
         WeaponProfile? weapon = null;
         WeaponProfile Weapon() => weapon ??= WeaponProfileFor(player, activeSet: true);
 
-        if (ItemEffectRules.Enabled && ItemEffectRules.Current is { HasBlockRecoveryRules: true } rules)
+        if (ItemEffectRules.Enabled && ItemEffectRules.For(player) is { HasBlockRecoveryRules: true } rules)
         {
             var list = rules.BlockRecoveryRules;
             for (int i = 0; i < list.Count; i++)
@@ -74,6 +80,8 @@ public static partial class Game
                         shieldTotal += (long)player.EnergyShield.Maximum * value / 100; break;
                     case ItemEffectRules.BlockRecoveryKind.EnergyShieldPctOfArmour when esOk:
                         shieldTotal += (long)player.Pools.Armour * value / 100; break;
+                    case ItemEffectRules.BlockRecoveryKind.EnergyShieldPctOfEvasion when esOk:
+                        shieldTotal += (long)PlayerEvasion(player, stats) * value / 100; break;
                 }
             }
         }
@@ -94,9 +102,9 @@ public static partial class Game
         if (life > 0) player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);
         if (mana > 0 && !ManaRecoveryBlocked(player, now))
             player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
-        if (shield > 0) player.EnergyShield.Gain(shield, EnergyShieldCapForKeystones(player, player.EnergyShield.Maximum, stats));
+        if (shield > 0) player.EnergyShield.Gain(shield, EnergyShieldRecoveryCeiling(player, stats));
 
-        if (ItemEffectRules.Enabled && ItemEffectRules.Current is { HasBlockRecoveryRules: true } activeRules)
+        if (ItemEffectRules.Enabled && ItemEffectRules.For(player) is { HasBlockRecoveryRules: true } activeRules)
         {
             var list = activeRules.BlockRecoveryRules;
             for (int i = 0; i < list.Count; i++)
@@ -107,8 +115,7 @@ public static partial class Game
                 if (chance <= 0) continue;
                 if (r.Kind == ItemEffectRules.BlockRecoveryKind.StartEsRecharge)
                 {
-                    if (RandomRolls.Chance(chance, 100, player.IncomingHitRandom))
-                        player.EnergyShield.StartRecharge(now, Get);
+                    TryStartRecharge(chance);
                 }
                 else if (r.Kind == ItemEffectRules.BlockRecoveryKind.RestoreWard)
                     TryRestoreBrokenWard(player, now, chance, player.IncomingHitRandom);
@@ -142,14 +149,13 @@ public static partial class Game
                     && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
                 {
                     int stunDur = Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct);
-                    ApplyIntimidateLocked(attacker, now, now + d.Seconds, stunDur);
+                    ApplyIntimidateLocked(attacker, now, now + d.Seconds, stunDur, Get);
                 }
             }
         }
         else
         {
-            if (RandomRolls.Chance(Get(Stat.EnergyShieldRechargesOnBlockPct), 100, player.IncomingHitRandom))
-                player.EnergyShield.StartRecharge(now, Get);
+            TryStartRecharge(Get(Stat.EnergyShieldRechargesOnBlockPct));
             TryRestoreBrokenWard(player, now, Get(Stat.RestoreWardOnBlockPct), player.IncomingHitRandom);
             int unholyChance = Get(Stat.ChanceToGainUnholyMightOnBlockPct);
             if (unholyChance > 0 && RandomRolls.Chance(unholyChance, 100, player.IncomingHitRandom))
@@ -163,8 +169,15 @@ public static partial class Game
             if (Get(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) > 0 && Weapon().Shield
                 && attacker is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
                 ApplyIntimidateLocked(attacker, now, now + HitDebuffSeconds,
-                    Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                    Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Get);
         }
         TrimLeechLocked(player);
+
+        void TryStartRecharge(int chance)
+        {
+            if (!RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return;
+            if (Get(Stat.KeystoneEternalYouth) != 0) StartLifeRechargeLocked(player, now, Get);
+            else player.EnergyShield.StartRecharge(now, Get);
+        }
     }
 }

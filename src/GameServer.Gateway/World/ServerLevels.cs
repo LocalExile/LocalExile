@@ -49,6 +49,7 @@ public static class ServerLevels
         public IReadOnlyList<PlacedTileObject> TileChests { get; init; } = [];
         /// <summary>Tile-placed boss spawners (e.g. Marketplace Marceus statue spawner).</summary>
         public IReadOnlyList<PlacedTileObject> TileBossSpawners { get; init; } = [];
+        public IReadOnlyList<PlacedTileObject> TileMonsterObjects { get; init; } = [];
         /// <summary>Compact read-only ground type name grid derived from the generated tile corners (for biome pack filtering).</summary>
         public TileGrounds? Grounds { get; init; }
         /// <summary>The server objects of the placed rooms and the objects their point lists name (AreaObjects.RoomObjects):
@@ -59,6 +60,7 @@ public static class ServerLevels
         /// <summary>The placed rooms that have pack points, with those points (<see cref="AreaPopulation.PackRooms"/>).</summary>
         public IReadOnlyList<AreaPopulation.PlacedRoom> PackRooms { get; init; } = [];
         public long Milliseconds { get; init; }
+        public HeightRectangle[] Surfaces { get; init; } = [];
         /// <summary>The generator's subgraph records with their placed rooms (each room's graph node descriptions).</summary>
         public IReadOnlyList<DoodadRecord> Records { get; init; } = [];
         /// <summary>The path of the <c>.tdt</c> tile covering a cell, or null outside the grid: what a rule that names a
@@ -120,7 +122,7 @@ public static class ServerLevels
     static readonly ConcurrentDictionary<(string Area, uint Seed), int> PlayedCategories = new();
     // The terrain plugin states an (area, seed) is played with (0x1d extra data, InstanceEvents.TerrainPluginStates): the
     // client's plugin builds its part of the level from them. Part of the cache key (StatsKey).
-    static readonly ConcurrentDictionary<(string Area, uint Seed), IReadOnlyDictionary<ushort, byte[]>> PlayedPluginStates = new();
+    static readonly ConcurrentDictionary<(string Area, uint Seed), IReadOnlyList<(ushort Plugin, byte[] State)>> PlayedPluginStates = new();
     // The (area, seed)s played in a HardMode (Ruthless) league, whose 0x1d sets world +0xd7: the client's extra terrain
     // feature roll then reads the HardMode WorldAreaLeagueChances row (ExtraTerrainFeatures). Part of the cache key
     // (StatsKey); only recorded for an area whose generation reads it (ReadsHardMode).
@@ -252,14 +254,24 @@ public static class ServerLevels
         else PlayedStatsKeys.TryRemove((areaId, seed), out _);
     }
 
-    /// <summary>The terrain plugin states (area, seed) is played with, null for none.</summary>
-    public static IReadOnlyDictionary<ushort, byte[]>? PluginStatesOf(string areaId, uint seed) =>
+    /// <summary>The terrain plugin states (area, seed) is played with (last per plugin), null for none.</summary>
+    public static IReadOnlyDictionary<ushort, byte[]>? PluginStatesOf(string areaId, uint seed)
+    {
+        if (!PlayedPluginStates.TryGetValue((areaId, seed), out var states) || states.Count == 0) return null;
+        var map = new Dictionary<ushort, byte[]>(states.Count);
+        foreach (var (plugin, state) in states) map[plugin] = state;
+        return map;
+    }
+
+    /// <summary>The ordered terrain plugin state list (area, seed) is played with (preserving repeated plugins such as
+    /// <c>IncursionPastPlugin</c>), null for none.</summary>
+    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PluginStateListOf(string areaId, uint seed) =>
         PlayedPluginStates.TryGetValue((areaId, seed), out var states) && states.Count > 0 ? states : null;
 
-    // A short stable key of the states: the first 8 hex digits of SHA-256 over "id:hex;" per plugin, in id order.
-    static string StatesKey(IReadOnlyDictionary<ushort, byte[]>? states) => states is not { Count: > 0 } ? "" :
+    // A short stable key of the states: the first 8 hex digits of SHA-256 over "id:hex;" per entry, in order.
+    static string StatesKey(IReadOnlyList<(ushort Plugin, byte[] State)>? states) => states is not { Count: > 0 } ? "" :
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(
-            string.Concat(states.OrderBy(p => p.Key).Select(p => $"{p.Key}:{Convert.ToHexString(p.Value)};")))))[..8];
+            string.Concat(states.Select(p => $"{p.Plugin}:{Convert.ToHexString(p.State)};")))))[..8];
 
     /// <summary>(area, seed) is played without the terrain plugin states <see cref="PlayableSeed(string, uint, int, IReadOnlyDictionary{uint, int}?, int, IReadOnlyList{ValueTuple{ushort, byte[]}}?)"/>
     /// recorded: 0x1d carries other extra data in their place, so the client builds the level without them.</summary>
@@ -493,7 +505,7 @@ public static class ServerLevels
         IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates, bool hardMode)
     {
         category = LeagueCategory.Clamp(category);
-        var states = (pluginStates ?? []).ToDictionary(p => p.Plugin, p => p.State);
+        IReadOnlyList<(ushort Plugin, byte[] State)> states = pluginStates is { Count: > 0 } ? [.. pluginStates] : [];
         string statesKey = StatesKey(states);
         hardMode = hardMode && ReadsHardMode(areaId);
         lock (Gate)
@@ -560,23 +572,31 @@ public static class ServerLevels
         {
             var files = Files();
             // The listed plugins are named as their states were composed (InstanceEvents.ComposeTerrainPluginStates).
-            var area = AreaInfo.Load(Read, areaId, areaLevel) with { PluginName = AreaTerrainPlugins.NameOf };
+            var area = AreaInfo.Load(Read, areaId, areaLevel) with
+            {
+                PluginName = AreaTerrainPlugins.NameOf,
+                IncursionRoomWorldArea = IncursionRoomWorldAreaFor,
+                IncursionPastArm = IncursionPastArmFor,
+                IncursionPresentRoom = hash => TempleRooms.Value.TryGetValue(hash, out var room) ? room : null,
+            };
             if (PlayedStats.TryGetValue((areaId, seed), out var played) && played.Count > 0)
                 area = area with { Stats = played.ToDictionary(s => (int)s.Key, s => s.Value) };
             if (PlayedHardMode.ContainsKey((areaId, seed))) area = area with { HardMode = true };
             int category = CategoryOf(areaId, seed);
-            var pluginStates = PluginStatesOf(areaId, seed);
+            var pluginStates = PluginStateListOf(areaId, seed);
             var result = LevelGenerator.Generate(files, area, seed, topologyVariant: category, labyrinthNode: node,
-                delveTerrain: areaId == "Delve_Main" ? DelveTerrain(seed) : null, pluginStates: pluginStates);
+                delveTerrain: areaId == "Delve_Main" ? DelveTerrain(seed) : null, pluginStateList: pluginStates);
             var walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));
             // The doodad stage stamps the doodads' collision into the grids (re/011 §6c).
             var doodads = new DoodadStage(files, result.Random, result.Grid, walk, []);
             doodads.Run(result.Records);
-            var heights = CellHeights.Build(result.Grid, t => files.Walk(t.Path));
+            var heights = doodads.BuildHeights(out var surfaces);
             var objects = AreaObjects.Transitions(files, result);
             // An object counts as an exit only if a player can walk up to it: a walkable cell within the walk-up range
             // of an area transition (PlayerWalk.InWalkUpRange, size 5: 13 cells).
             var exits = AreaExits.Resolve(files, result, (x, y) => WithinReach(walk.Walk, walk.Width, walk.Height, x, y, 13));
+            var questObjects = AreaObjects.TileObjects(files, result, QuestObjectTypes.IsTileQuestObject);
+            Program.GameLogicOrNull?.AddGeneratedObjects(areaId, files, result, exits.Exits, questObjects);
             // A room's waypoint line when no tile places one (The Ledge).
             if (!objects.Any(o => o.Type == GameServer.Core.Protocol.Instance.WaypointObject.MetadataPath)) objects.AddRange(AreaObjects.RoomWaypoints(result));
             var start = AreaObjects.Start(result);
@@ -584,22 +604,26 @@ public static class ServerLevels
                 $"{objects.Count} tile object(s), {doodads.Placed.Count} doodads){(start is { } st ? $", start ({st.X}, {st.Y})" : "")}, tile hash {result.Grid.Hash()}, in {clock.ElapsedMilliseconds} ms");
             ConnectionPerformance.Server("LevelGen", clock.Elapsed, areaId);
             var roomLinks = new List<PlacedLink>();
+            var spawners = AreaObjects.TileObjects(files, result, t => AreaPopulation.BossSpawners.ContainsKey(t)
+                || t.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase));
+            var roomObjects = AreaObjects.RoomObjects(result, points: true, links: roomLinks);
             return new Level(walk.Width, walk.Height, walk.Walk, heights, objects, doodads.Placed, AreaObjects.Rooms(result),
                 AreaObjects.QuestObjects(files, result), walk.Projectile)
             {
-                TileHash = result.Grid.Hash(), Milliseconds = clock.ElapsedMilliseconds, Records = result.Records,
+                TileHash = result.Grid.Hash(), Milliseconds = clock.ElapsedMilliseconds, Records = result.Records, Surfaces = surfaces,
                 // One tile slot is 23 x 23 cells (the client's tile map, TileGrid).
                 TileAt = TileLookup(result.Grid),
                 Exits = exits.Exits, Entrances = exits.Entrances, Start = start, Entrance = AreaObjects.Entrance(result),
-                TileQuestObjects = AreaObjects.TileObjects(files, result, QuestObjectTypes.IsTileQuestObject),
+                TileQuestObjects = questObjects,
                 TileLabyrinthObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/Terrain/Labyrinth/", StringComparison.Ordinal)
                     || t.StartsWith(LabyrinthTrials.StatueFolder, StringComparison.Ordinal)),
                 TileLoreObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/NPC/Info/", StringComparison.OrdinalIgnoreCase)),
                 TileDoors = AreaObjects.TileObjects(files, result, IsOrdinaryDoorType),
                 TileChests = AreaObjects.TileObjects(files, result, IsOrdinaryChestType),
-                TileBossSpawners = AreaObjects.TileObjects(files, result, AreaPopulation.BossSpawners.ContainsKey),
+                TileBossSpawners = spawners.Where(o => AreaPopulation.BossSpawners.ContainsKey(o.Type)).ToArray(),
+                TileMonsterObjects = spawners.Where(o => o.Type.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)).ToArray(),
                 Grounds = AreaObjects.Grounds(files, result),
-                RoomObjects = AreaObjects.RoomObjects(result, points: true, links: roomLinks),
+                RoomObjects = roomObjects,
                 RoomLinks = roomLinks,
                 PackRooms = AreaPopulation.PackRooms(result.Records),
                 FeatureAreas = [.. result.Records.Where(r => r.FeatureWorldArea >= 0).Select(r => (r.X * 23, r.Y * 23, (r.X + r.W) * 23, (r.Y + r.H) * 23))],
@@ -661,7 +685,7 @@ public static class ServerLevels
             && !type.Contains("/League", StringComparison.OrdinalIgnoreCase)
             && !type.Contains("TrickChest", StringComparison.OrdinalIgnoreCase));
 
-    static bool WithinReach(byte[] cells, int w, int h, int x, int y, int r)
+    internal static bool WithinReach(byte[] cells, int w, int h, int x, int y, int r)
     {
         for (int dy = -r; dy <= r; dy++)
             for (int dx = -r; dx <= r; dx++)
@@ -679,6 +703,11 @@ public static class ServerLevels
 
     // Read via GamePack directly (internally locked) so live door/quest hull lookups never race on _files.
     static DoodadHull? LoadModelHull(string model) => ModelHulls.GetOrAdd(model, static m => DoodadHull.Load(ReadText, m));
+
+    /// <summary>Height contributed by a placed model, independent of its walk and sight blockers.</summary>
+    public static HeightRectangle? ModelSurface(PlacedDoodad placement, int baseSteps) =>
+        LoadModelHull(placement.Model) is { HasHeight: true } hull
+            ? HeightRectangle.FromHull(hull, placement, baseSteps) : null;
 
     static string? ReadText(string path) => Read(path) is { } data ? GameServer.Data.Terrain.TerrainText.Decode(data) : null;
 
@@ -720,4 +749,57 @@ public static class ServerLevels
 
     // The WorldAreas row's area level (the generator's AreaInfo reads level-dependent rows); 1 without the table.
     public static int AreaLevel(string areaId) => Math.Max(1, Levels.GetValueOrDefault(areaId, 1));
+
+    // IncursionBrackets / IncursionRooms lookups for IncursionPastPlugin sub-areas (loaded from client.db once).
+    static readonly Lock IncursionGate = new();
+    static List<(int MinLevel, int WorldArea)>? _incursionBrackets;
+    static Dictionary<ushort, string>? _incursionPastArms;
+
+    static int IncursionRoomWorldAreaFor(int level)
+    {
+        var brackets = _incursionBrackets;
+        if (brackets is null)
+            lock (IncursionGate)
+            {
+                brackets = _incursionBrackets;
+                if (brackets is null)
+                {
+                    brackets = [];
+                    if (ClientTables.Has("IncursionBrackets"))
+                        foreach (var row in ClientTables.Table("IncursionBrackets"))
+                            if (row.IntOrNull("Incursion_WorldAreasKey") is int wa && wa >= 0)
+                                brackets.Add((row.IntOrNull("MinLevel") ?? 0, wa));
+                    _incursionBrackets = brackets;
+                }
+            }
+        int found = -1;
+        foreach (var (min, wa) in brackets)
+            if (min <= level) found = wa;
+        return found >= 0 ? found : brackets.Count > 0 ? brackets[0].WorldArea : -1;
+    }
+
+    static readonly Lazy<Dictionary<ushort, (string Id, string Path)>> TempleRooms = new(() =>
+        ClientTables.TableOrEmpty("IncursionRooms").Where(r => r.IntOrNull("HASH16") is > 0 and <= ushort.MaxValue)
+            .ToDictionary(r => (ushort)r.Int("HASH16"), r => (r.Text("Id") ?? "", r.Text("PresentARMFile") ?? "")));
+
+    static string? IncursionPastArmFor(ushort roomHash)
+    {
+        var arms = _incursionPastArms;
+        if (arms is null)
+            lock (IncursionGate)
+            {
+                arms = _incursionPastArms;
+                if (arms is null)
+                {
+                    arms = [];
+                    if (ClientTables.Has("IncursionRooms"))
+                        foreach (var row in ClientTables.Table("IncursionRooms"))
+                            if (row.IntOrNull("HASH16") is int h and > 0 and <= ushort.MaxValue
+                                && row.TextOrNull("PastARMFile") is { Length: > 0 } arm)
+                                arms[(ushort)h] = arm;
+                    _incursionPastArms = arms;
+                }
+            }
+        return arms.GetValueOrDefault(roomHash);
+    }
 }

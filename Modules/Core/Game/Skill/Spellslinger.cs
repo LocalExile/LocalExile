@@ -41,6 +41,8 @@ public static partial class Game
             int Get(uint id) => gem.Stats.GetValueOrDefault(id) + sources.GetValueOrDefault(id);
             if (reserveLife && (Get(Stat.BaseSkillNoLifeReservation) != 0 || Get(Stat.SkillNoLifeReservation) != 0)) continue;
             var factor = gem.Supports.Aggregate(1m, static (cost, modifier) => cost * modifier.CostMultiplier / 100m);
+            if (!reserveLife)
+                factor *= Math.Max(0m, 1m + Get(Stat.SpellslingerManaReservationPlusPct) / 100m);
             long efficiency = (reserveLife ? player.Pools.LifeReservationEfficiencyPct : player.Pools.ManaReservationEfficiencyPct)
                 + (long)context.Efficiency;
             int percent = (int)Math.Clamp(decimal.Round(decimal.Floor(price.ManaPercent * factor) * 100m
@@ -88,13 +90,20 @@ public static partial class Game
             if (CooldownForSkill(player, skillId) is not { } cooldown)
             {
                 if (TriggerGuardSpell(player, gem)
-                    && now >= LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect))
+                    && TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now))
                     TryReleaseAutomaticPayload(player, session, skillId, gem, support, aim, Current, now, SpellslingerEffect, out _);
                 continue;
             }
-            var release = PrepareTriggeredPayload(player, session, skillId, aim, Current);
+            CooldownUseTicket? ticket = null;
+            var release = PrepareTriggeredPayload(player, session, skillId, aim, Current, options: new()
+            {
+                FrostblinkRecovery = bonus =>
+                {
+                    if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, skillId, use, bonus);
+                },
+            });
             if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
-                    out var ticket, null, true, null, skillId, Current,
+                    out ticket, null, true, null, skillId, Current,
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, gem.Effect) != true) continue;
             ticket.CommitNativeUse(player, skillId);

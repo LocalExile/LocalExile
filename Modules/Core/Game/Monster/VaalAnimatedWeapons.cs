@@ -51,6 +51,25 @@ public static partial class Game
         }
     }
 
+    sealed record VaalWeaponSource(uint Id, (int X, int Y) At, WorldItemObject? Ground, BladefallTrarthusState? Blades);
+
+    static IEnumerable<VaalWeaponSource> VaalWeaponSources(Player player, SupportedGem gem, (int X, int Y) aim, double radius)
+    {
+        var definition = SummonData.Find("VaalAnimateWeapon")!;
+        foreach (var (id, ground) in player.Instance.Ground.Within(aim.X, aim.Y, radius,
+            ground => AnimatedItemSlot(player, definition, gem, ground.Item) != 0))
+        {
+            var origin = player.Instance.Ground.Origin(id);
+            if ((origin.Shared || ReferenceEquals(origin.By, player)) && !player.Instance.Ground.AllocatedToOther(id, player))
+                yield return new(id, (ground.GridX, ground.GridY), ground, null);
+        }
+        double now = AreaTime(player);
+        foreach (var state in player.LingeringBladeSources)
+            foreach (var blade in state.Blades)
+                if (blade.Landed == 0 && blade.Gone > now && Dist(aim, blade.At) <= radius)
+                    yield return new(blade.Id, blade.At, null, state);
+    }
+
     static async Task<bool> ReleaseVaalWeapons(Player player, ushort source, SupportedGem gem, (int X, int Y) aim, Func<bool> current)
     {
         // The client supplies no radius for its ground search. Use the ordinary animated-item pickup radius.
@@ -59,29 +78,15 @@ public static partial class Game
         int cap = Math.Min(SummonLimit(player, definition, gem),
             GolemStat(gem.Stats, Stat.VaalAnimateWeaponRaiseUpToXWeaponsAsUniques));
         if (cap <= 0) return false;
-        var candidates = new List<(uint Id, (int X, int Y) At, WorldItemObject? Ground, BladefallTrarthusState? Blades)>();
-        {
-            double now = AreaTime(player);
-            foreach (var (id, ground) in player.Instance.Ground.Within(aim.X, aim.Y, searchRadius,
-                ground => AnimatedItemSlot(player, definition, gem, ground.Item) != 0))
-            {
-                var origin = player.Instance.Ground.Origin(id);
-                if ((origin.Shared || ReferenceEquals(origin.By, player)) && !player.Instance.Ground.AllocatedToOther(id, player))
-                    candidates.Add((id, (ground.GridX, ground.GridY), ground, null));
-            }
-            foreach (var state in player.LingeringBladeSources)
-                foreach (var blade in state.Blades)
-                    if (blade.Landed == 0 && blade.Gone > now && Dist(aim, blade.At) <= searchRadius)
-                        candidates.Add((blade.Id, blade.At, null, state));
-        }
-        if (candidates.Count == 0) return true;
+        var candidates = VaalWeaponSources(player, gem, aim, searchRadius).OrderBy(entry => Dist(aim, entry.At)).ToArray();
+        if (candidates.Length == 0) return true;
         double duration = SummonDuration(player, definition, gem);
         int minimum = GolemStat(gem.Stats, Stat.VaalAnimateWeaponMinimumLevelRequirement);
         int maximum = GolemStat(gem.Stats, Stat.AnimateItemMaximumLevelRequirement);
         using var weapons = RollVaalWeapons(player, minimum, maximum).GetEnumerator();
         int summoned = 0;
         Item? replacement = null;
-        foreach (var entry in candidates.OrderBy(entry => Dist(aim, entry.At)))
+        foreach (var entry in candidates)
         {
             if (!current()) return false;
             if (replacement is null)

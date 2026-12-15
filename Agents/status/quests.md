@@ -10,7 +10,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   coming within 60 cells of Hillock sets `a1q1-SeenHillock` ("Kill Hillock");
   Hillock has the boss life bar at the top of the screen once he aggroes (StateMachine `boss_life_bar`, 0x2bc), unique
   life (311 at level 1) and a second stage: at half life he pulls out his sword (ZombieBossExtract, Transitionable → 2)
-  and heals at its extracted contact (~750 ms), with separate 3 s recovery; the force wall stands across the
+  and heals at its extracted contact (~750 ms), with separate 3 s recovery (only the Uber variant also summons
+  zombies then, poewiki Hillock); the force wall stands across the
   way to the gate until he dies, and the server closes the way on its own walk map too (`QuestBarriers`), so its
   position estimate stops where the client stops; his death levels the character to 2, removes the wall, transitions
   the Doorman (`Metadata/NPC/Act1/Doorman`, state 1 → 3) and creates the gate
@@ -43,6 +44,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Hailrake's drop is a rule of the engine's table, the chest's flags and hand-in its `.it` Quest component's.
   Code: `MercyMission.cs`, `Act1.cs`, `QuestItems.cs`, `QuestRewardCatalog.cs`.
   Docs: [12](../docs/protocol/12-quests.md) §7.
+- The Dweller's death brings the boat in his arena; it leads to The Submerged Passage's end, by the way to The Ledge.
+- Surviving Cruel Labyrinth essences return in the next [trial](../docs/game/labyrinth-trials.md).
+
 ## Partly working
 
 - The quest engine and all of Act 1 on it, checked by the Act 1 oracle and not yet played with the client on the
@@ -74,6 +78,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - a1q2 "The Caged Brute": Brutus spawns in the Warden's
   section (`mapboss2`) with intro and chain-hook dialogue; Piety spawns in her room (`PietyPrison`) and plays her
   monologue on `SeenPietyPrison`; his death creates the exit to Prisoner's Gate, entered; Tarkleigh's reward is claimed.
+  The Warden's Chambers door beside him stays sealed until he dies (verified live).
   Docs: [12](../docs/protocol/12-quests.md) §9.
 - a1q6 "The Marooned Mariner": Fairgraves stands on his
   ship; "Marooned" gives the quest; the slave girl's chest in The Ship Graveyard Cave drops the Allflame; "Thank You"
@@ -121,7 +126,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Acts 4, 5 and 6 (live 2026-10-30, seed 1, on the engine before the modules: a fresh Witch from `/quest_preset
   Act3Complete`, the campaign runner unattended; on the modules checked by the oracle, not yet with the client): a4q2
   (Voll, Deshret's Banner, the seal opens the Mines), a4q6 (Deshret's spirit, the book), a4q3 and a4q4 (Dialla at the
-  Rapture, Kaom, Daresso, both Eyes handed in), a4q5 (the Rapture Device, Piety in the Belly and her talk, the three
+  Rapture, Kaom, Daresso, both Eyes handed in), a4q5 (the Rapture Device, Piety in the Belly (the Abomination's body
+  leaves as she turns back) and her talk, the three
   guardians' organs in one click to open the Black Core), a4q1 (Malachai's second form at the second arena's boss point, the withered Dialla opening the Ascent,
   her reward), a5q1a (the Resonator), a5q1b, a5q3, a5q2, a5q4 (the Templar Courts door, Avarius → Innocence, Sin's talk,
   the arena shortcut after Innocence falls in that instance, burnt Oriath's exits to their own versions of the areas), a5q5 (Bannon, Utula), a5q7 (the relic cases, one click) and
@@ -136,8 +142,10 @@ Part of [Status](../Status.md); what to build next in this area is in
    (75/50/25% life gates, flood, tide, storm, defensive stance, minions and boss life bar): all three floods,
    tide buff entry/exit, combat and the post-kill Act 7 transition were verified live 2026-11-06.
    A party member can finish while the instance host stays at the entrance or dies; late joins retain valid packets.
-  The Belly side door and the four arena entrances open (the doors go when used or their guardian dies). Malachai's
-  first form retreats at 70% life. His second form starts at 92% in the next arena, and his portal returns to Highgate.
+  The Belly side doors and the wall to The Harvest open in place with their animation and stay open (when used, after
+  Piety's talk); the four arena doors go when their guardian dies. Malachai's
+  first form retreats after Piety is cleansed at 75% and 50% life. His second form starts at 92% in the next arena.
+  Hearts open at 70%, 40% and 20%, each restoring 30% of his maximum life. His portal returns to Highgate.
   The Ossuary `PurityBox` triggers a skeleton ambush and its lever opens the passage after the Sign is taken.
   Control Blocks spawns `DestroyedOriathObstructions` after `a5q4-KilledBoss`.
   Original-server timing and damage comparison remain pending. Driver: `scripts/dev/campaign/quests/a[456]q*.py`.
@@ -145,8 +153,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [12](../docs/protocol/12-quests.md) §13–15; [act 4](../docs/game/campaign/act4.md),
   [act 5](../docs/game/campaign/act5.md), [act 6](../docs/game/campaign/act6.md).
 - The Pantheon: all 12 gods unlock from their boss kills, C→S 0x1ee saves and publishes major/minor choices, every god
-  power and upgrade stat evaluates in combat/recovery/flasks, Divine Vessels capture souls in maps into the Map Device,
-  and Sin's `UnlockPantheonPowerFromItem()` consumes filled vessels and opens the panel (not checked live).
+  power and upgrade stat evaluates in combat/recovery/flasks, Divine Vessels capture souls into the Map Device when the
+  owner is in the map at the boss kill, and Sin's `UnlockPantheonPowerFromItem()` consumes filled vessels and opens the
+  panel (not checked live).
   Code: `Modules/Core/Player/Pantheon`, Gateway `Player/PantheonCatalog.cs`, `World/MapDevice.cs`, Core
   `InstancePantheon.cs`.
   Docs: [pantheon](../docs/game/campaign/pantheon.md).
@@ -158,7 +167,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Den), a7q1 (Greust), a7q8, a7q9, a7q7 (seven scattered Fireflies, unopened chests remain targetable; native
   pickup checked; Yeena burns the webs), a7q6, a7q4 (Arakaali's entrance lands inside the arena, the bridge into
   Act 8); a8q1, a8q5, a8q4, a8q6, a8q7 (the legion's multi-kill), a8q3 and a8q2 (both orbs at the fight starter,
-  Solaris and Lunaris, the bridge exit into Act 9); a9q3 (the mummy event), a9q5 (the Bottled Storm carried to the
+  Sin arrives after both Solaris and Lunaris fall, the bridge exit into Act 9); a9q3 (the mummy event),
+  a9q5 (the Bottled Storm carried to the
   barrier, Shakari retreats at 65% life and resumes in her second arena, and the last Oasis gate is the checkpoint),
   a9q4, a9q2 (the feather to Irasha), a9q1
   (both ingredients in one click, the membrane, the three spirit gauntlets, the Trinity, Lilly's voyage); a10q1 (Plaguewing comes near Bannon), a10q6, a10q4, a10q5, a10q2
@@ -183,6 +193,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `maven_boss` real witnessing and Crucible flow, `tangle` and `cleansing_fire` Eldritch influence, Altars, and 28-map
   trackers, `ThreadsOfTheOriginator` and `Colourful Roses` Zana/Eagon Memory Tears, Astrolabes, Memory Vaults, 3.29
   Atlas Anomalies, all nine Atlas Books of Skill, and Merciless/Eternal Labyrinth (`labyrinth_a11`).
+  Map Labyrinth trials drop an Offering at the end plaque. Both exits return to the original map instance.
   Code: `Modules/Core/World/Atlas/`, `Modules/Core/World/QuestObjects/Acts/Act11.cs`, `NpcScripts.cs`.
   Docs: [21](../docs/protocol/21-hideouts.md).
 
@@ -190,6 +201,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their first arrival starts lying down, facing the room's fitted start direction, and the first click plays getup
   in place. The introduction is saved once and does not reset progressed characters.
   Other players in the instance see the character standing throughout.
+  Logging back in to the same Strand instance finds the class weapon where it lay; it is not put down a second time.
   A first click on an object gets the character up the same way, instead of walking to it.
   That follows the client's own server code and has not been checked in the client yet.
   A Gateway regression covers the get-up echo and retry, both room-angle formulas and the wake-up bytes alongside
@@ -217,6 +229,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Direct and area hits leave the dialogue leader available until the instance starts a fight.
   An allied leader accepts both rivals' amulets for the reward, then offers the Apex; killing all three leads to Eramir.
   Bandit respec uses the Book of Reform recipe (20 Regrets + amulet) and right-click flag, stat and passive swap.
+  `/passives` names the current bandit choice.
 - Characters whose activated waypoints carry a quest flag as an access flag (a1q1's Hillock for the Coast) skip that
   flag's world changes: with OfflineWitch, The Twilight Strand's wall was not created and its gate stood open.
 - Merveil's Caverns Trick Chests (`AmarissaTrickChest` in `1_1_11_1`, `AmbrosiaTrickChest` in `1_1_11_2`) spawn in

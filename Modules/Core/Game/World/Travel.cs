@@ -32,12 +32,47 @@ public static partial class Game
         }
     }
 
+    // Controller interaction can arrive without the mouse press bit. Suppress repeats only while this
+    // target's walk or dialogue is still current. A cancelled walk must allow another attempt.
+    static readonly RuleTable<Player, ObjectInteraction> ObjectInteractions = new();
+
+    internal sealed class ObjectInteraction : IDisposable
+    {
+        internal readonly uint Target;
+        internal readonly int Action;
+        internal volatile bool Ended;
+
+        internal ObjectInteraction(Player player, uint target, int action)
+        {
+            (Target, Action) = (target, action);
+            ObjectInteractions.AddOrUpdate(player, this);
+        }
+
+        public void Dispose() => Ended = true;
+    }
+
+    internal static bool RepeatedInteraction(Player player, uint target) =>
+        target != 0 && (player.TalkingTo == target || ObjectInteractions.TryGetValue(player, out var pending)
+            && !pending.Ended && pending.Target == target && pending.Action == player.ActionCount);
+
+    static ushort InteractionSkill(Player player, uint target, ushort skill)
+    {
+        if (skill == 0)
+            lock (player.Npcs)
+                if (player.Npcs.ContainsKey(target)) return 0x266;
+        // An unbound attack on a breakable needs the chest walk and open, even in lockstep.
+        return skill is 0 or SkillCatalog.FirstSkillId && !player.Area.Monsters.ContainsKey(target)
+            && CampaignChests.Contains(player, target, breakableOnly: true) ? (ushort)0x266 : skill;
+    }
+
     // An area transition click. Plain: change area (0x2b4 now, the move itself once the client acknowledges with 0x2cd).
     // With Ctrl: list the destination's instances (0xae) for the client's instance chooser.
     public static async Task OnUseObject(Player player,
         InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (PlayerActionBlocked(player, requestedAt, AreaTime(player))) return;
+        ushort skill = InteractionSkill(player, use.TargetId, use.SkillId);
+        if (skill != use.SkillId) use = use with { SkillId = skill };
         if (SkillsFor(player).IsGemSkill(use.SkillId))
         {
             var requested = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
@@ -123,9 +158,9 @@ public static partial class Game
                 actionToken: cooldownUse?.ActionToken, cooldownUse: cooldownUse);
             return;
         }
+        if (SkillsFor(player).IsGemSkill(use.SkillId) && await AnimateObject(player, use, requestedAt)) return;
         if (player.Instance.Ground.Get(use.TargetId) is { } ground)
         {
-            if (await AnimateGroundItem(player, ground, use, requestedAt)) return;
             if (await GameEvents.AnyGroundItemUse(player, use.TargetId, ground, use, requestedAt)) return;
             await PickUpGroundItem(player, use.TargetId, ground, use, requestedAt);
             return;
@@ -170,7 +205,7 @@ public static partial class Game
         ushort dest = transition.DestinationHash16;
         // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
-            || MalachaiEncounter.IsGateLocked(player, transition))
+            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)}: closed " +
                 $"(quest flag {TransitionFlag(player, transition)})");
@@ -182,11 +217,28 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
-        if (!PlayerWalk.InWalkUpRange(stop, (transition.GridX, transition.GridY), AreaTransitionObjectSize))
+        // An exit may stand where nobody walks: The Flooded Depths' boat floats 14 cells from the nearest floor, and
+        // Craiceann's Cove's crab_entrance sits 20 cells into rock (reached from its nearest walkable cell, where its pair
+        // also puts an arriving player).
+        if (!PlayerWalk.InReach(stop, (transition.GridX, transition.GridY), AreaTransitionObjectSize, player.Layout.Walkable)
+            && !PlayerWalk.InWalkUpRange(stop, player.Layout.Near((transition.GridX, transition.GridY)), AreaTransitionObjectSize))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
             return;
         }
+        if (PromenadeGarden.Entrance(player.Layout, transition))
+        {
+            if (!PromenadeGarden.Unlocked(player))
+            {
+                await PromenadeGarden.Locked(player);
+                await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                    still: () => PlayerActionCurrent(player, action));
+                return;
+            }
+            await CampaignDoors.OpenGardenDoor(player, action);
+            if (!PlayerActionCurrent(player, action)) return;
+        }
+        if (await UseLinkedAreaGate(player, transition, action)) return;
         // A gate within the area (a map's boss arena): next to its pair, in the same instance.
         if (transition.TeleportTo is { } pair)
         {
@@ -198,7 +250,7 @@ public static partial class Game
                 RememberLocalGateCheckpoint(player, transition, stop, (tx, ty));
             }
             await SendTransitionFade(player, (tx, ty), $"the gate 0x{use.TargetId:x}");
-            if (await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty),
+            if (await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 player through the gate 0x{use.TargetId:x} to ({tx}, {ty}), destination gate at ({pair.X}, {pair.Y})",
                 still: () => PlayerActionCurrent(player, action)))
                 await GameEvents.RunLocalGateUsed(player);
@@ -222,6 +274,154 @@ public static partial class Game
         transfer ??= new PendingTransfer(dest, 0, false)
         { ArrivalEntrance = AreaTransitionCatalog.PairedEntrance(player.Layout.Hash, dest, transition.Entrance) };
         await ChangeArea(player, transfer, use.ToString());
+    }
+
+    public const string MapTrialComplete = "map_labyrinth_trial_complete";
+
+    static bool IsMapTrial(string area) => LabyrinthTrials.For(area) is { } trial && LabyrinthTrials.Tier(trial) == 4;
+
+    static bool IsMapTrialReturn(Player player, AreaTransitionObject gate) =>
+        gate.SourceType == LabyrinthTrials.MapTrialReturnGate
+        || gate.SourceType == LabyrinthTrials.MapTrialGate && IsMapTrial(player.Layout.Id);
+
+    static CustomReturnOrigin? MapTrialOrigin(Player player) =>
+        CustomReturnOrigins.GetValueOrDefault((player.Layout.Hash, player.InstanceNumber)) is { PlaceEntrancePortal: false } origin
+            ? origin : null;
+
+    internal static void PrepareMapTrialReturn(Player player)
+    {
+        if (MapTrialOrigin(player) is not { } origin) return;
+        CustomReturnInstanceKeys.GetValue(player.Instance, _ => new CustomReturnKey(player.Layout.Hash, player.InstanceNumber));
+        foreach (var (id, gate) in player.Layout.AreaTransitions.Where(g => IsMapTrialReturn(player, g.Transition)).ToArray())
+            player.ReplaceAreaTransition(id, gate with { DestinationHash16 = origin.Area });
+    }
+
+    sealed class LinkedAreaVisit
+    {
+        public ulong TrialInstance;
+        public TaskCompletionSource<ulong>? InFlight;
+    }
+
+    static readonly Store<InstanceState, System.Collections.Concurrent.ConcurrentDictionary<ushort, LinkedAreaVisit>> LinkedAreaVisits = new();
+
+    static async Task<bool> UseLinkedAreaGate(Player player, AreaTransitionObject gate, int action)
+    {
+        if (IsMapTrialReturn(player, gate))
+        {
+            if (MapTrialOrigin(player) is not { } origin) return true;
+            bool gone = origin.Instance != 0 && await AreaInstances.Gone(player, origin.Area, origin.Instance);
+            if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                return true;
+            PendingTransfer transfer;
+            if (!gone)
+                transfer = new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y));
+            else if (MapDevices.IsMapArea(origin.Area))
+            {
+                await Send(player, InstanceChat.ChatLine("The map instance has expired."), "map trial return fallback");
+                transfer = ExpiredMapFallbackTransfer(player);
+            }
+            else
+                transfer = new PendingTransfer(origin.Area, 0, false, AtSpawn: true);
+            await ChangeArea(player, transfer, "return from the map Labyrinth trial");
+            return true;
+        }
+
+        if (gate.SourceType != LabyrinthTrials.MapTrialGate || player.InstanceNumber == 0) return false;
+        ushort destination = gate.DestinationHash16;
+        // The trial has no map run of its own. Keep the opener's chance with the shared return
+        // origin, so another player can trigger the plaque after the opener has left.
+        var mods = MapModsOf(player);
+        int upgrade = mods?.Get(Stat.MapLabyrinthTrialGivesUpgradedOffering) > 0 ? 100
+            : mods?.Get(Stat.MapUpgradeLabyrinthTrialChancePct) ?? 0;
+        var visit = LinkedAreaVisits.GetValue(player.Instance, _ => new()).GetOrAdd(destination, _ => new());
+        ushort parentArea = player.Layout.Hash;
+        ulong parentInstance = player.InstanceNumber;
+        (int X, int Y) returnAt = player.Layout.Walkable?.Invoke(gate.GridX, gate.GridY) == false
+            ? player.Layout.Near((gate.GridX, gate.GridY))
+            : (gate.GridX, gate.GridY);
+
+        while (true)
+        {
+            if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                return true;
+
+            ulong existing;
+            TaskCompletionSource<ulong>? pending;
+            TaskCompletionSource<ulong>? created = null;
+            lock (visit)
+            {
+                existing = visit.TrialInstance;
+                pending = visit.InFlight;
+                if (existing == 0 && pending is null)
+                {
+                    created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    visit.InFlight = created;
+                }
+            }
+
+            if (existing != 0)
+            {
+                if (await AreaInstances.Gone(player, destination, existing))
+                {
+                    await Send(player, InstanceChat.ChatLine("The instance has expired."), "linked area entry unavailable");
+                    return true;
+                }
+                if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                    return true;
+                await ChangeArea(player, new PendingTransfer(destination, existing, New: false), "enter the map Labyrinth trial");
+                return true;
+            }
+
+            if (pending is not null)
+            {
+                await pending.Task;
+                continue;
+            }
+
+            void CompleteInFlight(ulong instanceId)
+            {
+                lock (visit)
+                {
+                    if (instanceId != 0 && visit.TrialInstance == 0)
+                        visit.TrialInstance = instanceId;
+                    if (ReferenceEquals(visit.InFlight, created))
+                        visit.InFlight = null;
+                }
+                created!.TrySetResult(instanceId);
+            }
+
+            bool handedOff = false;
+            try
+            {
+                if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                    return true;
+                var transfer = new PendingTransfer(destination, 0, New: true)
+                {
+                    Done = response =>
+                    {
+                        ulong inst = response.Ok ? response.Instance : 0;
+                        if (inst != 0)
+                            RecordCustomReturnOrigin(destination, inst, parentArea, parentInstance,
+                                returnAt.X, returnAt.Y, placeEntrancePortal: false, trialUpgradeChance: upgrade);
+                        CompleteInFlight(inst);
+                    },
+                };
+                _ = player.Connection.Ended.Task.ContinueWith(_ => CompleteInFlight(0), TaskScheduler.Default);
+                handedOff = true;
+                await ChangeArea(player, transfer, "enter the map Labyrinth trial");
+                return true;
+            }
+            catch
+            {
+                CompleteInFlight(0);
+                throw;
+            }
+            finally
+            {
+                if (!handedOff || player.Closed || player.Character.HardcoreDeathRecorded)
+                    CompleteInFlight(0);
+            }
+        }
     }
 
     static bool GroundPlaceableGemSkill(Player player, ushort skillId)
@@ -378,7 +578,7 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || (still is not null && !still())) return false;
             using (ProjectileMutation(player))
                 player.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(player));
-            return await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, to.X, to.Y),
+            return await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 player through {through} to ({to.X}, {to.Y})", still: still);
         }
         finally
@@ -664,7 +864,9 @@ public static partial class Game
         string tag = room.Room.Tag ?? "";
         if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
             || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
-            || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            || file.Contains("entry", StringComparison.OrdinalIgnoreCase)
+            || !RoomHasBossSpawnPoint(room) && (tag.Contains("entrance", StringComparison.OrdinalIgnoreCase)
+                || tag.Contains("entry", StringComparison.OrdinalIgnoreCase)))
             return false;
         // Act 9 The Rotting Core (2_9_10_2): boss_2.arm is the safe Sin/Lilly Black Core hub room, not a boss arena.
         if (layout.Id == DepravedTrinity.Area && file.Equals("boss_2", StringComparison.OrdinalIgnoreCase))
@@ -857,9 +1059,21 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} waypoint out of reach from ({stop.X}, {stop.Y})");
             return;
         }
+        bool Current()
+        {
+            if (!PlayerActionCurrent(player, action)) return false;
+            if (use.TargetId == WaypointCatalog.ObjectId)
+                return HideoutCatalog.ByArea(player.Layout.Hash) is null
+                    || player.HideoutEditor.TryGet(use.TargetId, out _);
+            lock (player.HideoutDoodads)
+                return player.HideoutDoodads.TryGetValue(use.TargetId, out var skin)
+                    && HideoutStationSkin(skin.Type) == "waypoint"
+                    && (skin.X, skin.Y) == (waypoint.GridX, waypoint.GridY);
+        }
+        if (!Current()) return;
         await ActivateWaypoint(player, "clicked");
-        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, WaypointCatalog.ObjectId),
-            "0x007b open the World panel for waypoint travel", still: () => PlayerActionCurrent(player, action));
+        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.WorldPanelUi, use.TargetId),
+            "0x007b open the World panel for waypoint travel", still: Current);
     }
 
     // Activates this area's waypoint for the character (saved, added to the saved ones) and tells the client: a new 0x4c with
@@ -962,11 +1176,12 @@ public static partial class Game
                 || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
             own.Add("IsMapOwner");
         // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
-        if (GameEvents.RunAreaQuestFlags(player) is { } granted) own.UnionWith(granted);
+        var granted = GameEvents.RunAreaQuestFlags(player);
+        if (granted is not null) own.UnionWith(granted);
         lock (player.Character.Waypoints)
             return [.. WaypointCatalog.Areas.Entries.Where(e => player.Character.Waypoints.Contains(e.Id)).SelectMany(e => e.AccessFlags ?? [])
                 .Concat(player.Character.Visited.Concat(player.Character.Waypoints).SelectMany(id => WaypointCatalog.Visits.For(id)))
-                .Concat(Quests.Rows(own.Where(f => inOwnHideout || player.Layout.Hash == StashCatalog.DelveHub || f != Quests.ThisIsMyHideout)))
+                .Concat(Quests.Rows(own.Where(f => inOwnHideout || player.Layout.Hash == StashCatalog.DelveHub || f != Quests.ThisIsMyHideout || granted?.Contains(f) == true)))
                 .Distinct().Order()];
     }
 
@@ -1050,6 +1265,14 @@ public static partial class Game
         if (player.Layout.Hash == hideout.AreaHash16 && OwnHideout(player)) { Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: already in the {hideout.Name}"); return; }
         await ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
             { TransitionType = transitionType }, $"{why}: {hideout.Name}");
+    }
+
+    // The World panel opens only from the area's waypoint (Travel.UseWaypoint sends its object id with 0x7b kind 0);
+    // the Hideout pin is accepted while that waypoint is still in reach, not from anywhere in the area.
+    static bool AtWaypoint(Player player, uint waypointObject)
+    {
+        if (waypointObject != WaypointCatalog.ObjectId || player.Layout.Waypoint is not { } waypoint) return false;
+        return PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (waypoint.GridX, waypoint.GridY), WaypointObjectSize);
     }
 
     // C→S 0x17a: visit a named character's hideout (self, same party, friend, or invited via 0x179).
@@ -1168,13 +1391,17 @@ public static partial class Game
 
     public static HideoutScene? HideoutFurniture(Player player) => player.Furniture ??=
         HideoutCatalog.ByArea(player.Layout.Hash) is { } hideout && HideoutCatalog.Default is { } fallback
-            ? WithMapDevice(player, HideoutEditing.Apply(HideoutScene.Build(hideout, fallback, player.Layout.Walkable), SavedHideoutPlacements(player))) : null;
+            ? BuildHideoutFurniture(player, hideout, fallback) : null;
 
-    // The map device variant the owner placed from the Decorations panel, at the device's saved place (one saved before
-    // the server refused its type keeps the template's device).
-    static HideoutScene WithMapDevice(Player player, HideoutScene scene)
+    static HideoutScene BuildHideoutFurniture(Player player, HideoutCatalog.Hideout hideout, HideoutCatalog.Hideout fallback)
     {
-        if (AccountMapDevice(player) is not { } d || HideoutCatalog.DoodadByHash(d.Hash) is not ({ } type, var models)
+        var saved = SavedHideoutPlacements(player);
+        var variant = AccountMapDevice(player);
+        var template = HideoutScene.Build(hideout, fallback, player.Layout.Walkable,
+            variant is null && saved?.ContainsKey(MapDeviceKey) != true ? DeviceOffsets : null);
+        var scene = HideoutEditing.Apply(template, saved);
+        // An older save with an unsupported variant keeps the template's device at the saved position.
+        if (variant is not { } d || HideoutCatalog.DoodadByHash(d.Hash) is not ({ } type, var models)
             || !ServableMapDevice(type)) return scene;
         string? model = models is { Length: > 0 } ? models[Math.Clamp((int)d.Variation, 0, models.Length - 1)] : null;
         return scene with { Device = scene.Device with { Name = "Map Device", Hash = d.Hash, Type = type, Model = model,
@@ -1223,6 +1450,12 @@ public static partial class Game
             t.Done?.Invoke(new() { Ok = false, Error = "cannot change area while dead" });
             return;
         }
+        if (LeceHandshake.Refusal(player, t.Area) is { } modArea)
+        {
+            t.Done?.Invoke(new() { Ok = false, Error = modArea });
+            await PlayerOf(player).Tell(modArea);
+            return;
+        }
         foreach (var check in GameEvents.TravelRefusal.For(player))
             if (check(player, t) is { } refusal)
             {
@@ -1242,7 +1475,7 @@ public static partial class Game
             await Game.SendWorldRemoval(player, id, $"0x02bd remove projectile 0x{id:x} (leaving area)",
                 still: () => !player.Closed);
         if (player.Closed || player.Character.HardcoreDeathRecorded || !ReferenceEquals(player.PendingTransfer, t)) return;
-        await Send(player, InstanceTransfer.ChangeArea(t.Area), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
+        await Send(player, InstanceTransfer.ChangeArea(t.Area, t.LoadingScreen), $"0x02b4 change area to 0x{t.Area:x4} ({why})");
         // If the client never acknowledges, move it anyway after a moment.
         _ = AreaFrames.Start(async () => { await AreaDelayCore(player, 2, default, playerOwned: true); if (ReferenceEquals(player.PendingTransfer, t)) await RunTransfer(player, t); });
     }
@@ -1382,6 +1615,8 @@ public static partial class Game
                     if (resumeVitals) ResumeVitalsAfterFailedTransfer(player);
                     player.ResumeAfterFailedTransfer();
                     await SendCancelChangeArea(player);
+                    if (failure.Error == ControlResponse.SinglePlayerInstanceFull)
+                        await player.Commands!.Reply(ControlResponse.SinglePlayerInstanceFull);
                     await GameEvents.RunTransferFailed(player);
                 }
                 foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
@@ -1408,21 +1643,38 @@ public static partial class Game
         string characterName = CharacterName(player);
         string? league = player.Character.League;
         string? leagueForm = player.Character.LeagueForm;
+        bool foreignOwner = !string.IsNullOrWhiteSpace(t.InstanceOwner)
+            && !string.Equals(t.InstanceOwner, characterName, StringComparison.OrdinalIgnoreCase);
+        // A copy of an instance (InstanceCopy) is a new instance at the source's seed, with the source's composed area.
+        var copy = t.New && t.Instance == 0 ? t.CopyOf : null;
+        // A new instance that keeps the one the player leaves open (PendingTransfer.HoldsPrevious).
+        bool holds = t.New && t.Instance == 0 && !foreignOwner && t.HoldsPrevious;
+        uint seed = copy is { Seed: not 0 } && t.Seed == 0 ? copy.Seed : t.Seed;
+        if (copy is not null && (copy.Source.KeptAreaStats is null || seed == 0 || foreignOwner))
+        {
+            string reason = foreignOwner ? "cannot copy into another character's instance" : "nothing to copy";
+            var fail = new ControlResponse { Ok = false, Error = reason };
+            Console.WriteLine($"[gateway] {remote} transfer refused: {(foreignOwner ? reason : "the instance to copy has no composed area or seed")}");
+            await FailOnFrame(fail, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
+            return;
+        }
+        var transferMap = t.Map ?? copy?.Source.Map;
 
         // Run Auth's transfer request off the area frame so other players keep stepping and a disconnect that stops
         // AreaFrames.Drive() still releases any newly issued ticket.
         ControlResponse r;
+        var request = new ControlRequest
+        {
+            Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = seed,
+            Owner = t.InstanceOwner, HoldsSource = holds, SinglePlayer = transferMap?.Mods.Get(Stat.MapSoloMode) > 0,
+        };
         try
         {
-            r = await call(new ControlRequest
-            {
-                Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = join != 0 ? join : t.Instance, New = t.New, Seed = t.Seed,
-                Owner = t.InstanceOwner,
-            }).ConfigureAwait(false);
-            // The party member's instance may be gone or closed to this player: the default choice then.
-            if (join != 0 && !r.Ok)
-                r = await call(new ControlRequest { Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = t.Seed, Owner = t.InstanceOwner }).ConfigureAwait(false);
-            else if (join != 0) Console.WriteLine($"[gateway] {remote} transfer: joins party instance {join}");
+            r = await call(join != 0 ? request with { Instance = join } : request).ConfigureAwait(false);
+            // A vanished or inaccessible party instance falls back to the default destination. A full Valdo map refuses entry.
+            if (join != 0 && !r.Ok && r.Error != ControlResponse.SinglePlayerInstanceFull)
+                r = await call(request).ConfigureAwait(false);
+            else if (join != 0 && r.Ok) Console.WriteLine($"[gateway] {remote} transfer: joins party instance {join}");
         }
         catch (Exception ex)
         {
@@ -1445,18 +1697,54 @@ public static partial class Game
             await FailOnFrame(fail, restoreSession: hcDead, resumeVitals: hcDead).ConfigureAwait(false);
             return;
         }
+        // A copy fills the new instance before anyone can be sent to it: a new instance of the same area at the source's
+        // seed, which has not composed its own area yet.
+        bool copyMismatch = copy is not null && (r.Area != t.Area || r.Seed != seed || r.IsTown);
+        bool copyFailed = copyMismatch;
+        try
+        {
+            // The new instance holds the one the player leaves only when Auth holds it too (Auth keeps both alike); a copy
+            // that will be refused creates no holder here.
+            InstanceState? destination = holds && r.Holds != 0 && r.Holds == player.InstanceNumber && !r.IsTown && !copyMismatch
+                ? Program.Instances.Prepare(r.Instance, r.Created, soloOwner, holds: player.Instance) : null;
+            if (holds && r.Holds != 0 && !copyMismatch && destination?.Holds is null)
+                Console.WriteLine($"[gateway] {remote} transfer: instance {r.Instance} does not hold {player.InstanceNumber} (Auth holds {r.Holds})");
+            if (copy is not null && !copyMismatch)
+                copyFailed = !(destination ?? Program.Instances.Prepare(r.Instance, r.Created, soloOwner)).CopyAreaFrom(copy.Source, copy.ExtraStats);
+        }
+        catch (Exception ex)
+        {
+            Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
+            await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
+            var fail = new ControlResponse { Ok = false, Error = ex.Message };
+            await FailOnFrame(fail, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
+            throw;
+        }
+        if (copyFailed)
+        {
+            Console.WriteLine($"[gateway] {remote} transfer failed: instance {r.Instance} (area 0x{r.Area:x4}, seed {r.Seed}) cannot be a copy");
+            Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
+            await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
+            var fail = new ControlResponse { Ok = false, Error = "instance copy failed" };
+            await FailOnFrame(fail, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
+            return;
+        }
         // Publish the destination instance immediately so following party members join the same instance while
-        // pre-generation runs, and record only TicketArrivals (not t.Done) before PrepareTransferArea.
+        // pre-generation runs, and record only TicketArrivals (not t.Done) before PrepareTransferArea. A copy without its
+        // own map run keeps the source's (its level is part of the layout).
         player.TransferredTo = (r.Area, r.Instance);
-        if (t.Map is { } map) MapDevice.TicketArrivals[r.Ticket] = map;
+        if (transferMap is not null) MapDevice.TicketArrivals[r.Ticket] = transferMap;
         // Generate the destination seed and layout before 0x27 opens the client's loading screen, so the new connection
         // can send 0x11 and 0x1d immediately when the client connects.
         Program.PreparedArea prepared;
         try
         {
-            prepared = await Task.Run(() => PrepareTransferArea(
-                r.Instance, r.Created, soloOwner, r.Ticket, r.Area, r.Seed,
-                characterName, league, leagueForm)).ConfigureAwait(false);
+            prepared = await Task.Run(async () =>
+            {
+                await ServerModules.WaitForReloadAsync().ConfigureAwait(false);
+                return PrepareTransferArea(r.Instance, r.Created, soloOwner, r.Ticket, r.Area, r.Seed,
+                    characterName, league, leagueForm);
+            }).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1512,17 +1800,20 @@ public static partial class Game
             CarryCooldownTriggers(player, r.Ticket);
             CarryRage(player, r.Ticket);
             CarryVaalSouls(player, r.Ticket);
+            CarryTemporarySummons(player, r.Ticket);
             player.Retire();
             FlushAreaProgress(player);
             LeechOf(player).Clear(AreaTime(player));
             player.InvalidateIncomingHits(); // Recent enemy contacts never cross an area connection.
             if (t.AtWaypoint) WaypointArrivals[r.Ticket] = 0;
             else if (t.ArriveAt is { } spot) SpotArrivals[r.Ticket] = spot;
+            else if (t.ArrivalKind != 0) RecordArrivalKind(r.Ticket, t.ArrivalKind);
             else if (!t.AtSpawn)
             {
                 AreaLayouts.CameFrom[r.Ticket] = KitavaActTen.ArrivalSource(player.Layout.Id, t.Area) ?? player.Layout.Hash;
                 if (t.ArrivalEntrance is int entrance) AreaLayouts.ArrivalEntrances[r.Ticket] = entrance;
             }
+            RecordTransferTicket(r.Ticket);
             string host = GatewayEndpoint.Host;
             ushort port = GatewayEndpoint.Port;
             await Send(player, InstanceTransfer.ConnectInstance(host, port, r.Ticket, r.Area, player.Connection.TicketKey(r.Ticket), data8: player.Connection.TicketData8(r.Ticket),
@@ -1532,6 +1823,8 @@ public static partial class Game
         if (abandoned)
         {
             MapDevice.TicketArrivals.TryRemove(r.Ticket, out _);
+            ArrivalKinds.TryRemove(r.Ticket, out _);
+            TransferTickets.TryRemove(r.Ticket, out _);
             Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
             await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
         }

@@ -168,7 +168,7 @@ public static class LocalShopFeature
     public static async Task HandleReload(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
-        var owned = CombinedOwned(player);
+        var owned = CosmeticsFeature.WithEquippedFlags(player, CombinedOwned(player));
         await Send(player, InstanceShop.EncodePoints(DefaultOfflinePoints),
             $"0x0131 local offline shop points ({DefaultOfflinePoints})");
         await Send(player, InstanceShop.EncodePaymentPackagesResult(0, "{\"packages\":[]}"),
@@ -203,6 +203,7 @@ public static class LocalShopFeature
     public static async Task HandleOpenMysteryBox(Player player, uint recordId)
     {
         if (player.Closed || player.LeavingArea) return;
+        if (await GameEvents.RunOpenMysteryBox(player, recordId)) return;
         var catalog = _catalog;
         var found = FindOwnedBox(player, recordId);
         if (found is null || !catalog.MysteryBoxHashes.Contains(found.Value.Record.MtxTypeHash) || catalog.MysteryRewardPool.Count == 0)

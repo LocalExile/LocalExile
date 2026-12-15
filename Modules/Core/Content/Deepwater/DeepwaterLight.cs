@@ -148,7 +148,7 @@ internal sealed class DeepwaterLight
     // An execute, not damage (the wiki: "will die soon"): life to 0, then the ordinary death.
     static async Task Drown(Player player)
     {
-        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.Immune) return;
         player.PlayerLife = 0;
         player.EnergyShield.Empty();
         uint reserved = player.PlayerReservedLife;

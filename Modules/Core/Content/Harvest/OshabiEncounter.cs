@@ -282,7 +282,7 @@ public static class OshabiEncounter
         if (!tree)
         {
             if (PlayerActionCurrent(player, action) && Descendancies.Find("Oshabi") is { } bloodline)
-                await OpenDescendancySelector(player, bloodline.Index);
+                await TryOpenBloodlineAltar(player, bloodline.Index);
             await End(action);
             return true;
         }
@@ -495,12 +495,16 @@ public static class OshabiEncounter
         state.Done = true;
         Keep(player, state);
         var members = SacredGrove.Members(player).ToList();
+        if (Descendancies.Find("Oshabi") is { } bloodline)
+            RecordBloodlineDefeat(player, bloodline.Index, members);
         Console.WriteLine($"[harvest] {state.Log} defeated; {DefeatedFlag} for {string.Join(", ", members.Select(CharacterName))}");
         await SetStates(player, state, (state.Tree, "oshabi_death", 1), (state.Tree, "reset_colour", 1));
         foreach (var member in members)
             await SetQuestFlags(member, [DefeatedFlag]);
         if (state.AltarOn && state.Altar is { } altar)
             await SetStates(player, state, (altar, "visible", 1), (altar, "enabled", 1));
+        if (player.Layout.Id == AreaId)
+            await GameEvents.RunMapObjectiveCompleted(player, state.Log);
         uint[] adds;
         // Her own kit summons Vine Hammers (the boss AI, not Adds): they go with the encounter's adds.
         lock (state.Adds)

@@ -10,8 +10,8 @@ magic outcome is unchanged.
 `CurrencyEffects.Chance` delegates to it.
 
 The local rule remains: a modifiable normal non-magic-only item (weapon, armour, jewellery, jewel, map — excluding
-flasks and tinctures) becomes rare (30%: 4-6 affixes and a rare name) or magic (2-4 affixes, at most two prefixes and
-two suffixes), identified.
+flasks and tinctures) becomes rare (30%: 4-6 affixes and a rare name) or magic (1-2 affixes, at most one prefix and
+one suffix: the magic limit, as a Transmutation), identified.
 New refusals before rolling/spending: corrupted/mirrored items, unsupported/unknown or `Unmodifiable` bases, missing
 Mods, and empty pools (previously `Roll` could spend an orb and leave an item with no affixes when the data was
 missing).
@@ -28,9 +28,10 @@ divine, blessed, fracture, vaal and other currencies, but not Chance.
 The adapter therefore cannot simulate the official Chance unique/rarity outcome, and no CoE probability or pool is
 claimed here.
 
-The official Orb of Chance can create uniques and uses per-unique rarity weights; the local server rule does not.
-Implementing the official table is a separate feature per the roadmap, together with the Vaal outcomes.
-The local 30%/70% split and the 2-4 magic count are server rules.
+The official Orb of Chance can create uniques and uses per-unique rarity weights. `ItemRolls.Chance` remains the
+Orb's fallback (30% Rare, 70% Magic). The Orb and bench Action 7 first use the estimated unique rate
+`chance_orb_base_unique_chance_pct * min(1, TotalWeight / poolWeightCap)`. Omen of Fortune skips this rate check
+for eligible bases. The bench retains its separate Normal, Magic and Rare fallback.
 
 ## Verification
 

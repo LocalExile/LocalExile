@@ -22,6 +22,9 @@ public static partial class Game
         var value = player.Rage.Read(ProjectileWorldTime(player), inputs);
         if (player.Rage.NextChangeAt() is double next) StatsChangeAt(next, () => ProjectileWorldTime(player));
         RageStats.ExpandItems(stats, value.Effective);
+        // Painshed counts complete groups of current Rage. Its displayed cap is 30% despite the older stat name.
+        if (value.Current >= 5 && RageStat(stats, Stat.DamageTakenPlusPctFinalPer5RageFromPainshedCappedAt50PctLess) is int perFive and not 0)
+            stats[RageStats.PainshedTakenFinal] = (int)Math.Clamp((long)perFive * (value.Current / 5), -30, int.MaxValue);
         if (value.Effective > 0)
         {
             int stun = RageStat(stats, Stat.StunThresholdPlusPctPerRage);
@@ -45,7 +48,8 @@ public static partial class Game
             stats[Stat.CastSpeedPlusPct] = ActorScale.Saturate(
                 (long)RageStat(stats, Stat.CastSpeedPlusPct) + rageAttackSpeed);
         long increased = (grantsCastSpeed ? 0L : rageAttackSpeed)
-            + CorpsePactSpeed(player, stats, AreaTime(player));
+            + CorpsePactSpeed(player, stats, AreaTime(player))
+            + LabBootEnchantMechanics.AttackSpeedOnKill(player, stats, AreaTime(player));
         if (RageStat(stats, Stat.AttackSpeedPlusPctPerMinionUpTo80Pct) is int perMinion and > 0)
             increased += Math.Min(80L, (long)perMinion * stats.GetValueOrDefault(Stat.NumberOfActiveMinions));
         if (increased != 0)
@@ -67,7 +71,7 @@ public static partial class Game
 
     static bool RageOnHitWithWeaponLocked(Player player, bool attack, bool melee, bool critical, string? weaponClass,
         IReadOnlyDictionary<uint, int>? own = null, Random? random = null, IReadOnlyDictionary<uint, int>? playerStats = null,
-        string? secondWeaponClass = null, SpawnedMonster? target = null)
+        string? secondWeaponClass = null, SpawnedMonster? target = null, bool retaliation = false)
     {
         if (player.Character.Name is null || player.Closed || player.LeavingArea || player.RageRetired
             || player.Paused || player.PlayerLife == 0) return false;
@@ -75,6 +79,12 @@ public static partial class Game
         int Get(uint name) => (int)Math.Clamp((long)RageStat(playerStats, name)
             + (own is null ? 0 : RageStat(own, name)), int.MinValue, int.MaxValue);
         var inputs = RageStats.Inputs(player, Get);
+        if (retaliation && target is { Hostile: true, Invulnerable: false }
+            && Get(Stat.RetaliationSkillsGainXRagePerEnemyHit) is > 0 and var retaliationRage)
+        {
+            // Retaliation adds to the same on-hit grant and uses its existing cooldown.
+            inputs = inputs with { GainOnHit = ActorScale.Saturate((long)inputs.GainOnHit + retaliationRage) };
+        }
         if (attack)
         {
             string? primary = WeaponTypeDamage.FamilyOf(weaponClass);
@@ -253,12 +263,14 @@ public static partial class Game
         public long ItemExtraModsRevision { get; init; }
         public long SkillHooksRevision { get; init; }
         public int SeismicSlamArea { get; init; }
+        public (double More, ushort Skill) LyciaPanel { get; init; }
 
         public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats) =>
             new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
                 new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
             { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
-              SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player) };
+              SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
+              LyciaPanel = LyciaPanelState(player) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
         {
@@ -266,6 +278,7 @@ public static partial class Game
                 || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
+                || LyciaPanel != LyciaPanelState(player)
                 || Stats.Count != stats.Count
                 || Stats.Any(kv => !stats.TryGetValue(kv.Key, out int value) || value != kv.Value)) return false;
             var equipment = ItemsOf(player).EquipmentSnapshot().Select(e => e.Item).ToArray();

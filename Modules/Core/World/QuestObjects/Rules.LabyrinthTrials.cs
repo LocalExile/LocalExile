@@ -39,6 +39,7 @@ static partial class QuestobjectsRules
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} the font's points refused: {ex.Message}");
         }
+        await global::Game.AwardAchievementItem(player, $"DeepwaterAchieveAscension1_{tier}");
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AscendancySelectUi), "0x007b open the ascendancy class selector");
     }
 
@@ -78,7 +79,24 @@ static partial class QuestobjectsRules
     {
         var trial = LabyrinthTrials.For(player.Layout.Id);
         bool labyrinth = LabyrinthTrials.InLabyrinth(player.Layout.Id);
-        if (trial is null && !labyrinth) return;
+        if (trial is null && !labyrinth)
+        {
+            // Atzoatl's passages and trap chamber belong to the run-specific layout. Rebuilding by area
+            // and seed alone would lose both the selected rooms and the links to their delay triggers.
+            if (player.Layout.Id.StartsWith("Incursion_Temple", StringComparison.Ordinal))
+            {
+                if (player.Layout.Level is { } level && level.RoomObjects.Any(o => o.Type is HouseSpike or VaalBasher
+                    || LabyrinthTrials.IsSpikeTrap(o.Type) || LabyrinthTrials.IsArrowTrap(o.Type)))
+                {
+                    var roomLinks = new List<PlacedLink>();
+                    var roomObjects = LabyrinthRoomObjects(player, [], roomLinks, level);
+                    await SpawnRoomTraps(player, roomObjects, roomLinks, level.RoomObjects.Count);
+                }
+                return;
+            }
+            await SpawnHiddenWalls(player);
+            return;
+        }
         string what = trial is null ? $"Labyrinth room {player.Layout.Id}" : $"trial {trial.Flag}";
         var notes = new List<string>();
         var links = new List<PlacedLink>();
@@ -88,12 +106,7 @@ static partial class QuestobjectsRules
         var wiring = WireRoomObjects(player, all, links);
         Wirings.AddOrUpdate(player, wiring);
         SetSwapLevers(player, all, links);
-        await SpawnTrialTraps(player, [.. all.Where(o => LabyrinthTrials.IsSpikeTrap(o.Type))],
-            [.. all.Where(o => o.Type == LabyrinthTrials.Lever).Select(o => (o.X, o.Y))],
-            [.. all.Where(o => o.Type is LabyrinthTrials.Door or LabyrinthTrials.IntroDoor).Select(o => (o.X, o.Y))],
-            [.. all.Where(o => LabyrinthTrials.Trigger(o.Type) is not null)], all, links);
-        await SpawnArrowTraps(player, [.. all.Where(o => LabyrinthTrials.IsArrowTrap(o.Type))]);
-        await SpawnEdgeBlades(player, [.. all.Take(tilesFrom).Where(o => LabyrinthTrials.IsEdgeBlade(o.Type))]);
+        await SpawnRoomTraps(player, all, links, tilesFrom);
         await SpawnTileTraps(player, [.. all.Skip(tilesFrom).Where(o => LabyrinthTrials.IsEdgeBlade(o.Type) || LabyrinthTrials.IsRoller(o.Type))]);
         // The Chamber of Sins and Crypt trials' track pieces: server objects the client shows.
         foreach (var rail in all.Where(o => o.Type == LabyrinthTrials.VisibleRail))
@@ -132,18 +145,18 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} {what}: no trial objects in {player.Layout.Id} seed {player.Seed} ({string.Join("; ", notes)})");
             return;
         }
-        var plaque = objects.FirstOrDefault(o => o.Type == LabyrinthTrials.Plaque);
+        var plaque = objects.FirstOrDefault(o => LabyrinthTrials.IsPlaque(o.Type));
         // A done trial's plaque is lit when the player comes (the flag); it counts as used in this instance, so using it
         // again opens the portal without playing its glow again. The portal opens only when the plaque is used (live
         // 2026-10-31, the original: in every trial, done or not), and stays open in this instance.
-        if (plaque is not null && trial is not null && ClientHasQuestFlag(player, trial.Flag)) player.Instance.Transition(plaque.Type, plaque.X, plaque.Y);
+        if (plaque is { Type: LabyrinthTrials.Plaque } && trial is not null && ClientHasQuestFlag(player, trial.Flag)) player.Instance.Transition(plaque.Type, plaque.X, plaque.Y);
         var from = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         List<(int X, int Y)> guarded = plaque is null ? [] : [player.Layout.Near((plaque.X, plaque.Y))];
         for (int index = 0; index < all.Count; index++)
         {
             var o = all[index];
             if (!LabyrinthTrials.Handles(o.Type)) continue;
-            bool open = player.Instance.Transitioned(o.Type, o.X, o.Y);
+            bool open = player.Instance.Transitioned(o.Type, o.X, o.Y) ^ (o.Type == LabyrinthWiring.ToggleSwitchStartOn);
             if (open && LabyrinthTrials.GoesWhenOpened(o.Type, o.Model)) continue;   // an opened Locked Door is gone (RemoveOpenedDoor)
             uint id = player.TakeObjectId();
             player.TrialObjects[id] = o;
@@ -151,6 +164,8 @@ static partial class QuestobjectsRules
             // A disabled lever shows pulled (it cannot be used), a spent crank down for good.
             byte state = o.Type == LabyrinthTrials.RailSwitchSwapped ? LabyrinthTrials.SwapClientState(o.Mirrored, open)
                 : LabyrinthTrials.IsStatueSpawner(o.Type) ? LabyrinthTrials.Open
+                : o.Type == LabyrinthWiring.SequenceNextPlate ? open ? LabyrinthTrials.Spent
+                    : wiring.Graph.IsArmed(index) ? LabyrinthTrials.Open : LabyrinthTrials.Closed
                 : wiring.Graph.IsSpent(index) ? LabyrinthTrials.Spent
                 : open || wiring.Graph.IsDisabled(index) ? LabyrinthTrials.Open : LabyrinthTrials.Closed;
             await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type),
@@ -160,9 +175,9 @@ static partial class QuestobjectsRules
             // The blob's Animated names the room line's .ao, else the client takes the .ot's own.
             if (LabyrinthTrials.SentStatic(o.Type))
                 BarStaticHull(player, id, o.Type, o.Model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? o.Model : null, o.X, o.Y, o.Angle, o.Scale);
-            if (o.Type == LabyrinthTrials.OpenDoor)
+            if (o.Type == LabyrinthTrials.OpenDoor || LabyrinthWiring.IsToggleDoor(o.Type))
             {
-                if (open) BarCage(player, id, o, true);
+                if (LabyrinthTrials.Blocks(o.Type, state)) BarCage(player, id, o, true);
                 continue;
             }
             if (open || !LabyrinthTrials.IsDoor(o.Type)) continue;
@@ -200,6 +215,45 @@ static partial class QuestobjectsRules
         }
     }
 
+    // A campaign area's secret wall and the hidden switches that open it (the Upper Prison's strongbox_surgery room:
+    // two HiddenDoor_Switch levers on a pillar, the HiddenDoor_Short wall before the Chemist's Strongbox). They work as
+    // in the Labyrinth (UseTrialObject's HiddenSwitch); the closed wall bars its Hull on the server's walk map.
+    static async Task SpawnHiddenWalls(Player player)
+    {
+        var all = LabyrinthRoomObjects(player, [], [])
+            .Where(o => o.Type == LabyrinthTrials.HiddenSwitch || LabyrinthTrials.IsHiddenWall(o.Type)).ToList();
+        if (!all.Any(o => o.Type == LabyrinthTrials.HiddenSwitch) || !all.Any(o => LabyrinthTrials.IsHiddenWall(o.Type))) return;
+        foreach (var o in all)
+        {
+            bool open = player.Instance.Transitioned(o.Type, o.X, o.Y);
+            uint id = player.TakeObjectId();
+            lock (player.TrialObjects) player.TrialObjects[id] = o;
+            byte state = open ? LabyrinthTrials.Open : LabyrinthTrials.Closed;
+            await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type),
+                    LabyrinthTrials.Blob(o.Type, o.Model, o.X, o.Y, o.Angle, o.Scale, state, LabyrinthTrials.AtTileHeight(o.Type) ? o.Height : null)),
+                $"0x02bb hidden wall object 0x{id:x} {o.Type} at ({o.X}, {o.Y}), angle {o.Angle:0.###}, state {state}", wake: true, awaitBirth: false);
+            if (LabyrinthTrials.SentStatic(o.Type))
+                BarStaticHull(player, id, o.Type, o.Model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? o.Model : null, o.X, o.Y, o.Angle, o.Scale);
+            if (open || !LabyrinthTrials.IsHiddenWall(o.Type) || player.Layout.Walkable is not { } walk) continue;
+            var (halfX, halfY) = LabyrinthTrials.DoorHull(o.Model);
+            var cells = LabyrinthTrials.HullCells(o.X, o.Y, o.Angle, halfX, halfY).Where(c => walk(c.X, c.Y)).ToHashSet();
+            bool stillClosed;
+            lock (player.TrialObjects)
+            {
+                stillClosed = !player.Instance.Transitioned(o.Type, o.X, o.Y);
+                if (stillClosed)
+                {
+                    player.DoorBarriers[id] = cells;
+                    player.UpdateBarrier();
+                }
+            }
+            if (!stillClosed)
+                await ApplyOpenedTrialObject(player, id, o, log: false);
+            else
+                Console.WriteLine($"[gateway] {player.Connection.Remote} secret wall 0x{id:x} in {player.Layout.Id}: {cells.Count} walkable cell(s) closed");
+        }
+    }
+
     // A Labyrinth room area's roomba scratch decals (LabyrinthTrials.ScratchedRuns), from the Gateway's placed doodads.
     static List<(int X, int Y)> LabyrinthScratches(Player player) =>
         [.. (ServerLevels.For(player.Layout.Id, player.Seed)?.Doodads ?? [])
@@ -207,9 +261,10 @@ static partial class QuestobjectsRules
 
     // A Labyrinth room area's server objects, as the Gateway generated its rooms (ServerLevels: the area is in the levelgen
     // gate's baseline), with each line's scale and fixed height, and their links (indexes in the list returned).
-    static List<AreaPopulation.RoomObject> LabyrinthRoomObjects(Player player, List<string> notes, List<PlacedLink> links)
+    static List<AreaPopulation.RoomObject> LabyrinthRoomObjects(Player player, List<string> notes, List<PlacedLink> links,
+        ServerLevels.Level? generated = null)
     {
-        if (ServerLevels.For(player.Layout.Id, player.Seed) is not { } level)
+        if ((generated ?? ServerLevels.For(player.Layout.Id, player.Seed)) is not { } level)
         {
             notes.Add(ServerLevels.Error(player.Layout.Id, player.Seed)?.Split('\n')[0] ?? $"{player.Layout.Id} is not generated by the Gateway");
             return [];
@@ -230,6 +285,8 @@ static partial class QuestobjectsRules
         public readonly List<AreaPopulation.RoomObject> All = all;
         public readonly List<PlacedLink> Links = links;
         public readonly Dictionary<int, uint> Ids = [];
+        public readonly int[] SequencePlates = [.. Enumerable.Range(0, all.Count)
+            .Where(i => LabyrinthWiring.IsSequencePlate(all[i].Type))];
 
         public int? IndexOf(uint id)
         {
@@ -244,9 +301,12 @@ static partial class QuestobjectsRules
     // the disabled levers and the spent cranks), and a crank still down comes back up (its timer ran on this connection).
     static RoomWiring WireRoomObjects(Player player, List<AreaPopulation.RoomObject> all, List<PlacedLink> links)
     {
-        var wiring = new RoomWiring(new LabyrinthWiring([.. all.Select(o => o.Type)], links), all, links);
+        bool Transitioned(int index) => player.Instance.Transitioned(all[index].Type, all[index].X, all[index].Y);
+        var wiring = new RoomWiring(new LabyrinthWiring([.. all.Select(o => o.Type)], links, Transitioned), all, links);
         for (int i = 0; i < all.Count; i++)
-            if (wiring.Graph.Wired(i) && player.Instance.Transitioned(all[i].Type, all[i].X, all[i].Y)) wiring.Graph.Turn(i, true);
+            if (!LabyrinthWiring.IsToggleSwitch(all[i].Type) && !LabyrinthWiring.IsToggleDoor(all[i].Type)
+                && wiring.Graph.Wired(i) && Transitioned(i))
+                wiring.Graph.Turn(i, true);
         for (int i = 0; i < all.Count; i++)
             if (LabyrinthWiring.IsCrank(all[i].Type) && wiring.Graph.IsOn(i) && !wiring.Graph.IsSpent(i))
                 foreach (var (k, _) in wiring.Graph.Turn(i, false)) player.Instance.SetTransitioned(all[k].Type, all[k].X, all[k].Y, false);
@@ -324,6 +384,23 @@ static partial class QuestobjectsRules
         });
     }
 
+    internal static async Task TickLabyrinthSequencePlates(Player player, double _)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !TryWiring(player, out var wiring)
+            || wiring.SequencePlates.Length == 0) return;
+        var here = player.Walk.Position(AreaTime(player));
+        const int stepRadius = 5;
+        foreach (int index in wiring.SequencePlates)
+        {
+            if (!wiring.Graph.CanPress(index) || !wiring.Ids.ContainsKey(index)) continue;
+            var plate = wiring.All[index];
+            int dx = here.X - plate.X, dy = here.Y - plate.Y;
+            if (dx * dx + dy * dy > stepRadius * stepRadius) continue;
+            await ApplyWiring(player, wiring, wiring.Graph.Turn(index, true));
+            return;
+        }
+    }
+
     // The wiring's changes in this instance and on the client: a door opens (OpenTrialObject), anything else takes its
     // Transitionable state (on 2, off 1, a disabled lever 2, a spent crank 3).
     static async Task ApplyWiring(Player player, RoomWiring wiring,
@@ -340,16 +417,22 @@ static partial class QuestobjectsRules
                 continue;
             }
             if (change is LabyrinthWiring.Change.On or LabyrinthWiring.Change.Off)
-                player.Instance.SetTransitioned(o.Type, o.X, o.Y, change == LabyrinthWiring.Change.On);
+                player.Instance.SetTransitioned(o.Type, o.X, o.Y,
+                    (change == LabyrinthWiring.Change.On) ^ (o.Type == LabyrinthWiring.ToggleSwitchStartOn));
             if (id is not uint at || !LabyrinthTrials.Handles(o.Type)) continue;
             byte state = change switch
             {
                 LabyrinthWiring.Change.Off => LabyrinthTrials.Closed,
                 LabyrinthWiring.Change.Spent => LabyrinthTrials.Spent,
+                LabyrinthWiring.Change.On when o.Type == LabyrinthWiring.SequenceNextPlate => LabyrinthTrials.Spent,
                 _ => LabyrinthTrials.Open,
             };
+            if (LabyrinthWiring.IsToggleDoor(o.Type))
+                BarCage(player, at, o, LabyrinthTrials.Blocks(o.Type, state));
             await global::Game.SendWorldRecord(player, at, InstanceEntities.TransitionableUpdate(at, LabyrinthTrials.TransitionableIndex(o.Type), state),
                 $"0x02bc wired {o.Type.Split('/')[^1]} 0x{at:x} at ({o.X}, {o.Y}): {change}");
+            if (LabyrinthWiring.IsToggleDoor(o.Type))
+                await global::Game.SendWorldRecord(player, at, InstanceEntities.BlockageUpdate(at, LabyrinthTrials.Blocks(o.Type, state)), null);
         }
     }
 
@@ -503,6 +586,9 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} trial object 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
         else if (IzaroStatues.IsStatue(o.Type))
             await UseIzaroStatue(player, use.TargetId);
+        else if ((LabyrinthWiring.IsToggleSwitch(o.Type) || o.Type == LabyrinthTrials.MultiSwitch)
+                 && TryWiring(player, out var flipRoom) && flipRoom.IndexOf(use.TargetId) is int flip && flipRoom.Graph.CanFlip(flip))
+            await ApplyWiring(player, flipRoom, flipRoom.Graph.Flip(flip));
         else if ((o.Type is LabyrinthTrials.Lever or LabyrinthWiring.OnceMultiSwitch || LabyrinthWiring.IsCrank(o.Type))
                  && TryWiring(player, out var wiring) && wiring.IndexOf(use.TargetId) is int wired && wiring.Graph.Wired(wired))
             await PullWired(player, wiring, wired);
@@ -537,10 +623,11 @@ static partial class QuestobjectsRules
                 break;
             case LabyrinthTrials.HiddenSwitch:
                 if (!await OpenTrialObject(player, use.TargetId, o)) break;
-                if (NearestTrialObject(player, LabyrinthTrials.HiddenWall, (o.X, o.Y), closed: true) is not { } wall) break;
+                if ((NearestTrialObject(player, LabyrinthTrials.HiddenWall, (o.X, o.Y), closed: true)
+                     ?? NearestTrialObject(player, LabyrinthTrials.HiddenWallShort, (o.X, o.Y), closed: true)) is not { } wall) break;
                 List<AreaPopulation.RoomObject> switches, walls;
                 switches = [.. player.TrialObjects.Values.Where(t => t.Type == LabyrinthTrials.HiddenSwitch)];
-                walls = [.. player.TrialObjects.Values.Where(t => t.Type == LabyrinthTrials.HiddenWall)];
+                walls = [.. player.TrialObjects.Values.Where(t => LabyrinthTrials.IsHiddenWall(t.Type))];
                 static long Distance(AreaPopulation.RoomObject a, AreaPopulation.RoomObject b) => (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y);
                 // Its side of the wall: across the wall's line (its angle's width, as a door's), the way through it.
                 var w0 = wall.Object;
@@ -551,13 +638,17 @@ static partial class QuestobjectsRules
                 if (own.All(s => player.Instance.Transitioned(s.Type, s.X, s.Y)))
                     await OpenTrialObject(player, wall.Id, wall.Object);
                 break;
-            case LabyrinthTrials.Plaque when trial is not null:
-                if (await OpenTrialObject(player, use.TargetId, o))
-                {
-                    // The character's own flag, and the league's: the trial counts for every character of the league.
+            case LabyrinthTrials.Plaque or LabyrinthTrials.MapEndPlaque when trial is not null:
+                if (await OpenTrialObject(player, use.TargetId, o) && o.Type == LabyrinthTrials.MapEndPlaque)
+                    await DropOfferingToTheGoddess(player, (o.X, o.Y));
+                // The character's own flag, and the league's: the trial counts for every character of the league,
+                // including co-op party members clicking the plaque after the first opener.
+                if (!player.Character.HasQuestFlag(trial.Flag))
                     await SetQuestFlags(player, [trial.Flag]);
+                if (!player.Character.LeagueQuestFlags.Contains(trial.LeagueFlag))
                     await SetLeagueQuestFlags(player, [trial.LeagueFlag]);
-                }
+                if (o.Type == LabyrinthTrials.MapEndPlaque && player.Instance.SetState(global::Game.MapTrialComplete))
+                    await RefreshCompletedMapTrialGates(player);
                 List<KeyValuePair<uint, AreaPopulation.RoomObject>> portals;
                 portals = [.. player.TrialObjects.Where(t => t.Value.Type == LabyrinthTrials.Portal)];
                 foreach (var (id, portal) in portals)
@@ -588,7 +679,7 @@ static partial class QuestobjectsRules
                 player.Walk.Teleport(to.X, to.Y, AreaTime(player));
                 await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
                 await global::Game.SendTransitionFade(player, to, "the trial's return portal");
-                await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y),
+                await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"0x01b7 trial portal: back to the trial's door at ({to.X}, {to.Y})");
                 return true;
         }
@@ -602,14 +693,52 @@ static partial class QuestobjectsRules
         AreaPopulation.RoomObject o)
     {
         if (!player.Instance.Transition(o.Type, o.X, o.Y)) return false;
-        await global::Game.SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, LabyrinthTrials.TransitionableIndex(o.Type), LabyrinthTrials.Open),
-            $"0x02bc trial object 0x{id:x} {o.Type} at ({o.X}, {o.Y}) opens");
-        if (!LabyrinthTrials.IsDoor(o.Type)) return true;
-        await global::Game.SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), $"0x01c6 trial door 0x{id:x} unblocked");
-        player.DoorBarriers.Remove(id);
-        player.UpdateBarrier();
-        if (LabyrinthTrials.GoesWhenOpened(o.Type, o.Model)) _ = RemoveOpenedDoor(player, id);
+        await ApplyOpenedTrialObject(player, id, o, log: true);
+        // Trial objects and hidden walls are created per-viewer (Program.ViewOf = player), so each area peer holds its own
+        // entity id and DoorBarriers entry; propagate the transition and barrier removal to every live peer holding (Type, X, Y).
+        if (player.Instance is { } instance)
+        {
+            foreach (var peer in instance.PlayersExcept(player.Id))
+            {
+                if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance)) continue;
+                uint peerId = 0;
+                AreaPopulation.RoomObject? peerObj = null;
+                lock (peer.TrialObjects)
+                {
+                    foreach (var entry in peer.TrialObjects)
+                    {
+                        if (entry.Value.Type == o.Type && entry.Value.X == o.X && entry.Value.Y == o.Y)
+                        {
+                            peerId = entry.Key;
+                            peerObj = entry.Value;
+                            break;
+                        }
+                    }
+                }
+                if (peerId == 0 || peerObj is null) continue;
+                try
+                {
+                    await global::Game.Private(peer, () => ApplyOpenedTrialObject(peer, peerId, peerObj, log: false));
+                }
+                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        }
         return true;
+    }
+
+    static async Task ApplyOpenedTrialObject(Player target, uint id, AreaPopulation.RoomObject o, bool log)
+    {
+        await global::Game.SendWorldRecord(target, id, InstanceEntities.TransitionableUpdate(id, LabyrinthTrials.TransitionableIndex(o.Type), LabyrinthTrials.Open),
+            log ? $"0x02bc trial object 0x{id:x} {o.Type} at ({o.X}, {o.Y}) opens" : null);
+        if (!LabyrinthTrials.IsDoor(o.Type)) return;
+        await global::Game.SendWorldRecord(target, id, InstanceEntities.BlockageUpdate(id, false),
+            log ? $"0x01c6 trial door 0x{id:x} unblocked" : null);
+        lock (target.TrialObjects)
+        {
+            target.DoorBarriers.Remove(id);
+            target.UpdateBarrier();
+        }
+        if (LabyrinthTrials.GoesWhenOpened(o.Type, o.Model)) _ = RemoveOpenedDoor(target, id);
     }
 
     // The Labyrinth's statues (LabyrinthTrials.IsStatueSpawner): the spawner stands transitioned (its stone hidden), and its
@@ -620,7 +749,7 @@ static partial class QuestobjectsRules
     static async Task WakeStatues(Player player,
         List<KeyValuePair<uint, AreaPopulation.RoomObject>> statues)
     {
-        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        byte level = (byte)Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         var waiting = new List<(uint Mob, AreaPopulation.RoomObject Statue, MonsterCatalog.Variety Monster)>();
         try
         {
@@ -691,8 +820,8 @@ static partial class QuestobjectsRules
     {
         await AreaDelay(player, DoorOpeningSeconds);
         if (player.Closed) return;
-        player.TrialObjects.Remove(id);
-        await global::Game.SendWorldRemoval(player, id, $"0x02bd opened trial door 0x{id:x} removed");
+        lock (player.TrialObjects) player.TrialObjects.Remove(id);
+        await global::Game.Private(player, () => global::Game.SendWorldRemoval(player, id, $"0x02bd opened trial door 0x{id:x} removed"));
     }
 
     // How long a Locked Door's opening plays before it goes (our own number: the animation's length is not read).
@@ -822,6 +951,19 @@ static partial class QuestobjectsRules
         player.UpdateBarrier();
     }
 
+    const string HouseSpike = "Metadata/Terrain/Labyrinth/Traps/LabyrinthSpikeTrap_EH";
+    const string VaalBasher = "Metadata/Terrain/EndGame/MapMachinarium/Objects/IncaAbyssEdgeBasher";
+
+    static async Task SpawnRoomTraps(Player player, List<AreaPopulation.RoomObject> all, List<PlacedLink> links, int tilesFrom)
+    {
+        await SpawnTrialTraps(player, [.. all.Where(o => LabyrinthTrials.IsSpikeTrap(o.Type) || o.Type == HouseSpike)],
+            [.. all.Where(o => o.Type == LabyrinthTrials.Lever).Select(o => (o.X, o.Y))],
+            [.. all.Where(o => o.Type is LabyrinthTrials.Door or LabyrinthTrials.IntroDoor).Select(o => (o.X, o.Y))],
+            [.. all.Where(o => LabyrinthTrials.Trigger(o.Type) is not null)], all, links);
+        await SpawnArrowTraps(player, [.. all.Where(o => LabyrinthTrials.IsArrowTrap(o.Type))]);
+        await SpawnEdgeBlades(player, [.. all.Take(tilesFrom).Where(o => LabyrinthTrials.IsEdgeBlade(o.Type) || o.Type == VaalBasher)]);
+    }
+
     // A trial's spike traps (LabyrinthTrials.SpikeTrap): created at rest, then fired in waves for as long as the player
     // is in the area (RunSpikeTraps). Their chains and triggers are the room links' (LabyrinthTrials.LinkedSpikes); without
     // links (room-points.json's objects) the traps a room's Trigger_* line takes fire on its timer
@@ -857,7 +999,7 @@ static partial class QuestobjectsRules
         {
             uint id = player.TakeObjectId();
             await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(traps[i].Type),
-                LabyrinthTrials.SpikeTrapBlob(traps[i].X, traps[i].Y)), null, wake: true, awaitBirth: false);
+                LabyrinthTrials.SpikeTrapBlob(traps[i].X, traps[i].Y, traps[i].Type)), null, wake: true, awaitBirth: false);
             placed.Add(triggered[i].Trigger is int t and >= 0
                 ? new(id, traps[i], firstTriggered + t, triggered[i].Order, false) { Trigger = LabyrinthTrials.Trigger(triggers[t].Type) }
                 : new(id, traps[i], chains[i].Chain, chains[i].Order, chains[i].Checker));
@@ -907,6 +1049,7 @@ static partial class QuestobjectsRules
         List<SpikeTrap> traps)
     {
         const int Wave = 0, Block = 1, Unblock = 2, Fired = 3;
+        bool temple = player.Layout.Id.StartsWith("Incursion_Temple", StringComparison.Ordinal);
         // A chain's wave takes its step when it starts (so /trial_spike_step applies to whole waves).
         var due = new PriorityQueue<(SpikeTrap Trap, int Stage), double>();
         var chains = traps.Where(t => t.Chain >= 0).GroupBy(t => t.Chain).ToDictionary(g => g.Key, g => g.ToList());
@@ -914,10 +1057,13 @@ static partial class QuestobjectsRules
         foreach (var chain in chains.Values) due.Enqueue((chain[0], Wave), start + (chain[0].Trigger?.Delay ?? 0));
         async Task Fire(SpikeTrap t, double at)
         {
-            (t.Fired, t.HasHit, t.Stepped) = (at, false, false);
+            var playerAt = player.Walk.Position(at);
+            // The Temple can raise over a hundred spikes in distant rooms at once. Skip the
+            // animation and both collision rebuilds there. The clock and any pending unblock remain.
+            t.Stepped = false;
+            if (temple && (Math.Abs(playerAt.X - t.Trap.X) > 192 || Math.Abs(playerAt.Y - t.Trap.Y) > 192)) return;
+            (t.Fired, t.HasHit) = (at, false);
             t.MonstersHit.Clear();
-            (int X, int Y) playerAt;
-            playerAt = player.Walk.Position(at);
             // Logged only near the player (about two tiles), to line a hit up with the spikes the client shows.
             string? log = !t.Near(playerAt) ? null : $"trial spike trap 0x{t.Id:x} at ({t.Trap.X}, {t.Trap.Y}) fires (chain {t.Chain} #{t.Order}), player at ({playerAt.X}, {playerAt.Y})";
             await global::Game.SendWorldRecord(player, t.Id, InstanceProtocol.ActorAnimation(t.Id, (float)LabyrinthTrials.SpikeAnimationSeconds, LabyrinthTrials.EmergeAnimation),
@@ -928,7 +1074,7 @@ static partial class QuestobjectsRules
         }
         try
         {
-            while (!player.Closed)
+            while (!player.Closed && !player.RageRetired)
             {
                 double now = AreaTime(player);
                 while (due.TryPeek(out var next, out double at) && at <= now)
@@ -969,7 +1115,7 @@ static partial class QuestobjectsRules
                         t.HasHit = true;
                         await SpikeTrapHit(player, t);
                     }
-                    if (t.Up(now)) await SpikeTrapHitMonsters(player, t, now);
+                    if (t.Up(now) && global::Game.IsMonsterRunner(player)) await SpikeTrapHitMonsters(player, t, now);
                 }
                 await AreaDelay(player, SpikeTickMilliseconds / 1000.0);
             }
@@ -1000,11 +1146,15 @@ static partial class QuestobjectsRules
         List<(uint Id, AreaPopulation.RoomObject Blade, HashSet<(int X, int Y)> Strip)> blades)
     {
         double start = AreaTime(player) + 1;
-        var next = blades.Select(b => start + LabyrinthTrials.EdgeBladeTimer(b.Blade.Type).Delay).ToArray();
+        // VaalBasher uses the same component order, 601ms impact, damage shares and bleed
+        // (EdgeTrapGeometryAttack vs LbEdgeTrap). Its .ot specifies a 2030ms attack.
+        var timers = blades.Select(b => b.Blade.Type == VaalBasher ? (Period: 2.03, Delay: 0.0)
+            : LabyrinthTrials.EdgeBladeTimer(b.Blade.Type)).ToArray();
+        var next = timers.Select(timer => start + timer.Delay).ToArray();
         var impact = blades.Select(_ => double.PositiveInfinity).ToArray();
         try
         {
-            while (!player.Closed)
+            while (!player.Closed && !player.RageRetired)
             {
                 double now = AreaTime(player);
                 for (int i = 0; i < blades.Count; i++)
@@ -1012,7 +1162,7 @@ static partial class QuestobjectsRules
                     var (id, blade, strip) = blades[i];
                     if (now >= next[i])
                     {
-                        next[i] = Math.Max(next[i] + LabyrinthTrials.EdgeBladeTimer(blade.Type).Period, now);
+                        next[i] = Math.Max(next[i] + timers[i].Period, now);
                         impact[i] = now + LabyrinthTrials.EdgeBladeImpactSeconds;
                         await global::Game.SendWorldRecord(player, id, InstanceProtocol.ActorAnimation(id, (float)LabyrinthTrials.EdgeBladeClipSeconds, LabyrinthTrials.EmergeAnimation), null);
                     }
@@ -1229,7 +1379,7 @@ static partial class QuestobjectsRules
         Interlocked.Increment(ref player.ActionCount);
         player.Walk.Teleport(to.X, to.Y, AreaTime(player));
         await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
-        await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), $"0x01b7 thrown back from tile trap 0x{t.Id:x} to ({to.X}, {to.Y})");
+        await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), $"0x01b7 thrown back from tile trap 0x{t.Id:x} to ({to.X}, {to.Y})");
     }
 
     // A pressure spike trap's click: spiketrap_trigger.ao, whose default clip plays the Trigger sound, as an effect object
@@ -1326,10 +1476,11 @@ static partial class QuestobjectsRules
     }
 
     // Under conn.Monsters: a trap's hit of so much physical damage on the player, energy shield first, which may kill them.
-    // The life left, or null when the player is dead already (or a hardcore death holds them).
+    // A departing player may still have a live connection while the destination loads.
     internal static uint? TrapHitLocked(Player player, int damage, double now)
     {
-        if (player.PlayerLife == 0 || HardcoreProgressBlocked(player)) return null;
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || HardcoreProgressBlocked(player))
+            return null;
         damage = (int)Math.Round(damage * InfusedChannellingHitFactor(player, now));
         long before = player.PlayerLife, lifeDamage = DamagePlayerHitTyped(player, damage, 0, 0, now, CharacterPlayerStats(player),
             GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, damage, damage));
@@ -1356,24 +1507,17 @@ static partial class QuestobjectsRules
         return life > 0;
     }
 
-    // Whether the player cannot bleed (the character panel's cannot_gain_bleeding, virtual_immune_to_bleeding: a flask's
-    // immunity too): no spike trap bleed. A roomba's cut is no bleed: it harms such a player too (live 2026-11-01).
-    static bool CannotBleed(Player player, double now)
-    {
-        var stats = CharacterPlayerStats(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        return Get(Stat.CannotGainBleeding) != 0 || Get(Stat.VirtualImmuneToBleeding) != 0
-            || !MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now);
-    }
-
     // A trial hit contributes to the shared incoming ailment owner. The recovery writer advances it;
     // the owner therefore survives failed transfers without a detached pre-transfer ticker reviving.
     static Task SpikeBleed(Player player, int hit,
         double share = LabyrinthTrials.SpikeBleedPerSecond, double seconds = LabyrinthTrials.SpikeBleedSeconds)
     {
         double now = AreaTime(player);
-        if (!CannotBleed(player, now))
-            player.IncomingAilments.ApplyBleed(now, hit * share, seconds);
+        var stats = CharacterPlayerStats(player);
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        if (MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now))
+            player.IncomingAilments.ApplyBleed(now, hit * share, seconds,
+                victim: DamagingAilmentDefencesAt(player, now, Get), durationFactor: LetheShadeAilmentDuration(Get));
         return Task.CompletedTask;
     }
 
@@ -1440,7 +1584,8 @@ static partial class QuestobjectsRules
         }
         var timed = traps.Select(t => (t.Id, t.Trap, Volley: LabyrinthTrials.Volley(t.Trap.Type))).Where(t => t.Volley is not null).ToList();
         var triggered = traps.Where(t => t.Trap.Type == LabyrinthTrials.TriggeredArrowTrap).ToList();
-        var rooms = ServerLevels.For(player.Layout.Id, player.Seed)?.Rooms ?? [];
+        var rooms = triggered.Count == 0 ? [] : (player.Layout.Level ?? ServerLevels.For(player.Layout.Id, player.Seed))?.Rooms ?? [];
+        bool temple = player.Layout.Id.StartsWith("Incursion_Temple", StringComparison.Ordinal);
         int RoomOf(int x, int y) => rooms.ToList().FindLastIndex(r =>
             x >= r.X && y >= r.Y && x < r.X + (r.Code % 2 == 1 ? r.Height : r.Width) && y < r.Y + (r.Code % 2 == 1 ? r.Width : r.Height));
         var plates = new Dictionary<uint, (bool Down, double At, bool Left)>();
@@ -1448,13 +1593,21 @@ static partial class QuestobjectsRules
         {
             double start = AreaTime(player) + 1;
             var next = timed.Select(t => start + t.Volley!.Delay).ToArray();
-            while (!player.Closed)
+            while (!player.Closed && !player.RageRetired)
             {
                 double now = AreaTime(player);
                 for (int i = 0; i < timed.Count; i++)
                 {
                     if (now < next[i]) continue;
                     next[i] = Math.Max(next[i] + timed[i].Volley!.Period, now);
+                    // An open tier-III Temple has 104 wall darts firing simultaneously. Keep every
+                    // volley on its clock but simulate only within projectile range (150) plus a
+                    // screen of approach, as each player's private trial view handles its own hits.
+                    if (temple)
+                    {
+                        var at = player.Walk.Position(now);
+                        if (Math.Abs(timed[i].Trap.X - at.X) > 256 || Math.Abs(timed[i].Trap.Y - at.Y) > 256) continue;
+                    }
                     await Fire(timed[i].Id, timed[i].Trap, timed[i].Volley!.Shots);
                 }
                 if (triggered.Count > 0)
@@ -1545,8 +1698,9 @@ static partial class QuestobjectsRules
         double now = AreaTime(player);
         if (Get(Stat.CannotBePoisoned) == 0 && Get(Stat.ImmuneToPoison) == 0
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Get, now))
-            player.IncomingAilments.ApplyPoison(now,
-                hit * LabyrinthTrials.ArrowPoisonPerSecond, LabyrinthTrials.ArrowPoisonSeconds);
+            player.IncomingAilments.ApplyPoison(now, hit * LabyrinthTrials.ArrowPoisonPerSecond,
+                LabyrinthTrials.ArrowPoisonSeconds, victim: DamagingAilmentDefencesAt(player, now, Get),
+                durationFactor: LetheShadeAilmentDuration(Get));
         return Task.CompletedTask;
     }
 
@@ -1785,7 +1939,7 @@ static partial class QuestobjectsRules
                     if (r.Path is { } jumping && jumping.Jumps.Contains((((int)r.From.X, (int)r.From.Y), ((int)r.To.X, (int)r.To.Y))))
                     {
                         (r.From, r.LegStart, r.LegEnd) = (r.To, now, now);
-                        await global::Game.SendWorldRecord(player, r.Id, InstanceProtocol.Teleport(r.Id, (int)r.To.X, (int)r.To.Y),
+                        await global::Game.SendWorldRecord(player, r.Id, InstanceProtocol.Teleport(r.Id, (int)r.To.X, (int)r.To.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                             $"0x01b7 trial roomba 0x{r.Id:x} jumps to ({r.To.X}, {r.To.Y})");
                         continue;
                     }
@@ -1874,4 +2028,38 @@ static partial class QuestobjectsRules
             .OrderBy(t => (long)(t.Value.X - at.X) * (t.Value.X - at.X) + (long)(t.Value.Y - at.Y) * (t.Value.Y - at.Y))
             .Select(t => ((uint, AreaPopulation.RoomObject)?)(t.Key, t.Value)).FirstOrDefault();
     }
+
+    static async Task DropOfferingToTheGoddess(Player player, (int X, int Y) at)
+    {
+        string offeringId = global::Game.MapTrialOffering(player);
+        if (ItemsFor(player).Find(offeringId) is not { Supported: true } type || type.Id != offeringId)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} drop {offeringId} from map Labyrinth trial: not in the item data");
+            return;
+        }
+        var (x, y) = player.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? player.Layout.Near(at) : at;
+        var ground = new WorldItemObject(x, y, ItemCatalog.Create(type));
+        uint id = player.Instance.Ground.Add(ground, player);
+        await SendGroundItem(player, id, ground, $"map Labyrinth trial drops {type.Name}", justDropped: true);
+    }
+
+    static async Task RefreshCompletedMapTrialGates(Player player)
+    {
+        var instance = player.Instance;
+        await global::Game.UpdateShownTransitions(player, "map Labyrinth trial completed");
+        foreach (var member in instance.PlayersExcept(player.Id))
+        {
+            if (ReferenceEquals(member, player) || !ReferenceEquals(member.Instance, instance)
+                || member.Closed || member.LeavingArea)
+                continue;
+            try
+            {
+                await global::Game.UpdateShownTransitions(member, "map Labyrinth trial completed");
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+            }
+        }
+    }
+
 }

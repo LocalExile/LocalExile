@@ -11,7 +11,17 @@ public sealed partial class MercenaryModule
     {
         public Dictionary<byte, HiredMercenary> Slots { get; set; } = [];
         public byte? InvitedKey { get; set; }
+        /// <summary>The permanent follower a temporary recruit (key 3) replaced: it follows again when the recruit leaves.</summary>
+        public byte? InvitedBeforeTemporary { get; set; }
         public List<byte[]> ExiledPairs { get; set; } = [];
+    }
+
+    /// <summary>The temporary recruit left (expired or dismissed): the follower it replaced follows again, if still hired.</summary>
+    static void TemporaryLeft(RosterState r)
+    {
+        if (r.InvitedKey == 3)
+            r.InvitedKey = r.InvitedBeforeTemporary is byte back && r.Slots.TryGetValue(back, out var m) && !m.Dead ? back : null;
+        r.InvitedBeforeTemporary = null;
     }
 
     /// <summary>One hired mercenary (keys <c>0..2</c> permanent in <c>Mercenary1..3</c>; key <c>3</c> temporary in <c>MercenaryTemporary</c>).</summary>
@@ -91,6 +101,7 @@ public sealed partial class MercenaryModule
         if (roster.InvitedKey is byte k && roster.Slots.TryGetValue(k, out var rec))
         {
             if (rec.IsPermanent && !CanHavePermanentFollower(player)) return null;
+            if (!MercenaryTables.UsableBy(rec.Level, player.Pools.Level)) return null;
             return k;
         }
         return null;
@@ -124,6 +135,28 @@ public sealed partial class MercenaryModule
             $"0x02c9 ruleset 0xa2 sub 6 (invited={invited?.ToString() ?? "none"})");
     }
 
+    IReadOnlyList<MercenaryExiledAttribute>? ReadExiledAttributes(Player player)
+    {
+        var roster = LoadRoster(player);
+        if (roster.ExiledPairs.Count == 0) return [];
+        return [.. roster.ExiledPairs
+            .Where(p => p.Length >= 2 && p[1] > 0)
+            .Select(p => new MercenaryExiledAttribute(p[0], p[1]))];
+    }
+
+    async Task<bool> WriteExiledAttributes(Player player, IReadOnlyList<MercenaryExiledAttribute> exiled)
+    {
+        var updated = MutateRoster(player, r =>
+        {
+            r.ExiledPairs = [.. exiled
+                .Where(e => e.RemainingEncounters > 0)
+                .Select(e => new[] { e.AttributeMask, e.RemainingEncounters })];
+        });
+        if (!player.Closed && !player.LeavingArea)
+            await SendAreaRosterSnapshot(player, updated);
+        return true;
+    }
+
     /// <summary>Called on every <see cref="GameEvents.PlayerEntered"/>: syncs <c>0xa2</c> roster, handles temporary
     /// mercenary area expiration, spawns reserved NPCs in Town/Hideout, or spawns active companion in combat areas.</summary>
     async Task EnterRoster(Player player)
@@ -147,7 +180,7 @@ public sealed partial class MercenaryModule
             if (temp.TemporaryMapOnly || temp.RemainingAreas <= 0)
             {
                 r.Slots.Remove(3);
-                if (r.InvitedKey == 3) r.InvitedKey = null;
+                TemporaryLeft(r);
                 clearedTemp = true;
             }
             else
@@ -259,7 +292,8 @@ public sealed partial class MercenaryModule
             || HideoutCatalog.TypeOf(type) is not var (components, states) || !HideoutObject.CanSerialize(components)) return null;
         uint id = player.TakeObjectId();
         // One value per shared state: the client refuses a StateMachine whose count differs from its type's.
-        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, 0), [.. states.Select(_ => 0)], models[0]);
+        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, 0), [.. states.Select(_ => 0)], models[0])
+            { SharedTimers = HideoutCatalog.SharedTimers(type) };
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), obj.Blob()),
             $"0x02bb mercenary banner 0x{id:x} (key {key}) at ({at.X}, {at.Y})");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 mercenary banner 0x{id:x} enters wake zone");
@@ -287,7 +321,7 @@ public sealed partial class MercenaryModule
         }
         lock (player.Npcs)
             if (player.Npcs.TryGetValue(mid, out var npc)) player.Npcs[mid] = npc with { X = to.X, Y = to.Y };
-        await SendWorldRecord(player, mid, InstanceProtocol.Teleport(mid, to.X, to.Y),
+        await SendWorldRecord(player, mid, InstanceProtocol.Teleport(mid, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
             $"mercenary key {key} 0x{mid:x} follows its banner to ({to.X}, {to.Y})");
         await SendWorldRecord(player, mid, InstanceHideoutEditing.Rotation(mid, at.Rotation),
             $"mercenary key {key} 0x{mid:x} turns with its banner to {at.Rotation:0.###}");
@@ -539,6 +573,7 @@ public sealed partial class MercenaryModule
         if (entityId == 0) return true;
         await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.LoadoutPanelKind, entityId, slotKey),
             $"0x007b show {(temporary ? "temporary" : "current")} mercenary loadout 0x{entityId:x} key {slotKey}");
+        await CallVoice(player, entityId, MercenaryWire.FriendInspectFunction, "its loadout was opened");
         return true;
     }
 
@@ -563,22 +598,32 @@ public sealed partial class MercenaryModule
         if (!IsTownOrHideout(player)) return true;
         var roster = LoadRoster(player);
         if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return true;
-        if (merc.Level > player.Pools.Level + 20) return true;
+        if (!MercenaryTables.UsableBy(merc.Level, player.Pools.Level)) return true;
         if (merc.IsPermanent && !CanHavePermanentFollower(player)) return true;
 
         roster = MutateRoster(player, r =>
         {
             if (r.Slots.TryGetValue(key, out var m) && !m.Dead)
+            {
                 r.InvitedKey = key;
+                r.InvitedBeforeTemporary = null; // the player's own choice stands
+            }
         });
         await Send(player, InstanceMercenaries.AreaSetInvited(roster.InvitedKey),
             $"0x02c9 ruleset 0xa2 sub 6 invite key {key}");
+        if (roster.InvitedKey == key) await VoiceForKey(player, key, MercenaryWire.InviteFunction, "Rehire", "invited");
         return true;
     }
 
     async Task<bool> HandleReserve(Player player)
     {
-        var roster = MutateRoster(player, r => r.InvitedKey = null);
+        byte? wasInvited = EffectiveInvitedKey(player, LoadRoster(player));
+        // A companion leaves at once, so its line comes from no object; one waiting at its standard says it there.
+        if (companions.TryGetValue(player, out var leaving) && !leaving.Closed)
+            await SayVoice(player, leaving.Kind, leaving.Build, "SetToReserve", "sent to the reserve");
+        else if (wasInvited is byte reserved)
+            await VoiceForKey(player, reserved, MercenaryWire.ReserveFunction, "SetToReserve", "sent to the reserve");
+        MutateRoster(player, r => r.InvitedKey = r.InvitedBeforeTemporary = null);
         await DespawnCompanion(player);
         await Send(player, InstanceMercenaries.AreaSetInvited(null), "0x02c9 ruleset 0xa2 sub 6 reserve (none invited)");
         return true;
@@ -615,6 +660,7 @@ public sealed partial class MercenaryModule
             if (EffectiveInvitedKey(player, roster) == key)
                 await SpawnActiveCompanionIfEligible(player, roster);
         }
+        await VoiceForKey(player, key, MercenaryWire.RehireFunction, "Rehire", "revived");
         return true;
     }
 
@@ -625,14 +671,22 @@ public sealed partial class MercenaryModule
         IReadOnlyList<uint> clearedIds = [];
         byte? invRow = PlayerInventories.MercenaryRowForKey(key);
         RosterState roster = new();
+        HiredMercenary? dismissed = null;
 
         Saves.Atomically(() =>
         {
             roster = MutateRoster(player, r =>
             {
-                if (!r.Slots.Remove(key)) return;
+                if (!r.Slots.Remove(key, out dismissed)) return;
                 removed = true;
-                if (r.InvitedKey == key) { r.InvitedKey = null; wasInvited = true; }
+                if (r.InvitedBeforeTemporary == key) r.InvitedBeforeTemporary = null;
+                if (r.InvitedKey == key)
+                {
+                    wasInvited = true;
+                    if (key == 3) TemporaryLeft(r);
+                    else r.InvitedKey = null;
+                }
+                else if (key == 3) r.InvitedBeforeTemporary = null;
             });
             if (removed && invRow is byte row)
                 clearedIds = ItemsOf(player).ClearRow(row);
@@ -640,6 +694,10 @@ public sealed partial class MercenaryModule
 
         if (!removed) return true;
 
+        // It leaves at once, so its parting line comes from no object.
+        if (dismissed is not null && MercenaryTables.ClassOf(dismissed.ClassRow) is { } dismissedKind
+            && MercenaryTables.BuildOf(dismissed.BuildRow) is { } dismissedBuild)
+            await SayVoice(player, dismissedKind, dismissedBuild, "Dismiss", "dismissed");
         if (wasInvited)
             await DespawnCompanion(player);
         await DespawnLoadoutNpcForKey(player, key);
@@ -655,7 +713,13 @@ public sealed partial class MercenaryModule
 
         await Send(player, InstanceMercenaries.AreaRemove(key), $"0x02c9 ruleset 0xa2 sub 1 dismiss key {key}");
         if (wasInvited)
-            await Send(player, InstanceMercenaries.AreaSetInvited(null), "0x02c9 ruleset 0xa2 sub 6 invited cleared on dismiss");
+        {
+            byte? invited = EffectiveInvitedKey(player, roster);
+            await Send(player, InstanceMercenaries.AreaSetInvited(invited),
+                invited is byte back ? $"0x02c9 ruleset 0xa2 sub 6 key {back} follows again" : "0x02c9 ruleset 0xa2 sub 6 invited cleared on dismiss");
+            if (invited is not null && !IsTownOrHideout(player))
+                await SpawnActiveCompanionIfEligible(player, roster);
+        }
         return true;
     }
 
@@ -809,6 +873,7 @@ public sealed partial class MercenaryModule
         if (!PlayerInventories.IsPermanentMercenaryRow(row)) return;
         if (PlayerInventories.MercenaryKeyForRow(row) is not byte key) return;
         await RefreshMercenaryAppearanceAndStats(player, key, equipmentChanged: true);
+        await GearChangedVoice(player, key);
     }
 
     async Task OnPlayerStatsChanged(Player player)
@@ -817,7 +882,19 @@ public sealed partial class MercenaryModule
         lock (refreshingPlayer)
             if (refreshingPlayer.TryGetValue(player, out _)) return;
 
-        var current = CurrentPlayerSnapshot(player);
+        PlayerMercenarySnapshot current;
+        for (int attempt = 0; ; attempt++)
+        {
+            long genBefore = ModHost.ReloadGeneration;
+            bool reloadingBefore = ModHost.AnyReloading;
+            current = CurrentPlayerSnapshot(player);
+            if (current.CanHaveFollower) break;
+            if (!reloadingBefore && !ModHost.AnyReloading && ModHost.ReloadGeneration == genBefore) break;
+            if (attempt >= 8) return; // Defer destructive revocation until a stable post-reload sample is observed.
+            try { await ModHost.WaitForAllReloadsAsync(); }
+            catch (OperationCanceledException) { return; }
+            if (player.Closed || player.LeavingArea) return;
+        }
         if (lastPlayerSnapshot.TryGetValue(player, out var previous) && previous == current)
             return;
         lastPlayerSnapshot.AddOrUpdate(player, current);
@@ -873,42 +950,65 @@ public sealed partial class MercenaryModule
             var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
                 merc.Skills, received);
 
-            // Find spawned entity (either active companion in combat area, or town/hideout NPC)
             uint entityId = 0;
-            CompanionRuntime? activeComp = null;
-            if (companions.TryGetValue(player, out var comp) && comp.Mercenary.Key == key)
-            {
-                entityId = comp.EntityId;
-                activeComp = comp;
-            }
-            else if (loadoutNpcs.TryGetValue(player, out var map))
-            {
-                lock (map)
-                {
-                    foreach (var (id, k) in map)
-                        if (k == key) { entityId = id; break; }
-                }
-            }
-            if (entityId == 0 || !player.Area.Monsters.TryGetValue(entityId, out var monster) || monster.Dead) return;
-
-            // Update monster's server-side mods, MaxLife, MaxES, Kit, Actor.Skills, and ActiveCompanion unique count
-            monster.Mods = computed.Mods;
-            monster.MaxLife = computed.MaxLife;
-            if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;
             bool skillsChanged = false;
             ushort[] removedSkillIds = [];
-            if (activeComp is not null)
+            uint life = 0, maxLife = 0;
+            uint? updatedEs = null;
+            MonsterCatalog.Variety? variety = null;
+            using (ProjectileMutation(player))
             {
-                activeComp.Computed = computed;
-                activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
-                if (player.Companion is { } ac && ac.EntityId == entityId)
-                    ac.EquippedUniqueCount = computed.EquippedUniqueCount;
-                var oldKit = activeComp.Kit;
-                (updatedSkills, removedSkillIds) = RebuildCompanionKitAndAuras(player, activeComp, kind, build);
-                // The client times each action from its skill record, so a speed change (Haste) sends the records again.
-                skillsChanged = !oldKit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count))
-                    .SequenceEqual(activeComp.Kit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count)));
+                // Find spawned entity (either active companion in combat area, or town/hideout NPC)
+                CompanionRuntime? activeComp = null;
+                if (companions.TryGetValue(player, out var comp) && comp.Mercenary.Key == key)
+                {
+                    entityId = comp.EntityId;
+                    activeComp = comp;
+                }
+                else if (loadoutNpcs.TryGetValue(player, out var map))
+                {
+                    lock (map)
+                    {
+                        foreach (var (id, k) in map)
+                            if (k == key) { entityId = id; break; }
+                    }
+                }
+                if (entityId == 0 || !player.Area.Monsters.TryGetValue(entityId, out var monster) || monster.Dead) return;
+
+                // Update monster's server-side mods, MaxLife, MaxES, Kit, Actor.Skills, and ActiveCompanion unique count
+                monster.Mods = computed.Mods;
+                monster.MaxLife = computed.MaxLife;
+                if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
+                life = monster.Life;
+                maxLife = monster.MaxLife;
+                variety = monster.Variety;
+                if (activeComp is not null)
+                {
+                    activeComp.Computed = computed;
+                    uint esBefore = activeComp.ShieldPool.Current;
+                    activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
+                    if (activeComp.ShieldPool.Current != esBefore || activeComp.ShieldPool.Current != activeComp.LastSentEs)
+                    {
+                        activeComp.LastSentEs = activeComp.ShieldPool.Current;
+                        player.Area.Life.Set(entityId, AreaLife.EnergyShieldPool, activeComp.ShieldPool.Current);
+                        updatedEs = activeComp.ShieldPool.Current;
+                    }
+                    if (player.Companion is { } ac && ac.EntityId == entityId)
+                    {
+                        ac.EquippedUniqueCount = computed.EquippedUniqueCount;
+                        if (ac.ActionSpeedFloorAura != computed.HasActionSpeedFloorAura)
+                        {
+                            ac.ActionSpeedFloorAura = computed.HasActionSpeedFloorAura;
+                            NotifyActionSpeedFloorChanged(player);
+                        }
+                    }
+                    var oldKit = activeComp.Kit;
+                    (updatedSkills, removedSkillIds) = RebuildCompanionKitAndAuras(player, activeComp, kind, build);
+                    // The client times each action from its skill record, so a speed change (Haste) sends the records again.
+                    skillsChanged = !oldKit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count))
+                        .SequenceEqual(activeComp.Kit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count)));
+                }
             }
 
             // Diff against last sent snapshot so unchanged equipment/stats/life do not spam the wire
@@ -918,13 +1018,21 @@ public sealed partial class MercenaryModule
 
             bool looksChanged = equipmentChanged || prev is null || !LooksEqual(prev.Looks, looks);
             bool statsChanged = prev is null || !StatsEqual(prev.ClientStats, computed.ClientStats);
-            bool lifeChanged = prev is null || prev.Life != monster.Life;
+            bool lifeChanged = prev is null || prev.Life != life;
 
-            RecordEntitySync(player, entityId, looks, computed.ClientStats, monster.Life);
+            RecordEntitySync(player, entityId, looks, computed.ClientStats, life);
 
-            if (looksChanged && monster.Variety is { } variety)
+            // A party member joining after a gear or skill change starts from the follower's create.
+            if (updatedSkills is not null && (looksChanged || statsChanged || skillsChanged || removedSkillIds.Length > 0)
+                && player.MinionOrigins.TryGetValue(entityId, out var origin))
+                player.MinionOrigins.TryUpdate(entityId, origin with
+                {
+                    Object = origin.Object with { Equipped = looks, Skills = updatedSkills },
+                }, origin);
+
+            if (looksChanged && variety is not null)
             {
-                var dummyObj = new MonsterObject(0, 0, monster.Life, variety.ComponentsOrBase) { Equipped = looks };
+                var dummyObj = new MonsterObject(0, 0, life, variety.ComponentsOrBase) { Equipped = looks };
                 if (InstanceEntities.MonsterEquipmentUpdate(entityId, dummyObj) is { } equipUpdate)
                     await SendWorldRecord(player, entityId, equipUpdate, $"0x02bc mercenary 0x{entityId:x} equipment update");
             }
@@ -945,8 +1053,15 @@ public sealed partial class MercenaryModule
 
             if (lifeChanged)
             {
-                await SendWorldRecord(player, entityId, InstanceProtocol.LifeUpdate(entityId, monster.Life),
-                    $"0x01b1 mercenary 0x{entityId:x} life {monster.Life}/{monster.MaxLife}");
+                await SendWorldRecord(player, entityId, InstanceProtocol.LifeUpdate(entityId, life),
+                    $"0x01b1 mercenary 0x{entityId:x} life {life}/{maxLife}");
+            }
+
+            if (updatedEs is uint currentEs)
+            {
+                await SendWorldRecord(player, entityId,
+                    InstanceProtocol.LifeUpdate(entityId, currentEs, 0, AreaLife.EnergyShieldPool),
+                    $"0x01b1 mercenary 0x{entityId:x} es {currentEs}/{computed.MaxEnergyShield}");
             }
         }
         finally

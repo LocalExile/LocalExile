@@ -47,6 +47,10 @@ public static class InstanceMicrotransactions
     public sealed record Record(uint MtxTypeHash, uint Id, string Name = "", string Description = "",
         ulong Qword = 0, byte Flags8 = 0, byte Flags9 = 0);
 
+    /// <summary>Bit 0 of <see cref="Record.Flags8"/>: the cosmetic record is currently equipped / in use (retail 3.30
+    /// capture: S→C 0x0204 toggles <c>Flags8</c> between 1 and 0 on equip/unequip).</summary>
+    public const byte RecordFlagInUse = 1;
+
     /// <summary>The flags byte of a message: bit 0 → +0x70, bit 1 → +0x71, bit 2 → +0x72. A fresh object has 1.</summary>
     public const byte DefaultFlags = 1;
 
@@ -65,12 +69,18 @@ public static class InstanceMicrotransactions
     /// <summary>
     /// A skill slot of the Cosmetics tab (0x1f3's second list, message +0x40 → session +0xd5c8, 40 bytes each, kept
     /// sorted by <paramref name="Key"/>): the panel makes one slot per entry (0x140cde080 → 0x140ce17f0). Wire: raw u32
-    /// key, then the target, a variant (0x1424b34d0): u8 index 1 = one socketed skill gem (0x1424b4510: u8
+    /// key, then the target, a variant (0x1424b34d0):
+    /// <list type="bullet">
+    /// <item><c>tag = 1</c> (<see cref="SkillGemTarget"/>, 0x1424b4510): one socketed skill gem (u8
     /// <paramref name="Inventory"/> → +4, u8 <paramref name="Socket"/> → +8, u8 <paramref name="SlotType"/> → +9, u32 BE
-    /// <paramref name="GemHash"/> → +0), then u32 BE the worn record's id, u32 BE its MTXTypeGameSpecific hash (0 = none
-    /// worn; the slot's art, 0x140cded10 → 0x140ce06e0) and a raw u64. The panel finds the gem item itself
-    /// (0x141f93130): the player's inventory of Inventories.dat row <paramref name="Inventory"/>, the item there whose
-    /// socket <paramref name="Socket"/> holds a gem of BaseItemTypes HASH32 <paramref name="GemHash"/>; that item gives
+    /// <paramref name="GemHash"/> → +0).</item>
+    /// <item><c>tag = 2</c> (<see cref="PassiveJewelTarget"/>, 0x1424b45c0): one passive tree jewel socket (u32 BE
+    /// <see cref="PassiveJewelSlot"/> → +0, u32 BE <paramref name="GemHash"/> jewel BaseItemTypes HASH32 → +4).</item>
+    /// </list>
+    /// Followed by u32 BE the worn record's id, u32 BE its MTXTypeGameSpecific hash (0 = none worn; the slot's art,
+    /// 0x140cded10 → 0x140ce06e0) and a raw u64. The panel finds the gem item itself (0x141f93130): the player's
+    /// inventory of Inventories.dat row <paramref name="Inventory"/>, the item there whose socket
+    /// <paramref name="Socket"/> holds a gem of BaseItemTypes HASH32 <paramref name="GemHash"/>; that item gives
     /// the slot its name, and without it every effect is refused as "type mismatch" (0x1424f2440: 0xb27). An effect
     /// fits (0x1424b2cb0) when its ItemisedVisualEffect row's EffectSlotType is <paramref name="SlotType"/> (a
     /// MicrotransactionSkillGemEffectSlotTypes row, one of the gem's SkillGems MtxSlotTypes) and its BaseItemTypes and
@@ -79,7 +89,19 @@ public static class InstanceMicrotransactions
     /// unchanged target lifetime and never rebinds a retired key on that connection (issue #306).
     /// Saved effects remain keyed by gem type and effect slot type independently of this transient wire identity.
     /// </summary>
-    public sealed record SkillSlot(uint Key, uint GemHash, byte Inventory, byte Socket, byte SlotType = 0, uint RecordId = 0, uint MtxTypeHash = 0);
+    public sealed record SkillSlot(uint Key, uint GemHash, byte Inventory, byte Socket, byte SlotType = 0, uint RecordId = 0, uint MtxTypeHash = 0)
+    {
+        /// <summary>Variant discriminator (<see cref="SkillGemTarget"/> = 1, <see cref="PassiveJewelTarget"/> = 2).</summary>
+        public byte TargetTag { get; init; } = SkillGemTarget;
+
+        /// <summary>Passive tree jewel slot index (cell X in <c>PassiveJewels</c> row 23) when
+        /// <see cref="TargetTag"/> == <see cref="PassiveJewelTarget"/>.</summary>
+        public uint PassiveJewelSlot { get; init; }
+
+        /// <summary>Builds a <c>tag = 2</c> passive jewel skill slot (retail 3.30 capture: 31B S→C 0x0200).</summary>
+        public static SkillSlot ForPassiveJewel(uint key, uint passiveJewelSlot, uint jewelHash, uint recordId = 0, uint mtxTypeHash = 0) =>
+            new(key, jewelHash, 0, 0, 0, recordId, mtxTypeHash) { TargetTag = PassiveJewelTarget, PassiveJewelSlot = passiveJewelSlot };
+    }
 
     /// <summary>An extra cosmetic slot (0x1f3's third list at +0x58, S→C 0x202/0x203, C→S 0x1fb/0x1fc/0x1fe):
     /// raw u32 LE <paramref name="Key"/> plus the worn entry fields (0x1424b2b90).</summary>
@@ -116,8 +138,15 @@ public static class InstanceMicrotransactions
     static LoginWriter WriteWornEntry(LoginWriter w, uint id, uint mtxTypeHash, ulong qword, byte option) =>
         w.U32(id).U32(mtxTypeHash).RawU64(qword).U8(option);
 
-    static LoginWriter WriteSkillEntry(LoginWriter w, SkillSlot s) =>
-        w.RawU32(s.Key).U8(SkillGemTarget).U8(s.Inventory).U8(s.Socket).U8(s.SlotType).U32(s.GemHash).U32(s.RecordId).U32(s.MtxTypeHash).RawU64(0);
+    static LoginWriter WriteSkillEntry(LoginWriter w, SkillSlot s)
+    {
+        w.RawU32(s.Key).U8(s.TargetTag);
+        if (s.TargetTag == PassiveJewelTarget)
+            w.U32(s.PassiveJewelSlot).U32(s.GemHash);
+        else
+            w.U8(s.Inventory).U8(s.Socket).U8(s.SlotType).U32(s.GemHash);
+        return w.U32(s.RecordId).U32(s.MtxTypeHash).RawU64(0);
+    }
 
     /// <summary>S→C 0x1ff (vtable 0x1435e7480, write 0x1421b19c0, read 0x1421b1a30, case 0x96): incremental worn-slot update.</summary>
     public static byte[] WornSlotUpdate(Equipped entry) =>
@@ -499,9 +528,9 @@ public static class InstanceMicrotransactions
 
     public static uint ReadTargetSwap(ReadOnlySpan<byte> m) => ReadRecordIdU32(m, TargetSwapId);
 
-    /// <summary>The skill slots' target variant index for a skill gem (0x1424b34d0's table 0x143645770: 0 empty, 1 a skill
-    /// gem, 2 two u32s).</summary>
-    public const byte SkillGemTarget = 1;
+    /// <summary>The skill slots' target variant indices (0x1424b34d0's table 0x1436456c0: 0 empty, 1 a skill gem
+    /// 0x1424b4510, 2 a passive jewel socket 0x1424b45c0).</summary>
+    public const byte SkillGemTarget = 1, PassiveJewelTarget = 2;
 
     /// <summary>An 0x1f3 as read back: the records, the worn slots, the skill slots, the extra slots and the flags byte.</summary>
     public sealed record PurchasedList(IReadOnlyList<Record> Records, IReadOnlyList<Equipped> Equipped,
@@ -539,9 +568,18 @@ public static class InstanceMicrotransactions
         for (int i = 0; i < skillCount && !r.Short; i++)
         {
             uint key = r.RawU32();
-            if (r.U8() != SkillGemTarget) throw new InvalidDataException($"skill slot {i}: only skill gem targets are modelled");
-            byte inventory = r.U8(), socket = r.U8(), slotType = r.U8();
-            skills.Add(new SkillSlot(key, r.U32(), inventory, socket, slotType, r.U32(), r.U32()));
+            byte tag = r.U8();
+            if (tag == PassiveJewelTarget)
+            {
+                uint jewelSlot = r.U32(), jewelHash = r.U32();
+                skills.Add(SkillSlot.ForPassiveJewel(key, jewelSlot, jewelHash, r.U32(), r.U32()));
+            }
+            else if (tag == SkillGemTarget)
+            {
+                byte inventory = r.U8(), socket = r.U8(), slotType = r.U8();
+                skills.Add(new SkillSlot(key, r.U32(), inventory, socket, slotType, r.U32(), r.U32()));
+            }
+            else throw new InvalidDataException($"skill slot {i}: unsupported target tag {tag}");
             r.RawU64();
         }
         int extraCount = r.U8();

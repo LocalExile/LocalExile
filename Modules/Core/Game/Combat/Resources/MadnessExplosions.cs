@@ -62,7 +62,7 @@ public static partial class Game
                 var hit = PlayerHitDamage.Resolve(woven.Add(DamageType.Physical, contact.AddedPhysical),
                     HitStat, conversion, spell: false, area: true,
                     secondary: true, additionalIncreased: increased + target.HitIncrease);
-                var rows = AilmentPanelStats.Compute(new("secondary", false), woven, conversion, TargetStat,
+                var rows = AilmentPanelStats.Compute(new("secondary", false) { CapturePoisonAgainstVines = true }, woven, conversion, TargetStat,
                     increased + target.AilmentIncrease);
                 var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
                 var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
@@ -98,16 +98,19 @@ public static partial class Game
                         : isBlinded ? blinded : normal;
                     int critChance = Get(Stat.GlobalCannotCrit) != 0 ? 0
                         : CriticalChanceFinal.Project(Get(AddedBaseCriticalStrike.Generic), Get(Stat.CriticalStrikeChancePlusPct), Get, _ => 0);
-                    bool critical = RandomRolls.Chance(critChance, 10000, player.Madness.Random);
+                    bool critical = CanCritTarget(target, playerStats, now)
+                        && RollCriticalStrikeCore(player, critChance, out _, own: null, attack: false, spell: false,
+                            skillRoll: null, playerStats, forced: false, random: player.Madness.Random);
                     var rolled = GameEvents.WithOutgoingDamage(player, playerStats, target,
                         hitRolls.Against(target, now).ForCriticalStrike(critical, playerStats, null).RollOutgoingHit(profile.Hit, player.Madness.Random));
+                    rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     var strike = new HitResistances.Strike(Critical: critical, Attack: false);
                     bool invert = hitRolls.InvertsResistance(player.Madness.Random);
                     var defenses = ImpurityHitMods(target, now, resistanceMods);
                     var elemental = ReadElementalHitResistances(target, rolled, now, penetration, strike, defenses);
                     var mitigated = rolled.Select((type, range) =>
                     {
-                        if (range.IsZero) return range;
+                        if (range.IsZero || target.Effects.IsImmuneTo(type)) return default;
                         var (resistanceType, value) = ElementalHitResistance(target, type, penetration, now, strike, defenses, elemental);
                         return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, strike, defenses, invert) / 100));
                     });

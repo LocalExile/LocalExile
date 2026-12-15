@@ -143,4 +143,53 @@ public static class EmptySocketPools
             }
         }
     }
+
+    // Foulborn Doomsower checks the gems actually in this item, including gems in white sockets.
+    public static void ApplySocketedImmortalAmbition(IReadOnlyList<Item> active, ItemCatalog catalog, Dictionary<uint, int> sources)
+    {
+        if (sources.GetValueOrDefault(Stat.KeystoneSoulTether) != 0) return;
+        foreach (var item in active)
+        {
+            if (item.Sockets.Count == 0
+                || ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalGainImmortalAmbitionIfAllSocketedGemsRed) <= 0)
+                continue;
+            bool hasRedGem = false;
+            foreach (var socket in item.Sockets)
+            {
+                if (socket.Gem is not { } gem || socket.Colour is SocketColour.Abyss or SocketColour.Delve) continue;
+                if (!RedGem(gem, catalog))
+                {
+                    hasRedGem = false;
+                    break;
+                }
+                hasRedGem = true;
+            }
+            if (!hasRedGem) continue;
+            sources[Stat.KeystoneSoulTether] = 1;
+            return;
+        }
+    }
+
+    static bool RedGem(Item gem, ItemCatalog catalog) =>
+        catalog.ByHash(gem.TypeHash) is { } type && catalog.Gem(type)?.Colour == (int)SocketColour.Red;
+
+    public static void ApplySocketedRedGemRecoup(IReadOnlyList<Item> active, ItemCatalog catalog, Dictionary<uint, int> sources)
+    {
+        const uint source = Stat.DamageTakenRecoupedAsLifePctPerSocketedRedGem;
+        const uint target = Stat.DamageTakenGoesToLifeOver4SecondsPct;
+        if (!sources.ContainsKey(source)) return;
+
+        foreach (var item in active)
+        {
+            if (item.Sockets.Count == 0) continue;
+            int recovery = Game.PlainItemSum(item, catalog.Mods).GetValueOrDefault(source);
+            if (recovery <= 0) continue;
+            int count = 0;
+            foreach (var socket in item.Sockets)
+                if (socket.Gem is { } gem && RedGem(gem, catalog))
+                    count++;
+            if (count > 0)
+                sources[target] = ActorScale.Saturate(sources.GetValueOrDefault(target) + (long)recovery * count);
+        }
+    }
 }

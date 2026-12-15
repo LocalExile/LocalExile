@@ -75,7 +75,8 @@ Handler (`0x14218ddf0`, id 0x2bb): look the type up, build the object with `0x14
 throws (the out-of-range builder is `0x140e272d0`, the exception type `0x143a5c5c0`) and the client shows a
 **"Buffer Underflow"** message box. `0x141ec4a40` reads, in order:
 
-1. **u8 object flags**: bit0 → obj `+0x8c |= 0x80`, bit1 → `+0x8d |= 2`
+1. **u8 object flags**: bit0 → obj `+0x8c |= 0x80`, bit1 (`0x02`) → `+0x8d |= 2` (awake on creation; retail sets `0x02`
+   on players, transitions, effects, waypoints, and in-wake-zone entities, and `0x00` on far sleeping monsters)
 2. **base data** (`0x141dedf80`): u8 n, then n × (raw u32, u8, sub-data `0x141dfe5a0`)
 3. **each component's deserializer**, vtable slot 17 (+0x88), for the first `type+0x80` components in the type's
    component order
@@ -165,7 +166,7 @@ u32 LE entropy `+0x28`, f32 LE reset timer `+0x2c`, u8 needs-initialization `+0x
 The trailer's direct little-endian loads overwrite constructor defaults; these are component state, not raw stat pairs.
 [Local hit prediction](../re/projectiles/local-hit-prediction.md) connects those fields to target-owned attack entropy
 and its three-second reset clock, with exact stores and validation boundaries.
-Actual official initialization values and later correction routes remain separate questions.
+Actual official initialization values on creation (`0x1421c98b0`): `+0x28 = 0`, `+0x2c = 3.0f`, `+0x30 = 1`.
 Compact int: a first byte < 0x80 is the value, 0x80–0xbf is a 2-byte form, and so
 on. The writer counterpart is `0x141faa680`.
 
@@ -245,9 +246,10 @@ A second-client visual check and native AoE, RF, reach and projectile comparison
 Those authoritative consumers are unchanged and have regression coverage; this is not official-server geometry proof.
 Phrecia class admission and full Rampage remain separate prerequisites.
 
-### 4.3 Component 3 (`0x141e14b30`), 2 bytes minimal
+### 4.3 Buffs (`0x141e14b30`), 2 bytes minimal
 
-u16 n, then n × (u16, u8, record `0x141e0a210`) → `0x141e15420`. Probably skills (the record carries a 0x75 default).
+u16 count, then `count × (u16 BuffTemplates row, u8 flags, record 0x141e0a210)` → `0x141e15420`. Carries active buffs
+and auras inline on object creation (mirroring S→C `0x01c1` `AddBuff`); empty is `00 00`.
 
 ### 4.4 Life (`0x141e72890`), 55 bytes
 
@@ -429,6 +431,4 @@ keeps the account's stash from before (`AccountStash.Key`).
   LocalExile-Mods' `mods/playerbots/tools/trace-stance.js`). An observer therefore needs the peer's equipment (0x2bc)
   right after creating it for the town stance (not yet verified live).
 - Real meanings of Player +0x1e8 (9 bytes), +0x1af, +0x238 and the vtable +0x158 list, and Life +0x28.
-- What comp1 (stats) pairs the client expects for a working character (attributes, max life …).
 - Components 10/11 and the `type+0x80` count: why the loop stops after comp 9.
-- Base-data entries and tasks (empty for now).

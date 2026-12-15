@@ -7,7 +7,19 @@ public sealed class RailEscort(IReadOnlyList<(int X, int Y)> path, double speed)
     public int Target { get; private set; } = 1;
     double along;
     public bool Complete => Target >= Path.Count;
+    /// <summary>True when resting at the rail's starting endpoint (<see cref="Path"/>[0]).</summary>
+    public bool AtStart => Target == 1 && along <= 1e-9;
     public (int X, int Y) Destination => Path[Math.Min(Target, Path.Count - 1)];
+    /// <summary>Next waypoint backward along the rail while rolling back, or the current endpoint when complete/at start.</summary>
+    public (int X, int Y) RetreatDestination
+    {
+        get
+        {
+            if (Complete) return Path[^1];
+            if (AtStart) return Path[0];
+            return along > 1e-9 ? Path[Target - 1] : Path[Target - 2];
+        }
+    }
     public (double X, double Y) Position
     {
         get
@@ -28,6 +40,22 @@ public sealed class RailEscort(IReadOnlyList<(int X, int Y)> path, double speed)
 
     /// <summary>Advance the leg the client is playing. Time after arrival is spent waiting for its next move.</summary>
     public void AdvanceCurrentLeg(double seconds) => AdvancePath(seconds, stopAtWaypoint: true);
+
+    /// <summary>Roll backward along the current straight leg toward <see cref="RetreatDestination"/> at
+    /// <paramref name="speed"/>, stopping at each corner so presentation sends one straight MoveTo per leg. Once
+    /// <see cref="Complete"/> is true the cart stays locked at the end.</summary>
+    public void RetreatCurrentLeg(double seconds, double speed)
+    {
+        if (Complete || AtStart || !double.IsFinite(seconds) || seconds <= 0 || !double.IsFinite(speed) || speed <= 0) return;
+        if (along <= 1e-9 && Target > 1)
+        {
+            Target--;
+            var a = Path[Target - 1]; var b = Path[Target];
+            along = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+        }
+        double distance = seconds * speed;
+        along = distance >= along ? 0 : along - distance;
+    }
 
     void AdvancePath(double seconds, bool stopAtWaypoint)
     {

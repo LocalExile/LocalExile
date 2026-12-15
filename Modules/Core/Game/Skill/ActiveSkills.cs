@@ -85,7 +85,7 @@ public static partial class Game
         readonly bool costsMaximumMana, costsMaximumLife;
         double costMore = double.NaN;
         bool? shockedForPayment;
-        (int ManaSupport, uint MaximumMana, uint MaximumLife) resourceCostPools = (-1, 0, 0);
+        (int ManaSupport, uint MaximumMana, uint MaximumLife, int ExtraLifePercent) resourceCostPools = (-1, 0, 0, 0);
         IReadOnlyDictionary<uint, int> costStats;
         object? mapMods;
         uint cooldownWard = uint.MaxValue;
@@ -108,11 +108,15 @@ public static partial class Game
             }
             // The skill's own stats and costs over the player's (Merged): written into the graph's values.
             costScope = SkillCostScopeFor(SkillsFor(owner), supported);
+            string? effectId = SkillsFor(owner).EffectId(supported.Effect);
             Dictionary<uint, int> Merge(IReadOnlyDictionary<uint, int> over, double cost, bool? shocked = null)
             {
                 var written = new Dictionary<uint, int>();
                 MergeSkillStatsInto(key => written.TryGetValue(key, out int own) ? own : Tracked(over, key),
                     (key, value) => written[key] = value, costStats, Channelled, cost, costScope, shocked);
+                MinionAndThresholdMechanics.ApplyThresholdJewelSkillStatsInto(effectId,
+                    key => written.TryGetValue(key, out int own) ? own : Tracked(over, key),
+                    (key, value) => written[key] = value);
                 return written;
             }
             merge = graph.AddRule(view =>
@@ -141,13 +145,15 @@ public static partial class Game
             // The last character frame can predate an ailment change in this use's admission frame.
             bool? shocked = LightningCostShock(owner, costScope, playerStats, Supported.Stats);
             if (shocked != shockedForPayment) { shockedForPayment = shocked; graph.MarkRule(merge); }
+            int extraLifePercent = AdditionalLifeCostPercent(costScope, playerStats, Supported.Stats);
             var nextPools = (ManaSupport: ManaCostPool(owner, Supported),
                 MaximumMana: costsMaximumMana ? owner.Pools.Mana : 0u,
-                MaximumLife: costsMaximumLife ? owner.Pools.Life : 0u);
+                MaximumLife: costsMaximumLife || extraLifePercent != 0 ? owner.Pools.Life : 0u,
+                ExtraLifePercent: extraLifePercent);
             if (resourceCostPools != nextPools)
             {
                 resourceCostPools = nextPools;
-                costStats = WithResourcePoolCosts(owner, Supported, Supported.Stats, nextPools.ManaSupport);
+                costStats = WithResourcePoolCosts(owner, Supported, Supported.Stats, nextPools.ManaSupport, nextPools.ExtraLifePercent);
                 graph.MarkRule(merge);
                 graph.MarkRule(area);
                 graph.MarkRule(timing);

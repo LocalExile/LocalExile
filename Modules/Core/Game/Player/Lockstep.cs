@@ -79,14 +79,20 @@ public static partial class Game
         else if (id == InstanceProtocol.LockstepUseOnObjectId)
         {
             var (target, skill, flags, _) = InstanceProtocol.ReadLockstepUseOnObject(bytes);
-            if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0)
-                lock (player.Npcs)
-                    if (player.Npcs.ContainsKey(target)) return;
+            skill = InteractionSkill(player, target, skill);
+            if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0
+                && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return;
             player.LockstepInteractionTarget = null;
             player.LockstepHold.Clear();
             player.LockstepSkill.Clear(finishChannel: true);
             if (SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId)
             {
+                int effect = SkillsFor(player).IsGemSkill(skill)
+                    ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
+                var animated = AnimatedCastDefinition(player, effect);
+                // An inaccessible equipment click must not become an untargeted cast or proxy placement.
+                if (animated is not null && AnimatedGroundTargetHidden(player, target)) return;
+
                 var m = player.Area.Monsters.GetValueOrDefault(target);
                 if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill))
                 {
@@ -94,14 +100,31 @@ public static partial class Game
                         player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
                     return;
                 }
-                var aim = m?.Walk.Position(AreaTime(player)) ?? here;
-                bool keepCorpse = target != player.Id && m is (null or { Dead: true })
-                    && GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem
-                    && (SkillsFor(player).EffectId(gem.Effect) is RavenousEffect
-                        || DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect)));
-                player.LockstepSkill.Press(aim, target, skill, flags,
+                var animatedAim = animated is not null
+                    ? AnimatedObjectAim(player, animated, target) : null;
+                var aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
+                string? effectId = SkillsFor(player).EffectId(effect);
+                bool corpseRaise = CorpseRaiseEffect(effectId);
+                uint? pressedTarget = target;
+                bool keepTarget;
+                if (corpseRaise)
+                {
+                    if (target != player.Id && m is { Dead: true })
+                        keepTarget = true;
+                    else
+                    {
+                        pressedTarget = null;
+                        keepTarget = false;
+                    }
+                }
+                else
+                {
+                    keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
+                        && (effectId is RavenousEffect || DetonateDeadEffect(effectId));
+                }
+                player.LockstepSkill.Press(aim, pressedTarget, skill, flags,
                     (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
-                    keepObjectTarget: keepCorpse);
+                    keepObjectTarget: keepTarget);
             }
             else
             {
@@ -112,6 +135,8 @@ public static partial class Game
         }
     }
 
+    static bool CorpseRaiseEffect(string? effect) => SummonData.Find(effect) is { Corpse: true };
+
     static bool IsLockstepInteractable(Player player, uint target)
     {
         lock (player.Npcs) if (player.Npcs.ContainsKey(target)) return true;
@@ -119,8 +144,7 @@ public static partial class Game
         if (target == player.StashObject || target == player.GuildStashObject || target == player.CraftingBenchObject) return true;
         if (player.Layout.Waypoint is not null && target == WaypointCatalog.ObjectId) return true;
         if (player.Layout.AreaTransitions.Any(t => t.Id == target)) return true;
-        if (player.QuestChests.ContainsKey(target)) return true;
-        return false;
+        return player.QuestChests.ContainsKey(target) || CampaignChests.Contains(player, target);
     }
 
     static bool LockstepInteractionActive(Player player, uint target)
@@ -162,7 +186,8 @@ public static partial class Game
     // does not take the frame the Move claims.
     public static bool LockstepPlayerFree(Player player, double at, bool forMove = false)
     {
-        if (ShieldChargeTraveling(player, at)) return false;
+        if (ShieldChargeTraveling(player, at) || VaalCycloneHolds(player, at)) return false;
+        if (player.Walk.Slides && at < player.Walk.ArrivesAt) return false;
         if (!MeleeRepeatAllowsMove(player, at)) return false;
         if (at >= player.LockstepBusyUntil) return true;
         if (!player.Connection.LockstepClient) return false;
@@ -274,6 +299,7 @@ public static partial class Game
             // enforces at most one 0x01ab start per 33 ms tick (30.303 actions/s). Only early-queue once the previous
             // action has actually begun (frameStart >= LockstepActionStartedAt) so +0x1c0 is never overwritten.
             bool canQueueSkill = !ShieldChargeTraveling(player, frameStart)
+                && (!player.Walk.Slides || frameStart >= player.Walk.ArrivesAt)
                 && frameStart >= player.LockstepActionStartedAt - 1e-9
                 && player.LockstepBusyUntil <= queueHorizon
                 && player.LockstepActionBackswingUntil <= queueHorizon;
@@ -286,9 +312,14 @@ public static partial class Game
                     && !(player.Area.Monsters.TryGetValue(aimedAt, out var m) && !m.Dead && m.Life > 0)
                     && LivePlayerLinkTarget(player, aimedAt, request.Skill) is null)
                 {
-                    // A skill aimed at an explicit corpse keeps that target until the corpse is gone.
                     if (!request.KeepObjectTarget) request.LoseTarget();
-                    else if (m is null) request.Clear(finishChannel: true);
+                    else if (m is null || m.CorpseConsumed)
+                    {
+                        int heldEffect = GemSkillEffects(player).FirstOrDefault(g => g.Id == request.Skill).Effect;
+                        if (AnimatedCastDefinition(player, heldEffect) is not { } animated
+                            || AnimatedObjectAim(player, animated, aimedAt) is null)
+                            request.Clear(finishChannel: true);
+                    }
                 }
                 // Actor's gate (0x141e941a0 -> 0x141e9479e / 0x141e947aa) lets only Move (0x2909 / 0xc266) cut in after
                 // an attack's contact or while its cancelled backswing lockout (+0x2a0) runs; non-Move uses (object
@@ -395,6 +426,8 @@ public static partial class Game
                         if (PlaceLockstepPlayerMove(player, target, gateAt, moveFromClient) is not { } placed) return null;
                         from = placed;
                         moved = true;
+                        RefreshBlinkOnMove(player);
+                        player.Connection.Performance.LockstepMove(player.Connection.ServerFrame, sequence, from, target);
                         return LockstepActionStart(player, from, target, sequence);
                     }
                 },
@@ -521,11 +554,22 @@ public static partial class Game
         return attack;
     }
 
+    // A connection can retain its last Lockstep frame after switching modes. Predictive already
+    // steps the approach in the click frame. From a stand, allow that frame's movement without
+    // rewinding a previous walk. Only the approach gets this time, never the attack or cooldown.
+    static double WalkUpStart(Player player, double requestedAt)
+    {
+        if (player.Connection.LockstepClient) return player.Connection.LockstepFrame?.Start ?? ProjectileWorldTime(player);
+        double stopped = player.Walk.ArrivesAt;
+        return stopped >= requestedAt ? requestedAt : Math.Max(stopped, requestedAt - Program.FrameMs / 1000d);
+    }
+
     // The attack's 0x1ab at its send gate. The client applies it at the start of the frame being sent, so its walk-up is
     // placed there, after the steps the walk the client still runs takes before it (StepWalkers), from the cell they leave
     // the player on, as a monster's order is (LockstepOrderFrom; 1 446 of 1 447 traced setups of the player's actions came
     // in the frame of an order's apply). Null, and the attack failed, when another action replaced it. Under conn.Monsters.
-    public static byte[]? LockstepAttackAtGate(Player player, LockstepAttack attack, InstanceTransfer.UseSkillOnObject use)
+    public static byte[]? LockstepAttackAtGate(Player player, LockstepAttack attack, InstanceTransfer.UseSkillOnObject use,
+        double requestedAt = 0)
     {
         if (player.LockstepAttack != attack || !PlayerActionCurrent(player, attack.Action)
             || !LockstepSkillCanStart(player, use.SkillId))
@@ -533,14 +577,16 @@ public static partial class Game
             attack.Fails();
             return null;
         }
-        double at = player.Connection.LockstepFrame?.Start ?? ProjectileWorldTime(player);
+        double at = WalkUpStart(player, requestedAt);
         StepWalkers(player, at);
         var (here, aim) = PlaceLockstepAttack(player, attack, at);
         string walkUp = attack.Open ? $"walks up to ({player.Walk.Destination.X}, {player.Walk.Destination.Y})"
             : attack.Decided.Result is null ? "no path" : "swings at once";
-        player.Connection.Performance.Count(attack.Open ? "lockstep use walks up" : attack.Decided.Result is null ? "lockstep use no path" : "lockstep use swings at once");
-        Console.WriteLine($"[gateway] {player.Connection.Remote} lockstep skill 0x{use.SkillId:x4} seq 0x{use.Sequence:x4} on 0x{use.TargetId:x} at {at:0.000}: " +
-            $"player ({here.X}, {here.Y}), monster ({aim.X}, {aim.Y}), distance {Dist(here, aim):0.0}; {walkUp}");
+        if (player.Connection.LockstepClient)
+            player.Connection.Performance.Count(attack.Open ? "lockstep use walks up" : attack.Decided.Result is null ? "lockstep use no path" : "lockstep use swings at once");
+        string mode = player.Connection.LockstepClient ? "lockstep" : "predictive";
+        Console.WriteLine($"[gateway] {player.Connection.Remote} {mode} skill 0x{use.SkillId:x4} seq 0x{use.Sequence:x4} on 0x{use.TargetId:x} at {at:0.000}: " +
+            $"player ({here.X}, {here.Y}), monster ({aim.X}, {aim.Y}), distance {Dist(here, aim):0.0}, reach {attack.Reach} + {attack.Tolerance}; {walkUp}");
         return InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, aim.X, aim.Y, use.SkillId, use.Sequence, use.Flags,
             targetObjectId: use.TargetId);
     }
@@ -568,13 +614,75 @@ public static partial class Game
             LockstepAttackSwings(player, attack, at, player.Connection.LockstepFrame?.End ?? at);
             return (stand, aim);
         }
-        var here = player.Walk.Approach(aim.X, aim.Y, attack.Reach, at, attack.Tolerance, attack.Precision).Here;
+        var here = player.Walk.Approach(aim.X, aim.Y, attack.Reach, at, attack.Tolerance, attack.Precision, attack.WalkGrid).Here;
         attack.TimerFrom = at;
         if (player.Walk.InReachOf(here, aim, attack.Reach, attack.Tolerance))
             LockstepAttackSwings(player, attack, at, player.Connection.LockstepFrame?.End ?? at);
         else if (player.Walk.Reached && !player.Walk.ReachedGoal) attack.Fails();
         else attack.Open = true;
         return (here, aim);
+    }
+
+    // A spell's hold from its start: until the client lets a Move cut it short (its cast window, or Flame Dash's skipped
+    // start-up). HoldLockstepSkill's, and a walked-up spell's from where it arrives (StartGroundSpellWalkUp).
+    static void HoldLockstepSpell(Player player, ushort skill, int effect, ushort sequence, double start, double hold)
+    {
+        player.LockstepTotemHoldUntil = 0;
+        if (LockstepSkippedCast(player, skill, effect, sequence, start, hold) is { } skipped)
+        {
+            player.LockstepBusyUntil = start + skipped.Hold;
+            player.LockstepCastWindow = skipped.Window;
+        }
+        else
+        {
+            player.LockstepBusyUntil = start + hold;
+            player.LockstepCastWindow = LockstepSpellMoveWindow(player, skill, effect, start, hold);
+        }
+    }
+
+    // A spell used at a point beyond its class's distance without flag 0x0001 walks up first, as an attack does: the
+    // Actor's start (0x141e95400) gives every action MoveTo with its class's +0x168 less one (ActionClasses
+    // SpellActionDistance) and tests it with the action's precision, +0x170, which is 1 for these classes (0x1400ed220).
+    // Live 2026-12-08: a Flame Dash 70 cells off with "Always Attack Without Moving" off walked toward the point while the
+    // server dashed at once, 100 cells apart. The walk-up's max range, or null when the spell is cast where the player
+    // stands. A projectile spell's precision is its projectile's collision radius + 2 (0x141ba6fd0), clamped to 1..5 by
+    // the reach test (0x141e819df), as ProjectileApproach's. Channels, instants, totems, traps and mines are not walked.
+    // Shield Charge walks up too (its class, NewNewShieldCharge: +0x168 0x1413c9030 = the charge's maximum distance, 14
+    // while its +0x2d0 is below +0x2d4; +0x170 0x141248740 = the player's size + 1; +0x178 0x1400ed720 = 0, its line on
+    // the walk grid; +0x180 0x1419429e0 at a point = 1 when its +0x188, 0x1419ffd70, finds the aim's walk value at least
+    // 1, else -1): in range with a line the player can stand on to within two cells of an aim on the ground, in range
+    // alone for one in a wall (the charge then stops at the wall), else it walks to such a cell first. Live 2026-12-08: a charge 92 cells off walked 20 cells and charged
+    // 74; one at 65 cells with a bonfire on its line walked 18 cells aside and charged past it, while the server charged
+    // at once into the bonfire and stopped there. Live, the same day: charges aimed into a wall went at once (tolerance -1).
+    public readonly record struct LockstepWalkUp(int Reach, int Precision, int Tolerance, bool WalkGrid, bool Charge);
+
+    static LockstepWalkUp? LockstepSpellWalksUp(Player player, ushort skill, ushort flags, (int X, int Y) aim,
+        double at)
+    {
+        if (!player.Connection.LockstepClient || (flags & 1) != 0) return null;
+        var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
+        if (gem.Name is null) return null;
+        var skills = SkillsFor(player);
+        // QuickDodge resolves a fixed offset from the actor, including when aimed across a gap.
+        if (IsDashEffect(skills.EffectId(gem.Effect))) return null;
+        if (ShieldChargeBonusPct(player, skill, gem.Effect) != 0)
+            return ChargeApproach(player, skill, aim, at);
+        if (!skills.IsSpell(gem.Effect) || skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
+            || skills.IsInstant(gem.Effect) || IsTotemSkill(player, skill)
+            || PlacedKind(SupportedSkill(player, skill)) is not { Trap: false, Mine: false }) return null;
+        var stats = SupportedStats(player, skill);
+        int spellDistance = ActionClasses.SpellActionDistance(gem.Effect, key => stats.GetValueOrDefault(key));
+        if (spellDistance <= 0) spellDistance = ActionClasses.DefaultSpellActionDistance(key => stats.GetValueOrDefault(key));
+        int reach = Math.Max(spellDistance, 1) - 1;
+        int precision = 1;
+        if (skills.IsProjectile(gem.Effect))
+        {
+            int variation = SkillArtVariation(player, SupportedSkill(player, skill).SourceGem?.TypeHash ?? 0);
+            precision = (skills.SkillArtProjectile(gem.Effect, 0, variation) ?? skills.SkillArtProjectile(gem.Effect))
+                is { } art ? Math.Clamp(art.CollisionRadius + 2, 1, 5) : 3;
+        }
+        return GameServer.Core.World.ClientPathfinder.InReach(player.Walk.Position(at), aim, 0, reach, -1, player.Layout.Sight,
+            precision) ? null : new(reach, precision, -1, WalkGrid: false, Charge: false);
     }
 
     public static bool LockstepGroundAttack(Player player, ushort skill, ushort flags)
@@ -618,13 +726,16 @@ public static partial class Game
             action = Interlocked.Increment(ref player.ActionCount);
             SetChannelSkill(player, 0, now);
         }
-        var weapon = HandWeapon(player, AttackHandFor(player, skill, sequence));
+        var hand = AttackHandFor(player, skill, sequence);
+        var weapon = HandWeapon(player, hand);
         string? ordinaryProjectile = gem.Name is null ? OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) : null;
         int epoch = player.ProjectileEpoch;
         var projectile = gem.Name is null ? null : ProjectileApproach(player, skill, gem.Effect, weapon, sequence);
+        var skillStats = gem.Name is null ? null : SupportedSkill(player, skill).Stats;
+        // A slam or sweep at a point walks up to its class's reach, as the predictive path does (Messages.cs).
         int range = ordinaryProjectile is not null ? OrdinaryRangedApproachRange(player, weapon)
-            : projectile?.Range ?? MeleeSkillReach(player, weapon, gem.Name is null ? -1 : gem.Effect,
-                gem.Name is null ? null : SupportedSkill(player, skill).Stats);
+            : projectile?.Range ?? (skillStats is null ? null : ClassAttackReach(player, gem.Effect, skillStats, hand, targeted: false))
+                ?? HandMeleeSkillReach(player, gem.Name is null ? -1 : gem.Effect, hand, sequence, skillStats, weapon);
         int precision = projectile?.Precision ?? (ordinaryProjectile is null ? 1 : RangedPrecision);
         int tolerance = projectile.HasValue ? ProjectileGroundTolerance(player, gem.Effect, aim) : -1;
         LockstepAttack attack;
@@ -639,7 +750,7 @@ public static partial class Game
         try
         {
             await EndGracePeriod(player, action: true);
-            await SendWorldRecord(player, player.Id, [], $"0x01ab lockstep ground {(gem.Name ?? "attack")} 0x{skill:x4}", atGate: () =>
+            await SendWorldRecord(player, player.Id, [], $"0x01ab lockstep ground {(gem.Name ?? "attack")} 0x{skill:x4} at ({aim.X}, {aim.Y}), reach {attack.Reach}", atGate: () =>
             {
                 using (ProjectileMutation(player, phase: "send"))
                 {
@@ -670,14 +781,17 @@ public static partial class Game
                 {
                     SetChannelSkill(player, skill, decided.Start);
                     player.ChannelSkillSequence = sequence;
-                    NotePlayerAttack(player);
+                    using var celestialAttack = BeginCelestialAttack(player, SkillCatalog.FirstSkillId);
                     var distiller = await ConsumeMasterDistillerAsync(player, channelled: false,
-                        still: () => OrdinaryRangedReleaseCurrent(player, action, epoch));
+                        still: () => OrdinaryRangedReleaseCurrent(player, action, epoch), attack: true);
                     await LaunchOrdinaryRanged(player, aim, LockstepAttackSeconds(player, skill, sequence), action,
                         epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start, distiller);
                 }
                 else if (skill == SkillCatalog.FirstSkillId && ordinaryProjectile is null)
+                {
+                    if (weapon.Melee) ConsumeAmbush(player, weapon, null);
                     TriggerStormCascade(player, aim);
+                }
                 return;
             }
             if (!TryBeginSkillCooldownUse(player, skill, gem.Effect, CooldownForSkill(player, skill), false,
@@ -700,6 +814,167 @@ public static partial class Game
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         finally { LockstepAttackOver(player, attack.Action); }
+    }
+
+    // A spell walked up to its range (LockstepSpellWalksUp): its 0x1ab goes out now and the client's own action walks,
+    // placed and stepped as an attack's walk-up is (PlaceLockstepAttack, StepFrames); when the client's goal test is
+    // met the spell holds from that frame (HoldLockstepSpell) and is cast from where the walk stopped, as the ground
+    // handler casts a use in place, with no second 0x1ab.
+    public static async Task StartGroundSpellWalkUp(Player player, (int X, int Y) aim, ushort skill, ushort sequence,
+        ushort flags, LockstepWalkUp up, double requestedAt = 0)
+    {
+        int reach = up.Reach;
+        if (InTown(player)) return;
+        double now = ProjectileWorldTime(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return;
+        var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
+        if (gem.Name is null || GemSkillInstanceDisabled(player, gem.Effect, skill) is not null) return;
+        if (up.Charge) AdvanceShieldChargeForUse(player, now, attack: true);
+        CancelMeleeRepeats(player, now);
+        int action = Interlocked.Increment(ref player.ActionCount);
+        SetChannelSkill(player, 0, now);
+        LockstepAttack attack;
+        player.LockstepAttack?.Fails();
+        player.LockstepAttack = attack = new(action, 0, null, reach, up.Tolerance, up.Precision, () => 0)
+        {
+            GroundTarget = aim,
+            WalkGrid = up.WalkGrid,
+            // A charge holds the player while it travels (ShieldChargeTraveling), from its use below.
+            OnSwing = up.Charge
+                ? start => player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, start + TickSeconds)
+                : start => HoldLockstepSpell(player, skill, gem.Effect, sequence, start,
+                    LockstepActionHold(player, skill, sequence, startingInFrame: true)),
+        };
+        try
+        {
+            await EndGracePeriod(player, action: true);
+            await SendWalkUp(player,
+                $"0x01ab ground spell {gem.Name} 0x{skill:x4} at ({aim.X}, {aim.Y}), walks up to range {reach}", () =>
+                {
+                    using (ProjectileMutation(player, phase: "send"))
+                    {
+                        if (player.LockstepAttack != attack || !PlayerActionCurrent(player, attack.Action)
+                            || !LockstepSkillCanStart(player, skill))
+                        {
+                            attack.Fails();
+                            return null;
+                        }
+                        double at = WalkUpStart(player, requestedAt);
+                        StepWalkers(player, at);
+                        var placed = PlaceLockstepAttack(player, attack, at);
+                        return InstanceProtocol.ActionStarted(player.Id, placed.Here.X, placed.Here.Y, aim.X, aim.Y,
+                            skill, sequence, flags);
+                    }
+                });
+            if (!await WalkUpSucceeded(player, attack)) return;
+            if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action)) return;
+            // The cast as the ground handler runs a use in place (flag 0x0001), from the cell the walk-up stopped at.
+            byte[] use = new LoginWriter().U16(InstanceProtocol.UseSkillAtLocationId).U32((uint)aim.X).U32((uint)aim.Y)
+                .U16(skill).U16(sequence).U16((ushort)(flags | 1)).ToArray();
+            await OnClientMessages([(InstanceProtocol.UseSkillAtLocationId, use)], [], player, walkedUp: true);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        finally { LockstepAttackOver(player, attack.Action); }
+    }
+
+    // A Shield Charge on a monster walks up as at a point (LockstepSpellWalksUp), its tolerance the monster's size
+    // (+0x180 0x1419429e0 reads the target's Positioned +0x1e3; live 2026-12-08: 2 for a Shore Crab, which the client
+    // walked 15 cells around a corner to before it charged, while the server charged from where the player stood).
+    static LockstepWalkUp? ChargeApproach(Player player, ushort skill, (int X, int Y) aim, double at,
+        SpawnedMonster? monster = null)
+    {
+        int distance = Math.Max(ShieldChargeMaxDistance(player, skill), 1) - 1, size = LivingCollision.PlayerSize + 1;
+        int tolerance = monster is not null ? LivingCollision.Size(monster)
+            : player.Layout.Ground is { } ground && ground(aim.X, aim.Y) >= 1 ? 1 : -1;
+        return GameServer.Core.World.ClientPathfinder.InReach(player.Walk.Position(at), aim, 0, distance,
+            tolerance, player.Layout.Ground, size) ? null : new(distance, size, tolerance, WalkGrid: true, Charge: true);
+    }
+
+    // The walk-up of ChargeApproach: its 0x1ab (at the monster) goes out now and the client's action walks; where
+    // its goal test passes, the charge runs as a use in place from there, without a second 0x1ab.
+    public static async Task StartChargeAtMonster(Player player, InstanceTransfer.UseSkillOnObject use,
+        SpawnedMonster m, LockstepWalkUp up, double requestedAt)
+    {
+        if (InTown(player)) return;
+        double now = ProjectileWorldTime(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return;
+        AdvanceShieldChargeForUse(player, now, attack: true);
+        CancelMeleeRepeats(player, now);
+        int action = Interlocked.Increment(ref player.ActionCount);
+        SetChannelSkill(player, 0, now);
+        LockstepAttack attack;
+        player.LockstepAttack?.Fails();
+        player.LockstepAttack = attack = new(action, use.TargetId, m, up.Reach, up.Tolerance, up.Precision, () => 0)
+        {
+            WalkGrid = true,
+            OnSwing = start => player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, start + TickSeconds),
+        };
+        try
+        {
+            await EndGracePeriod(player, action: true);
+            await SendWalkUp(player,
+                $"0x01ab Shield Charge 0x{use.SkillId:x4} on 0x{use.TargetId:x}, walks up to range {up.Reach} + {up.Tolerance}",
+                () =>
+                {
+                    using (ProjectileMutation(player, phase: "send")) return LockstepAttackAtGate(player, attack, use, requestedAt);
+                });
+            if (!await WalkUpSucceeded(player, attack)) return;
+            if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action) || m.Dead) return;
+            await CastOn(player, use with { Flags = (ushort)(use.Flags | 1) }, m,
+                player.Connection.LockstepClient ? requestedAt : ProjectileWorldTime(player), walkedUp: true);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        finally { LockstepAttackOver(player, attack.Action); }
+    }
+
+    // A predicted action needs one acknowledgement even if the path ends short. Publish it
+    // with the start so a rejected or superseded start cannot end a different action.
+    static Task SendWalkUp(Player player, string log, Func<byte[]?> start) =>
+        SendWorldRecords(player, player.Id, () =>
+        {
+            if (start() is not { } record) return null;
+            return player.Connection.LockstepClient ? [record] : [record, InstanceProtocol.ActionEnded(player.Id)];
+        }, log);
+
+    // Lockstep decides during StepWalkUp. Predictive advances the ordinary walk on the area clock.
+    // Recheck the actual cell and target before releasing, including after a block or a replacement order.
+    static async Task<bool> WalkUpSucceeded(Player player, LockstepAttack attack)
+    {
+        if (!attack.Open) attack.Fails();
+        if (player.Connection.LockstepClient) return await attack.Decided is not null;
+        int epoch = player.ProjectileEpoch, interruption = player.ActionInterruptionGeneration;
+        while (attack.Open)
+        {
+            // Resume next frame. TickSeconds (33.33 ms) rounds up to two 33 ms frames, which
+            // publishes the charge speed late enough to stop a predicted charge mid-travel.
+            // Outside running frames a zero delay completes synchronously.
+            await AreaDelay(player, player.Frames.Running ? 0 : TickSeconds);
+            using (ProjectileMutation(player))
+            {
+                if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Connection.LockstepClient
+                    || player.ActionInterruptionGeneration != interruption
+                    || player.LockstepAttack != attack || !PlayerActionCurrent(player, attack.Action)
+                    || attack.Target is { } target && (target.Dead || player.Area.Monsters.GetValueOrDefault(attack.TargetId) != target))
+                    return false;
+                double at = ProjectileWorldTime(player);
+                StepWalkers(player, at);
+                var here = player.Walk.Position(at);
+                var aim = attack.AimAt(at);
+                if (player.Walk.InReachOf(here, aim, attack.Reach, attack.Tolerance))
+                {
+                    player.Walk.Cancel(at);
+                    attack.Swings(at, at, here);
+                }
+                // Reached describes the planned path. It can be true while we are still walking.
+                else if (player.Walk.ArrivesAt <= at && player.Walk.Reached)
+                {
+                    if (attack.Target is null || player.Walk.SearchedFor == aim) return false;
+                    player.Walk.Approach(aim.X, aim.Y, attack.Reach, at, attack.Tolerance, attack.Precision, attack.WalkGrid);
+                    if (player.Walk.Reached && !player.Walk.ReachedGoal) return false;
+                }
+            }
+        }
+        return await attack.Decided is not null;
     }
 
     // A spell or attack advances in its first native frame and carries leftover dt across 33 ms ticks when the next
@@ -733,19 +1008,15 @@ public static partial class Game
                 || gem.Name is not null && !thrown && !IsTotemSkill(player, requested)
                     && SkillsFor(player).IsAttack(gem.Effect) && AttackUsesWalkUp(player, gem.Effect)
                     && (player.LockstepSkill.Flags & 0x1) == 0
-            : LockstepGroundAttack(player, requested, player.LockstepSkill.Flags);
+            : LockstepGroundAttack(player, requested, player.LockstepSkill.Flags)
+                || LockstepSpellWalksUp(player, requested, player.LockstepSkill.Flags, player.LockstepSkill.Aim, frameStart) is not null;
         if (defersHold)
         {
             player.LockstepTotemHoldUntil = 0;
             return;
         }
         double hold = LockstepActionHold(player, requested, sequence, startingInFrame: player.Connection.LockstepFrame.HasValue);
-        if (spell)
-        {
-            player.LockstepTotemHoldUntil = 0;
-            player.LockstepBusyUntil = actualStart + hold;
-            player.LockstepCastWindow = LockstepSpellMoveWindow(player, requested, gem.Effect, actualStart, hold);
-        }
+        if (spell) HoldLockstepSpell(player, requested, gem.Effect, sequence, actualStart, hold);
         else if (hold <= 0)
         {
             player.LockstepTotemHoldUntil = 0;
@@ -779,9 +1050,19 @@ public static partial class Game
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         if (gem.Name is null) return true;
         effect = gem.Effect;
-        if (GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return false;
+        if (GemSkillInstanceDisabled(player, gem.Effect, skillId) is { } disabled)
+        {
+            if (IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
+                RefuseDash(player, skillId, player.LockstepSkill.Aim, disabled);
+            return false;
+        }
         if (SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not null) return true;
-        if (PaysOnUse(player, skillId, gem.Effect) && !CanPaySkillCost(player, skillId)) return false;
+        if (PaysOnUse(player, skillId, gem.Effect) && !CanPaySkillCost(player, skillId))
+        {
+            if (IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
+                RefuseDash(player, skillId, player.LockstepSkill.Aim, "cost");
+            return false;
+        }
         return true;
     }
 
@@ -806,6 +1087,8 @@ public static partial class Game
             if (IsTotemSkill(player, skill))
                 return Math.Max(TickSeconds, TotemPlacementSeconds(player, skill, gem.Effect));
             if (SkillsFor(player).IsChannelled(gem.Effect)) return 0;
+            if (IsDashEffect(SkillsFor(player).EffectId(gem.Effect)))
+                return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);
             // The native spell duration divides the virtual base by cast speed (0x1419f1960).
             // The repeat counter restarts the same action (0x1419e6370); hold through every cast, not just its first.
             // Reuse the cast path's skill-specific speed and action speed; a refused cast holds no action.
@@ -825,7 +1108,11 @@ public static partial class Game
             // (~36% of attack time), not the unskipped clip fraction (~67-74%) which locked the player after landing.
             if (IsLeapSlam(player, gem.Effect))
             {
-                try { return LeapSlamTiming(player, skill, gem.Effect, SupportedAttackSeconds(player, skill, sequence)).Land; }
+                try
+                {
+                    return LeapSlamTiming(player, skill, gem.Effect, SupportedAttackSeconds(player, skill, sequence),
+                        MovementSkillDelayed(player, AreaTime(player), sequence)).Land;
+                }
                 catch (InvalidOperationException) { }
             }
             // ShieldCharge::CanCancel (0x141a6fd50) blocks cancellation while traveling (+0x3e5 != 0), which LockstepPlayerFree
@@ -835,6 +1122,21 @@ public static partial class Game
             if (ShieldChargeBonusPct(player, skill, gem.Effect) != 0) return TickSeconds;
         }
         return LockstepAttackCutIn(player, skill, sequence);
+    }
+
+    // Flame Dash skips its wind-up (FlameDash's start, 0x141d397d6): with enable_movement_skill_animation_skipping, which
+    // every character has (Metadata/Characters/Character.ot), and no spell repeat to come, its clip starts at the
+    // contact, so the client's action is the clip's rest and a Move cuts it at the lock_cancelling (Leap Slam's skip is
+    // LeapSlamTiming). A use while instant_movement_skill_delay from another use runs plays the whole clip
+    // (0x141944d40, MovementSkillDelay.cs). Null when it plays the whole clip.
+    static (double Hold, GameServer.Core.World.LockstepCastWindow Window)? LockstepSkippedCast(Player player, ushort skill,
+        int effect, ushort sequence, double start, double duration)
+    {
+        var skills = SkillsFor(player);
+        if (duration <= 0 || SkillCatalog.ActionTypeId(effect) != "FlameDash" || SpellRepeats(player, skill, effect) > 0
+            || MovementSkillDelayed(player, start, sequence)) return null;
+        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        return Animations.SkippedCastWindow(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile, start, duration);
     }
 
     static GameServer.Core.World.LockstepCastWindow? LockstepSpellMoveWindow(Player player, ushort skill, int effect, double start, double duration)
@@ -980,6 +1282,7 @@ public static partial class Game
         }
         else
             player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, swingStart + hold);
+        attack.OnSwing?.Invoke(swingStart);
         attack.Swings(swingStart, end, player.Walk.Destination);
     }
 

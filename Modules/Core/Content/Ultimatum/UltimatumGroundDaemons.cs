@@ -135,6 +135,7 @@ public sealed partial class UltimatumModule
                 live.Daemons[i] = daemon with { Next = now + .5 };
             }
         }
+        double damageFactor = ModifierDamageFactor(p);
         foreach (var peer in Clients(p))
         {
             if (!groundRecipients.TryGetValue(peer, out var recipient)) groundRecipients[peer] = recipient = new();
@@ -160,6 +161,8 @@ public sealed partial class UltimatumModule
                         chaos = Math.Max(chaos, area.Chaos * factor);
                     }
                 }
+                physical *= damageFactor;
+                chaos *= damageFactor;
                 return DamagePacket.Of(DamageType.Physical, physical, physical).Add(DamageType.Chaos, new(chaos, chaos));
             }
             await ArenaHazards.Ground(peer, recipient.Exposure, now, Dot,

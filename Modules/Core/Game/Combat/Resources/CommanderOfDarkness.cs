@@ -51,13 +51,18 @@ static partial class Game
     internal static AuraCatalog.Aura WithCasterAuraStamps(Player player, AuraCatalog.Aura aura, IReadOnlyDictionary<uint, int> sources)
     {
         var commander = CommanderOfDarkness(sources);
+        int grantedDamage = SkillsFor(player).IsAura(aura.Effect)
+            ? sources.GetValueOrDefault(Stat.AurasGrantDamagePlusPctToYouAndYourAllies) : 0;
         bool supreme = sources.GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0 && SkillsFor(player).IsAura(aura.Effect);
         int more = supreme && player.Pools.Mana > 0
             ? (int)Math.Min(50, (long)AuraCatalog.RequiredMana(player.Pools, [aura]) * 50 / player.Pools.Mana)
             : aura.IsHerald && sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0 ? 50 : 0;
+        int secondaryMore = HeraldBuffMoreEffectPct(player, aura, sources);
         int perAura = AuraCatalog.PerAuraEffectPctFor(aura, sources) + ChaosDamageAuraEffectPct(player, aura, sources)
             + TypedAuraDamageEffect(SkillsFor(player), aura.Effect, sources);
-        if (aura.SelfOnly == supreme && aura.MoreEffectPct == more && aura.PerAuraEffectPct == perAura
+        if (aura.SelfOnly == supreme && aura.MoreEffectPct == more && aura.SecondaryMoreEffectPct == secondaryMore
+            && aura.PerAuraEffectPct == perAura
+            && aura.GrantedDamagePct == grantedDamage
             && aura.CommanderAttackCastSpeedPct == commander.Speed
             && aura.CommanderElementalResistancePct == commander.Resistance && aura.CommanderDamagePct == commander.Damage)
             return aura;
@@ -67,10 +72,12 @@ static partial class Game
         {
             SelfOnly = supreme,
             MoreEffectPct = more,
+            SecondaryMoreEffectPct = secondaryMore,
             PerAuraEffectPct = perAura,
             CommanderAttackCastSpeedPct = commander.Speed,
             CommanderElementalResistancePct = commander.Resistance,
             CommanderDamagePct = commander.Damage,
+            GrantedDamagePct = grantedDamage,
         };
     }
 }

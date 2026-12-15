@@ -36,6 +36,7 @@ static class DivinationFeature
             Close(player);
             return Task.CompletedTask;
         });
+        module.Lifetime.Own(GameEvents.RowHoldsItems.Add(module.Manifest.Id, (player, row) => row == Row && !Current(player)));
         GameEvents.InventoryPick.Add(module.Manifest.Id, (player, pick) =>
             Task.FromResult(pick.InventoryId == PlayerInventories.InventoryId(Row) && !Current(player)));
         GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>
@@ -208,7 +209,7 @@ static class DivinationFeature
         uint cardTypeHash = slot[0].Item.TypeHash;
         // Every refusal precedes the only persistent mutation. A reward with missing data never consumes the cards.
         var result = DivinationRewards.Create(reward, ItemsFor(player), UniquesFor(player), RollsFor(player),
-            random ?? AreaRng(player), player.Pools.Level);
+            random ?? AreaRng(player), player.Pools.Level, LeagueFor(player).HardMode);
         return result is null ? null : items.Change(Row, slot[0].Id, _ => result) is { } changed ? (changed, cardTypeHash) : null;
     });
 }

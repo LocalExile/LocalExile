@@ -415,7 +415,8 @@ public static partial class Game
                     if (m.Dead || m.Life == 0) continue;
                     int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
                     if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
-                    if (MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats)) continue;
+                    int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats) ? MonsterBlockedDamagePct(m) : -1;
+                    if (blockedPct == 0) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     double damageMore = fullLifeStrike.DamageMore;
                     var addedPhysical = PoachersAddedPhysical(m, now);
@@ -426,14 +427,17 @@ public static partial class Game
                     var targetRoll = damageRoll.Against(m, now);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                         GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
+                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck)), now,
+                        immolateResolved: false, controlledBlaze: ignite.ControlledBlaze);
                     int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                         SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
                         SupportedCriticalChanceVsGround(player, skillId, release: false, null));
-                    bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
-                        attack: true, skillRoll: criticalRoll, playerStats: playerStats)
+                    bool critical = CanCritTarget(m, playerStats, now)
+                        && RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
+                            attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                         && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
-                    rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                    rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
+                    rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods, pen,
@@ -442,12 +446,22 @@ public static partial class Game
                     double splashScale = splashMore.GetValueOrDefault(id, 1);
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
-                    damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale).Damage;
+                    if (blockedPct > 0)
+                    {
+                        ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: origin,
+                            cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).CannotKill,
+                            byMinion: true, skillStats: skillStats);
+                        continue;
+                    }
+                    int directDamage = damage;
+                    var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale);
+                    damage = impaleResult.Damage;
+                    ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
-                    if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: origin,
+                    if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: origin,
                         cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: playerStats,
-                        chaosDamage: chaosDamage) is not { } applied) continue;
+                        chaosDamage: chaosDamage, critical: critical, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } applied) continue;
                     if (applied.StageStarts)
                     {
                         CommitBossStage(player, id, m, now);
@@ -469,7 +483,8 @@ public static partial class Game
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
-                                critical, now, reflect: false, playerOwned: false, attackHit: true) is { } bld)
+                                critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
+                                attackHit: true, impaleToken: impaleToken) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

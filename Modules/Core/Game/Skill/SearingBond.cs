@@ -10,6 +10,7 @@ public static partial class Game
     sealed class SearingBondSource(IReadOnlyDictionary<uint, int> stats)
     {
         public readonly IReadOnlyDictionary<uint, int> Stats = stats;
+        public readonly KillLootSupport Loot = KillLootSupport.Read(stats);
         public readonly Dictionary<uint, uint> Beams = [];
     }
 
@@ -36,7 +37,7 @@ public static partial class Game
 
     internal static Task TickSearingBondDamage(Player player) => SearingBondTargets.TryGetValue(player.Area, out var targets)
         ? TickStrongestDots(player, targets, SearingBondBurns.GetOrCreateValue,
-            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "dies from Searing Bond")
+            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "dies from Searing Bond", DamageType.Fire)
         : Task.CompletedTask;
 
     static double SearingBondDps(SearingBondSource source, IReadOnlyDictionary<uint, int> caster,
@@ -59,7 +60,7 @@ public static partial class Game
         double dot = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = source.Stats.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * dot
-            * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
         return new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, 1)).DamagePerSecond;
     }
 
@@ -91,7 +92,7 @@ public static partial class Game
             foreach (var (id, monster) in player.Area.MonstersNear(middle, length / 2 + BondBeamRadius))
             {
                 if (!TotemTargetable(monster) || !InsideBondBeam(monster.Walk.Position(now), totem.At, end, BondBeamRadius)) continue;
-                ApplySearingBondDamage(player, id, monster, time, dps, SearingBondContactSeconds, totem.Id);
+                ApplySearingBondDamage(player, id, monster, time, dps, SearingBondContactSeconds, totem.Id, source.Loot);
             }
         }
 
@@ -135,7 +136,7 @@ public static partial class Game
                 int radius = SkillRadius(player, source.Stats, spell: true, totem.EffectRow);
                 foreach (var (id, monster) in player.Area.MonstersNear(totem.At, radius))
                     if (TotemTargetable(monster) && Dist(monster.Walk.Position(now), totem.At) <= radius)
-                        ApplySearingBondDamage(player, id, monster, at, dps, duration, totem.Id);
+                        ApplySearingBondDamage(player, id, monster, at, dps, duration, totem.Id, source.Loot);
             }
             totem.DiedAt = now;
             player.RemoveBlocker(totem.Id);
@@ -143,16 +144,25 @@ public static partial class Game
         }
         player.Totems.Changed?.Invoke();
         PresentNearby(player);
-        TotemsDiedLocked(player, now, ownerStats);
+        TotemsDiedLocked(player, now, ownerStats, detonating.Count);
     }
 
     static void ApplySearingBondDamage(Player player, uint id, SpawnedMonster monster, double now,
-        double dps, double duration, uint totem)
+        double dps, double duration, uint totem, KillLootSupport loot)
     {
         if (monster.Effects[Stat.BaseCannotBeDamaged] != 0) return;
         ulong source = ((ulong)player.Id << 32) | totem;
-        SearingBondBurns.GetOrCreateValue(monster).Renew(now, dps, duration, source);
+        var burns = SearingBondBurns.GetOrCreateValue(monster);
+        if (burns.ExpiryRate != monster.RecipientDebuffRate)
+            burns.SetExpiryRate(now, monster.RecipientDebuffRate);
+        burns.Renew(now, dps, duration, source, loot);
         SearingBondTargets.GetOrCreateValue(player.Area).Add(id);
+    }
+
+    static void RetimeSearingBondBurns(SpawnedMonster monster, double now, double rate)
+    {
+        if (SearingBondBurns.TryGetValue(monster, out var burns))
+            burns.SetExpiryRate(now, rate);
     }
 
     static void StopSearingBond(TotemState.Totem totem, WorldRecordBuilder bytes)

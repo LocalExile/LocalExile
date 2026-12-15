@@ -15,6 +15,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<Player, BeheadBuff> BeheadBuffs = new();
+    static readonly object MinionBeheadBuffSource = new();
 
     static void BeheadOnStrikeLocked(Player player, SpawnedMonster victim, IReadOnlyDictionary<uint, int> skill,
         bool killingBlow, bool meleeWeapon)
@@ -26,34 +27,22 @@ public static partial class Game
         var area = player.Area;
         double now = area.Time;
         bool active = BeheadBuffs.TryGetValue(player, out var state) && ReferenceEquals(state.Area, area) && state.Until > now;
-        if (killingBlow && meleeWeapon && victim.Rarity == MonsterRarity.Rare)
+        if (killingBlow && meleeWeapon && victim.Rarity == MonsterRarity.Rare
+            && BeheadAffixStats(player, victim) is { } stats)
         {
-            var catalog = ItemsFor(player).Mods;
-            var eligible = StolenMods.EligibleAffixes(victim.Mods, catalog).ToArray();
-            if (eligible.Length > 0)
+            if (!active)
             {
-                var selected = eligible[AreaRng(player).Next(eligible.Length)];
-                var mod = catalog.ByHash(selected.Hash)!;
-                var stats = new Dictionary<uint, int>();
-                for (int i = 0; i < Math.Min(mod.Stats.Count, selected.Values.Count); i++)
-                {
-                    uint id = mod.Stats[i].Id;
-                    stats[id] = ActorScale.Saturate((long)stats.GetValueOrDefault(id) + selected.Values[i]);
-                }
-                if (!active)
-                {
-                    ClearBeheadBuff(player);
-                    state = new(area, player.Id);
-                    BeheadBuffs.AddOrUpdate(player, state);
-                    var admitted = state;
-                    AfterSeconds(player, durationMs / 1000d, () => ExpireBeheadBuff(player, admitted));
-                }
-                state!.Duration = durationMs / 1000d;
-                state.Until = now + state.Duration;
-                area.SetStatBuff(new EntityId(player.Id), state, stats);
-                PresentBeheadBuff(state, now);
-                return;
+                ClearBeheadBuff(player);
+                state = new(area, player.Id);
+                BeheadBuffs.AddOrUpdate(player, state);
+                var admitted = state;
+                AfterSeconds(player, durationMs / 1000d, () => ExpireBeheadBuff(player, admitted));
             }
+            state!.Duration = durationMs / 1000d;
+            state.Until = now + state.Duration;
+            area.SetStatBuff(new EntityId(player.Id), state, stats);
+            PresentBeheadBuff(state, now);
+            return;
         }
 
         if (!active || state is null) return;
@@ -62,6 +51,46 @@ public static partial class Game
         if (until <= state.Until || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
         state.Until = until;
         PresentBeheadBuff(state, now);
+    }
+
+    static void MinionBeheadOnStrikeLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
+        SpawnedMonster victim, IReadOnlyDictionary<uint, int> skill, bool killingBlow)
+    {
+        int durationMs = skill.GetValueOrDefault(Stat.SupportExecutionerGainOneRareMonsterModOnKillMs);
+        if (durationMs <= 0 || !victim.Hostile || victim.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
+            || ability.Attack.Secondary || !SkillsFor(player).IsStrike(ability.Effect)) return;
+
+        double duration = durationMs / 1000d;
+        if (killingBlow && victim.Rarity == MonsterRarity.Rare && BeheadAffixStats(player, victim) is { } stats)
+        {
+            AddMinionStatBuff(player, minion, MinionBeheadBuffSource, BeheadBuffRow, minion.Id, stats, duration);
+            return;
+        }
+
+        double now = AreaTime(player);
+        if (!MinionStatBuffSets.TryGetValue(minion, out var set)
+            || set.Active.FirstOrDefault(b => ReferenceEquals(b.Owner, MinionBeheadBuffSource) && b.Row == BeheadBuffRow)
+                is not { } held || held.Until <= now) return;
+        double until = Math.Min(held.Until + BeheadRefreshSeconds, now + duration);
+        int chance = skill.GetValueOrDefault(Stat.SupportExecutionerRefreshStolenModOnHittingRareOrUniqueMonsterChancePct);
+        if (until > held.Until && RandomRolls.Chance(chance, 100, AreaRng(player)))
+            AddMinionStatBuff(player, minion, MinionBeheadBuffSource, BeheadBuffRow, minion.Id, held.Stats, until - now);
+    }
+
+    static Dictionary<uint, int>? BeheadAffixStats(Player player, SpawnedMonster victim)
+    {
+        var catalog = ItemsFor(player).Mods;
+        var eligible = StolenMods.EligibleAffixes(victim.Mods, catalog).ToArray();
+        if (eligible.Length == 0) return null;
+        var selected = eligible[AreaRng(player).Next(eligible.Length)];
+        var mod = catalog.ByHash(selected.Hash)!;
+        var stats = new Dictionary<uint, int>();
+        for (int i = 0; i < Math.Min(mod.Stats.Count, selected.Values.Count); i++)
+        {
+            uint id = mod.Stats[i].Id;
+            stats[id] = ActorScale.Saturate((long)stats.GetValueOrDefault(id) + selected.Values[i]);
+        }
+        return stats;
     }
 
     static void PresentBeheadBuff(BeheadBuff state, double now) =>

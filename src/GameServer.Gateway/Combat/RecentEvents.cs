@@ -13,6 +13,102 @@ public sealed class RecentEvents
     public const double WindowSeconds = RecentEnemyHits.RecentlySeconds;
     public const double EightSecondWindow = 8;
 
+    // Longer or shorter windows requested by fx_modifiers or mods ("in the past 10 seconds"), registered per base event key.
+    readonly record struct ExtraWindow(string DerivedKey, double Seconds);
+    static readonly object ExtraGate = new();
+    static readonly Dictionary<string, List<ExtraWindow>> _directWindows = new(StringComparer.Ordinal);
+    static Dictionary<string, ExtraWindow[]> _tableWindows = new(StringComparer.Ordinal);
+    static IReadOnlyDictionary<string, ExtraWindow[]> _extraWindows =
+        System.Collections.Frozen.FrozenDictionary<string, ExtraWindow[]>.Empty;
+
+    static void ValidateWindow(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Recent-event window duration must be finite and positive.");
+    }
+
+    /// <summary>The key an event uses for a custom duration other than PoE's standard four seconds.</summary>
+    public static string WithinKey(string key, double seconds)
+    {
+        ValidateWindow(seconds);
+        return $"{key}_past_{seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}_seconds";
+    }
+
+    /// <summary>Registers an additional retention window on <paramref name="key"/> and returns its derived event key.</summary>
+    public static string AlsoWithin(string key, double seconds)
+    {
+        ValidateWindow(seconds);
+        string derived = WithinKey(key, seconds);
+        lock (ExtraGate)
+        {
+            if (!_directWindows.TryGetValue(key, out var list))
+                _directWindows[key] = list = [];
+            if (!list.Any(w => w.DerivedKey == derived))
+            {
+                list.Add(new(derived, seconds));
+                PublishExtraWindowsLocked();
+            }
+        }
+        return derived;
+    }
+
+    internal static void ReplaceTableExtraWindows(IEnumerable<(string Key, double Seconds)> windows)
+    {
+        var map = new Dictionary<string, List<ExtraWindow>>(StringComparer.Ordinal);
+        foreach (var (key, seconds) in windows)
+        {
+            ValidateWindow(seconds);
+            string derived = WithinKey(key, seconds);
+            if (!map.TryGetValue(key, out var list))
+                map[key] = list = [];
+            if (!list.Any(w => w.DerivedKey == derived))
+                list.Add(new(derived, seconds));
+        }
+        var compiled = new Dictionary<string, ExtraWindow[]>(map.Count, StringComparer.Ordinal);
+        foreach (var (k, list) in map)
+            compiled[k] = [.. list];
+        lock (ExtraGate)
+        {
+            _tableWindows = compiled;
+            PublishExtraWindowsLocked();
+        }
+    }
+
+    internal static void ClearExtraWindows()
+    {
+        lock (ExtraGate)
+        {
+            _directWindows.Clear();
+            _tableWindows = new(StringComparer.Ordinal);
+            Volatile.Write(ref _extraWindows, System.Collections.Frozen.FrozenDictionary<string, ExtraWindow[]>.Empty);
+        }
+    }
+
+    static void PublishExtraWindowsLocked()
+    {
+        if (_directWindows.Count == 0 && _tableWindows.Count == 0)
+        {
+            Volatile.Write(ref _extraWindows, System.Collections.Frozen.FrozenDictionary<string, ExtraWindow[]>.Empty);
+            return;
+        }
+        var merged = new Dictionary<string, List<ExtraWindow>>(StringComparer.Ordinal);
+        foreach (var (key, list) in _directWindows)
+            merged[key] = [.. list];
+        foreach (var (key, arr) in _tableWindows)
+        {
+            if (!merged.TryGetValue(key, out var list))
+                merged[key] = [.. arr];
+            else
+                foreach (var w in arr)
+                    if (!list.Any(existing => existing.DerivedKey == w.DerivedKey))
+                        list.Add(w);
+        }
+        var frozen = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(
+            merged.Select(kv => new KeyValuePair<string, ExtraWindow[]>(kv.Key, [.. kv.Value])),
+            StringComparer.Ordinal);
+        Volatile.Write(ref _extraWindows, frozen);
+    }
+
     // Keep the event and its window together during each read and write. Notify stat consumers after releasing the gate.
     readonly object gate = new();
     readonly Dictionary<string, double> last = new(StringComparer.Ordinal);
@@ -41,8 +137,7 @@ public sealed class RecentEvents
         lock (gate)
         {
             if (indexed is null || !indexed.TryGetValue(key, out var events)) return default;
-            HashSet<int>? distinct = distinctWindow > 0 ? [] : null;
-            int total = 0;
+            int distinct = 0, total = 0;
             double expiry = double.PositiveInfinity;
             for (int index = events.Count - 1; index >= 0; index--)
             {
@@ -53,11 +148,22 @@ public sealed class RecentEvents
                     total++;
                     expiry = Math.Min(expiry, at + totalWindow);
                 }
-                if (distinct is not null && Recent(at, now, distinctWindow) && distinct.Add(kind))
+                // The newest recent event of each kind counts once; the history is short, so a rescan costs no allocation.
+                if (distinctWindow > 0 && Recent(at, now, distinctWindow) && !RecurredLater(events, index, kind, now, distinctWindow))
+                {
+                    distinct++;
                     expiry = Math.Min(expiry, at + distinctWindow);
+                }
             }
-            return (distinct?.Count ?? 0, total, double.IsFinite(expiry) ? expiry : null);
+            return (distinct, total, double.IsFinite(expiry) ? expiry : null);
         }
+    }
+
+    static bool RecurredLater(List<(int Kind, double At)> events, int index, int kind, double now, double window)
+    {
+        for (int later = index + 1; later < events.Count; later++)
+            if (events[later].Kind == kind && events[later].At <= now && Recent(events[later].At, now, window)) return true;
+        return false;
     }
 
     // Amounts are recorded only at one authoritative commit per counted operation. Boolean observations may be
@@ -151,6 +257,14 @@ public sealed class RecentEvents
         last[key] = now;
         if (seconds is double duration && duration > 0) windows[key] = duration;
         else windows.Remove(key);
+        var extraMap = Volatile.Read(ref _extraWindows);
+        if (extraMap.Count > 0 && extraMap.TryGetValue(key, out var extra))
+            foreach (var w in extra)
+            {
+                happened &= HappenedLocked(w.DerivedKey, now);
+                last[w.DerivedKey] = now;
+                windows[w.DerivedKey] = w.Seconds;
+            }
         return !happened;
     }
 
@@ -250,11 +364,20 @@ public sealed class RecentEvents
     public void Forget(string key)
     {
         bool removed;
+        var extraMap = Volatile.Read(ref _extraWindows);
+        ExtraWindow[]? extra = extraMap.Count > 0 && extraMap.TryGetValue(key, out var list) ? list : null;
         lock (gate)
         {
             removed = last.Remove(key);
             windows.Remove(key);
             amounts.Remove(key);
+            if (extra is not null)
+                foreach (var w in extra)
+                {
+                    removed |= last.Remove(w.DerivedKey);
+                    windows.Remove(w.DerivedKey);
+                    amounts.Remove(w.DerivedKey);
+                }
         }
         if (removed) Changed?.Invoke();
     }

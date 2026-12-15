@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
@@ -59,10 +60,8 @@ public static class BlightChests
         ("Fragments", 5),
         ("Scarabs", 5),
         ("Fossils", 5),
-        ("Abyss", 4),
         ("Harbinger", 4),
         ("Breach", 4),
-        ("Legion", 4),
     ];
 
     static readonly (string Id, int Weight)[] HardModeRewards =
@@ -156,7 +155,6 @@ public static class BlightChests
             "Trinkets" => "Metadata/Chests/BlightTrinkets",
             "Armour" => "Metadata/Chests/BlightArmour",
             "Weapon" => "Metadata/Chests/BlightWeapon",
-            "Abyss" => "Metadata/Chests/BlightAbyss",
             "Harbinger" => "Metadata/Chests/BlightHarbinger",
             "Breach" => "Metadata/Chests/BlightBreach",
             "Essences" or "Essences2" => "Metadata/Chests/BlightEssence",
@@ -164,7 +162,6 @@ public static class BlightChests
             "Scarabs" => "Metadata/Chests/BlightScarab",
             "Fossils" => "Metadata/Chests/BlightDelve",
             "DivinationCards" => "Metadata/Chests/BlightDivination",
-            "Legion" => "Metadata/Chests/BlightLegion",
             _ => "Metadata/Chests/BlightGeneric",
         };
         var matching = BlightTables.Chests.Where(c => c.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -208,8 +205,56 @@ public static class BlightChests
         return Math.Max(1, total);
     }
 
+    /// <summary>Bursts the monster drops banked during the defence (<see cref="BlightEncounter.BankPumpLoot"/>)
+    /// around the pump, whether the encounter was won or lost. <paramref name="area"/>, <paramref name="instance"/> and
+    /// <paramref name="layout"/> are the pump's, captured before the encounter's end awaited anything: the player who ended
+    /// it may have left since. The burst is shown by that player while still there, else by another player in the area;
+    /// with nobody left the items still land on the instance's ground (seen on re-entry).</summary>
+    public static async Task BurstPumpLoot(Player player, Defence d, GameArea area, InstanceState instance, AreaLayout layout)
+    {
+        bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
+        List<(Item Item, string? Killer)> banked;
+        lock (d)
+        {
+            banked = [.. d.BankedPumpLoot.Select(i => (i, d.BankedPumpKillers.GetValueOrDefault(i)))];
+            d.BankedPumpLoot.Clear();
+            d.BankedPumpKillers.Clear();
+        }
+        if (banked.Count == 0 || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        var actor = DeathBursts.Actor(player, instance.PlayersExcept(player.Id), Here);
+        Player[] present = [.. instance.PlayersExcept(player.Id).Prepend(player).Where(Here)];
+        Player? Live(string? name) => name is null ? null
+            : Array.Find(present, p => string.Equals(p.Character.Name, name, StringComparison.OrdinalIgnoreCase));
+        // each item is dropped by its killer while still here (ground allocation), else by whoever shows the burst, else
+        // under the killer's name (the instance ground hands it to that character later, also when the shower's loot is
+        // refused); a mod refusing loot to a present player keeps only that player's own items off the ground (a
+        // name-owned item is checked when its owner enters)
+        var items = banked.Select(b => (b.Item, By: BurstOwner(Live(b.Killer), actor, b.Killer, GameEvents.AllowsLoot)))
+            .Where(b => b.By is not Player p || GameEvents.AllowsLoot(p)).ToList();
+        var placed = PlaceItemsAround(instance, layout, ItemsFor(player), d.Cell.X, d.Cell.Y, items, "Blight pump lootsplosion",
+            actor is null ? Random.Shared : AreaRng(actor));
+        var failed = new HashSet<Player>();
+        bool CanShow(Player p) => !failed.Contains(p) && Here(p);
+        foreach (var (id, ground, log) in placed)
+        {
+            // a viewer that leaves or whose send fails mid-burst hands the rest to another player still here
+            while (actor is not null)
+            {
+                if (!CanShow(actor)) { actor = DeathBursts.Actor(actor, instance.PlayersExcept(actor.Id), CanShow); continue; }
+                try { await SendGroundItem(actor, id, ground, log, justDropped: true); break; }
+                catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { failed.Add(actor); }
+            }
+            if (actor is null) break;  // nobody left: the rest is seen on re-entry
+        }
+    }
+
+    /// <summary>Who a banked item is dropped by: its killer while present, else the player showing the burst (unless a
+    /// mod refuses them loot and the killer is known), else the killer's name; null with neither.</summary>
+    internal static object? BurstOwner<T>(T? live, T? actor, string? killer, Func<T, bool> allowsLoot) where T : class =>
+        live ?? (actor is not null && (killer is null || allowsLoot(actor)) ? actor : (object?)killer);
+
     /// <summary>Spawns victory reward chests (standard/Blighted lane chests, Blightheart GigaChest, or Templar Ingenuity
-    /// salvaged tower chests) and bursts banked pump lootsplosion drops around the pump.</summary>
+    /// salvaged tower chests).</summary>
     public static async Task SpawnVictoryChests(Player player, Defence d,
         Func<Player, Func<Player, Task>, Task> shared,
         Func<Player, IReadOnlyList<Player>> membersOf)
@@ -221,12 +266,9 @@ public static class BlightChests
         bool towersAreChests = areaStats.GetValueOrDefault(Stat.MapBlightTowersAreChests) > 0;
         int luckyBudget = Math.Max(0, areaStats.GetValueOrDefault(Stat.BlightedMapChestRewardLuckyCount));
         var created = new List<BlightChestState>();
-        List<Item> bankedLoot;
 
         lock (d)
         {
-            bankedLoot = [.. d.BankedPumpLoot];
-            d.BankedPumpLoot.Clear();
             if (d.Chests.Count > 0) return;
 
             if (giga)
@@ -312,10 +354,6 @@ public static class BlightChests
 
         foreach (var chest in created)
             await ShowChest(player, chest, shared, membersOf);
-
-        // Pump victory lootsplosion: burst banked monster drops around the Blight pump!
-        if (bankedLoot.Count > 0 && GameEvents.AllowsLoot(player) && Environment.GetEnvironmentVariable("Game_DROPS") != "0")
-            await DropItemsAround(player, d.Cell.X, d.Cell.Y, bankedLoot, "Blight pump lootsplosion", rng);
     }
 
     /// <summary>Creates a chest object in the area (and blocks walking on it).</summary>
@@ -562,9 +600,10 @@ public static class BlightChests
                 int count = Math.Max(1, (int)Math.Round(baseCount * Math.Max(LootConstants.Get("blight.chest.item_drop_multiplier_floor", 0.2), LeagueFor(player).Rules.ItemDropMultiplier)));
                 if (tier > 0)
                 {
+                    var mapMods = global::Game.MapModsOf(player);
                     for (int i = 0; i < count; i++)
-                        if (drops.Map(level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000), tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
-                            elevatedRegion: global::Game.MapModsOf(player)?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
+                        if (drops.Map(mapMods, global::Game.RollMapInfluence, level, MonsterRarity.Rare, tier, rng, voidstones: voidstones, chanceFactor: LootConstants.Get("blight.chest.map_chance_factor", 1000), tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: false, nightmareChancePermyriad: 0,
+                            elevatedRegion: mapMods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true, equity: player.Instance is { } eqInst ? global::Game.LootStateOf(eqInst).Equity : null) is { } map)
                             items.Add(map.Item);
                 }
                 if (items.Count == 0) items.AddRange(drops.Container(level, count, 100, rng, null, null, LeagueFor(player).Rules.EquipmentRarityMultiplier).Select(d => d.Item));
@@ -609,10 +648,8 @@ public static class BlightChests
             case "Fossils":
             case "Gems":
             case "Breach":
-            case "Abyss":
             case "Harbinger":
             case "Fragments":
-            case "Legion":
             {
                 var pool = PoolFor(catalog, kind, level);
                 for (int i = 0; i < baseCount && pool.Count > 0; i++)
@@ -644,7 +681,7 @@ public static class BlightChests
     internal static void ClearCache() => PoolCaches.Clear();
 
     /// <summary>Returns cached droppable items for a pooled Blight chest reward kind at <paramref name="level"/>,
-    /// filtering placeholders, uncreatable/removed gems, corruption-only essences, and Assembled Eye Jewel.</summary>
+    /// filtering placeholders, uncreatable/removed gems, corruption-only essences.</summary>
     public static IReadOnlyList<ItemCatalog.BaseType> PoolFor(ItemCatalog catalog, string kind, int level)
     {
         string normalizedKind = kind == "Essences2" ? "Essences" : kind;
@@ -682,6 +719,8 @@ public static class BlightChests
         && !t.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase);
 
     static readonly string[] NonDropEssences = ["Hysteria1", "Insanity1", "Horror1", "Delirium1", "Faridun1"];
+    static readonly HashSet<string> LiveHarbingerShards =
+        HarbingerCatalog.Shards.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
 
     static bool MatchesPool(string kind, ItemCatalog.BaseType t, ItemCatalog catalog, IReadOnlySet<int>? gemRows) => kind switch
     {
@@ -692,11 +731,9 @@ public static class BlightChests
         "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }
             && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
         "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
-        "Abyss" => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal)
-            || (t.Id.Contains("/JewelAbyss", StringComparison.Ordinal) && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal)),
-        "Harbinger" => t.Id.Contains("/Currency", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
+        // 3.29: only live Harbinger currency shards (excludes Breach/Legion/Simulacrum splinters, retired Horizon/Engineer's/Harbinger's shards, and Foreboding Incubator).
+        "Harbinger" => LiveHarbingerShards.Contains(t.Id),
         "Fragments" => t.Id.Contains("/CurrencyVaalFragment1_", StringComparison.Ordinal) || t.Id.EndsWith("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        "Legion" => t.Id.Contains("/CurrencyLegion", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
         _ => false,
     };
 
@@ -783,6 +820,13 @@ public static class BlightChests
             }
         }
         mods.AddRange(mapItem.Mods);
+        return mapItem with { Mods = mods, MapKey = WithLayout(mapItem, rng) };
+    }
+
+    /// <summary>A Blighted map's key names a normal map layout to open (the client refuses one without it on the Blighted
+    /// Lands node): the item's own key, given a random normal layout when it has none.</summary>
+    static MapKeyData? WithLayout(Item mapItem, Random rng)
+    {
         MapKeyData? mapKey = mapItem.MapKey;
         if ((mapKey?.Area is null or 0) && MapDevices.Atlas is { Layouts.Count: > 0 } atlas && atlas.TierOf(mapItem.TypeHash) is not null)
         {
@@ -793,7 +837,47 @@ public static class BlightChests
                 mapKey = (mapKey ?? new MapKeyData()) with { Area = picked.Hash16 };
             }
         }
-        return mapItem with { Mods = mods, MapKey = mapKey };
+        return mapKey;
+    }
+
+    static bool IsBlighted(Item item) =>
+        item.Mods.Any(m => (BlightTables.InfectedMapModHash != 0 && m.Hash == BlightTables.InfectedMapModHash)
+            || (BlightTables.UberInfectedMapModHash != 0 && m.Hash == BlightTables.UberInfectedMapModHash));
+
+    /// <summary>GameEvents.InventoryChanged: a Blighted map put in the map device without a layout (made before drops
+    /// got one, or given the implicit by a command) gets one, as a dropped one has, so the client lets it open.</summary>
+    public static async Task GiveDeviceMapsALayout(Player player, byte row)
+    {
+        if (row != PlayerInventories.MapDevice || player.Closed || player.LeavingArea) return;
+        var items = ItemsOf(player);
+        foreach (var slot in items.Items(PlayerInventories.MapDevice).ToList())
+        {
+            if (slot.Item.MapKey?.Area is not (null or 0) || !IsBlighted(slot.Item)) continue;
+            var keyed = WithLayout(slot.Item, Random.Shared);
+            if (keyed?.Area is null or 0) continue;
+            // Another run (a drag and a Ctrl+click at once) may have keyed it first: that one sends it.
+            bool mine = false;
+            var changed = items.Change(row, slot.Id, it =>
+            {
+                if (it.MapKey?.Area is not (null or 0)) return it;
+                mine = true;
+                return it with { MapKey = keyed };
+            });
+            if (changed is null || !mine) continue;
+            uint inventory = PlayerInventories.InventoryId(row);
+            // Clear and refill the slot in separate changes, so the device window sees the item replaced; the refill is
+            // sent even when the clear failed, so the client is not left without the map.
+            try
+            {
+                await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [changed.Id], []),
+                    $"blighted map {changed.Id}: remove from the map device");
+            }
+            finally
+            {
+                await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [], [changed]),
+                    $"blighted map {changed.Id}: back with map layout 0x{keyed.Area:x4}");
+            }
+        }
     }
 
     /// <summary>Rolls a Blighted Map (or Blight-ravaged Map if Scarab of Blooming + T14+, or inside a Blighted/Ravaged T14+ map).</summary>
@@ -846,24 +930,33 @@ public static class BlightChests
     }
 
     static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(Player player, int x, int y,
-        IReadOnlyList<Item> items, string label, Random rng)
+        IReadOnlyList<Item> items, string label, Random rng) =>
+        PlaceItemsAround(player.Instance, player.Layout, ItemsFor(player), x, y, [.. items.Select(i => (i, (object?)player))],
+            label, rng);
+
+    /// <summary>Farthest a burst item lands from its source, in cells [estimated]: a big burst (the pump's loot
+    /// explosion) spreads one more cell per 25 items up to this.</summary>
+    internal const int MaxBurstDistance = 12;
+
+    internal static int BurstDistance(int i) => Math.Min(MaxBurstDistance, 3 + (i % 5) + i / 25);
+
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(InstanceState instance, AreaLayout layout,
+        ItemCatalog catalog, int x, int y, IReadOnlyList<(Item Item, object? By)> items, string label, Random rng)
     {
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(items.Count);
         for (int i = 0; i < items.Count; i++)
         {
+            var (item, by) = items[i];
             double angle = i * 2.399963229728653 + rng.NextDouble();
-            int dist = 3 + (i % 5);
-            var at = player.Layout.Near((x + (int)Math.Round(Math.Cos(angle) * dist), y + (int)Math.Round(Math.Sin(angle) * dist)));
-            var ground = new WorldItemObject(at.X, at.Y, items[i]);
-            uint id = player.Instance.Ground.Add(ground, player);
-            string name = ItemsFor(player).ByHash(items[i].TypeHash)?.Name ?? "item";
-            placed.Add((id, ground, $"{label} drops {name} x{items[i].StackSize}"));
+            int dist = BurstDistance(i);
+            var at = layout.Near((x + (int)Math.Round(Math.Cos(angle) * dist), y + (int)Math.Round(Math.Sin(angle) * dist)));
+            var ground = new WorldItemObject(at.X, at.Y, item);
+            uint id = instance.Ground.Add(ground, by);
+            string name = catalog.ByHash(item.TypeHash)?.Name ?? "item";
+            placed.Add((id, ground, $"{label} drops {name} x{item.StackSize}"));
         }
         return placed;
     }
-
-    static Task DropItemsAround(Player player, int x, int y, IReadOnlyList<Item> items, string label, Random rng) =>
-        PresentPlacedLoot(player, PlaceItemsAround(player, x, y, items, label, rng));
 
     static async Task PresentPlacedLoot(Player viewer, IReadOnlyList<(uint Id, WorldItemObject Ground, string Log)> placed)
     {

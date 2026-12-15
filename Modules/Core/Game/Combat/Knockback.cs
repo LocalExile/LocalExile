@@ -17,6 +17,7 @@ static partial class Game
     // metre, Agents/docs/protocol/11-skills.md), so the shove is at least four cells, scaled by knockback_distance_+%.
     internal const double KnockbackMinimumMetres = .4;
     internal const double CellsPerMetre = 10;
+    static readonly string[] KnockbackDistanceCellsInputs = ["base_cells", "dist_inc_pct"];
     // The monster stands still for this long after the shove, as on the official server's hit reaction.
     internal const double KnockbackDelaySeconds = .2;
 
@@ -25,10 +26,12 @@ static partial class Game
     /// Mists' humanoid, for one) nor a mod in its own row whose stats say nothing may shove it (Dominus, Malachai,
     /// Avarius, Vilenta … act bosses that are immune by mod only; BossMods), and not granted
     /// <c>cannot_be_knocked_back</c> by a mod it was spawned or upgraded with.</summary>
-    internal static bool KnockbackAllowed(SpawnedMonster m) =>
+    internal static bool KnockbackAllowed(SpawnedMonster m, double now) =>
         m.Hostile && !m.Dead && m.Life > 0 && !m.StageRunning && !m.Scripted && !m.Asleep
         && m.Variety is not ({ MovementSpeed: 0 } or { Immobile: true })
-        && !BossMods.KnockbackImmune(m.Variety) && m.Effects[Stat.CannotBeKnockedBack] <= 0;
+        && !BossMods.KnockbackImmune(m.Variety) && m.Effects[Stat.CannotBeKnockedBack] <= 0
+        && !(m.KnockbackImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
+            && now >= m.SwingOrderedAt && now < m.BusyUntil);
 
     /// <summary>The push (or pull, when <paramref name="reversed"/> is set) destination: walks step-by-step from 1 up
     /// to <paramref name="cells"/> along the knockback direction, stopping at the first unwalkable/barrier cell so the
@@ -65,19 +68,26 @@ static partial class Game
     /// Native 0x1419fe0f0 separates centers by source size + target size + 2; this server queues the destination through
     /// its existing Teleport presentation, without reproducing native knockback speed or animation. Call under the
     /// Monsters lock before damage, with the final skill radius. Only a coincident target uses <paramref name="from"/>
-    /// toward <paramref name="landing"/> as its direction; without a nonzero direction it stays in place.</summary>
+    /// toward <paramref name="landing"/> as its direction; without a nonzero direction it stays in place.
+    /// This occupancy clearance is separate from the hit's forced knockback: the landing hit's
+    /// <c>leap_slam_always_knockback_within_range</c> policy is applied by <see cref="KnockbackOnHitLocked"/> after the
+    /// hit resolves, so both displacement steps stay in their native order.</summary>
     public static void LeapSlamDisplaceOccupants(Player player, (int X, int Y) landing, double radius, double now,
-        IReadOnlyDictionary<uint, int>? skill = null, (int X, int Y)? from = null)
+        IReadOnlyDictionary<uint, int>? skill = null, (int X, int Y)? from = null) =>
+        LeapSlamDisplaceOccupants(player, landing, radius, now, from, LivingCollision.PlayerSize);
+
+    public static void LeapSlamDisplaceOccupants(Player player, (int X, int Y) landing, double radius, double now,
+        (int X, int Y)? from, int actorSize)
     {
         if (!(radius > 0) || !double.IsFinite(radius)) return;
-        foreach (var m in player.Area.Monsters.Values)
+        foreach (var (id, m) in player.Area.Monsters)
         {
-            if (!KnockbackAllowed(m)) continue;
+            if (m.WorldHidden || m.Invulnerable || m.OwnerId is not null || !KnockbackAllowed(m, now)) continue;
             var at = m.Walk.Position(now);
             double dx = (double)at.X - landing.X, dy = (double)at.Y - landing.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
             int size = Math.Max(0, LivingCollision.Size(m));
-            double separation = LivingCollision.PlayerSize + size + 2;
+            double separation = Math.Max(0, actorSize) + (double)size + 2;
             if (distance > radius || distance >= separation) continue;
             double directionLength = distance;
             if (directionLength == 0)
@@ -92,6 +102,7 @@ static partial class Game
                 Y: (int)Math.Round(landing.Y + dy / directionLength * separation));
             if (to == at || !player.Layout.WalkableFor(to.X, to.Y, size) || player.Barrier.Contains(to)) continue;
             KnockbackCommitLocked(m, to, now, player.Area);
+            player.Area.Grid.Set(new(id), to, m.StopRange);
         }
     }
 
@@ -181,13 +192,18 @@ static partial class Game
     /// distance are skill stats) add. On success the monster is pushed away from the player, its action is interrupted,
     /// <see cref="SpawnedMonster.NativeKnockbackPending"/> carries the native 0x1af presentation for hits that send
     /// ActionHit and <see cref="SpawnedMonster.KnockbackPending"/> falls back to the AI tick's Teleport for hits that
-    /// do not. Under the Monsters lock, after the hit's damage.</summary>
+    /// do not. Under the Monsters lock, after the hit's damage.
+    /// Leap Slam and its variants carry the implicit <c>leap_slam_always_knockback_within_range</c> stat; its landing
+    /// hits always knock back (no chance roll) every allowed enemy hit within the landing radius. The native client
+    /// computes an inner-radius argument (hit radius minus knockback distance) whose default callback is empty
+    /// (11-skills.md §9a), so the server applies the forced knockback to the whole landing hit area instead of guessing
+    /// a callback; the separate landing occupancy displacement remains in LeapSlamDisplaceOccupants.</summary>
     internal static bool KnockbackOnHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skill, double now, Random random, (int X, int Y)? origin = null,
         int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, bool guaranteed = false,
         bool area = false, bool spell = false, int extraChance = 0, bool presentNativeHit = true)
     {
-        if (!KnockbackAllowed(m)) return false;
+        if (!KnockbackAllowed(m, now)) return false;
         int Stat(uint name)
         {
             if (!(name is var key)) return 0;
@@ -195,15 +211,22 @@ static partial class Game
                 int.MinValue, int.MaxValue);
         }
         if (Stat(global::Stat.CannotKnockback) != 0) return false;
-        int chance = guaranteed ? 100 : ActorScale.Saturate((long)Stat(KnockbackChanceStat)
+        bool leapSlamForced = skill?.GetValueOrDefault(global::Stat.LeapSlamAlwaysKnockbackWithinRange) > 0;
+        int chance = guaranteed || leapSlamForced ? 100 : ActorScale.Saturate((long)Stat(KnockbackChanceStat)
             + extraChance + (spell ? Stat(global::Stat.SpellsChanceToKnockbackOnHitPct) : 0));
-        if (!guaranteed && (area || skill?.GetValueOrDefault(global::Stat.IsAreaDamage) > 0))
+        if (!guaranteed && !leapSlamForced && (area || skill?.GetValueOrDefault(global::Stat.IsAreaDamage) > 0))
             chance = ActorScale.Saturate((long)chance + Stat(global::Stat.AreaSkillKnockbackChancePct));
-        if (Stat(global::Stat.GlobalKnockback) == 0 && !RandomRolls.Chance(chance, 100, random)) return false;
+        if (Stat(global::Stat.GlobalKnockback) == 0 && !leapSlamForced && !RandomRolls.Chance(chance, 100, random)) return false;
         var at = m.Walk.Position(now);
         var from = origin ?? player.Walk.Position(now);
         bool reversed = Stat(KnockbackReversedStat) != 0;
-        double cells = KnockbackMinimumMetres * CellsPerMetre * Math.Max(0, 1 + Stat(KnockbackDistanceStat) / 100d);
+        int skillDistance = skill?.GetValueOrDefault(global::Stat.ActiveSkill200PctIncreasedKnockbackDistance) > 0 ? 200 : 0;
+        double baseCells = KnockbackMinimumMetres * CellsPerMetre;
+        double distIncPct = Stat(KnockbackDistanceStat) + (double)skillDistance;
+        double cells = baseCells * Math.Max(0, 1 + distIncPct / 100d);
+        if (Quantities.HasOverrides)
+            cells = Math.Max(0, Quantities.OfDouble("knockback_distance_cells", cells, KnockbackDistanceCellsInputs,
+                [baseCells, distIncPct], LeagueFor(player)));
         int size = Math.Max(0, LivingCollision.Size(m));
         int effAttackerSize = Math.Max(0, attackerSize);
         int minSeparation = reversed ? Math.Max(1, effAttackerSize + size + 1) : 0;

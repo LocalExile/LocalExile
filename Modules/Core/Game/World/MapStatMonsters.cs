@@ -27,13 +27,15 @@ public static class MapStatMonsters
     static IReadOnlyList<int> atlasBosses = [];
     internal const string UnstableTentacleFiend = "Metadata/Monsters/LightningOrb/ElderTentacleFiendUberMaps";
     static readonly int[] StandaloneSynthesisGuardians = [7583, 7587, 7591, 7595];
-    /// <summary>MonsterPacks 3146 <c>UberMapModLabyrinthTotems</c> (boss-only, no entries) names six pop-up totems; stage A uses the
-    /// three without the proximity shield (4781, 4782, 4786), one totem per pack.</summary>
+    /// <summary>MonsterPacks 3146 <c>UberMapModLabyrinthTotems</c> (boss-only, no entries) names six pop-up totems; one totem per pack.</summary>
     static readonly string[] LabyrinthTotems =
     [
         "Metadata/Monsters/Totems/LabyrinthPopUpTotemIncreasedDamageTakenUberMap",
         "Metadata/Monsters/Totems/LabyrinthPopUpTotemDamageTakenOnMovementSkillUseUberMap",
         "Metadata/Monsters/Totems/LabyrinthPopUpTotemSlowUberMap",
+        "Metadata/Monsters/Totems/LabyrinthPopUpTotemIncreasedDamageTakenProximityShieldUberMap_",
+        "Metadata/Monsters/Totems/LabyrinthPopUpTotemDamageTakenOnMovementSkillUseProximityShieldUberMap",
+        "Metadata/Monsters/Totems/LabyrinthPopUpTotemSlowProximityShieldUberMap_",
     ];
     public static readonly string LabyrinthLabel = ExtraLabel + "map_contains_x_labyrinth_hazards";
 
@@ -41,8 +43,12 @@ public static class MapStatMonsters
     /// and no other content adds (the Valdo modifiers'); each adds its value in packs.</summary>
     static readonly string[] PackStats =
     [
+        "incursion_map_contains_additional_packs_of_fire_monsters",
+        "incursion_map_contains_additional_packs_of_lightning_monsters",
+        "incursion_map_contains_additional_packs_of_minion_monsters",
         "map_contains_additional_reviving_packs", "map_contains_frogs", "map_contains_x_additional_sulphite_golem_packs",
         "map_contains_X_additional_untainted_packs", "map_supporter_all_influence_packs",
+        "map_contains_additional_packs_of_vaal_monsters",
     ];
 
     public static void LoadGameData()
@@ -89,9 +95,12 @@ public static class MapStatMonsters
                 result.Add(new(ExtraLabel + Program.Stats.Name(entry.Stat), pool, count, mods.PackSizeFactor));
         if (mods.Get(Stat.MapContainsXLabyrinthHazards) is int hazards and > 0 && LabyrinthPacks().ToArray() is { Length: > 0 } totems)
             result.Add(new(LabyrinthLabel, totems, hazards, 1));
-        if (mods.Get(Stat.MapChanceToSpawnT17PackPct) / 100 is int t17Count and > 0
+        if (mods.Get(Stat.MapChanceToSpawnT17PackPct) is int chance and > 0
             && t17Packs.Where(PackSupported).ToArray() is { Length: > 0 } t17Pool)
-            result.Add(new(ExtraLabel + Program.Stats.Name(Stat.MapChanceToSpawnT17PackPct), t17Pool, t17Count, mods.PackSizeFactor));
+            result.Add(new(ExtraLabel + Program.Stats.Name(Stat.MapChanceToSpawnT17PackPct), t17Pool, chance / 100, mods.PackSizeFactor)
+            {
+                PercentOfOrdinaryPacks = mods.Get(Stat.MapTrePctWithT17Packs),
+            });
         return result;
     }
 
@@ -119,6 +128,45 @@ public static class MapStatMonsters
             [], [(variety.Row, 1)], new Dictionary<int, int>()) { FixedEntries = [(variety.Row, 1)] };
         var arrivals = AreaPopulation.AtPacks(groups.Select(s => (pack, s.X, s.Y, MonsterRarity.Normal)).ToArray(),
             walkable, row => row == variety.Row, unchecked((int)(seed ^ 0x54454e54)),
+            occupied: spawns.Select(s => (s.X, s.Y)));
+        spawns.AddRange(arrivals.Select(s => s with { PackId = groups[s.PackId - 1].PackId }));
+    }
+
+    /// <summary>The Grinning and Vaal Totems of "Area contains many Totems" (<c>map_packs_are_totems</c>: the map mod and
+    /// Whakawairua Tuahu). No client table names its monsters, so these are the support totems of the
+    /// <c>Metadata/Monsters/Totems/TotemMonster*</c> family.</summary>
+    static readonly string[] MapTotems =
+    [
+        "Metadata/Monsters/Totems/TotemSlowPlayer", "Metadata/Monsters/Totems/TotemMonsterHealthRegen",
+        "Metadata/Monsters/Totems/TotemMonsterDamage", "Metadata/Monsters/Totems/TotemMonsterSpeed",
+    ];
+
+    /// <summary>One or two totems with each of the area's ordinary packs, at its rarity and in its pack.</summary>
+    public static void AddTotems(List<AreaPopulation.Spawn> spawns, MapMods? mods, uint seed, Func<int, int, bool> walkable)
+    {
+        bool mechanical = mods?.Get(Stat.MapPacksAreMechanicalTotems) > 0;
+        if (!mechanical && mods?.Get(Stat.MapPacksAreTotems) is not > 0) return;
+        // Workshop tiers I–III name the Incursion mechanical family. No count accompanies
+        // the flag, so use the same one or two attendants per pack as the general totem mod.
+        var totems = mechanical
+            ? Monsters.All.Where(v => v.Supported && v.Id.StartsWith("Metadata/Monsters/Totems/IncursionMechanicalTotem", StringComparison.Ordinal)).ToArray()
+            : MapTotems.Select(Monsters.Find).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
+        if (totems.Length == 0) return;
+
+        var rng = new Random(unchecked((int)(seed ^ 0x544f544d)));
+        var groups = spawns.Where(s => s.PackId > 0).GroupBy(s => s.PackId)
+            .Where(g => g.All(s => s.Rarity != MonsterRarity.Unique
+                && (!s.Pack.Contains('/') || s.Pack.StartsWith(InhabitantLabel, StringComparison.Ordinal))))
+            .Select(g => g.First()).ToArray();
+        var rows = totems.Select(t => t.Row).ToHashSet();
+        var requests = groups.Select(s =>
+        {
+            var picks = Enumerable.Range(0, 1 + rng.Next(2)).Select(_ => (totems[rng.Next(totems.Length)].Row, 1)).ToArray();
+            var pack = new PackCatalog.Pack(-1, "MapStatMonster/Totems", picks.Length, picks.Length, 0, 0,
+                [], picks, new Dictionary<int, int>()) { FixedEntries = picks };
+            return (pack, s.X, s.Y, MonsterRarity.Normal);
+        }).ToArray();
+        var arrivals = AreaPopulation.AtPacks(requests, walkable, rows.Contains, rng.Next(),
             occupied: spawns.Select(s => (s.X, s.Y)));
         spawns.AddRange(arrivals.Select(s => s with { PackId = groups[s.PackId - 1].PackId }));
     }
@@ -155,7 +203,9 @@ public static class MapStatMonsters
         for (int i = 0; i < result.Count; i++)
             if (result[i].AdditionalSource == LabyrinthLabel && result[i].Rarity != MonsterRarity.Normal)
                 result[i] = result[i] with { Rarity = MonsterRarity.Normal };
-        result = ApplyT17NightmarePacks(result, mods, seed, arrival, floor, notes);
+        // A paired mode-4 stat requests extra packs at placement time, not replacements.
+        if (mods.Get(Stat.MapTrePctWithT17Packs) <= 0 || mods.Get(Stat.MapChanceToSpawnT17PackPct) <= 0)
+            result = ApplyT17NightmarePacks(result, mods, seed, arrival, floor, notes);
         AddMonsters(result, mods, seed, arrival, notes);
         return result;
     }

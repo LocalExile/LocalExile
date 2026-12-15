@@ -51,7 +51,8 @@ public static partial class Game
         long Sum(uint stat) => (long)playerStats(stat) + ownStats(stat);
         decimal increased = Math.Max(0m, 1 + Sum(Stat.LinkSkillManaCostPlusPct) / 100m);
         decimal more = Math.Max(0m, 1 + Sum(Stat.LinkSkillCostPlusPctFinal) / 100m);
-        decimal scaled = baseCostPerMinute * increased * more;
+        decimal inspiration = paysLife ? 1m : Math.Max(0m, 1 + ownStats(Stat.SupportInspirationManaCostPlusPctFinal) / 100m);
+        decimal scaled = baseCostPerMinute * increased * more * inspiration;
         if (scaled == 0) return 0;
         long denominator = paysLife ? 100 : 100 + Sum(Stat.BaseManaCostEfficiencyPlusPctOfLinkSkills);
         return denominator <= 0 ? int.MaxValue : (int)Math.Clamp(scaled * 100 / denominator, 0m, int.MaxValue);
@@ -59,8 +60,8 @@ public static partial class Game
 
     /// <summary>
     /// Links the skill to its target: the aimed object when it qualifies, else the nearest that does, one not linked yet
-    /// first (the client's candidate order, 0x141bfab10). A link replaces the caster's previous use of that skill and
-    /// the recipient's previous link. It lasts <c>base_skill_effect_duration</c> at the effective gem level
+    /// first (the client's candidate order, 0x141bfab10). A link replaces the previous link to that recipient.
+    /// The same skill can maintain links to several recipients. Each lasts <c>base_skill_effect_duration</c> at the effective gem level
     /// (Deep Connections' +5 included) with the skill duration modifiers and <c>link_skill_duration_+%</c> (or infinitely
     /// with <c>link_skill_have_infinite_attachment_duration</c>), and costs the skill's <c>mana_cost_per_minute</c>
     /// (scaled by <c>link_skill_cost_+%_final</c>) while it lasts. False when nothing qualifies.
@@ -94,12 +95,12 @@ public static partial class Game
             LinkedManaWaiverEnds.Remove(player);
             player.Links.PaidAt = now; // the cost runs from the first link
         }
-        foreach (var old in player.Links.All.Where(l => l.SkillId == skillId || l.Target == target).ToArray())
+        foreach (var old in LinksToReplaceForCastLocked(player, skillId, target, playerStats))
         {
             if (Player(Stat.NoManaCost) == 0) player.Links.ManaCarry += LinkManaDue(player, old, player.Links.PaidAt, now);
             EndLinkLocked(player, old, bytes);
         }
-        if (recipient.Peer?.Links.Incoming is { } oldIncoming)
+        void ReplacePeerLink((Player Source, LinkSkills.Link Link) oldIncoming)
         {
             EndLinkLocked(oldIncoming.Source, oldIncoming.Link, bytes);
             if (!oldIncoming.Source.Closed && !oldIncoming.Source.LeavingArea)
@@ -108,8 +109,13 @@ public static partial class Game
                 PublishByFrame(oldIncoming.Source, PlayerStatChange.Sources);
             }
         }
+        if (recipient.Peer?.Links.Incoming is { } oldIncoming) ReplacePeerLink(oldIncoming);
+        if (player.Links.Incoming is { } reverse && ReferenceEquals(reverse.Source, recipient.Peer))
+            ReplacePeerLink(reverse);
         bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, playerStats);
         int costPerMinute = EffectiveLinkCostPerMinute(Own(Stat.ManaCostPerMinute), Player, Own, paysLife);
+        int lifeShare = paysLife ? 100 : ManaRecoveryRules.LifeCostSplitPct(Player, isAttack: false);
+        double lifePerMinute = (double)costPerMinute * lifeShare / 100;
         link = new(target, skillId, effectId)
         {
             SkillStats = gem.Stats,
@@ -118,8 +124,8 @@ public static partial class Game
             StartedAt = now,
             Until = infinite ? double.PositiveInfinity : now + seconds,
             HalfAt = infinite ? double.PositiveInfinity : now + seconds / 2,
-            ManaPerMinute = paysLife ? 0 : costPerMinute,
-            LifePerMinute = paysLife ? costPerMinute : 0, LifePaidAt = now, ManaPaidAt = now,
+            ManaPerMinute = costPerMinute - lifePerMinute,
+            LifePerMinute = lifePerMinute, LifePaidAt = now, ManaPaidAt = now,
             SourceBuff = player.NextBuff++, TargetBuff = player.NextBuff++, SourceRow = rows.Source, TargetRow = rows.Target,
         };
         if (recipient.Peer is { } peer)
@@ -141,11 +147,12 @@ public static partial class Game
         uint? buffDuration = infinite ? null : Buff.Seconds(seconds);
         player.Area.Buffs.Set(player.Id, new(rows.Source, player.Id, skillId, U68: buffDuration, Tag: link.SourceBuff));
         player.Area.Buffs.Set(target, new(rows.Target, player.Id, skillId, U68: buffDuration, Tag: link.TargetBuff));
+        LinkAdditionalRandomAlliesLocked(player, skillId, effectId, gem, rows, playerStats, now, infinite, seconds, lifePerMinute, costPerMinute, bytes);
         if (!SkillsFor(player).IsInstant(gem.Effect))
             RecordNonInstantSpellUseLocked(player, gem.Effect, now);
         LinksChangedLocked(player);
         string durationLabel = infinite ? "infinite duration" : $"{seconds:0.##} s";
-        await Send(player, [.. bytes], $"0x01c1 {effectId} links 0x{link.Target:x} for {durationLabel} at level {gem.Level}, {(link.ManaPerMinute + link.LifePerMinute) / 60.0:0.#} {(link.LifePerMinute > 0 ? "life" : "mana")} per second");
+        await Send(player, [.. bytes], $"0x01c1 {effectId} links 0x{link.Target:x} for {durationLabel} at level {gem.Level}, {link.ManaPerMinute / 60:0.##} mana and {link.LifePerMinute / 60:0.##} life per second");
         await SendCharacterStats(player, PlayerStatChange.Sources);
         return true;
     }
@@ -381,6 +388,7 @@ public static partial class Game
     public static async Task LinkSkillsTick(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        StepGuardianNearbyChargesLocked(player, now);
         ExpireLinkedPeerFlasksLocked(player, now);
         if (player.Links.Count == 0 && player.Links.Flasks.Count == 0) { player.Links.PaidAt = now; return; }
         var playerStats = CharacterPlayerStats(player);
@@ -422,7 +430,7 @@ public static partial class Game
                     if (deathAt < end && !(oathProtectsMerc && IsPermanentMercenaryLink(link)))
                     {
                         all = $"its target 0x{link.Target:x} died";
-                        died = true;
+                        died = !player.Immune; // under /god the links still end, the player lives
                         break;
                     }
                     end = Math.Min(end, deathAt);
@@ -440,8 +448,16 @@ public static partial class Game
         if (all is null && active.Length > 0 && paysMana)
         {
             uint whole = (uint)Math.Min(uint.MaxValue, Math.Floor(due));
-            if (player.PlayerMana < whole) outOfMana = true;
-            else (player.PlayerMana, links.ManaCarry, paid) = (player.PlayerMana - whole, due - whole, whole > 0);
+            bool shieldFirst = playerStats.GetValueOrDefault(Stat.KeystoneEldritchBattery) != 0
+                || playerStats.GetValueOrDefault(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0;
+            uint fromShield = shieldFirst ? Math.Min(whole, player.EnergyShield.Current) : 0;
+            uint fromMana = whole - fromShield;
+            if (player.PlayerMana < fromMana) outOfMana = true;
+            else
+            {
+                if (fromShield > 0) player.EnergyShield.Spend(fromShield);
+                (player.PlayerMana, links.ManaCarry, paid) = (player.PlayerMana - fromMana, due - whole, whole > 0);
+            }
         }
         foreach (var link in links.All) link.ManaPaidAt = now;
         links.PaidAt = now;
@@ -494,11 +510,13 @@ public static partial class Game
             EndLinkLocked(player, link, bytes);
             ended.Add($"{link.EffectId} on 0x{link.Target:x}: {why}");
         }
+        if (!died) TickLinkMasteryEffectsLocked(player, playerStats, now);
         if (died)
         {
             links.ManaCarry = 0;
             player.PlayerLife = 0;
             player.EnergyShield.Empty();
+            MarkLinkTargetDeathForXpWaiver(player);
         }
         if (ended.Count > 0) LinksChangedLocked(player);
         if (bytes.Count > 0) await Send(player, [.. bytes], $"0x01c2 links end: {string.Join("; ", ended)}");

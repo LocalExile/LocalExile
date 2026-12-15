@@ -5,7 +5,13 @@ public sealed record SharedAura(AuraCatalog.Aura Aura, int Radius, int Effect);
 
 public sealed record FortificationShare(int ChampionFortification, int ChampionRadius,
     int KingmakerFortify, bool KingmakerCulling, int KingmakerCritMulti, int KingmakerIir, int KingmakerRadius,
-    (int X, int Y)? AnimatedGuardianAt);
+    (int X, int Y)? AnimatedGuardianAt)
+{
+    public (int Fortify, bool Culling, int CritMulti, int Iir, int Radius) GuardianKingmaker { get; init; }
+}
+
+public sealed record ActionSpeedFloorShare(bool OwnAura, int Radius, (int X, int Y)? AnimatedGuardianAt,
+    (int X, int Y)? WearerAt = null, (int X, int Y)? CompanionAt = null);
 
 /// <summary>The players of one Auth instance: the area's, and in an SSF town the other solo worlds' sharing it (chat,
 /// party and friends see them; their world state stays apart). A player is in it from entering until leaving.</summary>
@@ -13,10 +19,13 @@ public sealed class InstancePresence
 {
     readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _players = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _transferring = new();
+    readonly System.Threading.Lock _snapshotGate = new();
+    Player[] _playerSnapshot = [];
     public void AddPlayer(Player player)
     {
         _transferring.TryRemove(player.Id, out _);
         _players[player.Id] = player;
+        RefreshSnapshot();
     }
     public void RemovePlayer(uint id)
     {
@@ -24,7 +33,18 @@ public sealed class InstancePresence
             _transferring[id] = removed;
         else if (_transferring.TryGetValue(id, out var existing) && (existing.Closed || !existing.LeavingArea))
             _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
+        RefreshSnapshot();
     }
+    void RefreshSnapshot()
+    {
+        lock (_snapshotGate)
+            _playerSnapshot = _players.IsEmpty ? [] : [.. _players.Values];
+    }
+    /// <summary>Zero-allocation snapshot of all players currently registered in this instance (caller filters by
+    /// <see cref="IsInGame"/> and <c>Id</c>).</summary>
+    public Player[] PlayersSnapshot => Volatile.Read(ref _playerSnapshot);
+    /// <summary>Whether <paramref name="player"/> is currently active in game in this instance.</summary>
+    public static bool IsInGame(Player player) => InGame(player);
     /// <summary>The players in game here now, but <paramref name="id"/>.</summary>
     public Player[] PlayersExcept(uint id) =>
         _players.IsEmpty || (_players.Count == 1 && _players.ContainsKey(id))
@@ -95,7 +115,7 @@ public static class InstanceEvents
         LeagueRuntime league, AreaStatsRequest request)
     {
         var sum = new Dictionary<uint, int>();
-        foreach (var compose in ev.For(league))
+        foreach (var compose in ev.For(league, request))
         {
             IReadOnlyDictionary<uint, int>? part;
             try { part = compose(request); }
@@ -118,7 +138,7 @@ public static class InstanceEvents
     /// <summary>The league's first answer to <see cref="LeagueCategory"/>, or 60; a failing answer counts as none.</summary>
     public static int ComposeLeagueCategory(LeagueRuntime league, AreaStatsRequest request)
     {
-        foreach (var compose in LeagueCategory.For(league))
+        foreach (var compose in LeagueCategory.For(league, request))
         {
             int? value;
             try { value = compose(request); }
@@ -145,8 +165,8 @@ public static class InstanceEvents
     /// part of the level and the server could not.</summary>
     public static IReadOnlyList<(ushort Plugin, byte[] State)> ComposeTerrainPluginStates(LeagueRuntime league, AreaStatsRequest request)
     {
-        var states = new Dictionary<ushort, byte[]>();
-        foreach (var compose in TerrainPluginStates.For(league))
+        var states = new List<(ushort Plugin, byte[] State)>();
+        foreach (var compose in TerrainPluginStates.For(league, request))
         {
             IReadOnlyList<(ushort Plugin, byte[] State)>? part;
             try { part = compose(request); }
@@ -155,22 +175,26 @@ public static class InstanceEvents
                 Console.WriteLine($"[gateway] terrain plugin states of 0x{request.Area:x4} for {request.Character}: {ex.GetType().Name}: {ex.Message}");
                 continue;
             }
-            foreach (var (plugin, state) in part ?? [])
-            {
-                if (states.ContainsKey(plugin)) Console.WriteLine($"[gateway] terrain plugin {plugin} state of 0x{request.Area:x4} replaced by a later answer");
-                states[plugin] = state;
-            }
+            if (part is not { Count: > 0 }) continue;
+            // A later subscriber's entries for a plugin replace any earlier subscriber's entries for that same plugin,
+            // while preserving multiple entries returned by one subscriber (e.g. IncursionPastPlugin's per-spot rooms).
+            var replacing = new HashSet<ushort>();
+            foreach (var (plugin, _) in part) replacing.Add(plugin);
+            if (states.RemoveAll(s => replacing.Contains(s.Plugin)) > 0)
+                Console.WriteLine($"[gateway] terrain plugin state of 0x{request.Area:x4} replaced by a later answer");
+            states.AddRange(part);
         }
         var own = AreaTerrainPlugins.Of(request.Area);
-        foreach (var plugin in states.Keys.ToList())
+        for (int i = states.Count - 1; i >= 0; i--)
         {
-            if (GameServer.Data.Terrain.Generation.LevelGenerator.SupportsPluginState(plugin, states[plugin], own?.Id, own?.Name)) continue;
+            var (plugin, state) = states[i];
+            if (GameServer.Data.Terrain.Generation.LevelGenerator.SupportsPluginState(plugin, state, own?.Id, own?.Name)) continue;
             if ((own is not { } o || o.Id != plugin)
-                && GameServer.Data.Terrain.Generation.LevelGenerator.PortsLeaguePlugin(AreaTerrainPlugins.NameOf(plugin), states[plugin])) continue;
+                && GameServer.Data.Terrain.Generation.LevelGenerator.PortsLeaguePlugin(AreaTerrainPlugins.NameOf(plugin), state)) continue;
             Console.WriteLine($"[gateway] unsupported terrain plugin {plugin} state of 0x{request.Area:x4} dropped");
-            states.Remove(plugin);
+            states.RemoveAt(i);
         }
-        return [.. states.Select(p => (p.Key, p.Value))];
+        return states;
     }
 
     /// <summary>An area instance expired or was removed from <see cref="InstanceStore"/>. Invoked outside the store lock
@@ -234,10 +258,18 @@ public partial class Program
         if (player.Connection.Outbox is { } outbox)
         {
             await outbox(GameServer.Core.Protocol.Instance.InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
-            // The value the client scales by its constants: 100 per extra player (Game.PartyBonus).
-            await outbox(GameServer.Core.Protocol.Instance.InstanceSocial.PartyModifiers((ushort)(100 + 100 * more), (byte)size, 0),
-                $"0x0231 party modifiers: {size} players");
+            await SendPartyModifiers(player, player.PartyLevelDownscaling ? player.PartyDownscaledLevelSent : (byte)0);
         }
+    }
+
+    public static async Task SendPartyModifiers(Player player, byte level)
+    {
+        if (player.Connection.Outbox is not { } outbox) return;
+        int size = player.PartySize;
+        // 100 per extra player is the value the client applies its life constants to.
+        await outbox(InstanceSocial.PartyModifiers((ushort)(100 * size), (byte)size, level),
+            $"0x0231 party modifiers: {size} players, downscaled level {level}");
+        player.PartyDownscaledLevelSent = level;
     }
 }
 
@@ -252,6 +284,7 @@ public sealed partial class InstanceState : IHasComponents
     public InstancePresence Presence { get; }
     public void AddPlayer(Player player) => Presence.AddPlayer(player);
     public void RemovePlayer(uint id) => Presence.RemovePlayer(id);
+    public Player[] PlayersSnapshot => Presence.PlayersSnapshot;
     public Player[] PlayersExcept(uint id) => Presence.PlayersExcept(id);
     public Player? Player(uint id) => Presence.Player(id);
     public IEnumerable<Player> InGamePlayers() => Presence.InGamePlayers();
@@ -266,6 +299,7 @@ public sealed partial class Player
     /// <summary>The auras this player shares with its allies, set when its stats change (RefreshPeerScale).</summary>
     public IReadOnlyList<SharedAura> SharedAuras = [];
     public FortificationShare? Fortification;
+    public ActionSpeedFloorShare? ActionSpeedFloor;
     public uint PeerType;
     /// <summary>This player's minions as created (SharedMonsters.cs), and as of its last frame, for the other clients.</summary>
     public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, SharedMonsterOrigin> MinionOrigins = new();
@@ -290,6 +324,8 @@ public sealed partial class Player
     /// <summary>The party's item allocation mode (0 free for all, 1 short, 2 permanent), as the roster last published it
     /// to this member (C→S 0x99 sets it); read by the loot rules that allocate drops.</summary>
     public volatile byte PartyAllocationMode;
+    public volatile bool PartyLevelDownscaling;
+    public byte PartyDownscaledLevelSent;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;

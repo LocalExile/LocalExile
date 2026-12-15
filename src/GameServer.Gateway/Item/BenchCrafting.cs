@@ -42,7 +42,13 @@ public sealed class BenchCrafting
     public Recipe? Find(int row) => All.FirstOrDefault(r => r.Row == row);
     public bool IsCrafted(ItemMod mod) => mod.Section == ModSection.Explicit && catalog.Mods.ByHash(mod.Hash)?.Domain == 9;
 
-    public Result? Apply(int row, Item item, Random rng)
+    // A chromatic socket roll that never lands on a colour the item bans (it may stay white).
+    SocketColour RollColour(Item item, (int Str, int Dex, int Int) requirements, Random rng) =>
+        CurrencyEffects.RollAllowed(item, catalog.Mods, requirements, rng);
+
+    public Result? Apply(int row, Item item, Random rng) => Apply(row, item, rng, chanceUnique: null);
+
+    public Result? Apply(int row, Item item, Random rng, Func<Item, Random, Item?>? chanceUnique)
     {
         if (Find(row) is not { } recipe || catalog.ByHash(item.TypeHash) is not { } type ||
             !recipe.Classes.Contains(type.ClassRow) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
@@ -60,7 +66,8 @@ public sealed class BenchCrafting
         {
             // Client rejects socketed gems on Sockets (FUN_141d51ba0), Links (FUN_141d54f70) and Colours (FUN_141d51d50).
             if (item.Sockets.Any(s => s.Gem is not null)) return null;
-            int capacity = CurrencyEffects.SocketCapacity(item, type);
+            int capacity = CurrencyEffects.LocalSocketCapacity(item, type, catalog.Mods);
+            bool allLinked = ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalAllSocketsLinked) != 0;
             var requirements = catalog.Requirements(type);
             var localStats = ItemModStats.Local(item, catalog.Mods);
             bool HasLocal(uint stat) => localStats.GetValueOrDefault(stat) > 0;
@@ -88,6 +95,12 @@ public sealed class BenchCrafting
                 { if (left == 0) break; int take = Math.Min(group, left); links.Add((byte)take); left -= take; }
                 while (left-- > 0) links.Add(1);
                 for (int a = 0; a < abyssCount; a++) links.Add(1);
+                if (allLinked)
+                {
+                    // "All Sockets Linked" keeps every ordinary socket in one group; abyssal sockets stay single.
+                    links = [.. wantedOrdinary > 0 ? [(byte)wantedOrdinary] : Array.Empty<byte>(),
+                        .. Enumerable.Repeat((byte)1, abyssCount)];
+                }
                 result = item with { Sockets = sockets, Links = links };
             }
             else if (recipe.Links > 0)
@@ -136,13 +149,13 @@ public sealed class BenchCrafting
                     foreach (int i in rollable)
                         sockets[i] = sockets[i] with
                         {
-                            Colour = SocketColours.Roll(requirements, item.ItemLevel, item.Quality, rng, chromatic: true),
+                            Colour = RollColour(item, requirements, rng),
                         };
                 foreach (int i in rollable)
                 {
                     if (sockets.Count(s => SocketColours.IsColoured(s.Colour)) >= need) break;
                     if (sockets[i].Colour == SocketColour.White)
-                        sockets[i] = sockets[i] with { Colour = SocketColours.Colour(requirements, rng) };
+                        sockets[i] = sockets[i] with { Colour = CurrencyEffects.AllowedColour(item, catalog.Mods, requirements, rng) };
                 }
                 result = item with { Sockets = sockets };
             }
@@ -206,13 +219,20 @@ public sealed class BenchCrafting
                 || item.Synthesised
                 || item.FracturedCount > 0
                 || rolls.HasEldritchImplicit(item)
-                || HasRunesmithingEnchant(item))
+                || ItemRolls.HasRunesmithingEnchant(item, catalog))
                 return null;
-            var rarity = (ItemRarity)rng.Next(3);
-            // Flasks and tinctures are magic-only (ItemRolls.IsMagicOnly): the reroll can never make one rare.
-            if (rarity == ItemRarity.Rare && (item.Components.Contains("Flask") || item.Components.Contains("Tincture")))
-                rarity = ItemRarity.Magic;
-            result = rolls.Roll(item, rarity, rng) with { Identified = true };
+            if (chanceUnique?.Invoke(item, rng) is { } chancedUnique)
+            {
+                result = chancedUnique;
+            }
+            else
+            {
+                var rarity = (ItemRarity)rng.Next(3);
+                // Flasks and tinctures are magic-only (ItemRolls.IsMagicOnly): the reroll can never make one rare.
+                if (rarity == ItemRarity.Rare && (item.Components.Contains("Flask") || item.Components.Contains("Tincture")))
+                    rarity = ItemRarity.Magic;
+                result = rolls.Roll(item, rarity, rng) with { Identified = true };
+            }
         }
         else if (recipe.Action is 8 or 9)
         {
@@ -223,10 +243,6 @@ public sealed class BenchCrafting
         if (result is null) return null;
         return new(ItemRolls.ClearForesee(result), costs.GroupBy(c => c.Currency).Select(g => (g.Key, g.Sum(c => c.Amount))).ToList());
     }
-
-    bool HasRunesmithingEnchant(Item item) =>
-        item.Mods.Any(m => m.Section == ModSection.Enchant
-            && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("village_runesmithing_enchant") == true);
 
     Item? RerollAffixes(Item item, ItemCatalog.BaseType type, int count, Random rng)
     {
@@ -240,11 +256,11 @@ public sealed class BenchCrafting
         var (maxPrefix, maxSuffix) = rolls.RareMaxAffixes(item);
         for (int n = 0; n < count; n++)
         {
-            var pool = rolls.Pool(type, item).Where(p =>
-                rules.Allows(p.Mod) &&
+            var pool = ItemRolls.FilterAffixes([.. rolls.Pool(type, item).Where(p =>
+                rules.Allows(p.Mod) && p.Mod.CanGenerateWith(type.Tags, present) &&
                 present.Count(m => m.GenerationType == p.Mod.GenerationType)
                     < (p.Mod.GenerationType == ItemRolls.Prefix ? maxPrefix : maxSuffix) &&
-                !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any())).ToList();
+                !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any()))]);
             if (pool.Count == 0) return null;
             long value = rng.NextInt64(pool.Sum(p => (long)p.Weight));
             var selected = pool[^1].Mod;

@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Text.Json;
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
@@ -15,6 +16,15 @@ public static partial class Game
     public const string AtlasActiveKey = "atlas.active", AtlasRespecKey = "atlas.respec",
         AtlasFreeResetKey = "atlas.free_reset", AtlasPassivesKey = "atlas.passives.v1",
         AtlasSelectedLayoutKey = "atlas.selected_layout", AtlasMigratedCharsKey = "atlas.migrated.v1";
+
+    // Catch-up depends on ever having acquired a stone, even in another league or before first socketing.
+    public const string VoidstoneAcquiredKey = "atlas.voidstone_acquired";
+
+    public static AccountStash VoidstoneAccount(Player player) =>
+        AccountStash.For(AccountStash.Key(player.Character.Account ?? CharacterName(player), LeagueCatalog.Standard), ItemsFor(player));
+
+    public static void RecordVoidstoneAcquired(Player player) =>
+        VoidstoneAccount(player).ChangeModuleData(VoidstoneAcquiredKey, old => old is null ? "1" : null);
 
     public sealed record SavedAccountAtlasPassives(List<List<ushort>> Presets, ushort Points);
 
@@ -81,19 +91,54 @@ public static partial class Game
     public static void SetAtlasRespecPoints(Player player, ushort points) =>
         PersonalStashOf(player).ChangeModuleData(AtlasRespecKey, _ => points.ToString());
 
-    public static SavedAccountAtlasPassives? LoadAccountAtlasPassives(AccountStash stash)
+    public static SavedAccountAtlasPassives? LoadAccountAtlasPassives(AccountStash stash) =>
+        ReadAccountAtlasPassives(stash.ModuleData(AtlasPassivesKey));
+
+    static SavedAccountAtlasPassives? ReadAccountAtlasPassives(string? json)
     {
-        string? json = stash.ModuleData(AtlasPassivesKey);
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return JsonSerializer.Deserialize<SavedAccountAtlasPassives>(json); }
         catch (JsonException) { return null; }
     }
 
+    static readonly RuleTable<Player, int[]> IncompleteAtlasPresetsOnEntry = new();
+
+    static bool HasUnavailableAtlasPassives(IReadOnlyList<ushort> nodes) =>
+        nodes.Any(node => AtlasPassiveNodes.Find(node) is null);
+
+    static List<List<ushort>> StoredAtlasPresets(Player player, SavedAccountAtlasPassives? account) =>
+        account?.Presets ?? CharacterSaves.Load(CharacterName(player))?.AtlasPassivePresets ?? [];
+
+    static bool AtlasPresetNeedsReload(Player player, int preset, IReadOnlyList<ushort> saved)
+    {
+        if (HasUnavailableAtlasPassives(saved)) return true;
+        if (IncompleteAtlasPresetsOnEntry.TryGetValue(player, out var incomplete)) return incomplete.Contains(preset);
+        // Hot reload discards the entry snapshot. Restored data alone cannot restore nodes filtered out on login.
+        var active = player.Character.AtlasPassives;
+        return preset >= active.Length || saved.Any(node => !active[preset].Contains(node));
+    }
+
+    public static int[] AtlasPresetsNeedingReload(Player player)
+    {
+        var saved = StoredAtlasPresets(player, LoadAccountAtlasPassives(PersonalStashOf(player)));
+        return [.. Enumerable.Range(0, saved.Count).Where(preset => AtlasPresetNeedsReload(player, preset, saved[preset]))];
+    }
+
     public static void SaveAccountAtlasPassives(Player player, IReadOnlyList<IReadOnlyList<ushort>> presets, ushort points)
     {
-        var saved = new SavedAccountAtlasPassives([.. presets.Select(p => p.ToList())], points);
-        string json = JsonSerializer.Serialize(saved);
-        PersonalStashOf(player).ChangeModuleData(AtlasPassivesKey, _ => json);
+        PersonalStashOf(player).ChangeModuleData(AtlasPassivesKey, current =>
+        {
+            var saved = new SavedAccountAtlasPassives([.. presets.Select(p => p.ToList())], points);
+            var previous = StoredAtlasPresets(player, ReadAccountAtlasPassives(current));
+            for (int i = 0; i < previous.Count; i++)
+            {
+                if (!AtlasPresetNeedsReload(player, i, previous[i])) continue;
+                // Preserve the whole preset: an omitted node may supply points or connect a branch.
+                while (saved.Presets.Count <= i) saved.Presets.Add([]);
+                saved.Presets[i] = previous[i];
+            }
+            return JsonSerializer.Serialize(saved);
+        });
     }
 
     public static string? SelectedAtlasLayout(Player player) =>
@@ -291,12 +336,15 @@ public static partial class Game
     // One Atlas preset, sorted (the client diffs and binary-searches the list): u28 the respec points, u2a the points
     // before what allocated nodes grant. Bit 0 is set only when the character has an unused free full reset.
     // Mod-provided Atlas trees (e.g. Atlas Tree Expansion) deduct their spent points from u2a so vanilla & expansion share one pool.
-    public static byte[] AtlasSlots(Player player, int preset)
+    public static byte[] AtlasSlots(Player player, int preset) => AtlasSlots(player, preset, player.Character.AtlasPassivePoints);
+
+    /// <summary>As above, with <paramref name="total"/> points instead of the character's (an intermediate count).</summary>
+    public static byte[] AtlasSlots(Player player, int preset, ushort total)
     {
         int extraSpent = GameEvents.ResolveAtlasExtraPointsSpent(player, preset);
         ushort effectiveTotal = extraSpent <= 0
-            ? player.Character.AtlasPassivePoints
-            : (ushort)Math.Max(0, (int)player.Character.AtlasPassivePoints - extraSpent);
+            ? total
+            : (ushort)Math.Max(0, total - extraSpent);
         return InstanceEntities.PassiveSlots(AtlasRespecPoints(player), effectiveTotal,
             (byte)((1 << (2 + preset)) | (HasAtlasFreeReset(player) ? InstanceEntities.PassiveFreeResetFlag : 0)),
             [.. player.Character.AtlasPassives[preset].Order()]);
@@ -336,18 +384,35 @@ public static partial class Game
         return global::AtlasStats.Compose(nodes);
     }
 
+    /// <summary>Only for manual encounter rolls. ExtraTerrainFeatures.LeagueStruct already adds the primary
+    /// bonus at CoreLeagues +177 before multiplying by the encounter's increased chance.</summary>
+    public static int AdditionalLeagueChance(string areaId, int league, IReadOnlyDictionary<uint, int>? stats, int specific)
+    {
+        if (stats is null) return specific;
+        long added = (long)stats.GetValueOrDefault(Stat.MapLeagueContentAdditionalChancePct) + specific;
+        int primary = stats.GetValueOrDefault(Stat.MapPrimaryLeagueContentAdditionalChancePct);
+        if (primary != 0 && ServerLevels.IsMapArea(areaId)
+            && GameServer.Core.ClientTables.TableOrEmpty("CoreLeagues").Row(league)?.BoolOrNull("__col17") == true)
+            added += primary;
+        return ActorScale.Saturate(added);
+    }
+
     /// <summary>The stats of the area the player is in that league mechanics read: a map's own (its affixes, scarabs and
     /// fragments) and, in a map, the Atlas passives'. Uses <see cref="InstanceState.KeptAreaStats"/> directly when
     /// populated so Atlas passives are never double-counted on top of composed map area stats.</summary>
     public static Dictionary<uint, int> AreaLeagueStats(Player player)
     {
-        if (MapRunOf(player) is not null && player.Instance?.KeptAreaStats is { Count: > 0 } kept)
-            return new Dictionary<uint, int>(kept);
-        Dictionary<uint, int> stats = [];
-        if (MapModsOf(player) is { } mods)
-            foreach (var (name, value) in mods.Stats) stats[name] = stats.GetValueOrDefault(name) + value;
-        if (MapRunOf(player) is not { Atlas: false } && MapDevices.IsRandomLeagueMapArea(player.Layout.Hash))
-            foreach (var (name, value) in AtlasStats(player)) stats[name] = stats.GetValueOrDefault(name) + value;
+        bool randomMap = MapDevices.IsRandomLeagueMapArea(player.Layout.Hash);
+        if (MapRunOf(player) is not { } map)
+            return randomMap ? AtlasStats(player) : [];
+        if (player.Instance?.KeptAreaStats is { } kept)
+            return new(kept);
+        var stats = new Dictionary<uint, int>(map.Mods.Stats);
+        if (map.Atlas && randomMap)
+        {
+            var (atlas, _, _, _) = LoadMapAtlas(player.Character.League, map.Owner, map.Mods, player.Seed);
+            foreach (var (name, value) in atlas) stats[name] = stats.GetValueOrDefault(name) + value;
+        }
         return stats;
     }
 }

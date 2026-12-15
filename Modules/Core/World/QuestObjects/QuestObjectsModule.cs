@@ -114,6 +114,8 @@ public sealed class QuestObjectsModule : IModule
             or "Metadata/NPC/Epilogue/EagonConversation" or "Metadata/NPC/Epilogue/EagonFragmentedMemory"
             or "Metadata/NPC/Epilogue/EagonTemplarVault"
             or "Metadata/NPC/Info/ShaperMemoryFragmentBook");
+        module.Lifetime.Own(Act11Objects.RegisterCaerBlaiddGate(module.Manifest.Id, Act11Objects.CaerBlaiddColdGate));
+        module.Lifetime.Own(Act11Objects.RegisterCaerBlaiddGate(module.Manifest.Id, Act11Objects.CaerBlaiddLightningGate));
         var acts = Acts();
         // The tables run for the leagues that list this module (Quests.For): they are registered under its id.
         module.Lifetime.Own(Quests.Register(module.Manifest.Id, acts));
@@ -150,6 +152,9 @@ public sealed class QuestObjectsModule : IModule
         // area is generated, so every party member sees (and is replayed) the same objects.
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnIzaroChests);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnArgus);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnMerveilTreasure);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnKaruiTattooIsland);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.PruneQuestExcludedSpawns);
         Console.WriteLine($"[gateway] quest engine: {string.Join(", ", acts)}");
         // The player's quest view: what their quest state shows them (the walls and blockers they have not opened, quest
         // objects and chests as they left them, NPCs, the opening tutorial) is theirs alone to see and to bump into.
@@ -187,6 +192,8 @@ public sealed class QuestObjectsModule : IModule
             await BanditChoices.OnAreaGenerated(player);
         });
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => QuestobjectsRules.TickHideoutClaim(player)));
+        GameEvents.AreaTick.Add(module.Manifest.Id, player => LabyrinthTrials.InLabyrinth(player.Layout.Id)
+            ? QuestobjectsRules.TickLabyrinthSequencePlates : null);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(Act6Areas.Beacon, TickBeacon));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(TutorialObjects.Strand, SyncTutorialWalls));
         // The quests after a kill's flags: quest drops (Hailrake's Medicine Chest), second forms (Merveil), NPCs that appear
@@ -195,6 +202,8 @@ public sealed class QuestObjectsModule : IModule
         {
             QuestobjectsRules.OnHideoutClaimKill(kill);
             QuestobjectsRules.ArgusKilled(kill);
+            QuestobjectsRules.OnMerveilPhaseOrKill(kill);
+            QuestobjectsRules.OnKaruiTattooBossKilled(kill);
             if (kill.Monster.Variety is not { } variety) return;
             var player = kill.Player;
             if (kill.Player.Layout.Id == Act5Areas.ChamberOfInnocence && variety.Id == Act5Monsters.Innocence

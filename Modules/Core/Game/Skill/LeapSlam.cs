@@ -85,7 +85,7 @@ public static partial class Game
         effect is int row && LeapRecoveries.TryGetValue(player, out var recovery) && recovery.NextLeapAt > frameStart
             && IsLeapSlam(player, row) && !IsTotemSkill(player, player.LockstepSkill.Skill) ? recovery.NextLeapAt : 0;
 
-    public static LeapSlam.Phases LeapSlamTiming(Player player, ushort skillId, int effect, double seconds)
+    public static LeapSlam.Phases LeapSlamTiming(Player player, ushort skillId, int effect, double seconds, bool delayed = false)
     {
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
         var weapon = AnimationWeaponProfileFor(player);
@@ -93,13 +93,14 @@ public static partial class Game
         var hit = Animations.SkillAnimationEventBounds(ao, weapon, "leapslam", "hit_ground");
         if (leave is null || hit is null || leave.Value.Name != hit.Value.Name)
             throw new InvalidOperationException($"LeapSlam animation events are missing for {ao}.");
-        // Character.ot enables animation skipping. This server does not grant instant_movement_skill_delay;
-        // without that buff the native action skips startup on every eligible use, not on a guessed cooldown.
+        // Character.ot enables animation skipping; instant_movement_skill_delay from another use turns it off
+        // (MovementSkillDelay.cs).
         return LeapSlam.Timing(leave.Value.Name, leave.Value.LengthMs, leave.Value.EarliestMs,
-            hit.Value.EarliestMs, seconds, skipStartup: SkillsFor(player).BehaviourVariation(effect) != 2);
+            hit.Value.EarliestMs, seconds, skipStartup: SkillsFor(player).BehaviourVariation(effect) != 2 && !delayed);
     }
 
-    public static LeapSlam.Use? PlanLeapSlam(Player player, ushort skillId, int effect, (int X, int Y) aim, double at)
+    public static LeapSlam.Use? PlanLeapSlam(Player player, ushort skillId, int effect, (int X, int Y) aim, double at,
+        ushort sequence = 0)
     {
         double seconds = SupportedAttackSeconds(player, skillId);
         double previous = LeapRecoveries.TryGetValue(player, out var recovery) ? recovery.NextLeapAt : 0;
@@ -110,7 +111,7 @@ public static partial class Game
         // Reject landing on any walk barrier and reject leaping through any sight barrier (closed doors, walls).
         var landing = LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, from, aim, SkillsFor(player).BehaviourVariation(effect));
         LeapSlam.Phases timing;
-        try { timing = LeapSlamTiming(player, skillId, effect, seconds); }
+        try { timing = LeapSlamTiming(player, skillId, effect, seconds, MovementSkillDelayed(player, at, sequence)); }
         catch (InvalidOperationException ex)
         {
             Console.WriteLine($"[gateway] Leap Slam unavailable: {ex.Message}");
@@ -131,14 +132,21 @@ public static partial class Game
         recovery.NextLeapAt = Math.Max(player.NextAttackAt, use.NextLeapAt);
         recovery.LandAt = use.At + use.Timing.Land;
         player.NextAttackAt = Math.Min(player.NextAttackAt, recovery.LandAt);
-        player.Walk.Teleport(use.Landing.X, use.Landing.Y, use.At);
+        player.Walk.TeleportForSkill(use.Landing.X, use.Landing.Y, use.At);
         player.LandingUntil = Math.Max(player.LandingUntil, use.At + use.Timing.End);
     }
 
     public static Task ScheduleLeapSlam(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         LeapSlam.Use use, SkillCriticalRoll criticalRoll, ushort sequence, double damageMore, double radiusMore,
-        bool cryExerted = false, bool seismicExerted = false, int? rallyingDamage = null)
+        bool cryExerted = false, bool seismicExerted = false, int? rallyingDamage = null) =>
+        ScheduleLeapSlam(player, skillId, gem, use, criticalRoll, sequence, damageMore, radiusMore,
+            cryExerted, seismicExerted, rallyingDamage, 0);
+
+    static Task ScheduleLeapSlam(Player player,
+        ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        LeapSlam.Use use, SkillCriticalRoll criticalRoll, ushort sequence, double damageMore, double radiusMore,
+        bool cryExerted, bool seismicExerted, int? rallyingDamage, int fistArea)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -151,14 +159,14 @@ public static partial class Game
             if (!Valid()) return;
             var own = SupportedSkill(player, skillId).Stats;
             LeapSlamDisplaceOccupants(player, use.Landing,
-                SkillRadius(player, own, spell: false, effect: gem.Effect) * radiusMore,
+                SkillRadius(player, WithIncreasedSkillArea(own, fistArea), spell: false, effect: gem.Effect) * radiusMore,
                 ProjectileWorldTime(player), own, use.From);
             int count = 0;
-            var hit = AreaSkillHit(player, skillId, gem, use.Landing, use.Landing,
+            var hit = AreaSkillHitForUse(null, player, skillId, gem, use.Landing, use.Landing,
                 immediate: true, sequence: sequence, criticalRoll: criticalRoll,
                 damageMore: damageMore, radiusMore: radiusMore, triggeredCurrent: Valid,
                 onHit: _ => count++, scheduledSession: session, cryExerted: cryExerted, seismicExerted: seismicExerted,
-                rallyingDamage: rallyingDamage);
+                rallyingDamage: rallyingDamage, fistArea: fistArea);
             if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Leap Slam landing must not yield.");
             hit.GetAwaiter().GetResult();
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: landed sequence=0x{sequence:x4} "

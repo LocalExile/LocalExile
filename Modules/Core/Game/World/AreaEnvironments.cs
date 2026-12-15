@@ -101,6 +101,30 @@ public static class AreaEnvironments
         return packet is null ? Task.CompletedTask : Program.Send(player, packet, log ?? "0x00df sync area environments");
     }
 
+    /// <summary>Snapshots active environment overrides for S→C <c>0x001d</c> (<see cref="AreaInstance.EnvironmentOverrides"/>)
+    /// so active overrides (e.g. Delirium fog, Breach, Ritual) survive area re-entry and party join.</summary>
+    public static IReadOnlyList<(ushort Row, byte Slot, float Seconds)> SnapshotOverrides(Player player)
+    {
+        if (player.Instance is not { } instance || !Stacks.TryGetValue(instance, out var stack))
+            return [];
+        lock (stack.Gate)
+        {
+            if (!HasActiveLocked(stack)) return [];
+            var result = new List<(ushort Row, byte Slot, float Seconds)>();
+            var activeRows = new HashSet<ushort>();
+            for (int i = 0; i < stack.Layers.Count; i++)
+            {
+                foreach (var (row, seconds) in stack.Layers[i].Entries)
+                {
+                    if (row == 0 || !activeRows.Add(row)) continue;
+                    result.Add((row, 0, seconds));
+                    if (result.Count == byte.MaxValue) return result;
+                }
+            }
+            return result;
+        }
+    }
+
     /// <summary>Builds the combined <c>0x00df</c> packet for the instance's currently active layers.</summary>
     public static byte[] BuildPacket(Player player)
     {

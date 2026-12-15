@@ -54,7 +54,7 @@ public static partial class Game
         {
             if (ReferenceEquals(area, player.Area) && SpectreBoons.TryGetValue(spectre, out var current) && current == grant)
                 ClearTurtleBoonLocked(player, spectre);
-        }, source: CombatLifetime);
+        }, owner: new EntityId(player.Id), source: CombatLifetime);
     }
 
     static void ClearTurtleBoonLocked(Player player, GolemState.Golem spectre)

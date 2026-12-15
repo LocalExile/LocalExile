@@ -240,7 +240,8 @@ public static partial class Game
         bool hardMode = LeagueFor(player).HardMode;
         if (PassiveBuffAuras.AnyFor(c.Passives, hardMode)
             || PassiveBuffAuras.AnyFor(c.MainAscendancy.Allocated, hardMode)
-            || PassiveBuffAuras.AnyFor(c.DescendancyNodes, hardMode))
+            || PassiveBuffAuras.AnyFor(c.DescendancyNodes, hardMode)
+            || PassiveBuffAuras.AnyFor(Game.JewelAllocatedNodes(player), hardMode))
             return true;
         return ForbiddenPassives.GrantedFor(player) is ushort fg
             && PassiveBuffAuras.AnyFor((IReadOnlyList<ushort>)[fg], hardMode);
@@ -260,9 +261,14 @@ public static partial class Game
         var c = player.Character;
         bool hardMode = LeagueFor(player).HardMode;
         var clusterNodes = AllocatedClusterNotableGraphIds(player);
-        IReadOnlyList<ushort> ascendancy = ForbiddenPassives.GrantedFor(player) is ushort fg
-            ? [.. c.MainAscendancy.Allocated, fg]
-            : c.MainAscendancy.Allocated;
+        var jewelNodes = Game.JewelAllocatedNodes(player);
+        IReadOnlyList<ushort> ascendancy = (ForbiddenPassives.GrantedFor(player), jewelNodes.Count > 0) switch
+        {
+            (ushort fg, true) => [.. c.MainAscendancy.Allocated, fg, .. jewelNodes],
+            (ushort fg, false) => [.. c.MainAscendancy.Allocated, fg],
+            (null, true) => [.. c.MainAscendancy.Allocated, .. jewelNodes],
+            (null, false) => c.MainAscendancy.Allocated,
+        };
         return PassiveBuffAuras.For(c.Passives, ascendancy, c.DescendancyNodes, clusterNodes, hardMode);
     }
 
@@ -284,13 +290,22 @@ public static partial class Game
     static DamagePacket ObserveFullLifeHitForIntimidate(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SpawnedMonster monster, DamagePacket rolled)
     {
-        if ((playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
-                && !double.IsPositiveInfinity(monster.IntimidatedUntil)
+        if (monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife)
+        {
+            if (EffectRules.Listens(player, EffectRules.What.Hit)
+                || playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
+                    && !double.IsPositiveInfinity(monster.IntimidatedUntil)
                 || playerStats.GetValueOrDefault(Stat.CrushOnHitMsVsFullLifeEnemies) > 0)
-            && monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife)
-            FullLifeHitMarks.GetOrCreateValue(monster).MarkedAt = AreaTime(player);
+                FullLifeHitMarks.GetOrCreateValue(monster).MarkedAt = AreaTime(player);
+        }
+        else if (FullLifeHitMarks.TryGetValue(monster, out var stale))
+            stale.MarkedAt = double.NegativeInfinity;
         return rolled;
     }
+
+    internal static bool WasFullLifeAtHitLocked(SpawnedMonster monster, double now) =>
+        (monster.MaxLife > 0 && monster.Life >= monster.MaxLife)
+        || (FullLifeHitMarks.TryGetValue(monster, out var mark) && double.IsFinite(mark.MarkedAt) && Math.Abs(now - mark.MarkedAt) <= 0.5);
 
     internal static bool ConsumeFullLifeHitMark(SpawnedMonster monster, double now)
     {

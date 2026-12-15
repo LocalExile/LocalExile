@@ -63,20 +63,11 @@ public static partial class Game
             if (ServerTrace.Skills)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} pyre pillar at={session.Runtime.Now} cell={centre}");
             var hit = AreaSkillHitForUse(null, player, source.Id, use, centre, centre, immediate: true,
-                sequence: sequence, melee: false, criticalRoll: critical, radiusOverride: radius, onHit: Ash,
+                sequence: sequence, melee: false, criticalRoll: critical, radiusOverride: radius,
                 triggeredCurrent: Current, scheduledSession: session, cryExerted: false, allowMeleeSplash: false,
                 nearbyOnly: true, retainedAttack: attack);
             if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Call the Pyre must not yield.");
             hit.GetAwaiter().GetResult();
-        }
-
-        void Ash(uint id)
-        {
-            if (!player.Area.Monsters.TryGetValue(id, out var monster) || monster.Dead || monster.Life == 0
-                || !RandomRolls.Chance(gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct), 100, AreaRng(player))) return;
-            double at = ProjectileWorldTime(player);
-            monster.CoveredInAshUntil = Math.Max(monster.CoveredInAshUntil, at + HitDebuffSeconds / monster.RecipientDebuffRate);
-            monster.PresentationChanged?.Invoke();
         }
     }
 

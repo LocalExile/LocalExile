@@ -13,10 +13,11 @@ public static partial class Game
     static void EnemyFortifyOnHitLocked(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         DamagePacket damage, uint targetMaximumLife, MonsterRarity targetRarity, double now)
     {
-        if (attack.FortifyOnMeleeHitPct <= 0 || attack.Spell || attack.Ranged || attack.Secondary || !monster.Hostile
-            || monster.Dead || monster.Life == 0) return;
+        if (attack.Spell || attack.Ranged || attack.Secondary || !monster.Hostile || monster.Dead || monster.Life == 0) return;
+        int chance = attack.FortifyOnMeleeHitPct + monster.Effects[Stat.ChanceToFortifyOnMeleeHitPlusPct];
+        if (chance <= 0) return;
         var state = EnemyFortification.GetOrCreateValue(monster);
-        int Get(uint key) => key == FortificationSession.ChanceOnMeleeHit ? attack.FortifyOnMeleeHitPct : monster.Effects[key];
+        int Get(uint key) => key == FortificationSession.ChanceOnMeleeHit ? chance : monster.Effects[key];
         if (!state.Hit(now, RawFortificationDamage(damage, false, 100), targetMaximumLife, targetRarity,
                 Get, player.IncomingHitRandom)) return;
         var value = state.Read(now);
@@ -32,7 +33,7 @@ public static partial class Game
         if (Get(FortificationSession.OnMeleeHit) == 0 && Get(FortificationSession.ChanceOnMeleeHit) <= 0
             && Get(FortificationSession.DirectMeleeHitDurationMilliseconds) <= 0) return;
         var session = MinionFortification.GetOrCreateValue(fighter);
-        if (session.Hit(now, RawFortificationDamage(rolled, critical: false, 100), target.MaxLife, target.Rarity, Get, random))
+        if (session.Hit(now, RawFortificationDamage(rolled, critical: false, 100), AilmentThresholdOf(target), target.Rarity, Get, random))
             MinionFortificationAt(player, fighter, now);
     }
 

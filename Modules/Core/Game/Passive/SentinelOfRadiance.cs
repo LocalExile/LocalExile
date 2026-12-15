@@ -242,6 +242,8 @@ public static partial class Game
             field.Carry[id] = (target, total - Math.Floor(total));
             if (damage == 0) continue;
 
+            uint lifeBefore = target.Life;
+            uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, target);
             int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, target, damage, chaos: false, now);
             bool stageStarts = false;
             if (lifeDamage > 0) (target.Life, stageStarts) = TakeOwnerDamageLocked(player, target, lifeDamage);
@@ -255,6 +257,7 @@ public static partial class Game
                 TriggerElementalRelicLocked(player, target, hit: false, killed: true, origin);
             }
             else if (target.Life == 1) OwnedKillLocked(target, 1);
+            ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now);
             if (stageStarts) CommitBossStage(player, id, target, now);
             CommitAcceptedHitLocked(player, id, target, new(target.Life, false), damage, now,
                 "Sentinel of Radiance burning aura", playerKill: false, damageOverTime: true);

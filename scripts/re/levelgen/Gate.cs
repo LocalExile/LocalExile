@@ -279,7 +279,7 @@ static class Gate
         var walk = Walkability.Build(result.Grid, tile => files.Walk(tile.Path));
         var stage = new DoodadStage(files, rng, result.Grid, walk, []);
         stage.Run(result.Records);
-        var heights = CellHeights.Build(result.Grid, tile => files.Walk(tile.Path));
+        var heights = stage.BuildHeights(out _);
         return new Result("ok", FirstDiff: $"{result.Grid.Width}x{result.Grid.Height} tiles, {stage.Placed.Count} doodads, " +
             $"heights {(heights.Length == 0 ? 0 : heights.Min())} … {(heights.Length == 0 ? 0 : heights.Max())}");
     }
@@ -382,7 +382,21 @@ static class Gate
     {
         try
         {
-            LevelGenerator.Generate(Shared.Files(), AreaInfo.Load(Shared.Read, areaId, level), seed);
+            byte[]? terrain = null;
+            if (areaId == "Delve_Main")
+            {
+                string path = Path.Combine(Shared.Root(), "data", "walkability", $"{areaId}_seed{seed}.failtrace.json");
+                if (File.Exists(path))
+                {
+                    using var trace = JsonDocument.Parse(File.ReadAllText(path));
+                    var t = trace.RootElement;
+                    if (t.TryGetProperty("level", out var l) && l.GetInt32() == level
+                        && t.TryGetProperty("delveTerrain", out var d) && d.GetString() is { Length: > 0 } hex)
+                        terrain = Convert.FromHexString(hex);
+                }
+                if (terrain is null) return new Result("stop: missing Delve terrain for the failed load");
+            }
+            LevelGenerator.Generate(Shared.Files(), AreaInfo.Load(Shared.Read, areaId, level), seed, delveTerrain: terrain);
             return new Result($"generated (the client: {message})");
         }
         catch (NotSupportedException e) { return new Result("stop: " + Reason(e)); }
@@ -419,14 +433,16 @@ static class Gate
         uint clientHash = loggedHash ?? t.GetProperty("tileHash").GetUInt32();
         var area = AreaInfo.Load(Shared.Read, areaId, level);
         var rng = new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };
-        // The terrain plugin states the Gateway sent with the load (the Deepwater grid), none for the client's default.
+        // The terrain plugin states (and Delve terrain block) the Gateway sent with the load.
         var pluginStates = t.TryGetProperty("pluginStates", out var ps) && ps.ValueKind == JsonValueKind.Object
             ? ps.EnumerateObject().ToDictionary(p => ushort.Parse(p.Name), p => Convert.FromHexString(p.Value.GetString() ?? "")) : null;
+        var delveTerrain = t.TryGetProperty("delveTerrain", out var dt) && dt.ValueKind == JsonValueKind.String
+            && dt.GetString() is { Length: > 0 } delveHex ? Convert.FromHexString(delveHex) : null;
         GenerationResult? result = null;
         string hash;
         try
         {
-            result = LevelGenerator.Generate(files, area, seed, rng: rng, pluginStates: pluginStates);
+            result = LevelGenerator.Generate(files, area, seed, rng: rng, delveTerrain: delveTerrain, pluginStates: pluginStates);
             hash = result.Grid.Hash() == clientHash ? "match" : "mismatch";
         }
         catch (Exception e) { hash = "stop: " + Reason(e); }
@@ -451,7 +467,7 @@ static class Gate
             }
             if (File.Exists(stem + ".heights.bin"))
             {
-                var heights = CellHeights.Build(result.Grid, tile => files.Walk(tile.Path));
+                var heights = stage.BuildHeights(out _);
                 var recorded = File.ReadAllBytes(stem + ".heights.bin");
                 heightDiff = recorded.Length != heights.Length * 2 ? int.MaxValue
                     : heights.Where((v, i) => v != BitConverter.ToInt16(recorded, i * 2)).Count();

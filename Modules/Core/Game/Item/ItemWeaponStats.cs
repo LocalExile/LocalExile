@@ -17,7 +17,16 @@ public static class ItemWeaponStats
         public AltQualityBonus AltQuality { get; init; }
     }
 
-    internal static long EffectiveQuality(int itemQuality, long bonusQuality) => Math.Max(0L, (long)itemQuality + bonusQuality);
+    static readonly string[] QualityInputs = ["item_quality", "bonus_quality"],
+        BoundInputs = ["flat", "increased", "quality"],
+        AttackMsInputs = ["base_ms", "local_speed_pct"];
+
+    internal static long EffectiveQuality(int itemQuality, long bonusQuality)
+    {
+        long code = Math.Max(0L, (long)itemQuality + bonusQuality);
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("item_weapon_effective_quality", code, QualityInputs, [itemQuality, bonusQuality]), 0, long.MaxValue);
+    }
 
     internal static AltQualityBonus AltQuality(Func<uint, long> get, int itemQuality)
     {
@@ -54,7 +63,21 @@ public static class ItemWeaponStats
         // contribute to the same local key, including opposing values that cancel before scaling.
         var local = new Dictionary<uint, long>();
         foreach (var (name, value) in ItemModStats.Values(item, mods, local: true, subject: subject, statExists: statExists))
-            local[name] = local.GetValueOrDefault(name) + value;
+        {
+            // Stats 1678-1683 are weapon-local. The subject has already selected the active hand.
+            uint key = name switch
+            {
+                Stat.UniqueLocalMinimumAddedFireDamageWhenInMainHand => Stat.LocalMinimumAddedFireDamage,
+                Stat.UniqueLocalMaximumAddedFireDamageWhenInMainHand => Stat.LocalMaximumAddedFireDamage,
+                Stat.UniqueLocalMinimumAddedColdDamageWhenInOffHand => Stat.LocalMinimumAddedColdDamage,
+                Stat.UniqueLocalMaximumAddedColdDamageWhenInOffHand => Stat.LocalMaximumAddedColdDamage,
+                Stat.UniqueLocalMinimumAddedChaosDamageWhenInOffHand => Stat.LocalMinimumAddedChaosDamage,
+                Stat.UniqueLocalMaximumAddedChaosDamageWhenInOffHand => Stat.LocalMaximumAddedChaosDamage,
+                _ => name,
+            };
+            if (key != name && subject.Value is null) continue;
+            local[key] = local.GetValueOrDefault(key) + value;
+        }
         return Calculate(basis, name => local.GetValueOrDefault(name), item.Quality, level);
     }
 
@@ -73,11 +96,14 @@ public static class ItemWeaponStats
             decimal flat = Math.Max(0L, value);
             decimal factor = Math.Max(0m, 100m + increased) / 100m;
             decimal qualityFactor = 1 + quality / 100m;
-            if (flat == 0 || factor == 0) return 0;
+            int code;
+            if (flat == 0 || factor == 0) code = 0;
             // Compare before multiplying: extreme synthetic source totals cannot overflow decimal, and no
             // intermediate saturation can erase a later reduction. Real item values round halfway up once.
-            if (flat >= int.MaxValue / factor / qualityFactor) return int.MaxValue;
-            return (int)Math.Round(flat * factor * qualityFactor, 0, MidpointRounding.AwayFromZero);
+            else if (flat >= int.MaxValue / factor / qualityFactor) code = int.MaxValue;
+            else code = (int)Math.Round(flat * factor * qualityFactor, 0, MidpointRounding.AwayFromZero);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("item_weapon_damage_bound", code, BoundInputs, [flat, increased, quality]), 0, int.MaxValue);
         }
 
         var hit = DamagePacket.Empty;
@@ -107,6 +133,8 @@ public static class ItemWeaponStats
         long localAttackSpeedPct = Get(Stat.LocalAttackSpeedPlusPct) + altQuality.AttackSpeedPct;
         decimal duration = Math.Max(1, basis.AttackMs) * 100m / Math.Max(1m, 100m + localAttackSpeedPct);
         int attackMs = (int)Math.Clamp(Math.Round(duration), 1, int.MaxValue);
+        if (Quantities.HasOverrides)
+            attackMs = (int)Math.Clamp(Quantities.Of("item_weapon_attack_ms", attackMs, AttackMsInputs, [basis.AttackMs, localAttackSpeedPct]), 1, int.MaxValue);
         return new(hit, attackMs) { AltQuality = altQuality };
     }
 }

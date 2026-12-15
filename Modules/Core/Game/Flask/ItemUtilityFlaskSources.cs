@@ -46,6 +46,25 @@ public static partial class Game
         (TasteOfHateShift, Stat.FireDamageTakenPctAsCold, false),
         (TasteOfHateShift, Stat.LightningDamageTakenPctAsCold, false),
         (Stat.LocalUniqueFlaskPhysicalDamageTakenPctAsColdWhileHealing, Stat.PhysicalDamageTakenPctAsCold, false),
+        (Stat.LocalUniqueFlaskLeechLightningDamagePctAsManaDuringFlaskEffect, Stat.BaseManaLeechFromLightningDamagePermyriad, false),
+        (Stat.LocalUniqueFlaskLeechIsInstantDuringFlaskEffect, Stat.LeechIsInstant, true),
+        (Stat.LocalUniqueFlaskMinimumAddedLightningDamageToSpellsDuringFlaskEffect, Stat.SpellMinimumAddedLightningDamage, false),
+        (Stat.LocalUniqueFlaskMaximumAddedLightningDamageToSpellsDuringFlaskEffect, Stat.SpellMaximumAddedLightningDamage, false),
+        (Stat.LocalUniqueFlaskPhysicalDamagePctConvertedToLightningDuringFlaskEffect, Stat.PhysicalDamagePctToConvertToLightning, false),
+        (Stat.LocalUniqueFlaskLightningResistancePenetrationPctDuringFlaskEffect, Stat.BaseReduceEnemyLightningResistancePct, false),
+        (Stat.LocalUniqueFlaskVaalSkillDamagePlusPctFinalDuringFlaskEffect, Stat.SoulRipperVaalSkillDamagePlusPctFinal, false),
+        (Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect, Stat.NonAuraVaalSkillsSoulRequirementPlusPct, false),
+        (Stat.LocalUniqueFlaskVaalSkillSoulGainPreventationDurationPlusPctDuringFlaskEffect,
+            Stat.VaalSkillSoulGainPreventationDurationPlusPct, false),
+        (Stat.LocalUniqueFlaskVaalSkillDoesNotApplySoulGainPreventionDuringFlaskEffect,
+            Stat.VaalSkillDoesNotApplySoulGainPrevention, true),
+        (Stat.LocalFlaskNoManaRecoveryDuringEffect, Stat.NoManaRecovery, true),
+        (Stat.LocalUniqueFlaskDamageOverTimePlusPctDuringFlaskEffect, Stat.DamageOverTimePlusPct, false),
+        (Stat.LocalGrantPerfectAgonyDuringFlaskEffect, Stat.KeystoneAilmentCrit, true),
+        (Stat.LocalPoisonDurationPlusPctDuringFlaskEffect, Stat.PoisonDurationPlusPct, false),
+        (Stat.LocalFlaskUnholyMightDuringFlaskEffect, Stat.HasUnholyMight, true),
+        (Stat.LocalFlaskCannotBeStunnedDuringFlaskEffect, Stat.BaseCannotBeStunned, true),
+        (Stat.GainOnslaughtDuringFlaskEffect, Stat.CurrentlyHasOnslaught, true),
     ];
 
     // Combat and the wire read the paid effect at their own time. Baking these flags into the character graph
@@ -61,10 +80,13 @@ public static partial class Game
         !player.Immune && PlayerMonsterAuraExposures.TryGetValue(player, out var exposure)
         && exposure.SiphonSource is { Dead: false, Life: > 0 };
 
-    public static Func<uint, int> PlayerElementalDefencesAt(Player player, double now, Func<uint, int> read) =>
-        KiaraImmunityAt(player, now)
-            ? stat => stat is Stat.ImmuneToChill or Stat.ImmuneToFreeze ? 1 : read(stat)
-            : read;
+    public static Func<uint, int> PlayerElementalDefencesAt(Player player, double now, Func<uint, int> read)
+    {
+        var defences = DamagingAilmentDefencesAt(player, now, read);
+        return KiaraImmunityAt(player, now)
+            ? stat => stat is Stat.ImmuneToChill or Stat.ImmuneToFreeze ? 1 : defences(stat)
+            : defences;
+    }
 
     static readonly uint[] KiaraClientImmunities = [Stat.BaseImmuneToChill, Stat.ImmuneToChill,
         Stat.BaseImmuneToFreeze, Stat.ImmuneToFreeze, Stat.BaseCannotBeStunned, Stat.CannotBeStunned, Stat.ImmuneToCurses];

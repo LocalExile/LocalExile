@@ -177,7 +177,7 @@ public static partial class Game
             {
                 if (Alive())
                 {
-                    session.World(id, InstanceProtocol.Teleport(id, aim.X, aim.Y));
+                    session.World(id, InstanceProtocol.Teleport(id, aim.X, aim.Y, worldZ: InstanceProtocol.FollowTerrainZ));
                     Slam(SkillArea.Radius(ShaperMemorySlamRadius, Get, spell: false));
                 }
                 Remove();
@@ -193,18 +193,22 @@ public static partial class Game
                     var at = enemy.Walk.Position(now);
                     if (Dist(at, aim) > radius) continue;
                     byte angle = HitAngle(at.X - aim.X, at.Y - aim.Y);
+                    int blockedPct = -1;
                     if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats))
                     {
                         session.World(id, InstanceProtocol.ActionHit(id, 0xffff, enemyId,
                             flags: MonsterHitFlags(blocked: true, critical: false), kind: 3, angle: angle));
-                        continue;
+                        blockedPct = MonsterBlockedDamagePct(enemy);
+                        if (blockedPct == 0) continue;
                     }
                     var added = PoachersAddedPhysical(enemy, now);
                     var basis = added.IsZero ? raw : WithAdded(added);
                     var rolled = (added.IsZero ? hit : Resolve(basis)).Roll(random, rolls.DamageExtraRolls);
                     rolled = WithConditionalSupportDamageLocked(player, own, attack: true, enemy, rolled, now);
                     rolled = rolls.Against(enemy, now).ApplyDamageMultiplier(rolled, random);
-                    bool critical = RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
+                    bool critical = CanCritTarget(enemy, playerStats, now)
+                        && RollCriticalStrike(player, critChance, own, attack: true, skillRoll: critRoll, playerStats: playerStats);
+                    rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     bool invert = rolls.InvertsResistance(random, own.GetValueOrDefault(
                         Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(enemy, rolled, critical, attack: true, now,
@@ -219,15 +223,20 @@ public static partial class Game
                     uint lifeBefore = enemy.Life;
                     var cull = Cull.Of(null, own, critical, spell: false) with { RecoverLifePct = 0 };
                     int chaosDamage = MonsterHitChaosDamage(enemy, mitigated, spell: false, now, damage, takenRules);
+                    if (blockedPct > 0)
+                    {
+                        ApplyMonsterBlockedDamageLocked(player, enemy, blockedPct, damage, chaosDamage, now, allyAt: aim, cannotKill: cull.CannotKill, byMinion: true);
+                        continue;
+                    }
                     if (damage <= 0 || ApplyMonsterHitCoreLocked(player, enemy, damage, null, null, aim, cull, null, chaosDamage,
-                        new ImpaleContact(physical, now, impale, random), critical: critical) is not { } accepted) continue;
+                        new ImpaleContact(physical, now, impale, random), critical: critical, breakdown: mitigated) is not { } accepted) continue;
                     if (accepted.Life > 0)
                     {
                         var ailments = added.IsZero ? defaultAilments : Ailments(basis);
                         AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
-                            playerStats, ailmentStats, now, random, sourceEffect: effect, poison: ailments.Poison,
+                            playerStats, ailmentStats, now, random, attackGains: default, sourceEffect: effect, poison: ailments.Poison,
                             blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
-                            attackerHasReversedStat: false, playerAilmentOwned: false);
+                            attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
                         if (ailments.Ignite.Max > 0)
                             IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
                                 default(AttackAilmentGains), playerIgnite: false, ownIgnite: false);
@@ -277,7 +286,7 @@ public static partial class Game
                 double amount = GolemStat(own, term) / 600d * Math.Max(0, 1 + (DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get)
                     + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)) / 100d)
                     * Math.Max(0, 1 + Get(Stat.DotMultiplierPlus) / 100d) * more
-                    * DamageStats.SkillDotMore(type, Get);
+                    * Game.SupportedDotMore(type, Get);
                 packet = packet.Add(type, new(amount, amount));
             }
             for (long at = finish + step; at <= until; at += step)
@@ -339,7 +348,9 @@ public static partial class Game
 
         bool Damage(uint enemyId, SpawnedMonster enemy, int amount, bool dot, double now)
         {
-            if (amount <= 0 || ApplyTypedMonsterHitLocked(player, enemy, amount, 0, allyAt: from) is not { } hit) return false;
+            // shortcut: Shaper memory beam mixes elemental DoT components into one total; reported as Cold, split per type if needed.
+            if (amount <= 0 || ApplyTypedMonsterHitLocked(player, enemy, amount, 0, allyAt: from,
+                damageOverTimeType: dot ? DamageType.Cold : null) is not { } hit) return false;
             CommitDamage(enemyId, enemy, hit, amount, dot, now);
             return true;
         }

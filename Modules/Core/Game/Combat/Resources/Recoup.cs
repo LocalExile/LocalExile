@@ -2,6 +2,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] PhysHitEsInputs = ["max_es", "pct"];
+
     static readonly Store<Player, RecoupRecovery> ShieldRecoup = new();
 
     // Life Recoup (poedb Recoup: modifiers "that recover some of the damage taken from hits as energy shield, life, or
@@ -22,7 +24,7 @@ public static partial class Game
     public static double LifeRecoupOf(Func<uint, int> get, DamagePacket taken) =>
         LifeRecovery.NonLeechBlocked(get) ? 0 : UnscaledLifeRecoup(get, taken, 0) * RecoupRate(get, shield: false);
 
-    static double UnscaledLifeRecoup(Func<uint, int> get, DamagePacket taken, int additionalPct)
+    static double UnscaledLifeRecoup(Func<uint, int> get, DamagePacket taken, long additionalPct)
     {
         double life = taken.MinTotal * ((long)get(Stat.DamageTakenGoesToLifeOver4SecondsPct)
             + get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) + additionalPct);
@@ -85,6 +87,20 @@ public static partial class Game
             AddShieldRecoupLocked(player, get, now, mirrorAmount >= 0 ? mirrorAmount : amount);
     }
 
+    // Armour and Energy Shield Mastery: "Recover 5% of Energy Shield over 1 second when you take Physical Damage from
+    // an Enemy Hit". Each such hit runs its own second next to the recoups, at the Energy Shield recovery rate.
+    static void RecoverShieldOnPhysicalHitLocked(Player player, Func<uint, int> get, double now)
+    {
+        int pct = get(Stat.RecoverPctEnergyShieldOver1SecondWhenYouTakePhysicalDamageFromEnemyHits);
+        if (pct <= 0 || player.EnergyShield.Maximum == 0 || ShieldRecoupBlocked(get)) return;
+        double shieldBase = player.EnergyShield.Maximum * (pct / 100d);
+        if (Quantities.HasOverrides)
+            shieldBase = Math.Max(0, Quantities.OfDouble("wave12_phys_hit_es_recovery", shieldBase, PhysHitEsInputs,
+                [player.EnergyShield.Maximum, pct], LeagueFor(player)));
+        ShieldRecoup.GetValue(player, static _ => new())
+            .Add(now, shieldBase * RecoupRate(get, shield: true), 1);
+    }
+
     static void AdvanceShieldRecoupLocked(Player player, double now, Func<uint, int> get, double mapRecovery, uint esCeiling)
     {
         if (!ShieldRecoup.TryGetValue(player, out var recovery)) return;
@@ -112,13 +128,22 @@ public static partial class Game
 
     // A hit the player took (after block, mitigation and Fortification), in the area's frame: its recoup starts.
     public static void RecoupHitLocked(Player player, DamagePacket taken, double now,
-        IReadOnlyDictionary<uint, int> stats, bool suppressed = false)
+        IReadOnlyDictionary<uint, int> stats, bool suppressed = false, bool critical = false)
     {
         if (player.Immune || player.PlayerLife == 0 || taken.IsZero) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int whileFrozen = Get(Stat.DamageTakenWhileFrozenRecoupedAsLifePct);
         if (whileFrozen != 0 && player.ElementalAilments.FreezeStatusUntil(now) <= now) whileFrozen = 0;
-        double lifeAmount = UnscaledLifeRecoup(Get, taken, whileFrozen);
+        // Leech Mastery: "25% of Damage taken Recouped as Life if Leech was removed by Filling Unreserved Life Recently".
+        int afterLeechFilled = Get(Stat.DamageRecoupedAsLifePctIfLeechRemovedByFillingRecently);
+        if (afterLeechFilled != 0)
+        {
+            double removedAt = LeechOf(player).LifeRemovedByFillingAt;
+            if (!(now >= removedAt && now - removedAt <= RecentEvents.WindowSeconds))
+                afterLeechFilled = 0;
+        }
+        int fromCritical = critical ? Get(Stat.DamageTakenFromCriticalsRecoupedAsLifePct) : 0;
+        double lifeAmount = UnscaledLifeRecoup(Get, taken, (long)whileFrozen + afterLeechFilled + fromCritical);
         // Triple-pool recoup already contributes natively to Energy Shield below, so avoid mirroring it a second time.
         double tripleShare = taken.MinTotal * (long)Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) / 100d;
         AddLifeRecoupLocked(player, Get, now, lifeAmount, Math.Max(0, lifeAmount - tripleShare));

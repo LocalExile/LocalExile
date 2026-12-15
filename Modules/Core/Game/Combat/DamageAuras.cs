@@ -17,9 +17,13 @@ public sealed class DamageAura
     public required Func<int> Radius { get; init; }
     /// <summary>The buff each monster inside wears: its row, the granting skill and the visual (null: the row's own).</summary>
     public required ushort BuffRow { get; init; }
+    internal bool ShowBuff { get; init; } = true;
     public required ushort Skill { get; init; }
     public ushort? Visual { get; init; }
     public bool AppliesBurning { get; init; }
+    internal TotemState.Totem? Totem { get; init; }
+    internal bool FixedOutgoingDamage { get; init; }
+    internal Action? Stopped { get; init; }
     /// <summary>The marks on the monsters inside: monster id → its buff id. The owner's end removes them.</summary>
     public required Dictionary<uint, ushort> Marks { get; init; }
     /// <summary>Whether the aura still runs (in the area's frame); once false the zone goes.</summary>
@@ -31,13 +35,14 @@ public sealed class DamageAura
     /// <summary>Whether its damage source is still present, without evaluating damage or rebuilding stats.</summary>
     public required Func<bool> SourceCurrent { get; init; }
     /// <summary>The damage over <paramref name="seconds"/> and the owner's stats it was made with, in the area's frame.</summary>
-    public required Func<double, (DamageOverTime Damage, Dictionary<uint, int> Stats, KillLootSupport Loot)> Damage { get; init; }
+    public required Func<double, (DamageOverTime Damage, IReadOnlyDictionary<uint, int> Stats, KillLootSupport Loot)> Damage { get; init; }
     /// <summary>Line of sight from the owner to a monster (null: none checked): false means a wall blocks this frame's damage.</summary>
     public Func<(int X, int Y), (int X, int Y), bool>? Sees { get; init; }
 
     internal readonly List<(uint Id, SpawnedMonster M, ushort Buff)> Entered = [];
     internal readonly List<(uint Id, ushort Buff)> Left = [];
     internal readonly Dictionary<uint, double> Applications = [];
+    internal Dictionary<uint, double>? IndependentCarry { get; init; }
     internal KillLootSupport Loot;
 }
 
@@ -64,21 +69,29 @@ public static partial class Game
     /// <summary>Starts a damage aura around the player: its zone in the area and its step every frame while it runs.</summary>
     static void StartDamageAura(Player player, DamageAura aura)
     {
+        uint sourceId = aura.Totem?.Id ?? player.Id;
         var zone = new Zone
         {
-            Follows = new EntityId(player.Id),
+            Follows = new EntityId(sourceId),
+            At = aura.Totem?.At ?? default,
             Radius = aura.Radius,
             Reach = ReachesHostileMonsters(player),
             Entered = id =>
             {
                 if (!aura.Running() || aura.Marks.ContainsKey(id.Value) || player.Area.Monsters.GetValueOrDefault(id.Value) is not { } m) return;
-                aura.Marks[id.Value] = player.NextBuff;
-                aura.Entered.Add((id.Value, m, player.NextBuff++));
+                if (aura.ShowBuff)
+                {
+                    ushort buff = player.NextBuff++;
+                    aura.Marks[id.Value] = buff;
+                    aura.Entered.Add((id.Value, m, buff));
+                }
+                else aura.Marks[id.Value] = 0;
             },
             Left = id =>
             {
                 aura.Applications.Remove(id.Value);
-                if (aura.Marks.Remove(id.Value, out ushort buff)) aura.Left.Add((id.Value, buff));
+                aura.IndependentCarry?.Remove(id.Value);
+                if (aura.Marks.Remove(id.Value, out ushort buff) && aura.ShowBuff) aura.Left.Add((id.Value, buff));
             },
         };
         InArea(player, a =>
@@ -91,6 +104,13 @@ public static partial class Game
                 a.Zones.Remove(zone);
                 auras.Remove(aura);
                 aura.Applications.Clear();
+                if (aura.Stopped is { } stopped)
+                {
+                    foreach (uint id in aura.Marks.Keys) a.Buffs.Clear(id, aura.BuffRow, sourceId);
+                    foreach (var (id, _) in aura.Left) a.Buffs.Clear(id, aura.BuffRow, sourceId);
+                    aura.Marks.Clear();
+                    stopped();
+                }
             });
         });
     }
@@ -113,7 +133,7 @@ public static partial class Game
                 double now = ProjectileWorldTime(player);
                 var (damageOverTime, stats, loot) = aura.Damage(seconds);
                 aura.Loot = loot;
-                var origin = aura.Sees is null ? default : player.Walk.Position(AreaTime(player));
+                var origin = aura.Sees is null ? default : aura.Totem?.At ?? player.Walk.Position(AreaTime(player));
                 foreach (var id in zone.Inside)
                 {
                     if (damageOverTime.DamagePerSecond <= 0 || !aura.Marks.ContainsKey(id.Value)
@@ -121,13 +141,18 @@ public static partial class Game
                         || aura.Sees is { } sees && !sees(origin, m.Walk.Position(AreaTime(player))))
                     {
                         aura.Applications.Remove(id.Value);
+                        aura.IndependentCarry?.Remove(id.Value);
                         continue;
                     }
                     aura.Applications.TryAdd(id.Value, now);
-                    double dealt = damageOverTime.DamagePerSecond * RavenousDealtFactor(player, m);
-                    var (damage, carry) = MonsterBurn(m, damageOverTime with { DamagePerSecond = dealt }, seconds, now);
-                    m.Burn = carry;
+                    double dealt = damageOverTime.DamagePerSecond * (aura.FixedOutgoingDamage ? 1 : RavenousDealtFactor(player, m));
+                    var (damage, carry) = MonsterBurn(m, damageOverTime with { DamagePerSecond = dealt }, seconds, now,
+                        aura.IndependentCarry?.GetValueOrDefault(id.Value) ?? m.Burn);
+                    if (aura.IndependentCarry is { } independent) independent[id.Value] = carry;
+                    else m.Burn = carry;
                     if (damage == 0) continue;
+                    uint lifeBefore = m.Life;
+                    uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: damageOverTime.Type == DamageType.Chaos, AreaTime(player));
                     bool stageStarts = false;
                     if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
@@ -140,22 +165,33 @@ public static partial class Game
                         CleanupDeadMonsterLocked(player.Area, id.Value, m);
                         CollectVaalSoulAtDeathLocked(player, m);
                         ShockOnKillLocked(player, m, stats, now);
-                        if (aura.Marks.Remove(id.Value, out ushort b)) aura.Left.Add((id.Value, b));
+                        aura.IndependentCarry?.Remove(id.Value);
+                        if (aura.Marks.Remove(id.Value, out ushort b) && aura.ShowBuff) aura.Left.Add((id.Value, b));
                         TriggerElementalRelicLocked(player, m, hit: false, killed: true);   // damage over time is no hit
                     }
+                    ReportMonsterDotLocked(player, id.Value, m, damageOverTime.Type, damage, lifeBefore, shieldBefore, now);
                     hits.Add((id.Value, m, m.Life, damage));
                     if (stageStarts) CommitBossStage(player, id.Value, m, now);
                 }
             }
-            else aura.Applications.Clear();
+            else
+            {
+                aura.Applications.Clear();
+                aura.IndependentCarry?.Clear();
+            }
             left = [.. aura.Left];
             aura.Left.Clear();
         }
-        foreach (var (id, m, buff) in entered)
-            if (aura.Running() && player.Area.Monsters.GetValueOrDefault(id) is { } current && ReferenceEquals(current, m)
-                && !current.Dead && current.Life > 0 && aura.Marks.TryGetValue(id, out ushort currentBuff) && currentBuff == buff)
-                player.Area.Buffs.Set(id, new(aura.BuffRow, player.Id, aura.Skill, Visual: aura.Visual));
-        foreach (var (id, _) in left) player.Area.Buffs.Clear(id, aura.BuffRow, player.Id);
+        if (aura.ShowBuff)
+        {
+            ushort row = aura.BuffRow;
+            uint sourceId = aura.Totem?.Id ?? player.Id;
+            foreach (var (id, m, buff) in entered)
+                if (aura.Running() && player.Area.Monsters.GetValueOrDefault(id) is { } current && ReferenceEquals(current, m)
+                    && !current.Dead && current.Life > 0 && aura.Marks.TryGetValue(id, out ushort currentBuff) && currentBuff == buff)
+                    player.Area.Buffs.Set(id, new(row, sourceId, aura.Skill, Visual: aura.Visual));
+            foreach (var (id, _) in left) player.Area.Buffs.Clear(id, row, sourceId);
+        }
         foreach (var (id, m, life, damage) in hits)
         {
             if (life == 0)

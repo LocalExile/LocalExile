@@ -69,6 +69,9 @@ public static partial class Game
     public static Task AreaDelay(Player player, double seconds, CancellationToken stopping = default) =>
         AreaDelayCore(player, seconds, stopping, playerOwned: false);
 
+    static Task PlayerAreaDelay(Player player, double seconds, CancellationToken stopping = default) =>
+        AreaDelayCore(player, seconds, stopping, playerOwned: true);
+
     static Task AreaDelayCore(Player player, double seconds, CancellationToken stopping, bool playerOwned)
     {
         if (!player.Frames.Running)
@@ -85,11 +88,23 @@ public static partial class Game
         InArea(player, a =>
         {
             if (stopping.IsCancellationRequested || (playerOwned && player.Closed)) { reg.Dispose(); return; }
-            Volatile.Write(ref scheduled, a.Timers.After(a.Frame, frames, _ => { reg.Dispose(); done.TrySetResult(); }, owner: owner, source: CombatLifetime));
+            Volatile.Write(ref scheduled, ScheduleAreaDelay(a, frames, done, reg, owner, CombatLifetime));
             if (stopping.IsCancellationRequested) Volatile.Read(ref scheduled)?.Cancel();
         });
         return done.Task;
     }
+
+    // Separate closure scope so the timer's OnEnd/OnCancel delegates never hoist Player from AreaDelayCore's InArea callback.
+    static AreaTimer ScheduleAreaDelay(GameArea area, long frames, TaskCompletionSource done,
+        CancellationTokenRegistration reg, EntityId? owner, object? source) =>
+        area.Timers.Add(new AreaTimer
+        {
+            EndFrame = area.Frame + frames,
+            OnEnd = _ => { reg.Dispose(); done.TrySetResult(); },
+            OnCancel = reg.Dispose,
+            Owner = owner,
+            Source = source,
+        }, area.Frame);
 
     // In the area's frame, once its world exists (a player's updates start before the frames' first member joined): at once
     // when this is the frame (a timer added now counts from this frame, not the next one).

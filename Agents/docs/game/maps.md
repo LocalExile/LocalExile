@@ -25,9 +25,9 @@ Their item class is `MapKey` (ItemClassCategory 63, which StashtabAffinityByItem
 - **Nightmare Map:** modifiable only with Chaos, Vaal and Delirium Orbs, chisels and Scrolls of Wisdom (client string
   7277); corrupted ones take nothing. Tier 16 maps have a chance to drop as a Nightmare Map when Voidstones are
   socketed into the Atlas. It is the tier-17 map item.
-- **Originator influence:** the `MapZanaInfluenced` implicit (`map_zana_influence`) makes the area "Influenced by the
-  Originator's Memories"; the client shows that line on the map item. The map device does not read this implicit yet,
-  so Nessa's stock only carries the item identity for now.
+- **Originator influence** can roll on non-unique Tier 16 and Nightmare map drops. The two Atlas passives multiply the
+  estimated 5% base chance. The device carries the `MapZanaInfluenced` implicit and its density roll into the area,
+  including on maps from Nessa.
 - **Shaper Guardian Map:** the area is influenced by the Shaper.
 - **Vaal Temple Map:** the area contains 10 additional guarded Vaal Vessels. Obtained by corrupting tier 16 maps
   (~2.25%, rare) or by vendoring five corrupted magic/rare ones of one base into an uncorrupted one.
@@ -73,6 +73,22 @@ into that list (`AtlasStats`, `Game.MapAreaStats`) from the active preset:
   content with it. Its 0–80% more mod effect, Growing Hordes, Eye of the Djinn's per-empty-slot scarab effect and the
   device gates (Unwavering Vision) are not applied.
 
+### Vaal side areas
+
+Lucid Dreams permits the map owner to craft an unvisited entrance. The 3.29.3d client checks
+AreaTransition bit 5 before sending `0x74` or `0x79`. The first transfer locks the roll for the party.
+The end portal released by a Vaal Vessel uses MiscObjects 701, with a trailing Transitionable byte.
+The entrance still leads back to the parent even when the end portal continues an Endless Nightmare.
+
+Words 1484–1486 and Mods 5392–5400 identify three unique outcomes. Grand Dreams adds 20 architects
+and a fractured Incursion item from the boss. Endless Nightmare adds random affixes and has an 80%
+chance to continue. Bane of Chaos uses standalone Atziri. Its vessel gives The Adorned, as stat
+description 9236 specifies despite the older `tower_of_ordeals` stat name. Ordinary vessel bonuses
+(Mods 5380–5391) join the loot before the duplication roll.
+
+The unique roll uses the server's Orb of Chance rate. Equal weights among the three areas, their
+difficulty modifier groupings, the number of extra random affixes and the Temple base weights are estimates.
+
 ## Drops
 
 - The lowest tier drops during the campaign; inside a map, higher tiers start dropping.
@@ -102,8 +118,21 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
     Decayed: 25% chance for maps to have Shaper or Elder influence when opened; Eldritch: 25% chance for Eldritch
     Altars to have an extra downside and an upside from the other Eldritch influence; Originator: Atlas bosses can drop
     Astrolabes and Exceptional Support Gems, and equipment can drop with Memory Strands).
+    For a Nightmare boss the opener's Originator Voidstone unlocks its specific exceptional support
+    and, in Sanctuary, Pact of Lycia. The opener can leave or unsocket the stone after opening.
+    Each gem uses Sanctuary's estimated 5% rate. Map-specific uniques roll independently of the stone.
+    Unholy Accomplice uses a 0.5% estimate for the reported rate below 1%.
+    A Chronicle or Mastermind device activation records the opener's stone before the area is generated.
+    For Alva's direct portals the check runs at instance creation against the owner's stash even if a guest
+    enters first. An in-map Trialmaster uses the containing map's stone bonus. The Tower has none.
 
 ## In this server today
+
+- **Map boss positions.** Precinct uses the generated room's `mapbossexilepack` for all seven exiles.
+  Whakawairua Tuahu picks one of the arena's `BossSpawner` objects for the Tormented Temptress.
+  In Olmec's Sanctum the fourth wing kill releases Olmec at `LegendsBossSpawner` in the central chamber.
+  In The Coward's Trial the final floor's last wave brings the Infector of Dreams at `CowardsTrialBossSpawner`.
+  Extra waves count. Both encounters keep the usual population path if the dedicated marker is absent.
 
 - **Implemented first slice (2026-10-27):** generic `MapKeyTierN` items (MapKey component) carry their map tier and can
   be created with `/item Map (Tier N)`; the map device accepts them, the native Atlas panel selects a starting layout
@@ -132,7 +161,11 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   size, monster life/damage). A recipe with no map (`MapDeviceRecipes`: Writ, invitations, four Sacrifice fragments)
   opens that boss area (Atziri, Shaper, Elder, Maven, Sirus, Eater, Exarch and the rest of `MapDeviceRecipes`).
   Those areas place their WorldAreas bosses without a captured room point; a multi-boss recipe arena holds the last
-  one back until the others die (Maven's Nucleus, Sirus, Atziri). A Maven invitation stands its `MavenFights`
+  one back until the others die (Maven's Nucleus, Sirus, Atziri). The Vessels of the Vaal in Atziri's
+  first arena awaken independently after 27 seconds. The Apex and Alluring Abyss use four- and
+  three-second dives with seven and eight summons respectively. Killing one hastens the other.
+  The timing and damage bonuses on enrage are estimates.
+  A Maven invitation stands its `MavenFights`
   witness bosses in MavenHub. Killing the last WorldAreas boss completes the Atlas node. The first Maven / Uber
   Elder / Eater+Exarch / Incarnation of Dread kill drops that `AtlasVoidstoneSlots` Voidstone, sets the
   GrantAtlasUpgrade quest flag, and socketed stones scale found map tier upgrades (`+25%`/stone), `<T16` gold
@@ -142,8 +175,11 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   tier 16 in a quadrant with a socketed Voidstone, saying *"Map Item tier is too low ... at least tier N"*
   ([PoEwiki Map Device](https://www.poewiki.net/wiki/Map_Device)); the check runs before Twist of Fate. A map below the
   node's natural tier gives no bonus objective (3.26.0). Standard catch-up (3.28.0): on permanent leagues, once the
-  account has acquired a Voidstone (flag in its Standard stash), completing a node completes every normal node of the
-  same or lower tier, without bonus objectives. Astrolabes and Memory Threads are refused on Nightmare nodes (beyond
+  account has acquired a Voidstone (recorded in its Standard stash on pickup or socketing), completing a node completes every normal and unique map
+  node of the same or lower tier (not the Synthesis memory nodes). A run that met its own bonus objective also
+  completes the normal nodes' bonus objectives and grants their points; unique maps are only completed. As in retail
+  3.30 (capture 204225), each node gets its own 0x1a4, after a 0x0018 and the active preset's 0x3d when it brought a
+  point; unique maps come last. Astrolabes and Memory Threads are refused on Nightmare nodes (beyond
   Voidstones) and unique/fragment nodes with the client's `ItemError` texts.
 - **Vaal Temple Map:** the area places 10 additional Vaal Vessels, each with three normal guard packs (the Vaal
   side-area boss is not summoned); their contents are corrupted. The corruption implicit *"additional Exquisite Vaal
@@ -152,21 +188,56 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 - **The map stash tab** takes nothing yet: the client lists its maps by tier, and how it places them is not known
   ([18](../protocol/18-stash.md) §7).
 
+## Shaper Guardians
+
+The Hydra's wall turrets on both sides aim across the room and fire independently of the boss. Her teleport leaves a
+reflection at the departure cell. The Minotaur's lightning arcs use the paired room markers, and his slam
+starts a rockfall at the impact. The Phoenix unlocks vents as it loses life.
+
+The Chimera's reinforcement rounds draw one monster family for the wave sequence. A player who finds the correct
+cloud reveals the same boss once the reinforcements are gone.
+
 ## Atlas anomalies
 
 Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox); marked items are local policy.
 - Completing a T16+ map on a normal map node (also Nightmare, Guardian, Vaal Temple) in a quadrant elevated by a
-  socketed Voidstone can manifest only that quadrant's anomalies. Each rolls an independent 5% (local policy, the
-  source is unknown): about 23/23/10/10% for at least one per quadrant. Mansion and the Caravan Syndicate Hideout are
-  left out (their areas are not server-generated and the client cannot build them).
-- An anomaly opens with no item at area level 83 with the T16 tier block (`MapArea.TierStats`), without the Atlas
-  tree, fragments or scarabs. Content anomalies are combat only.
-- Entering a normal anomaly removes it for the run owner. River's End (Nameless Seer: one free unique of 3), Forgotten
-  Shrine (Ipaatiki: one free twice-corrupted unique of 3) and Gambling District stay until their reward is taken.
-- Gambling District (Ventor's Strongbox): 250 Gold for the first open, x6 to x12 for each next, 5 opens; rewards are
-  Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem. The Lockpick is not implemented.
-- Rewards need the run owner online with the anomaly open. Manor Foyer, Court of Chaos and Lake Islet keep the old
-  simple reward.
+  socketed Voidstone can manifest only that quadrant's anomalies. Each eligible anomaly rolls an independent
+  5% (local estimate), about 23/23/10/10% for at least one per quadrant. Discovery needs a supported generator.
+- An anomaly opens at level 83 without a map, Atlas tree, fragments or scarabs. The ten recipes with
+  `WorldAreas.IsMapArea` use T16 tier stats. The four safehouses, Planned Heist and Logbook omit them.
+- Syndicate Hideouts use the opener's division roster, even when a guest enters first. The invitation covers
+  the intelligence requirement. Executing the leader unlocks the reward rooms and keeps Jun's board intact.
+  Each placed Caravan route has a trigger, three carts and an exit. A departure leaves the leader fight available.
+  Cart speed and trigger range use the field encounter estimates.
+- **Planned Heist** (AtlasNode 178, MapDeviceRecipes 86, league flag 1850) opens Mansion through the map device.
+  The invitation describes an existing plan. We infer one fully revealed wing with a qualified crew and the same
+  room rolls as a dropped Blueprint. The device portals lead back to the source area. No Rogue's Markers are due.
+  Adiyah's contracts can use the same area without consuming the invitation.
+- The owner's first entry consumes most anomalies. River's End, Forgotten Shrine, Gambling District and
+  Manor Foyer wait for a reward decision.
+- The Nameless Seer (NPC 657) and Ipaatiki (807) offer the owner one free unique. The selection of three
+  is an estimate. Ipaatiki's three nodes share an area, so the selected invitation determines whether new
+  offers are twice-corrupted jewellery, weapons or armour. Existing saved offers retain their items.
+  The native vendor tab needs an explicit empty price on each displayed copy (Base bit 7, count zero).
+  An absent price lets the client calculate a cost from the item level and rarity. Ordinary clicks (0x88)
+  name a destination cell or equipment slot. Ctrl-click (0x8a) searches the bags for a free cell.
+- Gambling District stays open until Ventor's Strongbox is spent. The box uses its unique model and modifiers.
+  Its label shows the owner's saved price and remaining reopens after each payment, even when a guest enters first.
+  The first of five opens costs 250 Gold. Each subsequent open costs 6 to 12 times as much as the last.
+  Rewards include Ventor's Gamble, a unique, a thread, 20 threads or an exceptional support gem.
+  Only the run owner can use Lockpick (local policy). It spends all remaining opens without charging Gold, even
+  on failure. A success (estimated 50% chance) draws once from the paid reward pool.
+- Manor Foyer offers the owner one gold purchase through Cadiro's native panel. Closing it keeps the same offer.
+  A purchase or rejecting the last offer consumes the anomaly. Stock size (three), the level 83 unique pool and
+  pricing from `GoldPriceFromItemLevel` (1,228 gold) are local tuning.
+- Lake Islet uses the Reflecting Mist window. The owner chooses one of two mirrored versions of the same
+  rare jewellery item. Closing, leaving and returning preserves the pair until claimed. The base and
+  modifier pools are estimates. Both slots need clearing before unloading the inventory.
+- In the Court of Chaos the owner offers one identified unique to unlock a subset of six troves. The item
+  stays in the bag until confirmation. Each trove pays once. The tier scale estimates six for T0, then
+  one fewer per tier down to one at T5, with one for unnumbered items. The six standard
+  families, Ruthless family and three quality levels come from Chests 2551–2571. Equal quality chances
+  and one to three rolls per chest are estimates.
 
 ## Monster hit modifiers
 
@@ -192,8 +263,12 @@ Client tables behind the Nightmare-only mods (column meanings estimated where no
   distance and count per player, found by the row's Stat column; the flight, zone and life values are estimated.
 - `SummonedSpecificMonstersOnDeath` row 21 (UberElderNova, daemon 6390, skill 9069) is the Elder nova; it is rolled
   only for Unstable Tentacle Fiends (estimated), radius 11, one cast.
-- `MonsterPacks` 3146 (UberMapModLabyrinthTotems) lists totems 4781, 4782, 4786 and the shield twins 4793, 4794, 4798
-  (twins not spawned); mod 33251 sets the Final Gasp ghost window (5 s, buff 1053).
+- `MonsterPacks` 3146 lists totems 4781, 4782, 4786 and shield variants 4793, 4794, 4798. Mod 7565 links the
+  variants to daemon 2950 and GE 2838, an indefinite proximity shield. The radius follows ordinary cast shields.
+- Mod 33251 sets the Final Gasp ghost window (5 s, buff 1053).
 - Hidden stats with no 3.29 text are left unapplied: `map_rare_monsters_have_nemesis_mod`, `map_magic_pack_mod_rules`,
   `map_ignore_rogue_exile_rarity_bias`, `map_extra_content_weighting`.
-- Not implemented: Runes of the Searing Exarch (no table data), Shaper-Touched rares (Pantheon god-daemon AI missing).
+- Mod 6168 sets `map_exarch_traps`. Daemon 10308 has no attack or ambush table row. Placement, duration and damage
+  follow the boss estimates. Overlapping runes share one exposure and one recovery penalty per player.
+- Mod 6160 gives rares monster mod 6105. Spawner 10306 has GE 3604 for a single apparition (10307), with GE 6094,
+  6107 and 6091. Order, cadence, reach and the projectile's constant travel speed are estimates.

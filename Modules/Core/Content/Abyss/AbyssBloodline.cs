@@ -26,6 +26,8 @@ static class AbyssBloodline
         var player = kill.Player;
         if (player.Layout.Id != Arena || kill.VarietyId != Boss || kill.Monster.Rarity != MonsterRarity.Unique
             || !player.Instance.ContentState.TryAdd(DefeatKey, "1")) return;
+        if (Descendancies.Find("Abyssal") is { } bloodline)
+            RecordBloodlineDefeat(player, bloodline.Index);
         kill.Later(() => Entered(player));
     }
 
@@ -82,7 +84,7 @@ static class AbyssBloodline
         if (player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
             && PlayerWalk.InWalkUpRange(stop, (altar.X, altar.Y), altar.Reach)
             && Descendancies.Find("Abyssal") is { } bloodline)
-            await OpenDescendancySelector(player, bloodline.Index);
+            await TryOpenBloodlineAltar(player, bloodline.Index);
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
             still: () => PlayerActionCurrent(player, action));
         return true;

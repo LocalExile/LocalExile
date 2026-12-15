@@ -169,7 +169,10 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                 {
                     var column = columns[k];
                     int i = ordinals[k];
-                    if (raw.sqlite3_column_type(stmt, i) == raw.SQLITE_NULL)
+                    int storage = raw.sqlite3_column_type(stmt, i);
+                    // A malformed optional quest notice key must not turn into a different ClientStrings row.
+                    if (storage == raw.SQLITE_NULL || (name == "QuestStaticRewards" && column.Name == "ClientStringsKey"
+                        && (column.Kind != Kind.Integer || storage != raw.SQLITE_INTEGER)))
                     {
                         column.Nulls[row] = true;
                         lists[k]?.Add(row, default, strings);

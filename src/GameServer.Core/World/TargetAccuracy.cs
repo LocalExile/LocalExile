@@ -33,6 +33,8 @@ public static class TargetAccuracy
         bool targetIsUnique, bool targetInCloseRange) =>
         AgainstTarget(accuracy, moreVsUniquePct, moreInCloseRangePct, targetIsUnique, targetInCloseRange, 0);
 
+    static readonly string[] AgainstTargetInputs = ["accuracy", "more_unique", "more_close", "is_unique", "in_close", "more_marked"];
+
     public static int AgainstTarget(int accuracy, int moreVsUniquePct, int moreInCloseRangePct,
         bool targetIsUnique, bool targetInCloseRange, int moreVsMarkedPct)
     {
@@ -40,6 +42,9 @@ public static class TargetAccuracy
         if (targetIsUnique) result *= Math.Max(0m, 100m + moreVsUniquePct) / 100m;
         if (targetInCloseRange) result *= Math.Max(0m, 100m + moreInCloseRangePct) / 100m;
         if (moreVsMarkedPct != 0) result *= Math.Max(0m, 100m + moreVsMarkedPct) / 100m;
-        return (int)Math.Clamp(decimal.Floor(result), 0m, int.MaxValue);
+        int code = (int)Math.Clamp(decimal.Floor(result), 0m, int.MaxValue);
+        return !CoreQuantities.HasOverrides ? code
+            : (int)Math.Clamp(CoreQuantities.Of("target_accuracy_against_target", code, AgainstTargetInputs,
+                [accuracy, moreVsUniquePct, moreInCloseRangePct, targetIsUnique ? 1 : 0, targetInCloseRange ? 1 : 0, moreVsMarkedPct]), 0, int.MaxValue);
     }
 }

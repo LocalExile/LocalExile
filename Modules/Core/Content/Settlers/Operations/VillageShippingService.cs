@@ -110,6 +110,10 @@ public sealed class VillageShippingService(IOperationsHost host)
 
     public static uint[] ParseCargo(string cargoJson) => ParseCargoBlob(cargoJson).Exports;
 
+    static readonly string[] ShipmentDustMultInputs = ["base_val", "dust"];
+    static readonly string[] ShipmentRiskInputs = ["eff_val", "expected_ship", "crew_power", "expected_crew", "risk_mult"];
+    static readonly string[] ShipmentTravelSecInputs = ["progress_target", "speed_stat", "speed_mult"];
+
     /// <summary>Exact shipment value formula (<c>0x1424c60e0</c>).</summary>
     public static (ulong BaseValue, double DustMultiplier, ulong ShipmentValue) ComputeShipmentValue(ReadOnlySpan<uint> exportAmounts)
     {
@@ -131,6 +135,9 @@ public sealed class VillageShippingService(IOperationsHost host)
             dustMult = (baseValue + dust) / (double)baseValue;
         else
             dustMult = Math.Sqrt(dust / (double)baseValue) + 1.0;
+        if (Quantities.HasOverrides)
+            dustMult = Math.Max(0, Quantities.OfDouble("settlers_shipment_dust_multiplier", dustMult,
+                ShipmentDustMultInputs, [baseValue, dust]));
 
         ulong total = (ulong)Math.Round(baseValue * dustMult);
         return (baseValue, dustMult, total);
@@ -149,7 +156,10 @@ public sealed class VillageShippingService(IOperationsHost host)
         double success = Math.Pow(Math.Max(0, crewPower) / expectedCrew, 1.1) * Math.Pow(expectedShip / effVal, 0.5) * 0.9 * 100.0;
         int successPct = Math.Clamp((int)Math.Round(success), 0, 100);
         int baseRisk = 100 - successPct;
-        return Math.Clamp((int)Math.Round(baseRisk * Math.Max(0.0, riskMultiplierSetting)), 0, 100);
+        int code = Math.Clamp((int)Math.Round(baseRisk * Math.Max(0.0, riskMultiplierSetting)), 0, 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("settlers_shipment_risk_pct", code, ShipmentRiskInputs,
+                [effVal, expectedShip, crewPower, expectedCrew, riskMultiplierSetting]), 0, 100);
     }
 
     /// <summary>Exact travel target and duration (<c>0x1424c7c10</c>) scaled by <see cref="SettlersSettings.ShippingSpeedMultiplier"/>.</summary>
@@ -160,6 +170,9 @@ public sealed class VillageShippingService(IOperationsHost host)
         uint progressTarget = (uint)(((port.DistanceFromPort / 20) + 100) * 6000);
         double rate = Math.Max(1.0, (100.0 + shippingSpeedStat) * Math.Max(0.01, speedMultiplierSetting));
         uint travelSec = (uint)Math.Max(1, Math.Ceiling(progressTarget / rate));
+        if (Quantities.HasOverrides)
+            travelSec = (uint)Math.Clamp(Quantities.OfDouble("settlers_shipping_travel_sec", travelSec,
+                ShipmentTravelSecInputs, [progressTarget, shippingSpeedStat, speedMultiplierSetting]), 1, uint.MaxValue);
         return (progressTarget, travelSec);
     }
 

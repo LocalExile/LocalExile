@@ -53,10 +53,16 @@ public static class ResistanceOvercap
         ArmourPct = armourFlag ? GameServer.Core.World.DamageModel.Overcap(fireUncapped, fireMaximum) : 0,
     };
 
+    static readonly string[] TemperedInputs = ["raw_res", "penalty", "tempered"],
+        ManaIncreaseInputs = ["overcap", "divisor"];
+
     /// <summary>
     /// The one derived source for a pool build: the raw cold and lightning resistances and maxima from the aggregated
     /// bonus (passives, items and auras), with the flags' derived increases folded in. PoolsFor passes the Kitava
     /// penalty; CharacterStats.For stores the increases in Pools.</summary>
+    internal static int? Fixed(IReadOnlyDictionary<uint, int> sources, uint key) =>
+        sources.GetValueOrDefault(key) is int value and not 0 ? value : null;
+
     public static CharacterStats.Bonus Applied(CharacterStats.Bonus bonus, IReadOnlyDictionary<uint, int> sources,
         int penalty, StatCatalog stats)
     {
@@ -73,16 +79,28 @@ public static class ResistanceOvercap
             fireMax = coldMax = lightningMax = Math.Max(fireMax, Math.Max(coldMax, lightningMax));
         bool tempered = StatOf(Stat.KeystoneTemperedByWar) != 0;
         bool zeroElemental = StatOf(Stat.ZeroElementalResistance) != 0;
-        int coldForOvercap = tempered ? (coldRaw + penalty) / 2 : coldRaw + penalty;
-        int lightningForOvercap = tempered ? (lightningRaw + penalty) / 2 : lightningRaw + penalty;
+        int Tempered(int raw)
+        {
+            int code = tempered ? (int)(((long)raw + penalty) / 2) : ActorScale.Saturate((long)raw + penalty);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("overcap_tempered_resistance", code, TemperedInputs, [raw, penalty, tempered ? 1 : 0]), int.MinValue, int.MaxValue);
+        }
+        int coldForOvercap = Fixed(sources, Stat.ColdDamageResistanceIsPct)
+            ?? Tempered(coldRaw);
+        int lightningForOvercap = Fixed(sources, Stat.LightningDamageResistanceIsPct)
+            ?? Tempered(lightningRaw);
         // Tempered by War halves only Cold and Lightning resistance, never Fire.
-        int fireForOvercap = bonus.FireResistance + penalty;
+        int fireForOvercap = Fixed(sources, Stat.FireDamageResistanceIsPct)
+            ?? bonus.FireResistance + penalty;
         var derived = zeroElemental ? Derived.None : Increases(coldForOvercap, coldMax,
             Enabled(stats, sources, ColdEvasionFlag), lightningForOvercap, lightningMax,
             Enabled(stats, sources, LightningCritFlag), fireForOvercap, fireMax, Enabled(stats, sources, FireArmourFlag));
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
-        int manaIncrease = !zeroElemental && manaDivisor > 0
-            ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) / manaDivisor : 0;
+        int lightningOvercap = !zeroElemental && manaDivisor > 0
+            ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) : 0;
+        int manaIncrease = !zeroElemental && manaDivisor > 0 ? lightningOvercap / manaDivisor : 0;
+        if (Quantities.HasOverrides && !zeroElemental && manaDivisor > 0)
+            manaIncrease = (int)Math.Clamp(Quantities.Of("overcap_mana_increase", manaIncrease, ManaIncreaseInputs, [lightningOvercap, manaDivisor]), int.MinValue, int.MaxValue);
         int chaosIncrease = StatOf(Stat.EnergyShieldIncreasedByChaosResistance) == 0
             || StatOf(Stat.ZeroChaosResistance) != 0 ? 0
             : GameServer.Core.World.DamageModel.Capped(bonus.ChaosResistance + penalty,
@@ -110,6 +128,7 @@ public static class ResistanceOvercap
         or Stat.ElementalResistancesAreLimitedByHighestMaximumElementalResistance or Stat.BaseMaximumFireDamageResistancePct
         or Stat.BaseMaximumColdDamageResistancePct or Stat.BaseMaximumLightningDamageResistancePct
         or Stat.AdditionalMaximumAllResistancesPct or Stat.AdditionalMaximumAllElementalResistancesPct
+        or Stat.FireDamageResistanceIsPct or Stat.ColdDamageResistanceIsPct or Stat.LightningDamageResistanceIsPct
         or Stat.KeystoneTemperedByWar or Stat.ZeroElementalResistance or Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm
         or Stat.EnergyShieldIncreasedByChaosResistance or Stat.ZeroChaosResistance;
 

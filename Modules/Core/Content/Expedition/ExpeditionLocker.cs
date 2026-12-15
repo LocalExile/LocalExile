@@ -14,6 +14,7 @@ public static class ExpeditionLocker
 {
     public const byte LockerRow = 69;
     public const byte MapMissionRow = 41;
+    public const byte DealRow = 42;
     public const string LockerWindow = "expedition-locker";
     public const string MapWindow = "expedition-map";
     public const string HideoutLockerType = "Metadata/MiscellaneousObjects/Expedition/ExpeditionStash_Hideout";
@@ -83,7 +84,7 @@ public static class ExpeditionLocker
     public static bool IsArtifact(uint typeHash) =>
         CurrenciesByHash.ContainsKey(typeHash) || (RegionOf(typeHash)?.IsArtifact ?? false);
 
-    /// <summary>GameEvents.InventoryRefusal for rows 69 (Expedition Locker) and 41 (Dannig Logbook slot).</summary>
+    /// <summary>GameEvents.InventoryRefusal for rows 69 (Expedition Locker), 41 (Dannig Logbook slot), and 42 (Rog Deal slot).</summary>
     public static string? Refusal(Player player, byte row, Item item)
     {
         if (row == LockerRow)
@@ -94,6 +95,8 @@ public static class ExpeditionLocker
             return item.TypeHash == LogbookHash
                 ? null
                 : "only an Expedition Logbook can be placed in the Expedition Map device";
+        if (row == DealRow)
+            return "items cannot be placed into Rog's crafting window manually";
         return null;
     }
 
@@ -104,19 +107,31 @@ public static class ExpeditionLocker
         _ => null,
     };
 
-    /// <summary>GameEvents.InventoryPick: refuses picks from row 69 or row 41 unless the matching window is open.</summary>
+    /// <summary>GameEvents.InventoryPick: refuses picks from row 42 (Rog Deal slot) unconditionally, and from row 69 or row 41 unless the matching window is open.</summary>
     public static bool RefusedPick(IModuleContext module, Player player, InstanceItems.PickUpItem pick)
     {
-        if (PlayerInventories.Row(pick.InventoryId) is not byte row || WindowOf(row) is not { } window) return false;
+        if (PlayerInventories.Row(pick.InventoryId) is not byte row) return false;
+        if (row == DealRow)
+        {
+            module.Log($"{PlayerOf(player).Character} <= 0x0028 pick item {pick.ItemId} from ExpeditionDeal1: refused (use Rog's Deal window)");
+            return true;
+        }
+        if (WindowOf(row) is not { } window) return false;
         if (player.ModuleWindow == window && !player.Closed && !player.LeavingArea && player.PlayerLife > 0) return false;
         module.Log($"{PlayerOf(player).Character} <= 0x0028 pick item {pick.ItemId} from {window}: refused (window not open)");
         return true;
     }
 
-    /// <summary>GameEvents.InventoryPlace: refuses manual 0x002a drops into row 69/41 when closed or outside its ExpeditionStorageLayout region.</summary>
+    /// <summary>GameEvents.InventoryPlace: refuses manual 0x002a drops into row 42 unconditionally, and into row 69/41 when closed or outside its ExpeditionStorageLayout region.</summary>
     public static bool RefusedPlace(IModuleContext module, Player player, InstanceItems.PlaceItem place)
     {
-        if (PlayerInventories.Row(place.InventoryId) is not byte row || WindowOf(row) is not { } window) return false;
+        if (PlayerInventories.Row(place.InventoryId) is not byte row) return false;
+        if (row == DealRow)
+        {
+            module.Log($"{PlayerOf(player).Character} <= 0x002a place into ExpeditionDeal1: refused (items enter via Rog's Deal shop)");
+            return true;
+        }
+        if (WindowOf(row) is not { } window) return false;
         if (player.ModuleWindow != window || player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
             module.Log($"{PlayerOf(player).Character} <= 0x002a place into {window}: refused (window not open)");
@@ -695,17 +710,26 @@ public static class ExpeditionLocker
         {
             paid = TrySpendInTransaction(player, [(typeHash, (uint)amount)], receipt);
         });
-        if (!paid) return false;
+        if (!paid)
+        {
+            if (receipt.MigratedIds.Count > 0)
+                await SendSpendReceiptAsync(player, new SpendReceipt { MigratedIds = receipt.MigratedIds, AccountChanged = true });
+            return false;
+        }
         await SendSpendReceiptAsync(player, receipt);
         return true;
     }
 
     static async Task SendPaymentRowAsync(Player player, PlayerInventories items, byte row, PlayerInventories.Payment? pay)
     {
-        if (pay is null || (pay.Removed.Count == 0 && pay.Changed.Count == 0)) return;
-        await Send(player,
-            InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
-                [.. pay.Removed, .. pay.Changed.Select(c => c.Id)], pay.Changed),
-            $"0x00bf inventory {PlayerInventories.InventoryId(row)}: Expedition payment");
+        if (pay is null || (pay.Removed.Count == 0 && pay.Changed.Count == 0) || !CanSend(player)) return;
+        try
+        {
+            await Send(player,
+                InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
+                    [.. pay.Removed, .. pay.Changed.Select(c => c.Id)], pay.Changed),
+                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: Expedition payment");
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
     }
 }

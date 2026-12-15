@@ -22,10 +22,15 @@ public sealed class KillOnslaught
     public double Until = double.NegativeInfinity;
     public double SentUntil = double.NegativeInfinity;
     public ushort Buff;
+    double expiryRate = 1;
+    bool deadlineRetimed;
     // A refresh that moves the shown deadline by less than this keeps the client's buff: a hit every tick would
     // otherwise remove and re-add it every tick (#849 review follow-up).
     const double RepresentSeconds = 1;
     public bool Applied => double.IsFinite(SentUntil);
+    /// <summary>Whether the client would be told something new now: the buff starts, or its shown end moved enough.
+    /// A gain on every hit otherwise waits for the player tick, which presents it anyway.</summary>
+    public bool PresentationDue => !Applied || Until - SentUntil >= RepresentSeconds;
 
     public static IReadOnlyList<(int Chance, double Seconds)> From(Func<uint, int> get)
     {
@@ -49,15 +54,36 @@ public sealed class KillOnslaught
         return Gain(now, seconds);
     }
 
+    /// <summary>A gain of <paramref name="seconds"/> at <paramref name="now"/> (an effect rule's): whether it started
+    /// or lengthened Onslaught. A gain never shortens the Onslaught running.</summary>
+    public bool Extend(double now, double seconds)
+    {
+        if (seconds <= 0 || now + seconds <= Until) return false;
+        Until = now + seconds;
+        return true;
+    }
+
     /// <summary>One hit at <paramref name="now"/>: whether it started or lengthened Onslaught ("You gain Onslaught for
     /// X seconds on Hit"). A gain never shortens the Onslaught running.</summary>
     public bool Hit(double now) => Gain(now, HitMs / 1000d);
 
     public bool Gain(double now, double seconds)
     {
-        if (seconds <= 0 || now + seconds <= Until) return false;
-        Until = now + seconds;
+        if (seconds <= 0) return false;
+        double next = now + seconds / expiryRate;
+        if (next <= Until) return false;
+        Until = next;
         return true;
+    }
+
+    public bool SetExpiryRate(double now, double rate)
+    {
+        if (expiryRate == rate) return false;
+        double next = RecipientEffectTime.RetimedDeadline(Until, now, expiryRate, rate);
+        expiryRate = rate;
+        if (next == Until) return false;
+        Until = next;
+        return deadlineRetimed = true;
     }
 
     /// <summary>What the client is told at <paramref name="now"/>, marked as told: the buff to remove (0 for none), the
@@ -72,7 +98,8 @@ public sealed class KillOnslaught
         bool show = double.IsFinite(until) && !hidden;
         bool applied = double.IsFinite(until);
         bool remove = Buff != 0 && !show;
-        bool add = show && (Buff == 0 || until - SentUntil >= RepresentSeconds);
+        bool add = show && (Buff == 0 || deadlineRetimed || until - SentUntil >= RepresentSeconds);
+        deadlineRetimed = false;
         if (!remove && !add && applied == Applied) return null;
         var change = (Buff, add ? until - now : (double?)null, applied != Applied);
         Buff = 0;
@@ -89,9 +116,11 @@ public static partial class Game
     // Read when the player stats are built, not per death: an area hit that kills a pack does not rebuild them per corpse.
     public static void ConfigureKillOnslaught(Player player, Func<uint, int> get)
     {
-        var rules = ItemEffectRules.Enabled ? ItemEffectRules.Current : null;
+        var rules = ItemEffectRules.Enabled ? ItemEffectRules.For(player) : null;
         var rolls = rules is not null ? rules.OnslaughtRolls(get) : KillOnslaught.From(get);
         var onslaught = KillOnslaughtOf(player);
+        if (onslaught.SetExpiryRate(AreaTime(player), RecipientEffectTime.Rate(1, get)))
+            MarkPlayerStats(player, PlayerStatStep.Onslaught);
         onslaught.Rolls = rolls;
         onslaught.HitMs = rules is not null ? rules.OnslaughtHitMs(get) : get(Stat.GainOnslaughtOnHitDurationMs);
         onslaught.TauntedKillMs = rules is not null ? rules.OnslaughtTauntedKillMs(get)
@@ -118,13 +147,21 @@ public static partial class Game
     {
         [Stat.PhysicalDamagePctToAddAsChaos] = 30,
     };
-    sealed class ExtractorBuffTimers(GameArea area, uint id)
+    const string EnemyArcaneSurgeKey = "enemy-arcane-surge";
+    static readonly IReadOnlyDictionary<uint, int> EnemyArcaneSurgeStats = new Dictionary<uint, int>
+    {
+        [Stat.BaseCastSpeedPlusPct] = ArcaneSurgeCastSpeedPct,
+        [Stat.ManaRegenerationRatePlusPct] = ArcaneSurgeManaRegenPct,
+        [Stat.HasArcaneSurge] = 1,
+    };
+
+    sealed class EnemyBuffTimers(GameArea area, uint id)
     {
         public readonly GameArea Area = area;
         public readonly uint Id = id;
-        public AreaTimer? Onslaught, ChaoticMight;
+        public readonly Dictionary<ushort, AreaTimer> Active = [];
     }
-    static readonly RuleTable<SpawnedMonster, ExtractorBuffTimers> ExtractorTimers = new();
+    static readonly RuleTable<SpawnedMonster, EnemyBuffTimers> EnemyTimers = new();
 
     static void GrantEnemiesKillBuffsLocked(Player player, SpawnedMonster slain, double now)
     {
@@ -140,35 +177,48 @@ public static partial class Game
         {
             if (enemy.Dead || enemy.Life == 0 || !enemy.Hostile
                 || Dist(centre, enemy.Walk.Position(now)) > ExtractorEnemyRadius) continue;
-            var timers = ExtractorTimers.GetValue(enemy, _ => new(area, id));
-            if (onslaught) SetBuff(EnemyOnslaughtKey, EnemyOnslaughtRow, EnemyOnslaughtStats, isOnslaught: true);
-            if (chaoticMight) SetBuff(EnemyChaoticMightKey, EnemyChaoticMightRow, EnemyChaoticMightStats, isOnslaught: false);
-
-            void SetBuff(string key, ushort row, IReadOnlyDictionary<uint, int> stats, bool isOnslaught)
-            {
-                ref var active = ref (isOnslaught ? ref timers.Onslaught : ref timers.ChaoticMight);
-                long frames = (long)Math.Ceiling(ExtractorEnemySeconds / FrameSeconds);
-                if (active is null)
-                {
-                    enemy.SetTemporaryStats(key, stats);
-                    if (isOnslaught) enemy.PresentationChanged?.Invoke();
-                    active = area.Timers.After(area.Frame, frames, _ =>
-                    {
-                        if (isOnslaught) timers.Onslaught = null;
-                        else timers.ChaoticMight = null;
-                        ClearEnemyKillBuff(enemy, timers, key, row);
-                        if (timers.Onslaught is null && timers.ChaoticMight is null) ExtractorTimers.Remove(enemy);
-                    }, source: CombatLifetime);
-                }
-                else active.EndFrame = area.Frame + frames;
-                area.Buffs.Set(id, BuffRows.Spec(row, 0, stats, ExtractorEnemySeconds, tag: 1));
-            }
+            if (onslaught) GrantEnemyBuff(area, id, enemy, EnemyOnslaughtRow, ExtractorEnemySeconds);
+            if (chaoticMight) GrantEnemyBuff(area, id, enemy, EnemyChaoticMightRow, ExtractorEnemySeconds);
         }
     }
 
-    static void ClearEnemyKillBuff(SpawnedMonster enemy, ExtractorBuffTimers timers, string key, ushort row)
+    // The same buff from two sources refreshes its duration instead of stacking the stats.
+    static (string Key, IReadOnlyDictionary<uint, int> Stats) EnemyBuff(ushort row) => row switch
     {
-        enemy.RemoveTemporaryStats(key);
+        EnemyOnslaughtRow => (EnemyOnslaughtKey, EnemyOnslaughtStats),
+        EnemyChaoticMightRow => (EnemyChaoticMightKey, EnemyChaoticMightStats),
+        ArcaneSurgeBuffRow => (EnemyArcaneSurgeKey, EnemyArcaneSurgeStats),
+        _ => throw new ArgumentOutOfRangeException(nameof(row)),
+    };
+
+    static void GrantEnemyBuff(GameArea area, uint id, SpawnedMonster enemy, ushort row, double seconds)
+    {
+        if (enemy.Dead || enemy.Life == 0 || !enemy.Hostile || seconds <= 0) return;
+        var timers = EnemyTimers.GetValue(enemy, _ => new(area, id));
+        var (key, stats) = EnemyBuff(row);
+        long frames = (long)Math.Ceiling(seconds / FrameSeconds);
+        if (timers.Active.TryGetValue(row, out var active))
+        {
+            if (active.EndFrame >= area.Frame + frames) return;
+            active.EndFrame = area.Frame + frames;
+        }
+        else
+        {
+            enemy.SetTemporaryStats(key, stats);
+            if (row == EnemyOnslaughtRow) enemy.PresentationChanged?.Invoke();
+            timers.Active[row] = area.Timers.After(area.Frame, frames, _ =>
+            {
+                timers.Active.Remove(row);
+                ClearEnemyBuff(enemy, timers, row);
+                if (timers.Active.Count == 0) EnemyTimers.Remove(enemy);
+            }, source: CombatLifetime);
+        }
+        area.Buffs.Set(id, BuffRows.Spec(row, 0, stats, seconds, tag: 1));
+    }
+
+    static void ClearEnemyBuff(SpawnedMonster enemy, EnemyBuffTimers timers, ushort row)
+    {
+        enemy.RemoveTemporaryStats(EnemyBuff(row).Key);
         if (!timers.Area.Monsters.TryGetValue(timers.Id, out var existing) || !ReferenceEquals(existing, enemy)) return;
         timers.Area.Buffs.Clear(timers.Id, row, tag: 1);
         if (row == EnemyOnslaughtRow) enemy.PresentationChanged?.Invoke();
@@ -180,11 +230,9 @@ public static partial class Game
     {
         public void Dispose()
         {
-            foreach (var (enemy, timers) in ExtractorTimers)
-            {
-                if (timers.Onslaught is not null) ClearEnemyKillBuff(enemy, timers, EnemyOnslaughtKey, EnemyOnslaughtRow);
-                if (timers.ChaoticMight is not null) ClearEnemyKillBuff(enemy, timers, EnemyChaoticMightKey, EnemyChaoticMightRow);
-            }
+            foreach (var (enemy, timers) in EnemyTimers)
+                foreach (var row in timers.Active.Keys)
+                    ClearEnemyBuff(enemy, timers, row);
         }
     }
 

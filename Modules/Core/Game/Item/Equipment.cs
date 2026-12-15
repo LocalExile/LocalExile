@@ -35,12 +35,14 @@ public static partial class Game
                 && !IsInactive(player, equipped.Id)
                 && catalog.ByHash(equipped.Item.TypeHash) is { } type && catalog.Defences(type) is { } defences)
             {
-                var (a, e, s) = ItemDefences.Calculate(equipped.Item, defences, catalog.Mods);
+                var item = WithBoundModifierEffect(equipped.Item, type.Class,
+                    get?.Invoke(Stat.GlovesModEffectPlusPct) ?? 0, get?.Invoke(Stat.BootsModEffectPlusPct) ?? 0);
+                var (a, e, s) = ItemDefences.Calculate(item, defences, catalog.Mods);
                 int percent = row == PlayerInventories.BodyArmour
                     ? Math.Clamp(get?.Invoke(Stat.WardInsteadOfPctBodyArmourAndEvasion) ?? 0, 0, 100) : 0;
                 decimal armourWard = a * percent / 100m, evasionWard = e * percent / 100m;
                 decimal ward = armourWard + evasionWard
-                    + ItemDefences.Ward(equipped.Item, defences, catalog.Mods);
+                    + ItemDefences.Ward(item, defences, catalog.Mods);
                 yield return (row, (a - armourWard, e - evasionWard, s, ward));
             }
     }
@@ -69,7 +71,7 @@ public static partial class Game
         bool shieldExcluded = get(Stat.MinionsGetShieldStatsInsteadOfYou) != 0
             || get(Stat.GainNoDefencesFromEquippedShield) != 0;
         long life = 0;
-        foreach (var (row, defence) in EquippedArmourDefences(player))
+        foreach (var (row, defence) in EquippedArmourDefences(player, get))
             if (row != PlayerInventories.Offhand1 || !shieldExcluded)
                 life += (long)defence.EnergyShield * percent / 100;
         return ((int)Math.Min(int.MaxValue, life), 0);
@@ -171,7 +173,7 @@ public static partial class Game
         return new SkillCatalog.Unarmed(local.AttackMs, (int)physical.Min, (int)physical.Max, Math.Max(range, unarmed.Range))
         {
             LocalDamage = local.Damage, LocalSources = sources, OffHand = offHand,
-            ItemClass = type.Class,
+            ItemClass = type.Class, UnlinkedSockets = SocketLayout.CountUnlinked(item),
             WieldingWand = type.Class == "Wand", Bow = type.Class == "Bow", Melee = type.Class is not ("Wand" or "Bow"),
         };
     }
@@ -185,6 +187,11 @@ public static partial class Game
         var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
         return WeaponIn(player, off, isMain: false, isOff: true);
     }
+
+    // The active off-hand weapon when swinging AttackHand.Off, including a solo off-hand weapon with an empty main hand.
+    // OffhandWeaponFor remains dual-wield-only so dual-wield bonuses do not activate with an empty main hand.
+    public static SkillCatalog.Unarmed? EquippedOffhandWeaponFor(Player player) =>
+        OffhandWeaponFor(player) ?? WeaponIn(player, ActiveOffHand(player), isMain: false, isOff: true);
 
     public static (Dictionary<uint, int> Main, Dictionary<uint, int> Off) HandLocalStats(Player player)
     {
@@ -383,7 +390,8 @@ public static partial class Game
             if (quiver >= 0) classes[7] = looks[quiver].Type - 1;
             classes[1] = bow.ClassRow;
             looks.RemoveAll(l => l.Slot is 0 or 1 or 7);
-            looks.AddRange(BowSetup.Entries(bow, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt));
+            byte quiverType = quiver >= 0 && looks[quiver].Type != 0 ? looks[quiver].Type : BowSetup.NoWeaponType;
+            looks.AddRange(BowSetup.Entries(bow, ItemsFor(player).Visual("DefaultArrow") ?? 0xb2f6, quiverArt, quiverType));
         }
         var cosmeticSlots = CosmeticEffects.CosmeticOnlySlots.ToDictionary(s => s, VisibleItem.Empty);
         foreach (var worn in WornCosmetics(player))
@@ -418,12 +426,60 @@ public static partial class Game
     // derived stat for a player the server describes.
     public static IEnumerable<(uint Stat, int Value)> CosmeticStats(Player player)
     {
-        var worn = WornCosmetics(player).Where(w => w.Slot != 49).SelectMany(w => MtxEffects.Of(w.MtxTypeHash) is not { } fx ? [] :
-                (fx.Pet != 0 ? [.. fx.Stats, (w.Slot == 19 ? Stat.PetSlot2 : Stat.PetSlot1, fx.Pet)] : fx.Stats)
-                    .Where(s => !IsFlaskEffectSlot(w.Slot) || s.Stat != Stat.FlaskEffectVariation))
-            .GroupBy(s => s.Stat, s => s.Value).Select(g => (Stat: g.Key,
-                Value: ActorScale.IsInput(g.Key) ? ActorScale.Saturate(g.Sum(v => (long)v)) : g.Sum())).ToList();
-        return [.. worn, .. CosmeticDerivedStats(player, worn.ToDictionary(s => s.Stat, s => s.Value))];
+        var equipped = WornCosmetics(player);
+        if (equipped.Count == 0) return [];
+        Dictionary<uint, long>? sums = null;
+        void Add(uint stat, int value)
+        {
+            sums ??= [];
+            sums[stat] = sums.GetValueOrDefault(stat) + value;
+        }
+        // A tiered cosmetic's tier stats (Effect.TierStats) at the worn tier join its own.
+        foreach (var w in equipped)
+        {
+            if (w.Slot == 49 || MtxEffects.Of(w.MtxTypeHash) is not { } fx) continue;
+            bool flask = IsFlaskEffectSlot(w.Slot);
+            for (int i = 0; i < fx.Stats.Count; i++)
+            {
+                var (stat, value) = fx.Stats[i];
+                if (!flask || stat != Stat.FlaskEffectVariation) Add(stat, value);
+            }
+            if (fx.Pet != 0)
+            {
+                uint petStat = w.Slot == 19 ? Stat.PetSlot2 : Stat.PetSlot1;
+                if (!flask || petStat != Stat.FlaskEffectVariation) Add(petStat, fx.Pet);
+            }
+            // The Currency Orb Charge Effect's picked orb (its option; the first when none is picked).
+            if (fx.ActiveTierStat != 0) (sums ??= []).TryAdd(fx.ActiveTierStat, Math.Max(1, (int)w.Option));
+            if (fx.TierCount > 0)
+            {
+                var tierStats = fx.StatsAtTier(fx.ResolveTier(w.Option));
+                for (int i = 0; i < tierStats.Count; i++)
+                {
+                    var (stat, value) = tierStats[i];
+                    if (!flask || stat != Stat.FlaskEffectVariation) Add(stat, value);
+                }
+            }
+        }
+        if (sums is null) return [];
+        var byStat = new Dictionary<uint, int>(sums.Count);
+        var result = new List<(uint Stat, int Value)>(sums.Count);
+        foreach (var (stat, sum) in sums)
+        {
+            int value = ActorScale.IsInput(stat) ? ActorScale.Saturate(sum) : (int)sum;
+            byStat[stat] = value;
+            result.Add((stat, value));
+        }
+        foreach (var derived in CosmeticDerivedStats(player, byStat)) result.Add(derived);
+        return result;
+    }
+
+    // Challenge counts only unlock the client's past-league tiers. Keep them out of actor-scale and hit calculations.
+    static void AddClientCosmeticStats(Player player, Dictionary<uint, int> stats)
+    {
+        foreach (var (key, value) in CosmeticStats(player))
+            if (!ActorScale.IsInput(key)) stats.TryAdd(key, value);
+        foreach (var (key, value) in CosmeticEffects.PastLeagueChallengeStats()) stats.TryAdd(key, value);
     }
 
     public static IEnumerable<(uint Stat, int Value)> CosmeticScaleSources(Player player) =>

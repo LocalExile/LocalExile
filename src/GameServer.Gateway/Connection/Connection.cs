@@ -46,11 +46,55 @@ public sealed partial class Connection(Player player)
     // Personal stash tabs preloaded on area entry (0x00c0 sent without 0x00c8): need 0x00c8 before 0x00bf deposits
     // so the client binds an InventoryView listener and plays PlayItemDropSound.
     public readonly HashSet<int> StashTabsPreloadedOnly = [];
+    // Static object type hashes already preloaded on this connection (via S→C 0x001d v1 or S→C 0x0023).
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> PreloadedObjectTypes = [];
+    // Monster (MonsterVarieties row, level) pairs already sent to this connection via S→C 0x0020.
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<(ushort Row, byte Level), byte> SentMonsterTypes = [];
     // The area transitions created on this instance's client (ids), and those a script showed before their quest flag
     // (Game.TransitionShown).
     public HashSet<uint> ShownTransitions = [];
     public HashSet<uint> ScriptShownTransitions = [];
     public readonly WorldOutput WorldOutput = new();
+    internal ClientInbox? Inbox;
+
+    // Apply visibility in delivery order under the connection's send gate. A hidden object can still
+    // change for other viewers. Its real removal forgets the id without a second remove on this wire.
+    HashSet<uint>? hiddenObjects;
+    readonly Lock areaPublishedGate = new();
+    HashSet<uint>? areaPublishedObjects;
+
+    /// <summary>Whether this connection has delivered a shared-area create for <paramref name="id"/> that has not
+    /// been hidden for this viewer or removed.</summary>
+    public bool IsAreaObjectPublished(uint id)
+    {
+        lock (areaPublishedGate) return areaPublishedObjects?.Contains(id) == true;
+    }
+
+    internal bool TakeAreaRecord(AreaDelta.Record record)
+    {
+        if (!record.For(player)) return false;
+        if (record.Kind == AreaDelta.Kind.NpcTalk) return TakeTalk(record.Bytes);
+        if (record.Kind == AreaDelta.Kind.Hide)
+        {
+            lock (areaPublishedGate) areaPublishedObjects?.Remove(record.Entity);
+            return (hiddenObjects ??= []).Add(record.Entity);
+        }
+        if (record.Kind == AreaDelta.Kind.Create)
+        {
+            hiddenObjects?.Remove(record.Entity);
+            lock (areaPublishedGate) (areaPublishedObjects ??= []).Add(record.Entity);
+            return true;
+        }
+        if (record.Kind == AreaDelta.Kind.Remove)
+        {
+            lock (areaPublishedGate) areaPublishedObjects?.Remove(record.Entity);
+            if (hiddenObjects is { Count: > 0 } && hiddenObjects.Remove(record.Entity))
+                return false;
+            return true;
+        }
+        return hiddenObjects is not { Count: > 0 } || !hiddenObjects.Contains(record.Entity);
+    }
+
     // A direct Talk (closing a panel, for example) supersedes older Talks still waiting for a world frame.
     List<byte[]>? pendingTalks;
     int supersededTalks;

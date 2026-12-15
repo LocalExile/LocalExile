@@ -13,6 +13,9 @@ sealed class RoomTiler(LevelRandom rng, TileGrid grid, int offsetX, int offsetY,
     /// <summary>The listeners <c>0x141ff0fa0</c> calls after each slot tile (tile, orientation, view x, y).</summary>
     public Action<TileDef, int, int, int>? TilePlaced;
 
+    /// <summary>The extra room pool's tile store (+0x90, fallback store in <c>0x141ff0fa0</c>); null when none.</summary>
+    public TileStore? PoolStore { get; set; }
+
     // 0x141ff0fa0's per-orientation offset of a slot's tile by (1 − w, 1 − h): x += a·(1 − w) + c·(1 − h),
     // y += b·(1 − w) + d·(1 − h).
     static readonly int[] SlotShift = [0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0];
@@ -64,7 +67,14 @@ sealed class RoomTiler(LevelRandom rng, TileGrid grid, int offsetX, int offsetY,
                 }
                 var list = store.Candidates(slot.Tag, key);
                 if (list.Count == 0)
-                    throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile in the tile set (the second store and mission tiles are not ported)");
+                {
+                    if (slot.Tag == "missiontile")
+                        throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile in the tile set (mission tiles are not ported)");
+                    // 0x141ff0fa0: fall back to the extra room pool's tile store (+0x90).
+                    list = PoolStore?.Candidates(slot.Tag, key) ?? [];
+                    if (list.Count == 0)
+                        throw new InvalidOperationException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile in the tile set or pool store");
+                }
                 int r = (int)rng.Next((uint)list.Sum(c => c.Weight));
                 var pick = list[^1];
                 foreach (var c in list)

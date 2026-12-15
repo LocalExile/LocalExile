@@ -28,7 +28,12 @@ Packs whose `Id` is `<area>-<name>` have weight 0: the layout places them, throu
 
 **Not recovered:** how many packs an area gets, and how often a pack is magic or has a rare: the official server
 decides those. Ours (`AreaPopulation`): one scattered pack per 9 000 walkable cells (`CellsPerPack`; The Coast: 44
-packs), 12% magic packs (every member magic), 6% packs with one rare member, at least 2 rare packs per area. Pack
+packs). An area whose count an official capture measured gets a factor on that budget
+(`GameHooks.AreaPackDensity`, subscribed by the Game module's `CapturedPackDensity`): The Blood Aqueduct (2_9_1) 3.2,
+since one official run had ~605 monsters against our ~191 (184/193/195 on three seeds); the room-point packs (~6 there)
+stay outside the factor. The same capture's Desecrated Chambers (2_10_4) had ~788 against our ~535, so one global
+constant can't fit both; that area stays at 1 until a second capture. Rarity: 12% magic packs (every member magic), 6%
+packs with one rare member, at least 2 rare packs per area. Pack
 centres keep 60 cells from the arrival point, 25 from area transitions, 28 from other packs and need 5 walkable cells
 around them; members stand within 9 cells. Population uses a stable MurmurHash2 over invariant ASCII
 `population:<area HASH16, 4 hex digits>:<area seed, 8 hex digits>`.
@@ -144,6 +149,16 @@ So:
    and 13 `normal`, 99% of them on walkable cells. So the room files do not say where an area's ordinary packs stand,
    or how many it has (§1). A quest room placed where the client placed it is also returned with its points and objects
    (`AreaPopulation.PlacedRoom`).
+   A section-zero point may also name one of the instance's scattered packs by its full Id, without `%area%-` (#1169):
+   Kaom's Stronghold's boss room, whares, carvings and lavafall room carry 32 `kaomwarriorpack` points (row 719, 4–4
+   Kaom warriors), Wraeclast Pantheon's `room_6.arm` two `pantheon-piety1`. Such a point stands that pack, as a
+   `%area%-` point does (`PackCatalog.AreaPacks.Direct`: the instance's scattered packs with a positive range, a map's
+   `chaos-*` draw included); the pack keeps its weighted scattered placement too, and like a `%area%-` point a direct
+   one does not count against the scattered budget (Kaom's Stronghold: 128 warriors at the points on top of its
+   scatter). A name that is not one of those packs places nothing (a hideout's PvP markers name `pvp1`…, the PvP
+   Arena's packs, which a hideout does not list), and a zero-range pack (`pantheon-dominusbosses`, 0–0 with 3 fixed
+   members) is left for later. The captured room index (`client.db` `room_point_*`) has no such points, so they are
+   read from the generated rooms (`AreaPopulation.LayoutRoomPoints`), captured rooms included.
    **Shrine guards** (`ShrineGuards`, `PopulateArea`): a shrine the level generator placed (`Metadata/Shrines/Shrine` in
    its room; `ShrinePlacement`) gets one guard pack at its cell. Which pack and how many come from the shrine's rule:
    a shrine whose `Shrines.MonsterPacks` names packs (the eight apparition shrines, one of 2–9 monsters a pack, in
@@ -255,7 +270,7 @@ shortened, and insufficient candidate/placement space can produce fewer monsters
 population. Other areas, rarity rolls, life and damage retain their existing behavior; official allocation and
 placement algorithms remain unknown.
 
-- Pack density and magic/rare chances are guesses (§1); so are the mod counts (§5).
+- Pack density (except The Blood Aqueduct's captured factor) and magic/rare chances are guesses (§1); so are the mod counts (§5).
 - Unique map bosses get `MonsterMapBossDifficulty` plus `MonsterMapDifficulty` life and damage percentages
   (`MonsterCatalog.MapBossScaling`; level 83 is ×20.73 life and ×1.15 damage). The area level is the map level here; a
   future map-affix system may add more.

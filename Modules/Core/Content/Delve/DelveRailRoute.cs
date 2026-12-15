@@ -11,6 +11,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
 {
     public sealed record Encounter(string Pack, int X, int Y, int Room = -1, bool Destination = false);
     public IReadOnlyList<Encounter> Encounters { get; init; } = [];
+    public PlacedArmRoom? DestinationRoom { get; init; }
     public string Shape()
     {
         var trip = new DelveJourney(Points, 0);
@@ -97,7 +98,20 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         public void Dispose() { unloaded = true; Cache.Clear(); }
     }
 
-    public static DelveRailRoute? Load(string area, uint seed, string folder = "data")
+    public static DelveRailRoute? Load(string area, uint seed, string folder = "data") =>
+        Load(area, seed, startCell: null, endCell: null, folder);
+
+    /// <summary>Loads a rail segment between two specific checkpoint cells inside an already-loaded terrain window,
+    /// enabling consecutive runs within one mine instance without reloading.</summary>
+    public static DelveRailRoute? LoadSegment(string area, uint seed, byte[] terrain, DelveMine.Point from, DelveMine.Point to, string folder = "data")
+    {
+        var startCell = DelveTerrain.CellOrigin(terrain, from);
+        var endCell = DelveTerrain.CellOrigin(terrain, to);
+        if (startCell is null || endCell is null || startCell == endCell) return null;
+        return Load(area, seed, startCell, endCell, folder);
+    }
+
+    static DelveRailRoute? Load(string area, uint seed, (int X, int Y)? startCell, (int X, int Y)? endCell, string folder)
     {
         var clock = Stopwatch.StartNew();
         try
@@ -105,13 +119,14 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
             var sources = ReadSources();
             if (sources is null) return null;
             var generated = folder == "data" ? ServerLevels.For(area, seed) : null;
-            if (generated is null) return LoadCore(area, seed, folder, null, sources);
+            if (generated is null || startCell is not null || endCell is not null)
+                return LoadCore(area, seed, folder, generated, sources, startCell, endCell);
             var cached = Cache.GetValue(generated, _ => new());
             if (unloaded) Cache.Remove(generated);
             lock (cached)
             {
                 if (cached.Route is not null && cached.Sources == sources) return cached.Route;
-                var route = LoadCore(area, seed, folder, generated, sources);
+                var route = LoadCore(area, seed, folder, generated, sources, null, null);
                 if (route is not null)
                 {
                     cached.Sources = sources; cached.Route = route;
@@ -138,7 +153,8 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         catch (FileNotFoundException ex) when (ex.FileName == name) { return null; }
     }
 
-    static DelveRailRoute? LoadCore(string area, uint seed, string folder, ServerLevels.Level? generated, Sources sources)
+    static DelveRailRoute? LoadCore(string area, uint seed, string folder, ServerLevels.Level? generated, Sources sources,
+        (int X, int Y)? explicitStart = null, (int X, int Y)? explicitEnd = null)
     {
         // client.db's delve_path_* tables (data/delve-paths.json): each mine room's rail graph, by its .arm path.
         string roomsFile = Path.Combine(folder, "walkability", $"{area}_seed{seed}.rooms.json");
@@ -158,6 +174,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         var links = new List<(int A, int B)>();
         var encounters = new List<Encounter>();
         var checkpoints = new List<int>();
+        var railRooms = new List<PlacedArmRoom>();
         int start = -1, end = -1, roomNumber = 0;
         var byPath = sources.ByPath;
         var spawnsOf = sources.Spawns;
@@ -182,22 +199,31 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
                 int index = nodes.Count;
                 indexes.Add(node.Int("index"), index);
                 nodes.Add(((p.X, p.Y), type, roomNumber));
-                if (type.Contains("/DelveNode", StringComparison.Ordinal))
+                if (type.Contains("/DelveNode", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (path.Contains("/entrance_", StringComparison.Ordinal)) start = index;
-                    else if (path.Contains("/encounter_", StringComparison.Ordinal)) checkpoints.Add(index);
+                    if (path.Contains("/entrance_", StringComparison.OrdinalIgnoreCase)) start = index;
+                    else if (path.Contains("/encounter_", StringComparison.OrdinalIgnoreCase)) checkpoints.Add(index);
                 }
             }
             foreach (var link in linksOf[graph])
                 if (indexes.TryGetValue(link.Int("from"), out int a) && indexes.TryGetValue(link.Int("to"), out int b)) links.Add((a, b));
+            railRooms.Add(room);
             roomNumber++;
         }
-        if (ServerLevels.DelveTerrain(seed) is { } terrain)
+        var anchors = start >= 0 ? checkpoints.Prepend(start).ToList() : checkpoints;
+        if (explicitStart is { } fromCell && explicitEnd is { } toCell)
+        {
+            bool InCell(int i, (int X, int Y) at) => nodes[i].At.X >= at.X && nodes[i].At.X < at.X + 25 * 23
+                && nodes[i].At.Y >= at.Y && nodes[i].At.Y < at.Y + 25 * 23;
+            start = anchors.FirstOrDefault(i => InCell(i, fromCell), -1);
+            end = anchors.FirstOrDefault(i => InCell(i, toCell), -1);
+        }
+        else if (ServerLevels.DelveTerrain(seed) is { } terrain)
         {
             bool InCell(int i, (int X, int Y)? at) => at is { } p && nodes[i].At.X >= p.X && nodes[i].At.X < p.X + 25 * 23
                 && nodes[i].At.Y >= p.Y && nodes[i].At.Y < p.Y + 25 * 23;
-            start = checkpoints.Single(i => InCell(i, DelveTerrain.Anchor(terrain, false)));
-            end = checkpoints.Single(i => InCell(i, DelveTerrain.Anchor(terrain, true)));
+            start = anchors.FirstOrDefault(i => InCell(i, DelveTerrain.Anchor(terrain, false)), -1);
+            end = anchors.FirstOrDefault(i => InCell(i, DelveTerrain.Anchor(terrain, true)), -1);
         }
         else if (start >= 0 && checkpoints.Count > 0) end = checkpoints[^1];
         else if (checkpoints.Count >= 2)
@@ -295,8 +321,12 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
                 + (points.Count > 0 ? $" at {points[0]}" : ""));
             return null;
         }
-        return new(points) { Encounters = encounters.Where(e => seed == 1 || e.Room != nodes[start].Room)
-            .Select(e => e with { Destination = e.Room == nodes[end].Room && Distance((e.X, e.Y), nodes[end].At) <= 60 }).ToArray() };
+        return new(points)
+        {
+            DestinationRoom = railRooms[nodes[end].Room],
+            Encounters = encounters.Where(e => seed == 1 || e.Room != nodes[start].Room)
+                .Select(e => e with { Destination = e.Room == nodes[end].Room && Distance((e.X, e.Y), nodes[end].At) <= 60 }).ToArray()
+        };
     }
 
     static bool ClearSegment(byte[] cells, int w, int h, (int X, int Y) from, (int X, int Y) to)

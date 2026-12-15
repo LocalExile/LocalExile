@@ -202,7 +202,11 @@ static partial class QuestobjectsRules
                 if (peerId != 0)
                     await ReplaceOpenedTrickChest(other, peerId, chest, info);
             }
-        byte level = (byte)Math.Clamp(Packs.For(player.Layout.Id)?.AreaLevel ?? ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        byte level = (byte)Math.Clamp(
+            LabyrinthDay.LevelOf(player.Layout.Id, player.Seed) is > 0 and var labLevel
+                ? labLevel
+                : (Packs.For(player.Layout.Id)?.AreaLevel ?? ServerLevels.AreaLevel(player.Layout.Id)),
+            1, 100);
         await DropTrickChestLoot(player, chest, level);
         await SpringTrickChestAmbush(player, chest, level);
         return true;

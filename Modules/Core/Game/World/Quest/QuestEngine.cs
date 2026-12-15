@@ -316,12 +316,13 @@ public static partial class Game
         }
         foreach (string item in dropsCommitted ? [] : QuestDropsOnKill(player, variety.Id))
             await DropQuestItem(player, item, at, m.Label);
-        // A fight of several bosses (Quests.KilledAllRule): its flags once none of them is left alive in the instance.
+        // Use the same instance check for quest flags and the NPC's arrival at the last boss's death site.
+        bool encounterFinished = true;
         foreach (var rule in QuestsOf(player).KilledAllOf(area, variety.Id))
         {
-            bool left;
-            left = player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0);
-            if (!left) await SetQuestFlags(player, rule.Flags);
+            if (AnyKilledAllRemaining(player, rule))
+                encounterFinished = false;
+            else await SetQuestFlags(player, rule.Flags);
         }
         // A boss that forms once these are all dead (Quests.FormsRule: The Depraved Trinity), at its own boss point.
         await FormQuestBosses(player, m, variety.Id, at);
@@ -363,7 +364,14 @@ public static partial class Game
             await Send(player, InstanceChat.ChatLine($"Atlas: {name} unlocked."),
                 $"0x0017 Voidstone slot {stone.Slot} from {m.Label}");
         }
-        if (QuestsOf(player).AppearOnKill(area, variety.Id).Count > 0) await QuestNpcsAppear(player, variety, at);
+        if (encounterFinished && QuestsOf(player).AppearOnKill(area, variety.Id) is { Count: > 0 } appearing)
+        {
+            var bossArea = player.Area;
+            var bossInstance = player.Instance;
+            var bossFrames = player.Frames;
+            await QuestNpcsAppear(player, variety, at);
+            if (appearing.Any(r => r.ReplacesBody)) await RemoveReplacedBody(player, bossArea, bossInstance, bossFrames, m);
+        }
         string? next = area == BossForms.MaelstromArea && variety.Id == BossForms.MaelstromFirst
             ? BossForms.MaelstromSecond : QuestsOf(player).SecondForm(area, variety.Id);
         if (next is not null && Monsters.Find(next) is { Supported: true } form && form.Id == next)
@@ -407,15 +415,22 @@ public static partial class Game
                 }
             }
         }
-        // A room NPC this death frees (Quests.NpcRule.FreedBy): its last Transitionable state (UpdateQuestNpcs, QuestNpcs.cs).
+        // A room NPC this death frees (Quests.NpcRule.FreedBy) or transitions via committed kill flags (minion/merc
+        // kills commit quest flags directly via CommitQuestFlags without going through SetQuestFlags): update both
+        // quest objects/chests and quest NPCs so TransitionedBy NPCs (e.g. Helena climbing out of the vines) and
+        // OpensWith chests update immediately.
         bool frees;
         lock (player.QuestNpcs) frees = player.Character.KilledVarieties.Add(variety.Id) && QuestsOf(player).Frees(area, variety.Id);
         if (frees)
         {
             // The freed NPC stays freed after a relog: KilledVarieties is saved with the character.
             CharacterSaves.AddKilledVarieties(CharacterName(player), [variety.Id]);
-            await UpdateQuestNpcs(player, $"{m.Label} died");
         }
+        IReadOnlyList<string> committedKillFlags = dropsCommitted ? QuestsOf(player).OnMonsterKilled(area, variety.Id) : [];
+        if (committedKillFlags.Count > 0)
+            await UpdateQuestObjectStates(player, committedKillFlags);
+        if (frees || committedKillFlags.Count > 0)
+            await UpdateQuestNpcs(player, $"{m.Label} died");
         if (QuestsOf(player).WatchesClear(area))
         {
             bool alive;
@@ -436,11 +451,7 @@ public static partial class Game
         string area = player.Layout.Id;
         // A fight of several bosses (Quests.KilledAllRule): its flags once none of them is left alive in the instance.
         foreach (var rule in QuestsOf(player).KilledAllOf(area, variety.Id))
-        {
-            bool left;
-            left = player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0);
-            if (!left) await SetQuestFlags(player, rule.Flags);
-        }
+            if (!AnyKilledAllRemaining(player, rule)) await SetQuestFlags(player, rule.Flags);
         if (MapBossFights.Current.Unlock(PersonalStashOf(player), variety.Id, CharacterName(player)) is { } stone)
         {
             if (stone.Flag.Length > 0) await SetQuestFlags(player, [stone.Flag]);
@@ -469,6 +480,11 @@ public static partial class Game
             if (!alive) await SetQuestFlags(player, QuestsOf(player).OnCleared(area, f => ClientHasQuestFlag(player, f)));
         }
     }
+
+    static bool AnyKilledAllRemaining(Player player, Quests.KilledAllRule rule) =>
+        player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
+        || player.Area.DormantMonsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
+        || HeldBackLocked(player).Any(h => Monsters.Find(h.Variety.ToString()) is { } v && rule.Varieties.Contains(v.Id));
 
     // ---- area entry ----
 
@@ -515,7 +531,7 @@ public static partial class Game
             if (at.Count == 0 && scattered.TryGetValue(rule, out var spot)) at = [spot];
             if (at.Count == 0) Console.WriteLine($"[gateway] {player.Connection.Remote} quest chest {rule.ChestType}: no room or tile places it");
             foreach (var o in at)
-                await CreateQuestChest(player, rule, o with { Model = QuestChestModel(o.Type) ?? o.Model });
+                await CreateQuestChest(player, rule, o with { Model = QuestChestPlacedModel(o) });
         }
         foreach (var door in doors) await CreateQuestObject(player, door.Object, door.At);
         foreach (var rule in questObjects)
@@ -554,7 +570,9 @@ public static partial class Game
                 }
                 string flag = rule.Monster is { } monster ? Quests.InstanceFlag("door-kill:" + monster)
                     : Quests.InstanceFlag($"door:{rule.Type}:{at.X},{at.Y}");
-                var obj = new Quests.ObjectRule(rule.Area, rule.Type, flag) { OpensOnUse = rule.Monster is null, GoneWhenTransitioned = true };
+                // A door that opens in place stays, open, after its flag (created transitioned on a later entry).
+                var obj = new Quests.ObjectRule(rule.Area, rule.Type, flag)
+                    { OpensOnUse = rule.Monster is null, GoneWhenTransitioned = !QuestObjectTypes.OpensInPlace(rule.Type) };
                 doors.Add((obj, new(rule.Area, rule.Type, info.Size, flag), at));
             }
         }
@@ -584,12 +602,17 @@ public static partial class Game
     {
         bool done = QuestObjectTransitioned(player, rule);
         // A tile record's virtual model; a room line's object keeps its type's own, or takes the line's without one.
-        string? model = at.Z is not null ? at.Model : info.Model ?? (info.OwnModel ? null : at.Model);
-        return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done).Blob();
+        string? roomModel = string.IsNullOrEmpty(at.Model) ? null : at.Model;
+        string? model = at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? null : roomModel);
+        return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done)
+        {
+            Scale = at.Scale,
+            Flipped = at.Flipped,
+        }.Blob();
     }
 
     static string? QuestObjectModel(GlyphQuest.Placement at, QuestObjectTypes.Info info) =>
-        at.Z is not null ? at.Model : info.Model ?? (info.OwnModel ? info.AnimatedModel : at.Model);
+        at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? info.AnimatedModel : string.IsNullOrEmpty(at.Model) ? null : at.Model);
 
     // Mirrors a TriggerableBlockage quest object's .ao walk and sight hulls on the server while blocked (e.g.
     // Act 5 Ossuary_HiddenDoor's 80x24 secret wall) so server walk/blink estimates never clip through closed doors.
@@ -604,11 +627,11 @@ public static partial class Game
         }
         string? model = QuestObjectModel(at, info);
         if (string.IsNullOrEmpty(model)) return;
-        var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation);
+        var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
         if (barrier.Count == 0) return;
         player.DoorBarriers[id] = barrier;
         if (ServerLevels.HasModelHull(model))
-            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation);
+            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
         else
             player.SightDoorBarriers.Remove(id);
         player.UpdateBarrier();
@@ -835,6 +858,14 @@ public static partial class Game
     }
 
     public static string? QuestChestModel(string type) => ChestModels.GetValueOrDefault(type);
+
+    // A chest placed from a tile record whose Chests.dat model is only a placeholder barrel (ChurchAltar, the Golden Hand
+    // altar in The Crypt: AOFiles Barrel1.ao) shows the tile's own mesh through the record's virtual model, as the Rhoa
+    // Nests do; sending the barrel put a breakable barrel on the altar.
+    static string QuestChestPlacedModel(GlyphQuest.Placement o) =>
+        QuestChestModel(o.Type) is { } own
+        && !(o.VirtualModel && o.Model.Length > 0 && own.StartsWith("Metadata/Chests/Barrels/", StringComparison.OrdinalIgnoreCase))
+            ? own : o.Model;
 
     // A quest chest's Positioned size (Chest.ot object_size 2, blocking).
     public const int QuestChestSize = 1;
@@ -1199,7 +1230,7 @@ public static partial class Game
             await UpdateQuestNpcs(player, $"quest threshold {string.Join(", ", instanceFlags)}");
             await UpdateShownTransitions(player, $"quest threshold {string.Join(", ", instanceFlags)}");
         }
-        // The Harvest: Malachai's first form leaves at its 70% threshold and the gate into the Black Core opens with it
+        // The Harvest: Malachai's first form leaves after Piety’s second cleanse and the gate into the Black Core opens with it
         // (MalachaiEncounter.GateShown); before that the arena behind it is empty and his second form forms there later.
         bool malachaiP1Done = m.Variety?.Id == MalachaiEncounter.MalachaiP1 && player.Layout.Id == MalachaiEncounter.Area
             && instance.SetState(MalachaiEncounter.Act4P1DoneFlag);

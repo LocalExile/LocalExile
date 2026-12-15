@@ -7,6 +7,11 @@ Stash, Nessa and a map device that opens the map device window. The HUD shows th
 opened. The map device runs maps (§5, live 2026-10-20): a map goes into its slots, Activate opens the map's area and
 six portals appear around the device, each taking the player into that map once. Not done yet: the decorations,
 editing, logging in to the hideout, where the player arrives in a map.
+`/hideout` works only from a town, a hideout or a non-combat hub (such as The Rogue Harbour), as in retail. The client
+sends typed `/hideout <name>` as the same 0x16 command 45 (robot 2026-12-10), so it is refused too; inside a hub its
+argument resolves the target like 0x17a (an online character in the same league that the player may visit). Elsewhere
+the client shows ClientStrings `CommandMustBeUsedInTownOrHideout` (S→C 0x0018 ClientStrings, row + 1). The Gateway
+accepts 0x17a only while the area's waypoint object (0x2f00) is in walk-up range.
 
 ```mermaid
 sequenceDiagram
@@ -126,7 +131,11 @@ appears next to the hideout's waypoint. The hideout's waypoint opens the World p
 
 The map device's `.ot`: Targetable `is_map_device = true`, `required_league_quest_flag = "UnlockedMapDevice"`;
 StateMachine `define_shared_state = "opening; active;"` with `per_player_quest_flag_state_opening_1 = "MapDeviceOpening"`
-and `…_active_1 = "MapDeviceActive"`. Clicking it sends C→S 0x24; the server walks there and sends **S→C 0x7b kind 0x2b** (`HideoutMapDeviceScreen` in the screen table at `0x142fd89f0`), which opens the Atlas map device with its four starting map nodes. Kind 5 (`MapDeviceScreen`) opens the older, non-Atlas window; it has no node selection and opens the default layout. The hideout window's slots are Inventories row 13 `Map1` (3 × 2), already registered on login.
+and `…_active_1 = "MapDeviceActive"`. Clicking it sends C→S 0x24; the server walks there and sends **S→C 0x7b kind 0x2b** (`HideoutMapDeviceScreen` in the screen table at `0x142fd89f0`), which opens the Atlas map device with its four starting map nodes. Every hideout object (device, button, bench,
+decoration) is sent with its own type's shared states and timers (`HideoutCatalog.TypeOf` / `SharedTimers`): the Djinn
+devices (`Metadata/MapDevices/DjinnMapDevice/DjinnMapDevice01/DjinnMapDevice01`, `…02/…02`, `…03/…03`) have opening,
+active, cooldown and one `countdown` timer, the Arcane crafting bench four timers, the Kalguuran bench and
+`Hideout/DeliriumObject` one, `VaalZealotSacrificeStairs` two; a StateMachine without the type's timers ends the client with `Buffer Underflow` (#2031). Kind 5 (`MapDeviceScreen`) opens the older, non-Atlas window; it has no node selection and opens the default layout. The hideout window's slots are Inventories row 13 `Map1` (3 × 2), already registered on login.
 
 **Atlas node selection.** A click on a node sends **C→S 0x00e7** (5 bytes: u16 BE WorldAreas HASH16, u8 0x0d). The Gateway maps the HASH16 to an `AtlasCatalog.Layout` and stores it per character; the next generic map key opens that layout. The client refuses to activate an Atlas map unless the normal quest flag **EndGameAvailable** is set ("You do not have the required Quest State to access this area"; live 2026-10-29), so every character gets it, and every map area has it in its WorldAreas EndQuestFlags. It is also the Epilogue's gate and Kitava's Act 10 penalty (QuestStaticRewards 39), so until a character earns it (Kitava) the client gets it only in a hideout and in a map area (`Quests.EndgameOnly`, Game `PlayerQuestFlags`, like ThisIsMyHideout); there, before Kitava, the character panel shows the second −30% that the server's resistances do not count yet.
 
@@ -179,7 +188,9 @@ sequenceDiagram
 **Slots.** Inventories row 13 `Map1` (3 × 2, inventory id 14) is an ordinary grid: items go in and out with the usual
 item messages (13-items.md). The server takes the ItemClasses `Map`, `MapKey` and `MapFragment` there
 (`PlayerInventories.Accepts`). Area-named maps need the item **Map** component (read `0x1423fa9d0`, write
-`0x1423fa920`: u8 +0x19, u8 +0x18, u8 flag, then a u32 HASH32 when the flag is set; the server sends three zeros).
+`0x1423fa920`: u8 +0x19, u8 +0x18, u8 flag, then a u32 HASH32 when the flag is set; the default is three zeros).
+When the base tier is zero, send `01 tier 00` from `MapCreationInformation` if it supplies a tier. Otherwise the
+client can show monster level 1 for a tier 16 legacy map.
 `/item Beach Map` makes one (`MapAtlasBeach`, tier 2). Generic 3.29 maps need the **MapKey** component (read
 `0x1424b5290`: u8 flags, then optional u32/u16/u8; zeros are enough because `MapKeyTierN` names the tier, and the server
 sends one zero byte). `/item Map (Tier 5)` makes a tier-5 map.
@@ -665,7 +676,10 @@ rogue row `0..8`). Player inventories: row `44` (`HeistContractMission`), rows `
 `55` (`HeistBlueprintMission`), and row `56` (`HeistStorage1`). Nine `Metadata/NPC/League/Heist/PlanningNPC` entities
 stand in `ops_1.arm` around the planning table with each rogue's `HeistNPCs.AOFile`. Their object type sets
 `BaseEvents.client_only` and `no_serialise`. The client creates them from the room. Rogue
-unlock league quest flags are `739..744` (`HeistNPCs.__col10`; `736` = `HeistVisitedHub`).
+unlock league flags are `739..744` (`HeistNPCs.__col10`). Flag 736 records a Harbour visit.
+A fresh roster starts with Karst, Tibbs and Isla. On entry to a paid regular contract, use
+`HeistNPCs.HeistNPCsKey` for the sponsor and `__col11` for the minimum area level (50).
+An accompanying recruit has no assigned job, fee, XP share or equipment effects.
 
 Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 
@@ -673,7 +687,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   `9 × 4 × u32 BE` rogue job XP (`+0x04..+0x93`), then trailing reveals in wire order `u8 whakano` (`+0x01`),
   `u8 niles` (`+0x03`), `u8 gianna` (`+0x02`).
 - **S→C `0x023b`** (case `0xb2`, reader `0x141fa3f70`, 5 B): `u8 wingIndex`, `u8 roomTarget` (`0xff` wing, `0xfe`
-  escape route, else room index), `u8 revealerRow`.
+  entire wing, else room index including escape routes), `u8 revealerRow`. The two wing buttons call
+  `0x1404a18b0` with 0 or 1. The second uses `0x141eb1ed0` to sum each remaining reveal in order.
+  `0x141eb1800` seeds the Marker price with the blueprint seed, wing and room index (255 for the wing).
 - **S→C `0x0164`** (case `0x6b`, reader `0x1421aeb30`, 7 B): `u32 BE value`, `u8 kind`. Kind `2` fires instance
   `+0x4ff8` → PC HUD `+0xce8` (`0x140dcc7b0`) → `0x1404c38d0` (Heist alert bar float clamped to `[0, 1]`). Lockdown
   countdown uses S→C `0x0163` with `timerType == 8` (`0x1404c3ad0`; [30](30-hud-signals-and-timers.md) §2).
@@ -681,12 +697,46 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - **C→S `0x027d`** (reveal blueprint, 5 B): `u8 wingIndex`, `u8 roomTarget`, `u8 revealerRow`.
 - **C→S `0x027e`** (confirm blueprint plans, 2 B): empty payload.
 - **C→S `0x027f`** (assign wing crew, `4 + n` B): `u8 wingIndex`, `u8 n`, `n × u8` rogue row (`0xff` empty).
-- Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have `Nodes: 0, Edges: 0` and depend on the unported
-  `HeistPlugin` terrain plugin, so `0x0279` / `0x027e` keep contracts and Markers rather than opening broken portals.
+- Heist biome `.dgr` graphs (`HeistBunker*`–`HeistMansion*`) have zero nodes and edges. Signing checks the crew
+  against the contract jobs. The 3.29.3d picker accepts Karst for Lockpicking 5 before his first job level
+  from XP. Use the listed rogue skill plus equipment for assignments. Adiyah collects the contract or blueprint
+  and Markers on arrival after rechecking the wings, crew and slot. A partially spent Marker stack needs its
+  id in both lists of `0x00bf` (remove and replace) or the old balance stays visible until the next area.
+  Relist the extraction portal with `0x008f` after `0x01ef` or the client can hide it on entry.
+  For revealed wings the planner charges travel per distinct rogue, hiring per job and one Ring cut.
+  On Trial Run (seed 410868117), Karst’s plan cost seven Markers. The guest sees the same operation
+  and pays nothing. Contraband becomes safe on extraction. Each player can earn XP once per wing.
+- The `HeistPlugin` state (2373, factory `0x141d92b30`, reader `0x1424c0ff0`) starts with a little-endian seed,
+  then single-byte generation format, contract row, objective row and wing count. Each wing uses the blueprint
+  reader `0x1424c1bb0`. Per-rogue and area stats follow. A plan with zero wings fails in `0x141f44270`.
+  Format 1 uses the contract or blueprint seed for room placement even when the instance seed differs.
+  A failed branch retries only that wing, preserving obstacle counts and continuing its random sequence.
+  Grand Heists use `0xff` for both contract and objective. Hidden wings keep their blueprint indices while
+  only revealed wings get terrain records. With one revealed wing, Planned Heist matched tile hash 1278981212
+  on 3.29.3d at Mansion seed 1138511438.
+- `HeistContractRules` (row 107) needs S→C `0x02c9` subtype 1 with the local player's `u32 LE` entity id for
+  job controls. Subtype 0 carries the current crew, again with little-endian entity ids (`0x14168e730`).
+  A click on a job icon or the league hotkey sends C→S `0x027a` with the target's `u32 BE` id.
+  A hit on the working rogue can interrupt the job. Equipment can prevent the interruption.
+  Lockdown uses an estimated 22-second starting countdown. Opening a chest during the countdown
+  costs three seconds. Five job rows expose an Aplomb stat. The 25% lockdown penalty is inferred.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
-  `npcCount × u8 HeistNPCs row`. Adiyah's `EndlessHeistContracts` option (`NPCTalkCategory` row 39, `NPCShop` row 37)
-  and contract drops/execution await `HeistContract` item save support and `HeistPlugin` terrain generation.
+  `npcCount × u8 HeistNPCs row`. Smuggler's Caches, Expedition and Ultimatum save one eligible job and no crew.
+  `heist_contracts` in world.db weights the bases. The Atlas modifies equal starting weights for eligible jobs
+  and targets [ESTIMATE]. A bare base has no playable job or objective. Adiyah's
+  `EndlessHeistContracts` option (NPCTalk 2424) belongs to the separate event.
+
+Heist finales use the arena room’s own mapboss points. The crew and arena actors are shared.
+For timing, use the cast and cooldown from each granted effect and the contact events in its
+`monster_contact_clips` profile. For example, Darnaw’s 5 s wave starts at 1.318 s and moves
+at 2.671 s. Kurai’s execution takes 6 s. The last twin waits at 1% life only when Kurai can
+perform the action. Changing stance and using its first skill in the same frame can make the
+client resolve the skill against the previous weapon. Send the first action on a later frame.
+Kurai's two earlier meetings use each dialogue cue's audio duration. Their clocks continue on
+reload, as does the final execution. The supplied data has no server AI script. The life floor,
+Nashta’s half-life charge, Tarollo’s thresholds, attack priorities, scatter and the interpretation
+of Darnaw’s MoveDaemon offsets are estimates.
 
 ### Horticrafting Station (recipe browser and execution)
 
@@ -702,7 +752,7 @@ After a request the client sets the panel's pending flag and ignores slot/item c
 
 `HarvestCrafting` loads all 74 rows and their exact costs: `LifeforceType` 1/2/3 is Wild/Vivid/Primal Crystallised Lifeforce (`HarvestSeedRed`/`Green`/`Blue`), plus `SacredCost` of Sacred Crystallised Lifeforce (`HarvestSeedBoss`). `ItemMoves.HarvestAtStation` validates the item and every cost before the first write, pays from the main inventory first and the rest from the personal stash, and commits the item and payments in one Saves transaction. A refusal spends nothing. Inventory/stash changes and the changed item in row 43 go out as 0xbf updates, like the ordinary bench.
 
-Implemented recipes are `reroll_with_mod` (a rare item reforged with at least one modifier carrying the requested Tags.dat tag), `reroll_with_current_tags_affinity_multiplier` (reforge weighted by tags the current affixes share; the client's 900 / -90 is a local 10× / 0.1× weighting, not an official probability), `remove_type_and_add_type_mod` (remove one random removable affix, then add the tagged affix), and `convert_mod` (replace a modifier's ModType group with the reversed recipe's same-tier group, for example ColdResistance → FireResistance). The last uses ModType.dat names (`ModTypeKey`), not Mods.dat ids. Corrupted, mirrored and unidentified items and items with bench metamods are refused.
+Implemented recipes are `reroll_with_mod` (a rare item reforged with at least one modifier carrying the requested Tags.dat tag), `reroll_with_current_tags_affinity_multiplier` (reforge weighted by tags the current affixes share; the client's 900 / -90 is a local 10× / 0.1× weighting, not an official probability), `remove_type_and_add_type_mod` (Augment: add the tagged affix first, so an item with no open slot for one is refused, then remove one random other removable affix, never the added one), and `convert_mod` (replace a modifier's ModType group with the reversed recipe's same-tier group, for example ColdResistance → FireResistance). The last uses ModType.dat names (`ModTypeKey`), not Mods.dat ids. Corrupted, mirrored and unidentified items are refused. These four obey metamods instead of refusing them (poewiki Harvest crafting: "Harvest crafts will obey metamods"): a side locked by Prefixes/Suffixes Cannot Be Changed is kept by the reforges and Augment's removal and is never converted, and Cannot Roll Attack/Caster Modifiers filters what they add: the tag reforge and Augment read it from the item before the craft (poewiki Metamod: respected; for Augment "respected when adding, ignored when removing"), the affinity reforge only while its craft survives (poewiki: only with Suffixes Cannot Be Changed). A conversion does not apply it to the mod it makes. The influence recipes still refuse metamods, as their client validators do.
 
 The other commands are handled too (`HarvestCrafting.Operation`): influence rerolls (`reroll_influence_types`, `reroll_with_influence_mod`), stack and set exchanges (`exchange_essences_for_other_essence_of_same_tier`, `exchange_item_in_set_for_other_item_in_set`), divination-card rerolls and gambles, corrupted-map rerolls, gem recolours and lenses, and the enchantments (`add_enchant_to_class`), including the weapon and body armour quality enchantments whose effect is in [13](13-items.md) §2. A row whose command or data the server cannot read stays unsupported and spends nothing.
 
@@ -1038,11 +1088,19 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0xffff` = default);
     persisted in the hideout save and reported by `/save_hideout`. 3.29.3c has no `S→C 0x255` handler because the
     client starts local track playback in `0x140bb7f57` before sending (re-entry replay is not wired).
-  - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component reads
-    0 bytes (`0x1400ecff0`). Clicking opens `S→C 0x7b` kind `0x49` (`0x140dcb9c0`); `C→S 0x67` (14 bytes, writer
-    `0x141f973b0`, sender `0x140705a40`: u32 object, u32 cursor inventory, u32 item) places/swaps a cursor item, and
-    `C→S 0x68` (7 bytes, writer `0x141f96e50`: u32 object, u8 flag) toggles or reclaims it. Stored items are strictly
-    league-scoped in the account's league stash, reject quest items, and block reclaiming/resetting while occupied.
+  - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component is
+    read by `0x141e6bf30` (vtable `0x1435b39c8` slots 17 and 20 thunk to slot 22; `ClientItemDisplayCase`'s
+    `0x1400ecff0` is the empty one): `u8 flags`, bit0 an unframed `Item` payload follows (reader `0x1421f2d00`), bit1 a
+    WStr32, bit2 (`+0x198`) the item was placed in another league, so the window offers "Destroy Item" instead of "Take
+    Item" (`0x1406e3590`; the edit check `0x141e6c1e0` is hideout ownership only). A create without the byte underflows
+    and the hideout cannot load. `S→C 0x2bc` updates the component (`InstanceEntities.ItemDisplayCaseUpdate`). Clicking
+    opens `S→C 0x7b` kind `0x49` (`0x140dcb9c0`); `C→S 0x67` (14 bytes, writer `0x141f973b0`, sender `0x140705a40`: u32
+    object, u32 cursor inventory, u32 item) places/swaps a cursor item, `C→S 0x68` (7 bytes, writer `0x141f96e50`: u32
+    object, u8 flag) takes it back with flag 0 (flag 1 not seen used), and `C→S 0x69` (6 bytes: u32 object) is "Destroy
+    Item" after its typed confirmation. A case holds one item, kept in the league stash (or guild case league) it was
+    placed in; a case holding another league's item refuses a placement until that item is destroyed. Quest items are
+    refused, and reclaiming/resetting is blocked while a case is occupied. All three mutations require the editor
+    to have opened that case and to remain within reach.
 - **Horticrafting Ctrl + click, bench close, and recipe unlock notifications.**
   - `C→S 0xf8` (8 bytes, writer `0x141f993f0`, sender `0x14216eb70`): `u32 BE item id`, `u8 fromExpanded`, `u8 intoStation`
     quick-moves an item between carried inventory and `HarvestCraftingItem` (row 43).
@@ -1051,7 +1109,8 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `C→S 0x2b1` (4 bytes, writer `0x141f9a380`, sender `0x140c40b80`): `u8 flags`, `u8 uiKind` (`0x33` crafting bench);
     clears the open bench state and removes the bench balance inventory view.
   - Flipping a `RecipeUnlockDisplay.RecipeId` league quest flag bit `0 → 1` via `PlayerLeagueQuestFlagsUpdate` triggers
-    the client's native recipe unlock toast (`0x140d6d030` → `0x1402a7210`), paired with `S→C 0x01d6` (`Mods.HASH32`).
+    the client's native recipe unlock banner (`0x140d6d030` → `0x1402a7210`). It displays `RecipeUnlockDisplay.Description`.
+    A separate mod award (`0x01d6`) uses `CraftingBenchOptions.Name`. An empty name leaves `{0} Craft Received` on screen.
 - **Atlas endgame deltas, Scrying, Primordial Altar HUD, Vault Pass, and Delve live sync (3.29.3c).**
   - `S→C 0x01a5` (4 bytes, read `0x1421b09f0`): `u8 regionIndex`, `u8 upgraded` toggles one Voidstone T16 quadrant bit incrementally.
   - `S→C 0x7b` kind `0x13` (`0x14216a456` → `0x140dcb750`: `a = 1`, `b = sourceObjectId`) opens the Atlas in Scrying mode; `C→S 0x01a7` (10 bytes: `u16 BE fromAreaHash`, `u16 BE toAreaHash`, `u32 BE objectId`) sets the destination map to use the source map’s divination-card pool.
@@ -1065,3 +1124,18 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `S→C 0x012a` (read `0x1421ad220`): `u16 BE mapCompletionCount`, `WStr passId`, `u8 purchased`, `u8 active`, `u8 trackFlags`, `u64 LE unlockedMask`, `u64 LE claimedMask`, `u8 hasUnclaimedRewards` (Atlas Vault Pass).
   - Delve live updates: `S→C 0x0227` (6 bytes: `u32 BE azurite`), `S→C 0x022c` (`u16 BE count`, `count × 4×i32 BE` chart delta), `S→C 0x0242` (`u8 count`, `count × 4×i32 BE` confirmed Crawler route echo after `C→S 0x0241`).
   - Labyrinth Divine Font (`LabyrinthBlessingBench`): `S→C 0x007b` kind 7 (`LabyrinthCraftingWindow` in the screen table `0x142fd89f0`) opens the window; `0x0246` only fills it. `S→C 0x0246` (read `0x1421b43b0`: `u8 count`, `count × u16 BE LabyrinthCraftOptions.HASH16`, `u8 remainingUses`), `S→C 0x02a2` (read `0x141fa8860`: `u64 LE count`, `count × item.Wire()`), `C→S 0x0247` (`u16 BE optionHash16`), `C→S 0x0245` (`u8`), `C→S 0x02a3` (`u8 index`); gem slot is `StrMasterCrafting` (inventory row 16, `0x140bcbd36`).
+
+### Expedition Logbooks, explosives, and vendors (3.29.3c/d)
+
+- **Logbook activation (`C→S 0x00d9`) and `ExpeditionPlugin` (`0x086a`).**
+  - Dannig's Expedition Map UI opens via `S→C 0x007b` kind `0x3b` (hideout-only, gated on `ThisIsMyHideout` `QuestFlags[717]`), bound to `ExpeditionMapMission` (inventory row 41, quick-moved via `C→S 0x00ff`).
+  - `C→S 0x00d9` (3 bytes, class `0x14346cd80`, writer `0x140e27920`, sender `0x140486800`): `u8 areaIndex` (`0..2` into `ExpeditionSaga.Areas`). Server consumes the Logbook from row 41, opens 6 `MultiplexPortal` portals around Dannig with `PortalVariation = 169` (`S→C 0x008f`), attaches `ExpeditionPlugin` (`0x086a`) state `[(byte)((faction << 2) | 0x02), 0x00]` (bit 1 = Logbook mode, driving `0x141f3cbb0` boss + subterranean rolls and `0x141f3d4d0` subareas), attaches `Ruleset 116` (`ExpeditionRules`), and passes all chosen area implicits (including `Stat 14744` boss and `Stat 14803` extra features) plus explicit Logbook mods in `0x1d`.
+- **Explosive undo (`C→S 0x02ca` action `0x02`).**
+  - `ClientExpedition` has only two `C→S 0x02ca` inner actions: `0x00` Place Explosive (`10B`: `u8 0x00, i32 LE x, i32 LE y, u8 remainingBeforePlace`) and `0x02` Undo Last Explosive (`0x14169b0f0`, `2B`: `u8 0x02, u8 remainingBeforeUndo`; there is no action `0x01` or clear-all packet).
+  - Server responds with `S→C 0x02c9` `case 1` (`Placed(newEnd, remaining)`) and `case 3` (`Summary`), despawning the undone explosive, poles, and fuses.
+- **Native Expedition vendor windows (`S→C 0x008c`), refresh (`0x0171`), Tujen haggle (`0x0176`/`0x0177`/`0x0178`), Rog deals (`0x0172`/`0x00da`), and Dannig discounts (`0x0173`).**
+  - `S→C 0x008c` resolves `windowKind` (`1` Tujen Haggle, `2` Rog Deal, `3` Gwennen Gamble, `4` Dannig Exchange) from `NPCs.ShopSet → NPCShopSets → NPCShop.__col1` (not from `0x008c`'s `u16 value`, which stays `0`). Stock tabs go beforehand via `S→C 0x00c0` under `NpcShops.Manager` with per-item `Item.Price` artifact costs.
+  - `C→S 0x0171` (2 bytes, class `0x1431768d8`, writer `0x140911160`, sender `0x140756560`): refresh open Expedition vendor stock (deducts 1 `ExpeditionNPCs.RerollItem`, resends `0x028a` + `0x00c0` + `0x008c` + vendor-specific state).
+  - **Tujen**: `S→C 0x0176` (11 bytes, reader `0x1421b6220`, case `0x73`: `u64 LE moodBitmask, u8 pad`) syncs 16 × 4-bit slot patience nibbles; `C→S 0x0177` (11 bytes, writer `0x141fa4610`, sender `0x14074cd10`: `u32 BE itemId, u8 (qty<<1)|confirm, u32 BE offerAmount`) submits an offer; `S→C 0x0178` (8 bytes, or 12 when `status == 2`, reader `0x1421b6390`, case `0x74`: `u8 status [0 Accepted, 1 Retry, 2 Counter, 3 Refused], u16 BE bitShift, u8 newNibble, u8 slotX, u8 slotY [, u32 BE counterPrice]`) replies (send `0x0178` `status=2` before `0x00bf` price update).
+  - **Rog**: clicking a shop item sends `C→S 0x008a` (`Extra = 0`), placing it into inventory row 42 (`ExpeditionDeal1`, guarded against manual moves) and sending `S→C 0x0172` (10 bytes, reader `0x1421b6630`, case `0x6f`: `u32 BE currencyHash, u16 BE cost, u8 dealRow [0..81], u8 flags [bit 0 final, bit 1 newOffer, bit 2 freshAlt, bit 3 canSkip]`). `C→S 0x00da` (3 bytes, writer `0x141fa47f0`: `u8 (action<<1)|flag`; `0x00` Take, `0x02` Upgrade / Upgrade & Take, `0x04` Skip) advances or finishes the craft.
+  - **Dannig**: `S→C 0x0173` (`3 + 8*count` bytes, reader `0x1421b67c0`, case `0x70`: `u8 count, count × {u32 LE itemId, u8 discountPct, u8[3] 0}`) supplies per-offer artifact discount percentages (`cost = qty - (qty * discountPct) / 100`, capped at 50,000 owned artifacts); stackable exchanges send `C→S 0x008a` with `Extra = chosenQty`.

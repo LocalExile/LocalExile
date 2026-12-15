@@ -20,6 +20,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     public const double RecentlySeconds = 4;
 
     public Charges.State State { get; } = state ?? new();
+    internal Player? Owner { get; init; }
     public ChargeDegeneration Degeneration { get; } = new();
     internal Func<DamageTakenWindow>? DegenerationDamageTime { get; init; }
     public void SettleDegeneration(double now) => Degeneration.Advance(now, this, movingSeconds ?? ((_, _) => 0),
@@ -30,6 +31,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     readonly int[] applied = new int[3];
     Charges.Shown[] shown => State.Presented;
     Dictionary<uint, int> observed = [];
+    Dictionary<uint, int>? spare;
+    bool observedOnce;
     double lastStep = double.NaN;
     // The gained charges as the session last left them (State.Held): a lower count at the next step is a loss someone
     // else made (a skill's State.Lose), which the loss triggers count too.
@@ -76,8 +79,9 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         get
         {
             if (Pending || Holds) return true;
-            for (int i = 0; i < ChargeGains.Periodics.Count; i++)
-                if (Observed(ChargeGains.Periodics[i].Stat) != 0) return true;
+            var periodics = ChargeGains.PeriodicsFor(Owner);
+            for (int i = 0; i < periodics.Count; i++)
+                if (Observed(periodics[i].Stat) != 0) return true;
             return false;
         }
     }
@@ -98,22 +102,50 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     /// </summary>
     public void Observe(Func<uint, int> get)
     {
-        SettleDegeneration(clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep));
-        var seen = new Dictionary<uint, int>();
+        double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
+        SettleDegeneration(now);
+        // A projectile hit can observe all charge stats before the very next hit. Readers
+        // still need the last complete set during the scan, including a nested observation.
+        var seen = spare ?? new Dictionary<uint, int>(observed.Count);
+        spare = null;
+        seen.Clear();
         int Record(uint name) => seen[name] = get(name);
+        bool preservedAny = false;
         foreach (var type in Charges.Types)
         {
-            limits[(int)type] = ChargeMaxima.LimitsOf(type, Record, State.Held(type));
+            int i = (int)type;
+            var previous = limits[i];
+            bool wasConverted = observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0;
+            bool nowConverted = Record(Charges.ConversionFlag(type)) != 0;
+            var next = ChargeMaxima.LimitsOf(type, Record, State.Held(type));
+            if (observedOnce && Owner is not { PlayerLife: 0 } && wasConverted == nowConverted && next.Minimum < previous.Minimum)
+            {
+                int liveHeld = State.Held(type) > 0 && now < State.ExpiresAt(type) ? State.Held(type) : 0;
+                int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)), 0, Math.Max(0, next.Maximum));
+                if (droppedMinimum > next.Minimum && liveHeld <= droppedMinimum)
+                {
+                    if (type == ChargeType.Frenzy && droppedMinimum > State.Held(type))
+                        next = ChargeMaxima.LimitsOf(type, Record, droppedMinimum);
+                    if (State.PreserveDroppedMinimum(type, previous, next, now))
+                    {
+                        expected[i] = State.Held(type);
+                        preservedAny = true;
+                    }
+                }
+            }
+            limits[i] = next;
             Record(ChargeGains.ToMaximumStat(type));
-            Record(Charges.ConversionFlag(type));
             Record(Charges.MinimumConversionFlag(type));
         }
-        foreach (var p in ChargeGains.Periodics) Record(p.Stat);
+        observedOnce = true;
+        foreach (var p in ChargeGains.PeriodicsFor(Owner)) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
         Record(Stat.EnduranceOnlyConduit);
+        spare = observed;
         observed = seen;
+        if (preservedAny) Woken?.Invoke();
     }
 
     int Observed(uint name) => observed.GetValueOrDefault(name);
@@ -190,7 +222,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         StepWithActiveRules(now, stats, weapon, alive, moving, inTown, rng, mineDetonatedRecently, channelling, null);
 
     internal StepResult StepWithActiveRules(double now, Func<uint, int>? stats, Func<WeaponProfile> weapon, bool alive, bool moving,
-        bool inTown, Random rng, bool mineDetonatedRecently, bool channelling, ItemEffectRules.ActorActiveRules? activeRules)
+        bool inTown, Random rng, bool mineDetonatedRecently, bool channelling, ItemEffectRules.ActorActiveRules? activeRules,
+        bool channellingSpell = false)
     {
         var log = new List<string>();
         double elapsed = double.IsNaN(lastStep) ? 0 : Math.Max(0, now - lastStep);
@@ -205,7 +238,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             while (stats is not null && events.TryDequeue(out var e)) ApplyEvent(e, now, stats, weapon, rng, log, activeRules);
             if (!inTown)
                 foreach (var gain in timers.Advance(elapsed, Observed, now - LastHitAt <= RecentlySeconds, moving, rng,
-                             mineDetonatedRecently, type => now - lastLost[(int)type] <= RecentlySeconds, channelling))
+                             mineDetonatedRecently, type => now - lastLost[(int)type] <= RecentlySeconds, channelling,
+                             ChargeGains.PeriodicsFor(Owner), channellingSpell))
                     Apply(gain, now, rng, log);
         }
         return Finish(now, log, rng);
@@ -298,6 +332,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     {
         SettleDegeneration(now);
         observed[Stat.KeystoneQuietMight] = stats(Stat.KeystoneQuietMight);
+        foreach (var type in Charges.Types)
+            observed[ChargeGains.ToMaximumStat(type)] = stats(ChargeGains.ToMaximumStat(type));
         observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
         observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
@@ -315,6 +351,11 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         if (e is ChargeEvent.Hit { Primary: true, Skill: { } skill }
             && skill(Stat.FrenzyConsumeChargesToOnslaughtForMsPerCharge) is > 0 and var perCharge)
             FrenzyOfOnslaughtHit(now, perCharge, rng, log);
+        if (e is ChargeEvent.RuleGain ruleGain)
+        {
+            Apply(ruleGain.Gain, now, rng, log);
+            return;
+        }
         IReadOnlyList<ChargeGains.Rule> rules;
         if (ItemEffectRules.Enabled && activeRules is not null
             && e is not (ChargeEvent.Hit { Skill: not null } or ChargeEvent.Kill { Skill: not null } or ChargeEvent.Stun { Skill: not null }))
@@ -326,7 +367,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
                 return;
             rules = active;
         }
-        else rules = ItemEffectRules.Enabled ? ItemEffectRules.Current.PlayerCharges(e) : ChargeGains.LegacyRules(e);
+        else rules = ItemEffectRules.Enabled ? ItemEffectRules.For(Owner).PlayerCharges(e) : ChargeGains.LegacyRules(e);
         rollBuffer.Clear();
         ChargeGains.RollInto(e, stats, weapon(), rng, rules, rollBuffer);
         for (int i = 0; i < rollBuffer.Count; i++) Apply(rollBuffer[i], now, rng, log);
@@ -446,8 +487,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         if (gain.Count > 0 && l.Maximum > 0 && !Converted(gain.Type))
         {
             gained?.Invoke(gain.Type, now);
-            if (!gain.Shared && now2 > l.Minimum && (Observed(Stat.KeystoneConduit) != 0
-                || gain.Type == ChargeType.Endurance && Observed(Stat.EnduranceOnlyConduit) != 0))
+            if (!gain.Shared && now2 > l.Minimum)
                 ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +

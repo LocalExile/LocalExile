@@ -22,6 +22,7 @@ public static partial class Game
         bool hasTargetConditions = required || inputs.Conversion.HasRandomElementGain
             || HasSpiderDamage(inputs.Get) || HasTypedTargetDamage(inputs.Get)
             || !inputs.Secondary && HasStormfireFlatDamage(inputs.Get)
+            || inputs.Melee && inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0
             || HasConditionalHitDamage(inputs) || HasLocalTargetDamage(local)
             || TargetStateModifiers.HasAnyHitModifier(inputs.Get, local);
         if (!hasTargetConditions && !forMarkedTarget) return null;
@@ -56,14 +57,22 @@ public static partial class Game
         bool ignited = false, bool bleeding = false, bool lowLife = false)
         => SpiderDamageProfile(source, webs, blinded, ignited, bleeding, lowLife, maimed: false);
 
+    // A volley crossing the same wall has the same added fire on many targets. Keep one
+    // deterministic calculation per frozen release. Apply every hit hook and ailment roll.
+    readonly record struct WallInputs(TargetContact Contact, int Webs, bool Blinded, bool Ignited,
+        bool Bleeding, bool LowLife, bool Maimed, bool Close);
+    sealed record WallProfile(WallInputs Inputs, DamagePacket Hit, List<(uint Stat, int Value)> Rows);
+    static readonly RuleTable<SpiderDamageSource, WallProfile> WallProfiles = new();
+
     internal static PlacedSkills.DamageProfile SpiderDamageProfile(SpiderDamageSource source, int webs, bool blinded,
         bool ignited, bool bleeding, bool lowLife, bool maimed, bool close = false, TargetContact contact = default,
-        bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null)
+        bool hitOnly = false, TargetStateEffects? evaluatedEffects = null, Random? random = null,
+        DamageType? ailmentSourceType = null, int physicalAsExtraFire = 0)
     {
-        int RawStat(uint key) => source.Stats.GetValueOrDefault(key);
+        Func<uint, int> rawStat = key => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
-        int Get(uint name) => TypedTargetDamageStat(RawStat, name, ignited, bleeding, lowLife, attack, blinded);
-        var target = TargetModifiers(RawStat, lowLife, maimed && attack, close && source.Melee && !source.Secondary,
+        int Get(uint name) => TypedTargetDamageStat(rawStat, name, ignited, bleeding, lowLife, attack, blinded);
+        var target = TargetModifiers(rawStat, lowLife, maimed && attack, close && source.Melee && !source.Secondary,
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
         var targetEffects = evaluatedEffects ?? (default(TargetStateEffects) with
@@ -90,10 +99,22 @@ public static partial class Game
             return name == Stat.ProjectileDamagePlusPct ? ActorScale.Saturate(value + source.ProjectileAttackHitIncrease) : value;
         }
         var conversion = targetEffects.ApplyConversionGain(source.Conversion.WithAdditionalGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire));
+        conversion = conversion.WithAdditionalGain(DamageType.Physical, DamageType.Fire, physicalAsExtraFire);
+        bool reuse = physicalAsExtraFire == 0 && !contact.AddedFire.IsZero && attack && source.Projectile && !hitOnly
+            && !targetEffects.HasDamageModifiers && !conversion.HasRandomElementGain
+            && ailmentSourceType is null && !Quantities.HasOverrides;
+        WallProfile? previous = null;
+        WallInputs inputs = default;
+        if (reuse)
+        {
+            inputs = new(contact, webs, blinded, ignited, bleeding, lowLife, maimed, close);
+            if (WallProfiles.TryGetValue(source, out var found) && found.Inputs == inputs)
+                previous = found;
+        }
         if (conversion.HasRandomElementGain) conversion = conversion.ResolveRandomElement(random ?? Random.Shared);
         var hitGet = WeaponAttributeDamage.Read(source.Armed ?? (attack && WeaponAttributeDamage.Armed(
             Get(source.OffHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType))), HitStat);
-        var hit = PlayerHitDamage.Resolve(hitRaw, hitGet, conversion, spell: !source.Attack && !source.Secondary,
+        var hit = previous?.Hit ?? PlayerHitDamage.Resolve(hitRaw, hitGet, conversion, spell: !source.Attack && !source.Secondary,
             melee: source.Melee, area: source.Area, projectile: source.Projectile, supportModifiers: source.Modifiers,
             skillTypes: source.Types, secondary: source.Secondary, wieldingWand: source.WieldingWand,
             retaliation: source.Attack && source.Types.Contains(120),
@@ -101,6 +122,7 @@ public static partial class Game
             wieldingBow: source.Attack && source.Bow, additional: targetEffects.CombineIncreases(source.WeaponTypedIncreases),
             trackPhysicalOrigin: source.Melee && !source.Secondary
                 && Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0);
+        var baseHit = hit;
         if (source.Attack)
         {
             hit = RageStats.ApplyAttack(hit, Get);
@@ -124,6 +146,9 @@ public static partial class Game
         var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee)
         {
             WeaponStats = source.Local,
+            TargetBleeding = bleeding,
+            CapturePoisonAgainstVines = true,
+            AilmentSourceType = ailmentSourceType,
             PoisonOnlyIncrease = contact.PoisonOnlyIncrease,
             TargetIncreases = targetEffects.AilmentIncreases,
             BleedIncreased = targetEffects.BleedIncreased,
@@ -132,13 +157,16 @@ public static partial class Game
             IgniteIncreased = targetEffects.IgniteIncreased,
         };
         long ailmentIncreased = increased + target.AilmentIncrease + targetEffects.AilmentIncreased;
-        var rows = AilmentPanelStats.Compute(context, raw, conversion, Get, ailmentIncreased);
+        // An attack hook can install a formula override between the hit and its ailments.
+        bool keepRows = reuse && !Quantities.HasOverrides;
+        var rows = keepRows && previous is not null ? previous.Rows
+            : AilmentPanelStats.Compute(context, raw, conversion, Get, ailmentIncreased);
+        if (keepRows && previous is null) WallProfiles.AddOrUpdate(source, new(inputs, baseHit, rows));
         var owner = source.Owner ?? Program.ActingPlayer.Value;
         var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, conversion, Get, Get,
             ailmentIncreased, player: owner), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
         var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner);
-        poison = poison with { Min = poison.Min * source.PoisonFactor, Max = poison.Max * source.PoisonFactor,
-            CriticalMin = poison.CriticalMin * source.PoisonFactor, CriticalMax = poison.CriticalMax * source.PoisonFactor };
+        poison = poison.ScaleDamage(source.PoisonFactor);
         var bleed = source.Attack ? BleedSettings(rows, hand, Get, source.Local, source.Melee, source.Bow,
             projectileAttack: source.Projectile, player: owner) : MonsterIgnites.Settings.None;
         double ailmentMore = target.AilmentMore * source.ReleaseAilmentMore * targetEffects.GeneralMoreFactor;

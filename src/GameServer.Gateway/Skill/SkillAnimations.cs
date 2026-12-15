@@ -240,7 +240,7 @@ public static class SkillAnimations
     /// with the action's sequence); null when its .act has no stances or no pool for the row.</summary>
     public static SkillCatalog.MonsterClipContact? StanceClip(string varietyId, string stance, string key, ushort sequence)
     {
-        if (!Stanced.TryGetValue(varietyId, out var pools)) return null;
+        if (!Stanced.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pools)) return null;
         if (!(stance.Length > 0 && pools.TryGetValue($"{stance}/{key}", out var pool)) && !pools.TryGetValue(key, out pool)) return null;
         Span<uint> weights = pool.Length <= 32 ? stackalloc uint[pool.Length] : new uint[pool.Length];
         weights.Fill(1);
@@ -248,7 +248,7 @@ public static class SkillAnimations
     }
 
     /// <summary>Whether the variety's .act has stances (monster_stances lists it).</summary>
-    public static bool IsStanced(string varietyId) => Stanced.ContainsKey(varietyId);
+    public static bool IsStanced(string varietyId) => Stanced.ContainsKey(MonsterCatalog.TimingId(varietyId));
 
     static List<string> StanceNames = [];
 

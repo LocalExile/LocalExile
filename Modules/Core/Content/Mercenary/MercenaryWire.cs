@@ -24,6 +24,16 @@ public static class MercenaryWire
     /// <summary>The mercenary's client Functions (S→C 0x285) called after the talk opens and the countdown starts.</summary>
     public const string TalkFunction = "merc_enemyinspect_dialogue", CountdownFunction = "merc_leaving_dialogue";
 
+    /// <summary>The other voice Functions every class .ot (MercenaryWitch1.ot ...) defines; each picks its class's line (and the
+    /// Mysterious Diver's and the Warpriest of the Ruckus's own voices by IsMercenaryBuild), rolls its own chance and plays the
+    /// line from the mercenary. Mercenary.ot calls the state-driven ones itself (BattleStart at encounter_state 7, PlayerKill at
+    /// 3, JoinParty at 4, TakeItem at 5, Banish at 6, Rehire at hired_state 5, Dismiss at 6); the server calls these.</summary>
+    public const string ApproachFunction = "player_approaches", LeavingFunction = "merc_leaving_dialogue",
+        FriendInspectFunction = "merc_friendinspect_dialogue", WinHireFunction = "merc_win_hire_dialogue",
+        EnemyCombatFunction = "merc_enemycombat_dialogue", FriendCombatFunction = "merc_friendcombat_dialogue",
+        KillUniqueFunction = "merc_killunique_dialogue", ChangeGearFunction = "merc_changegear_dialogue",
+        ReserveFunction = "merc_reserve_dialogue", InviteFunction = "merc_invite_dialogue", RehireFunction = "merc_rehire_dialogue";
+
     /// <summary>Rematch with Should Recruit = 1, C→S 0x2ca payload for ruleset 0xa1.</summary>
     public static readonly byte[] DuelChoice = [0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00];
 

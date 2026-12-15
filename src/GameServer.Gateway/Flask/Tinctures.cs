@@ -122,6 +122,12 @@ public static class Tinctures
     /// down to two decimals. Quality is a separate "more" multiplier: a 20% quality Horticultural (22% increased effect)
     /// Prismatic Tincture shows its 100% implicit as 146%. Path of Building computes it the same way (CalcPerform
     /// calcTinctureMods).</summary>
+    static readonly string[] s_tinctureEffectMultiplierInputs = ["increased", "quality"];
+    static readonly string[] s_tinctureDebuffIntervalInputs = ["base_sec", "inc_pct", "warden_more", "virt_more"];
+    static readonly string[] s_tinctureCooldownSecondsInputs = ["base_sec", "local_cd", "char_cd"];
+    static readonly string[] s_tinctureBurnPerSecondInputs = ["stacks", "max_resource", "ignored_stacks"];
+    static readonly string[] s_tinctureCooldownRemainingInputs = ["until", "now"];
+
     public static double EffectMultiplier(Item item, IReadOnlyDictionary<uint, int> local, Func<uint, int> character,
         int emptyFlaskSlots = 0, bool highToxicity = false, bool usedLifeFlaskRecently = false, bool usingFlask = false)
     {
@@ -134,7 +140,9 @@ public static class Tinctures
             + (!usingFlask ? character(Stat.TinctureEffectPlusPctWhileNotUsingFlask) : 0);
         // Whole percent of the product: integer division rounds it down, with no floating-point remainder.
         long percent = Math.Max(0, 100 + increased) * (100L + item.Quality) / 100;
-        return percent / 100.0;
+        double code = percent / 100.0;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("tincture_effect_multiplier", code, s_tinctureEffectMultiplierInputs, [increased, item.Quality]);
     }
 
     /// <summary>All non-local stats of a tincture item, scaled by its tincture effect multiplier (flag stats stay unscaled).</summary>
@@ -160,20 +168,29 @@ public static class Tinctures
     {
         if (local.GetValueOrDefault(Stat.LocalCannotGenerateToxicityStacksOverTime) != 0)
             return double.PositiveInfinity;
-        double increased = Math.Max(0.1, (100.0 + local.GetValueOrDefault(Stat.LocalTinctureToxicityRatePlusPct)
-            + character(Stat.TinctureToxicityRatePlusPct) + character(Stat.VirtualTinctureToxicityRatePlusPct)) / 100.0);
-        double more = Math.Max(0.0, (100.0 + character(Stat.WardenTinctureToxicityRatePlusPctFinal)) / 100.0)
-            * Math.Max(0.0, (100.0 + character(Stat.VirtualTinctureToxicityRatePlusPctFinal)) / 100.0);
+        long incPct = (long)local.GetValueOrDefault(Stat.LocalTinctureToxicityRatePlusPct)
+            + character(Stat.TinctureToxicityRatePlusPct) + character(Stat.VirtualTinctureToxicityRatePlusPct);
+        int wardenMore = character(Stat.WardenTinctureToxicityRatePlusPctFinal);
+        int virtMore = character(Stat.VirtualTinctureToxicityRatePlusPctFinal);
+        double increased = Math.Max(0.1, (100.0 + incPct) / 100.0);
+        double more = Math.Max(0.0, (100.0 + wardenMore) / 100.0) * Math.Max(0.0, (100.0 + virtMore) / 100.0);
         double rate = Math.Max(0.1, increased * more);
-        return Math.Max(0.05, def.DebuffIntervalSeconds / rate);
+        double code = Math.Max(0.05, def.DebuffIntervalSeconds / rate);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("tincture_debuff_interval", code, s_tinctureDebuffIntervalInputs,
+                [def.DebuffIntervalSeconds, incPct, wardenMore, virtMore]);
     }
 
     /// <summary>Cooldown duration in seconds triggered when this tincture deactivates.</summary>
     public static double CooldownSeconds(Definition def, IReadOnlyDictionary<uint, int> local, Func<uint, int> character)
     {
-        double rate = Math.Max(0.1, (100.0 + local.GetValueOrDefault(Stat.LocalTinctureCooldownRecoveryPlusPct)
-            + character(Stat.TinctureCooldownRecoveryPlusPct)) / 100.0);
-        return Math.Max(0.1, def.CooldownSeconds / rate);
+        int localCd = local.GetValueOrDefault(Stat.LocalTinctureCooldownRecoveryPlusPct);
+        int charCd = character(Stat.TinctureCooldownRecoveryPlusPct);
+        double rate = Math.Max(0.1, (100.0 + localCd + charCd) / 100.0);
+        double code = Math.Max(0.1, def.CooldownSeconds / rate);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("tincture_cooldown_seconds", code, s_tinctureCooldownSecondsInputs,
+                [def.CooldownSeconds, localCd, charCd]);
     }
 
     /// <summary>Mana (or Life under Bloodsoaked Blade) lost per second from Mana Burn / Weeping Wounds stacks:
@@ -181,8 +198,10 @@ public static class Tinctures
     public static double BurnPerSecond(int stacks, uint maxResource, int ignoredStacks = 0)
     {
         int effective = Math.Max(0, stacks - Math.Max(0, ignoredStacks));
-        if (effective <= 0) return 0;
-        return effective * Math.Max(1.0, maxResource * 0.01);
+        double code = effective <= 0 ? 0 : effective * Math.Max(1.0, maxResource * 0.01);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("tincture_burn_per_second", code, s_tinctureBurnPerSecondInputs,
+                [stacks, maxResource, ignoredStacks]);
     }
 
     public sealed record Active(uint ItemId, byte Slot, string Name, Item Item, Definition Definition,
@@ -307,7 +326,11 @@ public static class Tinctures
 
         public double CooldownRemaining(double now)
         {
-            lock (_lock) return Math.Max(0, CooldownUntil - now);
+            double until;
+            lock (_lock) until = CooldownUntil;
+            double code = Math.Max(0, until - now);
+            return !Quantities.HasOverrides ? code
+                : Quantities.OfDouble("tincture_cooldown_remaining", code, s_tinctureCooldownRemainingInputs, [until, now]);
         }
 
         public Active? Of(uint itemId)

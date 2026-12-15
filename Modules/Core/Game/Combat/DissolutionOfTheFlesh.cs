@@ -25,10 +25,16 @@ public static class DissolutionOfTheFlesh
 
     static readonly RuleTable<Player, State> States = new();
 
+    static readonly string[] CombineInputs = ["current_more", "blood_more"];
+
     /// <summary>Combines <c>unique_jewel_reserved_blood_maximum_life_+%_final</c> multiplicatively into final Life more%.</summary>
-    public static decimal CombineLifeMorePct(decimal currentLifeMorePct, int reservedBloodLifeMorePct) =>
-        reservedBloodLifeMorePct == 0 ? currentLifeMorePct
+    public static decimal CombineLifeMorePct(decimal currentLifeMorePct, int reservedBloodLifeMorePct)
+    {
+        decimal code = reservedBloodLifeMorePct == 0 ? currentLifeMorePct
             : (100m + currentLifeMorePct) * Math.Max(0m, 100m + reservedBloodLifeMorePct) / 100m - 100m;
+        return !Quantities.HasOverrides ? code
+            : Math.Clamp(Quantities.Of("dissolution_combine_life_more_pct", code, CombineInputs, [currentLifeMorePct, reservedBloodLifeMorePct]), -100m, int.MaxValue);
+    }
 
     public static bool IsActive(IReadOnlyDictionary<uint, int> stats) =>
         stats.GetValueOrDefault(ReserveLifeInsteadOfLossStat) > 0;
@@ -138,7 +144,7 @@ public static class DissolutionOfTheFlesh
         int normalReserved = Game.LifeReservationFor(player, player.Auras.Values).Reserved;
         long maxLife = player.PlayerMaxLife;
         long newDissolution = Math.Min(maxLife, s.ReservedLife + lifeDamage);
-        bool keepOneLife = leaveOneLife || Game.VaalImmortalCallActive(player, now);
+        bool keepOneLife = leaveOneLife || Game.DeathProtected(player, now);
         if ((newDissolution < maxLife || keepOneLife) && normalReserved + newDissolution >= maxLife && player.Auras.Count > 0)
         {
             while (normalReserved + newDissolution >= maxLife)

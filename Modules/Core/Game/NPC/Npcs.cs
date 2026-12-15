@@ -98,9 +98,7 @@ public static partial class Game
     public static async Task TalkToNpc(Player player,
         InstanceTransfer.UseSkillOnObject use, SpawnedNpc npc, double requestedAt)
     {
-        // Only a fresh click opens/reopens NPC dialogue; held-LMB repeats (~100 ms later, 0x0400 clear) must not wipe
-        // an open quest reward offer and send 0x0084 over it.
-        if (!use.InitialPress) return;
+        if (!use.InitialPress && RepeatedInteraction(player, use.TargetId)) return;
         uint id;
         lock (player.Npcs)
         {
@@ -109,6 +107,7 @@ public static partial class Game
         }
         if (!TryBeginObjectWalk(player, requestedAt, npc.X, npc.Y, NpcInteractionSize(npc), out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
+        using var interaction = new ObjectInteraction(player, use.TargetId, action);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 npc {npc.Npc} ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
@@ -316,6 +315,7 @@ public static partial class Game
         // A scripted row's end (FinishNPCChat, DoNPCChat, a screen, a move): after its talk, or now when it has none.
         if (EndsWithScript(talk)
             && (talk.Category is "Gossip" or "Quests" or "QuestReward"
+                || talk.OpenDescendancyScreen is not null
                 || (talk.OpensScreen is { } openScreen && ScriptScreens.ContainsKey(openScreen)))
             && talk.RewardOffer is null)
         {
@@ -332,6 +332,7 @@ public static partial class Game
                 if (await GameEvents.AnyNpcOption(option)) return true;
                 if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
                     && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen))
+                    && talk.OpenDescendancyScreen is null
                     && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0)
                 {
                     var events = talk.RulesetEvents;
@@ -371,11 +372,26 @@ public static partial class Game
             .Where(c => c.RequiredLeagueFlag is not int req || leagueFlags.Contains(req))
             .ToArray();
         if (allChoices.Count > 0 && unlockedChoices.Length == 0) return false;
+        Item? Build(QuestRewardCatalog.Choice choice)
+        {
+            var catalog = ItemsFor(player);
+            if (catalog.Row(choice.ItemRow) is not { } type) return null;
+            if (QuestRewardCatalog.Create(choice, catalog, RollsFor(player)) is { } item)
+                return GameEvents.ResolveRewardItem(player, offer, item, type);
+
+            // Some scripted quest items have no serializable bare form. Give the owning
+            // module a chance to supply their component, preserving the actual choice.
+            if (type.Supported || choice.Stack != 1 || choice.Level != 1 || !GameEvents.RewardItem.Any) return null;
+            var blank = ItemCatalog.Create(type);
+            var result = GameEvents.ResolveRewardItem(player, offer, blank, type);
+            if (result == blank || result.TypeHash != type.Hash || !result.Components.SequenceEqual(type.Components)) return null;
+            try { result.Payload(); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidDataException) { return null; }
+            return result;
+        }
         var rewardItems = unlockedChoices
-            .Select(c => (Choice: c, Item: QuestRewardCatalog.Create(c, ItemsFor(player), RollsFor(player))))
+            .Select(c => (Choice: c, Item: Build(c)))
             .Where(c => c.Item is not null)
-            .Select(c => ItemsFor(player).ByHash(c.Item!.TypeHash) is { } type
-                ? (c.Choice, Item: (Item?)GameEvents.ResolveRewardItem(player, offer, c.Item!, type)) : c)
             .ToArray();
         if (rewardOffer.Reclaimable)
         {

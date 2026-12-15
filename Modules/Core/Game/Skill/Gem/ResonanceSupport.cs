@@ -150,6 +150,14 @@ public static partial class Game
         WithResonanceHitLocked(Player player, IReadOnlyDictionary<uint, int> skill, DamagePacket packet,
         HitResistances.Mods mods, Penetration.PerType penetration, double now)
     {
+        var resolved = WithResonanceHitLocked(player, skill, packet, mods, penetration, now, out _);
+        return (resolved.Packet, resolved.Mods, resolved.Penetration);
+    }
+
+    public static (DamagePacket Packet, HitResistances.Mods Mods, Penetration.PerType Penetration,
+        double UnholyDamageMultiplier) WithResonanceHitLocked(Player player, IReadOnlyDictionary<uint, int> skill, DamagePacket packet,
+        HitResistances.Mods mods, Penetration.PerType penetration, double now, out double unholyMultiplier)
+    {
         if (ElementalResonance.Supports(skill))
         {
             int lowest = ElementalResonance.LowestAt(player, now);
@@ -163,11 +171,13 @@ public static partial class Game
                     Cold = penetration.Cold + extra, Lightning = penetration.Lightning + extra };
             }
         }
+        double unholyDamageMultiplier = 1;
         if (UnholyResonance.Supports(skill))
         {
             int lowest = UnholyResonance.LowestAt(player, now);
             int more = (lowest / 10) * skill.GetValueOrDefault(Stat.DamagePlusPctFinalPer10LowestUnholyResonance);
-            if (more != 0) packet = packet.Scale(1 + more / 100d);
+            unholyDamageMultiplier = 1 + more / 100d;
+            if (more != 0) packet = packet.Scale(unholyDamageMultiplier);
             if (lowest >= 25)
             {
                 var rng = AreaRng(player);
@@ -181,6 +191,7 @@ public static partial class Game
                     IgnoreChaos = mods.IgnoreChaos || ignoreResist, IgnorePhysicalReduction = mods.IgnorePhysicalReduction || ignorePhys };
             }
         }
-        return (packet, mods, penetration);
+        unholyMultiplier = unholyDamageMultiplier;
+        return (packet, mods, penetration, unholyDamageMultiplier);
     }
 }

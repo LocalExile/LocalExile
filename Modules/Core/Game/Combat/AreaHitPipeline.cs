@@ -16,21 +16,48 @@ public static partial class Game
             // Stage 2: Contact geometry, delegated skill schedules & target selection
             if (!SelectAreaHitTargetsLocked(state)) return;
 
-            if (CampaignChests.HasBreakables(state.Player))
+            // Trarthus already dispatches one breakable hit for the entire volley at contact.
+            if (CampaignChests.HasBreakables(state.Player)
+                && !(state.Overlay.ScheduledSession is not null && IsBladefallTrarthus(state.Gem.Effect)))
             {
                 int breakRadius = state.Cleave is { } cleaveArea ? Math.Max(2, cleaveArea.Radius)
                     : state.ReaveArc is { } reaveArea ? Math.Max(2, reaveArea.Radius)
                     : state.Wave ? Math.Max(2, state.Radius)
                     : state.Radius > 0 ? Math.Max(2, state.Radius)
-                    : Math.Max(2, MeleeSkillReach(state.Player, state.Weapon, state.Gem.Effect, state.SkillStats));
-                await GameEvents.RunBreakablesHit(state.Player, state.Centre, breakRadius);
-                if (state.Fissure && state.FissureEnd != default)
-                    await CampaignChests.BreakablesAlongSegment(state.Player, state.From, state.FissureEnd, Math.Max(3, state.Radius));
-                else if (state.Wave && state.WaveLength > 0)
-                    await CampaignChests.BreakablesAlongSegment(state.Player, state.From,
-                        ((int)Math.Round(state.From.X + state.WaveDir.X * state.WaveLength),
-                         (int)Math.Round(state.From.Y + state.WaveDir.Y * state.WaveLength)),
-                        Math.Max(4, state.Radius));
+                    : Math.Max(2, HandMeleeSkillReach(state.Player, state.Gem.Effect, state.Hand, state.Context.Sequence, state.SkillStats, state.Weapon));
+                if (state.Overlay.ScheduledSession is { } scheduled)
+                {
+                    var breakPlayer = state.Player;
+                    var centre = state.Centre;
+                    var from = state.From;
+                    bool fissure = state.Fissure && state.FissureEnd != default;
+                    var fissureEnd = state.FissureEnd;
+                    bool wave = !fissure && state.Wave && state.WaveLength > 0;
+                    var waveEnd = wave
+                        ? ((int)Math.Round(from.X + state.WaveDir.X * state.WaveLength),
+                           (int)Math.Round(from.Y + state.WaveDir.Y * state.WaveLength))
+                        : default;
+                    int segmentRadius = Math.Max(fissure ? 3 : 4, state.Radius);
+                    scheduled.Enqueue(async () =>
+                    {
+                        await GameEvents.RunBreakablesHit(breakPlayer, centre, breakRadius);
+                        if (fissure)
+                            await CampaignChests.BreakablesAlongSegment(breakPlayer, from, fissureEnd, segmentRadius);
+                        else if (wave)
+                            await CampaignChests.BreakablesAlongSegment(breakPlayer, from, waveEnd, segmentRadius);
+                    });
+                }
+                else
+                {
+                    await GameEvents.RunBreakablesHit(state.Player, state.Centre, breakRadius);
+                    if (state.Fissure && state.FissureEnd != default)
+                        await CampaignChests.BreakablesAlongSegment(state.Player, state.From, state.FissureEnd, Math.Max(3, state.Radius));
+                    else if (state.Wave && state.WaveLength > 0)
+                        await CampaignChests.BreakablesAlongSegment(state.Player, state.From,
+                            ((int)Math.Round(state.From.X + state.WaveDir.X * state.WaveLength),
+                             (int)Math.Round(state.From.Y + state.WaveDir.Y * state.WaveLength)),
+                            Math.Max(4, state.Radius));
+                }
             }
 
             // Stage 3-5: Sweep loop (Snapshot -> Hit -> Delivery), settlement & multi-strike chaining
@@ -52,7 +79,8 @@ public static partial class Game
         ushort skillId = state.SkillId;
         var gem = state.Gem;
 
-        state.PaidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
+        state.PaidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null
+            : overlay.SavedVaalPayment ?? player.VaalUse;
         state.HitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (overlay.TriggeredSpellSource?.CapturedSpellBase is { } capturedBase && state.HitPlan.Kind == SkillHitKind.Spell)
             state.HitPlan = state.HitPlan with { SpellBase = capturedBase };
@@ -139,7 +167,7 @@ public static partial class Game
             state.ChargeRadius = SkillArea.RadiusMultiplier(ActorScale.Saturate((long)perChargeArea * charges));
         }
         state.HitPlan = ManaStaffHitPlan(player, state.HitPlan, state.SkillStats);
-        if (!state.HitPlan.CanHit)
+        if (!state.HitPlan.CanHit && (overlay.BaseExtra is null || state.HitPlan.Kind != SkillHitKind.Spell))
         {
             setupStats.Dispose();
             if (IsBane(player, gem.Effect))
@@ -184,15 +212,11 @@ public static partial class Game
         state.ItemCriticalTrigger = state.Spell || !state.OwnerContact ? null : CaptureItemCriticalTriggerSource(player, skillId, state.Hand);
         state.Weapon = overlay.RetainedAttack?.Weapon ?? HandWeapon(player, state.Hand);
         state.HandNote = state.Spell ? "" : HandNote(player, state.Hand);
-        state.OffCritical = state.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
+        state.OffCritical = state.Hand != AttackHand.Main && EquippedOffhandWeaponFor(player) is not null
             ? HandWeaponCritical(player, AttackHand.Off) : null;
         state.SwingCritical = state.Hand == AttackHand.Off ? state.OffCritical : null;
         int? castDuration = state.Spell && !context.Immediate ? CastMs(player, gem.Effect, skillId) : 0;
         if (castDuration is null) return false;
-        state.Ruthless = (overlay.RuthlessUse ?? (state.Spell || overlay.Hammer is not null
-            ? RuthlessUse.None : CaptureRuthlessUse(player, skillId, state.SkillStat)));
-        state.RuthlessMelee = !state.Spell && overlay.InfernalBlast is null && SkillsFor(player).IsMelee(gem.Effect);
-        state.RuthlessAilmentMore = state.RuthlessMelee ? state.Ruthless.AilmentMore : 1;
         state.AreaAction = SkillsFor(player).ActionHash(gem.Effect);
         state.EffectId = SkillsFor(player).EffectId(gem.Effect);
         state.Bladestorm = !state.Spell && IsBladestorm(state.EffectId);
@@ -219,6 +243,12 @@ public static partial class Game
                 context.StrikeSeconds ?? SupportedAttackSeconds(player, skillId, state.Hand),
                 out state.FistPlacementDelay, out state.ContactClip, out state.ContactFraction) + context.RepeatDelay;
         }
+        else if (overlay.FrostboltNova is not null)
+        {
+            double seconds = castDuration.Value / 1000d;
+            double contact = seconds * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            state.Delay = Math.Max(.05, contact) + context.Repeat * Math.Max(TickSeconds, seconds) + context.RepeatDelay;
+        }
         else
         {
             state.Delay = overlay.RetainedAttack is not null ? 0 : state.Spell
@@ -231,14 +261,11 @@ public static partial class Game
                     + context.RepeatDelay;
         }
 
-        bool isFinalSpellRepeat = state.Spell && context.Repeat > 0 && context.Repeat == SpellRepeats(player, skillId, gem.Effect);
-        state.AreaStats = state.SkillStats;
+        state.FinalSpellRepeat = state.Spell && context.Repeat > 0 && context.Repeat == SpellRepeats(player, skillId, gem.Effect);
         int RepeatAreaStat(uint key) => key == global::Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct
             ? ActorScale.Saturate((long)state.SkillStat(key) + PlayerStat(player, key)) : state.SkillStat(key);
-        int repeatArea = state.Spell ? RepeatSpellAreaIncrease(RepeatAreaStat, context.Repeat, isFinalSpellRepeat) : 0;
-        if (repeatArea != 0)
-            state.AreaStats = new Dictionary<uint, int>(state.SkillStats)
-            { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)state.SkillStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
+        int repeatArea = state.Spell ? RepeatSpellAreaIncrease(RepeatAreaStat, context.Repeat, state.FinalSpellRepeat) : 0;
+        state.AreaStats = WithIncreasedSkillArea(state.SkillStats, ActorScale.Saturate((long)repeatArea + overlay.FistArea));
 
         state.FlameSurgeBurningMore = state.EffectId == "FlameSurge" ? state.SkillStat(global::Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
         state.FlameSurgeExistingIgnite = state.EffectId == "FlameSurge" ? state.SkillStat(global::Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
@@ -248,6 +275,7 @@ public static partial class Game
         state.InfernalStrike = overlay.InfernalBlast is null && IsInfernalBlow(state.EffectId);
         state.ViperStrike = IsViperStrike(state.EffectId);
         state.Immolation = state.EffectId == "InfernalBlowAltX";
+        if (state.InfernalStrike && state.Immolation) state.ImmolationUse = overlay.ImmolationUse ?? new();
         state.PestilentStrike = IsPestilentStrike(state.EffectId);
         state.KatabasisStrike = state.EffectId == "FrostBladesAltX";
         state.FlickerStrike = !state.Spell && state.AreaAction == FlickerStrike.Action;
@@ -301,12 +329,12 @@ public static partial class Game
             ? GroundSlamWave.Direction(state.From, state.To) : default;
 
         state.Centre = shieldWaves is { } shieldArea ? shieldArea.Origin
-            : state.KatabasisStrike || state.FlickerStrike || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
+            : state.KatabasisStrike || state.FlickerStrike || state.EffectId == VaalBladeFlurryEffect || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
                 || state.Swordstorm && overlay.RetainedAttack is not null || IsSmite(gem.Effect) && overlay.SingleStrikeTarget is null ? state.To
-            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep ? state.From
+            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep || state.EffectId == VaalCycloneEffect ? state.From
             : state.Spell ? SpellCentre(player, gem.Effect, state.From, state.To)
             : MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), state.From, state.To,
-                state.Radius + MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats));
+                state.Radius + HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon));
 
         state.Action = context.ActionToken ?? context.CooldownUse?.ActionToken ?? player.ActionCount;
         if (state.HolyPath)
@@ -377,6 +405,12 @@ public static partial class Game
             await WhilePaused(player);
             if (state.Replaced() || player.Closed || !state.Current()) return false;
         }
+        else if (state.Spell && context.RepeatDelay > 0 && state.SkillStat(global::Stat.SupportSpellCascadeNumberOfCascadesPerSide) > 0)
+        {
+            // A repeat which has already reached its landing waits only for its own cascade wave.
+            await AreaDelay(player, context.RepeatDelay);
+            if (state.Replaced() || player.Closed || !state.Current()) return false;
+        }
         if (state.HolyPath && state.HolyPathUse.Landing != state.From
             && await CommitTravelLanding(player, state.HolyPathUse.Landing, state.Current) is null)
             return false;
@@ -416,8 +450,11 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!state.Current() || state.Sacrifice is { Current: false }) return false;
             if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
-            if (state.EffectId == VaalReapEffect && context.Repeat == 0)
-                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now);
+            if (state.EffectId == VaalReapEffect)
+                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now, firstUse: context.Repeat == 0);
+            if (state.EffectId == VaalDoubleStrikeEffect && overlay.RetainedAttack is null
+                && context.TriggeredCurrent is null && state.PaidVaal is { Executed: true })
+                QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From);
             state.AddedChaos = state.Sacrifice?.AddedChaos() ?? 0;
             if (overlay.SuspendExtraAreas is not null && state.OwnerContact && context.TriggeredCurrent is null
                 && player.ActionInterruptionGeneration == state.InterruptionGeneration)
@@ -426,10 +463,14 @@ public static partial class Game
             // A freeze or stun that landed after this stage was paid interrupts it before the sweep.
             if (context.ChannelGeneration is not null
                 && PlayerActionBlocked(player, AreaTime(player), AreaTime(player))) return false;
+            state.Ruthless = (overlay.RuthlessUse ?? (state.Spell || overlay.Hammer is not null
+                ? RuthlessUse.None : CaptureRuthlessUse(player, skillId, state.SkillStat))).Release();
+            state.RuthlessMelee = !state.Spell && overlay.InfernalBlast is null && SkillsFor(player).IsMelee(gem.Effect);
+            state.RuthlessAilmentMore = state.RuthlessMelee ? state.Ruthless.AilmentMore : 1;
             CastingIntensity(player, skillId)?.Complete();
             if (!state.Spell && state.AreaAction == IceCrashUse.Action && IceCrashUse.Handles(state.EffectId) && overlay.ScheduledSession is null)
             {
-                state.Centre = IceCrashUse.Impact(player, state.From, state.To, MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats));
+                state.Centre = IceCrashUse.Impact(player, state.From, state.To, HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon));
                 state.IceCrash = new(player, state.Centre, state.Epoch, state.Hand, IceCrashUse.Cadence(state.EffectId),
                     SkillAreaStats(player, state.AreaStats, gem.Effect), state.SkillStats, state.RadiusMore * state.ChargeRadius,
                     state.RadiusOverride, overlay.ExcludeMonster, overlay.SingleStrikeTarget, overlay.Once, overlay.TargetFilter);
@@ -477,7 +518,7 @@ public static partial class Game
             {
                 SchedulePerforateLocked(player, gem, state.AdmittedGem, state.From, state.To, context.Sequence, context.Repeat,
                     state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, state.RadiusMore * state.ChargeRadius,
-                    state.DamageMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, now, state.RallyingDamage);
+                    state.DamageMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, now, state.RallyingDamage, areaStats: state.AreaStats);
                 return false;
             }
             if (state.StormPeriod is double interval && context.StrikeIndex == 0)
@@ -552,19 +593,29 @@ public static partial class Game
                 state.FlurryBonus = BladeFlurryStageBonus(flurry.Source.Stats, flurry.Stages, flurry.Maximum);
                 state.HitAndAilmentMore *= state.FlurryBonus.Damage;
             }
-            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.EffectId == "VolcanicFissureAltX" && state.AreaAction is { } fissureAction)
+            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && IsDirectedFissure(state.EffectId) && state.AreaAction is { } fissureAction)
             {
+                if (state.EffectId == VaalVolcanicFissureEffect
+                    && (context.TriggeredCurrent is not null || state.PaidVaal is not { Executed: true })) return false;
                 var source = CaptureExertedAreaAttack(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical,
                     state.DamageMore, state.DamageMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
-                ScheduleSnakingFissureLocked(player, skillId, gem, source, state.From, state.To, now, fissureAction,
+                ScheduleSnakingFissureLocked(player, skillId, gem, source, state.OffCritical, state.OwnSlam, state.From, state.To, now, fissureAction,
                     context.Sequence, context.Repeat, state.RadiusMore * state.ChargeRadius, state.CriticalRoll,
-                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage);
+                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.PaidVaal, state.AreaStats);
                 return false;
             }
-            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
+            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.EffectId == VaalEarthquakeEffect)
+            {
+                if (context.TriggeredCurrent is null && state.PaidVaal is { Executed: true } payment)
+                    ScheduleVaalEarthquakeLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
+                        state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore * state.ChargeRadius,
+                        state.DamageMore * state.HitAndAilmentMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.AreaStats,
+                        payment, state.Radius);
+            }
+            else if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
                     state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore, state.DamageMore,
-                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage);
+                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, areaStats: state.AreaStats);
             if (!state.Spell && context.StrikeIndex == 0 && overlay.ScheduledSession is null && context.TriggeredCurrent is null)
             {
                 bool cataclysm = state.SkillStat(global::Stat.QualityDisplayAlternateTectonicSlamIsGem) != 0;
@@ -572,6 +623,7 @@ public static partial class Game
                 {
                     var slam = CommitTectonicSlamLocked(player, skillId, gem.Effect, cataclysm, state.SkillStat, now);
                     state.Radius = (int)Math.Floor(state.Radius * slam.RadiusFactor);
+                    state.TectonicSlamMore = slam.HitFactor;
                     state.DamageMore *= slam.HitFactor;
                     if (state.AreaAction == TectonicFissures.Action)
                     {
@@ -644,24 +696,10 @@ public static partial class Game
                     state.RadiusMore * state.ChargeRadius, state.Epoch, overlay.ExcludeMonster,
                     overlay.SingleStrikeTarget, overlay.Once, overlay.TargetFilter);
 
-            List<(int X, int Y)>? centres = null;
-            if (frostboltCap > 0 && player.ProjectileRuntime is { Active: true } session)
-            {
-                var frostbolts = session.Runtime.Projectiles
-                    .Where(p => p.Use.Owner.Id == player.Id
-                        && p.Use.Payload is ProjectileOffense { FromTotem: false, FromTrapOrMine: false } shot
-                        && SkillsFor(player).EffectId(shot.Effect) is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale")
-                    .Select(p => (X: (int)Math.Round(p.Position.X), Y: (int)Math.Round(p.Position.Y)))
-                    .Where(p => Dist(state.To, p) <= Math.Max(60, state.Radius + 30))
-                    .OrderBy(p => Dist(state.To, p))
-                    .Take(frostboltCap)
-                    .ToList();
-                if (frostbolts.Count > 0)
-                {
-                    centres = frostbolts;
-                    state.FrostboltMore = Math.Max(0, 1 + state.SkillStat(global::Stat.IceNovaDamageWhenCastOnFrostboltPlusPctFinal) / 100.0);
-                }
-            }
+            var centres = frostboltCap > 0 ? FrostboltNovaCentres(state, frostboltCap, now) : null;
+            if (centres is { Count: 0 }) return false;
+            if (centres is not null)
+                state.FrostboltMore = Math.Max(0, 1 + state.SkillStat(global::Stat.IceNovaDamageWhenCastOnFrostboltPlusPctFinal) / 100.0);
 
             bool shapeUsesNearby = overlay.Boneshatter is not null || state.Lacerate is not null
                 || state.Cleave is not null || state.ReaveArc is not null || state.CrushingFist || overlay.NearbyOnly || state.ShockConduit;
@@ -723,7 +761,7 @@ public static partial class Game
             }
             else if (state.InfernalStrike && overlay.SingleStrikeTarget is null)
             {
-                int extraReach = MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats) - WeaponFor(player).Range;
+                int extraReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) - WeaponFor(player).Range;
                 uint primary = context.Repeat > 0 && overlay.RepeatTargets is not null && state.TargetId == 0
                     ? 0 : LightningStrikeTarget(player, player.Walk.Position(now), state.To, state.TargetId, now, extraReach);
                 found = primary != 0 && player.Area.Monsters.TryGetValue(primary, out var struckTarget)
@@ -734,7 +772,7 @@ public static partial class Game
                 uint requested = overlay.SingleStrikeTarget ?? state.TargetId;
                 if (requested != 0 && player.Area.Monsters.TryGetValue(requested, out var selected))
                     state.Centre = selected.Walk.Position(now);
-                int strikeReach = MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats) + 2;
+                int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 found = requested == 0 && context.Repeat > 0 && overlay.RepeatTargets is not null ? [] : TargetsAt(state.Centre)
                     .Where(entry => (requested == 0 || entry.Key == requested) && !entry.Value.WorldHidden
                         && SwingInReach(player, entry.Value, state.From, entry.At, strikeReach))
@@ -742,7 +780,7 @@ public static partial class Game
             }
             else if (state.FlickerStrike && overlay.SingleStrikeTarget is null)
             {
-                int strikeReach = MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats) + 2;
+                int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 bool Eligible(uint id, SpawnedMonster monster, (int X, int Y) pos) =>
                     id != overlay.ExcludeMonster && monster.Hostile && !monster.Dead && monster.Life > 0
                     && monster.OwnerId is null && !monster.WorldHidden
@@ -768,7 +806,7 @@ public static partial class Game
             }
             else if (meleeSingleStrike)
             {
-                int strikeReach = MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats) + 2;
+                int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 bool EligibleStrike(uint id, SpawnedMonster m) =>
                     id != overlay.ExcludeMonster && m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null && !m.WorldHidden
                     && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) != true);
@@ -816,7 +854,7 @@ public static partial class Game
                     if (state.Element >= ElementalHitOnly.Length) return false;
                     state.SkillStats = new Dictionary<uint, int>(state.SkillStats) { [ElementalHitOnly[state.Element]] = 1 };
                     state.AdmittedGem = state.AdmittedGem with { Stats = state.SkillStats };
-                    int strikeReach = MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats) + 2;
+                    int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                     var primary = found.Where(entry => (state.TargetId == 0 || entry.Key == state.TargetId)
                             && !entry.Value.WorldHidden && SwingInReach(player, entry.Value, state.From, entry.At, strikeReach))
                         .OrderBy(entry => entry.Distance).ThenBy(entry => entry.Key).FirstOrDefault();
@@ -825,7 +863,7 @@ public static partial class Game
                 }
                 if (state.PestilentStrike && overlay.SingleStrikeTarget is null)
                 {
-                    int strikeReach = MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats) + 2;
+                    int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                     var origin = player.Walk.Position(now);
                     var primary = found.Where(entry => (state.TargetId == 0 || entry.Key == state.TargetId)
                             && !entry.Value.WorldHidden && SwingInReach(player, entry.Value, origin, entry.At, strikeReach))
@@ -866,7 +904,8 @@ public static partial class Game
                 state.FissureEnd = VolcanicFissureSweep.End(player.Layout, state.From, state.To, state.Radius);
                 ScheduleFissureEruption(player, ProjectilesFor(player), skillId, gem, state.From, state.FissureEnd,
                     now, state.Epoch, state.CriticalRoll, context.Sequence, context.Repeat, state.DamageMore,
-                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage);
+                    state.CryExerted == true, state.SeismicExerted, state.RadiusMore, state.RallyingDamage, overlay.FistArea,
+                    slam: state.OwnSlam ? state.AdmittedGem : null, hand: state.Hand, weapon: state.Weapon, offCritical: state.OffCritical);
             }
             state.Targets = [.. found.Select(f => (f.Key, f.Value))];
             if (state.VaalSweep && state.OwnerContact && state.SkillStat(global::Stat.VaalSweepAdditionalBaseRadiusForPush) is > 0 and var extraPushRadius)
@@ -876,9 +915,11 @@ public static partial class Game
                 double pushRadius = SkillArea.Radius(pushBase, pushStats.GetValueOrDefault, spell: false) * state.RadiusMore * state.ChargeRadius;
                 PushVaalSweepOuterRingLocked(player, state.Centre, state.Radius, pushRadius, now, state.SkillStats);
             }
-            if (!state.TravellingSweep && state.TargetId == 0 && overlay.ContactTargets is null && overlay.TargetFilter is null
+            bool nova = overlay.TargetFilter is not null && ShockNovaEffect(SkillsFor(player).EffectId(gem.Effect));
+            if (!state.TravellingSweep && state.TargetId == 0 && overlay.ContactTargets is null && (overlay.TargetFilter is null || nova)
                 && state.OwnerContact && player.ProjectileRuntime is { Active: true } hydroRuntime)
-                hydroRuntime.HydrospheresInArea(skillId, gem.Effect, state.Centre, state.Radius, state.Spell, state.CriticalRoll);
+                hydroRuntime.HydrospheresInArea(skillId, gem.Effect, state.Centre, state.Radius, state.Spell, state.CriticalRoll,
+                    overlay.TargetFilter, nova ? state.DamageMore * state.HitAndAilmentMore : 1, overlay.ExtraShockChance);
 
             state.Struck = state.Targets.Select(t => t.Id).ToHashSet();
             foreach (uint id in state.Spirit)
@@ -901,22 +942,23 @@ public static partial class Game
             {
                 var merged = SkillAreaStats(player, SupportedSkill(player, skillId).Stats, gem.Effect);
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
-                if (state.ElementalHit) state.ElementalHitSplash = MeleeSplash.Settings(SplashStat);
-                else if (MeleeSplash.Settings(SplashStat) is { } splash)
-                    foreach (var (strikeId, m) in state.Targets.ToArray())
-                    {
-                        var splashAt = m.Walk.Position(now);
-                        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
-                            if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                                && sm.Walk.Position(now) is var smAt
-                                && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
-                                && MeleeArcSight(player, splashAt, smAt))
-                            {
-                                (state.SplashIndexMore ??= [])[state.Targets.Count] = splash.More;
-                                state.Targets.Add((sid, sm));
-                                overlay.Once?.Add(sid);
-                            }
-                    }
+                var ordinarySplash = MeleeSplash.Settings(SplashStat);
+                if (ordinarySplash is null && IsDualStrike(state.EffectId)
+                    && (SplashStat(global::Stat.DualStrikeMeleeSplashWhileWieldingMace) != 0 && WeaponProfileFor(player).Mace
+                        || SplashStat(global::Stat.DualStrikeMeleeSplashWithOffHandWeapon) != 0 && state.Hand == AttackHand.Both))
+                {
+                    state.OffHandSplash = SplashStat(global::Stat.DualStrikeMeleeSplashWithOffHandWeapon) != 0;
+                    ordinarySplash = MeleeSplash.Settings(SplashStat, inherentDamagePct: 0);
+                }
+                if (state.ElementalHit) state.ElementalHitSplash = ordinarySplash;
+                else if (ordinarySplash is { } splash)
+                    SetPendingMeleeSplash(state, splash);
+                else if (state.EffectId == "GlacialHammer" && SplashStat(global::Stat.GlacialHammerMeleeSplashWithColdDamage) != 0
+                    && MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) is { } coldSplash)
+                {
+                    state.ColdOnlySplash = true;
+                    SetPendingMeleeSplash(state, coldSplash);
+                }
             }
         }
 

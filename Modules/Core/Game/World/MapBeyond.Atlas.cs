@@ -282,7 +282,8 @@ public static partial class MapBeyond
             double baseCard = isBoss ? 35.0 : drop.Monster.Rarity switch { MonsterRarity.Rare => 12.0, MonsterRarity.Magic => 6.0, _ => 3.0 };
             var mapRun = MapRunOf(player);
             if (rng.NextDouble() * 100.0 < baseCard * cardPct / 100.0 * dropPenalty
-                && DropsFor(player).Card(rng, level, mapRun?.Area.DivinationCardArea ?? player.Layout.Id, mapRun?.Area.Tier ?? 0) is { } card)
+                && DropsFor(player).Card(rng, level, mapRun?.Area.DivinationCardArea ?? player.Layout.Id, mapRun?.Area.Tier ?? 0,
+                    factors: null, context: null, secondaryArea: mapRun?.Area.SecondaryDivinationCardArea) is { } card)
                 drop.Made.Add(card.Item);
         }
         else if (faction == 1 && AreaStat(player, Stat.MapBeyondUniqueItemQuantityPlusPctFinalFromFleshFaction) is int uniquePct and > 0)

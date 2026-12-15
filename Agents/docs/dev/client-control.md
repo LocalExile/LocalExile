@@ -195,7 +195,9 @@ JSON RPC also accepts `game:resources` (read-only Life component pools and recen
 `object:interact` with an object `id` (and an optional `skill`, e.g. `258` = 0x0102, the default attack, to attack it; `ctrl` / `alt` true for an NPC's shortcuts), `move` with grid `x`/`y`, `npc:option` with row `index`, `npc:close`,
 `reward:claim` with choice `id` and main-inventory `x`/`y`, and `inventory:pickup`/`inventory:place` with `inventoryId`
 and item `id` or destination `x`/`y`, `item:use` with an item `id` (and `inventoryId`, default 1: the main inventory;
-CLI `item:use 0x403`), which sends the right-click C→S 0x58 (a quest book's use, an Orb of Regret), and `flask:use` with
+CLI `item:use 0x403`), which sends the right-click C→S 0x58 (a quest book's use, an Orb of Regret), `currency:use` with
+the used item's `id` and the target's `target` (and `inventoryId` / `targetInventoryId`, default 1), which sends C→S
+0x71 (a currency used on an item, [13](../protocol/13-items.md)), and `flask:use` with
 a flask-bar `slot` (0-4) or `key` (1-5; CLI
 `flask:use 1`), and `pantheon:select` with a PantheonPanelLayout `row` (0-based; CLI `pantheon:select 11`), which sends
 the Pantheon panel's C→S 0x1ee with row + 1 (for the later acts' Pantheon steps), and `stash:deposit` with an inventory item `id`

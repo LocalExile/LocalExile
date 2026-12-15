@@ -1291,7 +1291,7 @@ public static partial class DeepwaterVelka
         var rightSplash = BaseStates(RightEelLocatorType)?.Set("splash", nextPool == 2 ? 1 : 0);
         await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
         {
-            await global::Game.SendWorldRecord(PlayerOf(member), a.CressieId, InstanceProtocol.Teleport(a.CressieId, dest.X, dest.Y),
+            await global::Game.SendWorldRecord(PlayerOf(member), a.CressieId, InstanceProtocol.Teleport(a.CressieId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 Cressie pool swap -> {(nextPool == 1 ? "Left" : "Right")} ({dest.X}, {dest.Y})");
             if (leftSplash is not null) await SendObjectStates(member, a.LeftPool, leftSplash, $"splash={(nextPool == 1 ? 1 : 0)}");
             if (rightSplash is not null) await SendObjectStates(member, a.RightPool, rightSplash, $"splash={(nextPool == 2 ? 1 : 0)}");
@@ -1380,7 +1380,9 @@ public static partial class DeepwaterVelka
     /// clip keeps the credit).</summary>
     static async Task GrantKill(Player player)
     {
-        foreach (var member in DeepwaterLoot.Members(player))
+        var members = DeepwaterLoot.Members(player).ToList();
+        RecordBloodlineDefeat(player, Descendancies.Find(BloodlineId)?.Index ?? BloodlineRow, members);
+        foreach (var member in members)
         {
             await SetQuestFlags(member, [VelkaDefeatedJustNowFlag, VelkaDefeatedFlag]);
             if (!HasLeagueFlag(member, VelkaKilledLeagueFlag))
@@ -1549,7 +1551,10 @@ public static partial class DeepwaterVelka
                 var to = player.Layout.Near(a.Centre);
                 Interlocked.Increment(ref player.ActionCount);
                 if (await global::Game.FadeTeleportPlayer(player, to, $"Allflame ArenaTeleporter 0x{a.Teleporter.Id:x}"))
+                {
+                    await GameEvents.RunLocalGateUsed(player);
                     module.Log($"{CharacterName(player)}: used ArenaTeleporter 0x{a.Teleporter.Id:x} -> ({to.X}, {to.Y})");
+                }
             }
             finally { await End(action); }
             return true;
@@ -1571,7 +1576,7 @@ public static partial class DeepwaterVelka
                 && !run.Failed && a.AltarEnabled && PlayerWalk.InWalkUpRange(stop, (a.Altar.X, a.Altar.Y), altarReach))
             {
                 byte row = Descendancies.Find(BloodlineId)?.Index ?? BloodlineRow;
-                await OpenDescendancySelector(player, row);
+                await TryOpenBloodlineAltar(player, row);
             }
             await End(action);
             return true;

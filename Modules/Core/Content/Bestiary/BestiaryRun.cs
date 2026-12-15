@@ -44,6 +44,23 @@ public sealed class BestiaryRun
     /// <summary>EinharMission-Failed: a mission beast was lost before it could be captured.</summary>
     public bool Failed { get { lock (gate) return failed; } }
 
+    /// <summary>A red beast that is alive, not yet captured, hurt, still in the player's area and within
+    /// <paramref name="radius"/> cells of the player: the fight with it is on (Delirium pause).</summary>
+    public bool RedBeastFought(Player player, double now, double radius)
+    {
+        var monsters = player.Area.Monsters;
+        var at = player.Walk.Position(now);
+        lock (gate)
+            for (int i = 0; i < beasts.Count; i++)
+                if (beasts[i] is { Red: true, Captured: false, Body: SpawnedMonster { Dead: false, Life: > 0 } m } b && m.Life < m.MaxLife
+                    && monsters.TryGetValue(b.Id, out var cur) && ReferenceEquals(cur, m))
+                {
+                    var p = m.Walk.Position(now);
+                    if (double.Hypot(p.X - at.X, p.Y - at.Y) <= radius) return true;
+                }
+        return false;
+    }
+
     public Beast Add(uint id, object body, bool red)
     {
         var beast = new Beast(id, body, red);

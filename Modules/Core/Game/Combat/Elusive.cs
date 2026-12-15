@@ -3,6 +3,8 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static readonly string[] ElusiveFactorInputs = ["factor"];
+
     // All consumers share the source-qualified owner, including the whole-hit avoidance roll.
     public static double ElusiveFactor(Player player)
     {
@@ -13,10 +15,20 @@ public static partial class Game
     }
 
     /// <summary>The effect's chance to avoid damage from hits, 15% at 100% effect, for the server's avoidance roll.</summary>
-    public static int ElusiveAvoidPct(Player player) => (int)Math.Floor(15 * ElusiveFactor(player) + 1e-9);
+    public static int ElusiveAvoidPct(Player player)
+    {
+        double factor = ElusiveFactor(player);
+        int code = (int)Math.Floor(15 * factor + 1e-9);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.OfDouble("elusive_avoid_pct", code, ElusiveFactorInputs, [factor]), 0, int.MaxValue);
+    }
 
     /// <summary>The effect's movement speed, 30% at 100% effect: the pools add it while the buff runs.</summary>
-    public static int ElusiveMovementPct(Player player) => (int)Math.Floor(30 * ElusiveFactor(player) + 1e-9);
+    public static int ElusiveMovementPct(Player player)
+    {
+        double factor = ElusiveFactor(player);
+        int code = (int)Math.Floor(30 * factor + 1e-9);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.OfDouble("elusive_movement_pct", code, ElusiveFactorInputs, [factor]), 0, int.MaxValue);
+    }
 
     /// <summary>The percentage the buff icon shows: the opening effect less one 5-point step every quarter
     /// second (the game's buff display ticks 20 points a second in 5-point steps). The server's avoidance and

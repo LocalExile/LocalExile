@@ -54,7 +54,8 @@ public static partial class Game
         stats = WithTriggerbotsStats(player, stats);
         stats = WithBarkskinStats(player, stats);
         stats = WithUnboundAvatarStats(player, stats);
-        return WithRavenousStats(player, stats);
+        stats = WithElementalAdaptationStats(player, stats);
+        return WithShadeFormStats(player, WithRavenousStats(player, stats));
     }
 
     static bool NeedsPassiveGrantedSkillLockTick(Player player) =>
@@ -131,37 +132,21 @@ public static partial class Game
         ClearTawhoasChosen(player);
     }
 
-    sealed class PassiveSpiderGrantCache
+    // A grant can also come from an anoint or a pair of jewels. Use the same qualified sources as the
+    // skill bar and retain the granting node through corpse selection and both releases of a pair.
+    sealed class SpiderSource
     {
-        public int PassivesCount = -1;
-        public int AscendancyCount = -1;
-        public int NodeHash;
-        public bool HardMode;
-        public bool HasGrant;
+        public bool Available;
     }
-
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, PassiveSpiderGrantCache> PassiveSpiderGrantCaches = new();
+    static readonly RuleTable<StatSourcesResult, SpiderSource> SpiderSources = new();
 
     static bool HasPassiveRaiseSpidersGrant(Player player)
     {
-        var passives = player.Character.Passives;
-        var ascendancy = player.Character.MainAscendancy.Allocated;
-        ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
-        if (passives.Count == 0 && ascendancy.Count == 0 && forbidden == 0) return false;
-        bool hardMode = LeagueFor(player).HardMode;
-        int hash = unchecked(PassiveNodesHash(passives, ascendancy) * 31 + forbidden);
-        var cache = PassiveSpiderGrantCaches.GetOrCreateValue(player);
-        if (cache.PassivesCount == passives.Count && cache.AscendancyCount == ascendancy.Count
-            && cache.NodeHash == hash && cache.HardMode == hardMode)
-            return cache.HasGrant;
-        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
-        cache.PassivesCount = passives.Count;
-        cache.AscendancyCount = ascendancy.Count;
-        cache.NodeHash = hash;
-        cache.HardMode = hardMode;
-        cache.HasGrant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
-            .Any(g => g.EffectId == ItemSpider.Id);
-        return cache.HasGrant;
+        var sources = player.StatSourcesCache;
+        if (sources is not null && SpiderSources.TryGetValue(sources, out var found)) return found.Available;
+        bool available = PlayerSkillSourcesLocked(player).Any(s => s.Active && s.PassiveGrant?.EffectId == ItemSpider.Id);
+        if (sources is not null) SpiderSources.AddOrUpdate(sources, new() { Available = available });
+        return available;
     }
 
     static void PassiveRaiseSpidersOnKill(KillContext kill)
@@ -170,64 +155,15 @@ public static partial class Game
         if (!kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || InTown(player) || !HasPassiveRaiseSpidersGrant(player)) return;
         double now = AreaTime(player);
-        foreach (var skill in GemSkillEffects(player))
+        foreach (var source in PlayerSkillSourcesLocked(player))
         {
-            var gem = SupportedSkill(player, skill.Id);
-            if (!gem.Granted || gem.WornGrant is not null || SkillsFor(player).EffectId(gem.Effect) != ItemSpider.Id) continue;
-            int chance = GolemStat(gem.Stats, Stat.ChanceToCastOnKillPctTargetSelf);
-            if (!RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-            ushort capturedSkill = skill.Id;
-            int capturedEpoch = player.ProjectileEpoch;
-            var capturedRules = CombatLifetime;
-            var origin = player.Walk.Position(now);
-            kill.Later(() => FirePassiveRaiseSpidersAsync(player, capturedSkill, origin, now, capturedEpoch, capturedRules));
-        }
-    }
-
-    static async Task FirePassiveRaiseSpidersAsync(Player player, ushort skillId, (int X, int Y) from, double now,
-        int epoch, GameServer.Modding.IModuleLifetime? rules)
-    {
-        if (player.Frames.Running && !player.Area.Owned)
-        {
-            await player.Frames.Run(() => FirePassiveRaiseSpidersAsync(player, skillId, from, now, epoch, rules));
-            return;
-        }
-        bool Current() => CurrentGameWork && ReferenceEquals(rules, CombatLifetime)
-            && player.ProjectileActive(epoch) && !player.Paused && player.PlayerLife > 0
-            && SupportedSkill(player, skillId) is { Granted: true } g
-            && SkillsFor(player).EffectId(g.Effect) == ItemSpider.Id;
-        bool AtCap() => player.Summons.Fighters.Values.Count(f => f.Definition.Kind == ItemSpider.Family
-            && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f))
-            >= SummonLimit(player, ItemSpider, SupportedSkill(player, skillId));
-
-        (uint Id, SpawnedMonster Corpse)[] corpses = [];
-        int remaining = 0;
-        using (ProjectileMutation(player))
-        {
-            if (!Current()) return;
-            var gem = SupportedSkill(player, skillId);
-            if (GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null) return;
-            int limit = SummonLimit(player, ItemSpider, gem);
-            if (limit <= 0) return;
-            int active = player.Summons.Fighters.Values.Count(f => f.Definition.Kind == ItemSpider.Family
-                && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f));
-            remaining = limit - active;
-            if (remaining <= 0) return;
-            corpses = SpiderCorpses(player, from, now, (remaining + 1) / 2);
-            if (corpses.Length == 0 || !UseItemMinionCooldown(player, skillId, gem, now)) return;
-        }
-        foreach (var (id, corpse) in corpses)
-        {
-            if (!Current() || remaining <= 0) break;
-            bool CurrentCorpse() => Current() && !AtCap() && IsCorpse(corpse)
-                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), corpse);
-            if (!CurrentCorpse()) continue;
-            var at = corpse.Walk.Position(now);
-            uint first = await SummonFighterCore(player, skillId, ItemSpider, at, current: CurrentCorpse,
-                triggered: true, consumedCorpse: corpse);
-            if (first == 0) continue;
-            if (--remaining > 0 && await SummonFighterCore(player, skillId, ItemSpider, at,
-                    current: () => Current() && !AtCap(), triggered: true) != 0) remaining--;
+            if (!source.Active || source.PassiveGrant is not { } grant || grant.EffectId != ItemSpider.Id) continue;
+            var gem = SupportedSkill(player, source.Id);
+            if (!gem.RequirementsMet || !RandomRolls.Chance(GolemStat(gem.Stats, Stat.ChanceToCastOnKillPctTargetSelf),
+                100, AreaRng(player))) continue;
+            var trigger = new ItemMinionTrigger(source.Id, default, ItemSpider, player.Walk.Position(now),
+                player.ProjectileEpoch, CombatLifetime, grant);
+            kill.Later(() => FireItemMinionTrigger(player, trigger, now));
         }
     }
 
@@ -246,7 +182,7 @@ public static partial class Game
     {
         var passives = PassivesFor(player);
         var passiveGrants = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills)
-            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)])
+            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)])
             .Where(g => passives.Find(g.Node)?.Stats.Any(s => s.Key == key && s.Value != 0) == true);
         return passiveGrants.Concat(TattooTriggeredGrantsLocked(player, key));
     }
@@ -293,18 +229,90 @@ public static partial class Game
     // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
-        return [.. catalog.For(nodes)
+        List<PassiveGrantedSkills.Grant> grants = [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
                 || IsPassiveGrantedActiveSkill(g.EffectId) || g.EffectId is "SummonHarbingerOfDirectionsUber" or TriggeredMoltenStrikeEffect
+                    or ShadeFormWhenHitEffect
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
                 .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect
                     or PacifyEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect or BrineTorrentEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
+        if (BuiltInDetonateMines(player) is { } detonate) grants.Add(detonate);
+        return grants;
     }
+
+    // The built-in Detonate Mines (GrantedEffects DetonateMines, the skill bar's D slot), apart from the gem's
+    // GemDetonateMines: live 3.30 offers it to a player with a mine skill and no Detonate Mines gem. Character.ot has no
+    // such basic_action, so the client needs it in the skill list. It joins the granted skills on a synthetic node (above
+    // every PassiveSkillGraphId, 65528 in 3.29) so its id stays stable, and runs the gem's detonation path
+    // (IsMineDetonation already names DetonateMines).
+    const ushort BuiltInDetonateMinesNode = 0xFFFF;
+    const string BuiltInDetonateMinesEffect = "DetonateMines";
+    const int MineSkillType = 35;
+
+    static PassiveGrantedSkills.Grant? BuiltInDetonateMines(Player player)
+    {
+        if (!ThrowsMines(player)) return null;
+        var skills = SkillsFor(player);
+        int effect = skills.EffectRow(BuiltInDetonateMinesEffect);
+        if (effect < 0 || skills.Find(0, BuiltInDetonateMinesEffect, 1) is not { } level) return null;
+        return new(BuiltInDetonateMinesNode, (int)level.EffectsPerLevelRow, effect, BuiltInDetonateMinesEffect, 1);
+    }
+
+    /// <summary>An active socketed gem or worn-item skill/support throws mines: a mine active skill, or a support that
+    /// makes its skill a mine.</summary>
+    static bool ThrowsMines(Player player)
+    {
+        var items = ItemsFor(player);
+        var equipment = ItemsOf(player).EquipmentSnapshot();
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        foreach (var place in GemRequirementSnapshot.PlacesIn(equipment))
+            if (inactive?.Contains(place.ItemId) != true)
+                foreach (int effect in items.GemEffects(place.Gem))
+                    if (IsMineGrantEffect(effect)) return true;
+        foreach (var grant in AllWornGrantedSkillsOf(player, equipment))
+            if (inactive?.Contains(grant.Host) != true && IsMineGrantEffect(grant.Effect)) return true;
+        var mods = items.Mods;
+        foreach (var (row, worn) in equipment)
+        {
+            if (inactive?.Contains(worn.Id) == true) continue;
+            foreach (var itemMod in ItemModStats.AllMods(worn.Item))
+            {
+                if (mods.ByHash(itemMod.Hash) is not { } mod) continue;
+                int count = Math.Min(mod.Stats.Count, itemMod.Values.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    uint statId = mod.Stats[i].Id;
+                    if (statId is Stat.LocalRandomSupportGemIndex or Stat.LocalRandomSupportGemIndex1)
+                    {
+                        uint levelStat = statId == Stat.LocalRandomSupportGemIndex
+                            ? Stat.LocalRandomSupportGemLevel : Stat.LocalRandomSupportGemLevel1;
+                        if (ItemModStats.LocalValue(worn.Item, mods, levelStat) > 0
+                            && Supports.RandomSupportEffect(itemMod.Values[i]) is int effect
+                            && IsMineGrantEffect(effect))
+                            return true;
+                    }
+                    else if (row is PlayerInventories.Ring1 or PlayerInventories.Ring2
+                        && statId is Stat.LocalPearlRandomSupportGem1Index or Stat.LocalPearlRandomSupportGem2Index)
+                    {
+                        uint levelStat = statId == Stat.LocalPearlRandomSupportGem1Index
+                            ? Stat.LocalPearlRandomSupportGem1Level : Stat.LocalPearlRandomSupportGem2Level;
+                        if (ItemModStats.LocalValue(worn.Item, mods, levelStat) > 0)
+                            foreach (int effect in Supports.NonActiveSupportEffects(itemMod.Values[i]))
+                                if (IsMineGrantEffect(effect)) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    static bool IsMineGrantEffect(int effect) =>
+        Supports.Of(effect) is { } gem && (gem.Support ? gem.Added : gem.Types).Contains(MineSkillType);
 
     static bool IsPassiveGrantedActiveSkill(string effectId) =>
         IsSentinelOfRadianceSkill(effectId)
@@ -333,18 +341,22 @@ public static partial class Game
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
+        var jewelNodes = JewelAllocatedNodes(player);
         ushort forbidden = ForbiddenPassives.GrantedFor(player) ?? 0;
-        if (passives.Count == 0 && ascendancy.Count == 0 && forbidden == 0) return null;
+        if (passives.Count == 0 && ascendancy.Count == 0 && jewelNodes.Count == 0 && forbidden == 0) return null;
         bool hardMode = LeagueFor(player).HardMode;
         int hash = 17;
         foreach (ushort n in passives) hash = unchecked(hash * 31 + n);
         foreach (ushort n in ascendancy) hash = unchecked(hash * 31 + n);
+        foreach (ushort n in jewelNodes) hash = unchecked(hash * 31 + n);
         hash = unchecked(hash * 31 + forbidden);
         var cache = RelicTriggerCaches.GetOrCreateValue(player);
         if (cache.PassivesCount == passives.Count && cache.AscendancyCount == ascendancy.Count
             && cache.NodeHash == hash && cache.HardMode == hardMode)
             return cache.Result;
-        ushort[] nodes = forbidden == 0 ? [.. passives, .. ascendancy] : [.. passives, .. ascendancy, forbidden];
+        ushort[] nodes = forbidden == 0
+            ? [.. passives, .. ascendancy, .. jewelNodes]
+            : [.. passives, .. ascendancy, .. jewelNodes, forbidden];
         uint? enables = Stat.CanTriggerSummonElementalRelicOnNearbyAllyKillOrOnHitRareOrUnique;
         (PassiveGrantedSkills.Grant Grant, int AllyRadius)? result = null;
         if (PassiveBuffAuras.AllyAurasFor(nodes, hardMode).FirstOrDefault(a => a.Stats.Any(s => s.Key == enables && s.Value != 0))
@@ -419,6 +431,7 @@ public static partial class Game
             ApplySupportStats(player, own, supports);
             AddIntensityBaseStats(player, grant.Effect, own);
         }
+        ApplySkillSpecificStats(player, grant.Effect, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row))) own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
         return new(grant.Effect, grant.Level, 0, supports, own, Granted: true);
@@ -429,7 +442,7 @@ public static partial class Game
 
     static IEnumerable<PassiveGrantedSkills.Grant> FootstepGrantsOf(Player player)
     {
-        List<ushort> nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. ForbiddenPassives.GrantedArrayFor(player)];
+        List<ushort> nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         foreach (var g in (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes))
             if (PassiveGrantedSkills.IsFootstepSkill(g.EffectId)) yield return g;
         var seenItemEffects = new HashSet<(int Effect, int Level)>();
@@ -545,7 +558,7 @@ public static partial class Game
         if (skill.Node != 0)
         {
             if (!player.Character.Passives.Contains(skill.Node) && !player.Character.MainAscendancy.Allocated.Contains(skill.Node)
-                && ForbiddenPassives.GrantedFor(player) != skill.Node) return;
+                && !JewelAllocatedNodes(player).Contains(skill.Node) && ForbiddenPassives.GrantedFor(player) != skill.Node) return;
             own = SkillsFor(player).EffectStats(skill.Effect, skill.Level).ToDictionary(v => v.Item1, v => v.Item2);
         }
         else
@@ -620,7 +633,7 @@ public static partial class Game
                     Merged, conversion, spell: true,
                     area: Merged(Stat.IsAreaDamage) != 0, supportModifiers: supportModifiers, skillTypes: types,
                     additionalIncreased: increased + staffSpell));
-                var rows = AilmentPanelStats.Compute(new("spell", Spell: true), woven, conversion, Merged, increased);
+                var rows = AilmentPanelStats.Compute(new("spell", Spell: true) { CapturePoisonAgainstVines = true }, woven, conversion, Merged, increased);
                 var ignite = IgniteSettingsFrom(rows, "spell", Merged, player);
                 var poison = PoisonSettingsFrom(rows, "spell", Merged, player: player);
                 double fireFactor = context.OverTime(new(DamageType.Fire, 1, 1)).DamagePerSecond;
@@ -629,8 +642,7 @@ public static partial class Game
                     ignite with { Min = ignite.Min * fireFactor, Max = ignite.Max * fireFactor,
                         CriticalMin = ignite.CriticalMin * fireFactor, CriticalMax = ignite.CriticalMax * fireFactor },
                     MonsterIgnites.Settings.None,
-                    poison with { Min = poison.Min * chaosFactor, Max = poison.Max * chaosFactor,
-                        CriticalMin = poison.CriticalMin * chaosFactor, CriticalMax = poison.CriticalMax * chaosFactor });
+                    poison.ScaleDamage(chaosFactor));
             }
             var normalProfile = Profile(0);
             var blindedProfile = additionalIncreased == 0 ? normalProfile : Profile(additionalIncreased);
@@ -667,12 +679,16 @@ public static partial class Game
                 var profile = webs > 0 || !added.IsZero
                     ? Profile(blinded ? additionalIncreased : 0, webs, added)
                     : blinded ? blindedProfile : normalProfile;
-                if (MonsterBlocks(m, AreaRng(player), spell: true)) continue;
+                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true) ? MonsterBlockedDamagePct(m) : -1;
+                if (blockedPct == 0) continue;
                 var targetRoll = damageRoll.Against(m, hitAt);
-                var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage);
-                bool critical = RollCriticalStrike(player, CriticalChanceOn(player, id, chance, vsBlinded, vsProfane),
-                    out bool twiceCritical, own, attack: false, playerStats: playerStats);
-                rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);
+                bool twiceCritical = false;
+                bool critical = CanCritTarget(m, playerStats, hitAt)
+                    && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, vsBlinded, vsProfane),
+                        out twiceCritical, own, attack: false, playerStats: playerStats);
+                rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
+                rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, hitAt, playerStats);
                 var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, hitAt, mods,
                     PenetrationAgainst(player, id, hitAt, pen),
@@ -680,8 +696,14 @@ public static partial class Game
                 if (critical) damage = DamageModel.CriticalDamage(damage,
                     BifurcatedCriticalMultiplier(CriticalMultiplierOn(m, multiplier, hitAt, playerStats, own), twiceCritical));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, hitAt, damage, takenRules);
+                if (blockedPct > 0)
+                {
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, hitAt, skillStats: own);
+                    continue;
+                }
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
-                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical);
+                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: playerStats,
+                    cull: Cull.Of(playerStats, own, critical, spell: true), critical: critical, breakdown: mitigated);
                 if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
                     critical, hitAt, playerStats, own, takenRules, spell: true);
                 if (applied is { StageStarts: true } staged)

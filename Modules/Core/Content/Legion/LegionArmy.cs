@@ -69,8 +69,8 @@ static class LegionArmy
     }
     /// <summary>GUESS: the number of reward types a War Hoard carries (inclusive range); a normal chest carries <see cref="ChestRewards"/>.</summary>
     const int HoardRewardsMin = 2, HoardRewardsMax = 3, ChestRewards = 1;
-    /// <summary>LegionRewardTypeVisuals rows that are never rolled: 11 is Essences again (the same icon and symbol as row 10), 17 is Incubators (no longer drop in 3.29).</summary>
-    static readonly int[] ExcludedRewardRows = [11, 17];
+    /// <summary>LegionRewardTypeVisuals rows that are never rolled: 11 is Essences again (the same icon and symbol as row 10), 17 is Incubators (no longer drop in 3.29), 7 is Abyss (Abyss-only since 3.29).</summary>
+    static readonly int[] ExcludedRewardRows = [7, 11, 17];
 
     /// <summary>Minimum area level for endgame/league reward symbols so campaign monoliths (e.g. The Climb L7) do not
     /// roll symbols whose pools have no drops yet (Maps/Scarabs L68+, Fragments L36+, league pools L30+).</summary>
@@ -78,7 +78,7 @@ static class LegionArmy
     {
         3 or 13 => 68,       // Maps, Scarabs (maps only)
         12 => 36,            // Fragments (Sacrifice at Dawn/Noon/Dusk start at L36)
-        7 or 8 or 9 or 14 => 30, // Abyss, Harbinger, Breach, Fossils
+        8 or 9 or 14 => 30, // Harbinger, Breach, Fossils
         _ => 1,
     };
 
@@ -98,7 +98,7 @@ static class LegionArmy
         13 => 45.0,        // Scarabs
         12 => 40.0,        // Fragments
         14 or 9 => 35.0,   // Fossils, Breach
-        8 or 7 => 30.0,    // Harbinger, Abyss
+        8 => 30.0,         // Harbinger
         _ => 40.0,
     };
 

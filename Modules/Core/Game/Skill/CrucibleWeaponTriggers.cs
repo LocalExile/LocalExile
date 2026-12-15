@@ -110,7 +110,46 @@ public static partial class Game
         bool Current() => session.Active && player.ProjectileActive(state.Epoch) && !player.Paused && player.PlayerLife > 0
             && SupportedSkill(player, skill.Id) is { RequirementsMet: true } live && live.WornGrant == grant
             && SameTriggerSource(source, live);
-        TryReleaseAutomaticPayload(player, session, skill.Id, source, null, aim, Current, now, label, out _);
+        TryReleaseAutomaticPayload(player, session, skill.Id, source, null, aim, Current, now, label, out _,
+            family: TriggerSourceFamily.ItemGrant);
+    }
+
+    static bool IsCloneArrowEffectId(string? effect) =>
+        effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true
+        || effect?.StartsWith("MirrorArrow", StringComparison.Ordinal) == true;
+
+    static SummonCatalog.Definition? CloneArrowDefinition(string? effect)
+    {
+        if (!IsCloneArrowEffectId(effect)) return null;
+        bool blink = effect!.StartsWith("BlinkArrow", StringComparison.Ordinal);
+        return SummonData.Find(effect) ?? SummonData.Find(blink ? "BlinkArrow" : "MirrorArrow");
+    }
+
+    internal static void ReleaseProxyCloneArrow(Player player, ProjectileSession session, ushort skillId,
+        SupportedGem gem, string? effect, (int X, int Y) origin, (int X, int Y) aim, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, Action<(int X, int Y)>? teleport = null)
+    {
+        bool blink = effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true;
+        var definition = CloneArrowDefinition(effect);
+        if (definition is null) return;
+        session.Enqueue(async () =>
+        {
+            if (!current() || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+            bool Allowed() => MinionFamilyAllowed(StatSourceValues(player).GetValueOrDefault, definition.Family);
+            uint clone = 0;
+            var spawnAt = blink ? origin : aim;
+            if (Allowed())
+            {
+                clone = await SummonFighterCore(player, skillId, definition, spawnAt, 0, current: current, triggered: true);
+                if (clone == 0 && Allowed()) return;
+            }
+            if (blink)
+            {
+                var landing = MovementLanding(player, gem.Effect, origin, aim, gem.Stats, caster);
+                if (landing != origin) teleport?.Invoke(landing);
+            }
+            if (clone != 0) SaveSummons(player);
+        });
     }
 
     static Action? PrepareCrucibleCloneArrow(Player player, ProjectileSession session, ushort skillId,
@@ -166,6 +205,8 @@ public static partial class Game
         int count = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.Of("desecrate_number_of_corpses_to_create"), 5), 1, 10);
         int maximum = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.DesecrateMaximumNumberOfCorpses, 10), 1, 20);
         byte level = (byte)Math.Clamp(gem.Stats.GetValueOrDefault(Stat.UnearthBaseCorpseLevel, 80), 1, 100);
+        int corpseLifePlusPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate));
         return () => session.Enqueue(async () =>
         {
             if (!current()) return;
@@ -182,7 +223,8 @@ public static partial class Game
                 if (!player.Layout.WalkableFor(pos.X, pos.Y, 0)) pos = centre;
                 if (!player.Layout.WalkableFor(pos.X, pos.Y, 0)) continue;
                 await SpawnSkillCorpse(player, variety, level, pos, queue, maximum,
-                    () => session.Active && player.PlayerLife > 0, MonsterPlacement.Established);
+                    () => session.Active && player.PlayerLife > 0, MonsterPlacement.Established,
+                    lifePlusPct: corpseLifePlusPct);
             }
         });
     }

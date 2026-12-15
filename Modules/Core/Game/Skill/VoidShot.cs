@@ -142,7 +142,11 @@ public static partial class Game
 
     // Shared attack-damage area hit helper for item-triggered attack payloads (Void Shot, Tentacle Whip, Fiery Impact).
     internal static int ApplyWeaponAreaTriggerHitLocked(Player player, ProjectileSession session, ushort skillId,
-        SupportedGem gem, (int X, int Y) centre, int baseRadius, double now, AttackHand hand, string label)
+        SupportedGem gem, (int X, int Y) centre, int baseRadius, double now, AttackHand hand, string label) =>
+        ApplyWeaponAreaTriggerHitsLocked(player, session, skillId, gem, [centre], baseRadius, now, hand, label);
+
+    static int ApplyWeaponAreaTriggerHitsLocked(Player player, ProjectileSession session, ushort skillId,
+        SupportedGem gem, ReadOnlySpan<(int X, int Y)> centres, int baseRadius, double now, AttackHand hand, string label)
     {
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
@@ -172,32 +176,31 @@ public static partial class Game
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-        uint critStat = hand == AttackHand.Off ? Stat.OffHandCriticalStrikeChance : Stat.MainHandCriticalStrikeChance;
-        int critChance = Math.Max(0, playerStats.GetValueOrDefault(critStat, 500));
+        int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
+            weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, extraBaseCrit: 0, caster: playerStats);
+        int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats, hand);
         int hits = 0;
 
-        foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
+        foreach (var centre in centres)
         {
-            if (monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
-                || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
-                || !MonsterPresent(player, id, monster))
-                continue;
-
-            bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
-            var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: true, now, mods,
-                PenetrationAgainst(player, id, now, penetration),
-                hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
-            int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
-            if (ApplyTypedMonsterHitLocked(player, monster, damage, chaos, playerStats: playerStats) is not { } accepted)
-                continue;
-            if (accepted.StageStarts)
+            foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
             {
-                CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
-                accepted = accepted with { StageStarts = false };
+                if (monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
+                    || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
+                    || !MonsterPresent(player, id, monster))
+                    continue;
+
+                if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
+                    baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                    continue;
+                if (accepted.StageStarts)
+                {
+                    CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
+                    accepted = accepted with { StageStarts = false };
+                }
+                CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, label, playerKill: true, skill: gem.Stats);
+                hits++;
             }
-            CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, label, playerKill: true, skill: gem.Stats);
-            hits++;
         }
         return hits;
     }

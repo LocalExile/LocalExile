@@ -26,15 +26,17 @@ public static partial class Game
         public required uint PlayerLife, PlayerMaxLife;
         public int ReservedLife;
         public required bool EnergyShieldRecharging;
-        /// <summary>Petrified Blood runs and Life is above Low Life: the client's own recovery step must not raise it
-        /// above the Low Life boundary, so <c>life_recovery_per_minute</c> is published as 0.</summary>
-        public required bool PetrifiedBloodRecoveryCapped;
+        /// <summary>Petrified Blood runs and Life is above Low Life, or Life is at a "cannot recover above X%" ceiling:
+        /// the client's own recovery step must not raise it past the boundary, so <c>life_recovery_per_minute</c> is
+        /// published as 0.</summary>
+        public required bool LifeRecoveryCapped;
         public required double LifeRegenerationToEnergyShield;
         /// <summary>Walking when the head was read: the while-moving regeneration in the Recovery rows (PanelStats.WhileMoving).</summary>
         public required bool Moving;
         public bool IsPhasing;
         public int MapLightRadiusPct;
         public int BlindLess;
+        public int MeleeCriticalMore;
         public required int BloodChargesHeld;
         public int BloodChargeCapacityBonus;
         public required bool BloodChargesShown;
@@ -104,12 +106,15 @@ public static partial class Game
             ReservedLife = stats.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0
                 ? 0 : LifeReservationFor(player, player.Auras.Values).Reserved,
             EnergyShieldRecharging = player.EnergyShield.Recharging,
-            PetrifiedBloodRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
+            LifeRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
                 && (long)player.PlayerLife + recoveryMargin
-                    >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100),
+                    >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100)
+                || PetrifiedBlood.LifeCeilingReached(player, player.PlayerLife,
+                    PetrifiedBlood.RecoveryCeilingPct(stats), recoveryMargin),
             LifeRegenerationToEnergyShield = lifeRegenerationToEnergyShield, Moving = moving,
             IsPhasing = player.IsPhasing, MapLightRadiusPct = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0,
             BlindLess = PlayerBlindPenalty(player, stats),
+            MeleeCriticalMore = SecondSightCriticalMore(player, stats, melee: true),
             BloodChargesHeld = bloodHeld, BloodChargesShown = bloodShown,
             BloodChargeCapacityBonus = player.BloodChargeCapacityBonus,
             Ailments = [], SuppressionChance = 0,
@@ -139,39 +144,65 @@ public static partial class Game
         bool OnLowLife(IReadOnlyDictionary<uint, int> player) => CriticalOnLowLife(inputs.PlayerLife, inputs.PlayerMaxLife, player);
         int AttackMultiplier(IReadOnlyDictionary<uint, int> player) =>
             AttackCriticalMultiplier(pools, Profile().Unarmed, MeleeAttack(), spell: false, player);
-        int mainAccuracy = PlayerAccuracyModifiers.Unselected(pools, Get(PlayerAccuracyModifiers.BootsMore), inputs.BlindLess);
+        int ScopedAccuracy(WeaponProfile equipped, WeaponProfile selected, long localDifference)
+        {
+            if (selected == equipped && localDifference == 0)
+                return PlayerAccuracyModifiers.Unselected(pools, Get(PlayerAccuracyModifiers.BootsMore), inputs.BlindLess);
+            long Raw(uint key) => Get(key);
+            long flatDifference = selected == equipped ? 0
+                : AccuracyRating.Flat(selected, Raw, includeLocal: false) - AccuracyRating.Flat(equipped, Raw, includeLocal: false);
+            long increaseDifference = selected == equipped ? 0
+                : AccuracyRating.Increased(selected, Raw) - AccuracyRating.Increased(equipped, Raw);
+            return PlayerAccuracyModifiers.Selected(pools, selected, _ => 0,
+                Get(PlayerAccuracyModifiers.BootsMore), localDifference, inputs.BlindLess, flatDifference, increaseDifference);
+        }
 
         if (stage == StatSnapshotStage.Panels)
         {
             bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
-            foreach (var (stat, value) in PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
+            // Calculate every row against the same snapshot before publishing any of them.
+            var panel = PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
                 playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
                 offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
-                offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" })
-                .Concat(PanelStats.FromPools(Get, pools))
-                .Concat(PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
-                    Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
-                .Concat(PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
-                    LifeRegenerationKeystoneFactor(Get), pools.EnergyShield))
-                // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
-                // recovery actually applied, not the instance's contribution or its displayed cap.
-                .Concat(LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats), inputs.ReservedLife))
-                .Concat(FlaskCharges.GainStats(Get))
-                .Concat(new[] { (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
-                    (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
-                    (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.RechargePerMinute(pools.EnergyShield, Get))),
-                    (Stat.EnergyShieldRechargeActive, 0) })
-                .Concat(ChargeMaxima.Compute(Get)))
-                if (stat is var key) stats[key] = value;
+                offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" });
+            var poolRows = PanelStats.FromPools(Get, pools);
+            var defenceRows = PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
+                Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level));
+            var recoveryRows = PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
+                LifeRegenerationKeystoneFactor(Get), pools.EnergyShield);
+            // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
+            // recovery actually applied, not the instance's contribution or its displayed cap.
+            var leechRows = LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats), inputs.ReservedLife);
+            var flaskRows = FlaskCharges.GainStats(Get);
+            ReadOnlySpan<(uint, int)> shieldRows =
+            [
+                (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
+                (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
+                (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.ShieldRechargePerMinute(pools.EnergyShield, Get))),
+                (Stat.EnergyShieldRechargeActive, 0)
+            ];
+            var maxima = ChargeMaxima.Compute(Get);
+            void PublishRows(List<(uint Stat, int Value)> rows)
+            {
+                foreach (var (stat, value) in rows) stats[stat] = value;
+            }
+            PublishRows(panel);
+            PublishRows(poolRows);
+            PublishRows(defenceRows);
+            PublishRows(recoveryRows);
+            PublishRows(leechRows);
+            PublishRows(flaskRows);
+            foreach (var (stat, value) in shieldRows) stats[stat] = value;
+            PublishRows(maxima);
             // Special maxima mirror completed standard maxima, including explicit final replacements.
             foreach (var (stat, value) in ChargePanelStats.MirroredMaximums(Get))
                 if (stat is var key) stats[key] = value;
             // Reap's Blood Charges: the count held, the maximum and the rows' gate (BloodChargePanelRows).
             foreach (var (stat, value) in BloodChargePanelRows(inputs.BloodChargesHeld, inputs.BloodChargesShown, Get, inputs.BloodChargeCapacityBonus))
                 if (stat is var key) stats[key] = value;
-            // Petrified Blood: the client's Life step reads life_recovery_per_minute, not the display total, and it
-            // only clamps to the maximum pool. Publish 0 while the buff stops non-flask recovery at Low Life.
-            if (inputs.PetrifiedBloodRecoveryCapped && Stat.LifeRecoveryPerMinute is var lifeRecovery)
+            // Petrified Blood and "cannot recover above X%": the client's Life step reads life_recovery_per_minute, not
+            // the display total, and it only clamps to the maximum pool. Publish 0 while recovery stops at the boundary.
+            if (inputs.LifeRecoveryCapped && Stat.LifeRecoveryPerMinute is var lifeRecovery)
                 stats[lifeRecovery] = 0;
             // Requirement checks read virtual_*_for_requirements (0x3d1b-0x3d1d, 0x1421f3a40); default them to the
             // resolved attributes without clobbering pre-existing overrides.
@@ -246,7 +277,10 @@ public static partial class Game
                     stats[plainKey] = 1;
             // Publish the default attack's hit for each hand that can swing.
             if (Stat.SkillUsesMainHand is var usesMainHand) stats[usesMainHand] = 1;
+            var equipped = Profile();
             var mainWeapon = WeaponFor();
+            var mainProfile = AttackWeaponProfile(equipped, mainWeapon);
+            int mainAccuracy = ScopedAccuracy(equipped, mainProfile, localDifference: 0);
             var attackConversion = SupportedAttackDamage.WithWeaponGains(
                 DamageStats.Conversion(stats, Stats, attack: true), mainWeapon, Get);
             var attack = AttackHitConverted(mainWeapon, stats, MeleeAttack(), attackConversion, new(mainAccuracy));
@@ -260,9 +294,12 @@ public static partial class Game
                 SupportedAttackDamage.Raw(mainWeapon, Get, new(mainAccuracy), melee: ailmentContext.Melee), attackConversion, Get);
             if (OffhandWeaponFor() is { } offWeapon)
             {
-                long localDifference = (long)offLocal.GetValueOrDefault(Stat.LocalAccuracyRating) - mainLocal.GetValueOrDefault(Stat.LocalAccuracyRating);
-                int offAccuracy = PlayerAccuracyModifiers.Selected(pools, Profile(), _ => 0,
-                    Get(PlayerAccuracyModifiers.BootsMore), localDifference, inputs.BlindLess);
+                bool offHandMatchesMain = equipped.DualWield && equipped.Sword
+                    && Get(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0;
+                long localDifference = offHandMatchesMain ? 0
+                    : (long)offLocal.GetValueOrDefault(Stat.LocalAccuracyRating) - mainLocal.GetValueOrDefault(Stat.LocalAccuracyRating);
+                var offAccuracyProfile = AttackWeaponProfile(equipped, offHandMatchesMain ? mainWeapon : offWeapon);
+                int offAccuracy = ScopedAccuracy(equipped, offAccuracyProfile, localDifference);
                 var offConversion = SupportedAttackDamage.WithWeaponGains(
                     DamageStats.Conversion(stats, Stats, attack: true), offWeapon, Get);
                 var offHit = AttackHitConverted(offWeapon, stats, ailmentContext.Melee, offConversion, new(offAccuracy));
@@ -290,9 +327,37 @@ public static partial class Game
         // The conditions as they are now: full life, full Energy Shield and moving are stat conditions, and "hit an
         // enemy recently" marks and times the step (StatInput.EnemyHit).
         foreach (uint key in SuppressionChanceKeys) stats[key] = inputs.SuppressionChance;
+        var criticalEquipped = Profile();
+        var criticalMainWeapon = WeaponFor();
+        var criticalMainProfile = AttackWeaponProfile(criticalEquipped, criticalMainWeapon);
+        int criticalMainAccuracy = ScopedAccuracy(criticalEquipped, criticalMainProfile, localDifference: 0);
+        int baseAttackMultiplier = AttackMultiplier(stats);
+        long mainFamilyMultiplier = criticalMainProfile == criticalEquipped ? 0
+            : AttackFamilyCriticalMultiplier(criticalMainProfile, Get) - AttackFamilyCriticalMultiplier(criticalEquipped, Get);
         if (Stat.MainHandCriticalStrikeMultiplier is var multiplier)
-            stats[multiplier] = AttackMultiplier(stats);
-        var accuracy = OrdinaryAccuracy(inputs.Skills, inputs.AttackEffectId, pools, stats, mainLocal) with { Rating = mainAccuracy };
+            stats[multiplier] = mainFamilyMultiplier == 0 ? baseAttackMultiplier
+                : CriticalHitMultiplier((long)baseAttackMultiplier + mainFamilyMultiplier, stats);
+        if (criticalMainProfile != criticalEquipped)
+        {
+            stats[Stat.MainHandAccuracyRating] = criticalMainAccuracy;
+            if (Get(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) == 0)
+            {
+                int RawCritical(uint key) => IsCriticalProhibition(key) ? 0 : Get(key);
+                long mainFamilyCrit = AttackBaseCriticalStrike.IncreasedSum(criticalMainProfile, key => RawCritical(key))
+                    - AttackBaseCriticalStrike.IncreasedSum(criticalEquipped, key => RawCritical(key));
+                long mainCritIncrease = AttackCriticalIncreaseForAccuracy(pools,
+                        Get(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating), criticalMainAccuracy)
+                    + mainFamilyCrit + JewelRound5AttackCriticalChanceBonusPct(stats, AttackHand.Main);
+                int mainBasis = AttackBaseCriticalStrike.OfMainHand(!criticalMainProfile.Unarmed, criticalMainProfile.Critical, RawCritical);
+                int mainCritChance = AttackBaseCriticalStrike.ChanceOfBase(mainBasis, mainCritIncrease, RawCritical,
+                    skill: null, meleeMore: criticalMainWeapon.Melee ? inputs.MeleeCriticalMore : 0);
+                if (CriticalProhibitedBy(stats, attack: true, own: null)) mainCritChance = 0;
+                else if (mainCritChance > 0 && Get(Stat.AlwaysCrit) != 0) mainCritChance = 10_000;
+                else if (LimitedCriticalChance(stats, own: null)) mainCritChance = Math.Min(mainCritChance, 5_000);
+                stats[Stat.MainHandCriticalStrikeChance] = mainCritChance;
+            }
+        }
+        var accuracy = OrdinaryAccuracy(inputs.Skills, inputs.AttackEffectId, pools, stats, mainLocal) with { Rating = criticalMainAccuracy };
         foreach (var (name, evasion) in new[]
         {
             (Stat.MainHandChanceToHitPct, Monsters.BaseEvasion(pools.Level) ?? 0),
@@ -302,8 +367,10 @@ public static partial class Game
                 stats[key] = accuracy.Chance(evasion, false, false);
         // The Off Hand rows of a dual-wielded default attack; the flag clears when nothing is swung with the off hand.
         if (Stat.SkillUsesOffHand is var usesOffHand) stats[usesOffHand] = 0;
-        foreach (var (name, value) in OffHandPanelStats(OffhandWeaponFor, AttackOffHand, () => pools, Profile, inputs.Items,
-            () => AttackMultiplier(stats), stats, mainLocal, offLocal, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct), own: null, blindLess: inputs.BlindLess) ?? [])
+        foreach (var (name, value) in OffHandPanelStats(OffhandWeaponFor, AttackOffHand, () => pools, () => criticalEquipped, inputs.Items,
+            () => baseAttackMultiplier, stats, mainLocal, offLocal, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct),
+            own: null, blindLess: inputs.BlindLess, elusiveActive: false, extraCriticalMultiplier: 0,
+            meleeCriticalMore: inputs.MeleeCriticalMore, mainHandWeapon: () => criticalMainWeapon) ?? [])
             if (name is var key) stats[key] = value;
         if (Stat.VirtualOnLowLife is var lowLife)
             stats[lowLife] = OnLowLife(stats) ? 1 : 0;

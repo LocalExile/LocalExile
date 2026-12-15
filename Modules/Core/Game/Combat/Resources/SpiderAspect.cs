@@ -152,7 +152,7 @@ public static partial class Game
         playerStats ??= CharacterPlayerStats(player);
         int Get(uint n) => GolemStat(playerStats, n);
         int gain = Get(Stat.EnergyShieldGainWhenYouHitEnemyAffectedBySpidersWeb);
-        if (gain > 0) player.EnergyShield.Recover((uint)gain);
+        if (gain > 0) player.EnergyShield.Recover((uint)gain, EnergyShieldGainCeiling(player, playerStats));
         if (RandomRolls.Chance(Get(Stat.ChanceToGainPowerChargeOnHittingEnemyAffectedBySpidersWebPct),
                 100, random ?? AreaRng(player)))
             ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1, "Spider's Web hit"));

@@ -96,7 +96,7 @@ public static partial class Game
             playerStats.GetValueOrDefault, own.GetValueOrDefault);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * multiplier
-            * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
         int exposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
         double unmodified = SkillsFor(player).CastMs(effect) / 1000d;
@@ -144,7 +144,8 @@ public static partial class Game
 
     static void AdvanceRayBeam(ScorchingRayArea area, RayBeam beam, double now)
     {
-        if (beam.Length <= 0 || beam.Duration <= 0 || beam.Dps <= 0) return;
+        // Reaching the maximum stage can inflict Exposure even if the ray cannot deal fire damage.
+        if (beam.Length <= 0 || beam.Duration <= 0 || (beam.Dps <= 0 && beam.Exposure >= 0)) return;
         var player = beam.Caster;
         var origin = player.Walk.Position(now);
         var direction = beam.Channel.DirectionFrom(origin);

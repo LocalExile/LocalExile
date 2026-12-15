@@ -53,7 +53,12 @@ public readonly record struct TargetStateSnapshot(
     int PresenceSeconds,
     int CurseCount = 0)
 {
+    internal bool Abyssal { get; init; }
+    public bool AttackerHasLowerLifePercentage { get; init; }
+    internal LeagueRuntime? League { get; init; }
     public int ImpaleStacks { get; init; }
+    internal int MaimCriticalChanceMorePct { get; init; }
+    public double ShockMagnitude { get; init; }
     public bool Poisoned => PoisonStacks > 0;
     public bool RareOrUnique => Rare || Unique;
 
@@ -68,7 +73,7 @@ public readonly record struct TargetStateSnapshot(
         bool ignited = target.Ignites.IgnitedAt(now);
         bool chilled = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
         bool frozen = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
-        bool shocked = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0;
+        double shockMagnitude = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
         bool bleeding = target.Bleeds.IgnitedAt(now);
         int poisonStacks = target.Poisons.Stacks(now);
         bool scorched = target.RuleAilments.Magnitude((int)Game.AlternateKind.Scorch, now) > 0;
@@ -80,7 +85,8 @@ public readonly record struct TargetStateSnapshot(
             && (playerId != 0 ? target.Curses.HasMark(playerId, now) : HasAnyMark(target.Curses, now)));
         bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
-            || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now));
+            || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now))
+            || Game.CurseHinder(target, now).Pct > 0;
         bool intimidated = target.IntimidatedUntil > now || HasPlayerAura(target, Game.IntimidatedBuffRow);
         bool taunted = target.TauntedUntil > now || (target.DecoyTaunt is { } dt && dt.Until > now);
         bool coveredInAsh = target.CoveredInAshUntil > now || Game.HasNearbyAsh(target);
@@ -90,7 +96,7 @@ public readonly record struct TargetStateSnapshot(
         bool lowLife = target.MaxLife > 0 && target.Life * 2 <= target.MaxLife;
         bool fullLife = target.MaxLife > 0 && target.Life >= target.MaxLife;
         int baseEvasion = Game.Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0;
-        bool noEvasion = target.Effects.Evasion(baseEvasion) <= 0;
+        bool noEvasion = Game.AfterCorrosion(target, target.Effects.Evasion(baseEvasion), 1000) <= 0;
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
 
         return new(
@@ -98,7 +104,7 @@ public readonly record struct TargetStateSnapshot(
             Burning: burning || ignited,
             Chilled: chilled,
             Frozen: frozen,
-            Shocked: shocked,
+            Shocked: shockMagnitude > 0,
             Bleeding: bleeding,
             PoisonStacks: poisonStacks,
             Scorched: scorched,
@@ -110,7 +116,9 @@ public readonly record struct TargetStateSnapshot(
             Hindered: hindered,
             Maimed: target.MaimedUntil > now,
             Intimidated: intimidated,
-            Unnerved: target.UnnervedUntil > now || HasPlayerAura(target, Game.UnnervedBuffRow),
+            Unnerved: target.UnnervedUntil > now
+                || (target.HasCurses && target.Curses.UnnerveUntil(now) > now)
+                || HasPlayerAura(target, Game.UnnervedBuffRow),
             Taunted: taunted,
             Impaled: target.Impale.Stacks > 0,
             CoveredInAsh: coveredInAsh,
@@ -129,18 +137,15 @@ public readonly record struct TargetStateSnapshot(
             PresenceSeconds: presence,
             CurseCount: curseCount)
         {
+            Abyssal = Game.IsAbyssalMonster(target),
             ImpaleStacks = target.Impale.Stacks,
+            MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
+            ShockMagnitude = shockMagnitude,
         };
     }
 
-    internal static int CountActiveCurses(SpawnedMonster target, double now)
-    {
-        if (!target.HasCurses) return 0;
-        int count = 0;
-        foreach (var curse in target.Curses.All.Values)
-            if (curse.Until > now) count++;
-        return count;
-    }
+    internal static int CountActiveCurses(SpawnedMonster target, double now) =>
+        target.HasCurses ? target.Curses.CountActive(now) : 0;
 
     static bool HasAnyMark(MonsterCurses curses, double now)
     {
@@ -282,11 +287,14 @@ public static class TargetStateModifiers
     public static bool HasAnyHitModifier(Func<uint, int> get, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
         get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment) != 0
         || get(Stat.BleedDotMultiplierPlusPerImpaleOnEnemy) != 0
+        || get(Stat.AttackDamagePlusPctWhenLowerPercentageLifeThanTarget) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleeDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsChilledEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsUniqueEnemies) != 0
+        || get(Game.RadiantDamage) != 0
+        || get(Stat.DamageVsEnemiesOnFullLifePlusPct) != 0
         || get(Stat.FlameSurgeDamagePlusPctVsBurningEnemies) != 0
         || get(Stat.ArrowDamagePlus50PctVsPiercedTargets) != 0
         || get(Stat.ProjectileDamagePlusPctVsNearbyEnemies) != 0
@@ -294,6 +302,7 @@ public static class TargetStateModifiers
         || get(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPerSecondInYourPresenceUpTo100Pct) != 0
         || get(Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPer2SecondsInYourPresenceUpTo50Pct) != 0
         || get(Stat.LightningDamagePctToAddAsColdVsChilledEnemies) != 0
+        || get(Stat.LightningDamagePctToAddAsColdPer2PctShockEffectOnEnemy) != 0
         || get(Stat.MinimumAddedColdDamageVsChilledEnemies) != 0
         || get(Stat.MaximumAddedColdDamageVsChilledEnemies) != 0
         || get(Stat.MinimumAddedFireDamageVsIgnitedEnemies) != 0
@@ -309,6 +318,8 @@ public static class TargetStateModifiers
         || get(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal) != 0
         || get(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) != 0
         || get(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) != 0
+        || get(Stat.DamageVsCursedEnemiesPerEnemyCursePlusPct) != 0
+        || get(Stat.DamagePlusPctVsAbyssalMonsters) != 0
         || (weaponLocal is not null && (
             weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
             || weaponLocal.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
@@ -329,7 +340,6 @@ public static class TargetStateModifiers
             || (includeFullLifeIncrease && Has(Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct))
             || (!spell && melee && Has(Stat.MeleeAttackCriticalStrikeChanceAgainstEnemiesThatAreExcommunicatedPct))
             || Has(Stat.AmbushPassiveCriticalStrikeChanceVsEnemiesOnFullLifePlusPctFinal)
-            || Has(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels)
             || Has(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
             || Has(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife);
     }
@@ -348,12 +358,22 @@ public static class TargetStateModifiers
         long ailmentIncreased = 0;
         int physicalIncreased = 0;
         int elementalIncreased = 0;
-        int generalMorePct = 0;
+        int generalMorePct = Sum(Game.RadiantDamage);
+
+        if (context.Attack && state.AttackerHasLowerLifePercentage)
+            hitIncreased += Sum(Stat.AttackDamagePlusPctWhenLowerPercentageLifeThanTarget);
 
         // The Taming: elemental_damage_+%_per_different_enemy_elemental_ailment
         int perElementalAilment = Sum(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
         if (perElementalAilment != 0 && state.ElementalAilmentCount > 0)
             elementalIncreased = ActorScale.Saturate((long)elementalIncreased + (long)perElementalAilment * state.ElementalAilmentCount);
+
+        if (state.Abyssal)
+        {
+            int abyssal = Sum(Stat.DamagePlusPctVsAbyssalMonsters);
+            hitIncreased += abyssal;
+            ailmentIncreased += abyssal;
+        }
 
         if (state.Bleeding)
         {
@@ -363,6 +383,13 @@ public static class TargetStateModifiers
 
         if (context.Melee && state.Ignited)
             physicalIncreased = ActorScale.Saturate((long)physicalIncreased + Sum(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies));
+
+        if (state.FullLife)
+        {
+            int full = Sum(Stat.DamageVsEnemiesOnFullLifePlusPct);
+            hitIncreased += full;
+            ailmentIncreased += full;
+        }
 
         if (state.Chilled)
         {
@@ -413,7 +440,9 @@ public static class TargetStateModifiers
         }
 
         // 2. Conditional Gain-as-Extra (ColdAsExtraFire is handled by TargetDamage.ContactDamage)
-        int lightningAsExtraCold = state.Chilled ? Math.Max(0, Sum(Stat.LightningDamagePctToAddAsColdVsChilledEnemies)) : 0;
+        long lightningAsExtraCold = state.Chilled ? Math.Max(0, Sum(Stat.LightningDamagePctToAddAsColdVsChilledEnemies)) : 0;
+        if (state.ShockMagnitude >= 2)
+            lightningAsExtraCold += (long)(state.ShockMagnitude / 2) * Sum(Stat.LightningDamagePctToAddAsColdPer2PctShockEffectOnEnemy);
 
         // 3. Conditional Flat Added Damage (Global vs Ignited/Cold/Lightning/Curse handled by TargetDamage.AilmentTargetFlatDamage)
         DamageRange addedBasePhys = default, addedBaseFire = default, addedBaseCold = default, addedBaseChaos = default;
@@ -440,6 +469,12 @@ public static class TargetStateModifiers
         if (context.Attack && state.Blinded)
             addedHitFire = addedHitFire.Add(RangeOf(Local(Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies), Local(Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies)));
         int curses = state.CurseCount > 0 ? state.CurseCount : (state.Cursed ? 1 : 0);
+        if (curses > 0 && Sum(Stat.DamageVsCursedEnemiesPerEnemyCursePlusPct) is int perCurse and not 0)
+        {
+            int bonus = Game.ComputeDamageVsCursedPerCurse(perCurse, curses, state.League);
+            hitIncreased += bonus;
+            ailmentIncreased += bonus;
+        }
 
         // 4. Critical Strike Chance & Multiplier (VsPoisoned crit is handled by Blind.GroundCriticalWith)
         long critIncreased = 0;
@@ -461,9 +496,8 @@ public static class TargetStateModifiers
         static double ScaleMore(double factor, int pct) => pct == 0 ? factor : factor * Math.Max(0, 1 + pct / 100.0);
         if (state.FullLife)
             critMoreFactor = ScaleMore(critMoreFactor, Sum(Stat.AmbushPassiveCriticalStrikeChanceVsEnemiesOnFullLifePlusPctFinal));
-        if (state.Maimed && Sum(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is > 0 and var needed
-            && Sum(Stat.NumberOfRangedAbyssJewels) >= needed)
-            critMoreFactor = ScaleMore(critMoreFactor, Sum(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels));
+        if (state.MaimCriticalChanceMorePct != 0)
+            critMoreFactor = ScaleMore(critMoreFactor, state.MaimCriticalChanceMorePct);
         critMoreFactor = ScaleMore(critMoreFactor, state.LowLife
             ? Sum(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
             : Sum(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife));
@@ -517,7 +551,7 @@ public static class TargetStateModifiers
             ChaosMorePct: 0,
             GeneralMorePct: generalMorePct,
             ColdAsExtraFirePct: 0,
-            LightningAsExtraColdPct: lightningAsExtraCold,
+            LightningAsExtraColdPct: Math.Max(0, ActorScale.Saturate(lightningAsExtraCold)),
             AddedBasePhysical: addedBasePhys,
             AddedBaseFire: addedBaseFire,
             AddedBaseCold: addedBaseCold,

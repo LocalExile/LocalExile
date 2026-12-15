@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Bestiary;
@@ -19,9 +20,19 @@ public static partial class BestiaryTables
     public static RedKind? BlackMorrigan { get; private set; }
     public static CaptureDefinition? CaptureOf(ushort variety) => captures.GetValueOrDefault(variety);
 
+    static IReadOnlyDictionary<string, int[]> familyMods = new Dictionary<string, int[]>();
+    static IReadOnlyDictionary<int, int> groupSizes = new Dictionary<int, int>();
+    public static IReadOnlyList<int> FamilyMods(string family) => familyMods.GetValueOrDefault(family) ?? [];
+
     static void LoadScarabData()
     {
         var families = ClientTables.TableOrEmpty("BestiaryFamilies");
+        var tags = ClientTables.TableOrEmpty("Tags");
+        var mods = ClientTables.TableOrEmpty("Mods").Where(m =>
+            m.TextOrNull("Id")?.StartsWith("BestiaryMod", StringComparison.Ordinal) == true).ToArray();
+        familyMods = families.Where(f => f.IntOrNull("TagsKey") is int t && t >= 0 && t < tags.Count)
+            .ToDictionary(f => f.Text("Id") ?? "", f => mods.Where(m => m.Ints("SpawnWeight_TagsKeys").FirstOrDefault(-1) == f.Int("TagsKey")
+                && m.Ints("SpawnWeight_Values").FirstOrDefault() > 0).Select(m => m.Index).ToArray());
         var groups = ClientTables.TableOrEmpty("BestiaryGroups");
         var found = new Dictionary<ushort, CaptureDefinition>();
         foreach (var row in ClientTables.TableOrEmpty("BestiaryCapturableMonsters"))
@@ -35,6 +46,8 @@ public static partial class BestiaryTables
         }
         captures = found;
         redPool = [.. redPool.Select(WithCapture)];
+        groupSizes = redPool.Where(k => found.ContainsKey(k.Row)).GroupBy(k => found[k.Row].Group)
+            .ToDictionary(g => g.Key, g => g.Count());
         lurePools = Lures.ToDictionary(l => l.Family, l => redPool.Where(k => k.Family == l.Family).ToArray());
         var special = ClientTables.TableOrEmpty("BestiaryEncounters").FirstOrDefault(r => r.TextOrNull("Id") == "AtlasMorriganBeast");
         BlackMorrigan = special.Table is not null && special.IntOrNull("MonsterVarietiesKey") is int key && key >= 0 && key < Monsters.All.Count
@@ -52,13 +65,37 @@ public static partial class BestiaryTables
 
     public static Plan? PlanFor(string areaId, int level, Random random, IReadOnlyDictionary<uint, int> stats)
     {
-        if (PlanFor(areaId, level, random) is not { } ordinary) return null;
+        if (PlanForOrdinary(areaId, level, random, stats) is not { } ordinary) return null;
         var reds = ordinary.Reds.ToList();
-        Add(Math.Max(0, stats.GetValueOrDefault(Stat.MapAdditionalRedBeasts)), redPool);
+        int extra = Math.Max(0, stats.GetValueOrDefault(Stat.MapAdditionalRedBeasts));
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapAdditionalRedBeastChancePct), 100, random))
+            extra = (int)Math.Min(256, (long)extra + 1);
+        Add(extra, redPool);
         foreach (var lure in Lures) Add(Math.Max(0, stats.GetValueOrDefault(lure.Stat)), LurePool(lure.Family));
+        var yellow = ordinary.YellowPool.Count == 0 ? 0
+            : Math.Clamp((long)ordinary.Yellow + stats.GetValueOrDefault(Stat.MapEinharMissionAdditionalYellows), 0, 256);
+        int replace = stats.GetValueOrDefault(Stat.MapYellowBeastsReplacedByRedBeastsChancePct);
+        if (replace > 0 && yellow > 0)
+        {
+            var eligible = redPool.Where(k => k.MinLevel <= level && !k.Unique).ToArray();
+            for (long i = yellow; i > 0 && eligible.Length > 0 && reds.Count < 256; i--)
+                if (RandomRolls.Chance(replace, 100, random))
+                {
+                    reds.Add(DrawRed(eligible, random, stats));
+                    yellow--;
+                }
+        }
+        int pairChance = stats.GetValueOrDefault(Stat.MapRedBeastsSpawnedInPairsChancePct);
+        if (pairChance > 0)
+        {
+            int initialCount = reds.Count;
+            for (int i = 0; i < initialCount && reds.Count < 256; i++)
+                if (!reds[i].Unique && RandomRolls.Chance(pairChance, 100, random))
+                    reds.Add(reds[i]);
+        }
         if (stats.GetValueOrDefault(Stat.MapBestiaryAreaContainsBlackMorrigan) > 0 && BlackMorrigan is { } morrigan)
             reds.Add(morrigan);
-        return ordinary with { Reds = reds };
+        return ordinary with { Reds = reds, Yellow = (int)yellow };
 
         void Add(int count, IReadOnlyList<RedKind> pool)
         {
@@ -66,7 +103,7 @@ public static partial class BestiaryTables
             // Bound invalid/custom area stats; all catalog scarab combinations are far below this placement budget.
             int bounded = Math.Min(count, Math.Max(0, 256 - reds.Count));
             if (bounded < count) Console.WriteLine($"[bestiary] additional red-beast placement budget exceeded: requested {count}, placed {bounded}");
-            for (int i = 0; i < bounded; i++) reds.Add(pool[random.Next(pool.Count)]);
+            for (int i = 0; i < bounded; i++) reds.Add(DrawRed(pool, random, stats));
         }
     }
 

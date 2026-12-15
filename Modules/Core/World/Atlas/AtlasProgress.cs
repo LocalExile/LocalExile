@@ -30,6 +30,7 @@ public static class AtlasProgress
         /// <summary>True when Maven can witness this Atlas node for Atlas1..5 invitations (<c>AtlasNode.__col28</c>).</summary>
         public bool IsWitnessable { get; init; }
         public int Region { get; init; } = -1;
+        internal int[] ConnectionRows { get; init; } = [];
     }
 
     const string CompletedKey = "completed", BonusKey = "atlas.bonusCompleted", ScryKeyPrefix = "atlas.scry.";
@@ -229,6 +230,33 @@ public static class AtlasProgress
     public static void ApplyScry(MapOpening request)
     {
         if (request.Opening is not { Area.UsesAtlas: true } opening || OfArea(opening.Area.Id) is not { } target) return;
+        const uint twoAreas = Stat.MapDivinationCardsInAreaAreFromTwoDifferentAreas;
+        if (opening.Mods.Get(twoAreas) > 0 || global::Game.AtlasStats(request.Player).GetValueOrDefault(twoAreas) > 0)
+        {
+            var sources = Maps.Where(node => node.IsNormalMap && !node.RequiresSpecificItem && node.Row != target.Row)
+                .Select(node => node.Areas.FirstOrDefault())
+                .OfType<string>()
+                .Where(area => !target.Areas.Contains(area))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (sources.Length >= 2)
+            {
+                var rng = global::Game.AreaRng(request.Player);
+                int first = rng.Next(sources.Length);
+                int second = rng.Next(sources.Length - 1);
+                if (second >= first) second++;
+                request.Opening = opening with
+                {
+                    Area = opening.Area with
+                    {
+                        DivinationCardArea = sources[first],
+                        SecondaryDivinationCardArea = sources[second],
+                    },
+                };
+                return;
+            }
+        }
+
         var data = Program.WorldOf(Program.PlayerOf(request.Player)).AccountData;
         string? donor = Saves.Atomically(() => ScryLinks(data).FirstOrDefault(p => p.Value == target.Id).Key);
         if (donor is not null && Find(donor)?.Areas.FirstOrDefault() is { } sourceArea)
@@ -269,6 +297,17 @@ public static class AtlasProgress
         if (slots.Count >= 4) mask |= 0x10;
         return mask;
     }
+
+    /// <summary>Minimal S→C 0x01a3 (<c>sections = 0</c>): updates the Eater/Exarch 28-map witness counters
+    /// (+0xc408 / +0xc409), Voidstone mask (+0xd0f8), and Scried Map Pairs without touching map completion, bonus,
+    /// or Maven witnessed sets (matching retail's live witness increment; 3.29 case 0x7f unconditionally replaces
+    /// Scried pairs on every 0x01a3, so callers with saved scry links must pass <paramref name="scryPairs"/>).</summary>
+    public static byte[] TrackerDeltaMessage(byte voidstones = 0, byte tangleCount = 0, byte cleansingCount = 0) =>
+        TrackerDeltaMessage(voidstones, tangleCount, cleansingCount, scryPairs: null);
+
+    public static byte[] TrackerDeltaMessage(byte voidstones, byte tangleCount, byte cleansingCount,
+        IReadOnlyList<(ushort From, ushort To)>? scryPairs) =>
+        AtlasState(tangleCount, cleansingCount, voidstones, 0x00, scryPairs ?? []).ToArray();
 
     /// <summary>S→C 0x1a3 with empty masks. The client rebuilds its instance per area and treats a filled 0x1a3 as a
     /// burst of completions (chat / notifications); this only clears the two AtlasNode sets. Completed maps then go
@@ -437,8 +476,11 @@ public static class AtlasProgress
         return w;
     }
 
+    /// <summary>0x1a4 flags bit 0: retail 3.30 sets it on the nodes that came with an Atlas point (capture 204225).</summary>
+    public const byte NodePointFlag = 0x01;
+
     /// <summary>S→C 0x1a4: u16 BE AtlasNode HASH16, u8 tangleCount (+0xc408), u8 cleansingCount (+0xc409),
-    /// u8 flags (bit 1: bonus completed, bit 2: Maven witnessed).</summary>
+    /// u8 flags (bit 0: <see cref="NodePointFlag"/>, bit 1: bonus completed, bit 2: Maven witnessed).</summary>
     public static byte[] NodeMessage(Node node, bool bonus = true, bool witnessed = false, byte tangleCount = 0, byte cleansingCount = 0) =>
         [0x01, 0xa4, (byte)(node.Hash16 >> 8), (byte)node.Hash16, tangleCount, cleansingCount,
             (byte)((bonus ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
@@ -557,6 +599,7 @@ public static class AtlasProgress
                 IsNightmareMap = isNightmare,
                 IsWitnessable = isWitnessable,
                 Region = atlasRow.IntOrNull("Region") ?? -1,
+                ConnectionRows = [.. atlasRow.Ints("Connections")],
             };
         })];
         var byArea = new Dictionary<string, Node>(StringComparer.Ordinal);

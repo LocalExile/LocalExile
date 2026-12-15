@@ -29,7 +29,7 @@ static partial class Game
     }
 
     // A stat presentation owns publication: enabling/disabling a stat mod needs no relog or mod-owned timer.
-    internal static async Task SyncExpandedInventory(Player player)
+    public static async Task SyncExpandedInventory(Player player)
     {
         if (!CurrentGameRules || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         int mode = ExpandedInventoryMode(player);

@@ -69,15 +69,23 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   Cyclone with Increased Area of Effect was checked with the real client.
   Item-granted support references and local socketed-gem level/quality bonuses now share the resolver and calculations.
   Item-support records, duplicate resolution, rolled levels and Delve more damage have automated coverage.
-- **Next:** implement remaining trigger payloads beyond CWDT projectile spells, attack repeats (Multistrike), Ice Nova's
-  repeated rings and Spell Echo's final-repeat stats (Greater and Awakened Spell Echo), projectile branching,
-  remaining totem payloads (beams, channels and pulses; melee monsters now target closer ordinary player totems;
-  [11](../docs/protocol/11-skills.md) §10g), mine payloads, minions, leech and
-  conditional effects. Verify Stormblast Mine's armed damage-taken aura and the remaining payloads with the real client.
+  A 23-skill Smite replay verified skill records as Unholy Trinity resonance changed.
+- Minion support verification (#614): Minion Damage, Minion Life and Minion Speed have a 3.29.3d zombie replay.
+  Minion Instability culling and the health threshold also have a native replay. Other minion archetypes remain open.
+- The 3.29.3d Ruthless replay covers zombie and Ursa melee stuns, bleeding, poison and ignite.
+  Replay cancelled player attacks, per-child Arrow Nova timing and Righteous Fire link changes in the client.
+- **Next:** verify the unified trigger payload registry, support stat consumers and proxy execution routes with the
+  real client; live-verify triggered travel/self-buff presentation, conditional minion supports and Stormblast
+  Mine's armed aura (#614). Remaining support/mechanic follow-ups: terrain arrow bounce art and Explosive Arrow
+  terrain-fuse placement policy, Infernal Cry wave-delay decision, direct-release parity for Hextouch, Mark on
+  Hit, Snipe, Vixen's Entrapment and Eternal Apple, and complete Vaal non-minion proxy executors.
   Check Barrage's client animation and per-arrow contacts against its ordered server release.
   Cyclone's item-granted badge letters/colours and supported panel values were checked with the real client.
   Verify native refresh after mod changes and controlled before/after local level/quality changes.
   Check Spellblade's panel and per-hand rounding live; Varunastra's off-hand support selection is open.
+  Verify Fresh Meat and Summon Phantasm's combat effects from linked minion skills (#614).
+  The support audit now includes quality stats; three quality-granted stats still have no consumer
+  (`local_gem_experience_gain_+%`, `triggered_skill_damage_+%`, `fishing_line_strength_+%`).
 - **Done when:** Fireball linked with Arcane Surge shows the support's letter and pays the multiplied cost, a modelled
   support such as Faster Casting changes the skill, and the support crash is gone.
 

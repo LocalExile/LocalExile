@@ -322,15 +322,14 @@ static partial class LegionMonolith
             near.Add((h, monster));
         }
         // Legion Scarab of Treasures (map_legion_%_chance_chests_break_out_spread_rewards):
-        // spreads this chest's reward rows onto freed soldiers and boosts their difficulty.
+        // makes one roll per chest, then shares the rewards with the monsters that the chest frees.
         int spreadCount = 0;
-        if (spreadChance > 0 && hold.Member.Rewards is { Length: > 0 } chestRewards && near.Count > 1)
+        if (near.Count > 1 && hold.Member.Rewards is { Length: > 0 } chestRewards
+            && RandomRolls.Chance(spreadChance, 100, global::Game.AreaRng(player)))
         {
-            var rng = global::Game.AreaRng(player);
             var spreadTargets = new List<(Hold Hold, SpawnedMonster Monster)>();
             for (int i = 1; i < near.Count; i++)
             {
-                if (rng.Next(100) >= Math.Clamp(spreadChance, 0, 100)) continue;
                 var (h, monster) = near[i];
                 int[] merged = [.. (h.Member.Rewards ?? []).Concat(chestRewards).Distinct()];
                 h.Member = h.Member with { Rewards = merged, Spread = true };

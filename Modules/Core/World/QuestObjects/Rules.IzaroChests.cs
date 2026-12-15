@@ -9,7 +9,7 @@ static partial class QuestobjectsRules
     // chest drawn from LabyrinthIzaroChests for the Labyrinth's tier (SpawnWeight, or the hard-mode rows' own weight in a
     // hard-mode league); every Izaro chest needs a Treasure Key (Chests.UnlockItem = BaseItemTypes BronzeKey), which the
     // opening consumes. Izaro drops the keys as his last trial ends: one, plus labyrinth_darkshrine_izaro_drops_x_additional_
-    // treasure_keys. The chests' themed contents are not modelled: a chest drops a rich chest's roll (CampaignChests).
+    // treasure_keys. Chest-specific reward modifiers come from Chests.ModsKeys.
     const string IzaroChestMarker = "Metadata/Terrain/Labyrinth/Objects/IzaroChestMarker";
     const string TreasureKeyType = "Metadata/Items/Labyrinth/BronzeKey";
     const string IzaroChestsStateKey = "Labyrinth/IzaroChests";
@@ -91,14 +91,20 @@ static partial class QuestobjectsRules
         {
             if (IzaroChests.TryGetValue(instance, out _) || instance.ContentState.ContainsKey(IzaroChestsStateKey)) return;
             var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
-            var types = RollIzaroChestTypes(tier, LeagueFor(player).HardMode, markers.Count, AreaRng(player));
+            int chestTier = IzaroChestTier(player, tier);
+            bool hardMode = LeagueFor(player).HardMode;
+            var types = RollIzaroChestTypes(chestTier, hardMode, markers.Count, AreaRng(player));
+            if (types.Count == 0 && hardMode && chestTier > tier)
+                types = RollIzaroChestTypes(tier, hardMode: true, markers.Count, AreaRng(player));
+            if (types.Count == 0 && hardMode)
+                types = RollIzaroChestTypes(chestTier, hardMode: false, markers.Count, AreaRng(player));
             placed = [.. markers.Zip(types, (m, type) => new IzaroChest
             {
                 Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,
             })];
             IzaroChests.AddOrUpdate(instance, placed);
             SaveIzaroChestsLocked(instance, placed);
-            Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {tier} "
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {chestTier} "
                 + $"on {markers.Count} marker(s): {string.Join(", ", placed.Select(c => c.Type[(c.Type.LastIndexOf('/') + 1)..]))}");
         }
         foreach (var chest in placed) await SendIzaroChest(player, chest, "placed");
@@ -207,15 +213,10 @@ static partial class QuestobjectsRules
     static async Task DropIzaroChestLoot(Player player, IzaroChest chest)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
-        int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        int level = Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         var rng = AreaRng(player);
         var drops = DropsFor(player);
-        var league = LeagueFor(player);
-        var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-        var rolled = new List<ItemDrops.Drop>();
-        for (int i = 0; i < 2; i++)
-            rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: 0, quantityMultiplier: 1, rarityMultiplier: 1,
-                mapTier: 0, mods: null, areaId: player.Layout.Id, characterLevel: player.Pools.Level, areaLevel: level, context: context));
+        var rolled = RollIzaroTreasure(player, chest.Type, level, rng);
         if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 1, increasedRarity: 0, quantityFactor: 1) is { } gold) rolled.Add(gold);
         foreach (var drop in ItemDrops.Stacked(rolled))
         {

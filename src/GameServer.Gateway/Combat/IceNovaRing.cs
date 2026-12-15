@@ -9,9 +9,21 @@ public static class IceNovaRing
     /// <summary>ActionTypes "IceNova" HASH16 (row 34): the action whose constructor 0x141c02130 takes it.</summary>
     public const ushort Action = 0x2748;
 
-    public static double Seconds(int artVariation) => artVariation == 3 ? 0.25 : 0.2;
+    static readonly string[] s_iceNovaRingSecondsInputs = ["art_variation"];
+    static readonly string[] s_iceNovaRingReachInputs = ["distance", "radius", "art_variation"];
+
+    public static double Seconds(int artVariation)
+    {
+        double code = artVariation == 3 ? 0.25 : 0.2;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("ice_nova_ring_seconds", code, s_iceNovaRingSecondsInputs, [artVariation]);
+    }
 
     /// <summary>Seconds after the release the ring reaches a target <paramref name="distance"/> cells from the centre.</summary>
-    public static double Reach(double distance, int radius, int artVariation) =>
-        Seconds(artVariation) * Math.Clamp(distance / Math.Max(1, radius), 0, 1);
+    public static double Reach(double distance, int radius, int artVariation)
+    {
+        double code = Seconds(artVariation) * Math.Clamp(distance / Math.Max(1, radius), 0, 1);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("ice_nova_ring_reach", code, s_iceNovaRingReachInputs, [distance, radius, artVariation]);
+    }
 }

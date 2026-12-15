@@ -35,6 +35,8 @@ public static partial class MapTorment
     // cooldown 5000 ms).
     const double TaperSeconds = 15, PauseEvery = 5;
     const int TouchLimit = 50, TaperPct = 90, PerTouchPct = 5;
+    static readonly string[] TormentTaperInputs = ["taper_pct", "left"];
+    static readonly string[] TormentTouchInputs = ["per_touch", "touches"];
     // Our own values: neither the client's tables nor poewiki give them (the spirits' AI is a server file, .ais).
     const double ActiveSeconds = 20, PauseSeconds = 1, SeekRange = 45, ContactRange = 6, ReorderSeconds = 0.75;
 
@@ -58,6 +60,7 @@ public static partial class MapTorment
         /// <summary>Where it was at the last tick: it touches what its path since passed (it walks ~35 cells a second).</summary>
         [System.Text.Json.Serialization.JsonIgnore] public (int X, int Y)? PreviousAt;
         [System.Text.Json.Serialization.JsonIgnore] public int Taper = int.MinValue;
+        internal int? AppliedTouchPct;
     }
 
     /// <summary>A touched or possessed monster: what every client is shown of it, and what its death drops. Kept with
@@ -69,6 +72,7 @@ public static partial class MapTorment
         public int Version { get; set; }
         public byte[] Magic { get; set; } = [];
         public byte[] Stats { get; set; } = [];
+        public byte[][] Actor { get; set; } = [];
         public List<int> Spirits { get; set; } = [];
         public Dictionary<uint, int> DropStats { get; set; } = [];
     }
@@ -132,8 +136,10 @@ public static partial class MapTorment
 
     static bool HasExplicitTormentMod(Player player) =>
         AreaStat(player, Stat.MapSpawnExtraTormentSpirits) > 0
+        || AreaStat(player, Stat.MapBossIsPossessed) > 0
         || AreaStat(player, Stat.MapRareMonstersPossessedChancePct) > 0
-        || AreaStat(player, Stat.MapRogueExilesPossessedPctChance) > 0;
+        || AreaStat(player, Stat.MapRogueExilesPossessedPctChance) > 0
+        || AreaStat(player, Stat.MapIncursionArchitectsArePossessedChancePct) > 0;
 
     /// <summary>How many spirits the area gets: the client's own league roll over the area's stats (the map's, the
     /// scarabs' <c>map_spawn_extra_torment_spirits</c> and the Atlas tree's chance), 0 where its row allows none.</summary>
@@ -232,8 +238,11 @@ public static partial class MapTorment
             || (!AllowsRandomLeagueEncounters(player) && !HasExplicitTormentMod(player))
             || player.Layout.Walkable is null) return;
         bool hasPacks = InstancePacks(player)?.Scattered.Count > 0;
-        if (!hasPacks && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
-            && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))
+        if (!hasPacks && AreaStat(player, Stat.MapBossIsPossessed) <= 0
+            && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
+            && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0
+            && AreaStat(player, Stat.MapIncursionArchitectsArePossessedChancePct) <= 0
+            && !player.Instance.ContentState.ContainsKey(SaveKey))
             return;
         var area = Areas.GetValue(player.Instance, _ => new());
         await area.Gate.WaitAsync();
@@ -296,6 +305,7 @@ public static partial class MapTorment
         if (id == 0) return;
         s.Monster = id;
         s.Taper = int.MinValue;
+        s.AppliedTouchPct = null;
         lock (area.Marks) area.SpiritMonsters.Add(id);
         if (player.Area.Monsters.TryGetValue(id, out var m)) SetTaper(m, s);
     }
@@ -306,9 +316,18 @@ public static partial class MapTorment
     {
         double left = s.State == SpiritState.Waiting ? 1 : Math.Max(0, 1 - s.Active / TaperSeconds);
         int less = -(int)Math.Round(TaperPct * left);
-        if (less * 1000 + s.Touches == s.Taper) return;
-        s.Taper = less * 1000 + s.Touches;
-        m.SetTemporaryStats(TaperKey, new Dictionary<uint, int> { [TaperStat] = less, [Stat.BaseDamageTakenPlusPct] = PerTouchPct * s.Touches });
+        int touchPct = PerTouchPct * s.Touches;
+        if (Quantities.HasOverrides)
+        {
+            less = (int)Math.Clamp(Math.Round(Quantities.OfDouble("torment_spirit_taper_less_pct", less,
+                TormentTaperInputs, [TaperPct, left])), int.MinValue, int.MaxValue);
+            touchPct = (int)Math.Clamp(Quantities.Of("torment_spirit_touch_damage_taken_pct", touchPct,
+                TormentTouchInputs, [PerTouchPct, s.Touches]), int.MinValue, int.MaxValue);
+        }
+        if (s.Taper == less && s.AppliedTouchPct == touchPct) return;
+        s.Taper = less;
+        s.AppliedTouchPct = touchPct;
+        m.SetTemporaryStats(TaperKey, new Dictionary<uint, int> { [TaperStat] = less, [Stat.BaseDamageTakenPlusPct] = touchPct });
     }
 
     public static async Task Tick(Player player, double seconds)
@@ -341,6 +360,7 @@ public static partial class MapTorment
         {
             await SendWorldRecord(player, id, mark.Magic, null);
             await SendWorldRecord(player, id, mark.Stats, null);
+            foreach (var record in mark.Actor) await SendWorldRecord(player, id, record, null);
             if (buff)
             {
                 ushort buffId = NextBuffId(player);
@@ -504,22 +524,23 @@ public static partial class MapTorment
         });
     }
 
+    static (IReadOnlyList<ItemMod>, Dictionary<uint, int>) RollGrip(Player player, TormentCatalog.Spirit spirit, Random random)
+    {
+        var (mods, stats) = TormentCatalog.Roll(spirit.Grip, random);
+        // A Blessed map's "Possessed Monsters take increased Damage".
+        if (AreaStat(player, Stat.MapMonsterDamageTakenPlusPctWhilePossessed) is int taken and not 0)
+            stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
+        return (mods, stats);
+    }
+
     /// <summary>Gives a monster a spirit's Touch or Grip: its mods (kept with the instance and
     /// shown on its name plate), what they change (life, hit, attack time, walk, drops) and the record later clients get.</summary>
     static void Apply(Player player, Area area, uint id, SpawnedMonster m, TormentCatalog.Spirit spirit, bool grip, double now)
     {
-        var (mods, stats) = TormentCatalog.Roll(grip ? spirit.Grip : spirit.Touch, Random.Shared);
-        // A Blessed map's "Possessed Monsters take increased Damage".
-        if (grip && AreaStat(player, Stat.MapMonsterDamageTakenPlusPctWhilePossessed) is int taken and not 0)
-            stats[Stat.BaseDamageTakenPlusPct] = stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + taken;
+        var (mods, stats) = grip ? RollGrip(player, spirit, Random.Shared) : TormentCatalog.Roll(spirit.Touch, Random.Shared);
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
-        if (m.Attack is { } attack)
-            m.Attack = attack with
-            {
-                Damage = MonsterModEffects.AddedTo(attack.Damage, stats),
-                Seconds = before.AttackSeconds(attack.Seconds, stats.GetValueOrDefault(Stat.AttackSpeedPlusPct)),
-            };
+        RefreshTormentKit(player, m);
         Show(player, area, id, m, mark =>
         {
             mark.Grip |= grip;
@@ -564,6 +585,17 @@ public static partial class MapTorment
         });
     }
 
+    // A later observer gets the retained creation followed by this mark's stats. Refresh both
+    // without applying the spirit again or adding another entry to its drop stats.
+    public static bool RefreshMark(Player player, uint id, SpawnedMonster monster)
+    {
+        if (Of(player) is not { } area) return false;
+        lock (area.Marks)
+            if (!area.Marks.ContainsKey(id)) return false;
+        Show(player, area, id, monster, static _ => { });
+        return true;
+    }
+
     /// <summary>A touched or possessed monster's record for the clients (its mods, the stats they
     /// change, the record later clients are created from) and its mark, changed by <paramref name="change"/>.</summary>
     static void Show(Player player, Area area, uint id, SpawnedMonster m, Action<Mark> change)
@@ -578,14 +610,16 @@ public static partial class MapTorment
         if (m.Attack is { } a) client.AddRange(a.Stats());
         // The record a client that comes later is created from (SyncInstanceMonsters).
         string? name = null;
+        IReadOnlyList<GrantedSkill>? skills = null;
         if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
         {
+            skills = TormentSkills(player, m, origin.Object.Skills);
             var keys = client.Select(c => c.Key).ToHashSet();
             player.Instance.World.MonsterOrigins[id] = origin with
             {
                 Object = origin.Object with
                 {
-                    Mods = m.Mods.Mods,
+                    Mods = m.Mods.Mods, Skills = skills,
                     Stats = [.. (origin.Object.Stats ?? []).Where(s => !keys.Contains(s.Key)), .. client],
                 },
             };
@@ -601,12 +635,13 @@ public static partial class MapTorment
             mark.Version = ++area.Version;
             mark.Magic = InstanceEntities.ComponentUpdate(id, 2, magic.ToArray());
             mark.Stats = InstanceEntities.StatsUpdate(id, client);
+            if (skills is { Count: > 0 }) mark.Actor = InstanceEntities.PlayerSkillsChangeBatches(id, skills, []);
             KeepMarks(player, area);
         }
     }
 
-    /// <summary>A monster that came back with a Touch or Grip in its kept mods (a kept instance
-    /// gives it a new id) gets its mark again, from those mods; it is not touched or possessed again.</summary>
+    /// <summary>Registers the mark of a monster that already carries Touch or Grip mods, including a kept monster
+    /// restored under a new id.</summary>
     static bool Remark(Player player, Area area, uint id, SpawnedMonster m)
     {
         bool grip = TormentCatalog.Has(m.Mods, grip: true), touch = TormentCatalog.Has(m.Mods, grip: false);
@@ -657,6 +692,9 @@ public static partial class MapTorment
         uint id = kill.Monster.ObjectId;
         if (id == 0 || kill.Player.Instance is null) return;
         Game.QueueMartyrExplosionLocked(kill.Player, id, kill.Monster, kill.At);
+        Game.QueueMonsterDeathGroundLocked(kill.Player.Area, id, kill.Monster, kill.At);
+        Game.ApplyUnionOfSoulsOnDeathLocked(kill.Player.Area, id, kill.Monster);
+        Game.QueueMonsterBeaconBlastOnDeathLocked(kill.Player, id, kill.Monster, kill.At, Game.AreaTime(kill.Player));
         if (!Areas.TryGetValue(kill.Player.Instance, out var area)) return;
         Mark? mark;
         bool spirit;

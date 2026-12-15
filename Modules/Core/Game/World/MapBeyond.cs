@@ -87,7 +87,6 @@ public static partial class MapBeyond
     // Non-core / supporter / Mirage stats not acted on; reported once on map opening if present.
     static readonly uint[] Unsupported =
     [
-        Stat.MapBeyondDemonDesecrateOnSpawnDamagePerSecond,
         Stat.MapBeyondBossEnrage,
         Stat.MapBeyondFaridunRecreateEnabled,
     ];
@@ -134,25 +133,40 @@ public static partial class MapBeyond
             AreaStat(player, Stat.AtlasKeystoneEndlessTide) > 0);
     }
 
+    static readonly string[] BeyondMergeRadiusInputs = ["base_radius", "min_radius", "inc_pct", "final_pct"];
+    static readonly string[] BeyondPortalChanceInputs = ["base_chance", "inc_pct"];
+    static readonly string[] BeyondBossSpawnChanceInputs = ["packs_spawned", "boss_min_packs", "chance_step", "inc_pct"];
+
     public static double MergeRadius(int increasedPct, int finalPct, bool endlessTide)
     {
         int final = finalPct + (endlessTide ? -50 : 0);
         double radius = BaseMergeRadius
             * Math.Max(0, 100 + increasedPct) / 100.0
             * Math.Max(0, 100 + final) / 100.0;
-        return Math.Max(MinMergeRadius, radius);
+        double code = Math.Max(MinMergeRadius, radius);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(MinMergeRadius, Quantities.OfDouble("beyond_merge_radius", code, BeyondMergeRadiusInputs,
+                [BaseMergeRadius, MinMergeRadius, increasedPct, final]));
     }
 
     /// <summary>Portal spawn chance on a non-Beyond kill (percent, 0..100).</summary>
-    public static double PortalChance(int increasedPct) =>
-        Math.Clamp(BasePortalChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
+    public static double PortalChance(int increasedPct)
+    {
+        double code = Math.Clamp(BasePortalChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : Math.Clamp(Quantities.OfDouble("beyond_portal_chance_pct", code, BeyondPortalChanceInputs,
+                [BasePortalChance, increasedPct]), 0, 100);
+    }
 
     /// <summary>Chance for the next merged portal to spawn a Beyond boss instead of a pack (percent, 0..100).</summary>
     public static double BossSpawnChance(int packsSpawned, int increasedPct)
     {
         if (packsSpawned < BossMinPacks) return 0;
         double baseChance = (packsSpawned - (BossMinPacks - 1)) * BossChanceStep;
-        return Math.Clamp(baseChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
+        double code = Math.Clamp(baseChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : Math.Clamp(Quantities.OfDouble("beyond_boss_spawn_chance_pct", code, BeyondBossSpawnChanceInputs,
+                [packsSpawned, BossMinPacks, BossChanceStep, increasedPct]), 0, 100);
     }
 
     /// <summary>The map's Beyond roll. CoreLeagues row 4 is a row the generator does not roll (+0xa0 set, as Expedition's),
@@ -479,8 +493,7 @@ public static partial class MapBeyond
             {
                 var cell = player.Layout.Near((portal.X + rng.Next(-4, 5), portal.Y + rng.Next(-4, 5)));
                 var leaderRarity = rng.Next(100) < 60 ? MonsterRarity.Rare : MonsterRarity.Magic;
-                await SpawnMonster(player, leader, level, leaderRarity, cell.X, cell.Y,
-                    extraMods: extraMods, unrisen: false);
+                await SpawnDemon(player, leader, level, leaderRarity, cell, extraMods);
             }
         }
 
@@ -503,8 +516,7 @@ public static partial class MapBeyond
             var variety = Monsters.Find(entry.Variety.ToString())!;
             var cell = player.Layout.Near((portal.X + rng.Next(-7, 8), portal.Y + rng.Next(-7, 8)));
             var rarity = rareLeader && i == 0 ? MonsterRarity.Rare : followerRarity;
-            await SpawnMonster(player, variety, level, rarity, cell.X, cell.Y,
-                extraMods: extraMods, unrisen: false);
+            await SpawnDemon(player, variety, level, rarity, cell, extraMods);
         }
     }
 
@@ -525,11 +537,30 @@ public static partial class MapBeyond
                 : (portal.X + (int)Math.Round(6 * Math.Cos(Math.Tau * i / factions.Count)),
                    portal.Y + (int)Math.Round(6 * Math.Sin(Math.Tau * i / factions.Count)));
             var cell = player.Layout.Near(offset);
-            uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, cell.X, cell.Y,
-                extraMods: extraMods, alone: true, unrisen: false);
+            uint id = await SpawnDemon(player, variety, level, MonsterRarity.Unique, cell, extraMods);
             if (id != 0)
                 Console.WriteLine($"[beyond] spawned boss {variety.Name} ({variety.Id}) 0x{id:x} at ({cell.X}, {cell.Y})");
         }
+    }
+
+    static async Task<uint> SpawnDemon(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+        (int X, int Y) cell, MonsterModSet extraMods)
+    {
+        var area = player.Area;
+        uint id = await SpawnMonster(player, variety, level, rarity, cell.X, cell.Y,
+            extraMods: extraMods, unrisen: false);
+        int dps = AreaStat(player, Stat.MapBeyondDemonDesecrateOnSpawnDamagePerSecond);
+        if (id != 0 && dps > 0 && ReferenceEquals(area, player.Area) && area.Monsters.TryGetValue(id, out var demon)
+            && GroundKindOf("Desecration", variation: 1) is { ArtCells: > 0 } ground)
+        {
+            var stats = new Dictionary<uint, int>
+            {
+                [Stat.BaseChaosDamageTakenPerMinute] = ActorScale.Saturate(60L * dps),
+            };
+            // The map stat specifies damage. Use the red ground's native art radius and Desecrate's base duration.
+            await PlaceHostileGround(player, id, ground, stats, demon.SpawnAnchor, ground.ArtCells, 4);
+        }
+        return id;
     }
 
     static MonsterModSet LifeExtraMods(byte level) =>

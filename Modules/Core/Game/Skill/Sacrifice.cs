@@ -14,10 +14,25 @@ static partial class Game
         {
             uint forShield = (uint)Math.Min(caster.PlayerLife - 1, (long)caster.PlayerMaxLife * shieldPercent / 100);
             caster.PlayerLife -= forShield;
-            caster.EnergyShield.Gain(forShield);
+            caster.EnergyShield.Gain(forShield, EnergyShieldGainCeiling(caster, stats));
             sacrificed += forShield;
         }
         return sacrificed;
+    }
+
+    static uint SupportedLifeSacrifice(uint life, int percent) =>
+        percent > 0 && life > 1 ? (uint)Math.Min((long)life - 1, (long)life * percent / 100) : 0;
+
+    static int SacrificeSupportChaos(uint sacrificed, IReadOnlyDictionary<uint, int> stats) =>
+        ActorScale.Saturate((long)sacrificed * stats.GetValueOrDefault(Stat.SupportSacrificeGainPctOfSacrificedLifeAsAddedChaosDamage) / 100);
+
+    static int SacrificeTotemLifeLocked(ProjectileSession session, TotemState.Totem totem, IReadOnlyDictionary<uint, int> stats)
+    {
+        uint sacrificed = SupportedLifeSacrifice(totem.Life, stats.GetValueOrDefault(Stat.SupportSacrificeSacrificePctOfCurrentLife));
+        if (sacrificed == 0) return 0;
+        totem.Life -= sacrificed;
+        session.World(totem.Id, InstanceProtocol.LifeUpdate(totem.Id, totem.Life));
+        return SacrificeSupportChaos(sacrificed, stats);
     }
 
     // Owned by one original player cast, shared by its repeats/cascades; never created by a proxy executor.
@@ -61,18 +76,16 @@ static partial class Game
         {
             if (!Current) return 0;
             if (added is int captured) return captured;
-            var supported = SupportedSkill(caster, skill);
-            int Get(uint key) => supported.Stats.GetValueOrDefault(key);
-            int percent = Get(Stat.SupportSacrificeSacrificePctOfCurrentLife);
-            int sacrificed = SkillsFor(caster).IsSpell(effect) && percent > 0 && caster.PlayerLife > 1
-                ? (int)Math.Min((long)caster.PlayerLife - 1, (long)caster.PlayerLife * percent / 100) : 0;
+            var stats = SupportedSkill(caster, skill).Stats;
+            uint sacrificed = SkillsFor(caster).IsSpell(effect)
+                ? SupportedLifeSacrifice(caster.PlayerLife, stats.GetValueOrDefault(Stat.SupportSacrificeSacrificePctOfCurrentLife)) : 0;
             if (sacrificed > 0 && !RandomRolls.Chance(PlayerStatValues(caster).GetValueOrDefault(Stat.SkipLifeSacrificeChancePct),
                 100, AreaRng(caster)))
             {
-                caster.PlayerLife -= (uint)sacrificed;
+                caster.PlayerLife -= sacrificed;
                 paid?.Invoke();
             }
-            added = (int)((long)sacrificed * Get(Stat.SupportSacrificeGainPctOfSacrificedLifeAsAddedChaosDamage) / 100);
+            added = SacrificeSupportChaos(sacrificed, stats);
             return added.Value;
         }
     }

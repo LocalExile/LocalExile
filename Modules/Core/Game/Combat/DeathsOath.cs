@@ -16,6 +16,7 @@ public static partial class Game
         public WornGrantedSkills.Grant Grant;
         public object? Area, Owner;
         public bool Live = true, Ring;
+        public byte SentRadius;
         public readonly Dictionary<uint, ushort> Marks = [];
         public int Radius = DeathAuraBaseRadius;
         public int Hit, Blocked;
@@ -23,6 +24,7 @@ public static partial class Game
     }
 
     static readonly ConditionalWeakTable<Player, DeathAuraState> DeathAuras = new();
+    static readonly string[] DeathAuraScaledDpsInputs = ["basis_dps", "aura_effect_pct", "increased_pct"];
 
     // Starts, keeps or stops the aura from the worn grant (called when the stats change and on entering an area).
     static void ReconcileDeathAura(Player player)
@@ -59,11 +61,24 @@ public static partial class Game
                 // The ring: the aura's buff on its source (AuraSource) draws the radius effect, like other auras. The
                 // buff ends on death (CancelOnDeath), so it comes back with the next frame alive.
                 bool alive = player.PlayerLife > 0;
+                byte clampedRadius = (byte)Math.Clamp(s.Radius, 1, 255);
+                if (alive && (!s.Ring || clampedRadius != s.SentRadius))
+                {
+                    s.SentRadius = clampedRadius;
+                    player.Area.Buffs.Keep(player.Id, new(DeathsOathAuraBuffRow, player.Id, AuraSource: true, DisplayState: 0)
+                    {
+                        AuraRadius = clampedRadius,
+                        AuraFilter = 0x00004004u,
+                    });
+                }
                 if (alive != s.Ring)
                 {
                     s.Ring = alive;
-                    if (alive) player.Area.Buffs.Set(player.Id, new(DeathsOathAuraBuffRow, player.Id, AuraSource: true, DisplayState: 0));
-                    else player.Area.Buffs.Clear(player.Id, DeathsOathAuraBuffRow, player.Id, auraSource: true);
+                    if (!alive)
+                    {
+                        s.SentRadius = 0;
+                        player.Area.Buffs.Clear(player.Id, DeathsOathAuraBuffRow, player.Id, auraSource: true);
+                    }
                     if (GameServer.Core.Diagnostics.ServerTrace.Skills) Console.WriteLine($"[gateway] Death Aura ring {(alive ? "shown" : "hidden")}");
                 }
                 return alive && !InGracePeriod(player);
@@ -155,12 +170,16 @@ public static partial class Game
         double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct);
         double dps = basis * Math.Max(0, 100 + auraEffect) / 100 * Math.Max(0, 100 + increased) / 100;
+        if (Quantities.HasOverrides)
+            dps = Quantities.OfDouble("death_aura_scaled_dps", dps, DeathAuraScaledDpsInputs,
+                [basis, auraEffect, increased]);
         foreach (uint stat in DeathAuraSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
+        dps *= DotSupportMore(key => ActorScale.Saturate((long)Get(key)), lifetap: false);
         if (lifetapActive && Own(Lifetap.DamageStat) is int lifetap and not 0)
             dps *= Math.Max(0, 1 + lifetap / 100d);
         dps = dps * Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100;
         int deliriumMore = stats.GetValueOrDefault(Stat.DeliriumAuraDamageOverTimePlusPctFinal);
-        return dps * Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(stats);
+        return dps * Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(stats) * TricksterDamageOverTimeMore(stats);
     }
 
     // GameEvents.MonsterKilled: the killer wearing Death's Oath takes its chaos degeneration for its duration.

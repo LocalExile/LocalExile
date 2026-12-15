@@ -63,17 +63,19 @@ public static partial class Game
         }
     }
 
-    static (double Seconds, int Radius, double HitMore, double AilmentMore) EarthquakeAftershock(Player player, SupportedGem admitted)
+    static (double Seconds, int Radius, double HitMore, double AilmentMore) EarthquakeAftershock(Player player, SupportedGem admitted, IReadOnlyDictionary<uint, int>? areaStats = null)
     {
         var stats = CharacterPlayerStats(player);
         int PlayerStat(uint key) => stats.GetValueOrDefault(key);
         int Own(uint key) => admitted.Stats.GetValueOrDefault(key);
-        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, Own);
+        var kind = SkillsFor(player).EffectId(admitted.Effect) == VaalEarthquakeEffect
+            ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None;
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, Own, kind);
         int steps = (int)Math.Floor(seconds * 10 + 1e-9);
         int commonMore = Own(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal);
         double More(uint key) => Math.Max(0, 1 + (commonMore + Own(key) * (double)steps) / 100);
         double areaMore = Math.Max(0, 1 + Own(Stat.EarthquakeSkillAftershockAreaOfEffectPlusPctFinalPer100msDuration) * (double)steps / 100);
-        var area = SkillAreaStats(player, admitted.Stats, admitted.Effect, stats);
+        var area = SkillAreaStats(player, areaStats ?? admitted.Stats, admitted.Effect, stats);
         int radius = SkillArea.Radius(28, key => area.GetValueOrDefault(key), spell: false, areaMore);
         return (seconds, radius, More(Stat.EarthquakeSkillAftershockHitDamagePlusPctFinalPer100msDuration),
             More(Stat.EarthquakeSkillAftershockAilmentDamagePlusPctFinalPer100msDuration));
@@ -83,11 +85,12 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) centre, ushort sequence, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
         SkillCriticalRoll critical, double now, double radiusMore, double damageMore, RuthlessUse ruthlessUse, bool cryExerted,
-        bool seismicExerted, int? rallyingDamage, (uint Id, (int X, int Y) At)? mirage = null)
+        bool seismicExerted, int? rallyingDamage, (uint Id, (int X, int Y) At)? mirage = null,
+        IReadOnlyDictionary<uint, int>? areaStats = null)
     {
         var session = ProjectilesFor(player);
         if (mirage is null && session.EarthquakePending) return;
-        var (seconds, radius, hitMore, ailmentMore) = EarthquakeAftershock(player, admitted);
+        var (seconds, radius, hitMore, ailmentMore) = EarthquakeAftershock(player, admitted, areaStats);
         var source = CaptureExertedAreaAttack(player, skillId, admitted, hand, weapon, offCritical,
             hitMore * damageMore, ailmentMore * damageMore, "aftershock",
             cryExerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);

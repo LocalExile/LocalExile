@@ -58,6 +58,8 @@ public static class BuffRows
             "IceSiphonTrapDebuff" => OneZero,
             // RecordSkillUseLocations (0x142060950): [sequence, playerX, playerY, targetX, targetY] read unchecked.
             "RecordSkillUseLocations" => FiveZeros,
+            // ContagionDebuff (0x1415d4db0 / 0x1417a0390): Buff+0x80[2] (3rd u32) read unchecked (and [0..1] when [2] != 0).
+            "ContagionDebuff" => ThreeZeros,
             // ActiveSigil (0x1415c6860 / 0x1415c6d60): [miscAnimatedRow, phase] read unchecked.
             "ActiveSigil" => TwoZeros,
             // PenanceBrandCharge: [maxEnergy] read when updating the effect.

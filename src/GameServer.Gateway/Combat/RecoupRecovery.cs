@@ -8,11 +8,17 @@ public sealed class RecoupRecovery
         public double Paid = start;
     }
 
+    static readonly string[] RateInputs = ["amount", "seconds"];
+    static readonly string[] SegmentInputs = ["now", "until", "paid", "rate"];
+
     readonly List<Hit> hits = [];
 
     public void Add(double now, double amount, double seconds)
     {
-        if (amount > 0 && seconds > 0) hits.Add(new(now, now + seconds, amount / seconds));
+        if (amount <= 0 || seconds <= 0) return;
+        double rate = amount / seconds;
+        if (Quantities.HasOverrides) rate = Quantities.OfDouble("recoup_rate_per_second", rate, RateInputs, [amount, seconds]);
+        hits.Add(new(now, now + seconds, rate));
     }
 
     /// <summary>What every running hit recovers up to <paramref name="now"/>; ended hits are dropped.</summary>
@@ -22,9 +28,16 @@ public sealed class RecoupRecovery
         foreach (var hit in hits)
         {
             double to = Math.Min(now, hit.Until);
-            if (to <= hit.Paid) continue;
-            total += (to - hit.Paid) * hit.Rate;
-            hit.Paid = to;
+            if (!Quantities.HasOverrides)
+            {
+                if (to <= hit.Paid) continue;
+                total += (to - hit.Paid) * hit.Rate;
+                hit.Paid = to;
+                continue;
+            }
+            double gain = to <= hit.Paid ? 0 : (to - hit.Paid) * hit.Rate;
+            total += Quantities.OfDouble("recoup_segment_gain", gain, SegmentInputs, [now, hit.Until, hit.Paid, hit.Rate]);
+            if (to > hit.Paid) hit.Paid = to;
         }
         hits.RemoveAll(h => h.Paid >= h.Until);
         return total;

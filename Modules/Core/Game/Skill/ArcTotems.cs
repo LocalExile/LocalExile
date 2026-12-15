@@ -74,19 +74,19 @@ public static partial class Game
 
     static void ScheduleTriggeredArc(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget)
+        (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget, SpawnedMonster? brandedTarget)
     {
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: true);
         var critical = CaptureSkillCriticalRoll(player, gem.Id);
         ScheduleArcContact(player, session, gem, aim, brandOrigin, current, triggerTarget, session.Runtime.Now,
-            0xffff, critical, sacrifice);
+            0xffff, critical, sacrifice, brandedTarget: brandedTarget);
     }
 
     static void ScheduleArcContact(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         (int X, int Y)? brandOrigin, Func<bool> current, uint triggerTarget, long due, ushort sequence,
         SkillCriticalRoll? critical, SacrificeUse sacrifice, double damageMore = 1, int beamChains = 0,
-        double hitAndAilmentMore = 1, int repeat = 0, bool suspend = false)
+        double hitAndAilmentMore = 1, int repeat = 0, bool suspend = false, SpawnedMonster? brandedTarget = null)
     {
         session.Runtime.Schedule(due, () =>
         {
@@ -96,21 +96,9 @@ public static partial class Game
             string? effect = SkillsFor(player).EffectId(gem.Effect);
             var source = SupportedSkill(player, gem.Id);
             var caster = CharacterPlayerStats(player);
-            if (effect == VaalArcEffect)
-            {
-                double duration = SkillDurationModifiers.Seconds(source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                    key => caster.GetValueOrDefault(key), key => source.Stats.GetValueOrDefault(key),
-                    DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff);
-                if (duration > 0) player.Area.Buffs.Set(player.Id, new(LuckyArcBuffRow, player.Id, gem.Id,
-                    Values: [1], U68: Buff.Seconds(duration)));
-            }
+            if (effect == VaalArcEffect) ApplyLuckyArcBuff(player, gem.Id, source, caster);
             var origin = brandOrigin ?? player.Walk.Position(now);
-            uint first = triggerTarget != 0 && player.Area.Monsters.TryGetValue(triggerTarget, out var enemy)
-                && ArcProxyTarget(player, triggerTarget, enemy) ? triggerTarget : player.Area.MonstersNear(aim, PlacedArcTargetRange)
-                .Where(p => ArcProxyTarget(player, p.Key, p.Value))
-                .Select(p => (p.Key, Distance: Dist(p.Value.Walk.Position(now), aim)))
-                .Where(p => p.Distance <= PlacedArcTargetRange)
-                .OrderBy(p => p.Distance).ThenBy(p => p.Key).Select(p => p.Key).FirstOrDefault();
+            uint first = FirstVaalArcTarget(player, aim, now, triggerTarget);
             if (suspend)
                 session.SuspendArcSpell(gem, source, origin, aim, triggerTarget, first != 0 ? sacrifice : null, damageMore,
                     hitAndAilmentMore, beamChains);
@@ -130,10 +118,58 @@ public static partial class Game
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
                     triggeredCurrent: Current, scheduledSession: session, targetFilter: (id, _) => id == victim,
-                    hitAndAilmentMore: hitAndAilmentMore * chainMore, decayMore: chainMore);
+                    hitAndAilmentMore: hitAndAilmentMore * chainMore, brandedTarget: brandedTarget);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
+        });
+    }
+
+    static void ApplyLuckyArcBuff(Player player, ushort skillId, SupportedGem source,
+        IReadOnlyDictionary<uint, int> caster)
+    {
+        if (SkillsFor(player).EffectId(source.Effect) != VaalArcEffect) return;
+        double duration = SkillDurationModifiers.Seconds(source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            key => caster.GetValueOrDefault(key), key => source.Stats.GetValueOrDefault(key),
+            DurationKinds(player, source.Effect) | SkillDurationModifiers.Kinds.Buff);
+        if (duration > 0)
+            player.Area.Buffs.Set(player.Id, new(LuckyArcBuffRow, player.Id, skillId, Values: [1], U68: Buff.Seconds(duration)));
+    }
+
+    static uint FirstVaalArcTarget(Player player, (int X, int Y) aim, double now, uint triggerTarget = 0)
+    {
+        if (triggerTarget != 0 && player.Area.Monsters.TryGetValue(triggerTarget, out var enemy)
+            && ArcProxyTarget(player, triggerTarget, enemy)) return triggerTarget;
+        return player.Area.MonstersNear(aim, PlacedArcTargetRange)
+            .Where(p => ArcProxyTarget(player, p.Key, p.Value))
+            .Select(p => (p.Key, Distance: Dist(p.Value.Walk.Position(now), aim)))
+            .Where(p => p.Distance <= PlacedArcTargetRange)
+            .OrderBy(p => p.Distance).ThenBy(p => p.Key).Select(p => p.Key).FirstOrDefault();
+    }
+
+    // Shared Vaal Arc chain release for totem/trap/mine proxies: the Lucky Arc buff belongs to the owner,
+    // while each branch hit resolves through the proxy's own hit pipeline.
+    static void ReleaseVaalArcProxy(Player player, ProjectileSession session, ushort skillId,
+        SupportedGem source, (int X, int Y) origin, (int X, int Y) aim, uint first, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, double damageMore,
+        Action<uint, double, (int X, int Y)> land)
+    {
+        bool Current() => session.Active && current();
+        if (!Current()) return;
+        double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+        ApplyLuckyArcBuff(player, skillId, source, caster);
+        first = FirstVaalArcTarget(player, aim, now, first);
+        if (first == 0) return;
+        var stats = MergeSkillStats(caster, source.Stats);
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        int range = ArcChainRange(Get(Stat.ArcChainDistance), Get(Stat.ChainingRangePlusPct));
+        int chains = FinalChainCount(Get(Stat.NumberOfChains), Get(Stat.SupportChainCountPlusPctFinal));
+        VaalArcChainTargets(player, first, origin, now, range, chains, (victim, remaining, from) =>
+        {
+            if (!Current()) return;
+            if (!player.Area.Monsters.TryGetValue(victim, out var target) || target.Dead || target.Life == 0) return;
+            double chainMore = Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
+            land(victim, damageMore * chainMore, from);
         });
     }
 
@@ -146,19 +182,25 @@ public static partial class Game
             var session = ProjectilesFor(player);
             var source = SupportedSkill(player, gem.Id);
             var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem);
-            double contact = acceptedAt + castMs / 1000d
+            double castSeconds = castMs / 1000d;
+            double contact = acceptedAt + castSeconds
                 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-            ScheduleArcContact(player, session, gem, aim, null, () => current() && PlayerStateAllowsAction(player)
+            int repeats = SpellRepeats(player, gem.Id, gem.Effect);
+            bool Current() => current() && PlayerStateAllowsAction(player)
                 && player.ActionInterruptionGeneration == paid.RecoveryGeneration
-                && SameTriggerSource(source, SupportedSkill(player, gem.Id)), target,
-                Math.Max(session.Runtime.Now, ProjectileRuntime.Time(contact)), sequence, paid.CriticalRoll, sacrifice,
-                beamChains: 0, hitAndAilmentMore: paid.PactDamageMore);
+                && SameTriggerSource(source, SupportedSkill(player, gem.Id));
+            for (int repeat = 0; repeat <= repeats; repeat++)
+            {
+                long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(contact + castSeconds * repeat));
+                ScheduleArcContact(player, session, gem, aim, null, Current, target, due, sequence,
+                    paid.CriticalRoll, sacrifice, hitAndAilmentMore: paid.PactDamageMore, repeat: repeat);
+            }
         }
     }
 
     static bool ArcProxyTarget(Player player, uint id, SpawnedMonster m) =>
         m is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Asleep: false, Invulnerable: false, WorldHidden: false }
-        && !MonsterAsleep(player, id);
+        && MinionMayTarget(m) && !MonsterAsleep(player, id);
 
     static void ReleaseArcProxy(Player player, ProjectileSession session, ushort skillId, uint emitter,
         (int X, int Y) origin, int bodySize, double targetRange, uint first, ushort sequence,
@@ -200,7 +242,9 @@ public static partial class Game
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
-            if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats)) return;
+            if (m.Invulnerable) return;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats) ? MonsterBlockedDamagePct(m) : -1;
+            if (blockedPct == 0) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
             uint lifeBefore = m.Life;
             var addedPhysical = PoachersAddedPhysical(m, now);
@@ -210,9 +254,12 @@ public static partial class Game
                 GameEvents.WithOutgoingDamage(player, caster, m, skillRolls.RollBeforeDamageMultiplier(contactHit.Scale(more), AreaRng(player))), now);
             int chance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                 SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
-            bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack: false,
-                skillRoll: criticalRoll, playerStats: caster);
+            bool twiceCritical = false;
+            bool crit = CanCritTarget(m, caster, now)
+                && RollCriticalStrike(player, chance, out twiceCritical, skill.Stats, attack: false,
+                    skillRoll: criticalRoll, playerStats: caster);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = HitRollModifiers.ApplyStrikeDamage(rolled, crit, caster);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, false, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: !totem);
@@ -221,23 +268,33 @@ public static partial class Game
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
+            if (blockedPct > 0)
+            {
+                ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: from, cannotKill: cannotKill, byMinion: true, byTotem: totem, skillStats: skill.Stats);
+                return;
+            }
             var cull = Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill };
-            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull) is not { } accepted) return;
+            if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull,
+                critical: crit, breakdown: mitigated) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
                 session.Packet(overload);
             if (totem)
             {
                 ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
-                LeechFromTotemHitLocked(player, m, damage, now, ownerStats);
+                LeechFromTotemHitLocked(player, m, damage, now, ownerStats, crit);
+                var totemTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
+                GrantTotemSelfLeechLocked(player, FindTotemById(player, emitter), m, totemTaken, damage, lifeBefore, crit,
+                    HitLeechSources(caster, attack: false, skill.Stats, null, melee: false), now);
             }
-            if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, id, takenRules);
+            if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, crit, id, takenRules);
             if (!m.Dead && damage > 0)
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, true, crit, criticalMultiplier, caster, skill.Stats, now, AreaRng(player),
-                    sourceEffect: skill.Effect, sourceSkill: skillId, blind: blind, hitOrigin: from, attackerSize: bodySize,
+                    attackGains: default, sourceEffect: skill.Effect, sourceSkill: skillId, blind: blind, hitOrigin: from, attackerSize: bodySize,
                     attackerHasReversedStat: false, playerHit: false, poison: RepeatAilment(poison, more),
                     decay: new(totem ? DecayActor.Totem : mine ? DecayActor.Mine : DecayActor.Trap,
-                        totem ? emitter : 0, More: more));
+                        totem ? emitter : 0, More: more),
+                    who: totem ? CombatActors.Totem : mine ? CombatActors.Mine : CombatActors.Trap);
                 if ((crit ? ignite.CriticalMax : ignite.Max) > 0)
                     foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, more), crit, now, playerIgnite: false) ?? [])
                         session.World(id, packet);

@@ -123,18 +123,21 @@ public static partial class Game
         return list;
     }
 
-    /// <summary>Scales a mercenary's non-curse aura stat values by <paramref name="nonCurseAuraEffectPct"/> (e.g. +50%
-    /// from Bestowed Knighthood).</summary>
+    /// <summary>Scales a mercenary's non-curse aura stat values and pool bonus by <paramref name="nonCurseAuraEffectPct"/>
+    /// (e.g. +50% from Bestowed Knighthood), preserving boolean immunity flags and matching <see cref="AuraCatalog"/> rounding.</summary>
     public static PlayerMinions.Aura ScaleCompanionNonCurseAura(PlayerMinions.Aura aura, int nonCurseAuraEffectPct)
     {
         if (nonCurseAuraEffectPct == 0) return aura;
-        double factor = Math.Max(0, 1 + nonCurseAuraEffectPct / 100.0);
         var scaled = aura.Stats
-            .Select(s => (s.Key, (int)Math.Round(s.Value * factor, MidpointRounding.AwayFromZero)))
+            .Select(s => (s.Key, AuraCatalog.ScaleAuraStat(aura.EffectId, s.Key, s.Value, nonCurseAuraEffectPct)))
             .ToArray();
+        var scaledPool = aura.PoolBonus is { } pool
+            ? AuraCatalog.ScaleAuraPoolBonus(aura.EffectId, pool, nonCurseAuraEffectPct)
+            : null;
         return aura with
         {
             Stats = scaled,
+            PoolBonus = scaledPool,
             BuffValues = aura.BuffValues is null ? null : [.. scaled.Select(s => unchecked((uint)s.Item2))],
         };
     }
@@ -261,11 +264,11 @@ public static partial class Game
 
     // ---- Hostile Enemy Targeting & Hits on Active Companion ----
 
-    sealed class CompanionIncomingHit(uint enemy, SpawnedMonster monster, ActiveCompanion target, MonsterAttack attack, int generation)
+    sealed class CompanionIncomingHit(uint enemy, SpawnedMonster monster, AllyTarget target, MonsterAttack attack, int generation)
     {
         public readonly uint Enemy = enemy;
         public readonly SpawnedMonster Monster = monster;
-        public readonly ActiveCompanion Target = target;
+        public readonly AllyTarget Target = target;
         public readonly MonsterAttack Attack = attack;
         public readonly int Generation = generation;
         public bool Started;
@@ -277,36 +280,64 @@ public static partial class Game
     static List<CompanionIncomingHit> CompanionIncomingList(Player player) =>
         CompanionIncomingHits.GetOrCreateValue(player);
 
-    internal static bool HasCompanionIncomingHit(Player player, uint enemyId, int generation) =>
-        CompanionIncomingHits.TryGetValue(player, out var list)
-        && list.Any(h => h.Enemy == enemyId && h.Generation == generation);
+    internal static bool HasCompanionIncomingHit(Player player, uint enemyId, int generation)
+    {
+        if (CompanionIncomingHits.TryGetValue(player, out var list))
+            foreach (var hit in list)
+                if (hit.Enemy == enemyId && hit.Generation == generation) return true;
+        return false;
+    }
 
     internal static bool CompanionEnemyOrderLocked(Player player, uint id, SpawnedMonster enemy, (int X, int Y) here,
         double now, double bestOtherDistance, bool otherTaunted)
     {
-        if (player.Companion is not { } comp || !CompanionAliveInArea(player, comp)
-            || comp.Monster.Invulnerable || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
-            || enemy.Attack is not { } attack)
-            return false;
+        var current = player.Companion;
+        if (enemy.Attack is not { } attack || current is null && ObservedAllies(player).IsEmpty) return false;
+        bool taunted = false;
+        double distance = bestOtherDistance;
+        AllyTarget? target = null;
+        if (current != null && CompanionAliveInArea(player, current)
+            && !current.Monster.Invulnerable && current.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
+        {
+            double d = Dist(here, current.Monster.Walk.Position(now));
+            bool forced = IsTauntedByPlayerCompanion(player, enemy, now);
+            if (d <= enemy.AggroRange && (forced || !otherTaunted && d < distance))
+            {
+                taunted = forced;
+                distance = d;
+                target = new(current.EntityId, current.Monster, current, null);
+            }
+        }
+        if (!taunted && !otherTaunted && ClosestObservedAlly(player, enemy, here, now, ref distance) is { } observed)
+            target = observed;
+        if (target is not { } comp) return false;
         var to = comp.Monster.Walk.Position(now);
-        double distance = Dist(here, to);
-        bool taunted = IsTauntedByPlayerCompanion(player, enemy, now);
-        if (distance > enemy.AggroRange) return false;
-        if (!taunted && (otherTaunted || distance >= bestOtherDistance)) return false;
-
-        if (distance > attack.Range + LivingCollision.Size(comp.Monster))
+        double reach = attack.Range + LivingCollision.Size(comp.Monster);
+        if (distance > reach)
         {
             if (MonsterImmobile(enemy)) return false;
             double factor = distance > 0 ? Math.Max(1, attack.Range - 1) / distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
             if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
+            // Back off when a previous chase onto this target ended short/blocked instead of spamming moves at 30 Hz.
+            if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt)
+                return taunted;
             if (player.Connection.LockstepClient)
             {
                 if (!LockstepTakesMove(here, aim)) aim = to;
-                if (!LockstepTakesMove(here, aim)) return true;
+                if (!LockstepTakesMove(here, aim))
+                {
+                    // Within 2 cells of the companion (too short for a lockstep Move): swing if close enough,
+                    // otherwise back off cleanly rather than stalling forever.
+                    if (distance <= reach + 2) goto SwingAtCompanion;
+                    enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+                    return taunted;
+                }
                 if (InAreaFrame(player))
                 {
                     int gen = ++enemy.ActionGeneration;
+                    enemy.LastTarget = to;
+                    enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
                     player.Minions.OutputQueue.Add(new([], null, id, enemy, Action: gen, At: aim, WorldId: id));
                     return true;
                 }
@@ -314,12 +345,20 @@ public static partial class Game
             int generation = ++enemy.ActionGeneration;
             enemy.LastTarget = to;
             enemy.Walk.Order(aim.Item1, aim.Item2, now);
+            if (enemy.Walk.Destination == here)
+            {
+                enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+                return taunted;
+            }
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, here.X, here.Y, aim.Item1, aim.Item2,
                 0x2909, NextMonsterMoveSequence(player, enemy), player.MonsterOrderFlags), null, id, enemy, Action: generation, WorldId: id));
             return true;
         }
+    SwingAtCompanion:
         int action = ++enemy.ActionGeneration;
-        enemy.BusyUntil = double.PositiveInfinity;
+        // A transient NPC can disappear with the ordering connection before the
+        // client sees the swing. Leave no infinite hold for the next connection.
+        enemy.BusyUntil = comp.Companion != null ? double.PositiveInfinity : now + attack.Seconds;
         enemy.LastTarget = null;
         CompanionIncomingList(player).Add(new(id, enemy, comp, attack, action));
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
@@ -331,7 +370,7 @@ public static partial class Game
         if (!CompanionIncomingHits.TryGetValue(player, out var list)) return null;
         var hit = list.FirstOrDefault(h => h.Enemy == output.TargetId && h.Generation == output.Action);
         if (hit is null || hit.Started || hit.Monster.Dead || hit.Monster.ActionGeneration != hit.Generation
-            || !CompanionAliveInArea(player, hit.Target))
+            || !hit.Target.Current(player))
             return null;
         double now = LockstepOrderStart(player, AreaTime(player));
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
@@ -341,39 +380,51 @@ public static partial class Game
         hit.ContactAt = now + hit.Attack.Seconds * (hit.Attack.Release?.Fraction ?? 0.5);
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
-        return InstanceProtocol.ActionStarted(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
-            0xffff, player.MonsterOrderFlags, targetObjectId: hit.Target.EntityId);
+        return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
+            0xffff, player.MonsterOrderFlags, hit.Target.EntityId);
     }
 
     internal static void CompanionIncomingContactsLocked(Player player, double now)
     {
         if (!CompanionIncomingHits.TryGetValue(player, out var list) || list.Count == 0) return;
-        foreach (var hit in list.ToArray())
+        for (int i = 0; i < list.Count;)
         {
+            var hit = list[i];
             if (player.Area.Monsters.GetValueOrDefault(hit.Enemy) != hit.Monster || hit.Monster.Dead
-                || hit.Monster.ActionGeneration != hit.Generation || !CompanionAliveInArea(player, hit.Target)
+                || hit.Monster.ActionGeneration != hit.Generation || !hit.Target.Current(player)
+                || hit.Target.Observer != null && !hit.Monster.Hostile
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
-                list.Remove(hit);
+                list.RemoveAt(i);
                 if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
                     hit.Monster.BusyUntil = now;
                 continue;
             }
-            if (!hit.Started || now < hit.ContactAt) continue;
-            list.Remove(hit);
+            if (!hit.Started || now < hit.ContactAt) { i++; continue; }
+            list.RemoveAt(i);
             if (MonsterActionFactor(hit.Monster, now) == 0) continue;
             if (hit.Attack.Projectile is { } projectile)
             {
-                var session = ProjectilesFor(player);
-                session.Schedule(session.Runtime.Now, () => CurrentGameWork && !player.Closed && !player.LeavingArea,
-                    () => MonsterProjectileUse(session, hit.Enemy, hit.Monster, hit.Attack, projectile, hit.Generation, hit.Target.EntityId));
+                ShootAtAlly(player, hit, projectile, now);
                 continue;
             }
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > hit.Attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
-            CompanionTakeEnemyHitLocked(player, hit.Target, hit.Enemy, hit.Monster, hit.Attack, now);
+            if (hit.Target.Companion is { } companion)
+                CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now);
+            else if (hit.Target.Observer!.TryGetTarget(out var ally))
+                ally.Hit(now);
         }
+    }
+
+    static void ShootAtAlly(Player player, CompanionIncomingHit hit, SkillCatalog.MonsterProjectileInfo projectile, double now)
+    {
+        var session = ProjectilesFor(player);
+        (int X, int Y)? aim = hit.Target.Companion == null ? hit.Target.Monster.Walk.Position(now) : null;
+        session.Schedule(session.Runtime.Now, () => CurrentGameWork && !player.Closed && !player.LeavingArea,
+            () => MonsterProjectileUse(session, hit.Enemy, hit.Monster, hit.Attack, projectile, hit.Generation,
+                hit.Target.EntityId, orderedAim: aim));
     }
 
     /// <summary>Applies an enemy melee, area, or projectile hit to the player's active companion, delegating final
@@ -406,10 +457,15 @@ public static partial class Game
         if (!attack.Spell && m.Effects[Stat.CannotBlockAttacks] != 0) block = 0;
         if (!attack.Secondary && random.Next(100) < Math.Clamp(block, 0, maxBlock))
         {
-            if (linkDef.ProtectiveRecoverLifeOnBlock > 0 && m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
+            if (m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
             {
-                m.Life = (uint)Math.Min(m.MaxLife, m.Life + (long)linkDef.ProtectiveRecoverLifeOnBlock);
-                player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100
+                    + Math.Max(0, linkDef.ProtectiveRecoverLifeOnBlock);
+                if (recover > 0)
+                {
+                    m.Life = (uint)Math.Min(m.MaxLife, m.Life + recover);
+                    player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                }
             }
             return false;
         }
@@ -417,10 +473,26 @@ public static partial class Game
             m.Life, m.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
-        double total = 0;
-        var mitigated = DamagePacket.Empty;
-        foreach (var (type, range) in rolled.Components)
+        var effects = m.Effects;
+        int suppression = effects[Stat.BaseSpellSuppressionChancePct];
+        double suppressionFactor = 1;
+        int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
+        double fortificationFactor = Math.Max(0, 1 - sharedFortification / 100d);
+        double ailmentTakenFactor = Math.Max(0, 1 + ((effects[Stat.UnaffectedByShock] == 0
+            ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
+            + m.Ailments.ChillDamageTakenPct(now)) / 100d);
+        if (attack.Spell && !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
+            && RandomRolls.Chance(suppression, 100, random))
         {
+            int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
+            suppressionFactor -= prevented / 100d;
+        }
+        double nonChaosTotal = 0, chaosTotal = 0;
+        var mitigated = DamagePacket.Empty;
+        var shifted = PlayerDamageTaken.Shift(rolled, stat => effects[stat]);
+        foreach (var (type, range) in shifted.Components)
+        {
+            if (m.Effects.IsImmuneTo(type)) continue;
             var resistance = MonsterHitResistance(m, type, default, now);
             resistance = resistance with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
             if (type != DamageType.Physical)
@@ -439,24 +511,41 @@ public static partial class Game
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
             }
-            value = (int)Math.Round(value * linkDef.DamageTakenFactor
+            value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, !attack.Spell && !attack.Secondary,
+                stat => effects[stat]), 0, int.MaxValue);
+            value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * fortificationFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (value > 0)
             {
                 mitigated = mitigated.Add(type, new(value, value));
-                total += value;
+                if (type == DamageType.Chaos) chaosTotal += value;
+                else nonChaosTotal += value;
             }
         }
-        int finalDamage = (int)Math.Clamp(Math.Round(total), 0, int.MaxValue);
+        int nonChaosDamage = (int)Math.Clamp(Math.Round(nonChaosTotal), 0, int.MaxValue);
+        int chaosDamage = (int)Math.Clamp(Math.Round(chaosTotal), 0, int.MaxValue);
+        int finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
         if (finalDamage > 0 && linkDef.SoulLinkEsInterceptPct > 0 && player.EnergyShield.Current > 0)
         {
             int intercept = (int)((long)finalDamage * linkDef.SoulLinkEsInterceptPct / 100);
             int remaining = player.EnergyShield.Damage(intercept, bypass: false, now);
-            finalDamage = Math.Max(0, finalDamage - (intercept - remaining));
+            int absorbed = intercept - remaining;
+            int fromNonChaos = Math.Min(nonChaosDamage, absorbed);
+            nonChaosDamage -= fromNonChaos;
+            chaosDamage = Math.Max(0, chaosDamage - (absorbed - fromNonChaos));
+            finalDamage = nonChaosDamage + chaosDamage;
         }
         if (finalDamage > 0)
         {
-            if (comp.ApplyDamageLocked is { } apply)
+            bool chaosBypasses = m.Effects[Stat.KeystoneChaosInoculation] == 0
+                && m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+                && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
+            if (comp.ApplyTypedDamageLocked is { } applyTyped)
+            {
+                if (nonChaosDamage > 0) applyTyped(player, nonChaosDamage, false, now);
+                if (chaosDamage > 0 && !m.Dead && m.Life > 0) applyTyped(player, chaosDamage, chaosBypasses, now);
+            }
+            else if (comp.ApplyDamageLocked is { } apply)
                 apply(player, finalDamage, now);
             else
             {
@@ -465,6 +554,21 @@ public static partial class Game
                 if (m.Life == 0) m.Dead = true;
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
+        }
+        if (finalDamage > 0 && !m.Dead && m.Life > 0)
+        {
+            var sourceEffects = source.Effects;
+            var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
+            int Attacker(uint stat) => stat switch
+            {
+                Stat.NeverFreeze when settings.NeverFreeze => 1,
+                Stat.ChanceToFreezePct => ActorScale.Saturate((long)sourceEffects[stat] + settings.FreezeChance),
+                Stat.ChanceToShockPct => ActorScale.Saturate((long)sourceEffects[stat] + settings.ShockChance),
+                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+                _ => sourceEffects[stat],
+            };
+            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
         }
         EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         var from = source.Walk.Position(now);
@@ -551,7 +655,10 @@ public static partial class Game
 
     /// <summary>Defence bonuses granted to a linked companion by Soul Link or Protective Link (scaled by Golden Glory).</summary>
     public readonly record struct CompanionLinkDefence(double DamageTakenFactor = 1, int SoulLinkEsInterceptPct = 0,
-        int? ProtectiveBlockChance = null, int? ProtectiveMaxBlockChance = null, int ProtectiveRecoverLifeOnBlock = 0);
+        int? ProtectiveBlockChance = null, int? ProtectiveMaxBlockChance = null, int ProtectiveRecoverLifeOnBlock = 0)
+    {
+        public CompanionLinkDefence() : this(DamageTakenFactor: 1) { }
+    }
 
     public static CompanionLinkDefence CompanionLinkDefenceAt(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats, double now)

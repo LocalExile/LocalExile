@@ -34,6 +34,18 @@ public static partial class Game
         return (ushort)813;
     }
 
+    internal static void GainAfterKillRecovery(Player player, ChargeEvent.Kill kill)
+    {
+        if (player.PlayerLife == 0) return;
+        if (EffectRules.Enabled)
+        {
+            EffectRules.RunAfterKillRecovery(player, kill);
+            if (!EffectRules.HasPhasingOnKillRuleFor(player))
+                GainPhasingOnKill(player);
+        }
+        else GainPhasingOnKill(player);
+    }
+
     /// <summary>The charm's "X% chance to gain Phasing for 4 seconds on Kill": one roll per kill.</summary>
     public static void GainPhasingOnKill(Player player)
     {
@@ -65,9 +77,12 @@ public static partial class Game
         if (!player.Phasing) return PhasingVisualRow;
         var items = ItemsFor(player);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(f => f.X).ToList();
-        IReadOnlyList<InventoryItem> permanent = MagebloodBelt(player) is { } belt ? MagebloodFlasks(bar, MagebloodFlaskCount(belt, items), items) : [];
+        bool allowUtility = !UtilityFlasksDisabled(player);
+        IReadOnlyList<InventoryItem> permanent = allowUtility
+            && MagebloodBounds(player) is (var left, var right) && (left > 0 || right > 0)
+            ? MagebloodFlasks(bar, left, right, items) : [];
         foreach (var flask in bar)
-            if ((player.UtilityFlaskEffects.Of(flask.Id) is not null || permanent.Contains(flask))
+            if (allowUtility && (player.UtilityFlaskEffects.Of(flask.Id) is not null || permanent.Contains(flask))
                 && items.ByHash(flask.Item.TypeHash) is { } type
                 && items.UtilityFlaskOf(type) is { } utility && UtilityFlasks.Phasing(utility.Stats))
                 return FlaskEffectVisual(player, flask.X) ?? PhasingVisualRow;

@@ -26,12 +26,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `scripts/dev/extract-data.ps1`, `GameDataFiles.cs`.
   Docs: [GettingStarted](../GettingStarted.md) step 7.
 - The servers run without `Client/`: level generation and the Phrecia graph check read `data/game-files.zip` (every file
-  of the types they read), the HNC mask and GGPK root hash come from `data/client-constants.json`, and Node is not needed
-  at run time. `live.ps1` refreshes the root hash before each client start, because the gateway list in the GGPK changes it.
+  of the types they read), the HNC mask and GGPK root hash
+  come from `data/client-constants.json`, and Node is not needed
+  at run time. `live.ps1` refreshes the root hash before each client start,
+  because the gateway list in the GGPK changes it.
   Code: `scripts/re/game-pack`, `GamePack.cs`, `ClientConstants.cs`.
-- Player releases, started by hand: a workflow builds a draft with a self-contained zip, and `LocalExile.exe` takes a player
+- Player releases, started by hand: a workflow builds a draft
+  with a self-contained zip, and `LocalExile.exe` takes a player
   from the client to the game with no SDK, Python or Node installed (`--json` for a GUI).
-  Built and its extraction checked on a PC's client; the first full client run is the maintainer's check of the first draft.
+  Built and its extraction checked on a PC's client;
+  the first full client run is the maintainer's check of the first draft.
   Code: `src/LocalExile`, `scripts/release`, `.github/workflows/release.yml`.
   Docs: [releases](../docs/dev/releases.md).
 - Steam's 3.29.3c (the release and 3.29.3.5, loose `Bundles2\`) as the client: data extraction, `live.ps1` and the
@@ -51,7 +55,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Gateway's `commands` and `values <kind>` modes (its chat commands, their argument kinds and values, as JSON lines),
   its `crafter` mode with `/item_give` (an item crafter's bases, mod pools and English stat descriptions, and the item
   it composed: [item-crafter.md](../docs/dev/item-crafter.md)), its `labyrinth [yyyy-mm-dd | seed]` mode (a day's four
-  Labyrinths: rooms with their map positions, connections and secrets, `LabyrinthDay.Listing`), and the dev host's `accounts`.
+  Labyrinths: rooms with their map positions, connections and secrets,
+  `LabyrinthDay.Listing`), and the dev host's `accounts`.
   Checked on a real setup: `-Stop` ending the servers, every argument kind's values, and
   the account list from the real save database.
   Code: `scripts/dev/live.ps1`, `Modules/Core/Game/Player/Completions.cs`, `ChatCommands.cs`, `GameSession.cs`.
@@ -82,7 +87,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the monsters (`GameArea.Monsters`, no longer reached through a player) have no lock, only a Debug owner check. The
   frame's records about its entities are made once (`AreaDelta`) and written to every client with the frame's end: one
   id per entity on every client, the players' own actions included. Life, stats and buffs are components of the area
-  (`AreaLife`, `AreaStats`, `AreaBuffs`): systems set them, the frame writes what changed since the frame before. The area
+  (`AreaLife`, `AreaStats`, `AreaBuffs`): systems set them,
+  the frame writes what changed since the frame before. The area
   is generated once (`GameEvents.AreaGenerated`) and each player enters it (`GameEvents.PlayerEntered`): its shared
   objects are written once and given to a later client as they are (`AreaObjectRecords`), a player's quest view (NPCs,
   quest objects and blockers, portals) is theirs alone (`Program.ViewOf`). Each skill keeps a stat graph over the
@@ -95,7 +101,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   SQL, and the 14 generated files the servers read as 45 snake_case tables) and `world.db` (game content, its item and
   jewel catalogues as typed tables) are built and updated from
   `sql/` by each server at startup, one transaction per
-  file, a changed merged file refused. `Config/localexile.conf` (written with the defaults on the first start) holds the addresses, ports and client folder. CI builds every
+  file, a changed merged file refused. `Config/localexile.conf` (written with the defaults
+  on the first start) holds the addresses, ports and client folder. CI builds every
   database from scratch and checks the SQL; the merge names pending updates. Verified: the Gateway starting on fresh
   databases with the former seed's counts, every client table and generated file rebuilt identically, a real `saves.db`
   migrated and played on. Not yet: the generated tables
@@ -105,41 +112,63 @@ Part of [Status](../Status.md); what to build next in this area is in
   memory and builds every catalog in a fixed, logged order before it listens (`WorldLoader`, each module's
   `LoadData`), so no game action reads SQLite or loads data on first use
   ([performance](../docs/dev/performance.md), "Game data in memory"). Not yet checked in a real-client session.
-  Code: `GameServer.Storage/SqlUpdater.cs`, `GameServer.Core/Tables/ClientTables.cs`, `GameServer.Core/Tables/ClientTable.cs`, `GameServer.Gateway/World/WorldLoader.cs`, `GameServer.Core/Config/ServerConfig.cs`.
+  Code: `GameServer.Storage/SqlUpdater.cs`, `GameServer.Core/Tables/ClientTables.cs`,
+  `GameServer.Core/Tables/ClientTable.cs`,
+  `GameServer.Gateway/World/WorldLoader.cs`, `GameServer.Core/Config/ServerConfig.cs`.
 - Linux: `live.ps1` and `extract-data.ps1` run under PowerShell 7 and the client under Proton
   ([GettingStarted](../GettingStarted.md#linux)). Verified: the extraction, the three test suites, the servers with hot
   reload, and the real client logging in and playing on the Coast. `build-release.ps1` under pwsh builds a linux-x64
-  package; its launcher sets up and runs the servers natively. The release workflow builds it beside the Windows one. Not yet:
+  package; its launcher sets up and runs the servers natively.
+  The release workflow builds it beside the Windows one. Not yet:
   named clients and the client from a Linux release. Linux `-Walkmaps` captures the real 3.29.3c client;
   the Strand matches in tile hash, both grids, cell heights, doodads and transitions.
   Code: `scripts/dev/platform-linux.ps1`, `scripts/walkmaps/proton.py`.
 - Mods: the Gateway loads each `Mods/Binaries/<id>/` (a `mod.json` and an assembly, after the mods it depends on) into a
-  load context of its own per version and reloads it, with its dependents, when its folder changes; `/mod`, `/mod_reload`,
-  `/mod_enable` and `/mod_disable` in chat (the last two last across restarts, in `mod-state.txt`; a running Gateway also
+  load context of its own per version and reloads it,
+  with its dependents, when its folder changes; `/mod`, `/mod_reload`,
+  `/mod_enable` and `/mod_disable` in chat (the last two last
+  across restarts, in `mod-state.txt`; a running Gateway also
   applies that file when a launcher rewrites it).
-  A mod with `"leagues": "listed"` loads and runs only where a league lists it (`league.json` `mods`), between the modules and the
-  other mods; a mod's `Leagues/` and `sql/` (world data) join the repository's at start; modules and mods declare `conflicts` and
+  A mod with `"leagues": "listed"` loads and runs only where a
+  league lists it (`league.json` `mods`), between the modules and the
+  other mods; a mod's `Leagues/` and `sql/` (world data) join the
+  repository's at start; modules and mods declare `conflicts` and
   `only` (`LeagueModTests`). Live: a module rebuilt as a listed mod, its source unchanged, with a league of its own; a
   character made and played in that league got the mod's content in a map, a Standard character did not.
-  Loose `.cs` files in a mod's folder compile with Roslyn when it loads, so saving one reloads it; errors go to `/mod`, the log and chat.
+  Loose `.cs` files in a mod's folder compile with Roslyn when it loads,
+  so saving one reloads it; errors go to `/mod`, the log and chat.
   Live: a script saved into a running Gateway's `Mods/Binaries/` loaded, and a broken edit reported its line.
-  Settings: a mod's or module's `settings.json` declares what can be tuned (ten types, defaults, limits); the user's values
-  are in `data/mods/` and `data/modules/`, checked, and a change reloads it ([modding](../docs/dev/modding.md), "Settings").
+  New areas: `mod.json` `"areas"` copies a game area under its own id, name and HASH16 into the level generator's
+  WorldAreas and client.db, and a mod's `files/` is read before `data/game-files.zip` (`DatAppend`, `ModAreaRows`); the
+  client gets the same row from the mod's LECE datpatch ([modding](../docs/dev/modding.md), "New areas"). Travel there
+  requires a matching `areaRowsDigest` in the LECE 1.7.0 handshake (`LeceHandshake`).
+  Settings: a mod's or module's `settings.json` declares what
+  can be tuned (ten types, defaults, limits); the user's values
+  are in `data/mods/` and `data/modules/`, checked,
+  and a change reloads it ([modding](../docs/dev/modding.md), "Settings").
   A user's modules per league are added and removed in `data/league-modules.json`, over the leagues' own lists.
-  Leagues ([modules](../docs/dev/modules.md)) are folders in `Leagues/`, read once at start: cards and check boxes as in the real create screen, a parent to migrate to, Void, and
+  Leagues ([modules](../docs/dev/modules.md)) are folders in `Leagues/`,
+  read once at start: cards and check boxes as in the real create screen, a parent to migrate to, Void, and
   modules listed per league in its `modules.json`. Characters of a deleted or ended league cannot be entered.
   Not tried in the client: a blocked character.
   Harvest, Heist and Delve are real modules with their own assemblies, which hot-reload, through `IPlayerWorld`.
-  Trades and parties, Atlas passives, the crafting bench, cosmetics, vendors, portals and the map device, tattoos, the campaign's quests (QuestObjects), hideout editing, chat commands and unique belts are Core modules too. The game\'s rules are the `Game` module; the Gateway keeps the framework, game data, saves and connection state. What an NPC's options do is the `npcdialogue` module. A module runs only for the players whose league lists it, so a hideout
+  Trades and parties, Atlas passives, the crafting bench, cosmetics, vendors, portals and the map device, tattoos,
+  the campaign's quests (QuestObjects), hideout editing, chat commands and unique belts are Core modules too.
+  The game\'s rules are the `Game` module; the Gateway keeps the framework, game data, saves and connection state.
+  What an NPC's options do is the `npcdialogue` module.
+  A module runs only for the players whose league lists it, so a hideout
   without Harvest places no station. Not tried in the client after the move.
   The example mods moved to [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (2026-11-07), where
-  `example`, `hello`, `bossloot` and `doubleexperience` were later removed; Waypoint installs mods. A release ships none.
+  `example`, `hello`, `bossloot` and `doubleexperience` were
+  later removed; Waypoint installs mods. A release ships none.
   A mod reaches what a module reaches (the Gateway and Game are public; `depends` may name a module). `GameEvents` is
-  the one hook system for modules and mods (chat commands, tick, client messages, area generated, monster killed, drop,
-  experience and stat modifiers among it); a mod's subscriptions run in every league (a listed mod's in the leagues that list it), and the host releases everything
-  an id holds (subscriptions, `ChatRoutes.Use`, `ExchangeRateStore.Use`) when it unloads. `GameServer.Modding` is only
+  the shared hook system for modules and mods. `InstancePacks` lets them change an instance's packs before the draw.
+  Changes to `DerivedStats`, pool, source and skill subscriptions refresh the affected player stats on the next frame.
+  A mod runs in every league unless it requires listing. On unload the host releases its subscriptions and switches
+  (`ChatRoutes.Use`, `ExchangeRateStore.Use`). `GameServer.Modding` is only
   the loader contract and host services (`IMod`, `IModule`, `League`, the context) and depends on nothing of the server;
-  `IPlayer`, `IPlayerWorld` (`Program.WorldOf`) and build imports (`CharacterBuildApi.For(mod)`) are the Gateway's. A subscriber that throws is logged and skipped.
+  `IPlayer`, `IPlayerWorld` (`Program.WorldOf`) and build imports (`CharacterBuildApi.For(mod)`)
+  are the Gateway's. A subscriber that throws is logged and skipped.
   The dev chat commands are the `gm-commands` mod in LocalExile-Mods; `/reload` and `/lastpackets` are the Gateway's.
   Not tried in the client yet.
   `live.ps1` builds the projects in `Mods\Source\` into `Mods\Binaries\`.
@@ -153,11 +182,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   Assemblies load from a private temporary disk copy; original build outputs remain free, and a later start removes
   the copies.
   Unit-tested: the copies' cleanup (`ModCopyTests`), user settings over the declared defaults (`ModSettingsTests`), a
-  user's module changes over the leagues' lists, and a module lifetime's stop releasing what it owns (`ModuleLifetimeTests`).
+  user's module changes over the leagues' lists,
+  and a module lifetime's stop releasing what it owns (`ModuleLifetimeTests`).
   Missing: mods replacing catalog rows, and the hooks not yet tried with the client (drops, experience, stats, packets).
-  Code: `src/GameServer.Modding/`, `ModHost.cs`, `ModLoadContext.cs`, `ModScripts.cs`, `ServerLeagues.cs`, `Program.Mods.cs`,
+  Code: `src/GameServer.Modding/`, `ModHost.cs`, `ModLoadContext.cs`,
+  `ModScripts.cs`, `ServerLeagues.cs`, `Program.Mods.cs`,
   `Modules/Core/Game/Player/ModuleWorld.cs`, `Modules/`, `src/GameServer.Modding/Mod.props`.
   Docs: [modding](../docs/dev/modding.md).
+
+- `/god` (gm-commands) sets `Player.Immune`: no damage and no life or energy shield lost to enemies or the area, and
+  no execute (Oba's trove, drowning, a linked target's death, a monster's Culling Strike); the character's skill costs
+  (life costs, Bladefall) still apply. Robot-checked against a lethal `/hit` (2026-12-09).
 
 - Read-only passive graph tooling exports pinned 3.29.3c topology and a merged PSG as `data/` analysis artifacts.
   Parsing and merging have automated round-trip, malformed-input and ordinary-tree preservation coverage.
@@ -173,12 +208,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   the checkout's own servers and clients. Whatever `live.ps1` stops is the checkout's own; a stack off the default ports
   never writes the shared GGPK gateway list. The bridge (`--session`) attaches to its session's client and filters the
   Gateway's chat replies by that client's connection.
-  Verified: a stack on 21000-21004 started, restarted and stopped next to another checkout's live stack and client on the
+  Verified: a stack on 21000-21004 started,
+  restarted and stopped next to another checkout's live stack and client on the
   default ports, which kept running; a session client started in its own folder on that stack (its own `Client.txt`,
-  the linked GGPK, the shared sound banks and Streamline through junctions). Tests: `scripts/dev/test_live_client_only.ps1`
+  the linked GGPK, the shared sound banks and Streamline through junctions).
+  Tests: `scripts/dev/test_live_client_only.ps1`
   (ports, sessions, PID records, process ownership, the real gateway-list read while the GGPK is held),
   `test_client_control.py` (a real process started through a real junction), `GgpkMaintenanceTests`. Not yet seen live:
-  the session's settings file in use and a bridge login on a session (the memory guard stopped the client while loading).
+  the session's settings file in use and a bridge login on a
+  session (the memory guard stopped the client while loading).
   Code: `scripts/dev/live.ps1`, `scripts/dev/client_control.py`, `GatewayEndpoint.cs`.
   Docs: [live testing](../docs/dev/live-testing.md#several-stacks-and-clients).
 
@@ -187,8 +225,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   one) and plays the quest order through the control bridge with `/god immune`, teleports and `/kill`; quest progress
   comes from the quest engine reacting to the real kills, pickups, object use and NPC talk. Resumable (done quests and
   steps are skipped), with diagnostics and recoveries for stuck steps; servers on its ports that are not the
-  checkout's, a missing `Game_CHARACTERS_DB` (unless `-AllowDefaultSaves`), a Gateway on another save database and a second
-  run on the same session stop the run. Step files: Acts 1-10 and the Epilogue (`scripts/dev/campaign/quests/`); a quest without one is
+  checkout's, a missing `Game_CHARACTERS_DB` (unless `-AllowDefaultSaves`),
+  a Gateway on another save database and a second
+  run on the same session stop the run. Step files: Acts 1-10 and the
+  Epilogue (`scripts/dev/campaign/quests/`); a quest without one is
   reported "not implemented". Dev commands `/state`, `/kill`, `/quest_preset`, `/god immune`; `/tp` also finds the ids
   `/state` reports and the objects quest rules watch.
   The same driver played Acts 1-10 and the Epilogue live before the game moved into modules; on the quest engine's Act 1

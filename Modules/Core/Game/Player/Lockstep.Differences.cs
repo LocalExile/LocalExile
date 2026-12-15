@@ -27,7 +27,7 @@ public static partial class Game
     // it comes back. Ours walks on out there, and a lockstep client skips 0x128 (case 0x50 of 0x142150ae0), so a returner
     // would stay on its old cell until its next action. 0x1b7 is not gated by the network mode.
     static byte[] LockstepPlace(List<(uint Id, int X, int Y)> back) =>
-        [.. back.SelectMany(m => InstanceProtocol.Teleport(m.Id, m.X, m.Y))];
+        [.. back.SelectMany(m => InstanceProtocol.Teleport(m.Id, m.X, m.Y, worldZ: InstanceProtocol.FollowTerrainZ))];
 
     // Differs from GGG: it reports the object's cell as the target. The client replaces the target with the object's own
     // position when it starts the action (0x14219aa10), and this path has no cell for every kind of object.
@@ -77,6 +77,18 @@ public static partial class Game
             {
                 using var skillStats = new PlayerStatScope(player);
                 try { await StartLockstepGroundAttack(player, aim, skill, sequence, flags); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                finally { ReleaseIfRejected(); }
+            }
+        }
+        if (LockstepSpellWalksUp(player, skill, flags, aim, at) is { } up)
+        {
+            _ = RunGroundSpell();
+            return;
+            async Task RunGroundSpell()
+            {
+                using var skillStats = new PlayerStatScope(player);
+                try { await StartGroundSpellWalkUp(player, aim, skill, sequence, flags, up); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                 finally { ReleaseIfRejected(); }
             }
@@ -141,22 +153,26 @@ public static partial class Game
         if (!player.Connection.LockstepConfirmed || now < player.Connection.LockstepNextProbeAt) return;
         player.Connection.LockstepNextProbeAt = now + (player.Connection.LockstepLatency.Settled ? 2 : .07)
             + AreaRng(player).NextDouble() * .05;
-        long sent = Interlocked.Exchange(ref player.Connection.LockstepProbeSentAt, 0);
-        if (sent != 0 && Stopwatch.GetElapsedTime(sent).TotalMilliseconds < LockstepLatency.Lost)
+        long sent = Volatile.Read(ref player.Connection.LockstepProbeSentAt);
+        long stamp = Stopwatch.GetTimestamp();
+        if (sent != 0 && Stopwatch.GetElapsedTime(sent, stamp).TotalMilliseconds < LockstepLatency.Lost) return;
+        if (Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, stamp, sent) != sent) return;
+        if (sent != 0)
         {
-            Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, sent, 0);
-            return;
+            player.Connection.LockstepLatency.Add(LockstepLatency.Lost);
+            player.Connection.Performance.LockstepProbe(null);
         }
-        if (sent != 0) player.Connection.LockstepLatency.Add(LockstepLatency.Lost);
-        Interlocked.Exchange(ref player.Connection.LockstepProbeSentAt, Stopwatch.GetTimestamp());
         await SendPong(player, InstanceProtocol.AfkRequest());
     }
 
     // The client's answer to 0x194: readAt is when its bytes reached the socket, so handlers running late do not count.
     public static void AnswerLockstepProbe(Player player, long readAt)
     {
-        long sent = Interlocked.Exchange(ref player.Connection.LockstepProbeSentAt, 0);
-        if (sent != 0 && readAt >= sent) player.Connection.LockstepLatency.Add(Stopwatch.GetElapsedTime(sent, readAt).TotalMilliseconds);
+        long sent = Volatile.Read(ref player.Connection.LockstepProbeSentAt);
+        if (sent == 0 || readAt < sent || Interlocked.CompareExchange(ref player.Connection.LockstepProbeSentAt, 0, sent) != sent) return;
+        double ms = Stopwatch.GetElapsedTime(sent, readAt).TotalMilliseconds;
+        player.Connection.LockstepLatency.Add(ms);
+        player.Connection.Performance.LockstepProbe(ms);
     }
 
     // Differs from GGG: a monster that gives up its pursuit (PlanMonsterAi, "gives up") gets no order and goes on with its

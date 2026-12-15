@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Data.Terrain.Generation;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Modules.Incursion;
@@ -10,6 +11,17 @@ namespace GameServer.Modules.Incursion;
 /// </summary>
 public static class IncursionTables
 {
+    static readonly string[] IncursionKillSecondsInputs = ["kill_value", "divisor"];
+
+    static double ComputeIncursionKillSeconds(double killValue, double divisor)
+    {
+        double code = killValue / (divisor == 0d ? 1d : divisor);
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_incursion_kill_sec_live", code, IncursionKillSecondsInputs,
+            [killValue, divisor]);
+        return Math.Clamp(value, 0, int.MaxValue);
+    }
+
     /// <summary>Alva spots per area [capture: 3 Alva entries in the area header of each of the 7 captured Incursion
     /// maps].</summary>
     public const int SpotsPerArea = 3;
@@ -80,17 +92,38 @@ public static class IncursionTables
 
     static Dictionary<string, IReadOnlyList<PackEntry>> _packs = [];
     static IReadOnlyList<Architect> _architects = [];
+    static int? _upgradeIcon, _replaceIcon;
+
+    // Killing the challenger upgrades a resident's room. Both kills in a tier-zero room change it.
+    internal static int? ArchitectIcon(IncursionTemple.PickedRoom pick, int row) =>
+        pick.Resident.HasValue && row == pick.First ? _upgradeIcon : _replaceIcon;
     static IReadOnlyList<Room> _rooms = [];
     static IReadOnlyList<Room> _fillers = [];
     static IReadOnlyDictionary<int, IReadOnlyDictionary<int, int>> _families = new Dictionary<int, IReadOnlyDictionary<int, int>>();
     static IReadOnlyList<Bracket> _brackets = [];
+    static Dictionary<ushort, string> _areas = [];
     static int? _rulesetRow;
     static int _leagueRow = -1;
+    static ushort? _pluginId;
+    public static ushort? TemplePluginId { get; private set; }
+    static Dictionary<int, MapDevice.MapArea> _temples = [];
+    static Dictionary<ushort, (int[] Normal, int[] Ruthless)> _roomMods = [];
+
+    public static int[]? RoomMods(ushort hash) => RoomMods(hash, false);
+    internal static int[]? RoomMods(ushort hash, bool hardMode) =>
+        _roomMods.TryGetValue(hash, out var rows) ? hardMode ? rows.Ruthless : rows.Normal : null;
+    public static MapDevice.MapArea? TempleArea(int level) => BracketFor(level) is { } bracket
+        && _temples.TryGetValue(bracket.MinLevel, out var area) ? area with { Level = level } : null;
 
     /// <summary>Builds the tables (the module's LoadData).</summary>
     public static void LoadGameData()
     {
         var all = global::Game.Monsters.All;
+        // monster_minimap_icon uses a one-based MinimapIcons index.
+        static int? Icon(string id) => ClientTables.TableOrEmpty("MinimapIcons")
+            .Where(r => r.TextOrNull("Id") == id).Select(r => (int?)(r.Index + 1)).FirstOrDefault();
+        _upgradeIcon = Icon("IncursionArchitectUpgrade");
+        _replaceIcon = Icon("IncursionArchitectReplace");
         _architects = [.. ClientTables.TableOrEmpty("IncursionArchitect")
             .Where(r => r.IntOrNull("MonsterVarietiesKey") is int key && key >= 0 && key < all.Count)
             .Select(r => new Architect(r.Index, all[r.Int("MonsterVarietiesKey")].Id, r.IntOrNull("MinLevel") ?? 0))];
@@ -113,6 +146,34 @@ public static class IncursionTables
         _leagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Incursion") is { } league ? league.Index : -1;
         _rulesetRow = ClientTables.TableOrEmpty("Rulesets").FirstOrDefault(r => r.TextOrNull("Id") == "IncursionRules") is { } rules
             ? rules.Index : null;
+        static ushort? Plugin(string id) => ClientTables.TableOrEmpty("TerrainPlugins").FirstOrDefault(r => r.TextOrNull("Id") == id) is { Table: not null } plugin
+            && plugin.IntOrNull("__col1") is int code and > 0 and <= ushort.MaxValue ? (ushort)code : null;
+        _pluginId = Plugin("IncursionPastPlugin");
+        TemplePluginId = Plugin(IncursionTempleGeneration.PluginId);
+        _roomMods = [];
+        foreach (var room in ClientTables.TableOrEmpty("IncursionRooms"))
+            if (room.IntOrNull("HASH16") is int hash and > 0 and <= ushort.MaxValue
+                && room.TextOrNull("PresentARMFile") is { Length: > 0 }
+                && room.TextOrNull("Id") is { } name and not ("EntranceRoom" or "Boss")
+                && !name.StartsWith("TEMPLATE", StringComparison.Ordinal))
+            {
+                // Infer the Ruthless pool from the paired description (__col19). For example, Breach II
+                // loses the speed bonus and the empty list in __col20 removes that mod altogether.
+                var normal = room.Ints("Mods");
+                _roomMods.TryAdd((ushort)hash, (normal, room.IsNull("__col20") ? normal : room.Ints("__col20")));
+            }
+        var areas = new Dictionary<ushort, string>();
+        var world = ClientTables.TableOrEmpty("WorldAreas");
+        foreach (var r in world)
+            if (r.IntOrNull("HASH16") is int h and > 0 and <= ushort.MaxValue && r.TextOrNull("Id") is { Length: > 0 } id)
+                areas.TryAdd((ushort)h, id);
+        _temples = [];
+        foreach (var r in ClientTables.TableOrEmpty("IncursionBrackets"))
+            if (r.IntOrNull("MinLevel") is int min && r.IntOrNull("Template_WorldAreasKey") is int key
+                && key >= 0 && key < world.Count && world[key].IntOrNull("HASH16") is int h and > 0 and <= ushort.MaxValue
+                && areas.TryGetValue((ushort)h, out var id) && id.StartsWith("Incursion_Temple", StringComparison.Ordinal))
+                _temples[min] = new((ushort)h, id, world[key].TextOrNull("Name") ?? "", 0) { UsesAtlas = false };
+        _areas = areas;
         _packs = LoadPacks();
         IncursionRoom.LoadGameData(_rooms.Select(r => r.PastArm));
         IncursionTemple.LoadGameData();
@@ -197,6 +258,10 @@ public static class IncursionTables
     /// <summary>A room's IncursionRooms HASH16, 0 for a row out of range.</summary>
     public static ushort RoomHash16(int room) => room >= 0 && room < _rooms.Count ? (ushort)_rooms[room].Hash16 : (ushort)0;
 
+    /// <summary>The IncursionRooms row with <paramref name="hash16"/> that has a past room file, or null.</summary>
+    public static Room? RoomByHash16(ushort hash16) =>
+        hash16 == 0 ? null : _rooms.FirstOrDefault(r => r.Hash16 == hash16 && r.PastArm.Length > 0);
+
     /// <summary>The closed-door spots of a past room, by direction: the offset from the room centre and the rotation
     /// [capture 107/107].</summary>
     public static readonly IReadOnlyDictionary<string, ((int X, int Y) Offset, float Rotation)> DoorSpots =
@@ -222,7 +287,7 @@ public static class IncursionTables
         if (BracketFor(level) is not { } bracket) return 0;
         int at = (int)rarity;
         if (at < 0 || at >= bracket.Kill.Count) return 0;
-        return bracket.Kill[at] / (bracket.Divisor == 0 ? 1 : bracket.Divisor);
+        return ComputeIncursionKillSeconds(bracket.Kill[at], bracket.Divisor);
     }
 
     /// <summary>The seconds a run starts with [data; capture: 10 at levels 68 and 69, 11 times].</summary>
@@ -234,4 +299,10 @@ public static class IncursionTables
 
     /// <summary>The Rulesets row <c>IncursionRules</c>, null when the table has none.</summary>
     public static byte? RulesetRow => _rulesetRow is int row && row is >= 0 and <= byte.MaxValue ? (byte)row : null;
+
+    /// <summary>The TerrainPlugins <c>__col1</c> id of <c>IncursionPastPlugin</c> (32669 = <c>0x7f9d</c>), null without the table.</summary>
+    public static ushort? PluginId => _pluginId;
+
+    /// <summary>The WorldAreas Id of <paramref name="areaHash"/>, or null.</summary>
+    public static string? AreaId(ushort areaHash) => _areas.GetValueOrDefault(areaHash);
 }

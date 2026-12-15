@@ -38,8 +38,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Server-side level generation
 
-- **Known:** the port reproduces the client's generator for every recorded trace and logged load
-  ([re/011](../docs/re/011-level-generation.md), [status/world.md](../status/world.md)).
+- **Known:** [status/world.md](../status/world.md) tracks the seed-1 traces and logged loads the generator matches.
+  Missing height data includes animated hulls and the Lush Hideout waypoint. Both need resolved Z samples.
+  The [extra room pool](../docs/re/011-level-generation.md#3b-extra-terrain-features-extraterrainfeaturescs)
+  tracks Vaal entrances across floors, including rooms injected into mission tiles.
   `/tour <file>` with `live.ps1 -Walkmaps` records new (area, seed) loads; `levelgen tourlist` writes the lists.
 - **Start:** the supported areas get random seeds, and a 5-seed tour of them found 4 loads the port gets wrong
   (1_2_15 at `0x14211bc2d`, 1_2_14_2 at `0x1420386d8`, [re/011](../docs/re/011-level-generation.md) §8 Random seeds)
@@ -57,16 +59,23 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     sulphite debit, native walking/combat and the full chart inside the mine are implemented.
     Fresh server-generated Mines checkpoint windows replace the entrance layout after the first trip, with durable
     scene/route history and five-second final waves gating checkpoint saves.
-    Remaining: native topology validation and physical biomes beyond the procedural Mines rooms,
-    original biome populations, node-specific rewards, darkness stacks/resistance and consumable use.
-    Restore laid trails on reentry, finish shared sulphite migration and equipment cable visual tiers.
-    The ordinary Mines cell pass is ported; the initial entrance still uses its capture.
-  - Heist (80): the contract and blueprint areas; the layout comes from the heist plan.
-    For the rewards, world.db's `heist_curio_rewards` holds what a Grand Heist curio display offered over 29,287
-    recorded curios (169 rewards with their counts); nothing reads it yet.
+    Intermediate corridor cells can now roll native dark rooms. Dynamite removes their Fractured Wall and
+    its collision for the instance. The client also receives the transition and final damage state.
+    Remaining: original biome populations, node-specific rewards, darkness resistance tuning, walled chests,
+    restoring laid trails on reentry, shared sulphite migration and equipment cable visual tiers.
+    Full `DelvePlugin` terrain generation (all 10 biomes, cross-biome seams, chamber/boss sub-areas, obstructions,
+    DarkChest corridors, drill shafts, outer end-caps, and `FirstMineTerrain`) and 10-biome rail extraction are ported
+    and checked on sampled 3.29.3d layouts.
+  - Heist generates contracts, quests and multi-wing blueprints. Client 3.29.3d matched 27 regular,
+    34 quest and 58 blueprint samples. Compare rare branch placement retries against additional layouts.
+    Compare Adiyah’s stock size, level bounds and prices against the live shop in Standard and Ruthless.
+    Curio rolls now use 169 rewards weighted by 29,287 recorded offers in `world.db`. Job weights, guard
+    density and lockdown penalties need comparison with recorded runs. Two clients cleared the six finales.
+    Compare boss priorities, phase thresholds and hazard footprints against reference encounters. See [Heist planning](../docs/protocol/21-hideouts.md#heist-planning-rogue-state-planningnpcs-and-alert-hud).
   - Synthesis (24): the memories (`Synthesis_Main*`, `Synthesis_Single*`).
-  - Incursion (10): the temples (`Incursion_Temple*`); the client needs the room hash of the opened and upgraded
-    rooms ("Unknown Incursion Temple room hash").
+  - The Temple of Atzoatl uses `IncursionTemplePlugin` and the saved plan's room hashes. Both
+    [Alva and Chronicles](../docs/game/league-encounters.md) can open it. Real-client runs covered
+    tier III rooms and re-entry through a shared hideout.
   - Sanctum (4): the floors (`SanctumCellar`, `SanctumCrypt`, `SanctumNave`, `SanctumVaults`); the client rebuilds
     the floor graph from the rooms the server sends.
   - Deepwater (2): generated on the server (status); left: run the gate on their seed-1 traces (the default grid; not
@@ -80,7 +89,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - **Known:** items, equipment, the skill bar, experience and passives are saved per character in `data/characters.db`
   ([saves](../docs/saves.md)) ([13](../docs/protocol/13-items.md) §7, [11](../docs/protocol/11-skills.md) §11,
-  [15](../docs/protocol/15-progression.md)), and every login starts at the last town's spawn point
+  [15](../docs/protocol/15-progression.md)), and every login starts at the last town's waypoint
   ([09](../docs/protocol/09-area-change.md) §4).
   This follows the real game on purpose: the area and position a character was in are not saved, because the real
   client never logs anyone into them.
@@ -103,6 +112,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   [08](../docs/protocol/08-area-transitions.md) §3): in the real game the player comes out on the town side of the
   gate.
   Other one-way links fall back to the area's spawn until their named entrance points are added.
+  New one-way arrivals also need clearance from campaign chests, including where there is no return gate.
+- Twilight's End still needs a two-client check with different plate flags and a rules reload before the second claim.
 
 ### The Wildwood (Affliction) league
 
@@ -129,19 +140,25 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start** (remaining polish and follow-ups):
   1. Encounter levels: run the levelgen gate on the seed-1 traces of `DeepwaterEncounter` and `DeepwaterEncounterVoyage`
      ([server-side level generation](#server-side-level-generation)).
-  2. Chart & Voyage polish: the six
-     unsupported chart stats (Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, Friendly Jellyfish AI, wealthy
-     barrel clusters, highly fishy), and account+league shared Chart
+  2. Calibrate the Treasure Clam drop rate for Rotmother's Mutiny.
+     Chart & Voyage polish: Friendly Jellyfish behaviour after spawning, the remaining chart stats
+     (Pantheon rare mods, rare fracture-on-death, highly fishy),
+     and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
      (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,
-     and live checks of Cressie's pool leap and the party cases.
-  3. Deferred niche crafting orbs: Resonators, Veiled, Conflict/Dominance, Tempering/Tailoring, Memory orbs.
+     and live checks of Cressie's pool leap, lantern handoff on death and cleanup on reload.
+  3. Deferred niche crafting orbs: Resonator leftovers, Orb of Intention, Orb of Unravelling.
   4. Global `NPCTalk` league-flag enforcement for the other 139 non-Deepwater NPCs (currently opt-in via
      `GameEvents.NpcUsesLeagueFlags` for NPCs 789–795).
 - **Done when:** an Allflame character plays the full league progression (Coast → The Sovereign → Charts & Voyages →
   Ship Upgrades → Fairgraves → Vesper Crafting → Kishara's Rest Velka & Cressie → Velka Bloodline) with live-client
   verification.
+
+### Unstable Breaches
+
+- Compare the ring speed, enraged duration and loot spacing against 3.29 captures. The available 3.30
+  captures cover payouts of 42–133 items, leaving smaller drops unverified.
 
 ### Unimplemented campaign league mechanics
 
@@ -150,7 +167,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   the campaign have no campaign hook yet:
   - **Vaal Side Areas** (Acts 1–10 corruption side areas and Vaal Vessel bosses).
   - **Bestiary / Einhar** (Act 2+ campaign beast spawns, Einhar appearances and capture encounters).
-  - **Blight / Cassia** (live-verified on 3.29.3d for maps/Blighted/Blight-ravaged; HUD packets `0x0266`–`0x0269` and campaign live check pending).
+  - **Blight / Cassia** (live-verified on 3.29.3d for maps/Blighted/Blight-ravaged; the 20 s build countdown and
+    Blighted-map layout repair are in; HUD packets `0x0266`–`0x0269` and campaign live check pending).
   - **Delirium Mirrors** (Act 5+ campaign Delirium Mirror spawns and fog scaling).
 - **Done when:** each league module is implemented and wired into campaign area generation at its retail act threshold.
 
@@ -160,10 +178,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   (`VaalTempleChest`, `VaalEmpoweredChest`, `OrnateVaalBox*`): innately corrupted and rare, guarded by a Vaal side-area
   boss, and the Exquisite ones of Valdo's maps roll the Vaalsmithed prefixes, daemons that cast a Vaal skill
   (`ChestDaemonVaal*`: Spark, Flameblast, Firestorm, Caustic Arrow, Blade Vortex, Thrown Weapon, Volcanic Fissure).
-- **Done:** Vaal Temple Map vessels and the Exquisite Vessel implicit are placed ([status](../status/hideouts-and-maps.md)).
-- **Start:** the Vaal side-area boss that guards them; then each Vaalsmithed daemon, as the strongbox spell daemons
-  are (`StrongboxDaemonSpells.cs`).
-- **Done when:** the Vaal side-area boss spawns and the Vaalsmithed prefixes act.
+- **Done:** Vaal Temple Map vessels and the Exquisite Vessel implicit are placed, and their Vaal side-area boss is
+  summoned ([status](../status/hideouts-and-maps.md)).
+- **Start:** each Vaalsmithed daemon, as the strongbox spell daemons are (`StrongboxDaemonSpells.cs`).
+- **Done when:** the Vaalsmithed prefixes act.
 
 ### The Labyrinth
 
@@ -200,10 +218,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      damage (no values in the data), the circles' and their skills' radii, the Spirit Mortars' landing radius, and
      her Guardians' mortars, which the server throws (her `SummonSpecificMonstersFromMortars` action would pick its
      own landing spots, where the server places the guardians).
+     Curse Fonts (Cruel/Merciless/Eternal) and their surviving return objects are implemented.
   2. Done: Izaro's chests in the last arena (LabyrinthIzaroChests at the IzaroChestMarkers), opened by Treasure Keys.
-     Left: their themed contents (a chest drops a rich chest's roll).
+     Verify the loot distribution of directly placed Hidden Coffers and check keyed and puzzle rewards separately.
+     Calibrate the base quantity and pools for chests without explicit reward mods, gem experience, map tiers
+     and the exact distribution of the additional magic items.
   3. The Merciless Labyrinth (its select-window choice) and trials, then the secret rooms' objects (hidden doors, the Gauntlet, and the Payload room's cart `LabyrinthTrapKeyDelivery`, `pushed_by_player`, whose rail leads to the door: live, the user, it goes on while the player stands in its radius, goes back a little slower when they leave, and monsters seem to spawn round it) and darkshrines, the Divine Font (LabyrinthCraftOptions),
-     enchantments and the Eternal Labyrinth with its map trials (a dev command opens them while maps are missing).
+     enchantments, and remaining polish for the Eternal Labyrinth.
      Those two have Sentinel traps (wiki, 2.3.0): monsters (`Metadata/Monsters/Totems/LabyrinthPopUpTotem*`, type
      `LabyrinthMonsterTotem`: Endless Pain, Hazard, Drought, Sting, Unending Lethargy, Frost, Fire, Storm, Vaal Totem,
      some with Proximity Shield) that rise from the floor and debuff by an aura, sink when damaged and rise again
@@ -217,8 +238,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 4. Server design
 
-- **Predictive desync:** Shield Charge and the map device's walk are not traced, and two monsters racing for one cell can
-  swap places between client and server ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
+- **Predictive desync:** Shield Charge's first step and the map device walk need tracing. Two monsters can
+  swap places when racing for one cell ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
 - **Lockstep network mode:** the server decides every action and the client plays it back by server frames, each
   action start putting the client on the server's cell, which ends the parted copies of a crowd.
   It is the default way of playing (a client is served in it until it sends predictive messages); network parity is not verified
@@ -230,6 +251,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
     On the 3.29.3b client held walks and pack fights (wand, bow, sword) stayed on the client's cells within GGG's
     margin, and single probes followed natural packs, a dense area, pick-ups, spells after a Move, a reconnect and
     two players.
+    Dense Kinetic Blast hits have a local server benchmark. The reported Dunes stall near a strongbox still needs a matching trace.
     Left: the same measurements on 3.29.3c; steps that fall exactly on a frame's end (the client decides them with
     its float accumulator); two places where the generated walk grid is not the client's; the King in the Mists,
     which moves during its skills on the client; monsters' and minions' hits, still written at the frame's start;
@@ -252,7 +274,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Server-side world simulation** (monsters, combat): no project for it yet; add one when it is needed.
 - **Several players** in one instance: player presence, poses, life, departure and body blockers are published.
   Verify two authenticated connections together, then add party admission to private instances and shared combat.
-  Trade between players and party invite / accept / leave work. Next: friend requests (C→S 0x80) and the friend list,
-  and party Decline, kicks and disconnects ([28](../docs/protocol/28-player-trade.md) "Open").
+  Trade between players and party invite / accept / decline / leave work.
+  Check kicks, disconnects and invitations across area transfers with two clients. Compare campaign downscaling
+  against retail damage and reward curves ([28](../docs/protocol/28-player-trade.md) "Open").
   The native remote-player body and normal/unique monster clearance have single-client checks.
   See [status/world.md](../status/world.md) and [07](../docs/protocol/07-latency-visibility-movement.md).

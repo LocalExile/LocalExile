@@ -135,6 +135,7 @@ public sealed class MapDevice
         /// the tier's hidden monster stats, but no Atlas passive tree, envoy or device item applies.</summary>
         public bool TierStats { get; init; }
         public string? DivinationCardArea { get; init; }
+        public string? SecondaryDivinationCardArea { get; init; }
 
         /// <summary>Whether the WorldAreas row has <c>IsMapArea</c> set.</summary>
         public bool IsMapArea { get; init; }
@@ -302,6 +303,9 @@ public sealed class MapDevice
     /// <summary>Whether this area (WorldAreas HASH16) is a Unique Map area.</summary>
     public bool IsUniqueMapArea(ushort hash16) => _uniqueMapAreas.Contains(hash16);
 
+    /// <summary>The tier of the legendary map that opens this area (Maps.Tier), or 0 when none does.</summary>
+    public int UniqueMapTier(ushort hash16) => _uniqueByWord.Values.FirstOrDefault(a => a.Hash16 == hash16)?.Tier ?? 0;
+
     /// <summary>Whether this area (WorldAreas HASH16) is an eligible standard/Atlas map area for random league mechanics
     /// (excluding all MapDeviceRecipes destinations such as boss arenas, vaults, safehouses, and unique maps).</summary>
     public bool IsRandomLeagueMapArea(ushort hash16) =>
@@ -403,6 +407,10 @@ public sealed class MapDevice
                 && string.Equals(baseArea.Name, uniqueArea.Name, StringComparison.Ordinal)
                 ? baseArea
                 : uniqueArea ?? baseArea;
+            // A unique map on a generic tier key plays at that key's tier, as its tooltip's Monster Level shows (unique
+            // maps drop at varied tiers in 3.29); a dedicated base (The Beachhead's) keeps its own area's level.
+            if (uniqueArea is not null && ReferenceEquals(area, uniqueArea) && _atlas?.TierOf(maps[0].TypeHash) is int keyTier)
+                area = uniqueArea with { Tier = keyTier, Level = MapLevel(keyTier) };
             if (area is null && _atlas?.TierOf(maps[0].TypeHash) is int tier)
             {
                 if (_atlas.Selected(character) is { } layout)
@@ -447,7 +455,17 @@ public sealed class MapDevice
                     return null;
                 }
             }
-            return new Opening(area, mods is null ? MapMods.None : _runs.Of(slots, mods)) { PantheonSoul = pantheonSoul };
+            var runMods = mods is null ? MapMods.None : _runs.Of(slots, mods);
+            // A map's own level stats: map_item_level_override sets the area level (the Synthesis unique maps: 81, Cortex
+            // 83), map_level_+ moves it (Hallowed Ground's -2 to +2).
+            if (runMods.Get(Stat.MapItemLevelOverride) is > 0 and var overrideLevel)
+                area = area with { Level = overrideLevel, Tier = Math.Clamp(overrideLevel - 67, 1, 16) };
+            if (runMods.Get(Stat.MapLevelPlus) is not 0 and var levelPlus)
+            {
+                int adjusted = Math.Clamp(area.Level + levelPlus, 1, 100);
+                area = area with { Level = adjusted, Tier = Math.Clamp(adjusted - 67, 1, 16) };
+            }
+            return new Opening(area, runMods) { PantheonSoul = pantheonSoul };
         }
         if (_runs.Match([.. slots.Select(s => s.BaseRow)]) is { } recipe && AreaOfWorld(recipe) is { } recipeArea)
             return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, mods),
@@ -483,6 +501,10 @@ public sealed class MapDevice
         public Guid Run { get; init; } = Guid.NewGuid();
         public string Owner { get; init; } = "";
         public bool EntryPending { get; init; }
+        internal WeakReference<Player>? PortalReservation { get; init; }
+        public bool PortalsCloseOnDeath => Mods.Get(Stat.MapPortalsExpireOnDeathInstead) > 0;
+        public int PortalExpirySeconds => PortalsCloseOnDeath ? 0 : Math.Max(0, Mods.Get(Stat.MapPortalExpiresEveryXSeconds));
+        public long NextPortalExpiry { get; internal init; }
         public int PortalsLeft => Left.Count;
         public Origin? ReturnTo { get; init; }
         /// <summary>The recipe's portal variation (<see cref="Opening.PortalVariation"/>); 0 draws the owner's cosmetic.</summary>
@@ -499,7 +521,11 @@ public sealed class MapDevice
         public IReadOnlyDictionary<string, string>? ContentData { get; init; }
     }
 
-    public sealed record Origin(ushort Area, ulong Instance, int X, int Y);
+    public sealed record Origin(ushort Area, ulong Instance, int X, int Y)
+    {
+        /// <summary>A device visible only to its owner, even in an instance shared with other players.</summary>
+        public bool Personal { get; init; }
+    }
 
     /// <summary>What a map instance plays with for its whole life (<see cref="InstanceState.Map"/>): who opened it, its
     /// area, level, tier and mods, the first slot's row and the way back. Unlike <see cref="OpenOf"/>, it stays when the
@@ -518,6 +544,10 @@ public sealed class MapDevice
         /// <summary>The run is an Atlas map: the atlas tree, the tier block and the device stats apply. False for a run a
         /// module starts with its own mods (only those mods' stats apply).</summary>
         public bool Atlas { get; init; } = true;
+
+        /// <summary>A single direct admission with no device portals. Use ReturnTo for the exit and
+        /// checkpoint, and do not admit additional players through party travel.</summary>
+        public bool DirectEntry { get; init; }
 
         /// <summary>The recipe's portal variation (<see cref="Opening.PortalVariation"/>); 0 draws the owner's cosmetic.</summary>
         public ushort PortalVariation { get; init; }
@@ -574,10 +604,10 @@ public sealed class MapDevice
     {
         lock (Open)
         {
-            if ((entrance ?? returnTo) is { Instance: not 0 } origin)
-                foreach (var other in Open.Where(p => (p.Value.Entrance ?? p.Value.ReturnTo) is { } at
+            if ((entrance ?? returnTo) is { Instance: not 0, Personal: false } origin)
+                foreach (var other in Open.Where(p => (p.Value.Entrance ?? p.Value.ReturnTo) is { Personal: false } at
                     && at.Area == origin.Area && at.Instance == origin.Instance).ToArray())
-                    Open.TryRemove(other);
+                    Close(other.Key, other.Value.Run);
             return Open[character] = new OpenMap(area, 0, [.. Enumerable.Range(0, Math.Clamp(portalCount, 1, PortalCount))],
                 mods ?? MapMods.None, itemRow)
                 { Owner = character, ReturnTo = returnTo, Entrance = entrance, BossOption = bossOption, PantheonSoul = pantheonSoul,
@@ -589,27 +619,38 @@ public sealed class MapDevice
     public static OpenMap Activate(string character, MapArea area, MapMods? mods, int itemRow, Origin? returnTo) =>
         Activate(character, area, mods, itemRow, returnTo, null, 0, null);
 
-    /// <summary>The run whose portals belong to this exact device instance.</summary>
+    /// <summary>The run shared at this exact device instance. Personal devices use OpenOf.</summary>
     public static OpenMap? AtEntrance(ushort area, ulong instance) => instance == 0 ? null
-        : Open.Values.FirstOrDefault(m => (m.Entrance ?? m.ReturnTo) is { } o && o.Area == area && o.Instance == instance);
+        : Open.Values.FirstOrDefault(m => (m.Entrance ?? m.ReturnTo) is { Personal: false } o && o.Area == area && o.Instance == instance);
 
     /// <summary>The device's area is a new instance of the same area (a hideout's instance is gone six minutes after its
     /// last player leaves, and the device with it): the run's entrance and way back move to that instance, so the
     /// portals left stand at the new device and the map's portal back leads to where the character is. The character's
     /// open map after the move, or null without one; unchanged when neither points at the old instance.</summary>
-    public static OpenMap? Rebind(string character, ushort area, ulong instance)
+    public static OpenMap? Rebind(string character, ushort area, ulong instance) =>
+        Rebind(character, area, instance, null);
+
+    /// <summary>Move only the run and source that were checked before waiting on the instance directory.</summary>
+    public static OpenMap? Rebind(string character, ushort area, ulong instance, OpenMap? expected)
     {
         if (instance == 0) return null;
-        while (Open.TryGetValue(character, out var map))
+        lock (Open)
         {
-            ulong[] gone = [.. new[] { map.Entrance, map.ReturnTo }.OfType<Origin>()
-                .Where(o => o.Area == area && o.Instance != 0 && o.Instance != instance)
-                .Select(o => o.Instance).Distinct()];
-            if (gone.Length == 0) return map;
-            var after = map with { Entrance = At(map.Entrance), ReturnTo = At(map.ReturnTo) };
-            if (Open.TryUpdate(character, after, map)) return after;
-            Origin? At(Origin? origin) => origin is { } at && at.Area == area && gone.Contains(at.Instance)
-                ? at with { Instance = instance } : origin;
+            while (Open.TryGetValue(character, out var map))
+            {
+                if (expected is not null && (map.Run != expected.Run || map.Entrance != expected.Entrance
+                    || map.ReturnTo != expected.ReturnTo)) return null;
+                if ((map.Entrance ?? map.ReturnTo) is { Personal: false }
+                    && AtEntrance(area, instance) is { } other && other.Run != map.Run) return null;
+                ulong[] gone = [.. new[] { map.Entrance, map.ReturnTo }.OfType<Origin>()
+                    .Where(o => o.Area == area && o.Instance != 0 && o.Instance != instance)
+                    .Select(o => o.Instance).Distinct()];
+                if (gone.Length == 0) return map;
+                var after = map with { Entrance = At(map.Entrance), ReturnTo = At(map.ReturnTo) };
+                if (Open.TryUpdate(character, after, map)) return after;
+                Origin? At(Origin? origin) => origin is { } at && at.Area == area && gone.Contains(at.Instance)
+                    ? at with { Instance = instance } : origin;
+            }
         }
         return null;
     }
@@ -658,13 +699,98 @@ public sealed class MapDevice
     /// map is open or that portal was taken already. Only one entrant can create its first instance.</summary>
     public static (OpenMap Map, int Left)? TakePortal(string character, int index) => TakePortal(character, index, null);
 
-    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run)
+    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run) =>
+        TakePortal(character, index, run, preserve: false);
+
+    public static (OpenMap Map, int Left)? TakePortal(string character, int index, Guid? run, bool preserve)
     {
         while (Open.TryGetValue(character, out var map))
         {
-            if (run is { } expected && map.Run != expected || map.EntryPending || !map.Left.Contains(index)) return null;
-            var after = map with { Left = [.. map.Left.Where(i => i != index)], EntryPending = map.Instance == 0 };
+            if (run is { } expected && map.Run != expected || map.EntryPending || map.PortalReservation is not null || !map.Left.Contains(index)) return null;
+            var after = map with
+            {
+                Left = preserve ? map.Left : [.. map.Left.Where(i => i != index)],
+                EntryPending = map.Instance == 0,
+            };
             if (Open.TryUpdate(character, after, map)) return (map, after.Left.Count);
+        }
+        return null;
+    }
+
+    /// <summary>Hold a portal for a single-player map until Auth grants entry. A disconnected holder can be replaced.</summary>
+    public static OpenMap? ReservePortal(string character, int index, Guid run, Player visitor)
+    {
+        while (Open.TryGetValue(character, out var map))
+        {
+            if (map.Run != run || map.EntryPending || !map.Left.Contains(index)) return null;
+            if (map.PortalReservation is { } reservation && reservation.TryGetTarget(out var holder)
+                && !holder.Closed && !holder.PendingCharacterSelectExit)
+                return null;
+            var after = map with { PortalReservation = new(visitor) };
+            if (Open.TryUpdate(character, after, map)) return after;
+        }
+        return null;
+    }
+
+    /// <summary>Release the exact reservation. Spend the portal when the accepted transfer uses ordinary entry costs.</summary>
+    public static OpenMap? FinishReservedPortal(OpenMap reservation, int index, ulong instance, bool consume = true)
+    {
+        if (reservation.PortalReservation is not { } holder) return null;
+        while (Open.TryGetValue(reservation.Owner, out var map) && map.Run == reservation.Run
+            && ReferenceEquals(map.PortalReservation, holder))
+        {
+            var after = map with { PortalReservation = null };
+            if (instance != 0)
+                after = after with
+                {
+                    Instance = instance,
+                    Left = consume ? [.. map.Left.Where(i => i != index)] : map.Left,
+                };
+            if (Open.TryUpdate(map.Owner, after, map)) return after;
+        }
+        return null;
+    }
+
+    /// <summary>Start the timed variant when the first client enters this map instance.</summary>
+    public static OpenMap? StartPortalTimer(OpenMap run, long now)
+    {
+        long interval = run.PortalExpirySeconds * 1000L;
+        if (run.Instance == 0 || interval == 0) return null;
+        while (Open.TryGetValue(run.Owner, out var map) && map.Run == run.Run && map.Instance == run.Instance
+            && map.NextPortalExpiry == 0 && map.PortalsLeft > 0)
+        {
+            var after = map with { NextPortalExpiry = now + interval };
+            if (Open.TryUpdate(map.Owner, after, map)) return after;
+        }
+        return null;
+    }
+
+    public static IEnumerable<OpenMap> ActivePortalTimers() =>
+        Open.Values.Where(map => map.NextPortalExpiry != 0 && map.PortalsLeft > 0);
+
+    /// <summary>Apply each elapsed interval once, or spend a portal for one death in the entered map.</summary>
+    public static (OpenMap Map, IReadOnlyList<int> Expired)? ExpirePortals(OpenMap run, long now, bool onDeath = false)
+    {
+        while (Open.TryGetValue(run.Owner, out var map) && map.Run == run.Run && map.PortalsLeft > 0)
+        {
+            int count;
+            long next = map.NextPortalExpiry;
+            if (onDeath)
+            {
+                if (!map.PortalsCloseOnDeath || map.Instance != run.Instance || run.Instance == 0) return null;
+                count = 1;
+            }
+            else
+            {
+                long interval = map.PortalExpirySeconds * 1000L;
+                if (interval == 0 || next == 0 || now < next) return null;
+                count = (int)Math.Min(map.PortalsLeft, (now - next) / interval + 1);
+                next += interval * count;
+            }
+
+            IReadOnlyList<int> removed = [.. map.Left.Take(count)];
+            var after = map with { Left = [.. map.Left.Skip(count)], NextPortalExpiry = next };
+            if (Open.TryUpdate(map.Owner, after, map)) return (after, removed);
         }
         return null;
     }
@@ -683,7 +809,7 @@ public sealed class MapDevice
     {
         long now = Environment.TickCount64;
         foreach (var old in Arrivals.Where(p => p.Value.Until <= now)) Arrivals.TryRemove(old.Key, out _);
-        Arrivals[(run.Area.Hash16, instance)] = (run with { Instance = instance, EntryPending = false }, now + 600_000);
+        Arrivals[(run.Area.Hash16, instance)] = (run with { Instance = instance, EntryPending = false, PortalReservation = null }, now + 600_000);
         Entered(run.Owner, run.Area, instance, run.Run);
     }
 
@@ -692,7 +818,8 @@ public sealed class MapDevice
 
     public static void Close(string character, Guid run)
     {
-        if (Open.TryGetValue(character, out var map) && map.Run == run) Open.TryRemove(new(character, map));
+        while (Open.TryGetValue(character, out var map) && map.Run == run)
+            if (Open.TryRemove(new(character, map))) return;
     }
 
     /// <summary>Where portal <paramref name="index"/> of <paramref name="count"/> stands: on a ring around the device,

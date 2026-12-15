@@ -406,7 +406,7 @@ internal sealed class AbberathEncounter : IEncounter
                 if (await CastAction(runner, id, boss, 808, landing, 1.25, now, "[Abberath] Leap Slam") is { } gen)
                 {
                     boss.Walk.Teleport(landing.X, landing.Y, now);
-                    await Output.SendWorldRecord(runner, id, InstanceProtocol.Teleport(id, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, id, InstanceProtocol.Teleport(id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     await SpawnTimedEffect(runner, effects, landing, JumpOutArt, now + 1.1, scale: 1.15f);
                     hits.Add(new(now + 0.7, id, boss, landing, 15,
                         HybridAttack(boss, DamageType.Fire, 0.9, 0.75, 15), gen, FireballBigArt, 1.25f));

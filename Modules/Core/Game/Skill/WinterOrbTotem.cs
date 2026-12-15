@@ -28,7 +28,7 @@ static partial class Game
     {
         range = Math.Min(range, SystemSettings.Default.ProjectileMaximumRangeCells);
         var target = PickSpellTotemTarget(player, totem, range, now, preferSight: true);
-        if (TotemCastSeconds(player, totem.SkillId) is not double castSeconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double castSeconds) return;
         if (target.Monster is null && !WinterOrbTotems.TryGetValue(totem, out _)) return;
 
         var orb = WinterOrbTotems.GetValue(totem, static _ => new());
@@ -38,6 +38,7 @@ static partial class Game
         bool changed = false;
         if (target.Monster is not null)
         {
+            channel.UpdateHitFactor(supported);
             if (!channel.Active)
             {
                 bool firstStage = orb.Stages == 0;
@@ -72,7 +73,7 @@ static partial class Game
         {
             if (channel.Active)
             {
-                StopTotemChannel(totem, bytes);
+                StopTotemChannel(player, totem, bytes);
                 double duration = WinterOrbDuration(TotemCasterStats(CharacterPlayerStats(player)), own, orb.Stages);
                 orb.DecaySeconds = duration / orb.Stages;
                 orb.NextDecayAt = now + orb.DecaySeconds;

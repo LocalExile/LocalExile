@@ -1,3 +1,5 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.World;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -12,8 +14,42 @@ public static partial class Game
 
     public static Dictionary<FlaskGrounds.Kind, (string Ao, int ArtRadius)> FlaskGroundArt = default!;
 
+    static void DesecrateOnBlockLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int chance = stats.GetValueOrDefault(Stat.DesecrateOnBlockPctChanceToCreate);
+        if (chance <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.RageRetired || !CurrentGameWork) return;
+        int radius = stats.GetValueOrDefault(Stat.DesecrateOnBlockBaseRadius);
+        int durationMs = stats.GetValueOrDefault(Stat.DesecrateOnBlockDurationMs);
+        int damagePerMinute = stats.GetValueOrDefault(Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute);
+        if (radius <= 0 || durationMs <= 0 || damagePerMinute <= 0
+            || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        var at = player.Walk.Position(now);
+        ProjectilesFor(player).PlaceDamageGround(new(at.X, at.Y), radius, durationMs / 1000d, DamageType.Chaos,
+            damagePerMinute / 60d, ProjectileRuntime.Time(now), desecrated: true);
+    }
+
+    static void WakeAlliesForGrounds(Player player)
+    {
+        foreach (var ally in AreaPlayers(player))
+            if (!ReferenceEquals(ally, player) && !ally.Closed && !ally.LeavingArea)
+                PresentNearby(ally);
+    }
+
     // Ground creation belongs to the accepted charge transaction. Its art receipts and deadline survive
     // replacement, while taunt uses the same accepted character snapshot as the utility effect.
+    static FlaskGrounds.Ground CreateOwnProfaneGroundLocked(Player player, (int X, int Y) at, int radius,
+        double ends, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        bool grantsChaoticMight = playerStats.GetValueOrDefault(Stat.YourProfaneGroundAlsoAffectsAlliesGrantingChaoticMight) != 0;
+        if (grantsChaoticMight) WakeAlliesForGrounds(player);
+        return new(FlaskGrounds.Kind.ProfaneGround, at.X, at.Y, radius, ends,
+            QueueGroundArtLocked(player, FlaskGrounds.Kind.ProfaneGround, at, radius))
+        {
+            InflictsMalediction = playerStats.GetValueOrDefault(Stat.ProfaneGroundYouCreateInflictsMaledictionOnEnemies) != 0,
+            GrantsChaoticMight = grantsChaoticMight,
+        };
+    }
+
     static void MakeFlaskGroundsLocked(Player player, IReadOnlyDictionary<uint, int> local, double seconds,
         double now, IReadOnlyDictionary<uint, int> playerStats)
     {
@@ -36,6 +72,25 @@ public static partial class Game
         }
     }
 
+    // Bastion of Faith is checked at application, before the next zone refresh. A party member's
+    // ground can grant the general buff but cannot supply this player's duration modifier.
+    internal static Func<uint, int> DamagingAilmentDefencesAt(Player player, double now, Func<uint, int> read)
+    {
+        int pct = read(Stat.ConsecratedGroundDamagingAilmentDurationOnSelfPlusPct);
+        if (pct == 0 || !player.FlaskGrounds.Covers(FlaskGrounds.Kind.ConsecratedGround, player.Walk.Position(now), now))
+            return read;
+        long scaled = pct * Math.Max(0L, 100L + read(Stat.ConsecratedGroundEffectPlusPct)) / 100;
+        return scaled == 0 ? read : WithGround(read, scaled);
+
+        // Ignite reads the derived reduction. Bleed and poison read the additive duration input.
+        static Func<uint, int> WithGround(Func<uint, int> get, long change) => key => key switch
+        {
+            Stat.SelfIgniteDurationMinusPct => ActorScale.Saturate(get(key) - change),
+            Stat.BaseAllAilmentDurationOnSelfPlusPct => ActorScale.Saturate(get(key) + change),
+            _ => get(key)
+        };
+    }
+
     /// <summary>Bottled Faith: the increased damage taken a consecrated ground created now applies to enemies on it
     /// (the running flask effects' strongest).</summary>
     static int ConsecratedEnemyDamageTakenNow(Player player) =>
@@ -46,8 +101,13 @@ public static partial class Game
         double ends, IReadOnlyDictionary<uint, int> playerStats)
     {
         if (playerStats.GetValueOrDefault(Stat.CreateProfaneGroundInsteadOfConsecratedGround) != 0)
-            return new(FlaskGrounds.Kind.ProfaneGround, at.X, at.Y, radius, ends,
-                QueueGroundArtLocked(player, FlaskGrounds.Kind.ProfaneGround, at, radius));
+            return CreateOwnProfaneGroundLocked(player, at, radius, ends, playerStats);
+        if (playerStats.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) != 0)
+        {
+            WakeAlliesForGrounds(player);
+            return new(FlaskGrounds.Kind.FungalGround, at.X, at.Y, radius, ends,
+                QueueGroundArtLocked(player, FlaskGrounds.Kind.FungalGround, at, radius));
+        }
         if (playerStats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsWhenYouCreateConsecratedGroundWhileAffectedByZealotry) != 0)
             GainArcaneSurgeLocked(player, AreaTime(player));
         int enemyTaken = ActorScale.Saturate((long)ConsecratedEnemyDamageTakenNow(player)
@@ -57,10 +117,18 @@ public static partial class Game
             ? StatSourceValues(player).GetValueOrDefault(
                 Stat.ConsecratedGroundEffectLingersForMsAfterLeavingTheAreaWhileAffectedByZealotry)
             : 0;
+        WakeAlliesForGrounds(player);
         return new(FlaskGrounds.Kind.ConsecratedGround, at.X, at.Y, radius, ends,
             QueueGroundArtLocked(player, FlaskGrounds.Kind.ConsecratedGround, at, radius), enemyTaken)
         {
             AdditionalLingerMs = lingerMs,
+            ManaRegenerationIncrease = ActorScale.Saturate(
+                (long)playerStats.GetValueOrDefault(Stat.YourConsecratedGroundGrantsManaRegenerationRatePlusPct)
+                * Math.Max(0L, 100L + playerStats.GetValueOrDefault(Stat.ConsecratedGroundEffectPlusPct)) / 100),
+            MaximumChaosResistance = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.YourConsecratedGroundGrantsMaxChaosResistancePlus)
+                * Math.Max(0L, 100L + playerStats.GetValueOrDefault(Stat.ConsecratedGroundEffectPlusPct)) / 100),
+            GrantsShieldRegeneration = playerStats.GetValueOrDefault(Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0,
+            OwnerLingerMs = playerStats.GetValueOrDefault(FlaskGrounds.LingerStat),
         };
     }
 
@@ -102,12 +170,26 @@ public static partial class Game
         return PublishFlaskChanges(player);
     }
 
+    static void CreateFreezeRewardGroundLocked(Player player, SpawnedMonster target, FlaskGrounds.Kind kind, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var at = target.Walk.Position(now);
+        const int radius = 14;
+        const double seconds = 3;
+        var ground = kind == FlaskGrounds.Kind.ConsecratedGround
+            ? CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, stats)
+            : new FlaskGrounds.Ground(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius));
+        player.FlaskGrounds.Add(ground);
+        PresentNearby(player);
+    }
+
     static void MaybeCreateProfaneGroundLocked(Player player, (int X, int Y) at, IReadOnlyDictionary<uint, int> playerStats)
     {
         int chance = FlaskGrounds.ProfaneChance(name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
         if (chance <= 0 || AreaRng(player).Next(100) >= chance) return;
-        player.FlaskGrounds.Add(FlaskGrounds.ProfaneGround(at, AreaTime(player),
-            QueueGroundArtLocked(player, FlaskGrounds.Kind.ProfaneGround, at, FlaskGrounds.ProfaneRadius)));
+        player.FlaskGrounds.Add(CreateOwnProfaneGroundLocked(player, at, FlaskGrounds.ProfaneRadius,
+            AreaTime(player) + FlaskGrounds.ProfaneSeconds, playerStats));
         PresentNearby(player);
     }
 
@@ -132,13 +214,25 @@ public static partial class Game
     // presentation cannot be stranded in an old timer when Game is replaced.
     // The grounds are zones (one per ground, at it) reaching the player and the hostile monsters; a walker in or out
     // presents them again.
+    static void RemoveGroundArtLocked(Player player, FlaskGrounds.Ground ground)
+    {
+        if (ground.Object is uint obj) Automation(player).Packets.Add(new(InstanceProtocol.RemoveObject(obj),
+            $"0x02bd remove effect 0x{obj:x} ({ground.Kind} ends)", WorldId: obj, RemovesObject: true));
+    }
+
     const ZoneKind FlaskGroundZones = ZoneKind.FlaskGrounds;
 
     static void SyncFlaskGroundZones(Player player)
     {
         var hostile = ReachesHostileMonsters(player, body: false);
-        SyncZones(player, player.Id, FlaskGroundZones, player.FlaskGrounds.Grounds.Select(g => (g.Id, g.Radius, (g.X, g.Y))),
-            new(id => id.Value == player.Id ? 0 : hostile(id), Changed: _ => PresentNearby(player)));
+        SyncZones(player, player.Id, FlaskGroundZones, player.FlaskGrounds.Grounds
+            .Where(ground => ground.Kind != FlaskGrounds.Kind.Slipstream).Select(g => (g.Id, g.Radius, (g.X, g.Y))),
+            new(id => IsPlayerId(id.Value) ? 0 : hostile(id), Changed: id =>
+            {
+                PresentNearby(player);
+                if (id.Value != player.Id && IsPlayerId(id.Value) && AreaPlayer(player, id.Value) is { } ally)
+                    PresentNearby(ally);
+            }));
     }
 
     // Whether a ground of the kind covers the monster.
@@ -164,29 +258,64 @@ public static partial class Game
     static int ConsecratedEnemyDamageTaken(Player player, uint id, Player? excluding = null) =>
         EnemyConsecratedGrounds(player, id, excluding).Select(g => Math.Max(0, g.EnemyDamageTakenPct)).DefaultIfEmpty(0).Max();
 
-    internal static bool OnConsecratedGround(FlaskGrounds.State state, bool alive, IEnumerable<FlaskGrounds.Ground> covering, double now)
+    internal static bool OnConsecratedGround(FlaskGrounds.State state, bool alive,
+        IEnumerable<FlaskGrounds.Ground> covering, double now)
     {
-        FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default;
-        int enhancedRegen = 0;
+        FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default, shieldRegenCoverage = default;
+        (int Value, Dictionary<int, FlaskGrounds.Coverage>? Lingers) chaos = default;
+        FlaskGrounds.Coverage manaGroundCoverage = default;
+        int enhancedRegen = 0, manaRegenerationIncrease = 0;
+        int stateLingerMs = state.LingerMs;
         foreach (var ground in covering)
-        {
-            if (ground.Kind != FlaskGrounds.Kind.ConsecratedGround) continue;
-            coverage = CoverWithGround(coverage, ground);
-            if (ground.GrantsCurseImmunity) curseCoverage = CoverWithGround(curseCoverage, ground);
-            if (ground.LifeRegenerationPerMinutePct > FlaskGrounds.DefaultConsecratedRegenPerMinutePct)
-            {
-                enhancedRegenCoverage = CoverWithGround(enhancedRegenCoverage, ground);
-                enhancedRegen = Math.Max(enhancedRegen, ground.LifeRegenerationPerMinutePct);
-            }
-        }
-        return state.OnConsecrated(alive, now, coverage, curseCoverage, enhancedRegenCoverage, enhancedRegen, ResolveGroundLinger);
+            AccumulateConsecratedGround(ground, stateLingerMs, ref coverage, ref curseCoverage,
+                ref enhancedRegenCoverage, ref shieldRegenCoverage, ref enhancedRegen, ref chaos, ref manaGroundCoverage, ref manaRegenerationIncrease);
+        return state.OnConsecrated(alive, now, coverage, curseCoverage, enhancedRegenCoverage, enhancedRegen,
+            ResolveGroundLinger, shieldRegenCoverage, chaos, manaGroundCoverage, manaRegenerationIncrease);
     }
 
-    static FlaskGrounds.Coverage CoverWithGround(FlaskGrounds.Coverage coverage, FlaskGrounds.Ground ground)
+    // State.OnConsecrated adds the recipient's own LingerMs on top of coverage/curse/enhancedRegen, so only the excess
+    // from the creator's OwnerLingerMs goes into their Coverage; shieldRegenCoverage carries the full linger directly.
+    static void AccumulateConsecratedGround(FlaskGrounds.Ground ground, int stateLingerMs,
+        ref FlaskGrounds.Coverage coverage, ref FlaskGrounds.Coverage curseCoverage,
+        ref FlaskGrounds.Coverage enhancedRegenCoverage, ref FlaskGrounds.Coverage shieldRegenCoverage,
+        ref int enhancedRegen, ref (int Value, Dictionary<int, FlaskGrounds.Coverage>? Lingers) chaos,
+        ref FlaskGrounds.Coverage manaGroundCoverage, ref int manaRegenerationIncrease)
     {
-        if (ground.AdditionalLingerMs > 0 && (ground.AdditionalLingerMs > coverage.LingerMs
-            || ground.AdditionalLingerMs == coverage.LingerMs && ground.Ends > coverage.SourceEnds))
-            return new(true, ground.AdditionalLingerMs, ground.Ends);
+        if (ground.Kind != FlaskGrounds.Kind.ConsecratedGround) return;
+        int linger = ActorScale.Saturate((long)ground.AdditionalLingerMs + Math.Max(0, ground.OwnerLingerMs - stateLingerMs));
+        coverage = CoverWithGround(coverage, ground, linger);
+        if (ground.GrantsCurseImmunity) curseCoverage = CoverWithGround(curseCoverage, ground, linger);
+        if (ground.ManaRegenerationIncrease > 0 && ground.ManaRegenerationIncrease >= manaRegenerationIncrease)
+        {
+            if (ground.ManaRegenerationIncrease > manaRegenerationIncrease) manaGroundCoverage = default;
+            manaRegenerationIncrease = ground.ManaRegenerationIncrease;
+            manaGroundCoverage = CoverWithGround(manaGroundCoverage, ground, linger);
+        }
+        if (ground.MaximumChaosResistance is > 0 and var bonus)
+        {
+            chaos.Value = Math.Max(chaos.Value, bonus);
+            int duration = ActorScale.Saturate((long)ground.AdditionalLingerMs + ground.OwnerLingerMs);
+            if (duration > 0)
+            {
+                chaos.Lingers ??= [];
+                chaos.Lingers[bonus] = CoverWithGround(chaos.Lingers.GetValueOrDefault(bonus), ground, duration);
+            }
+        }
+        if (ground.GrantsShieldRegeneration)
+            shieldRegenCoverage = CoverWithGround(shieldRegenCoverage, ground,
+                ActorScale.Saturate((long)ground.AdditionalLingerMs + ground.OwnerLingerMs));
+        if (ground.LifeRegenerationPerMinutePct > FlaskGrounds.DefaultConsecratedRegenPerMinutePct)
+        {
+            enhancedRegenCoverage = CoverWithGround(enhancedRegenCoverage, ground, linger);
+            enhancedRegen = Math.Max(enhancedRegen, ground.LifeRegenerationPerMinutePct);
+        }
+    }
+
+    static FlaskGrounds.Coverage CoverWithGround(FlaskGrounds.Coverage coverage, FlaskGrounds.Ground ground, int? lingerMs = null)
+    {
+        int linger = lingerMs ?? ground.AdditionalLingerMs;
+        if (linger > 0 && (linger > coverage.LingerMs || linger == coverage.LingerMs && ground.Ends > coverage.SourceEnds))
+            return new(true, linger, ground.Ends);
         return coverage with { Inside = true };
     }
 
@@ -222,84 +351,213 @@ public static partial class Game
     {
         var state = player.FlaskGrounds;
         bool wasCurseImmune = state.CurseImmune;
+        bool wasChaoticMight = state.ChaoticMight;
+        bool hadShieldRegeneration = state.ShieldRegeneration;
+        int previousChaos = state.MaximumChaosResistance;
         state.OnConsecrated(alive: false, covered: false, now: AreaTime(player));
+        state.OnChaoticMightProfane(alive: false, covered: false, now: AreaTime(player));
+        SetGroundChaoticMight(player, active: false);
         bool changed = SetConsecratedGroundBuff(player, on: false);
-        if (!changed && !wasCurseImmune) return;
-        if (changed && HasOwnConsecratedGroundAccuracy(player)) RecomputePoolsAndSpeed(player);
+        if (!changed && !wasCurseImmune && !wasChaoticMight && !hadShieldRegeneration && previousChaos == 0) return;
+        if (previousChaos != 0 || changed && HasOwnConsecratedGroundAccuracy(player)) RecomputePoolsAndSpeed(player);
+        if (wasChaoticMight) MarkPlayerStats(player, PlayerStatStep.Sources);
         Automation(player).StatRevision++;
         MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
         MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
     }
 
+    const string ProfaneMaledictionSourceKey = "profane_ground_malediction";
+
+    static bool AnyAllyConsecratedGroundCovers(Player player, double now, out (int X, int Y) here)
+    {
+        bool haveHere = false;
+        here = default;
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (ReferenceEquals(owner, player) || owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
+            if (!haveHere) { here = player.Walk.Position(now); haveHere = true; }
+            if (owner.FlaskGrounds.Covers(FlaskGrounds.Kind.ConsecratedGround, here)) return true;
+        }
+        return false;
+    }
+
+    static bool AnyAllyHasChaoticMightProfane(Player player)
+    {
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (owner == player || owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
+            foreach (var ground in owner.FlaskGrounds.Grounds)
+                if (ground.Kind == FlaskGrounds.Kind.ProfaneGround && ground.GrantsChaoticMight) return true;
+        }
+        return false;
+    }
+
+    internal static bool AllyOnChaoticMightProfaneGround(Player player, (int X, int Y) at, double now)
+    {
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
+            foreach (var ground in owner.FlaskGrounds.Grounds)
+                if (ground.Kind == FlaskGrounds.Kind.ProfaneGround && ground.GrantsChaoticMight
+                    && now < ground.Ends && ground.Covers(at))
+                    return true;
+        }
+        return false;
+    }
+
     public static void AdvanceFlaskGrounds(Player player, PlayerUpdatesState updates)
     {
         if (player.FlaskGrounds.Any) _ = FlaskGroundArt;
-        if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea || player.Paused || !player.FlaskGrounds.Any) return;
+        if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea || player.Paused) return;
         double now = updates.Schedule.Now(player);
         var state = player.FlaskGrounds;
+        if (!state.Any && !state.ChaoticMight && !AnyAllyHasChaoticMightProfane(player))
+        {
+            // Nothing of its own lingers (State.Any covers the consecrated buff and its lingers): only an ally's patch here
+            // can start one.
+            if (player.Instance is not null && AnyAllyConsecratedGroundCovers(player, now, out var at))
+                RefreshConsecratedGroundCoverage(player, state, at, now, player.PlayerLife > 0);
+            return;
+        }
         var pending = Automation(player);
-        foreach (var ground in state.Expire(now))
-            if (ground.Object is uint obj) pending.Packets.Add(new(InstanceProtocol.RemoveObject(obj),
-                $"0x02bd remove effect 0x{obj:x} ({ground.Kind} ends)", WorldId: obj, RemovesObject: true));
+        var endedGrounds = state.Expire(now);
+        foreach (var ground in endedGrounds) RemoveGroundArtLocked(player, ground);
+        if (endedGrounds.Any(ground => ground.Kind == FlaskGrounds.Kind.Slipstream)) SyncSlipstreamZones(player);
+        if (endedGrounds.Any(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround || g.Kind == FlaskGrounds.Kind.ProfaneGround && g.GrantsChaoticMight))
+            WakeAlliesForGrounds(player);
         foreach (uint gone in state.BlindedMonsters().Except(player.Area.Monsters.Keys)) state.SetBlinded(gone, false, () => 0);
         foreach (uint gone in state.ProfaneMonsters().Except(player.Area.Monsters.Keys))
             state.SetProfane(gone, false, false, now, () => 0);
         SyncFlaskGroundZones(player);
-        bool chilledAny = false;
+        bool groundAilmentAny = false;
+        var currentGrounds = state.Grounds;
         foreach (var (id, monster) in player.Area.Monsters)
         {
             bool inside = monster.Hostile && !monster.Dead && monster.Life > 0 && monster.Mods.Effects[Stat.CannotBeBlinded] == 0
                 && InFlaskGround(player, FlaskGrounds.Kind.SmokeCloud, id);
             if (state.SetBlinded(id, inside, () => 1) is { } change)
             {
+                RecordAreaBlind(player, monster, state, change.Added, now);
                 if (change.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.BlindedBuffRow, player.Id, Tag: (ushort)BuffTag.FlaskBlind));
                 else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.FlaskBlind);
             }
             bool aliveMonster = monster.Hostile && !monster.Dead && monster.Life > 0;
-            bool inProfane = aliveMonster && InFlaskGround(player, FlaskGrounds.Kind.ProfaneGround, id);
+            bool targetable = aliveMonster && !monster.EntranceGrace && !BanditChoices.IsProtectedLeader(player, monster);
+            bool inProfane = false, profaneMalediction = false;
+            if (targetable)
+                for (int i = 0; i < currentGrounds.Length; i++)
+                {
+                    var g = currentGrounds[i];
+                    if (g.Kind != FlaskGrounds.Kind.ProfaneGround || !InZone(player, player.Id, FlaskGroundZones, g.Id, id)) continue;
+                    inProfane = true;
+                    profaneMalediction |= g.InflictsMalediction;
+                }
             // Aquamarine Flask's chilled ground: the same chill Arctic Armour's trail applies
             // (ReservationSkills): 0.3 s at the stated 10% action-speed slow, refreshed every 0.2 s while
             // a monster remains in the ground.
-            if (aliveMonster && InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, id))
+            if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, id))
             {
-                chilledAny = true;
+                groundAilmentAny = true;
                 InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
                     .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10), countAsInflicted: false);
             }
-            if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1) is { } profane)
+            if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ShockedGround, id))
+            {
+                groundAilmentAny = true;
+                InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock,
+                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: FlaskGrounds.ShockedGroundPct), countAsInflicted: false);
+            }
+            if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1, profaneMalediction) is { } profane)
             {
                 if (profane.Added) player.Area.Buffs.Set(id, new(FlaskGrounds.ProfaneBuffRow, player.Id));
                 else player.Area.Buffs.Clear(id, FlaskGrounds.ProfaneBuffRow, player.Id);
             }
+            bool hasMalediction = aliveMonster && state.ProfaneMalediction(id);
+            bool hadMalediction = monster.HasSourceValues && monster.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
+            if (hasMalediction != hadMalediction)
+            {
+                monster.SetSourceValue(player.Id, ProfaneMaledictionSourceKey, hasMalediction ? 1 : 0);
+                PresentMaledictionLocked(player, id, monster, now);
+            }
         }
-        if (chilledAny) PresentIn(player, .2);
+        if (groundAilmentAny) PresentIn(player, .2);
         bool alive = player.PlayerLife > 0;
         var here = player.Walk.Position(now);
         var (stale, make) = state.Stationary(alive && !player.Walk.Moving(now) && !InTown(player), here);
         if (stale?.Object is uint old) pending.Packets.Add(new(InstanceProtocol.RemoveObject(old),
             $"0x02bd remove effect 0x{old:x} (stationary consecrated ground)", WorldId: old, RemovesObject: true));
+        if (stale is not null && (stale.Kind == FlaskGrounds.Kind.ConsecratedGround || stale.Kind == FlaskGrounds.Kind.ProfaneGround && stale.GrantsChaoticMight))
+            WakeAlliesForGrounds(player);
         if (make > 0)
         {
             state.PlaceStationary(CreateOwnConsecratedGroundLocked(player, here, make,
                 double.PositiveInfinity, StatSourceValues(player)));
             SyncFlaskGroundZones(player);
         }
-        // A ground placed this step has its members from the next movement update; until then its cells decide.
-        var covering = AreaPlayers(player).Where(owner => !owner.Closed && !owner.LeavingArea)
-            .SelectMany(owner => owner.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
-                && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here))));
-        bool wasCurseImmune = state.CurseImmune;
-        int previousRegen = state.EnhancedLifeRegenerationPerMinutePct;
-        bool consecratedChanged = SetConsecratedGroundBuff(player, OnConsecratedGround(state, alive, covering, now));
-        bool regenerationChanged = previousRegen != state.EnhancedLifeRegenerationPerMinutePct;
-        if (regenerationChanged) MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
-        if (consecratedChanged || regenerationChanged || wasCurseImmune != state.CurseImmune)
+        bool coveredByChaoticMightProfane = false;
+        double chaoticMightEnds = double.NegativeInfinity;
+        foreach (var owner in AreaPlayers(player))
         {
+            if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
+            foreach (var g in owner.FlaskGrounds.Grounds)
+                if (g.Kind == FlaskGrounds.Kind.ProfaneGround && g.GrantsChaoticMight
+                    && now < g.Ends && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here)))
+                {
+                    coveredByChaoticMightProfane = true;
+                    if (g.Ends > chaoticMightEnds) chaoticMightEnds = g.Ends;
+                }
+        }
+        bool wasChaoticMight = state.ChaoticMight;
+        bool nowChaoticMight = state.OnChaoticMightProfane(alive, coveredByChaoticMightProfane, now, chaoticMightEnds);
+        if (wasChaoticMight != nowChaoticMight)
+        {
+            SetGroundChaoticMight(player, nowChaoticMight);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
             pending.StatRevision++;
-            if (HasMapHexes(MapModsOf(player)) || consecratedChanged && HasOwnConsecratedGroundAccuracy(player))
+            PresentStats(player);
+        }
+        RefreshConsecratedGroundCoverage(player, state, here, now, alive);
+        state.StopTickerIfIdle();
+    }
+
+    static void RefreshConsecratedGroundCoverage(Player player, FlaskGrounds.State state, (int X, int Y) here,
+        double now, bool alive)
+    {
+        // The cells of a new patch are known before its zone publishes the members.
+        FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default, shieldRegenCoverage = default;
+        (int Value, Dictionary<int, FlaskGrounds.Coverage>? Lingers) chaos = default;
+        FlaskGrounds.Coverage manaGroundCoverage = default;
+        int enhancedRegen = 0, manaRegenerationIncrease = 0;
+        int stateLingerMs = state.LingerMs;
+        foreach (var owner in AreaPlayers(player))
+        {
+            if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any
+                || !owner.FlaskGrounds.Covers(FlaskGrounds.Kind.ConsecratedGround, here)) continue;
+            foreach (var g in owner.FlaskGrounds.Grounds)
+                if (g.Kind == FlaskGrounds.Kind.ConsecratedGround && now < g.Ends
+                    && (g.SourceAlive?.Invoke(now) ?? true) && g.Covers(here))
+                    AccumulateConsecratedGround(g, stateLingerMs, ref coverage, ref curseCoverage,
+                        ref enhancedRegenCoverage, ref shieldRegenCoverage, ref enhancedRegen, ref chaos, ref manaGroundCoverage, ref manaRegenerationIncrease);
+        }
+        bool wasCurseImmune = state.CurseImmune;
+        bool hadShieldRegeneration = state.ShieldRegeneration;
+        int previousChaos = state.MaximumChaosResistance;
+        int previousRegen = state.EnhancedLifeRegenerationPerMinutePct;
+        int previousManaRegen = state.ManaRegenerationIncrease;
+        bool consecratedChanged = SetConsecratedGroundBuff(player, state.OnConsecrated(alive, now, coverage,
+            curseCoverage, enhancedRegenCoverage, enhancedRegen, ResolveGroundLinger, shieldRegenCoverage, chaos,
+            manaGroundCoverage, manaRegenerationIncrease));
+        bool regenerationChanged = previousRegen != state.EnhancedLifeRegenerationPerMinutePct
+            || previousManaRegen != state.ManaRegenerationIncrease
+            || hadShieldRegeneration != state.ShieldRegeneration;
+        bool resistanceChanged = previousChaos != state.MaximumChaosResistance;
+        if (regenerationChanged || resistanceChanged) MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
+        if (consecratedChanged || regenerationChanged || resistanceChanged || wasCurseImmune != state.CurseImmune)
+        {
+            Automation(player).StatRevision++;
+            if (resistanceChanged || HasMapHexes(MapModsOf(player)) || consecratedChanged && HasOwnConsecratedGroundAccuracy(player))
                 RecomputePoolsAndSpeed(player);
         }
-        state.StopTickerIfIdle();
     }
 
     // A nearby presentation: grounds placed (PresentNearby), walkers in or out of them, the player still or moving (a stat

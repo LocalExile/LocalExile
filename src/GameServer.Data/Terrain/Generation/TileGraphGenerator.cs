@@ -51,6 +51,10 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
     /// <summary>The ground <c>0x14202f1f0</c> floods the unwalkable border with (the string at 0x1435cf5a0).</summary>
     internal const string ImpassableGround = "Metadata/Terrain/impassable_ground.gt";
 
+    /// <summary>Whether a boolean key in a <c>.tsi</c> master file is set to a non-zero byte (<c>0x142a149c0</c>).</summary>
+    internal static bool MasterFlag(Dictionary<string, string> master, string key) =>
+        master.TryGetValue(key, out var raw) && byte.TryParse(raw, out byte value) && value != 0;
+
     /// <summary>The finished grid. A stage that is not ported throws <see cref="PartialGenerationException"/> with the
     /// grid so far once the grid exists.</summary>
     public TileGrid Generate(string graphPath, int orientation)
@@ -87,9 +91,10 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         if (buffer != 0)
             new OuterBuffer(files, rng, new OuterBuffer.View(grid), buffer, buffer, buffer + Graph.Width, buffer + Graph.Height, Store, fills, notes).Run();
         // 0x14204b780 then runs the walkability pass (0x14202f1f0) again for the primary record, over its whole
-        // rectangle (the buffer included), and 0x14202f0c0 flags the map's border vertices (the pass's border flags).
-        // Only grounds and vertex flags change: the walkability grids read flag 8.
-        new GroundStages(grid, 0, 0, grid.Width, grid.Height, files).Walkability(ImpassableGround, files.HasTransition, Town);
+        // rectangle (the buffer included), unless the master sets DoNotFillOutside (+0x166), and 0x14202f0c0 flags the
+        // map's border vertices (the pass's border flags). Only grounds and vertex flags change: the walkability grids read flag 8.
+        if (!MasterFlag(master, "DoNotFillOutside"))
+            new GroundStages(grid, 0, 0, grid.Width, grid.Height, files).Walkability(ImpassableGround, files.HasTransition, Town);
         // 0x142053420 (after the layout 0x142050560): every tile origin with a height offset has it multiplied by the
         // master's StoreyHeight (+0x14a, default 0), row by row (0x141d866f0). Levels become the client's units here.
         int storey = int.Parse(master.GetValueOrDefault("StoreyHeight", "0"));
@@ -104,8 +109,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
 
     /// <summary><c>0x1420460e0</c> for a subgraph on a shared tile map (a dungeon's graph node, <c>0x142055880</c>): the
     /// layout on the view at (<paramref name="x"/>, <paramref name="y"/>) of the graph's size. Map +0x10 (ground checks)
-    /// goes on first. The walkability pass runs for the primary subgraphs and for a master that sets CountAsPrimary
-    /// (taken to be +0x164). The post-unique tiles, outer ground and buffer and StoreyHeight are the caller's
+    /// goes on first. The walkability pass runs for the primary subgraphs and for a master that sets <c>FillOutside</c>
+    /// (master +0x164, <c>0x141ff7120</c>). The post-unique tiles, outer ground and buffer and StoreyHeight are the caller's
     /// (<c>0x14204bb30</c>, <c>0x14204b780</c>, <c>0x142053420</c>).</summary>
     internal (string MasterPath, Dictionary<string, string> Master, Dictionary<string, List<(int Weight, string Path, int Orientation)>> Fills) Subgraph(
         string graphPath, int orientation, TileGrid grid, int x, int y, bool primary)
@@ -159,6 +164,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         var store = Store = new TileStore(files, files.TileList(TerrainText.Resolve(masterPath, master["TileSet"])));
         var rooms = new RoomSetIndex(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
         var special = new SpecialNodes(files, rng, notes, Graph, grid, _ox, _oy, store, rooms) { BeforeRelax = () => onStage?.Invoke("relax", Graph) };
+        special.Tiler.PoolStore = Pool?.TileStore;
         special.Run();
         Rooms = special.Rooms;
         onStage?.Invoke("special", Graph);
@@ -210,8 +216,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         grounds.Flood();
         var heights = new HeightLevels(grid, _ox, _oy, Graph.Width, Graph.Height, files);
         heights.Run();
-        // 0x14202f1f0: the primary subgraphs (generator +0x30 +9) and those whose master has +0x164.
-        if (primary || master.ContainsKey("CountAsPrimary")) grounds.Walkability(ImpassableGround, files.HasTransition, Town);
+        // 0x14202f1f0: the primary subgraphs (generator +0x30 +9) and those whose master sets FillOutside (+0x164).
+        if (primary || MasterFlag(master, "FillOutside")) grounds.Walkability(ImpassableGround, files.HasTransition, Town);
         // 0x142117660's levels: the master's +0x146 / +0x144 when set (not ported: no ported master sets them), else
         // the view's highest and lowest vertex heights, 0 without heights.
         var levels = grid.HasHeights ? heights.Range() : (0, 0);
@@ -222,7 +228,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         grounds.FillUnset(GraphGround(Graph.DefaultGround), GraphGround(Graph.TopGround), GraphGround(Graph.BottomGround), levels);
         if (tiling.EdgePointTiles.Count != 0)
         {
-            var sideFill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, files.FillTiles(gftPath!), special.Rooms, notes);
+            var sideFill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, files.FillTiles(gftPath!), special.Rooms, notes) { PoolStore = Pool?.TileStore };
             grounds.EdgePoints(tiling.EdgePointTiles, edgePoints, sideFill.FillSide);
         }
         grounds.Unlock();
@@ -231,7 +237,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         // (0x141ff5a60) is still idle: the levels are not stored yet (2_6_2 seed 1814151108's shrine keeps trims1).
         var roomSet = new DungeonRoomSet(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
         var placer = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store,
-            gftPath is null ? new Dictionary<string, List<(int Weight, string Path, int Orientation)>>() : files.FillTiles(gftPath), special.Rooms, notes);
+            gftPath is null ? new Dictionary<string, List<(int Weight, string Path, int Orientation)>>() : files.FillTiles(gftPath), special.Rooms, notes) { PoolStore = Pool?.TileStore };
         AreaUniqueRooms(placer);
         Shrines(roomSet, placer);
         PreUniqueRooms(roomSet, placer);
@@ -249,7 +255,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         if (gftPath is null) throw new InvalidOperationException("Cannot tilise blank: Fill tile list is not specified");
         LevelGenerator.FillStarting?.Invoke(grid, _ox, _oy, Graph.Width, Graph.Height);
         var fills = files.FillTiles(gftPath);
-        var fill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, fills, special.Rooms, notes) { TilePlaced = painter };
+        var fill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, fills, special.Rooms, notes) { TilePlaced = painter, PoolStore = Pool?.TileStore };
         fill.Run();
         overlays.FillEntry = (x, y, g, open) => fill.FillEntry(x, y, g, open);
         foreach (var pass in passes.Where(p => (p.Passes & 2) != 0)) overlays.Run(pass, saveTiles: true);
@@ -419,7 +425,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
     /// the subgraph record <paramref name="primary"/> says is the first (the passes that take the record index). True
     /// when a Vaal side area entrance was kept (the generator's +0xa is then cleared).</summary>
     internal static bool Prepare(TileGraph graph, LevelRandom rng, bool vaalSideArea, bool hideout, bool primary, ExtraRoomPool? pool,
-        LabyrinthPass? labyrinth = null)
+        LabyrinthPass? labyrinth = null, Func<int, string?>? safehouseTag = null)
     {
         foreach (var n in graph.Nodes)
         {
@@ -465,14 +471,18 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
                 }
         // 0x141f30020, the Betrayal plugin (generator plugin vtable +0x40) for a record after the first: the
         // "targetroom2" nodes take a Next(count) draw and a shuffle, "targetroom1" goes in front, and each takes the
-        // server's next Betrayal target (BetrayalTargets.dat +0x59, its room) or exist 0 when none is left. The server
-        // sends no targets, so all of them drop (the Betrayal safe houses).
+        // server's next Betrayal target (BetrayalTargets.dat +0x59, its room) or exist 0 when none is left.
         if (!primary && graph.Nodes.Any(n => n.Tag is "targetroom1" or "targetroom2"))
         {
             var targets = graph.Nodes.Where(n => n.Tag == "targetroom2").ToList();
             rng.Next((uint)targets.Count);
             rng.Shuffle(targets);
-            foreach (var n in graph.Nodes.Where(n => n.Tag == "targetroom1").Take(1).Concat(targets)) n.Exist = 0;
+            int slot = 0;
+            foreach (var n in graph.Nodes.Where(n => n.Tag == "targetroom1").Take(1).Concat(targets))
+            {
+                if (safehouseTag?.Invoke(slot++) is { } tag) n.Tag = tag;
+                else n.Exist = 0;
+            }
         }
         // 0x142037be0: exist rolls, nodes then edges; failed edges go first, then failed nodes.
         var nodesOut = new List<GraphNode>();

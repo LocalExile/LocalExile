@@ -15,14 +15,14 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     // The per-tier block of a map load, the same on every map of the tier: map_hidden_monster_life_+%_final by tier
-    // 1..16, map_hidden_monster_damage_+%_final = tier − 1 (none on tier 1), map_atlas_information = 6912 + tier.
-    static readonly int[] MapHiddenLife = [0, 5, 9, 13, 19, 24, 30, 36, 43, 49, 55, 61, 68, 77, 87, 98, 109];
+    // 1..17 (MonsterMapDifficulty levels 68..84), map_hidden_monster_damage_+%_final = tier − 1 (none on tier 1),
+    // map_atlas_information = 6912 + min(tier, 16).
+    static readonly int[] MapHiddenLife = [0, 5, 9, 13, 19, 24, 30, 36, 43, 49, 55, 61, 68, 77, 87, 98, 109, 117];
 
     // The league blocks a map load carries when the atlas tree holds any node of a family (the node id's atlas_<family>_).
     static readonly Dictionary<string, (uint Stat, int Value)[]> MapLeagueBlocks = new()
     {
-        ["blight"] = [(Stat.BlightPathPieceLengthModifierPct, 20), (Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal, -75),
-            (Stat.MapBlightTowerDamagePlusPctFinalFromAtlasPassive, 300)],
+        ["blight"] = [(Stat.BlightPathPieceLengthModifierPct, 20)],
         ["alva"] = [(Stat.MapIncursionLeague, 1)],
         ["harvest"] = [(Stat.MapHarvestSeedsAreTier1, 1), (Stat.MapHarvestSeedsOfOtherColoursHaveChanceToUpgradeOnCompletingPlot, 1)],
     };
@@ -156,9 +156,12 @@ public static partial class Game
         }
         else
             stats = ComposeMapAreaStats(request.Map?.Mods, request.Map?.Area is { TierStats: true } tiered ? tiered.Tier : 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
+        // Any map's Synthesis extra mods, as MapAreaDisplayStats shows them, Atlas run or not.
+        if (request.Map is { } anyMap) AddSynthesisExtraMods(stats, anyMap.Area.Level, request.Seed);
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
             foreach (var (key, value) in rules)
                 stats[key] = Math.Max(value, stats.GetValueOrDefault(key));
+        GameHooks.RunAreaStatsComposed(request, stats);
         return stats;
     }
 
@@ -176,7 +179,12 @@ public static partial class Game
         }
         else atlas = new Dictionary<uint, int>();
         var shown = ComposeMapDisplayStats(map.Mods, atlas);
-        if (map.Mods.Get(Stat.MapIsUnidentified) == 0) return shown;
+        // The Synthesis maps' extra mods show as the instance has them (MapAreaStats adds them the same way).
+        if (map.Mods.Get(Stat.MapIsUnidentified) == 0)
+        {
+            AddSynthesisExtraMods(shown, map.Area.Level, request.Seed);
+            return shown;
+        }
         // An unidentified map hides its explicit modifiers' lines but keeps the totals (quantity, rarity, pack size).
         var m = map.Mods;
         // The fragments always include map_is_unidentified here, so the flat Stats fallback is never used.
@@ -189,6 +197,7 @@ public static partial class Game
         hidden.Remove(Stat.MapIsUnidentified);
         foreach (uint key in EffectiveDisplayStats)
             if (shown.TryGetValue(key, out int total)) hidden[key] = total; else hidden.Remove(key);
+        AddSynthesisExtraMods(hidden, map.Area.Level, request.Seed);
         return hidden;
     }
 
@@ -267,7 +276,7 @@ public static partial class Game
         var map = new Dictionary<int, int>();
         if (!ClientTables.Has("AtlasUberMonsterLifeScalingPerLevel")) return map;
         foreach (var row in ClientTables.Table("AtlasUberMonsterLifeScalingPerLevel"))
-            if (row.IntOrNull("AreaLevel") is int lvl && row.IntOrNull("MoreLife") is int life)
+            if (row.IntOrNull("Level") is int lvl && row.IntOrNull("MoreLife") is int life)
                 map[lvl] = life;
         return map;
     }
@@ -410,10 +419,10 @@ public static partial class Game
             int clampedTier = Math.Min(tier, 16);
             Set(Stat.MapTier, tier);
             Set(Stat.MapAtlasInformation, 6912 + clampedTier);
-            int hiddenLife = stats.GetValueOrDefault(Stat.MapIsUberMap) > 0 && UberMonsterLifeByLevel.TryGetValue(84, out int uberLife)
-                ? uberLife : MapHiddenLife[clampedTier];
+            int hiddenLife = stats.GetValueOrDefault(Stat.MapIsUberMap) > 0 && UberMonsterLifeByLevel.TryGetValue(67 + tier, out int uberLife)
+                ? uberLife : MapHiddenLife[tier];
             Set(Stat.MapHiddenMonsterLifePlusPctFinal, hiddenLife);
-            if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, clampedTier - 1);
+            if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, tier - 1);
         }
         Set(Stat.MapDeviceType, 1);
         // Stat 0x2a03 (10755, map_atlas_primordial_boss_influence) selects Eldritch Altar UI art (0x140c78279):
@@ -427,6 +436,11 @@ public static partial class Game
         foreach (string family in mods.AtlasFamilies.Count == 0 ? families : families.Union(mods.AtlasFamilies, StringComparer.Ordinal))
             if (MapLeagueBlocks.TryGetValue(family, out var block))
                 foreach (var (stat, value) in block) Add(stat, value);
+        if (atlas.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0)
+        {
+            Add(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal, -75);
+            Add(Stat.MapBlightTowerDamagePlusPctFinalFromAtlasPassive, 300);
+        }
         if (Stat.MapIncursionLeague is var incursion && stats.GetValueOrDefault(incursion) > 1) stats[incursion] = 1;
         // The three a map load always carries, 0 when nothing adds to them.
         foreach (uint always in new[] { Stat.MapItemDropQuantityPlusPct, Stat.MapItemDropRarityPlusPct, Stat.MapPackSizePlusPct })

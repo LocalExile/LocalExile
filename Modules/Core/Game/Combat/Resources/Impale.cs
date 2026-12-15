@@ -13,7 +13,8 @@ public static partial class Game
         int DoNotConsumeHitChance = 0,
         int AdditionalImpaleChance = 0,
         int IgnorePhysReductionChance = 0,
-        int OverwhelmPhysReductionPct = 0)
+        int OverwhelmPhysReductionPct = 0,
+        int MatureEffectPercent = 0)
     {
         public static implicit operator ImpaleRules(ImpaleStats.Settings baseSettings) => new(baseSettings);
     }
@@ -105,7 +106,7 @@ public static partial class Game
             applications++;
         return recipient.Impale.TryInflict(physical, at, effect, rules.Base.Hits, rules.Base.Duration,
             applications, rules.Base.ReapplicationDelay, random, recipient.Effects[Stat.AvoidImpalePct],
-            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct);
+            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct, rules.MatureEffectPercent);
     }
 
     static (int Damage, double Reflected, bool Applied) ApplyImpaleContact(SpawnedMonster target, int directDamage,
@@ -153,7 +154,8 @@ public static partial class Game
             DoNotConsumeHitChance: (int)Math.Clamp(doNotConsume, 0, 100),
             AdditionalImpaleChance: (int)Math.Clamp(Get(Stat.ChanceToInflictAdditionalImpalePct), 0, 100),
             IgnorePhysReductionChance: (int)Math.Clamp(Get(Stat.ImpaleHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance), 0, 100),
-            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100));
+            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100),
+            MatureEffectPercent: ActorScale.Saturate(Get(Stat.ImpaleEffectPlusPctForImpalesPast1000Millisecond)));
     }
 
     static ImpaleStats.Settings WithRingImpaleDuration(ImpaleStats.Settings settings, IReadOnlyDictionary<uint, int> stats) =>
@@ -183,7 +185,7 @@ public static partial class Game
     {
         if (chance <= 0 || killed.Impale.Stacks == 0) return;
         killed.Impale.Expire(now);
-        double stored = killed.Impale.Bonus;
+        double stored = killed.Impale.BonusAt(now);
         if (stored <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
 
         // The killing contact has settled. This is the reflected damage of the active impales, including one
@@ -196,10 +198,16 @@ public static partial class Game
             if (enemy is not { Hostile: true, OwnerId: null, Dead: false, Life: > 0, Invulnerable: false, WorldHidden: false }
                 || Dist(centre, enemy.Walk.Position(now)) > KillingBlowImpaleRadius) continue;
             int damage = MonsterImpaleDamage(enemy, stored, now);
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: centre) is not { } hit)
+            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: centre,
+                singleType: DamageType.Physical) is not { } hit)
                 continue;
-            if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
-            session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
+            var enemyAt = enemy.Walk.Position(now);
+            var order = HitOrder(player, player.Id);
+            if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+            session.World(player.Id, SecondaryHitFeedback(player.Id, id,
+                HitAngle(enemyAt.X - centre.X, enemyAt.Y - centre.Y), killingBlow: hit.Life == 0,
+                orderKey: order.Key, checkpoint: order.Hit));
+            session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
                 $"killing-blow impale reflection on monster 0x{id:x} for {damage}");
             if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
             if (hit.Life != 0)
@@ -219,6 +227,44 @@ public static partial class Game
     {
         public readonly int Epoch = epoch;
         public readonly ImpaleState Stacks = new();
+        public int ShownStacks;
+        public double ShownUntil = double.NegativeInfinity;
+        public GameArea? ShownArea;
+    }
+
+    static void SyncIncomingImpaleBuff(Player player, IncomingImpale state, double now)
+    {
+        bool deadOrChanged = player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || state.Epoch != player.IncomingHitEpoch;
+        var (stacks, until, earliest) = deadOrChanged ? default : state.Stacks.ActivePresentation(now);
+        if (stacks == 0)
+        {
+            if (state.ShownStacks > 0 && ReferenceEquals(state.ShownArea, player.Area))
+                player.Area.Buffs.Clear(player.Id, ImpaledBuffRow, player.Id);
+            state.ShownStacks = 0;
+            state.ShownUntil = double.NegativeInfinity;
+            state.ShownArea = null;
+            IncomingImpales.Remove(player);
+            return;
+        }
+        if (stacks != state.ShownStacks || until != state.ShownUntil || !ReferenceEquals(state.ShownArea, player.Area))
+        {
+            state.ShownStacks = stacks;
+            state.ShownUntil = until;
+            state.ShownArea = player.Area;
+            player.Area.Buffs.Set(player.Id, new(ImpaledBuffRow, player.Id,
+                U68: Buff.Seconds(until - now),
+                Stacks: (ushort)Math.Min(ushort.MaxValue, stacks)));
+        }
+        if (double.IsFinite(earliest) && earliest > now)
+            PresentIn(player, earliest - now + 1e-6);
+    }
+
+    static Task SendIncomingImpale(Player player)
+    {
+        if (IncomingImpales.TryGetValue(player, out var state))
+            SyncIncomingImpaleBuff(player, state, AreaTime(player));
+        return Task.CompletedTask;
     }
 
     static void IncomingImpaleContactLocked(Player player, uint attacker, SpawnedMonster monster, bool attack, double physical, double at,
@@ -230,6 +276,8 @@ public static partial class Game
         IncomingImpales.TryGetValue(player, out var state);
         if (state is not null && state.Epoch != player.IncomingHitEpoch)
         {
+            if (state.ShownStacks > 0 && ReferenceEquals(state.ShownArea, player.Area))
+                player.Area.Buffs.Clear(player.Id, ImpaledBuffRow, player.Id);
             IncomingImpales.Remove(player);
             state = null;
         }
@@ -244,7 +292,7 @@ public static partial class Game
             stats.GetValueOrDefault(Stat.AvoidImpalePct));
         int limit = source[Stat.MapImpalesOnPlayersDetonateWhenPlayersHaveXImpaleDebuffs];
         double burst = applied && limit > 0 && state.Stacks.Stacks >= limit ? state.Stacks.Consume(at).Reflected : 0;
-        if (state.Stacks.Stacks == 0) IncomingImpales.Remove(player);
+        SyncIncomingImpaleBuff(player, state, at);
 
         if (reflected > 0)
             ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Physical, reflected, reflected), at, reflectedPhysical: true);

@@ -17,6 +17,10 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     public (uint Id, TransitionEffect Effect)[] Effects { get; init; } = [];
     public Func<int, int, int, bool>? Clearance { get; init; }
 
+    /// <summary>The walk grid's values (the client's walk layer 0, 0 outside the map): the line a walk-up on layer 0
+    /// tests (a Shield Charge's, its action's +0x178 = 0). Null without a walk map.</summary>
+    public Func<int, int, int>? Ground { get; init; }
+
     /// <summary>The client's projectile grid (its walk layer 1: 0 stops projectiles, 1 … 5 a distance from what does;
     /// 0 outside the map), from the capture's <c>.projectile.bin</c> or the generated level: what a walk-up's line to
     /// its target is tested on (<see cref="GameServer.Core.World.ClientPathfinder.InReach"/>). Null without one.</summary>
@@ -37,10 +41,13 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     /// <summary>Whether the Gateway generated this layout from the seed (<see cref="ServerLevels"/>).</summary>
     public bool ServerGenerated => CellHeights is not null;
 
-    /// <summary>The ground height at a cell in world units (the client's 0x141d88270 at the cell's centre: the cell's
-    /// height × 7.8125), or null without heights or outside the grid.</summary>
-    public float? GroundHeight(int x, int y) =>
-        CellHeights is { } h && x >= 0 && y >= 0 && x < GridW && y < GridH ? h[y * GridW + x] * 7.8125f : null;
+    /// <summary>Generated terrain and static platforms, in height steps (positive up).</summary>
+    public int? SurfaceSteps(int x, int y) =>
+        CellHeights is { } h && (uint)x < (uint)GridW && (uint)y < (uint)GridH ? h[y * GridW + x] : null;
+
+    /// <summary>The ground height at a cell in world Z (down is positive, matching <see cref="BlobWriter.FixedHeight"/>
+    /// and the client's 0x141e38b40 negation of 0x141d88270: −cellHeight × 7.8125), or null without heights or outside the grid.</summary>
+    public float? GroundHeight(int x, int y) => -SurfaceSteps(x, y) * 7.8125f;
     public bool WalkableFor(int x, int y, int size) => Clearance?.Invoke(x, y, size)
         ?? (Walkable?.Invoke(x, y) != false);
 
@@ -131,7 +138,7 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
 
     /// <summary>The cell itself when it is walkable, else the nearest walkable one within reach; without a walk map the
     /// cell itself. A hardcoded or authored point is never handed out unchecked (<see cref="OneWayArrivals"/>).</summary>
-    private (int X, int Y) Validated((int X, int Y) at)
+    public (int X, int Y) Validated((int X, int Y) at)
     {
         if (Walkable is not { } walkable || walkable(at.X, at.Y)) return at;
         var near = Near(at);
@@ -199,8 +206,11 @@ public static class AreaLayouts
         var layout = WithoutWaypoint(hash, id, seed);
         var waypoint = hideout is null ? WaypointCatalog.For(hash, id, seed) : HideoutCatalog.Waypoint(hideout);
         // League hubs whose tiles place no waypoint (the Rogue Harbour, the Monastery of the Keepers): one by the arrival,
-        // so the player can travel back (the Waypoint type's own model).
-        if (waypoint is null && id is WaypointCatalog.HeistHub or WaypointCatalog.ChayulaHub) waypoint = new WaypointObject(layout.SpawnX, layout.SpawnY - 12, Active: 1);
+        // so the player can travel back. Waypoint.ot has no default Animated object and plays
+        // "inert" on activation. Use the default waypoint's model (HideoutDoodads row 1383).
+        if (waypoint is null && id is WaypointCatalog.HeistHub or WaypointCatalog.ChayulaHub)
+            waypoint = new WaypointObject(layout.SpawnX, layout.SpawnY - 12,
+                "Metadata/Terrain/Missions/Hideouts/Objects/waypointcore.ao", Active: 1);
         return layout with { Waypoint = waypoint };
     }
 
@@ -242,7 +252,7 @@ public static class AreaLayouts
             if (cells is null && File.Exists($"{Folder}/1_1_town.bin")) { cells = File.ReadAllBytes($"{Folder}/1_1_town.bin"); (w, h) = (690, 414); }
             bool fits = cells is not null && cells.Length == 690 * 414 && (w, h) == (690, 414);
             return new AreaLayout(hash, id, 690, 414, 197, 261, fits ? Walkable(cells!, w, h) : null, transitions)
-            { Clearance = fits ? Clearance(cells!, w, h) : null };
+            { Clearance = fits ? Clearance(cells!, w, h) : null, Ground = fits ? WalkValues(cells!, w, h) : null };
         }
         if (cells is not null)
         {
@@ -260,7 +270,7 @@ public static class AreaLayouts
             }
             else spawn = DeepestCell(cells, w, h, featureAreas);
             return new AreaLayout(hash, id, w, h, spawn.X, spawn.Y, walkable, transitions)
-                { Clearance = Clearance(cells, w, h), SpawnRotation = start?.Angle ?? 0 };
+                { Clearance = Clearance(cells, w, h), Ground = WalkValues(cells, w, h), SpawnRotation = start?.Angle ?? 0 };
         }
         // No walk map yet: a position inside any grid; the client may place the player on unwalkable ground.
         return new AreaLayout(hash, id, 0, 0, 197, 261, null, transitions);
@@ -273,7 +283,10 @@ public static class AreaLayouts
 
     /// <summary>Tells scripts/walkmaps which area the next generated grid belongs to (data/walkability/current.json),
     /// when it runs (<see cref="Recording"/>).</summary>
-    public static void Announce(AreaLayout layout, uint seed)
+    public static void Announce(AreaLayout layout, uint seed) =>
+        Announce(layout, seed, Recording && layout.Id == "Delve_Main" ? ServerLevels.DelveTerrain(seed) : null);
+
+    internal static void Announce(AreaLayout layout, uint seed, byte[]? terrain)
     {
         if (!Recording) return;
         // A read-only data folder (a container image) has no recorder to tell; stop instead of waiting on every entry.
@@ -284,8 +297,9 @@ public static class AreaLayouts
             {
                 id = layout.Id, seed, hash = layout.Hash, written = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 nonce = Guid.NewGuid().ToString("N"),
-                // The terrain plugin states of the load, for the trace: levelgen generates with them.
+                // The terrain plugin states (and Delve terrain block) of the load, for the trace: levelgen generates with them.
                 pluginStates = ServerLevels.PluginStatesOf(layout.Id, seed)?.ToDictionary(p => p.Key.ToString(), p => Convert.ToHexString(p.Value)),
+                delveTerrain = layout.Id == "Delve_Main" && terrain is not null ? Convert.ToHexString(terrain) : null,
             });
             SaveFiles.Write($"{Folder}/current.json", json);
         }
@@ -378,6 +392,9 @@ public static class AreaLayouts
 
     static Func<int, int, int, bool> Clearance(byte[] cells, int w, int h) =>
         (x, y, size) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] >= size + 1;
+
+    static Func<int, int, int> WalkValues(byte[] cells, int w, int h) =>
+        (x, y) => x >= 0 && y >= 0 && x < w && y < h ? cells[y * w + x] : 0;
 
     // 1 byte per cell; the client walks on values >= 2 (Agents/docs/protocol/07 §5).
     static Func<int, int, bool> Walkable(byte[] cells, int w, int h) =>

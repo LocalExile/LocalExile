@@ -348,6 +348,35 @@ public sealed class ItemRolls
         return Roll(item, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
     }
 
+    /// <summary>Eldritch Chaos Orb: as <see cref="Chaos(Item, Random)"/>, but only the explicits of one side
+    /// (<see cref="Prefix"/> or <see cref="Suffix"/>) are replaced; the other side's mods stay.</summary>
+    public Item? ChaosSide(Item item, Random random, int side)
+    {
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type) ||
+            Pool(type, item).Count == 0) return null;
+        var result = RollCore(item, ItemRarity.Rare, random, null, null, null, true, null, null, m => m.GenerationType == side, side)!;
+        // With every mod of the side fractured the reroll adds nothing: refuse so the orb is not spent on a rename.
+        // Kept mods are the same instances, fresh rolls are new ones, so a reroll on the same tiers still counts.
+        bool rolledNew = result.Mods.Any(m => m.Section == ModSection.Explicit && !item.Mods.Any(o => ReferenceEquals(o, m)));
+        return rolledNew ? result with { Identified = true } : null;
+    }
+
+    /// <summary>Eldritch Exalted Orb: as <see cref="Exalted"/>, adding a mod of one side only; null when that side is full.</summary>
+    public Item? ExaltedSide(Item item, Random random, int side)
+    {
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type)) return null;
+        var (prefix, suffix) = MaxAffixesPerSide(type, item);
+        return AddAffix(item, side == Prefix ? (prefix, 0) : (0, suffix), random);
+    }
+
+    /// <summary>The side an Eldritch orb acts on: the Searing Exarch implicit of the higher tier makes prefixes dominant,
+    /// the Eater of Worlds one suffixes. Null when the tiers are equal or the item has no Eldritch implicit.</summary>
+    public int? EldritchDominantSide(Item item)
+    {
+        int exarch = EldritchImplicitOn(item, ExarchImplicit)?.Tier ?? 0, eater = EldritchImplicitOn(item, EaterImplicit)?.Tier ?? 0;
+        return exarch == eater ? null : exarch > eater ? Prefix : Suffix;
+    }
+
     /// <summary>A Tainted Chaos Orb's "removes all of its modifiers": every explicit but the fractured ones leaves a
     /// modifiable rare, which drops to the lowest rarity its fractured mods allow (none normal, at most one prefix and
     /// one suffix magic, else rare). Implicits and other lists stay.</summary>
@@ -454,8 +483,12 @@ public sealed class ItemRolls
     public Item? EldritchEmber(Item item, ItemCatalog.BaseType type, int tier, Random random) =>
         EldritchImplicit(item, type, tier, ExarchImplicit, EaterImplicit, random);
 
+    public static bool HasRunesmithingEnchant(Item item, ItemCatalog catalog) =>
+        item.Mods.Any(m => m.Section == ModSection.Enchant
+            && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("village_runesmithing_enchant") == true);
+
     /// <summary>True when the item carries an Eater of Worlds or Searing Exarch implicit, i.e. an Eldritch Ichor or Ember
-    /// was used on it. The two Eldritch orbs check it: an item without one is refused.</summary>
+    /// was used on it. The Eldritch orbs themselves use <see cref="EldritchDominantSide"/>; this is for other callers.</summary>
     public bool HasEldritchImplicit(Item item) =>
         item.Mods.Any(m => m.Section == ModSection.Implicit && catalog.Mods.ByHash(m.Hash) is { } mod
             && mod.GenerationType is EaterImplicit or ExarchImplicit);
@@ -487,8 +520,8 @@ public sealed class ItemRolls
     /// <summary>Orb of Conflict (CurrencyItems row 1204, Action conflict_orb): a non-unique item carrying both a
     /// Searing Exarch and an Eater of Worlds implicit has one raised a tier and the other lowered a tier; a tier 1
     /// (Lesser) implicit lowered below 1 is removed. The table only says the chance of raising or lowering depends on
-    /// the relative strength, so the direction is a local rule: the weaker implicit is the likelier to rise (its weight
-    /// is the other implicit's tier). A tier at 6 cannot rise, so a 6/6 pair is refused. Corrupted and mirrored items
+    /// the relative strength, so the direction follows the wiki: equal tiers 50/50, +11% per tier of difference for the
+    /// lower implicit to rise. A tier at 6 cannot rise, so a 6/6 pair is refused. Corrupted and mirrored items
     /// are refused, and so is an item whose new tier has no Mods.dat row.</summary>
     public Item? Conflict(Item item, Random random)
     {
@@ -498,8 +531,13 @@ public sealed class ItemRolls
         bool eaterCanRise = eaterTier < 6;
         bool exarchCanRise = exarchTier < 6;
         if (!eaterCanRise && !exarchCanRise) return null;
+        // Wiki: equal tiers 50/50, each tier of difference shifts about 11% toward raising the lower one (5 vs 3: the higher
+        // one rises ~28%). Both rise only below tier 6, so the difference is at most 4 (94%); a 6 takes the forced branch.
+        double raiseLower = 0.5 + 0.11 * Math.Abs(eaterTier - exarchTier);
         bool raiseEater = eaterCanRise && exarchCanRise
-            ? random.Next(eaterTier + exarchTier) < exarchTier : eaterCanRise;
+            ? eaterTier == exarchTier ? random.Next(2) == 0
+                : (random.NextDouble() < raiseLower) == (eaterTier < exarchTier)
+            : eaterCanRise;
         var eaterMod = catalog.Mods.ByHash(item.Mods[eaterAt].Hash)!;
         var exarchMod = catalog.Mods.ByHash(item.Mods[exarchAt].Hash)!;
         int newEaterTier = raiseEater ? eaterTier + 1 : eaterTier - 1;
@@ -532,16 +570,17 @@ public sealed class ItemRolls
         return item with { Mods = kept };
     }
 
-    /// <summary>Orb of Chance, the documented LocalExile rule: a modifiable normal non-magic-only item (weapon, armour,
-    /// jewellery, jewel, map, etc. — excluding flasks and tinctures) becomes rare (30%, 4-6 affixes and a rare name) or
-    /// magic (2-4 affixes, at most two of each side). Refused targets return null before rolling or spending, including
-    /// missing/empty pools.</summary>
+    /// <summary>Orb of Chance, the magic/rare outcome (the unique one is the Game module's OrbOfChanceUnique): a
+    /// modifiable normal non-magic-only item (weapon, armour, jewellery, jewel, map, etc. — excluding flasks and
+    /// tinctures) becomes rare (30%, a local split: 4-6 affixes and a rare name) or magic with the ordinary magic limit
+    /// (1-2 affixes, at most one of each side, as a Transmutation's). Refused targets return null before rolling or
+    /// spending, including missing/empty pools.</summary>
     public Item? Chance(Item item, Random random)
     {
         if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) || HasEldritchImplicit(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
-        return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random)
-            : Roll(item, ItemRarity.Magic, random, (random.Next(2, 5), 2))) with { Identified = true };
+        return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random) : Roll(item, ItemRarity.Magic, random))
+            with { Identified = true };
     }
 
     /// <summary>Fracturing Orb: a rare item with at least four explicit mods, not corrupted, mirrored, fractured,
@@ -589,24 +628,109 @@ public sealed class ItemRolls
 
     bool MirrorTarget(ItemCatalog.BaseType type)
     {
-        if (type.CanBeMirrored || type.Components.Contains("Flask")) return true;
+        if (type.CanBeMirrored || type.Components.Contains("Flask") || type.Components.Contains("ExpeditionSaga")) return true;
         if (!type.Components.Contains("Map") && !type.Components.Contains("MapKey")) return false;
         return _mirrorMapTypes.Contains(type.Hash);
     }
 
-    /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask or a tier 1-16 map, not corrupted, mirrored or
-    /// unmodifiable, with every property kept (mods and their values, fractured mods, quality, sockets, links, socketed
-    /// gems, name). The original stays as it was; the caller puts the copy on the cursor.</summary>
+    /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask, a tier 1-16 map or an Expedition
+    /// Logbook. The copy keeps the item's properties and socket layout. Socketed items stay in the original.</summary>
     public Item? Mirror(Item item) =>
         item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
         && TryModifiable(item, out var type) && MirrorTarget(type)
-            ? item with { Mirrored = true, Sockets = ClearMirroredGemBindings(item.Sockets) } : null;
+            ? item with { Mirrored = true, Sockets = [.. item.Sockets.Select(socket => socket with { Gem = null })] }
+            : null;
 
-    static IReadOnlyList<ItemSocket> ClearMirroredGemBindings(IReadOnlyList<ItemSocket> sockets) =>
-        sockets.Any(socket => socket.Gem?.SkillBarGemId is not null)
-            ? sockets.Select(socket => socket.Gem is { SkillBarGemId: not null } gem
-                ? socket with { Gem = gem with { SkillBarGemId = null } } : socket).ToArray()
-            : sockets;
+    /// <summary>Why Reflecting Mist (CurrencyItems Action reflect_jewelry) refuses the item, as the client's error code
+    /// (ClientStrings row + 1), in the order of the client's validator (3.29.3d 0x141f8f850, then 0x141fcf210); null when it
+    /// takes it: an identified, modifiable rare ring or amulet that is not veiled, vestigial, corrupted, mirrored,
+    /// synthesised or influenced, has no sockets (Unset Ring) and a base that can be mirrored. The vestigial check is
+    /// ours: the client's Mist validator never reads that flag; 0x11D1 is the code other currencies' validators use
+    /// for it.
+    /// </summary>
+    public ushort? ReflectRefusal(Item item)
+    {
+        if (item.Mods.Any(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash) is { Domain: 26 })) return 0x1D76;
+        if (catalog.ByHash(item.TypeHash) is not { } type || !item.Components.Contains("Mods") || type.Class is not ("Ring" or "Amulet"))
+            return 0x04F2;
+        if (!item.Identified) return 0x04BC;
+        if (!type.Supported || type.Unmodifiable) return 0x1902;
+        if (item.Vestigial) return 0x11D1;
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods)) return 0x04B4;
+        if (item.Mirrored) return 0x04C8;
+        if (item.Synthesised) return 0x132B;
+        if (item.Influences != ItemInfluence.None) return 0x1320;
+        if (item.Rarity != ItemRarity.Rare) return 0x04D4;
+        if (item.Sockets.Count > 0 || item.Components.Contains("Sockets")) return 0x1975;
+        return type.CanBeMirrored ? null : 0x04C9;
+    }
+
+    // How often a reflection splits the scaled mods evenly between the copies, then one step less evenly, …: poewiki's
+    // figures for six mods (3/3 ~92.5%, 4/2 ~4.5%, 5/1 ~2.5%, 6/0 <0.5%). shortcut: a player sample, not GGG's algorithm.
+    static readonly int[] ReflectSplitWeights = [925, 45, 25, 5];
+
+    /// <summary>Reflecting Mist (poewiki, 3.29.0): the item becomes two mirrored copies. One multiplier, 1.30-1.60 in 0.01
+    /// steps, scales every explicit mod's scalable stats (floor of the value times it); each scaled mod is positive on one
+    /// copy and negative on the other, a mod with a Mods.dat "Inverted" row (LifeRegeneration1 → LifeRegeneration1Inverted)
+    /// turning into that row and any other one into negated values. Implicits, enchants, quality and mods without a
+    /// scalable stat stay as they were on both; Hinekora's Lock's state is cleared on both. Call
+    /// <see cref="ReflectRefusal"/> first.</summary>
+    public (Item Kept, Item Copy) Reflect(Item item, Random random)
+    {
+        int percent = random.Next(130, 161);
+        var scaled = new List<int>();
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { } mod
+                && mod.Stats.Take(item.Mods[i].Values.Count).Any(s => s.Scalable))
+                scaled.Add(i);
+        int n = scaled.Count, total = 0;
+        var weights = new int[n + 1];
+        for (int k = 0; k <= n; k++)
+        {
+            int rank = (Math.Abs(2 * k - n) - n % 2) / 2;
+            int pairs = n % 2 == 1 || rank > 0 ? 2 : 1;
+            total += weights[k] = ReflectSplitWeights[Math.Min(rank, ReflectSplitWeights.Length - 1)] * 2 / pairs;
+        }
+        int pick = random.Next(total), positives = 0;
+        while (pick >= weights[positives]) pick -= weights[positives++];
+        var order = scaled.ToArray();
+        random.Shuffle(order);
+        var positive = order.Take(positives).ToHashSet();
+        var kept = item.Mods.ToArray();
+        var copy = item.Mods.ToArray();
+        foreach (int i in scaled)
+        {
+            var mod = catalog.Mods.ByHash(item.Mods[i].Hash)!;
+            var values = item.Mods[i].Values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable
+                ? Math.Sign(v) * (int)((long)Math.Abs(v) * percent / 100) : v).ToArray();
+            var up = item.Mods[i] with { Values = values };
+            var down = InvertedOf(mod.Id) is { } inverted
+                ? up with
+                {
+                    Hash = inverted.Hash,
+                    Values = values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable
+                        && s < inverted.Stats.Count && inverted.Stats[s].Id == mod.Stats[s].Id
+                        && inverted.Stats[s].Max < 0 ? -v : v).ToArray(),
+                }
+                : up with { Values = values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable ? -v : v).ToArray() };
+            (kept[i], copy[i]) = positive.Contains(i) ? (up, down) : (down, up);
+        }
+        var reflected = ClearForesee(item) with { Mirrored = true };
+        // Only the copy is drawn flipped: the kept half carries disable_mirrored_visuals (retail capture).
+        Dictionary<string, string> keptData = reflected.ContentData is null
+            ? new(StringComparer.Ordinal)
+            : new(reflected.ContentData, StringComparer.Ordinal);
+        keptData[Item.MirroredVisualsDisabledKey] = "1";
+        return (reflected with { Mods = kept, ContentData = keptData }, reflected with { Mods = copy });
+    }
+
+    // A mod's "Inverted" row: its id without trailing underscores, then (one row,
+    // JunMaster2LifeLeechFromAnyDamageAndVaalPactWhileFocused1 → ...WhileFocusedInverted) without its trailing digits.
+    ModCatalog.Mod? InvertedOf(string id)
+    {
+        string bare = id.TrimEnd('_');
+        return catalog.Mods.ById(bare + "Inverted") ?? catalog.Mods.ById(bare.TrimEnd("0123456789".ToCharArray()) + "Inverted");
+    }
 
     /// <summary>Vaal Orb, the documented LocalExile rule: a weapon, armour piece or jewellery (ring, amulet, belt)
     /// that is modifiable, not unique and not corrupted/mirrored is always corrupted. A normal or magic item becomes
@@ -630,6 +754,12 @@ public sealed class ItemRolls
                 }
             }
             return map with { Corrupted = true, Identified = true };
+        }
+        if (CurrencyEffects.IsExpeditionLogbook(item, type))
+        {
+            if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || !type.CanBeCorrupted || !TryModifiable(item, out _))
+                return null;
+            return CorruptExpeditionLogbook(type, item, random);
         }
         bool target = item.Components.Contains("Weapon") || item.Components.Contains("Armour") ||
             type.Class is "Ring" or "Amulet" or "Belt";
@@ -664,9 +794,10 @@ public sealed class ItemRolls
 
     /// <summary>A Harvest "more/less likely to receive the same modifier types" reforge. <paramref name="percent"/> is the
     /// client parameter (900 = ten times the chance of a tag the item already has, -90 = a tenth); a local, documented
-    /// weighting of the ordinary pool, not an official probability.</summary>
+    /// weighting of the ordinary pool, not an official probability. Metamods apply, as for any Harvest reforge: a locked
+    /// side stays and "Cannot Roll" filters the pool when its craft survives (poewiki Metamod).</summary>
     public Item? RollAffinity(Item item, ItemRarity rarity, Random rng, int percent) =>
-        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, false, null, percent) : null;
+        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, true, null, percent) : null;
 
     /// <summary>The same as <see cref="Roll(Item, ItemRarity, Random, ValueTuple{int, int}?, ModCatalog.Mod?, int?, bool)"/>,
     /// with only the affixes <paramref name="allow"/> admits (a narrower pool, such as the better tiers of each).</summary>
@@ -675,11 +806,14 @@ public sealed class ItemRolls
 
     Item? RollCore(Item item, ItemRarity rarity, Random rng, (int Count, int MaxEach)? shape,
         ModCatalog.Mod? guaranteed, int? maxModLevel, bool respectMetamods, string? requiredTag, int? affinityPercent,
-        Func<ModCatalog.Mod, bool>? allow = null)
+        Func<ModCatalog.Mod, bool>? allow = null, int? onlySide = null)
     {
         var fractured = item.FracturedIndexes();
         var rules = new MetacraftRules(item, catalog.Mods);
-        var kept = item.Mods.Where((m, i) => m.Section != ModSection.Explicit || fractured.Contains(i) || respectMetamods && rules.Protected(i)).ToList();
+        // onlySide (Eldritch Chaos): the explicits of the other side are not rerolled and stay. "Prefixes/Suffixes Cannot Be
+        // Changed" does not protect the rerolled side (poewiki.net, Metamod).
+        var kept = item.Mods.Where((m, i) => m.Section != ModSection.Explicit || fractured.Contains(i) || respectMetamods && onlySide is null && rules.Protected(i)
+            || onlySide is int keepSide && catalog.Mods.ByHash(m.Hash)?.GenerationType != keepSide).ToList();
         var result = item with { Rarity = rarity, Mods = kept, NameWords = [] };
         if (catalog.ByHash(item.TypeHash) is not { } t || !t.Components.Contains("Mods") || rarity is not (ItemRarity.Magic or ItemRarity.Rare))
             return result;
@@ -696,11 +830,28 @@ public sealed class ItemRolls
             : rarity == ItemRarity.Magic
                 ? t.Class == "AnimalCharm" ? (1, 1, 1) : (rng.Next(1, 3), 1, 1)
                 : RarePlan(t, item, rng);
+        // The kept other side counts towards the total; a single-side reroll (Eldritch Chaos) draws 1-3 affixes for
+        // that side independently of how many mods sit on the other side.
+        if (onlySide is int side)
+        {
+            int sideCap = side == Prefix ? maxPrefix : maxSuffix;
+            int keptExplicit = 0, keptOnSide = 0;
+            for (int i = 0; i < kept.Count; i++)
+            {
+                if (kept[i].Section != ModSection.Explicit) continue;
+                keptExplicit++;
+                if (catalog.Mods.ByHash(kept[i].Hash)?.GenerationType == side) keptOnSide++;
+            }
+            int keptOther = keptExplicit - keptOnSide;
+            int sideTarget = sideCap <= 1 ? sideCap : Math.Min(sideCap, rng.Next(12) switch { < 8 => 1, < 11 => 2, _ => 3 });
+            count = keptOther + Math.Min(sideCap, Math.Max(sideTarget, keptOnSide + 1));
+        }
         // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
         var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
-        var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
             .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                 && (allow is null || allow(p.Mod))).ToList();
+        if (t_affixFilter is { } filter) pool = filter(pool);
         var chosen = new List<ModCatalog.Mod>(count + 2);
         var usedHashes = new HashSet<uint>();
         var usedFamilies = new HashSet<int>();
@@ -717,7 +868,7 @@ public sealed class ItemRolls
             if (kept[i].Section == ModSection.Explicit && catalog.Mods.ByHash(kept[i].Hash) is { } km)
                 Track(km);
         int keptCount = chosen.Count;
-        if (guaranteed is not null) Track(guaranteed);
+        if (guaranteed is not null && guaranteed.CanGenerateWith(t.Tags, chosen)) Track(guaranteed);
 
         bool Fits(ModCatalog.Mod mod)
         {
@@ -725,7 +876,7 @@ public sealed class ItemRolls
             if (usedHashes.Contains(mod.Hash)) return false;
             for (int f = 0; f < mod.Families.Count; f++)
                 if (usedFamilies.Contains(mod.Families[f])) return false;
-            return true;
+            return mod.CanGenerateWith(t.Tags, chosen);
         }
         if (requiredTag is not null)
         {
@@ -792,7 +943,42 @@ public sealed class ItemRolls
         }
         // Prefixes first, as the tooltip lists them.
         var explicits = chosen.Skip(keptCount).OrderBy(m => m.GenerationType).Select(m => m.Roll(ModSection.Explicit, rng));
-        return result with { Mods = [.. kept, .. explicits], NameWords = rarity == ItemRarity.Rare ? RareName(t, rng) : [] };
+        List<ItemMod> mods = [.. kept, .. explicits];
+        if (onlySide is not null)
+        {
+            // A side-only reroll mixes kept and new explicits: fractured first (FracturedCount counts the leading explicits),
+            // then prefixes, then suffixes.
+            var explicitMods = mods.Where(m => m.Section == ModSection.Explicit).ToList();
+            int fracturedKept = Math.Min(item.FracturedCount, explicitMods.Count);
+            mods = [.. mods.Where(m => m.Section != ModSection.Explicit), .. explicitMods.Take(fracturedKept),
+                .. explicitMods.Skip(fracturedKept).OrderBy(m => catalog.Mods.ByHash(m.Hash)?.GenerationType ?? 0)];
+        }
+        return result with { Mods = mods, NameWords = rarity == ItemRarity.Rare ? RareName(t, rng) : [] };
+    }
+
+    /// <summary>Moves each eligible affix one tier within its family. A roll past an end keeps the affix.</summary>
+    public Item? ChangeAffixTiers(Item item, ItemCatalog.BaseType type, Random rng)
+    {
+        if (item.Rarity != ItemRarity.Rare || !TryModifiable(item, out _)
+            || !ItemDrops.EquipmentClasses.Contains(type.Class) && type.Class is not ("Jewel" or "AbyssJewel")
+            || ClusterJewels.ThemeOf(type, item) is not null) return null;
+        var available = Pool(type, item).Select(entry => entry.Mod).ToArray();
+        var fractured = item.FracturedIndexes();
+        var mods = item.Mods.ToArray();
+        bool eligible = false;
+        for (int i = 0; i < mods.Length; i++)
+        {
+            if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
+                || catalog.Mods.ByHash(mods[i].Hash) is not { Families.Count: > 0 } current) continue;
+            var family = available.Where(affix => affix.GenerationType == current.GenerationType && affix.ModType == current.ModType
+                && affix.Families.SequenceEqual(current.Families)).OrderBy(affix => affix.Level).ThenBy(affix => affix.Row).ToArray();
+            int at = Array.FindIndex(family, mod => mod.Hash == current.Hash);
+            if (at < 0 || family.Length < 2) continue;
+            eligible = true;
+            int next = at + (rng.Next(2) == 0 ? -1 : 1);
+            if ((uint)next < (uint)family.Length) mods[i] = family[next].Roll(ModSection.Explicit, rng);
+        }
+        return eligible ? item with { Mods = mods } : null;
     }
 
     /// <summary>Divine Orb: every explicit mod keeps its place and tier and rerolls only its values (a new tier would
@@ -826,24 +1012,79 @@ public sealed class ItemRolls
     /// <summary>Annulment's validated explicit-affix removal: one random unprotected explicit leaves a magic or rare
     /// item; rarity and name stay. Refused targets return null before removing or spending: non-magic/rare,
     /// corrupted/mirrored, unknown/unsupported/unmodifiable bases and items with no eligible explicit.</summary>
-    public Item? Annul(Item item, Random rng)
+    public Item? Annul(Item item, Random rng) => Annul(item, rng, null);
+
+    /// <summary>As <see cref="Annul(Item, Random)"/>, removing only a mod of <paramref name="side"/> when it is given.</summary>
+    public Item? Annul(Item item, Random rng, int? side)
     {
         if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || !TryModifiable(item, out _)) return null;
         var rules = new MetacraftRules(item, catalog.Mods);
         var candidates = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Explicit && !rules.Protected(i)
+            && (side is null || catalog.Mods.ByHash(item.Mods[i].Hash)?.GenerationType == side)
             && (catalog.Mods.ByHash(item.Mods[i].Hash) is not { } mod || rules.Allows(mod))).ToArray();
         if (candidates.Length == 0) return null;
         int removed = candidates[rng.Next(candidates.Length)];
         return item with { Mods = [.. item.Mods.Where((_, i) => i != removed)] };
     }
 
+    /// <summary>Corrupts an identified Expedition Logbook with 4 equal outcomes while preserving <c>ExpeditionSaga</c>
+    /// areas and implicits: no change, unidentified (non-normal), 4-6 mod rare, or 8-mod (4P/4S) rare.</summary>
+    public Item CorruptExpeditionLogbook(ItemCatalog.BaseType type, Item item, Random random) =>
+        random.Next(4) switch
+        {
+            0 => item with { Corrupted = true },
+            1 => item.Rarity == ItemRarity.Normal
+                ? item with { Corrupted = true }
+                : item with { Corrupted = true, Identified = false },
+            2 => Pool(type, item).Count > 0
+                ? Roll(item, ItemRarity.Rare, random, respectMetamods: false) with { Corrupted = true, Identified = true }
+                : item with { Corrupted = true },
+            _ => Pool(type, item).Count > 0
+                ? Roll(item, ItemRarity.Rare, random, shape: (8, 4), respectMetamods: false) with { Corrupted = true, Identified = true }
+                : item with { Corrupted = true },
+        };
+
     /// <summary>Blessed Orb: every implicit mod keeps its place and tier and rerolls only its values within the tier, as
-    /// <see cref="Reforge"/> does for explicits; explicit, enchant and other mods stay. Null when the item has no implicit
+    /// <see cref="Reforge"/> does for explicits; explicit, enchant and other mods stay. Also rerolls the numeric values
+    /// of per-area implicits on items carrying <see cref="Item.ExpeditionSaga"/>. Null when the item has no implicit
     /// mod (nothing is spent).</summary>
-    public Item? Bless(Item item, Random rng, UniqueCatalog.StatRoll? own = null) =>
-        item.Vestigial || !item.Mods.Any(m => m.Section == ModSection.Implicit) ? null
-        : item with { Mods = [.. item.Mods.Select(m => m.Section == ModSection.Implicit && catalog.Mods.ByHash(m.Hash) is not null
-            ? Reroll(m, rng, own) : m)] };
+    public Item? Bless(Item item, Random rng, UniqueCatalog.StatRoll? own = null)
+    {
+        if (item.Vestigial || Unmodifiable(item)) return null;
+        bool hasItemImplicits = item.Mods.Any(m => m.Section == ModSection.Implicit);
+        bool hasSagaImplicits = item.ExpeditionSaga is { Areas.Count: > 0 } saga
+            && saga.Areas.Any(a => a.Implicits.Any(m => catalog.Mods.ByHash(m.Hash) is not null));
+        if (!hasItemImplicits && !hasSagaImplicits) return null;
+        var result = item;
+        if (hasItemImplicits)
+            result = result with
+            {
+                Mods = [.. item.Mods.Select(m => m.Section == ModSection.Implicit && catalog.Mods.ByHash(m.Hash) is not null
+                    ? Reroll(m, rng, own) : m)],
+            };
+        if (hasSagaImplicits)
+        {
+            var areas = new ExpeditionSagaArea[item.ExpeditionSaga!.Areas.Count];
+            for (int i = 0; i < areas.Length; i++)
+            {
+                var area = item.ExpeditionSaga.Areas[i];
+                if (area.Implicits.Count == 0)
+                {
+                    areas[i] = area;
+                    continue;
+                }
+                var implicits = new ItemMod[area.Implicits.Count];
+                for (int j = 0; j < implicits.Length; j++)
+                {
+                    var m = area.Implicits[j];
+                    implicits[j] = catalog.Mods.ByHash(m.Hash) is not null ? Reroll(m, rng, own) : m;
+                }
+                areas[i] = area with { Implicits = implicits };
+            }
+            result = result with { ExpeditionSaga = item.ExpeditionSaga with { Areas = areas } };
+        }
+        return result;
+    }
 
     /// <summary>One more explicit affix, drawn by weight from the base's pool at its item level: no family already on the
     /// item and at most <paramref name="maxEach"/> prefixes / suffixes. The old mods stay; null when nothing fits.</summary>
@@ -882,15 +1123,64 @@ public sealed class ItemRolls
 
     /// <summary>The affixes <see cref="AddAffix"/> may add with separate prefix and suffix caps.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixesToAdd(Item item, (int Prefix, int Suffix) max,
-        bool respectMetamods = true, string? requiredTag = null)
+        bool respectMetamods = true, string? requiredTag = null) =>
+        AffixesToAdd(item, max, respectMetamods ? new MetacraftRules(item, catalog.Mods) : null, requiredTag);
+
+    /// <summary>Harvest's Augment, "Add a new {Tag} modifier and remove another random modifier" (HarvestCraftOptions
+    /// rows 62-71): first adds a mod with this <c>Tags.dat</c> tag within the limits of the item as it is, so a full
+    /// item, or one whose open side admits no such mod, is refused; then removes one random other explicit mod that is
+    /// not fractured or on a side Prefixes/Suffixes Cannot Be Changed locks, never the added one. Cannot Roll
+    /// Attack/Caster Modifiers filters the addition and may itself be removed (poewiki Metamod: "respected when adding,
+    /// ignored when removing"). Null, with nothing changed, when the item is not a modifiable magic or rare, no mod can
+    /// be added, or no other mod can be removed.</summary>
+    public Item? RemoveAndAddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag)
+    {
+        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || !TryModifiable(item, out _)) return null;
+        var rules = new MetacraftRules(item, catalog.Mods);
+        var candidates = Enumerable.Range(0, item.Mods.Count)
+            .Where(i => item.Mods[i].Section == ModSection.Explicit && !rules.Protected(i)).ToArray();
+        if (candidates.Length == 0) return null;
+        var allowed = AffixesToAdd(item, max, rules, tag);
+        if (allowed.Count == 0) return null;
+        var added = Pick(allowed, rng);
+        // The removal only frees a slot and a family, so the added mod still fits what is left; placing it after the
+        // removal keeps it on its side's tooltip order.
+        int removed = candidates[rng.Next(candidates.Length)];
+        return AddExplicit(item with { Mods = [.. item.Mods.Where((_, i) => i != removed)] }, added, rng);
+    }
+
+    /// <summary><see cref="AffixesToAdd(Item, (int Prefix, int Suffix), bool, string?)"/> filtered by
+    /// <paramref name="rules"/> (none when null), which may be read from the item before a removal.</summary>
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixesToAdd(Item item, (int Prefix, int Suffix) max,
+        MetacraftRules? rules, string? requiredTag)
     {
         if (catalog.ByHash(item.TypeHash) is not { } t) return [];
         var have = item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
-        var rules = new MetacraftRules(item, catalog.Mods);
-        return [.. Pool(t, item).Where(p => (!respectMetamods || rules.Allows(p.Mod)) &&
+        return [.. Pool(t, item).Where(p => (rules is null || rules.Allows(p.Mod)) &&
             have.Count(h => h.GenerationType == p.Mod.GenerationType) < (p.Mod.GenerationType == Prefix ? max.Prefix : max.Suffix) &&
-            !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
+            !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && p.Mod.CanGenerateWith(t.Tags, have) &&
+            (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
     }
+
+    public delegate IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixFilter(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool);
+
+    [ThreadStatic] static AffixFilter? t_affixFilter;
+
+    /// <summary>Filter random affixes for the duration of one synchronous roll, after eligibility checks.
+    /// The filter must leave the shared pool intact. Nested calls restore the enclosing filter.</summary>
+    public static T WithAffixFilter<T>(AffixFilter filter, Func<T> roll)
+    {
+        var outer = t_affixFilter;
+        t_affixFilter = filter;
+        try { return roll(); }
+        finally { t_affixFilter = outer; }
+    }
+
+    /// <summary>The pool through the enclosing <see cref="WithAffixFilter"/> filter, for callers that pick from a pool
+    /// themselves; unchanged outside one.</summary>
+    public static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> FilterAffixes(
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) => t_affixFilter is { } filter ? filter(pool) : pool;
 
     /// <summary>The Foulborn orbs' "higher level modifiers being more likely" (their CurrencyItems text): each eligible
     /// affix weighs <c>weight × (1 + Mods.Level / 20)</c>, the rule Deepwater's vat used, so low tiers can still roll.</summary>
@@ -903,6 +1193,7 @@ public sealed class ItemRolls
         var allowed = AffixesToAdd(item, max, respectMetamods, requiredTag);
         if (spawnTag is not null)
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
+        if (t_affixFilter is { } filter) allowed = filter(allowed);
         if (allowed.Count == 0) return null;
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         return AddExplicit(item, Pick(allowed, rng), rng);

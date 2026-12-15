@@ -75,6 +75,7 @@ public static partial class Game
                     "Hatred" => Art.BuffVisual("hatred", variation),
                     "Wrath" => Art.BuffVisual("wrath", variation),
                     "Haste" => Art.BuffVisual("haste", variation),
+                    "Smite" => Art.BuffVisual("smite_aura_buff", variation),
                     _ => null,
                 };
         }
@@ -244,12 +245,17 @@ public static partial class Game
             if (changed)
             {
                 if (!poolsRebuilt) player.Pools = PoolsFor(player, player.Pools.Level);
+                uint esBefore = player.EnergyShield.Current, manaBefore = player.PlayerMana;
                 player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
                 player.ApplyMovementSpeed();
                 player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
+                if (player.EnergyShield.Current != esBefore) player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonClamp);
+                if (player.PlayerMana != manaBefore) player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonClamp);
             }
             var life = LifeReservationOf(player);
+            uint lifeBefore = player.PlayerLife;
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, life);
+            if (player.PlayerLife != lifeBefore) player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonClamp);
         }
         finally
         {
@@ -461,10 +467,14 @@ public static partial class Game
         if (player.AuraStatsDirty)
         {
             player.Pools = PoolsFor(player, player.Pools.Level);
+            uint esBefore = player.EnergyShield.Current, manaBefore = player.PlayerMana, lifeBefore = player.PlayerLife;
             player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
             player.ApplyMovementSpeed();
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
+            if (player.EnergyShield.Current != esBefore) player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonClamp);
+            if (player.PlayerMana != manaBefore) player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonClamp);
+            if (player.PlayerLife != lifeBefore) player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonClamp);
         }
         if (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0 && !InTown(player))
             RestoreRememberedAuras(player, CharacterSaves.Remembered(CharacterName(player)).Auras);
@@ -499,14 +509,20 @@ public static partial class Game
         ClampReservedResources(player);
         // The player's own aura buffs are its auras now (both buffs of each, Generosity's too: its received one only has
         // its icon suppressed); the Buffs component writes what changed.
+        int auraAreaPct = player.Auras.Count == 0 ? 0
+            : StatSourceValues(player).GetValueOrDefault(Stat.BaseAuraAreaOfEffectPlusPct);
+        var skills = SkillsFor(player);
+        FlushTemporaryAuraRenewalsLocked(player);
         player.Area.Buffs.Replace(player.Id, b => b.Source == player.Id
                 && (b.Tag is 0 or (ushort)BuffTag.BloodAndSand or (ushort)BuffTag.VaalAura || b.Row == AuraCatalog.BuffRow(SpellslingerEffect))
-                && (AuraCatalog.IsAuraRow(b.Row) || TimedVaalAuraBuffRows.ContainsValue(b.Row)),
-            player.Auras.Values.SelectMany(aura => AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura))));
+                && (AuraCatalog.IsAuraRow(b.Row) || IsTemporaryAuraBuffRow(b.Row)),
+            player.Auras.Values.SelectMany(aura => AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
+                auraRadius: (byte)Math.Clamp(AuraRadius.Of(aura, auraAreaPct, skills, Stats), 1, 255))));
         PresentAvianPhaseLocked(player);
         PresentCrabLocked(player);
         PresentSelfVulnerabilityLocked(player);
         PresentFragileRegrowth(player);
+        PresentKalisa(player);
         PresentMadnessLocked(player);
         PresentCooldownTriggersLocked(player);
         PresentCraftedAspectsLocked(player);

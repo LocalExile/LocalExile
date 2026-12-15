@@ -54,6 +54,12 @@ The Gateway sends `01D3 03` to pause and `01D3 00` to resume (`InstancePause.Sta
 clock is the instance's, so the Gateway ends the pause when the pausing connection closes, and when another player
 enters the instance (that player's client is told `01D3 00`).
 
+"Exit to Log In Screen" sends C→S 0x001a, also without `0x1d4 00`. The read loop marks the player closed as soon as it
+reads 0x001a, while the clock still stands. An Escape pause is solo, so no unclosed member is left paused. The area
+driver still handles input and runs posted frame work while the clock stands with nobody paused (`AreaFrames.Drive`),
+so the connection's close, which ends the pause, runs. Without that, the next login of the character waits for the
+close and is refused after 30 s ("the older connection did not finish ending").
+
 ## 3. What the Gateway pauses
 
 Per connection (one connection is one area), `Player.Paused` is "the Clock is stopped":

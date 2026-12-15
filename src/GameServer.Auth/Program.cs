@@ -132,7 +132,8 @@ catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundExcep
     Console.Error.WriteLine($"[auth] file not found: {ex.Message} (run from the repository root; see Agents/GettingStarted.md)");
     return 1;
 }
-catch (Exception ex) when (ex is SqlUpdateException or IOException)
+catch (Exception ex) when (ex is SqlUpdateException or IOException or InvalidDataException or System.Text.Json.JsonException
+    or Microsoft.Data.Sqlite.SqliteException)
 {
     Console.Error.WriteLine($"[auth] {ex.Message}");
     return 1;
@@ -152,7 +153,8 @@ static async Task Serve(LoginServerKeys keys)
     var keyring = InstanceKeyring.LoadOrCreate(Environment.GetEnvironmentVariable("Game_INSTANCE_SECRET") ?? Path.Combine("data", "instance-secret.bin"));
     // WorldAreas comes from data/client.db (ClientTables): built and updated from sql/ first. The Gateway may be building
     // it at the same time; the updater applies each file once.
-    SqlUpdater.Update(ClientTables.DefaultPath, "client");
+    // With the mods' new areas (mod.json "areas") after the game's own rows.
+    ModAreaRows.Update(ClientTables.DefaultPath, ModAreas.On);
     // Every town of the game data (one shared instance each, seed 1); only Lioneye's Watch without the WorldAreas table.
     // A new instance of an area the Gateway generates itself (world.db's server_level_areas, generated = 1) gets a random
     // seed; every other area keeps seed 1, the seed its captures were dumped at, or the seed the client can build when it

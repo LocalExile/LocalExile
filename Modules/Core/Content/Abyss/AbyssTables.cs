@@ -20,11 +20,33 @@ public static class AbyssTables
 
     /// <summary>The reward chest the level 45 capture created at the pit's cell (a Chests row, "Greater Abyssal Trove"
     /// [capture 1/1, data]). The Chests table has 14 more <c>LeagueAbyss/FinalChest*</c> rows (Magic, Armour, Currency,
-    /// Weapon...) whose choice no capture shows, so only this one is made [ESTIMATE: that every Abyss gives this one]. Its
+    /// Weapon...) whose ordinary weights are not captured [ESTIMATE: this is the default]. Its
     /// own .ot is not among the extracted object types: the row's InheritsFrom (<see cref="ChestParentType"/>) gives the
     /// components, the same list the captured create has.</summary>
     public const string RewardChest = "Metadata/Chests/LeagueAbyss/FinalChestRareJewellery";
     public const string ChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestTrove";
+    public const string ScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestRareScarabs";
+    public const string LesserScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestMagicScarabs";
+    public const string ScarabChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestBase";
+
+    /// <summary>Skittering Darkness enables the replacement, but its weight is absent from the client tables [ESTIMATE].</summary>
+    public const int ScarabChestChancePct = 25;
+    public static bool HasScarabChest { get; private set; }
+    public static int ScarabChestQuantityPct { get; private set; }
+    public static bool HasLesserScarabChest { get; private set; }
+    public static int LesserScarabChestQuantityPct { get; private set; }
+    public static bool IsScarabChest(string? path) => path is ScarabChest or LesserScarabChest;
+
+    // KeywordPopups AbyssFactionUlaman/Amanamu/Kurgal specify jewellery/armour/weapons. Chests.dat
+    // provides both tiers, with shared quantity and rarity mods within each tier.
+    public static string RewardChestFor(string family) => Trove(family, "Rare");
+    public static string LesserChestFor(string family) => Trove(family, "Magic");
+    static string Trove(string family, string tier) => "Metadata/Chests/LeagueAbyss/FinalChest" + tier
+        + (family switch { "Lightless" => "Armour", "Blackblooded" => "Weapon", _ => "Jewellery" });
+
+    public static int LesserChestQuantityPct { get; private set; }
+    public static int LesserChestRarityPct { get; private set; }
+    public static bool HasLesserChest { get; private set; }
 
     /// <summary>The plinth's two properties, both carrying the pit's entity id [capture 1/1].</summary>
     public static readonly uint[] PitPropertyKeys = [0x40f0fc9c, 0x7700c879];
@@ -73,10 +95,12 @@ public static class AbyssTables
 
     /// <summary>The captures count 30 frames to the second; the encounter keeps its times in seconds: a piece closes a
     /// step every 16 frames, the wave's first monster comes 18 frames after the pit opens and the next every 4, the chest
-    /// is ready 91 frames after the wave [capture].</summary>
+    /// is ready 90 frames (3.000 s) after it appears [a 3.30 capture; the level 45 one counted 91], and its items come
+    /// 10 frames after the lid's 0x1bd, then one per frame [3.30 capture, 4 chests].</summary>
     public const double Frame = 1.0 / 30;
     public const double CloseStepSeconds = 16 * Frame, WaveFirstSeconds = 18 * Frame, WaveEverySeconds = 4 * Frame,
-        ChestReadySeconds = 91 * Frame;
+        ChestReadySeconds = 90 * Frame;
+    public const int ChestDropFrames = 10;
 
     /// <summary>Transitionable states [capture]: a crack is created open (8, with the 0x80 first-sight bit), closing
     /// 9 / 10 / 11; the pit is created closed (1), opens (2) and ends done (4); the chest is 2 once ready and 3 opened.</summary>
@@ -98,11 +122,20 @@ public static class AbyssTables
     /// <summary>The families an encounter draws from: Pit and Lightless from the InvasionMonstersPerArea rows of the
     /// WorldAreas AbyssLeagueBoss and AbyssLeagueBoss2 (MonsterVarietiesKeys1 then Keys2, the last of Keys1 the elite)
     /// [data; the types the level 45 capture declared and created are the Pit family's, the level 61 capture's the
-    /// Lightless family's]. A type the server cannot create is skipped at spawn.</summary>
+    /// Lightless family's]. Maps also draw Kurgal's Blackblooded from AbyssLeague's second group.</summary>
     public static IReadOnlyList<(string Name, string[] Regular, string Elite)> Families { get; private set; } = [];
+
+    internal static IReadOnlyList<(string Name, string[] Regular, string Elite)> CampaignFamilies { get; private set; } = [];
 
     /// <summary>The MinimapIcons row of AbyssChestActive (the pit's icon once the chest is there) [data], or -1.</summary>
     public static int ChestIconRow { get; private set; } = -1;
+
+    /// <summary>The wire ids (row + 1; 0: none) of the MinimapIcons rows AbyssPitActive / AbyssPitInactive /
+    /// AbyssCrackActive / AbyssCrackInactive [ESTIMATE: from the MinimapIcons row names; shown while the piece is open, and once it has closed].</summary>
+    public static ushort PitActiveIcon { get; private set; }
+    public static ushort PitInactiveIcon { get; private set; }
+    public static ushort CrackActiveIcon { get; private set; }
+    public static ushort CrackInactiveIcon { get; private set; }
 
     /// <summary>The reward chest's item quantity, in percent more [data: its Chests row's mods, the stat
     /// <c>chest_item_quantity_+%</c> = 300, which makes 4 of the 1 it would drop; the capture's chest dropped 4], and
@@ -126,6 +159,9 @@ public static class AbyssTables
     /// model).</summary>
     public static uint AnimRow(string shape) => animRows.GetValueOrDefault(shape);
 
+    public static string? PitModel(string shape) => animRows.TryGetValue(shape, out uint row)
+        ? ClientTables.Table("MiscAnimated")[(int)row].TextOrNull("AOFile") : null;
+
     /// <summary>Reads the client tables (the module's LoadData).</summary>
     public static void LoadGameData()
     {
@@ -133,17 +169,35 @@ public static class AbyssTables
         foreach (var r in ClientTables.TableOrEmpty("MiscAnimated"))
             if (r.TextOrNull("Id") is { Length: > 0 } name) rows.TryAdd(name, (uint)r.Index);
         animRows = rows;
+        ushort Wire(string id) => ClientTables.TableOrEmpty("MinimapIcons").FirstOrDefault(r => r.TextOrNull("Id") == id)
+            is { Table: not null } row ? (ushort)(row.Index + 1) : (ushort)0;
+        PitActiveIcon = Wire("AbyssPitActive");
+        PitInactiveIcon = Wire("AbyssPitInactive");
+        CrackActiveIcon = Wire("AbyssCrackActive");
+        CrackInactiveIcon = Wire("AbyssCrackInactive");
         ChestIconRow = ClientTables.TableOrEmpty("MinimapIcons").FirstOrDefault(r => r.TextOrNull("Id") == "AbyssChestActive")
             is { Table: not null } icon ? icon.Index : -1;
         LeagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Abyss") is { Table: not null } league
             ? league.Index : LeagueChances.Abyss;
         EnvironmentRow = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.TextOrNull("Id") == "LeagueAbyss") is { Table: not null } env
             ? (ushort)env.Index : (ushort)363;
-        var chest = ClientTables.TableOrEmpty("Chests").FirstOrDefault(r => r.TextOrNull("Id") == RewardChest);
+        var chests = ClientTables.TableOrEmpty("Chests");
+        var chest = chests.FirstOrDefault(r => r.TextOrNull("Id") == RewardChest);
         HasRewardChest = chest.Table is not null;
         ChestQuantityPct = HasRewardChest ? StatOf(chest, "chest_item_quantity_+%") : 0;
         ChestRarityPct = HasRewardChest ? StatOf(chest, "chest_item_rarity_+%") : 0;
+        var scarabChest = chests.FirstOrDefault(r => r.TextOrNull("Id") == ScarabChest);
+        HasScarabChest = scarabChest.Table is not null;
+        ScarabChestQuantityPct = HasScarabChest ? StatOf(scarabChest, "chest_item_quantity_+%") : 0;
+        var lesserScarab = chests.FirstOrDefault(r => r.TextOrNull("Id") == LesserScarabChest);
+        HasLesserScarabChest = lesserScarab.Table is not null;
+        LesserScarabChestQuantityPct = HasLesserScarabChest ? StatOf(lesserScarab, "chest_item_quantity_+%") : 0;
+        var lesser = chests.FirstOrDefault(r => r.TextOrNull("Id") == LesserChestFor("Pit"));
+        HasLesserChest = lesser.Table is not null;
+        LesserChestQuantityPct = HasLesserChest ? StatOf(lesser, "chest_item_quantity_+%") : 0;
+        LesserChestRarityPct = HasLesserChest ? StatOf(lesser, "chest_item_rarity_+%") : 0;
         Families = LoadFamilies();
+        CampaignFamilies = [.. Families.Where(f => f.Name != "Blackblooded")];
     }
 
     static int StatOf(ClientRow chest, string statId)
@@ -163,13 +217,23 @@ public static class AbyssTables
         var families = new List<(string, string[], string)>();
         var wanted = new Dictionary<int, string>();
         foreach (var r in ClientTables.TableOrEmpty("WorldAreas"))
-            if (r.TextOrNull("Id") switch { "AbyssLeagueBoss" => "Pit", "AbyssLeagueBoss2" => "Lightless", _ => null } is { } name)
+            if (r.TextOrNull("Id") switch { "AbyssLeagueBoss" => "Pit", "AbyssLeagueBoss2" => "Lightless", "AbyssLeague" => "Blackblooded", _ => null } is { } name)
                 wanted[r.Index] = name;
         foreach (var r in ClientTables.TableOrEmpty("InvasionMonstersPerArea"))
         {
             if (r.IntOrNull("WorldAreasKey") is not int world || !wanted.TryGetValue(world, out string? family)) continue;
             var first = Keys(r, "MonsterVarietiesKeys1");
             var second = Keys(r, "MonsterVarietiesKeys2");
+            if (family == "Blackblooded")
+            {
+                // InvasionMonstersPerArea 385 Keys2 contains Blisterboil, Cretin and Proboscite.
+                // [ESTIMATE] The non-Deepwater Blackblooded Tarhulk fills the elite slot.
+                string[] followers = [.. second.Select(row => Monsters.Find(row.ToString()))
+                    .Where(v => v is { Supported: true }).Select(v => v!.Id)];
+                if (followers.Length != 0 && Monsters.Find("Metadata/Monsters/AbyssTwoLeague/Tarhulk") is { Supported: true } tarhulk)
+                    families.Add((family, followers, tarhulk.Id));
+                continue;
+            }
             if (first.Length == 0) continue;
             string[] regular = [.. first[..^1].Concat(second).Select(row => Monsters.Find(row.ToString())?.Id).OfType<string>()];
             if (regular.Length > 0 && Monsters.Find(first[^1].ToString())?.Id is { } elite) families.Add((family, regular, elite));

@@ -41,7 +41,7 @@ public sealed partial class DeliriumModule
             return rows;
         }
         /// <summary>One item of one AfflictionRewardTypes kind, or null when its pool has nothing at this level.</summary>
-        public Item? Kind(int kind, int orbChancePct = 0)
+        public Item? Kind(int kind, int orbChancePct = 0, bool allowDeliriumOrbs = true)
         {
             if (kind == 18)
                 kind = DeliriumMirrorEncounter.MirrorRewardPool[Random.Next(DeliriumMirrorEncounter.MirrorRewardPool.Length)];
@@ -56,11 +56,11 @@ public sealed partial class DeliriumModule
             else if (kind == 25)
             {
                 const double BaseOrbChance = 0.55;
-                bool wantCluster = orbChancePct == 0
+                bool wantCluster = !allowDeliriumOrbs || (orbChancePct == 0
                     ? Random.Next(100) < 45
-                    : Random.NextDouble() >= Math.Clamp(BaseOrbChance * (1 + orbChancePct / 100d), 0, 1);
+                    : Random.NextDouble() >= Math.Clamp(BaseOrbChance * (1 + orbChancePct / 100d), 0, 1));
                 var preferred = All.Where(t => wantCluster ? t.Cluster is not null : Eligible(25, t, Gems) && t.Cluster is null).ToArray();
-                var pool = preferred.Length > 0 ? preferred : All.Where(t => Eligible(25, t, Gems)).ToArray();
+                var pool = preferred.Length > 0 || !allowDeliriumOrbs ? preferred : All.Where(t => Eligible(25, t, Gems)).ToArray();
                 var type = pool.Length == 0 ? null : pool[Random.Next(pool.Length)];
                 item = type is null ? null : ItemCatalog.Create(type);
                 if (item is not null && type is not null && (ItemDrops.EquipmentClasses.Contains(type.Class) || type.Class.Contains("Jewel", StringComparison.Ordinal)))
@@ -107,10 +107,15 @@ public sealed partial class DeliriumModule
         }
         int bosses = (run.OmniThisWave ? 1 : 0) + (run.KosisThisWave ? 1 : 0);
         var exclusive = EncounterUniques.Select(rolls.Uniques.Find).OfType<UniqueCatalog.Definition>().ToArray();
+        double uniqueChance = Math.Clamp(Setting("simulacrum_unique_chance_pct", 25) / 100, 0, 1);
         for (int i = 0; i < bosses; i++)
-            if (exclusive.Length > 0 && (run.KosisThisWave && run.KosisCount == 1 || random.NextDouble() < Math.Clamp(Setting("simulacrum_unique_chance_pct", 25) / 100, 0, 1))
+            if (exclusive.Length > 0 && random.NextDouble() < uniqueChance
                 && rolls.Drops.PickUnique(exclusive, random) is { } definition && rolls.Uniques.Create(definition, random) is { } reward)
-                result.Add(reward with { ItemLevel = rolls.Level });
+                result.Add(reward with
+                {
+                    ItemLevel = rolls.Level,
+                    Identified = reward.Identified && rolls.Catalog.ByHash(reward.TypeHash)?.Class != "Jewel",
+                });
         // A cluster jewel is part of each wave's Delirium rewards, with its own native enchantments and rolled affixes.
         var clusters = rolls.All.Where(t => t.Cluster is not null).ToArray();
         if (clusters.Length > 0)
@@ -121,27 +126,29 @@ public sealed partial class DeliriumModule
     public static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
+        var leagueStats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
+        if (DeliriumMirrorEncounter.SuppressMirrorRewardTypes(leagueStats)) return [];
         bool hasTileRewards = false;
         for (int i = 0; i < rewards.Count; i++)
         {
             if (i < counts.Count && counts[i] > 0) { hasTileRewards = true; break; }
         }
         var result = new List<Item>();
-        var leagueStats = player.Instance?.AreaStats(() => AreaLeagueStats(player)) ?? AreaLeagueStats(player);
         bool unendingNightmare = leagueStats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
             || leagueStats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0;
         if (hasTileRewards)
         {
             var rolls = new RewardRolls(player, level);
-            int orbChance = unendingNightmare ? -100 : leagueStats.GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
+            int orbChance = leagueStats.GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
             for (int i = 0; i < rewards.Count; i++)
             {
                 int count = i < counts.Count ? counts[i] : 0;
                 for (int n = 0; n < count; n++)
-                    if (rolls.Kind(rewards[i], orbChance) is { } earned) result.Add(earned);
+                    if (rolls.Kind(rewards[i], orbChance, allowDeliriumOrbs: !unendingNightmare) is { } earned) result.Add(earned);
             }
         }
-        if (splinters > 0 && !unendingNightmare && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
+        if (splinters > 0 && !unendingNightmare && leagueStats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmareHardMode) <= 0
+            && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
         {
             int remaining = splinters;
             while (remaining > 0)
@@ -160,6 +167,7 @@ public sealed partial class DeliriumModule
         4 => ItemDrops.Droppable(t) && t.Class is "Ring" or "Amulet" or "Belt",
         5 => ItemDrops.Droppable(t) && t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield",
         6 => ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class) && t.Components.Contains("Weapon"),
+        // Kept for mid-run saves that already rolled kind 7 (Abyss) or 22 (Legion) before 3.29 removed them from new rolls.
         7 => t.Class == "AbyssJewel" || t.Id.Contains("/JewelAbyss", StringComparison.Ordinal),
         8 => t.Class is "ExpeditionCurrency" or "ExpeditionLogbook" || t.Id.Contains("/CurrencyRefresh", StringComparison.Ordinal),
         10 => t.Id.Contains("/CurrencyBreach", StringComparison.Ordinal) || t.Id.Contains("/Breach", StringComparison.Ordinal) && t.Class == "MapFragment",
@@ -179,10 +187,7 @@ public sealed partial class DeliriumModule
             || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
             && t.Id != CurrencyEffects.TaintedCatalyst,
-        25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
-            && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
-            && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
-            && !t.Id.Contains("HardMode", StringComparison.Ordinal)),
+        25 => t.Cluster is not null || DeliriumOrbs.Obtainable(t.Id),
         _ => false,
     };
 }

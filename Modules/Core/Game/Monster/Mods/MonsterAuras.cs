@@ -12,6 +12,7 @@ using GameServer.Core.World;
 //       of Hindering (MonsterModHinderAura, radius 30 -> -30% movement speed Hinder debuff)
 //       Temporal (MonsterModTemporalAura, radius 32 -> Proximity Shield + -25% action speed bubble)
 //       Siphoning (MonsterModManaSiphonAura, ring 12..35 cells -> lightning DoT + 10%/s mana drain)
+//       Executioner's Presence (MonsterModPreventRecoveryAura, radius 30 -> cannot recover Life or ES above 50%)
 // All state lives in RuleTables for hot-reload and multi-instance safety, with zero hot-path overhead when no aura
 // carrier is present in the area.
 public static partial class Game
@@ -25,6 +26,26 @@ public static partial class Game
     const double HinderAuraRadius = 30.0;
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
+    const int EmpireBannerVariety = 4874;
+    // LegionMonsterVarieties[13] is the Imperial Bannerman.
+    static readonly Lazy<HashSet<int>> ImperialAllies = new(() =>
+    {
+        var rows = ClientTables.TableOrEmpty("LegionMonsterVarieties");
+        int? faction = rows.Where(row => row.Int("MonsterVarietiesKey") == 7712)
+            .Select(row => (int?)row.Int("LegionFactionsKey")).FirstOrDefault();
+        if (faction is null) return [];
+        return rows.Where(row => row.Int("LegionFactionsKey") == faction)
+            .Select(row => row.Int("MonsterVarietiesKey")).ToHashSet();
+    });
+    const ushort EmpireBannerBuff = 1323;
+    // shortcut: use the ordinary allied aura radius and provisional magnitudes until these are measured in the native encounter.
+    static readonly IReadOnlyDictionary<uint, int> EmpireBannerStats = new Dictionary<uint, int>
+    {
+        [Stat.DamagePlusPct] = 30,
+        [Stat.BaseActorScalePlusPct] = 10,
+        [Stat.AttackAndCastSpeedPlusPct] = 20,
+        [Stat.BaseDamageTakenPlusPct] = -20,
+    };
     const double HatredBannerRadius = AuraCatalog.BaseRadius * 1.25;
     const int TemporalChainsTotemVariety = 2392;
     const int TemporalChainsTotemEffect = 1155;
@@ -35,9 +56,9 @@ public static partial class Game
     const ushort PopupDamageTakenBuffRow = 714;
     const int PopupHazardTotemVariety = 4782;
     const ushort PopupHazardBuffRow = 715; // aura_damage_on_movement_skill_use
-    static bool HazardTotemRow(int? row) => row is TemporalChainsTotemVariety or PopupSlowTotemVariety or PopupDamageTakenTotemVariety or PopupHazardTotemVariety;
+    static bool HazardTotemRow(int? row) => MapLabyrinthTotems.BaseRow(row) is TemporalChainsTotemVariety or PopupSlowTotemVariety or PopupDamageTakenTotemVariety or PopupHazardTotemVariety;
     static int TemporalChainsEffectOf(SpawnedMonster m) =>
-        m.Variety?.Row == PopupSlowTotemVariety ? PopupSlowTotemEffect : TemporalChainsTotemEffect;
+        MapLabyrinthTotems.BaseRow(m.Variety?.Row) == PopupSlowTotemVariety ? PopupSlowTotemEffect : TemporalChainsTotemEffect;
 
     [Flags]
     enum MonsterAuraFlags
@@ -64,11 +85,14 @@ public static partial class Game
         Smothered = 1 << 18,       // Tormented Embezzler's recovery debuff
         DamageTaken = 1 << 19,     // Endless Pain pop-up totem: increased damage taken in its aura
         MovementHazard = 1 << 20,  // Endless Hazard pop-up totem: the icon of its movement-skill damage aura
+        Executioner = 1 << 21,     // Executioner's Presence: nearby players cannot recover Life or ES above 50%
+        EmpireBanner = 1 << 23,
     }
 
     sealed class MonsterAuraState
     {
         public bool Checked;
+        public GameArea? BannerArea;
         public MonsterAuraFlags CarrierFlags;
         public MonsterAuraFlags AppliedAlliedFlags;
         public bool HasTemporalShield;
@@ -93,6 +117,8 @@ public static partial class Game
         public uint DamageTakenCaster, HazardCaster;
         public readonly object HazardHolder = new();
         public readonly object DamageTakenHolder = new();
+        public bool Executioner;
+        public readonly object ExecutionerHolder = new();
         public bool Temporal;
         public bool TotemSlowed;
         public readonly object HinderHolder = new();
@@ -101,6 +127,8 @@ public static partial class Game
         public uint TemporalChainsCaster;
         public readonly object TemporalChainsHolder = new();
         public SpawnedMonster? SiphonSource;
+        // Whether the published stats carry the siphon's mana recovery block (mana_recovery_per_minute 0, ClientStats).
+        public bool SiphonBlockPublished;
         public double SiphonDps;
         public double SiphonManaCarry;
         public GameArea? PrideArea;
@@ -119,8 +147,10 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> TotemSlowPlayerStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -25 };
 
-    sealed record SmotheredAura(ushort Hash, ushort Buff, int Radius, IReadOnlyDictionary<uint, int> Stats);
-    static SmotheredAura? EmbezzlerAura;
+    /// <summary>A monster mod aura that holds its BuffTemplates debuff, with the mod's stats, on players within the
+    /// template's AuraRadius.</summary>
+    sealed record PlayerDebuffAura(ushort Hash, ushort Buff, int Radius, IReadOnlyDictionary<uint, int> Stats);
+    static PlayerDebuffAura? EmbezzlerAura, ExecutionerAura;
 
     static ushort _auraSpeedHash, _auraDamageHash, _auraAccCritHash, _auraEsHash, _auraHinderHash,
         _auraTemporalHash, _auraHealHash, _auraConsecratedHash, _auraSiphonHash, _auraEsImplicitHash;
@@ -139,14 +169,18 @@ public static partial class Game
         _auraConsecratedHash = HashOf("MonsterModConsecratedGround");
         _auraSiphonHash = HashOf("MonsterModManaSiphonAura");
         _auraEsImplicitHash = HashOf("MonsterImplicitAuraEnergyShield1");
-        EmbezzlerAura = null;
-        if (MonsterModRolls.Mods.ById("TormentSpiritEmbezzler") is { Hash: > 0, BuffTemplate: int row } mod
+        EmbezzlerAura = DebuffAuraOf("TormentSpiritEmbezzler");
+        // archnemesis_executioner (BuffDefinitions 1995), radius 30, archnemesis_cannot_recover_life_or_energy_shield_above_% 50.
+        ExecutionerAura = DebuffAuraOf("MonsterModPreventRecoveryAura");
+    }
+
+    static PlayerDebuffAura? DebuffAuraOf(string modId)
+    {
+        if (MonsterModRolls.Mods.ById(modId) is { Hash: > 0, BuffTemplate: int row } mod
             && ClientTables.TableOrNull("BuffTemplates")?.Row(row) is { } template
             && template.IntOrNull("BuffDefinitionsKey") is int buff && template.Int("AuraRadius") is > 0 and var radius)
-        {
-            var stats = mod.Stats.ToDictionary(s => s.Id, s => s.Min);
-            EmbezzlerAura = new(mod.Hash, checked((ushort)buff), radius, stats);
-        }
+            return new(mod.Hash, checked((ushort)buff), radius, mod.Stats.ToDictionary(s => s.Id, s => s.Min));
+        return null;
     }
 
     static MonsterAuraFlags DetectCarrierFlags(SpawnedMonster m)
@@ -161,15 +195,17 @@ public static partial class Game
             1066 => MonsterAuraFlags.TotemSpeed,
             UndyingTotemRow => MonsterAuraFlags.TotemUndying,
             4872 => MonsterAuraFlags.HatredBanner,
+            EmpireBannerVariety => MonsterAuraFlags.EmpireBanner,
             _ => MonsterAuraFlags.None,
         };
         if (m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0)
             flags |= MonsterAuraFlags.Pride;
-        if (m.Variety?.Row is TemporalChainsTotemVariety or PopupSlowTotemVariety)
+        var totem = MapLabyrinthTotems.BaseRow(m.Variety?.Row);
+        if (totem is TemporalChainsTotemVariety or PopupSlowTotemVariety)
             flags |= MonsterAuraFlags.TemporalChains;
-        if (m.Variety?.Row == PopupDamageTakenTotemVariety)
+        if (totem == PopupDamageTakenTotemVariety)
             flags |= MonsterAuraFlags.DamageTaken;
-        if (m.Variety?.Row == PopupHazardTotemVariety)
+        if (totem == PopupHazardTotemVariety)
             flags |= MonsterAuraFlags.MovementHazard;
         if (m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
             && !m.TemporaryStats.ContainsKey(EncounterProximityShieldKey))
@@ -192,6 +228,7 @@ public static partial class Game
                 else if (h == _auraConsecratedHash) flags |= MonsterAuraFlags.Consecrated;
                 else if (h == _auraSiphonHash) flags |= MonsterAuraFlags.ManaSiphon;
                 else if (h == EmbezzlerAura?.Hash) flags |= MonsterAuraFlags.Smothered;
+                else if (h == ExecutionerAura?.Hash) flags |= MonsterAuraFlags.Executioner;
             }
         }
 
@@ -239,7 +276,7 @@ public static partial class Game
         var to = m.Walk.Position(now);
         double dx = from.X - to.X, dy = from.Y - to.Y;
         if (temporal && radius > 0 && dx * dx + dy * dy > (double)radius * radius) return true;
-        if (!cast || !m.Hostile) return false;
+        if (!cast || !CanShareMonsterAura(m)) return false;
         foreach (var (id, shield) in shields!)
         {
             if (!MonsterCastShieldCurrent(player.Area, id, shield, now)) continue;
@@ -286,7 +323,7 @@ public static partial class Game
             {
                 flags = st.CarrierFlags;
             }
-            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row == UndyingTotemRow || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
+            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row is UndyingTotemRow or EmpireBannerVariety || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
                 || m is { Scripted: true, Rarity: MonsterRarity.Unique } && EmbezzlerAura is not null
                 || m.Effects[Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct] > 0
                 || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0 || HazardTotemRow(m.Variety?.Row))
@@ -338,11 +375,16 @@ public static partial class Game
         const MonsterAuraFlags alliedMask = MonsterAuraFlags.Speed | MonsterAuraFlags.Damage | MonsterAuraFlags.AccuracyCrit
             | MonsterAuraFlags.EnergyShield40 | MonsterAuraFlags.EnergyShield35
             | MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen
-            | MonsterAuraFlags.TotemUndying | MonsterAuraFlags.HatredBanner;
+            | MonsterAuraFlags.TotemUndying | MonsterAuraFlags.HatredBanner | MonsterAuraFlags.EmpireBanner;
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
-            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace || m.OnNonLethalZero is not null)
+            {
+                if (MonsterAuraStates.TryGetValue(m, out var inactive) && inactive.BannerArea is not null)
+                    ClearEmpireBanner(area, m, inactive);
+                continue;
+            }
             var received = MonsterAuraFlags.None;
             if (carriers is not null || grounds is { Count: > 0 })
             {
@@ -372,6 +414,11 @@ public static partial class Game
                         received |= cf & MonsterAuraFlags.TotemUndying;
                     if (d2 <= HatredBannerRadius * HatredBannerRadius)
                         received |= cf & MonsterAuraFlags.HatredBanner;
+                    if ((cf & MonsterAuraFlags.EmpireBanner) != 0 && d2 <= AlliedAuraRadius * AlliedAuraRadius
+                        && !carrier.Monster.ScriptHeld && !m.ScriptHeld
+                        && m.Variety is { } recipient
+                        && ImperialAllies.Value.Contains(recipient.Row))
+                        received |= MonsterAuraFlags.EmpireBanner;
                 }
             }
 
@@ -381,6 +428,15 @@ public static partial class Game
             state ??= MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
             state.AppliedAlliedFlags = received;
             ApplyAlliedAuraStatsLocked(area, id, m, received);
+            if (((prev ^ received) & MonsterAuraFlags.EmpireBanner) != 0)
+            {
+                state.BannerArea = (received & MonsterAuraFlags.EmpireBanner) != 0 ? area : null;
+                if (state.BannerArea is not null)
+                    area.Buffs.Set(id, BuffRows.Spec(EmpireBannerBuff, 0, EmpireBannerStats));
+                else
+                    area.Buffs.Clear(id, EmpireBannerBuff);
+                m.PresentationChanged?.Invoke();
+            }
             if (((prev ^ received) & MonsterAuraFlags.Consecrated) != 0)
             {
                 if ((received & MonsterAuraFlags.Consecrated) != 0)
@@ -403,7 +459,7 @@ public static partial class Game
                 QueueClearPlayerMonsterAuras(player);
                 continue;
             }
-            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0;
+            uint hinderCaster = 0, temporalCaster = 0, slowTotem = 0, temporalChainsCaster = 0, smotheredCaster = 0, damageTakenCaster = 0, hazardCaster = 0, executionerCaster = 0;
             int damageTakenPct = 0;
             IReadOnlyDictionary<uint, int>? hazardStats = null;
             IReadOnlyDictionary<uint, int>? temporalChainsStats = null;
@@ -417,7 +473,8 @@ public static partial class Game
                 {
                     var carrier = carriers[c];
                     if ((carrier.Flags & (MonsterAuraFlags.Hinder | MonsterAuraFlags.Temporal | MonsterAuraFlags.ManaSiphon
-                        | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered | MonsterAuraFlags.DamageTaken | MonsterAuraFlags.MovementHazard)) == 0) continue;
+                        | MonsterAuraFlags.TotemSlow | MonsterAuraFlags.Pride | MonsterAuraFlags.TemporalChains | MonsterAuraFlags.Smothered | MonsterAuraFlags.DamageTaken | MonsterAuraFlags.MovementHazard
+                        | MonsterAuraFlags.Executioner)) == 0) continue;
                     double dx = pat.X - carrier.At.X, dy = pat.Y - carrier.At.Y;
                     double d2 = dx * dx + dy * dy;
                     if (hinderCaster == 0 && (carrier.Flags & MonsterAuraFlags.Hinder) != 0 && d2 <= HinderAuraRadius * HinderAuraRadius)
@@ -426,6 +483,10 @@ public static partial class Game
                         && !carrier.Monster.WorldHidden && EmbezzlerAura is { } smothered
                         && d2 <= (double)smothered.Radius * smothered.Radius)
                         smotheredCaster = carrier.Id;
+                    if (executionerCaster == 0 && (carrier.Flags & MonsterAuraFlags.Executioner) != 0
+                        && !carrier.Monster.WorldHidden && ExecutionerAura is { } executioner
+                        && d2 <= (double)executioner.Radius * executioner.Radius)
+                        executionerCaster = carrier.Id;
                     if (temporalCaster == 0 && (carrier.Flags & MonsterAuraFlags.Temporal) != 0 && d2 <= TemporalBubbleRadius * TemporalBubbleRadius)
                         temporalCaster = carrier.Id;
                     if (slowTotem == 0 && (carrier.Flags & MonsterAuraFlags.TotemSlow) != 0 && d2 <= 50 * 50)
@@ -463,7 +524,7 @@ public static partial class Game
                 foreach (var (source, contact) in prideSources)
                     if (contact.Seen != now) prideSources.Remove(source);
             if (hinderCaster == 0 && temporalCaster == 0 && slowTotem == 0 && temporalChainsCaster == 0
-                && smotheredCaster == 0 && damageTakenCaster == 0 && hazardCaster == 0 && siphonSource is null && exp is null)
+                && smotheredCaster == 0 && damageTakenCaster == 0 && hazardCaster == 0 && executionerCaster == 0 && siphonSource is null && exp is null)
                 continue;
             exp ??= PlayerMonsterAuraExposures.GetValue(player, _ => new PlayerAuraExposure());
             if (FlaskMovementImmune(player, HinderedBuffRow, AreaTime(player))) hinderCaster = 0;
@@ -545,8 +606,20 @@ public static partial class Game
                 exp.HazardCaster = 0;
                 _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HazardHolder));
             }
+            if (executionerCaster != 0 && !exp.Executioner && ExecutionerAura is { } executionerAura)
+            {
+                exp.Executioner = true;
+                _ = AreaFrames.Start(() => HoldPlayerDebuff(player, exp.ExecutionerHolder, executionerAura.Buff,
+                    executionerCaster, executionerAura.Stats));
+            }
+            else if (executionerCaster == 0 && exp.Executioner)
+            {
+                exp.Executioner = false;
+                _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.ExecutionerHolder));
+            }
             StepTemporalChainsTotem(player, exp, temporalChainsCaster, temporalChainsStats, now);
             exp.SiphonSource = player.Immune ? null : siphonSource;
+            PublishManaSiphonBlock(player, exp);
             if (exp.SiphonSource is { } siphoner && seconds > 0)
             {
                 StepManaSiphonLocked(player, siphoner, exp, seconds, now);
@@ -713,6 +786,16 @@ public static partial class Game
         }
     }
 
+    static void ClearEmpireBanner(GameArea area, SpawnedMonster monster, MonsterAuraState state)
+    {
+        if (!ReferenceEquals(state.BannerArea, area)) return;
+        state.BannerArea = null;
+        state.AppliedAlliedFlags &= ~MonsterAuraFlags.EmpireBanner;
+        area.Buffs.Clear(monster.ObjectId, EmpireBannerBuff);
+        ApplyAlliedAuraStatsLocked(area, monster.ObjectId, monster, state.AppliedAlliedFlags);
+        monster.PresentationChanged?.Invoke();
+    }
+
     static void ApplyAlliedAuraStatsLocked(GameArea area, uint id, SpawnedMonster m, MonsterAuraFlags flags)
     {
         if (flags == MonsterAuraFlags.None)
@@ -738,6 +821,9 @@ public static partial class Game
                 stats[Stat.BaseCastSpeedPlusPct] = stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + 35;
                 stats[Stat.BaseMovementVelocityPlusPct] = stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + 75;
             }
+            if ((flags & MonsterAuraFlags.EmpireBanner) != 0)
+                foreach (var (stat, value) in EmpireBannerStats)
+                    stats[stat] = stats.GetValueOrDefault(stat) + value;
             if ((flags & MonsterAuraFlags.HatredBanner) != 0)
                 stats[Stat.PhysicalDamagePctToAddAsCold] = 30;
             if ((flags & MonsterAuraFlags.TotemUndying) != 0)
@@ -791,6 +877,17 @@ public static partial class Game
         }
     }
 
+    // The client steps its mana globe by mana_recovery_per_minute and reads no siphon: on a change the stats go out again,
+    // with the rate 0 while the ring blocks mana recovery, and the pools once (ClientStats).
+    static void PublishManaSiphonBlock(Player player, PlayerAuraExposure exp)
+    {
+        bool blocks = SiphonBlocksManaRecovery(player);
+        if (blocks == exp.SiphonBlockPublished) return;
+        exp.SiphonBlockPublished = blocks;
+        if (player.Closed || player.LeavingArea) return;
+        _ = AreaFrames.Start(() => SendCharacterStats(player, PlayerStatChange.Panel));
+    }
+
     static void QueueClearPlayerMonsterAuras(Player player)
     {
         if (!PlayerMonsterAuraExposures.TryGetValue(player, out var exp)) return;
@@ -802,10 +899,12 @@ public static partial class Game
         if (exp.Smothered) { exp.Smothered = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.SmotheredHolder)); }
         if (exp.DamageTakenCaster != 0) { exp.DamageTakenCaster = 0; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.DamageTakenHolder)); }
         if (exp.HazardCaster != 0) { exp.HazardCaster = 0; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.HazardHolder)); }
+        if (exp.Executioner) { exp.Executioner = false; _ = AreaFrames.Start(() => ReleasePlayerDebuff(player, exp.ExecutionerHolder)); }
         StepTemporalChainsTotem(player, exp, 0, null, 0);
         exp.SiphonSource = null;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
+        PublishManaSiphonBlock(player, exp);
     }
 
     /// <summary>Awaited cleanup on <see cref="GameEvents.PlayerLeaving"/> so monster aura debuffs and Mana Siphoner
@@ -822,6 +921,8 @@ public static partial class Game
         exp.HazardCaster = 0;
         bool releaseDamageTaken = exp.DamageTakenCaster != 0;
         exp.DamageTakenCaster = 0;
+        bool releaseExecutioner = exp.Executioner;
+        exp.Executioner = false;
         bool releaseTemporal = exp.Temporal;
         bool releaseTotemSlow = exp.TotemSlowed;
         bool releaseTemporalChains = exp.TemporalChainsCaster != 0;
@@ -830,12 +931,14 @@ public static partial class Game
         exp.TotemSlowed = false;
         exp.TemporalChainsCaster = 0;
         exp.SiphonSource = null;
+        exp.SiphonBlockPublished = false;
         if (exp.SiphonDps > 0) { exp.SiphonDps = 0; player.Degens[exp] = 0; }
         exp.SiphonManaCarry = 0;
         if (releaseHinder) await ReleasePlayerDebuff(player, exp.HinderHolder);
         if (releaseSmothered) await ReleasePlayerDebuff(player, exp.SmotheredHolder);
         if (releaseHazard) await ReleasePlayerDebuff(player, exp.HazardHolder);
         if (releaseDamageTaken) await ReleasePlayerDebuff(player, exp.DamageTakenHolder);
+        if (releaseExecutioner) await ReleasePlayerDebuff(player, exp.ExecutionerHolder);
         if (releaseTemporal) await ReleasePlayerDebuff(player, exp.TemporalHolder);
         if (releaseTotemSlow) await ReleasePlayerDebuff(player, exp.TotemSlowHolder);
         if (releaseTemporalChains) await ReleasePlayerDebuff(player, exp.TemporalChainsHolder);
@@ -881,7 +984,11 @@ public static partial class Game
     /// <summary>Removes the monster's aura sources from the area when it dies or retires.</summary>
     public static void ClearMonsterAuraCarrier(GameArea area, SpawnedMonster m)
     {
+        if (MonsterCastShields.TryGetValue(area, out var shields) && shields.TryGetValue(m.ObjectId, out var shield)
+            && ReferenceEquals(shield.Source, m) && shields.Remove(m.ObjectId))
+            ClearCastShield(area, m.ObjectId, shield);
         if (!MonsterAuraStates.TryGetValue(m, out var state)) return;
+        if (state.BannerArea is not null) ClearEmpireBanner(area, m, state);
         if ((state.CarrierFlags & MonsterAuraFlags.TotemUndying) != 0 && AreaUndyingTotems.TryGetValue(area, out var sources))
             sources.Remove(m);
         if (state.HasTemporalShield)

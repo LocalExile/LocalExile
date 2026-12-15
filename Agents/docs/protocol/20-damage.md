@@ -358,9 +358,13 @@ Only the qualified attacking weapon supplies the pair; each complete ten final D
 before the skill's added effectiveness, without item quality or local elemental increases.
 Pinned PoB `16de4b82`, `ModParser.lua` lines 1188 and 1471, attaches the attacking-hand condition and Dexterity
 `PerStat` divisor; `CalcOffence.lua` lines 3350–3356 separates that added input from the weapon base.
-The remaining weapon-scoped fire per Strength and lightning per Dexterity/Intelligence pairs
-(`attack_minimum_added_fire_damage_per_10_strength`, `attack_minimum_added_lightning_damage_per_10_dex/int`) and the spell
-`spell_minimum_added_lightning_damage_per_10_intelligence` are not read yet.
+Hand of Thought and Motion adds 1–12 lightning per complete ten Dexterity before added effectiveness.
+Its `AddedLightningDamagePerDexterityUnique__1` modifier is the only 3.29 modifier using Stats rows 18657/18658
+(`IsLocal=1`, `IsWeaponLocal=1`). The item sum therefore keeps it out of the character's global range.
+Only the attacking claw supplies it. A separately granted global pair applies to both hands.
+Weapon fire per Strength and lightning per Intelligence have the same flags as weapon cold per Dexterity.
+All three come from the attacking item alone, even though they also appear in the character sum.
+Spell lightning per Intelligence uses a separate global pair.
 
 Damage-type prohibitions (`DamageStats.Prohibited`) remove a final-type portion after conversion.
 `base_deal_no_damage` removes everything; the whole-type item prohibitions of 3.29 (RePoE `mods.json`, read as PoB's
@@ -1035,7 +1039,8 @@ walk starts or ends ([Polytheist](../game/polytheist.md)).
 `RunPlayerTick` keeps the 250 ms cadence for RF on monsters, suppression conditions, waypoints,
 auto-loot and quests; its RF duration also uses elapsed game time. Instant damage and instant
 healing remain immediate. No client executable or packet layout changes are needed. Live visual
-verification: enable /god, damage life with `/blockhit attack physical 10000`, then observe recovery;
+verification: with /god off (a god takes no damage), damage life with `/blockhit attack physical 10000`, then
+observe recovery;
 also check pause, flasks and RF. The new visual behavior awaits that real-client check.
 
 Ordinary Life/Mana regeneration uses the flat source plus its percentage of the full maximum pool, then
@@ -1317,8 +1322,7 @@ mitigation are composed as described in the [projectile module](../game/projecti
   supported incoming shock path are implemented. The monsters' base resistances are in §4, with penetration.
 - Remaining skill-specific increased/more/effectiveness mechanics beyond the documented packet and support paths.
   Weapon-local and character flat ranges retain conversion history and their separate scopes.
-- The alternative ailments' remaining sources (see "Scorch, Brittle and Sap"); the shatter visual and the on-death
-  effects Shatter suppresses.
+- The alternative ailments' remaining sources (see "Scorch, Brittle and Sap").
   Supported incoming elemental ailments are bounded by [Gambler](../game/gambler.md#incoming-elemental-ailments).
 - Per-monster damage conversion and monster-specific mitigation.
 - Damage reflection, specialized leech conversions/conditions, conditional gain on hit, and Mana and Energy Shield
@@ -1604,7 +1608,9 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   a critical strike or `chance_to_shock_%`. The client's calculator `0x1426f9210` makes `virtual_cold_damage_can_shock`
   (0x1bc6) from keys 0x451a, 0x1bc9 and 0x1b96, and nothing else in the client reads it.
 - **All Damage can Chill, Freeze or Shock.** `all_damage_can_chill`, `all_damage_can_freeze` and `all_damage_can_shock`
-  (Shaper of Storms has the last) make every type of the hit count for that ailment, and one type's
+  (Shaper of Storms has the last) make every type of the hit count for that ailment, as
+  `all_damage_can_ignite_freeze_shock` (Hexblast, Hexblast of Contradiction) does for ignite, freeze and shock but
+  not chill (`MonsterElementalAilments.AllDamageCan`), and one type's
   `{type}_damage_can_{ailment}` (Voltaxic Rift's chaos can shock, physical can chill) that type; for shock,
   `elemental_damage_can_shock` the three elements. `Inflict` takes the hit by type, the physical part after the
   monster's physical reduction; each type counts once, and with several the effect reads their total (wiki Shock).
@@ -1669,9 +1675,13 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   stats). Its ignite twin (`ignite_X_nearby_enemies_for_4_s_on_killing_ignited_enemy`) is not read.
 - **Shatter** (wiki Shatter, Freeze): a non-unique monster that a hit kills while frozen, the killing hit's own freeze
   included, leaves no corpse. The server ends its ailments, so it spreads nothing and gets no kill shock. A kill by
-  damage over time (Righteous Fire) never shatters. The client's shatter visual is not sent, because the packet that
-  starts it is not known, so the client still shows the corpse; on-death effects that shatter would stop are not
-  modelled either.
+  damage over time (Righteous Fire) never shatters. In the kill frame the server removes the monster (`0x02bd`) and
+  creates a `Metadata/Effects/Spells/shatter/Shatter*` object (`ShatterObject`, `SendShatter`) sized by the variety's
+  MonsterVarieties `__col14` (`ShatterSmall`, `Shatter`, `ShatterLarge`, `ShatterEpic`), which it removes 3 s later,
+  as the official server does (Blood Aqueduct capture: 443/443 frozen kills, bursts removed after 2997-3032 ms).
+  Cast-on-death skills still go off: all 51 shattered official Blood Champions fired their blood projectiles.
+  Attack-on-death skills (`attack_on_death_%`, only the Porcupine Goliath spine nova) do not: the death animation fires
+  them and a shattered monster plays none (wiki Shatter; 14 shattered official spikers, no spines).
 - **Proliferation.** A chill, freeze or shock takes the attacker's `virtual_{kind}_proliferation_radius` when it
   lands, as the client's calculators build them (`ProliferationRadius`), each the largest of its sources. Shock
   (`0x14282eef0`): `gloves_shock_proliferation_radius`, `virtual_elemental_status_effect_aura_radius` (the larger of
@@ -1723,7 +1733,7 @@ chill, freeze and shock use the same rows and instances on the player
 walk `0x141e827a0` and the action clips read; network stats run no calculators ([04](04-player-entity.md) §4.1a). A
 freeze is not sent there (−100 would divide the native clip by zero); the server stops the monster instead.
 
-Not modelled: the shatter visual, unique and boss thresholds and their reduced effects, immunities from the monster's
+Not modelled: unique and boss thresholds and their reduced effects, immunities from the monster's
 variety (.ot), Glacial Wave's chill reflected onto the player by Mirrored (wiki: it then acts on the player too), and the
 client's frozen animation (not checked live).
 

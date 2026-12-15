@@ -57,7 +57,8 @@ The in-game UI's 0xb8 listener (`0x140dca680`) reads struct `+0x50`:
 | 1 | 1 | the trade window (`0x140c38ef0` → `0x140c33ff0`) |
 | 0 | 0 | nothing |
 
-Bit 0 is also the active trade for Ctrl + click (`0x140d60630`), 0x10 lets Accept send 0xb6 without hovering each item,
+Bit 0 is also the active trade for Ctrl + click (`0x140d60630`), 0x10 says the other offer fits the inventory
+(without it "Not enough space to accept this trade" and no 0xb6),
 **0x04** greys the player's own offer grid and turns Accept into Cancel Accept (0xb7), **0x08** greys the other
 player's offer grid (the window copies the struct at `0x140c32980`; `0x140c372c0` sets each grid's `+0x33b` from
 `+0x378` bits 2 and 3).
@@ -134,6 +135,9 @@ Invite, accept and leave work. The Social module keeps human and module-owned pa
     These routes follow [GGG’s party travel rules](https://www.pathofexile.com/forum/view-thread/2163379).
     Labyrinth and areas that disable portals cannot be entered this way. Campaign travel and quest-gate refusal were
     checked through the native client, including guest entry through the source device and return after the sixth portal.
+    LocalExile also treats a party travel request to a Karui Shores device owner as a request to see that run.
+    This selection lasts for the visit. It requires party membership and town access. The visitor’s own active
+    town portals take priority. Leaving the party revokes access, and travel alone spends no portal.
 - **Leaving.** C→S 0x96 is answered with **S→C 0xaa** (class `0x1435c9f88`, read `0x141fa2ae0`, case 0x2b at
   `0x142153495`): u32 party id, u8 reason.
   - For the client's current party (`+0xc680`) it resets the party; for another id it drops it from `+0xc668`.

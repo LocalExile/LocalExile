@@ -70,6 +70,7 @@ public static partial class Game
             int Skill(uint key) => GolemStat(action.Stats, key);
             int Owner(uint key) => GolemStat(minion.Player, key);
             if (GolemIgnoresDots(minion) || MinionRecentlySummonedImmune(minion, now) || effects[Stat.BaseCannotBeDamaged] != 0
+                || effects.IsImmuneTo(type)
                 || effects[Stat.DamageCannotBeReflected] != 0 || Skill(Stat.DamageCannotBeReflected) != 0
                 || Owner(Stat.MinionsDamageCannotBeReflected) != 0
                 || critical && (effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0 || Skill(Stat.CriticalStrikeDamageCannotBeReflected) != 0)
@@ -81,11 +82,12 @@ public static partial class Game
                     : Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct);
             double taken = Math.Max(0, 1 + (typedReflect + (double)effects[Stat.ReflectDamageTakenPlusPct]
                 + Owner(Stat.MinionsReflectedDamageTakenPlusPct) + Owner(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)) / 100d);
-            double reflectable = Math.Max(0, 1 - (Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
-                + Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
+            double prevented = (double)Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
                 + Owner(phys ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
                     : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
-                + (double)Skill(Stat.MinusPctOfYourDamageCannotBeReflected)) / 100d);
+                - Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
+                - Skill(Stat.MinusPctOfYourDamageCannotBeReflected);
+            double reflectable = Math.Max(0, 1 - prevented / 100d);
             double mitigated = basis;
             if (phys)
             {
@@ -101,7 +103,8 @@ public static partial class Game
             }
             int damage = (int)Math.Min(int.MaxValue, Math.Round(mitigated * reflectable * taken
                 * effects.DamageTaken(false, body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now)
-                    + body.Ailments.ChillDamageTakenPct(now) + HitDebuffTaken(body, false, now))
+                    + body.Ailments.ChillDamageTakenPct(now)
+                    + body.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(body, false, now))
                 * MinionFortificationHitFactor(player, minion, now) * GolemMeatShieldDamageFactor(minion)
                 * MinionLinkDamageTaken(player, minion, now) * CompanionshipDamageTaken(player, minion, now)));
             if (damage <= 0) return;
@@ -110,6 +113,7 @@ public static partial class Game
             PublishEnergyShieldLocked(player, minion);
             if (life <= 0) return;
             body.Life = (uint)Math.Max(0, (long)body.Life - life);
+            MinionHeldAtOneLife(player, minion, now);
             player.Minions.OutputQueue.Add(new([], "map thorns", minion.Id, body, PlayerMinions.OutputKind.Life));
             if (body.Life == 0) GolemDieLocked(player, minion, now);
             else MinionInstabilityLocked(player, minion, now);

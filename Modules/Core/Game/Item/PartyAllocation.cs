@@ -41,14 +41,28 @@ public static partial class Game
         return Items.ByHash(item.TypeHash)?.Class is { } cls && AllocatedClasses().Contains(cls);
     }
 
-    /// <summary>GameEvents.GroundItemAllocating: decided once per drop. Free for all unless the dropper's party is in Short or
-    /// Permanent mode (never in Ruthless), the item is worth allocating, and a living member is near it.</summary>
+    /// <summary>Non-unique map drops are held for the opener while they are in the map. Other drops use the party setting.
+    /// Ruthless uses free-for-all.</summary>
     internal static GroundAllocation? AllocateDrop(Player player, WorldItemObject ground)
     {
+        if (player.Instance is not { } instance || LeagueFor(player).HardMode) return null;
+
+        var item = ground.Item;
+        if (item.Rarity != ItemRarity.Unique && Items.ByHash(item.TypeHash) is { } type && CurrencyEffects.IsMap(item, type)
+            && MapOwnerOf(player) is { Length: > 0 } owner)
+        {
+            var opener = !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+                && string.Equals(player.Character.Name, owner, StringComparison.OrdinalIgnoreCase)
+                ? player
+                : instance.InGamePlayers().FirstOrDefault(peer =>
+                    ReferenceEquals(peer.Instance, instance)
+                    && string.Equals(peer.Character.Name, owner, StringComparison.OrdinalIgnoreCase));
+            if (opener is not null) return new GroundAllocation(opener, long.MaxValue);
+        }
+
         byte mode = player.PartyAllocationMode;
         uint party = player.PartyId;
-        if (mode == AllocationFreeForAll || party == 0 || player.Instance is not { } instance) return null;
-        if (LeagueFor(player).HardMode || !IsAllocatedKind(ground)) return null;
+        if (mode == AllocationFreeForAll || party == 0 || !IsAllocatedKind(ground)) return null;
         double now = AreaTime(player);
         double range2 = AllocationRangeCells.Value * AllocationRangeCells.Value;
         int count = 0;
@@ -81,18 +95,24 @@ public static partial class Game
     }
 
     /// <summary>The owner and milliseconds left to write into a WorldItem create for the item <paramref name="id"/> (0, 0: free).</summary>
-    public static (uint Owner, uint RemainingMs) AllocationWire(Player player, uint id)
+    public static (uint Owner, uint RemainingMs) AllocationWire(Player player, uint id) =>
+        AllocationWire(player.Instance.Ground, id);
+
+    static (uint Owner, uint RemainingMs) AllocationWire(InstanceGround ground, uint id)
     {
-        if (player.Instance.Ground.AllocationOf(id) is not { } held) return (0, 0);
-        if (OwnerLostHold(player.Instance.Ground, held)) return (0, 0); // no player ticked since: the release has not run yet
+        if (ground.AllocationOf(id) is not { } held) return (0, 0);
+        // Departure releases the hold on the area frame. Until then a create must show the same hold as pickup.
         long left = held.Remaining(Environment.TickCount64);
         return left <= 0 ? (0, 0) : (held.Owner.Id, (uint)Math.Min(left, 0x7fffffff));
     }
 
     /// <summary>The 0x02bb blob of a ground item with its allocation as it stands now (what late joiners and remainders get).</summary>
-    public static byte[] GroundBlob(Player player, uint id, WorldItemObject item, bool justDropped)
+    public static byte[] GroundBlob(Player player, uint id, WorldItemObject item, bool justDropped) =>
+        GroundBlob(player.Instance.Ground, id, item, justDropped);
+
+    static byte[] GroundBlob(InstanceGround ground, uint id, WorldItemObject item, bool justDropped)
     {
-        var (owner, remaining) = AllocationWire(player, id);
+        var (owner, remaining) = AllocationWire(ground, id);
         return item.Blob(justDropped, GroundItemTasks(item), owner, remaining);
     }
 

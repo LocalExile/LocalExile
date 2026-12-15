@@ -67,13 +67,18 @@ public readonly record struct DamageRange(double Min, double Max)
     public DamageRange Round() => new(Math.Round(Min), Math.Round(Max));
 
     /// <summary>Roll one whole-number hit from this range. Each damage type rolls separately, as in the game.</summary>
-    public int Roll(Random random, int extraRolls = 0)
+    public int Roll(Random random, int extraRolls = 0) => Roll(random, extraRolls, unexciting: false);
+
+    public int Roll(Random random, int extraRolls, bool unexciting)
     {
-        if (Max <= 0) return 0;
-        int min = (int)Math.Floor(Math.Max(0, Min) + 1e-9);
-        int max = (int)Math.Floor(Math.Max(0, Max) + 1e-9);
+        if (!(Max > 0)) return 0;
+        // A range past int.MaxValue (a hit of billions) is capped one below it: the exclusive bound max + 1 would wrap
+        // to int.MinValue and make the roll throw, failing the frame that rolled it.
+        const double Highest = int.MaxValue - 1;
+        int min = Min > 0 ? (int)Math.Min(Highest, Math.Floor(Min + 1e-9)) : 0;
+        int max = (int)Math.Min(Highest, Math.Floor(Max + 1e-9));
         if (max < min) max = min;
-        return RandomRolls.Next(random, min, max + 1, extraRolls);
+        return RandomRolls.Next(random, min, max + 1, extraRolls, unexciting);
     }
 
     public override string ToString() =>
@@ -334,6 +339,10 @@ public sealed class DamagePacket
         int fireExtraRolls, int chaosExtraRolls) =>
         RollCore(random, physicalExtraRolls, lightningExtraRolls, coldExtraRolls, fireExtraRolls, chaosExtraRolls);
 
+    public DamagePacket RollPerType(Random random, int physicalExtraRolls, int lightningExtraRolls, int coldExtraRolls,
+        int fireExtraRolls, int chaosExtraRolls, bool unexciting) =>
+        RollCore(random, physicalExtraRolls, lightningExtraRolls, coldExtraRolls, fireExtraRolls, chaosExtraRolls, unexciting);
+
     /// <summary>Rolls each damage type independently using <paramref name="elementalExtraRolls"/> for Fire/Cold/Lightning
     /// and <paramref name="extraRolls"/> for Physical/Chaos, preserving converted physical-origin shares.</summary>
     public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls) =>
@@ -350,7 +359,7 @@ public sealed class DamagePacket
     }
 
     // Per-type counts as plain arguments: this runs for every hit, so no delegate or closure.
-    DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls)
+    DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls, bool unexciting = false)
     {
         var ranges = new DamageRange[5];
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
@@ -365,7 +374,7 @@ public sealed class DamagePacket
                 (int)DamageType.Fire => fireRolls,
                 _ => chaosRolls,
             };
-            int roll = range.Roll(random, count);
+            int roll = range.Roll(random, count, unexciting);
             ranges[i] = new(roll, roll);
             if (physicalOrigin is null || _physicalOrigin![i].IsZero) continue;
             var physical = _physicalOrigin[i];
@@ -403,8 +412,23 @@ public sealed class DamageConversion
     private readonly int[,] _global = new int[5, 5];
     private readonly int[,] _skill = new int[5, 5];
     private readonly int[,] _gain = new int[5, 5];
+    private int _physicalColdOrLightningGain;
     private int _physicalRandomElementGain;
     private int _physicalRandomElementConvert;
+    private int _physicalRandomElementChance;
+    private int _randomElementChanceGain;
+    // Zero means unchanged. Three one-based destinations fit in the existing alignment padding.
+    private byte _finalElementalTo, _finalPhysicalTo, _finalChaosTo;
+
+    private static byte Destination(DamageType type) => type is >= DamageType.Physical and <= DamageType.Chaos
+        ? (byte)((int)type + 1) : throw new ArgumentOutOfRangeException(nameof(type));
+
+    /// <summary>Redirects all remaining elemental damage (Fire/Cold/Lightning) to <paramref name="to"/> after standard conversion.</summary>
+    public DamageConversion SetFinalElementalTo(DamageType to) { _finalElementalTo = Destination(to); return this; }
+    /// <summary>Redirects all remaining Physical damage to <paramref name="to"/> after standard conversion.</summary>
+    public DamageConversion SetFinalPhysicalTo(DamageType to) { _finalPhysicalTo = Destination(to); return this; }
+    /// <summary>Redirects all remaining Chaos damage to <paramref name="to"/> after standard conversion.</summary>
+    public DamageConversion SetFinalChaosTo(DamageType to) { _finalChaosTo = Destination(to); return this; }
 
     /// <summary>Unresolved "gain X% of Physical Damage as Extra Damage of a random Element" percentage.
     /// Real hits resolve this to one element via <see cref="ResolveRandomElement"/> or <see cref="WithRandomElement"/>;
@@ -412,13 +436,19 @@ public sealed class DamageConversion
     public int PhysicalRandomElementGain => _physicalRandomElementGain;
     /// <summary>Unresolved "X% of Physical Damage Converted to a random Element" percentage.</summary>
     public int PhysicalRandomElementConvert => _physicalRandomElementConvert;
-    public bool HasRandomElementGain => _physicalRandomElementGain > 0 || _physicalRandomElementConvert > 0;
+    /// <summary>Per-hit chance (percent) to gain <see cref="RandomElementChanceGainPercent"/> of Physical as extra
+    /// damage of a random element; rolled in <see cref="ResolveRandomElement"/>.</summary>
+    public int PhysicalRandomElementChance => _physicalRandomElementChance;
+    public int RandomElementChanceGainPercent => _randomElementChanceGain;
+    public bool HasRandomElementGain => _physicalRandomElementGain > 0 || _physicalRandomElementConvert > 0
+        || _physicalRandomElementChance > 0 || _physicalColdOrLightningGain > 0;
 
     public bool IsEmpty
     {
         get
         {
-            if (_physicalRandomElementGain != 0 || _physicalRandomElementConvert != 0) return false;
+            if (HasRandomElementGain
+                || HasRedirects) return false;
             for (int from = 0; from < 5; from++)
                 for (int to = 0; to < 5; to++)
                     if (_global[from, to] != 0 || _skill[from, to] != 0 || _gain[from, to] != 0) return false;
@@ -469,6 +499,16 @@ public sealed class DamageConversion
         return this;
     }
 
+    /// <summary>Add "<paramref name="chancePercent"/>% chance for Hits to gain <paramref name="gainPercent"/>% of Physical
+    /// Damage as Extra Damage of a random Element", rolled once per hit.</summary>
+    public DamageConversion AddPhysicalRandomElementChanceGain(int chancePercent, int gainPercent)
+    {
+        if (chancePercent <= 0 || gainPercent <= 0) return this;
+        _physicalRandomElementChance = Math.Min(100, _physicalRandomElementChance + chancePercent);
+        _randomElementChanceGain = Math.Max(_randomElementChanceGain, gainPercent);
+        return this;
+    }
+
     /// <summary>Add "convert <paramref name="percent"/>% of Physical Damage to a random Element".</summary>
     public DamageConversion AddPhysicalRandomElementConvert(int percent)
     {
@@ -477,8 +517,14 @@ public sealed class DamageConversion
         return this;
     }
 
-    /// <summary>Resolve any pending random-element conversion/gain onto one specific element (<see cref="DamageType.Fire"/>,
-    /// <see cref="DamageType.Cold"/>, or <see cref="DamageType.Lightning"/>) for a single hit.</summary>
+    public DamageConversion AddPhysicalColdOrLightningGain(int percent)
+    {
+        if (percent > 0)
+            _physicalColdOrLightningGain = (int)Math.Min((long)_physicalColdOrLightningGain + percent, int.MaxValue);
+        return this;
+    }
+
+    /// <summary>Resolve unrestricted random-element conversion and gain onto one element for a hit.</summary>
     public DamageConversion WithRandomElement(DamageType element)
     {
         if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0) return this;
@@ -492,13 +538,56 @@ public sealed class DamageConversion
             result.AddGlobal(DamageType.Physical, element, _physicalRandomElementConvert);
         if (_physicalRandomElementGain > 0)
             result.AddGain(DamageType.Physical, element, _physicalRandomElementGain);
+        result._physicalColdOrLightningGain = _physicalColdOrLightningGain;
+        CopyFinalRedirects(result);
         return result;
+    }
+
+    private void CopyFinalRedirects(DamageConversion target)
+    {
+        target._finalElementalTo = _finalElementalTo;
+        target._finalPhysicalTo = _finalPhysicalTo;
+        target._finalChaosTo = _finalChaosTo;
+    }
+
+    private bool HasRedirects => (_finalElementalTo | _finalPhysicalTo | _finalChaosTo) != 0;
+
+    // Each final rule can fire once per path, after normal conversion and gain. Consume the
+    // rule locally so a cycle can return to its starting type without repeating or affecting
+    // other paths. The three elements share one rule. History also includes intermediate types.
+    private DamageType RedirectFinal(DamageType type, out DamageTypeHistory visited)
+    {
+        byte physical = _finalPhysicalTo, elemental = _finalElementalTo, chaos = _finalChaosTo;
+        visited = DamageTypeHistory.None;
+        while (true)
+        {
+            byte destination;
+            switch (type)
+            {
+                case DamageType.Physical:
+                    destination = physical;
+                    physical = 0;
+                    break;
+                case DamageType.Chaos:
+                    destination = chaos;
+                    chaos = 0;
+                    break;
+                default:
+                    destination = elemental;
+                    elemental = 0;
+                    break;
+            }
+            if (destination == 0) return type;
+            type = (DamageType)(destination - 1);
+            visited |= DamageTypes.HistoryOf(type);
+        }
     }
 
     /// <summary>Roll a random element (Fire, Cold, or Lightning) for any pending random-element conversion and/or gain.</summary>
     public DamageConversion ResolveRandomElement(Random random)
     {
-        if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0) return this;
+        bool chanceHit = _physicalRandomElementChance > 0 && random.Next(100) < _physicalRandomElementChance;
+        if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0 && _physicalColdOrLightningGain <= 0 && !chanceHit) return this;
         var result = new DamageConversion();
         Array.Copy(_global, result._global, _global.Length);
         Array.Copy(_skill, result._skill, _skill.Length);
@@ -511,8 +600,20 @@ public sealed class DamageConversion
         };
         if (_physicalRandomElementConvert > 0)
             result.AddGlobal(DamageType.Physical, RollElement(random), _physicalRandomElementConvert);
+        DamageType gainElement = DamageType.Fire;
         if (_physicalRandomElementGain > 0)
-            result.AddGain(DamageType.Physical, RollElement(random), _physicalRandomElementGain);
+        {
+            gainElement = RollElement(random);
+            result.AddGain(DamageType.Physical, gainElement, _physicalRandomElementGain);
+        }
+        if (_physicalColdOrLightningGain > 0)
+            result.AddGain(DamageType.Physical, random.Next(2) == 0 ? DamageType.Cold : DamageType.Lightning,
+                _physicalColdOrLightningGain);
+        // The chance-based gain shares the always-on gain's element when both apply.
+        if (chanceHit)
+            result.AddGain(DamageType.Physical,
+                _physicalRandomElementGain > 0 ? gainElement : RollElement(random), _randomElementChanceGain);
+        CopyFinalRedirects(result);
         return result;
     }
 
@@ -536,8 +637,22 @@ public sealed class DamageConversion
         Array.Copy(_skill, copy._skill, _skill.Length);
         Array.Copy(_gain, copy._gain, _gain.Length);
         copy._physicalRandomElementGain = _physicalRandomElementGain;
+        copy._physicalColdOrLightningGain = _physicalColdOrLightningGain;
         copy._physicalRandomElementConvert = _physicalRandomElementConvert;
+        copy._physicalRandomElementChance = _physicalRandomElementChance;
+        copy._randomElementChanceGain = _randomElementChanceGain;
+        CopyFinalRedirects(copy);
         return copy;
+    }
+
+    double ProjectedGainPercent(int from, int to)
+    {
+        double gain = _gain[from, to];
+        if (from != (int)DamageType.Physical) return gain;
+        var destination = (DamageType)to;
+        if (DamageTypes.IsElemental(destination)) gain += _physicalRandomElementGain / 3.0;
+        if (destination is DamageType.Cold or DamageType.Lightning) gain += _physicalColdOrLightningGain / 2.0;
+        return gain;
     }
 
     // Shared coefficient calculation only. Apply retains its original quantity accumulation and floating order.
@@ -576,8 +691,8 @@ public sealed class DamageConversion
 
     /// <summary>
     /// Trace raw conversion/gain quantities without applying damage modifiers. A path retains every visited type,
-    /// including intermediate elemental types after conversion to chaos. Merge only matching history/final-type
-    /// pairs: at most 31 nonempty histories exist because conversions only move forward through five types.
+    /// including intermediate elemental types after conversion to chaos. The forward pass has at most 31 nonempty histories.
+    /// Final rules then extend each path independently, including paths that return to their starting type.
     /// </summary>
     public IReadOnlyList<DamageConversionPath> Trace(DamagePacket packet)
     {
@@ -603,16 +718,22 @@ public sealed class DamageConversion
                     if (converted[to] != 0)
                         incoming[to, nextHistory] = incoming[to, nextHistory].Add(
                             new(range.Min * converted[to] / 100.0, range.Max * converted[to] / 100.0));
-                    double gainPct = _gain[from, to];
-                    if (from == (int)DamageType.Physical && _physicalRandomElementGain > 0 && DamageTypes.IsElemental((DamageType)to))
-                        gainPct += _physicalRandomElementGain / 3.0;
-                    double gained = gainPct / 100.0;
+                    double gained = ProjectedGainPercent(from, to) / 100.0;
                     if (gained != 0)
                         incoming[to, nextHistory] = incoming[to, nextHistory].Add(
                             new(range.Min * gained, range.Max * gained));
                 }
             }
             from++;
+        }
+        if (HasRedirects)
+        {
+            for (int i = 0; i < result.Count; i++)
+            {
+                var p = result[i];
+                var dst = RedirectFinal(p.Type, out var visited);
+                result[i] = new(dst, p.History | visited, p.Range);
+            }
         }
         return result.AsReadOnly();
     }
@@ -633,14 +754,17 @@ public sealed class DamageConversion
             double max = source.Max + incomingMax[from];
 
             var converted = NormalizedConversions(from, out double kept);
-            result[from] = new DamageRange(min * kept, max * kept);
+            var remaining = new DamageRange(min * kept, max * kept);
+            if (HasRedirects)
+            {
+                int destination = (int)RedirectFinal(type, out _);
+                result[destination] = result[destination].Add(remaining);
+            }
+            else result[from] = remaining;
 
             for (int to = from + 1; to < 5; to++)
             {
-                double gainPct = _gain[from, to];
-                if (from == (int)DamageType.Physical && _physicalRandomElementGain > 0 && DamageTypes.IsElemental((DamageType)to))
-                    gainPct += _physicalRandomElementGain / 3.0;
-                double gained = gainPct / 100.0;
+                double gained = ProjectedGainPercent(from, to) / 100.0;
                 if (converted[to] != 0)
                 {
                     incomingMin[to] += min * converted[to] / 100.0;

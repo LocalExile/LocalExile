@@ -11,6 +11,17 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     IReadOnlyList<string>? SeenRoutes = null, DelveMine.Plan? LastScene = null, IReadOnlyList<uint>? SceneSeeds = null,
     int NikoDepth = 0)
 {
+    static readonly string[] DelvePackMultiplierInputs = ["depth"];
+
+    static double ComputeDelvePackMultiplier(int depth)
+    {
+        double code = 1d + Math.Max(0L, (long)depth - 1L) / 100d;
+        if (!Quantities.HasOverrides) return code;
+        var value = Quantities.OfDouble("wave18_delve_pack_mult_live", code, DelvePackMultiplierInputs,
+            [depth]);
+        return Math.Clamp(value, 0, int.MaxValue);
+    }
+
     public const string Key = "delve.mine.v1";
     public sealed record Edge(Point A, Point B);
     public readonly record struct Point(int X, int Y)
@@ -44,7 +55,8 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public static bool Change(ISavedData account, Func<DelveMine, DelveMine?> change) => account.Change(Key, old =>
         change(Parse(old)) is { } next ? JsonSerializer.Serialize(next) : null);
 
-    public sealed record DepthScale(byte Level, int SulphiteCost, MonsterModSet? EncounterMods);
+    public sealed record DepthScale(byte Level, int SulphiteCost, MonsterModSet? EncounterMods,
+        int DarknessResistance = 0, int LightRadius = 0);
     static DepthScale[] Depths = [];
 
     internal static void LoadDepthScaling()
@@ -58,14 +70,15 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
                     [MonsterModCatalog.MapHiddenLifeStat] = life,
                     [MonsterModCatalog.MapHiddenDamageStat] = damage,
                 }));
-            return new DepthScale((byte)row.Int("MonsterLevel"), row.Int("SulphiteCost"), mods);
+            return new DepthScale((byte)row.Int("MonsterLevel"), row.Int("SulphiteCost"), mods,
+                row.Int("DarknessResistance"), row.Int("LightRadius"));
         })];
     }
 
     public static DepthScale Scaling(int depth) => Depths[Math.Clamp(depth - 1, 0, Depths.Length - 1)];
     public static int FirstDepthCost => Depths.Length > 0 ? Math.Max(1, Depths[0].SulphiteCost) : 1;
     public static byte MonsterLevel(int depth) => Scaling(depth).Level;
-    public static double PackMultiplier(int depth) => 1 + Math.Max(0L, (long)depth - 1) / 100.0;
+    public static double PackMultiplier(int depth) => ComputeDelvePackMultiplier(depth);
 
     internal bool CanExtendNikoTunnel => Pending is null && LastScene is null
         && Current.X == 2 && Current.Depth == Math.Max(1, NikoDepth)
@@ -162,5 +175,29 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
         return blocks.OrderBy(b => Math.Abs((long)b.Key.BlockX - current.BlockX) + Math.Abs((long)b.Key.BlockY - current.BlockY))
             .Take(ushort.MaxValue).OrderBy(b => b.Value != 0).Select(b => new InstanceDelve.Cell(unchecked((ushort)b.Key.BlockX),
                 unchecked((ushort)b.Key.BlockY), b.Value, 0, 0)).ToArray();
+    }
+
+    /// <summary>Incremental chart cells for S→C 0x0240 (dispatcher case 0xb5 upserts blocks into the client map):
+    /// only the block(s) touched by <paramref name="touched"/> and their immediate 8-neighbor halo.</summary>
+    public IReadOnlyList<InstanceDelve.Cell> DeltaChart(IReadOnlyList<Point> touched)
+    {
+        var allMasks = new Dictionary<(int BlockX, int BlockY), ulong>();
+        foreach (var p in Opened)
+        {
+            var wire = p.Wire; var block = (wire.BlockX, wire.BlockY);
+            allMasks[block] = allMasks.GetValueOrDefault(block) | (p == new Point(2, 0) ? 0 : 1UL << (wire.CellY * 8 + wire.CellX));
+        }
+        var dirty = new HashSet<(int BlockX, int BlockY)>();
+        foreach (var p in touched)
+        {
+            var w = p.Wire;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (w.BlockY + dy >= 0) dirty.Add((w.BlockX + dx, w.BlockY + dy));
+        }
+        return dirty
+            .OrderBy(b => allMasks.GetValueOrDefault(b) != 0)
+            .Select(b => new InstanceDelve.Cell(unchecked((ushort)b.BlockX), unchecked((ushort)b.BlockY), allMasks.GetValueOrDefault(b), 0, 0))
+            .ToArray();
     }
 }

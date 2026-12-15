@@ -1,6 +1,31 @@
 public static partial class Game
 {
     const ushort MalignantMadnessBuff = 983;
+    const int MaddeningPresenceRadius = 30;
+    sealed record MaddeningPresence(GameArea Area, double Until);
+    static readonly RuleTable<Player, MaddeningPresence> MaddeningPresenceOf = new();
+
+    static void GainMaddeningPresenceOnKill(Player player, SpawnedMonster victim, double now)
+    {
+        if (victim.Rarity is not (GameServer.Core.Protocol.Instance.MonsterRarity.Rare or GameServer.Core.Protocol.Instance.MonsterRarity.Unique) || player.PlayerLife == 0) return;
+        int durationMs = PlayerStatValues(player).GetValueOrDefault(Stat.GainDebilitatingPresenceMsOnKillVsRareOrUniqueEnemy);
+        if (durationMs <= 0) return;
+        MaddeningPresenceOf.AddOrUpdate(player, new(player.Area, now + durationMs / 1000d));
+        PresentNearby(player);
+    }
+
+    static bool MaddeningPresenceActive(Player player, double now)
+    {
+        if (!MaddeningPresenceOf.TryGetValue(player, out var presence)) return false;
+        if (player.PlayerLife > 0 && ReferenceEquals(player.Area, presence.Area) && now < presence.Until)
+        {
+            // A stationary pack may have no more zone changes. Re-arm after any earlier presentation or refresh.
+            PresentIn(player, presence.Until - now);
+            return true;
+        }
+        MaddeningPresenceOf.Remove(player);
+        return false;
+    }
     const string MalignantMadnessKey = "MalignantMadness";
     static readonly IReadOnlyDictionary<uint, int> MalignantMadnessStats = new Dictionary<uint, int>
     {
@@ -12,7 +37,9 @@ public static partial class Game
     {
         public readonly GameArea Area = area;
         public readonly Dictionary<(Player Caster, ushort Skill), double> ReadyAt = [];
+        public readonly HashSet<Player> NearbyPresence = [];
         public bool Applied;
+        public AreaTimer? HitExpiry;
 
         public void Present(SpawnedMonster monster, bool active)
         {
@@ -35,9 +62,15 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, MalignantMadnessState> MalignantMadness = new();
 
-    static double StepMalignantMadnessLocked(Player player, SpawnedMonster monster, CurseAura[] auras, double now, bool living)
+    static double StepMalignantMadnessLocked(Player player, SpawnedMonster monster, CurseAura[] auras, double now, bool living, bool presence)
     {
         MalignantMadness.TryGetValue(monster, out var state);
+        if (presence)
+        {
+            state ??= MalignantMadness.GetValue(monster, _ => new(player.Area));
+            state.NearbyPresence.Add(player);
+        }
+        else state?.NearbyPresence.Remove(player);
         if (state is null && auras.Length == 0) return double.PositiveInfinity;
 
         bool Covers(CurseAura aura) => living && aura.MadnessSeconds > 0
@@ -61,16 +94,30 @@ public static partial class Game
         return wake;
     }
 
+    static void InflictMalignantMadness(GameArea area, SpawnedMonster monster, double now)
+    {
+        var state = MalignantMadness.GetValue(monster, _ => new(area));
+        if (state.HitExpiry is null)
+            state.HitExpiry = area.Timers.After(area.Frame, AreaDelayFrames(4), _ =>
+            {
+                state.HitExpiry = null;
+                RefreshMalignantMadness(monster, state, area.Time);
+            }, source: CombatLifetime);
+        else state.HitExpiry.EndFrame = area.Frame + AreaDelayFrames(4);
+        RefreshMalignantMadness(monster, state, now);
+    }
+
     static void RefreshMalignantMadness(SpawnedMonster monster, MalignantMadnessState state, double now)
     {
         state.Present(monster, monster.Hostile && !monster.Dead && monster.Life > 0
-            && state.ReadyAt.Values.Any(ready => ready <= now));
-        if (state.ReadyAt.Count == 0) MalignantMadness.Remove(monster);
+            && (state.HitExpiry is not null || state.NearbyPresence.Count > 0 || state.ReadyAt.Values.Any(ready => ready <= now)));
+        if (state.HitExpiry is null && state.ReadyAt.Count == 0 && state.NearbyPresence.Count == 0) MalignantMadness.Remove(monster);
     }
 
     static void ForgetMalignantMadnessSource(Player player, SpawnedMonster monster, double now)
     {
         if (!MalignantMadness.TryGetValue(monster, out var state)) return;
+        state.NearbyPresence.Remove(player);
         foreach (var key in state.ReadyAt.Keys)
             if (key.Caster == player) state.ReadyAt.Remove(key);
         RefreshMalignantMadness(monster, state, now);

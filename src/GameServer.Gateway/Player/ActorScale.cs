@@ -10,6 +10,8 @@ public static class ActorScale
     // Saturate size inputs at each source dictionary boundary; unrelated aggregation keeps its existing semantics.
     public static int Add(uint key, int a, int b) => IsInput(key) ? Saturate((long)a + b) : unchecked(a + b);
 
+    static readonly string[] DeriveInputs = ["raw", "capped", "permyriad", "limit"];
+
     public static int Derive(int raw, int capped = 0, int permyriad = 0, int limit = 100)
     {
         // Preserve SSE order: float(permyriad)/100, then raw, then capped, then signed half and truncation.
@@ -20,7 +22,9 @@ public static class ActorScale
         // Define the native conversion's out-of-int domain by saturation, before the native lower/upper bounds.
         int rounded = (int)Math.Clamp(Math.Truncate((double)value), int.MinValue, int.MaxValue);
         int result = Math.Max(-99, rounded);
-        return limit == 0 ? result : Math.Min(result, limit);
+        int code = limit == 0 ? result : Math.Min(result, limit);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("actor_scale_derive", code, DeriveInputs, [raw, capped, permyriad, limit]), int.MinValue, int.MaxValue);
     }
 
     public static void Project(StatMap snapshot, IEnumerable<(uint Key, int Value)> cosmetics)

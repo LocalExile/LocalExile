@@ -56,7 +56,7 @@ public static partial class Game
         int effect = spell.Effect;
         if (!catalog.IsSpell(effect) || catalog.IsInstant(effect) || catalog.IsBrand(effect)
             || catalog.HasType(effect, "Vaal") || catalog.HasType(effect, "Triggered")
-            || IsTotemSkill(player, skill) || TriggerOnlyReason(spell) is not null
+            || IsTotemSkill(player, skill) || TriggerOnlyReason(player, spell) is not null
             || PlacedKind(spell) != (false, false)
             || !GhorrSpellHasNonAilmentDamage(catalog, spell))
             return null;

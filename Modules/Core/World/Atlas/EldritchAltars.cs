@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 using static Program;
 
@@ -444,7 +446,7 @@ public static class EldritchAltars
 
     /// <summary>Rolls two Eldritch Altar options (Choice 1 = Top, Choice 2 = Bottom) honoring Atlas passives:
     /// <c>Eldritch Gaze</c> (extra downside + increased upside effect), <c>Wrath of the Cosmos</c> (increased
-    /// Searing Exarch downside effect + chance for extra upside), and extra upside/downside altar stats.</summary>
+    /// Searing Exarch downside effect on options with an extra upside), and extra upside/downside altar stats.</summary>
     public static (AltarOption Choice1, AltarOption Choice2)? RollAltarChoices(
         PrimordialBoss boss, bool hardMode, bool allowBossTarget, IReadOnlyDictionary<uint, int>? areaStats, Random rng)
     {
@@ -495,8 +497,8 @@ public static class EldritchAltars
 
             usedModRows.Add(primaryDown.ModRow);
             usedModRows.Add(primaryUp.ModRow);
-            downsides.Add(RollValues(primaryDown, exarchDownsideEffectPct, rng));
-            upsides.Add(RollValues(primaryUp, upsideEffectPct, rng));
+            downsides.Add(RollValues(primaryDown, rng));
+            upsides.Add(RollValues(primaryUp, rng));
 
             // Eldritch Gaze / map_primordial_altar_extra_downside: add extra downside(s) of the same target type.
             for (int e = 0; e < Math.Min(extraDownsides, 2); e++)
@@ -504,7 +506,7 @@ public static class EldritchAltars
                 if (PickChoice(downsidePool, usedModRows, rng) is { } extraDown)
                 {
                     usedModRows.Add(extraDown.ModRow);
-                    downsides.Add(RollValues(extraDown, exarchDownsideEffectPct, rng));
+                    downsides.Add(RollValues(extraDown, rng));
                 }
             }
 
@@ -514,7 +516,7 @@ public static class EldritchAltars
                 if (PickChoice(upsidePool, usedModRows, rng) is { } extraUp)
                 {
                     usedModRows.Add(extraUp.ModRow);
-                    upsides.Add(RollValues(extraUp, upsideEffectPct, rng));
+                    upsides.Add(RollValues(extraUp, rng));
                 }
             }
 
@@ -524,7 +526,7 @@ public static class EldritchAltars
                 if (downsides.Count < 3 && PickChoice(downsidePool, usedModRows, rng) is { } bonusDown)
                 {
                     usedModRows.Add(bonusDown.ModRow);
-                    downsides.Add(RollValues(bonusDown, exarchDownsideEffectPct, rng));
+                    downsides.Add(RollValues(bonusDown, rng));
                 }
                 if (upsides.Count < 3)
                 {
@@ -533,11 +535,15 @@ public static class EldritchAltars
                     if (PickChoice(otherPool, usedModRows, rng) is { } bonusUp)
                     {
                         usedModRows.Add(bonusUp.ModRow);
-                        upsides.Add(RollValues(bonusUp, upsideEffectPct, rng));
+                        upsides.Add(RollValues(bonusUp, rng));
                     }
                 }
             }
 
+            // Wrath of the Cosmos scales only options that actually gained a second upside.
+            // Roll values in their original order so this condition cannot change later picks.
+            if (upsides.Count > 1) ScaleValues(downsides, exarchDownsideEffectPct);
+            ScaleValues(upsides, upsideEffectPct);
             return new AltarOption(target, downsides, upsides);
         }
 
@@ -580,18 +586,27 @@ public static class EldritchAltars
         return pool.Last(p => !exclude.Contains(p.ModRow));
     }
 
-    static RolledMod RollValues(AltarModDef def, int effectPlusPct, Random rng)
+    static RolledMod RollValues(AltarModDef def, Random rng)
     {
         int[] values = new int[def.Stats.Count];
         for (int i = 0; i < def.Stats.Count; i++)
         {
             var (_, min, max) = def.Stats[i];
-            int v = min == max ? min : rng.Next(min, max + 1);
-            if (effectPlusPct != 0 && !(min == 1 && max == 1))
-                v = (int)Math.Clamp((long)v * (100L + effectPlusPct) / 100L, int.MinValue, int.MaxValue);
-            values[i] = v;
+            values[i] = min == max ? min : rng.Next(min, max + 1);
         }
         return new RolledMod(def, values);
+    }
+
+    static void ScaleValues(List<RolledMod> rolls, int effectPlusPct)
+    {
+        if (effectPlusPct == 0) return;
+        foreach (var roll in rolls)
+            for (int i = 0; i < roll.StatValues.Length; i++)
+            {
+                if (roll.Def.Stats[i] is (_, 1, 1)) continue;
+                long changed = roll.StatValues[i] * (100L + effectPlusPct) / 100;
+                roll.StatValues[i] = (int)Math.Clamp(changed, int.MinValue, int.MaxValue);
+            }
     }
 
     // ---- Altar Spawning on Eldritch Pack Kills ----
@@ -606,8 +621,8 @@ public static class EldritchAltars
         if (ctx is null) return;
         if (!EldritchInfluence.IsEldritchMonster(ctx, monster.ObjectId, monster.VarietyId)) return;
 
-        // Advance story non-boss step on Eldritch monster kill (once per instance).
-        await EldritchInfluence.OnEldritchMonsterKilled(player, ctx, monster);
+        // Advance story non-boss step and repeatable 28-map witness on first influenced pack engagement.
+        await EldritchInfluence.OnEldritchMonsterKilled(player, ctx, monster, peers);
 
         // Decrement remaining count in this monster's Eldritch pack and roll Altar spawn on pack completion
         // (or periodic kill threshold if monster was not tracked by pack index).
@@ -708,6 +723,8 @@ public static class EldritchAltars
             await global::Game.SendWorldCreate(player, altar.EntityId, createPacket,
                 $"0x02bb replay {ctx.Boss} Eldritch Altar 0x{altar.EntityId:x} (activated={altar.Activated})");
         }
+        if (Volatile.Read(ref ctx.AltarsActivated) > 0 && BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot) is { } areaStatsPacket)
+            await Send(player, areaStatsPacket, $"0x019d AreaStats replay (altars={ctx.AltarsActivated})");
     }
 
     // ---- Handling C→S 0x028e (SelectEldritchAltar) ----
@@ -809,6 +826,7 @@ public static class EldritchAltars
             ApplyCombatStatsToMonsters(player, ctx, bossCombatSnapshot, isBoss: true);
 
         byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
+        byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot);
         var livePeers = InstanceClients(player).Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent).ToList();
         await global::Game.SendToAreaMembers(livePeers, async peer =>
         {
@@ -824,6 +842,9 @@ public static class EldritchAltars
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
             try
             {
+                if (areaStatsPacket is not null)
+                    await Send(peer, areaStatsPacket.ToArray(),
+                        $"0x019d AreaStats live update (altar #{ctx.AltarsActivated})");
                 await Send(peer, hudPacket.ToArray(),
                     $"0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar #{ctx.AltarsActivated})");
                 if (playerStatsChanged)
@@ -881,6 +902,25 @@ public static class EldritchAltars
             return BuildHudPacketLocked(ctx);
     }
 
+    static byte[]? BuildLiveAreaStatsPacket(Player player, IReadOnlyDictionary<uint, int>? playerDropStats)
+    {
+        if (player.Instance is null) return null;
+        var primary = new Dictionary<uint, int>(player.Instance.AreaStats(() => global::Game.AreaLeagueStats(player)));
+        var secondary = new Dictionary<uint, int>(player.Instance.AreaDisplayStats(() => new Dictionary<uint, int>()));
+        if (playerDropStats is { Count: > 0 })
+        {
+            foreach (var (statId, value) in playerDropStats)
+            {
+                if (value == 0) continue;
+                primary[statId] = (int)Math.Clamp((long)primary.GetValueOrDefault(statId) + value, int.MinValue, int.MaxValue);
+                secondary[statId] = (int)Math.Clamp((long)secondary.GetValueOrDefault(statId) + value, int.MinValue, int.MaxValue);
+            }
+        }
+        return InstanceProtocol.AreaStats(
+            [.. primary.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value))],
+            [.. secondary.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value))]);
+    }
+
     static byte[] BuildHudPacketLocked(EldritchInfluence.InstanceContext ctx) =>
         InstanceRulesets.PrimordialAltarHud(
             [.. ctx.PlayerUpsides.Select(m => m.ToHudMod())],
@@ -891,6 +931,48 @@ public static class EldritchAltars
             [.. ctx.BossDownsides.Select(m => m.ToHudMod())]);
 
     // ---- Live Gameplay Hooks (Player Stats, Incoming Damage, Drops) ----
+
+    static readonly ConditionalWeakTable<Player, double[]> HitGroundCooldowns = new();
+
+    internal static void DropGroundOnPlayerHit(Player player, uint attackerId, SpawnedMonster attacker, double now)
+    {
+        if (!attacker.Hostile || EldritchInfluence.ContextOf(player) is not { } context || context.AltarsActivated == 0) return;
+        int chilled, shocked, burning;
+        lock (context.Gate)
+        {
+            chilled = context.ActivePlayerStats.GetValueOrDefault(Stat.EnemiesHittingYouDropChilledGroundPct);
+            shocked = context.ActivePlayerStats.GetValueOrDefault(Stat.EnemiesHittingYouDropShockedGroundPct);
+            burning = context.ActivePlayerStats.GetValueOrDefault(Stat.EnemiesHittingYouDropBurningGroundPct);
+        }
+        if (chilled <= 0 && shocked <= 0 && burning <= 0) return;
+
+        var cooldowns = HitGroundCooldowns.GetValue(player, static _ => new double[3]);
+        TryDrop(0, chilled, "Ice", Stat.ActionSpeedMinusPctFromChill, 10);
+        TryDrop(1, shocked, "Lightning", Stat.BaseDamageTakenPlusPctFromShock, 15);
+        if (burning > 0)
+        {
+            // The chance stat does not specify fire damage. Use the attacker's base damage for the ground's DPS.
+            int damagePerMinute = (int)(60 * Math.Clamp(attacker.Attack?.Damage.MaxTotal ?? 1, 1, int.MaxValue / 60));
+            TryDrop(2, burning, "Fire", Stat.BaseFireDamageTakenPerMinute, damagePerMinute);
+        }
+
+        void TryDrop(int index, int chance, string type, uint stat, int value)
+        {
+            if (chance <= 0 || now < cooldowns[index]
+                || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)
+                || global::Game.GroundKindOf(type) is not { ArtCells: > 0 } ground) return;
+            cooldowns[index] = now + 2.0;
+            var at = attacker.Walk.Position(now);
+            // The hit identifies the dropping enemy and its position before the shared ground object is admitted.
+            // Use the three-second lifetime of the corresponding altar death-ground effects.
+            player.Area.Defer(area =>
+            {
+                if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
+                    _ = global::Game.PlaceHostileGround(player, attackerId, ground,
+                        new Dictionary<uint, int> { [stat] = value }, at, ground.ArtCells, 3.0);
+            });
+        }
+    }
 
     /// <summary>Applies active Player Eldritch Altar downside stats to the character's stat sheet in that map.</summary>
     public static void ApplyPlayerStats(StatSheet sheet)

@@ -84,14 +84,12 @@ public static class DeliriumVolatiles
         public double RemoveAt { get; set; }
     }
 
-    public sealed class CoreEntry(uint id, double speed, double armAt, double fuseAt, MonsterAttack attack, double radius)
+    public sealed class CoreEntry(uint id, double speed, double armAt, double fuseAt)
     {
         public uint Id { get; } = id;
         public double Speed { get; } = speed;
         public double ArmAt { get; set; } = armAt;
         public double FuseAt { get; set; } = fuseAt;
-        public MonsterAttack Attack { get; } = attack;
-        public double Radius { get; } = radius;
         public double NextMoveAt { get; set; }
     }
 
@@ -107,15 +105,15 @@ public static class DeliriumVolatiles
 
     public sealed class VolatileState
     {
-        public List<PodEntry> Pods { get; } = [];
-        public List<CoreEntry> Cores { get; } = [];
-        public List<uint> AmbientIds { get; } = [];
-        public List<VanishEntry> Vanishes { get; } = [];
+        public List<PodEntry> Pods { get; init; } = [];
+        public List<CoreEntry> Cores { get; init; } = [];
+        public List<uint> AmbientIds { get; init; } = [];
+        public List<VanishEntry> Vanishes { get; init; } = [];
         public double NextPodSpawnAt { get; set; }
         public int TotalPodsSpawned { get; set; }
         public int TotalAmbientSpawned { get; set; }
         public int TotalVanishesSpawned { get; set; }
-        public bool Spawning { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore] public bool Spawning { get; set; }
     }
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
@@ -192,7 +190,9 @@ public static class DeliriumVolatiles
             ? to
             : ((int)Math.Round(from.X + (to.X - from.X) * stepDist / d),
                (int)Math.Round(from.Y + (to.Y - from.Y) * stepDist / d));
-        return layout.WalkableFor(raw.Item1, raw.Item2, 0) ? raw : layout.Near(raw);
+        if (layout.WalkableFor(raw.Item1, raw.Item2, 0)) return raw;
+        var near = layout.Near(raw);
+        return layout.WalkableFor(near.X, near.Y, 0) ? near : from;
     }
 
     /// <summary>Builds the level-scaled <c>AfflictionVolatileSuicideExplosion</c> attack (50% physical converted to fire).</summary>
@@ -266,7 +266,10 @@ public static class DeliriumVolatiles
     static Task<uint> SpawnDoodadMonster(Player player, DeliriumMirrorEncounter.MirrorState state, string path,
         int x, int y, byte level, GrantedSkill[]? ownedSkills, Action<uint, SpawnedMonster> onSpawn)
     {
-        if (!Current(player) || Monsters.Find(path) is not { Supported: true } rawVariety) return Task.FromResult(0u);
+        // Established placement bypasses the monster placement solver. Near returns the
+        // probe unchanged when no floor exists around it, even outside the map.
+        if (!Current(player) || !player.Layout.WalkableFor(x, y, 1) || player.Barrier.Contains((x, y))
+            || Monsters.Find(path) is not { Supported: true } rawVariety) return Task.FromResult(0u);
         var variety = rawVariety with { StateMachine = PodStates(rawVariety.StateMachine) };
         // friendly: true + instanceOwned: true marks scenery Hostile=false (excluded from /remaining)
         // while keeping IsMinion=false and recording origins on Instance.World.MonsterOrigins for re-entry replay.
@@ -274,7 +277,15 @@ public static class DeliriumVolatiles
             friendly: true, unrisen: false, scripted: true, nonBlocking: true, instanceOwned: true, log: false,
             extraStats: InvulnerableClientStats(), ownedSkills: ownedSkills,
             placement: MonsterPlacement.Established,
-            shape: o => o with { Blocking = false },
+            // The Faridun OT reads both numbers before its visible state. Keep the terrain height and
+            // choose one of the eight attached anomalies once, without consuming the pack RNG.
+            shape: o => o with
+            {
+                Blocking = false,
+                Variables = variety.Row is 8512 or 8513 or 8514
+                    ? [EntityVariable.Int("RandomHeightOffset", 0), EntityVariable.Int("RandomNumber", o.AnimationSeed % 8)]
+                    : o.Variables,
+            },
             ownedCurrent: () => Current(player) && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
             owned: (id, m) =>
             {
@@ -366,7 +377,7 @@ public static class DeliriumVolatiles
             int radius = 18 + rng.Next(26);
             var center = player.Layout.Near((anchor.X + (int)Math.Round(Math.Cos(angle) * radius),
                 anchor.Y + (int)Math.Round(Math.Sin(angle) * radius)));
-            if (!state.IsCellInFog(center.X, center.Y)) continue;
+            if (!player.Layout.WalkableFor(center.X, center.Y, 1) || !state.IsCellInFog(center.X, center.Y)) continue;
 
             for (int p = 0; p < podsPerCluster; p++)
             {
@@ -420,12 +431,12 @@ public static class DeliriumVolatiles
     public static async Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
         int x, int y, byte level, double now)
     {
-        if (!Current(player) || Monsters.Find(VolatilePath) is not { Supported: true } rawVariety) return 0;
+        if (!Current(player) || !player.Layout.WalkableFor(x, y, 0)
+            || Monsters.Find(VolatilePath) is not { Supported: true } rawVariety) return 0;
         var states = rawVariety.StateMachine;
         if (states is not null && states.IndexOf("invisible") >= 0) states = states.Set("invisible", 0);
         var variety = rawVariety with { StateMachine = states, AggroRange = Math.Max(135, rawVariety.AggroRange) };
         double speed = variety.MovementSpeed > 0 ? variety.MovementSpeed : 24.0;
-        var (attack, blastRadius) = BuildVolatileAttack(player, variety, level);
         uint spawnedId = await SpawnMonster(player, variety, level, MonsterRarity.Normal, x, y,
             unrisen: false, scripted: true, nonBlocking: true, log: false,
             extraStats: InvulnerableClientStats(),
@@ -443,7 +454,7 @@ public static class DeliriumVolatiles
                 lock (state)
                 {
                     if (state.Stage != DeliriumMirrorEncounter.MirrorStage.Active) return;
-                    state.Volatiles.Cores.Add(new(id, speed, now + VolatileArmSeconds, now + VolatileFuseSeconds, attack, blastRadius));
+                    state.Volatiles.Cores.Add(new(id, speed, now + VolatileArmSeconds, now + VolatileFuseSeconds));
                 }
             });
         return spawnedId;
@@ -657,6 +668,7 @@ public static class DeliriumVolatiles
             int ox = spawnCount == 1 ? 0 : (i == 0 ? -2 : 2);
             (int X, int Y) raw = (pod.X + ox, pod.Y);
             var spot = player.Layout.WalkableFor(raw.X, raw.Y, 0) ? raw : player.Layout.Near(raw);
+            if (!player.Layout.WalkableFor(spot.X, spot.Y, 0)) spot = (pod.X, pod.Y);
             await SpawnVolatileCoreAt(player, state, spot.X, spot.Y, level, now);
         }
     }
@@ -679,11 +691,14 @@ public static class DeliriumVolatiles
             ],
             $"0x01b1 AfflictionVolatile 0x{core.Id:x} detonates");
 
-        var instance = player.Instance;
-        foreach (var member in AliveClients(player).ToArray())
+        // Only the fuse and movement clocks cross a reload. Resolve the attack from the surviving actor.
+        if (cm.Variety is { } variety)
         {
-            await MonsterDetachedAreaHit(member, core.Id, cm, core.Attack, at, core.Radius, cm.NextSequence(),
-                () => CurrentGameWork && ReferenceEquals(member.Instance, instance) && !member.Closed && !member.LeavingArea);
+            var instance = player.Instance;
+            var (attack, radius) = BuildVolatileAttack(player, variety, cm.Level);
+            foreach (var member in AliveClients(player).ToArray())
+                await MonsterDetachedAreaHit(member, core.Id, cm, attack, at, radius, cm.NextSequence(),
+                    () => CurrentGameWork && ReferenceEquals(member.Instance, instance) && !member.Closed && !member.LeavingArea);
         }
 
         RemoveEntity(player, core.Id);

@@ -3,6 +3,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] AilmentDoubleChanceInputs = ["per_ailment_pct", "ailment_count"];
+
     const uint PhysicalVsIgnited = Stat.PhysicalDamagePlusPctVsIgnitedEnemies;
     public const uint DamageVsLowLifePerFrenzy = Stat.DamagePlusPctVsEnemiesOnLowLifePerFrenzyCharge;
     public const uint TinctureDamageVsLowLife = Stat.TincturedWeaponDamagePlusPctVsEnemiesThatAreOnLowLife;
@@ -13,8 +15,12 @@ public static partial class Game
     {
         int perAilment = stats.GetValueOrDefault(Stat.AilmentTypesApplyEnemyChanceToDealDoubleDamagePctAgainstSelf);
         if (perAilment == 0 || rolls.DoubleDamageChance >= 100) return rolls;
-        return rolls with { DoubleDamageChance = ActorScale.Saturate((long)rolls.DoubleDamageChance
-            + (long)perAilment * AilmentTypesInflicted(target, source, at)) };
+        int inflicted = AilmentTypesInflicted(target, source, at);
+        long bonus = (long)perAilment * inflicted;
+        if (Quantities.HasOverrides)
+            bonus = (long)Math.Clamp(Quantities.Of("ailment_types_double_damage_chance", bonus, AilmentDoubleChanceInputs,
+                [perAilment, inflicted]), -uint.MaxValue, uint.MaxValue);
+        return rolls with { DoubleDamageChance = ActorScale.Saturate((long)rolls.DoubleDamageChance + bonus) };
     }
 
     // Use the target's life before this contact for both damage and the shared critical roll.
@@ -72,7 +78,8 @@ public static partial class Game
         || get(Stat.GladiatorDamagePlusPctFinalAgainstEnemiesOnLowLifeWhileWieldingAxe) != 0;
 
     static bool HasConditionalHitDamage(SupportedHitInputs inputs) => HasLowLifeDamage(inputs.Get)
-        || inputs.Melee && inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+        || inputs.Melee && (inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+            || inputs.Get(Stat.CloseCombatDamageToCloseRangePlusPct) != 0)
         || inputs.Attack && !inputs.Secondary && inputs.Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
         || HasContactDamage(inputs.Get)
         || TargetStateModifiers.HasAnyHitModifier(inputs.Get, inputs.WeaponStats);
@@ -82,7 +89,12 @@ public static partial class Game
         TargetStateSnapshot.From(target, at, player.Id, blinded: blinded,
             burning: BurningTarget(player, target, at),
             nearby: nearby,
-            onConsecratedGround: EnemyOnConsecratedGround(player, targetId));
+            onConsecratedGround: EnemyOnConsecratedGround(player, targetId)) with
+        {
+            League = LeagueFor(player),
+            AttackerHasLowerLifePercentage = player.PlayerLife > 0 && player.PlayerMaxLife > 0 && target.MaxLife > 0
+                && (ulong)player.PlayerLife * target.MaxLife < (ulong)target.Life * player.PlayerMaxLife,
+        };
 
     static bool InCloseRange(Player player, SpawnedMonster target, double at) =>
         TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));
@@ -96,7 +108,7 @@ public static partial class Game
         || get(Stat.ColdDamagePctToAddAsFirePer1PctChillEffectOnEnemy) != 0
         || get(Stat.ColdDamagePctToAddAsFireVsFrozenEnemies) != 0
         || ShieldedEnemyChaosMore(get) != 0
-        || get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0
+        || get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0 || get(Stat.DamageDealtPlusPctToBeasts) != 0
         || get(Stat.DamagePlusPctVsRareMonsters) != 0 || get(Stat.DamagePlusPctVsMagicMonsters) != 0
         || get(Stat.DamagePlusPctVsIgnitedEnemies) != 0 || get(Stat.DamagePlusPctVsFrozenEnemies) != 0
         || get(Stat.DamageVsShockedEnemiesPlusPct) != 0 || get(Stat.DamagePlusPctVsHinderedEnemies) != 0
@@ -171,6 +183,8 @@ public static partial class Game
         long ailment = Get(Stat.HitAndAilmentDamagePlusPctVsEnemiesAffectedByAilments);
         if (ailment != 0 && !chilled && !HasDamageAilment(target, at)) ailment = 0;
         if (isIgnited) ailment += ignited;
+        if (Get(Stat.DamageDealtPlusPctToBeasts) is int vsBeasts and not 0 && target.Variety is { } beast
+            && MonsterModRolls.HasVarietyTag(beast.Row, "beast")) ailment += vsBeasts;
         int hindered = Get(Stat.DamagePlusPctVsHinderedEnemies);
         if (hindered != 0 && (target.HinderedUntil > at || target.TotemHinderedUntil > at
             || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(player.Area, target, at) > 0
@@ -200,7 +214,8 @@ public static partial class Game
             + (frozenGain != 0 && AilmentOn(target, AilmentType.Freeze, at) ? frozenGain : 0));
         return new(hit + ailment + viper, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune)
         {
-            PoisonOnlyIncrease = viper, AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at),
+            PoisonOnlyIncrease = viper,
+            AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at),
             ChaosMore = chaosMore, ColdAsFire = coldAsFire,
         };
     }
@@ -236,8 +251,7 @@ public static partial class Game
                 DamageType.Fire when AilmentOn(target, AilmentType.Ignite, now) => 1,
                 DamageType.Cold when AilmentOn(target, AilmentType.Chill, now) || AilmentOn(target, AilmentType.Freeze, now) => 1,
                 DamageType.Lightning when AilmentOn(target, AilmentType.Shock, now) => 1,
-                DamageType.Chaos when target.HasCurses => target.Curses.All.Values.Where(curse => curse.Until > now)
-                    .Select(curse => curse.Effect).Distinct(StringComparer.Ordinal).Count(),
+                DamageType.Chaos when target.HasCurses => target.Curses.CountActive(now),
                 _ => 0,
             };
             if (count > 0) flat = (flat ?? DamagePacket.Empty).Add(type, range.Scale(count));
@@ -284,7 +298,8 @@ public static partial class Game
     static TargetDamageModifiers TargetModifiers(Func<uint, int> get, bool lowLife, bool maimed = false,
         bool close = false, bool claw = false, TargetContact contact = default)
     {
-        long hitIncrease = contact.HitIncrease + (close ? (long)get(Stat.MeleeDamagePlusPctAtCloseRange) : 0)
+        long hitIncrease = contact.HitIncrease
+            + (close ? (long)get(Stat.MeleeDamagePlusPctAtCloseRange) + get(Stat.CloseCombatDamageToCloseRangePlusPct) : 0)
             + (maimed ? get(Stat.AttackDamagePlusPctVsMaimedEnemies) : 0);
         if (!lowLife) return new(hitIncrease, contact.AilmentIncrease, contact.HitMore, contact.AilmentMore);
         int clawIncrease = claw ? get(Stat.ClawDamageAgainstEnemiesOnLowLifePlusPct) : 0;

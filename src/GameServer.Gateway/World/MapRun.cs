@@ -104,7 +104,11 @@ public sealed class MapMods
     public AreaPopulation.PackScale Packs =>
         new(PackSizeFactor, ExtraNormalPacks, ExtraMagicPacks, ExtraRarePacks, RarePackIncrease, MagicPackIncrease)
         {
+            // "Area contains unbridged gaps to cross" (Pillars of Arun): players cross them with movement skills.
+            UnbridgedGaps = Get(Stat.MapDisplayAreaContainsUnbridgedGapsToCross) > 0,
+            AreaCardPacks = Math.Clamp(PacksDropCards, 0, ExtraMagicPacks),
             MagicPackSize = MagicPackSizeFactor,
+            UpgradeToMagic = Get(Stat.MapUpgradeXPacksToMagic),
         };
 
     /// <summary>Folded into a spawned monster's life and hit (maximum_life_+% / damage_+%).</summary>
@@ -354,7 +358,13 @@ public sealed class MapRunCatalog
     public bool FragmentsAllowed(IReadOnlyList<MapDevice.Slot> fragments, int areaLevel, out string why)
     {
         why = "";
+        // MapFragmentMods stores 149 (or null) for ungrouped fragments/oils/vessels without a family; count each BaseRow separately.
+        static int FamilyKey(Fragment fragment, MapDevice.Slot slot) => fragment.Family is < 0 or 149 ? -slot.BaseRow - 1 : fragment.Family;
+        // Each slot is one item (a stack in one slot uses one). The whole family counts against every member's own limit,
+        // so slot order does not matter (Breach Scarab of the Hive, limit 1, shares family 24 with Instability, limit 2).
         var count = new Dictionary<int, int>();
+        foreach (var slot in fragments)
+            if (FragmentOf(slot.BaseRow) is { } f) count[FamilyKey(f, slot)] = count.GetValueOrDefault(FamilyKey(f, slot)) + 1;
         int divineVessels = 0;
         foreach (var slot in fragments)
         {
@@ -369,10 +379,7 @@ public sealed class MapRunCatalog
                 why = $"{slot.Name} needs an area level of {fragment.MinAreaLevel}.";
                 return false;
             }
-            // MapFragmentMods stores 149 (or null) for ungrouped fragments/oils/vessels without a family; count each BaseRow separately.
-            int familyKey = fragment.Family is < 0 or 149 ? -slot.BaseRow - 1 : fragment.Family;
-            int n = count[familyKey] = count.GetValueOrDefault(familyKey) + 1;
-            if (n > fragment.Limit)
+            if (count[FamilyKey(fragment, slot)] > fragment.Limit)
             {
                 why = $"Only {fragment.Limit} of that kind of map fragment can be used at once.";
                 return false;

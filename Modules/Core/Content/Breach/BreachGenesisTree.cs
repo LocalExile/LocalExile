@@ -1062,6 +1062,7 @@ public static partial class BreachGenesisTree
         var chosen = new List<ModCatalog.Mod>(targetCount);
         bool Fits(ModCatalog.Mod mod) =>
             chosen.Count(c => c.GenerationType == mod.GenerationType) < (mod.GenerationType == ItemRolls.Prefix ? maxPrefix : maxSuffix)
+            && mod.CanGenerateWith(baseType.Tags, chosen)
             && !chosen.Any(c => c.Hash == mod.Hash || c.Families.Intersect(mod.Families).Any());
 
         // Tier rating shifts weight multiplicatively toward higher-level tiers within each mod family.
@@ -1372,6 +1373,7 @@ public static partial class BreachGenesisTree
             bool isSpecial = specialNames.Contains(def.Name);
             if (!isSpecial && !drops.IsDropEligibleUnique(def, ilvl)) continue;
             if (catalog.ById(def.BaseTypeId) is not { Supported: true } baseType) continue;
+            if (baseType.Class is "Map" or "MapKey") continue;
 
             double w = Math.Max(0.01, drops.UniqueWeight(def.Name));
             if (isSpecial) w *= Math.Max(0.05, (100 + specialPct) / 100.0);

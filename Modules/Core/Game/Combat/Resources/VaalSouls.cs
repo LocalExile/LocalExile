@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -7,6 +8,33 @@ public static partial class Game
 {
     public sealed record SoulTransfer(string Character, DateTime At, VaalSoulState.Carried State, double PreventionRemaining);
     public static readonly ConcurrentDictionary<uint, SoulTransfer> CarriedVaalSouls = new();
+
+    const string VaalUseHistory = "vaal_skill_uses_last_eight_seconds";
+
+    static bool ShepherdOfSouls(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.KeystoneShepherdOfSouls) > 0;
+
+    static int RecentVaalUseCount(Player player) => player.RecentEvents.CountIndexed(VaalUseHistory,
+        VaalResourceTime(player), distinctWindow: 0, totalWindow: RecentEvents.EightSecondWindow).Total;
+
+    static void RecordShepherdVaalUse(Player player, double now)
+    {
+        player.RecentEvents.RecordIndexed(VaalUseHistory, 0, now, RecentEvents.EightSecondWindow);
+        RefreshShepherd();
+        var session = ProjectilesFor(player);
+        var lifetime = CombatLifetime;
+        session.ScheduleContact(ProjectileRuntime.Time(now + RecentEvents.EightSecondWindow),
+            () => ReferenceEquals(lifetime, CombatLifetime) && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea,
+            RefreshShepherd);
+
+        void RefreshShepherd()
+        {
+            if (!ShepherdOfSouls(CharacterPlayerStats(player))) return;
+            RefreshVaalSouls(player, onlyWhenChanged: true);
+            player.PlayerSkillsCache = null;
+            if (!PublishByFrame(player, PlayerStatChange.Panel)) PresentStats(player);
+        }
+    }
 
     // Only the proved native getter inputs are projected. Explicit development values win, including zero.
     public static int VaalSoulInput(Player player, IReadOnlyDictionary<uint, int> playerStats,
@@ -18,6 +46,14 @@ public static partial class Game
         if (key is VaalSoulCost.AuraMultiplier or VaalSoulCost.NonAuraMultiplier)
             value += (long)playerStats.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct)
                 + own.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct);
+        if (key == VaalSoulCost.NonAuraMultiplier)
+            value += (long)playerStats.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct)
+                + own.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct);
+        if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
+        {
+            if (key == VaalSoulCost.NonAuraMultiplier) value += 100L * RecentVaalUseCount(player);
+            if (key == VaalSoulCost.FinalPercent) value = (100 + value) / 5 - 100;
+        }
         return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
     }
 
@@ -38,12 +74,15 @@ public static partial class Game
         public VaalSourceInputs? Inputs;
         public IReadOnlyDictionary<uint, int>? FrameStats;
         public bool HasCandidates;
+        public HashSet<uint>? AttackRows, HarvestRows;
+        public bool Shepherd;
+        public int RecentUses;
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, VaalRefreshCache> VaalRefreshCaches = new();
 
-    // Reconcile before an await as well as at the send gate: a queued removal must lose its balance even if readded
-    // before publication. Requirements/inactive equipment are refreshed by the normal character stat seam.
+    // Reconcile before an await as well as at the send gate so inactive weapon-set or unsocketed Vaal gems immediately
+    // park their stored souls in dormant state (preserving them within the instance without gaining new souls while inactive).
     public static void RefreshVaalSouls(Player player) => RefreshVaalSouls(player, onlyWhenChanged: false);
 
     static void RefreshVaalSouls(Player player, bool onlyWhenChanged)
@@ -63,12 +102,15 @@ public static partial class Game
             character.MasteryEffects, GameEvents.GrantedSkillExecutable.Revision, GameEvents.RequirementExemptions.Revision);
         var cache = VaalRefreshCaches.GetOrCreateValue(player);
         if (cache.Inputs == inputs && (!cache.HasCandidates && !player.VaalSouls.HasSources
-            || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats))) return;
+            || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
+                && (!cache.Shepherd || cache.RecentUses == RecentVaalUseCount(player)))) return;
         var playerStats = CharacterPlayerStats(player);
         var requirements = CurrentGemRequirements(player);
         var skills = SkillsFor(player);
         var sources = new List<(uint, uint)>();
         bool hasCandidates = false;
+        cache.AttackRows?.Clear();
+        cache.HarvestRows?.Clear();
         foreach (var gem in PlayerSkillSourcesAt(character.Name, requirements.Equipment, requirements.Inactive, league,
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, requirements.Equipment)))
         {
@@ -83,12 +125,18 @@ public static partial class Game
             if (skills.IsAttack(gem.Effect)
                 && VaalSoulInput(player, playerStats, own, Stat.VaalAttackRageCostInsteadOfSoulsPerUse) != 0)
                 required = 0;
+            if (skills.IsAttack(gem.Effect)) (cache.AttackRows ??= []).Add(definition.ActiveSkillsRow);
+            if (skills.IsSpell(gem.Effect) && (skills.HasType(gem.Effect, "Damage")
+                || skills.HasType(gem.Effect, "DamageOverTime") || skills.HasType(gem.Effect, "Minion")))
+                (cache.HarvestRows ??= []).Add(definition.ActiveSkillsRow);
             sources.Add((definition.ActiveSkillsRow, VaalSoulCost.Capacity(required, definition.StoredUses)));
         }
         player.VaalSouls.Reconcile(sources);
         cache.Inputs = inputs;
         cache.FrameStats = stats;
         cache.HasCandidates = hasCandidates;
+        cache.Shepherd = hasCandidates && ShepherdOfSouls(playerStats);
+        cache.RecentUses = cache.Shepherd ? RecentVaalUseCount(player) : 0;
     }
 
     // Called with Life=0/Dead=true in the SAME Monsters section as the lethal mutation, before notification awaits.
@@ -117,11 +165,8 @@ public static partial class Game
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return false;
         monster.SoulKillProcessed = true;
         if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(monster, current)) return false;
-        if (!monster.Hostile || monster.Variety is null || player.Character.Name is null || player.Closed
-            || player.LeavingArea || player.VaalSoulsRetired || player.RageRetired || player.Paused
-            || player.PlayerLife == 0 || InTown(player)) return false;
         double now = AreaTime(player);
-        if (Dist(monster.Walk.Position(now), player.Walk.Position(now)) > ExperienceRange) return false;
+        if (!EligibleVaalSoulDeath(player, monster, now)) return false;
         // The sources are reconciled by the equipment and skill seams (RefreshVaalSouls there); a kill only adds one
         // soul to what they set. Reading the whole player stat snapshot and every supported Vaal gem here cost 2-3 ms
         // per corpse in a pack (measured 2026-11-18), and the prevention it read is this connection's own deadline
@@ -135,6 +180,10 @@ public static partial class Game
                 $"{(held ? "Vaal Immortal Call" : "soul gain prevention")} (t={VaalResourceTime(player):0.000})");
             return false;
         }
+        // Penance Mark phantasms have their own chance, consumed once by the death funnel.
+        if (monster.Variety?.Id == PenancePhantasmVariety)
+            return GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.PenanceMarkPhantasmsChanceToGrantVaalSoulOnDeathPct),
+                100, AreaRng(player)) && player.VaalSouls.Gain();
         if (!player.VaalSouls.Gain()) return false;
         // These are two separate sources of additional souls on an eligible kill.
         if (stats.GetValueOrDefault(Stat.ChanceToGainVaalSoulOnKillPct) is int chance and > 0
@@ -144,6 +193,26 @@ public static partial class Game
             && player.RecentEvents.Happened(RampagedRecently, now))
             player.VaalSouls.Gain();
         return true;
+    }
+
+    static bool EligibleVaalSoulDeath(Player player, SpawnedMonster monster, double now) =>
+        monster.Hostile && monster.Variety is not null && player.Character.Name is not null
+        && !player.Closed && !player.LeavingArea && !player.VaalSoulsRetired && !player.RageRetired
+        && !player.Paused && player.PlayerLife > 0 && !InTown(player)
+        && Dist(monster.Walk.Position(now), player.Walk.Position(now)) <= ExperienceRange;
+
+    static void CollectVaalSoulOnShatterLocked(Player player, uint targetId, SpawnedMonster monster, double now,
+        IReadOnlyDictionary<uint, int> stats, Random random)
+    {
+        int chance = stats.GetValueOrDefault(Stat.ChanceToGainVaalSoulOnEnemyShatterPct);
+        if (chance <= 0 || !EligibleVaalSoulDeath(player, monster, now)
+            || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), monster)
+            || player.VaalPreventionUntil > VaalResourceTime(player) || VaalImmortalCallActive(player, now)
+            || SoulGainPreventedByStats(stats)) return;
+        RefreshVaalSouls(player, onlyWhenChanged: true);
+        if (player.VaalSouls.CanGain && GameServer.Core.World.RandomRolls.Chance(chance, 100, random)
+            && player.VaalSouls.Gain())
+            QueueVaalSoulPresentationLocked(player, "extra Vaal soul from shattering an enemy");
     }
 
     static bool SoulGainPreventedByStats(IReadOnlyDictionary<uint, int> stats) =>
@@ -188,6 +257,25 @@ public static partial class Game
         if (now < cooldown.NextAt || !player.VaalSouls.Gain()) return;
         cooldown.NextAt = now + intervalMs / 1000.0;
         QueueVaalSoulPresentationLocked(player, "Vaal souls from a supported attack");
+    }
+
+    static double? AdvancePassiveVaalSoulsLocked(Player player, double from, double now,
+        IReadOnlyDictionary<uint, int> stats, double? carry)
+    {
+        int perMinute = stats.GetValueOrDefault(Stat.VaalSoulsGainedPerMinute);
+        if (perMinute <= 0 || !player.VaalSouls.CanGain || player.PlayerLife == 0 || player.Closed
+            || player.VaalSoulsRetired || player.Paused || InTown(player) || InGracePeriod(player)
+            || player.VaalPreventionUntil > now || VaalImmortalCallActive(player, now)
+            || SoulGainPreventedByStats(stats))
+            return null;
+        if (carry is null) return 0;
+        double fromEligible = Math.Max(from, player.VaalPreventionUntil);
+        double accrued = carry.Value + Math.Max(0, now - fromEligible) * perMinute / 60;
+        double whole = Math.Floor(accrued + 1e-9);
+        bool gained = false;
+        for (double i = 0; i < whole && player.VaalSouls.Gain(); i++) gained = true;
+        if (gained) QueueVaalSoulPresentationLocked(player, "Vaal souls from passive gain");
+        return Math.Max(0, accrued - whole);
     }
 
     static void QueueVaalSoulPresentationLocked(Player player, string label)
@@ -259,12 +347,14 @@ public static partial class Game
     static readonly Store<InstanceState, ConcurrentDictionary<string, VaalSoulState.Carried>> InstanceVaalSouls = new();
     static ConcurrentDictionary<string, VaalSoulState.Carried> InstanceVaalSoulsOf(InstanceState instance) =>
         InstanceVaalSouls.GetValue(instance, _ => new ConcurrentDictionary<string, VaalSoulState.Carried>(StringComparer.OrdinalIgnoreCase));
-    static uint SoulTotal(VaalSoulState.Carried state) => state.Budgets.Aggregate(0u, (n, b) => n + b.Current);
+    static uint SoulTotal(VaalSoulState.Carried state) =>
+        state.Budgets.Aggregate(0u, (n, b) => n + b.Current)
+        + (state.Dormant?.Aggregate(0u, (n, d) => n + d.Value) ?? 0u);
 
     // Same transfer policy as Rage: one successful ticket owns the prevention; loading time is frozen, no save schema.
     public static void CarryVaalSouls(Player player, uint ticket)
     {
-        if (player.VaalSoulsRetired || player.Closed) return;
+        if (player.Closed || player.VaalSoulsRetired) return;
         RefreshVaalSouls(player);
         var state = player.VaalSouls.Carry();
         player.VaalSoulsRetired = true;

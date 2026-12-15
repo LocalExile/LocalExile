@@ -24,6 +24,13 @@ public static partial class Game
         return released is not null;
     }
 
+    /// <summary>Instance companions keep firing across host changes. Owned beasts and Blight tower
+    /// minions still need their own projectile source.</summary>
+    static bool AllyNpc(Player player, uint id, SpawnedMonster m) =>
+        m.AlliedFighter && m.Variety is { } type && !player.Minions.Owns(id, m)
+        && (type.Id == EinharMonsterType
+            || type.Chain.Contains("Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase"));
+
     static bool MinionProjectileAttackCurrent(Player player, PlayerMinions.Attack attack)
     {
         var (id, m, _, targetId, targetMonster, _, _) = attack;
@@ -34,6 +41,9 @@ public static partial class Game
             || !player.Area.Monsters.TryGetValue(targetId, out var target) || !ReferenceEquals(target, targetMonster))
             return false;
         if (attack.TemporaryAllyUntil is not null) return TemporaryAllyAttackCurrent(attack, AreaTime(player));
+        // An NPC ally is nobody's minion: being there and fighting for the players is enough.
+        if (AllyNpc(player, id, m)) return m.FightsForPlayers;
+        if (m.Attack?.Effect == AkoyaJadeSpray) return AkoyaSprayCurrent(player, id, m, AreaTime(player));
         if (player.PlayerLife == 0 || !player.Minions.Fights(id) || !player.Minions.Owns(id, m)
             || player.Beasts.Active is not { } active || active.Id != id || !ReferenceEquals(active.Monster, m)
             || !ReferenceEquals(active.Area, player.Instance) || !ReferenceEquals(active.Lifetime, CombatLifetime))
@@ -42,6 +52,13 @@ public static partial class Game
         return player.Beasts.Active is { } current && ReferenceEquals(current, active)
             && BeastSourceGenerationCurrentLocked(player, current.Source);
     }
+
+    static bool AkoyaSprayCurrent(Player player, uint id, SpawnedMonster source, double now) =>
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !source.Dead && source.Life > 0
+        && source.Variety?.Row == AkoyaSpiritVariety
+        && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), source)
+        && player.Minions.All.Any(minion => minion.Id == id && ReferenceEquals(minion.Monster, source)
+            && minion.Fights && minion.SpiritChieftain && now < minion.Until);
 
     static ProjectileUse MinionProjectileUse(ProjectileSession session, PlayerMinions.Attack attack,
         SkillCatalog.MonsterProjectileInfo projectile, double now)
@@ -110,6 +127,15 @@ public static partial class Game
                 || !player.Area.Monsters.TryGetValue(shot.MinionId, out var converted)
                 || !ReferenceEquals(converted, shot.Monster)) return ProjectileHitResult.Miss;
         }
+        else if (AllyNpc(player, shot.MinionId, shot.Monster))
+        {
+            if (!shot.Monster.FightsForPlayers || !player.Area.Monsters.TryGetValue(shot.MinionId, out var ally)
+                || !ReferenceEquals(ally, shot.Monster)) return ProjectileHitResult.Miss;
+        }
+        else if (shot.Attack.Effect == AkoyaJadeSpray)
+        {
+            if (!AkoyaSprayCurrent(player, shot.MinionId, shot.Monster, now)) return ProjectileHitResult.Miss;
+        }
         else if (!HasSourceValidBeastMinion(player) || player.Beasts.Active is not { } active
             || active.Id != shot.MinionId || !ReferenceEquals(active.Monster, shot.Monster))
             return ProjectileHitResult.Miss;
@@ -134,7 +160,8 @@ public static partial class Game
         var skill = player.Beasts.Active is { } source && ReferenceEquals(source.Monster, shot.Monster)
             ? source.SkillStats : null;
         CommitMinionHitLocked(player, contact.Target.Id, target, hit, accepted.Damage, now,
-            $"minion 0x{shot.MinionId:x} ({shot.Monster.Label})", source: shot.Monster, skill: skill,
+            $"minion 0x{shot.MinionId:x} ({shot.Monster.Label})",
+            source: AllyNpc(player, shot.MinionId, shot.Monster) ? null : shot.Monster, skill: skill,
             fighter: hit.Life == 0 || player.Links.On(shot.MinionId) is { EffectId: "IntuitiveLink" }
                 ? OwnedFighter(player, shot.MinionId) : null);
         session.Enqueue(() => PublishMinionOutcomesFor(player,

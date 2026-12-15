@@ -3,7 +3,8 @@ using GameServer.Core.Protocol.Instance;
 static partial class QuestobjectsRules
 {
     const string BeaconRefueled = "a6q1-RefueledBeacon", BeaconDelivered = "a6q1-DeliveredFlag";
-    const double BeaconSpeed = 13;
+    const double BeaconSpeed = 13, BeaconRollbackSpeed = BeaconSpeed * 0.5, BeaconRollbackDelay = 1.0;
+    const string BeaconRailsState = "BeaconRailsSpawned";
     const string BeaconCircle = "Metadata/Effects/Spells/monsters_effects/labyrinth/skeleton_king/circles_of_virtue/aoe_circle.ao";
     // BeaconPayload attaches the PedestalBuffZone art. MiscAnimated stores its radius in world units.
     static double BeaconEscortRadius => (global::Game.Art.ArtRadius(BeaconCircle) ?? 250) * 23d / 250;
@@ -16,6 +17,9 @@ static partial class QuestobjectsRules
         public readonly GlyphQuest.Placement Start = start;
         public readonly RailEscort Walk = walk;
         public bool Moving { get; private set; }
+        public bool RollingBack { get; private set; }
+        public bool InMotion => Moving || RollingBack;
+        double unattendedSeconds;
 
         public (int X, int Y) CommandTarget { get; private set; }
         public double CommandSeconds { get; private set; }
@@ -24,13 +28,26 @@ static partial class QuestobjectsRules
         {
             // Only simulate the part of this leg which was actually sent to the client.
             if (Moving) Walk.AdvanceCurrentLeg(Math.Min(elapsed, CommandSeconds));
+            else if (RollingBack) Walk.RetreatCurrentLeg(Math.Min(elapsed, CommandSeconds), BeaconRollbackSpeed);
             // An order that ran to the leg's end can leave the cart a hair short of the corner (its seconds times the
             // speed, rounded). That is the corner: the cart turns it, or the hair would count as not moving and the cart
             // would never take the next leg (seen live at the Beacon, 2026-11-14).
             var (cx, cy) = Walk.Position;
             if (!Walk.Complete && Math.Abs(Walk.Destination.X - cx) + Math.Abs(Walk.Destination.Y - cy) < 0.01)
                 Walk.AdvanceCurrentLeg(0.02 / Walk.Speed);
+            else if (RollingBack && !Walk.Complete && !Walk.AtStart
+                && Math.Abs(Walk.RetreatDestination.X - cx) + Math.Abs(Walk.RetreatDestination.Y - cy) < 0.01)
+                Walk.RetreatCurrentLeg(0.02 / BeaconRollbackSpeed, BeaconRollbackSpeed);
             var (x, y) = Walk.Position;
+            if (Walk.Complete)
+            {
+                Moving = false;
+                RollingBack = false;
+                unattendedSeconds = 0;
+                CommandSeconds = 0;
+                CommandTarget = ((int)Math.Round(x), (int)Math.Round(y));
+                return;
+            }
             var (tx, ty) = Walk.Destination;
             double dx = tx - x, dy = ty - y, length = Math.Sqrt(dx * dx + dy * dy);
             double reach = 0, radius = BeaconEscortRadius;
@@ -44,11 +61,32 @@ static partial class QuestobjectsRules
                     double exit = projection + Math.Sqrt(Math.Max(0, projection * projection + radius * radius - squared));
                     reach = Math.Max(reach, Math.Min(length, exit));
                 }
-            Moving = reach > 0.001;
-            CommandSeconds = reach / Walk.Speed;
-            CommandTarget = Moving
-                ? ((int)Math.Round(x + dx * reach / length), (int)Math.Round(y + dy * reach / length))
-                : ((int)Math.Round(x), (int)Math.Round(y));
+            if (reach > 0.001)
+            {
+                Moving = true;
+                RollingBack = false;
+                unattendedSeconds = 0;
+                CommandSeconds = reach / Walk.Speed;
+                CommandTarget = ((int)Math.Round(x + dx * reach / length), (int)Math.Round(y + dy * reach / length));
+                return;
+            }
+            Moving = false;
+            unattendedSeconds += elapsed;
+            if (!Walk.AtStart && unattendedSeconds >= BeaconRollbackDelay)
+            {
+                var (rx, ry) = Walk.RetreatDestination;
+                double rdx = rx - x, rdy = ry - y, rlen = Math.Sqrt(rdx * rdx + rdy * rdy);
+                if (rlen > 0.001)
+                {
+                    RollingBack = true;
+                    CommandSeconds = rlen / BeaconRollbackSpeed;
+                    CommandTarget = (rx, ry);
+                    return;
+                }
+            }
+            RollingBack = false;
+            CommandSeconds = 0;
+            CommandTarget = ((int)Math.Round(x), (int)Math.Round(y));
         }
     }
     sealed class BeaconRun
@@ -57,7 +95,7 @@ static partial class QuestobjectsRules
         public readonly List<BeaconCart> Carts = [];
         public readonly List<uint> CartIds = [];
         public readonly List<WeakReference<Player>> Players = [];
-        public readonly Dictionary<uint, ((int X, int Y) Target, bool Moving)> ShownMoves = [];
+        public readonly Dictionary<uint, ((int X, int Y) Target, bool Moving, bool RollingBack)> ShownMoves = [];
         public readonly Dictionary<uint, byte> ShownStates = [];
         public readonly HashSet<uint> EscortAdds = [];
         public List<GlyphQuest.Placement> Controllers = [], Spawners = [];
@@ -139,6 +177,26 @@ static partial class QuestobjectsRules
         if (!run.Loaded)
         {
             var rails = placed.Of(LabyrinthTrials.VisibleRail);
+            if (player.Instance.SetState(BeaconRailsState))
+            {
+                // Spawn the server-only rail corners, ends, cogs and ramp segments (Rail_Visible) once per instance
+                // as shared area objects (ViewOf = null) so co-op peers and re-entrants receive them via Area.Objects.
+                var prevView = Program.ViewOf.Value;
+                Program.ViewOf.Value = null;
+                try
+                {
+                    foreach (var rail in rails)
+                    {
+                        if (string.IsNullOrEmpty(rail.Model)) continue;
+                        uint railId = player.Instance.World.TakeObjectId();
+                        await global::Game.SendWorldCreate(player, railId,
+                            () => InstanceEntities.CreateObject(railId, InstanceEntities.ObjectTypeHash(rail.Type),
+                                LabyrinthTrials.RailBlob(rail.X, rail.Y, rail.Rotation, rail.Model, rail.Z, rail.Flipped)),
+                            null, wake: true, awaitBirth: false);
+                    }
+                }
+                finally { Program.ViewOf.Value = prevView; }
+            }
             var paths = LabyrinthTrials.RoombaPaths([.. rails.Select(p => (p.X, p.Y))], [.. starts.Select(p => (p.X, p.Y, p.Rotation))]);
             for (int i = 0; i < starts.Count; i++)
             {
@@ -187,10 +245,16 @@ static partial class QuestobjectsRules
                     id = player.Instance.World.TakeObjectId();
                     lock (player.QuestObjects)
                         player.QuestObjects[id] = (new Quests.ObjectRule(Act6Areas.Beacon, Act6Objects.BeaconPayload, BeaconCartFlag(cart.Start)), position, info);
-                    await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(Act6Objects.BeaconPayload),
-                        new QuestObject(position.X, position.Y, info.Components, position.Rotation, position.Z,
-                            TransitionState: (byte)(cart.Walk.Complete ? 2 : 1), Team: 4).Blob()),
-                                $"[Beacon] fuel cart at ({position.X}, {position.Y})", wake: true, awaitBirth: false);
+                    var prevCartView = Program.ViewOf.Value;
+                    Program.ViewOf.Value = null;
+                    try
+                    {
+                        await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(Act6Objects.BeaconPayload),
+                            new QuestObject(position.X, position.Y, info.Components, position.Rotation, position.Z,
+                                TransitionState: (byte)(cart.Walk.Complete ? 2 : 1), Team: 4).Blob()),
+                                    $"[Beacon] fuel cart at ({position.X}, {position.Y})", wake: true, awaitBirth: false);
+                    }
+                    finally { Program.ViewOf.Value = prevCartView; }
                 }
                 run.CartIds.Add(id);
             }
@@ -232,17 +296,23 @@ static partial class QuestobjectsRules
                 lock (peer.QuestObjects)
                     if (peer.QuestObjects.TryGetValue(id, out var o))
                         peer.QuestObjects[id] = (o.Rule, o.At with { X = cell.Item1, Y = cell.Item2 }, o.Info);
-            var movement = (cart.CommandTarget, cart.Moving);
+            var movement = (cart.CommandTarget, cart.Moving, cart.RollingBack);
             if (!run.ShownMoves.TryGetValue(id, out var shown) || shown != movement)
             {
                 run.ShownMoves[id] = movement;
                 var target = cart.CommandTarget;
-                float seconds = cart.Moving ? (float)Math.Max(0.05, cart.CommandSeconds) : 0.05f;
+                bool inMotion = cart.InMotion;
+                float seconds = inMotion ? (float)Math.Max(0.05, cart.CommandSeconds) : 0.05f;
                 var move = InstanceProtocol.MoveTo(id, target.Item1, target.Item2, seconds, InstanceProtocol.FollowTerrain);
-                await global::Game.SendWorldRecords(runner, id, () => cart.Moving
-                    ? [InstanceProtocol.Orientation(id, (float)Math.Atan2(target.Item1 - at.X, at.Y - target.Item2)), move]
+                // Keep the cart facing forward along the rail both while advancing and while rolling back.
+                float heading = cart.RollingBack
+                    ? (float)Math.Atan2(at.X - target.Item1, target.Item2 - at.Y)
+                    : (float)Math.Atan2(target.Item1 - at.X, at.Y - target.Item2);
+                string verb = cart.Moving ? "moving" : cart.RollingBack ? "rolling back" : "stopped";
+                await global::Game.SendWorldRecords(runner, id, () => inMotion
+                    ? [InstanceProtocol.Orientation(id, heading), move]
                     : [move],
-                    $"[Beacon] cart {i + 1} {(cart.Moving ? "moving" : "stopped")} at {cell}, target {target}");
+                    $"[Beacon] cart {i + 1} {verb} at {cell}, target {target}");
             }
             await BeaconState(runner, run, id, (byte)(cart.Walk.Complete ? 2 : 1));
         }

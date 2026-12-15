@@ -12,6 +12,8 @@ public static partial class Game
 {
     internal const int CarrionQueenSpawnEffect = 2071;
     internal const int TriskeriakiTailEffect = 4424;
+    internal const int ParasiteTreeSummonEffect = 884;
+    internal const int MassSummonBloodRavensEffect = 6252;
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterMinionsData()
@@ -28,6 +30,33 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        if (effect == ParasiteTreeSummonEffect)
+        {
+            var treeStats = NativeMonsterSkillStats(catalog, effect, level);
+            // TriggerSpawners[14] (TreeMonkeyParasite) chooses the parasite tree, not a MonsterVarieties row.
+            if (NativeMonsterStat(treeStats, Stat.TriggerSpawnersOverrideRow) != 15
+                || Monsters.Find("Metadata/Monsters/Monkeys/MonkeyBloodParasite") is not { Supported: true } ape)
+                return null;
+            return new(ape.Row, 1, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d);
+        }
+        if (effect == MassSummonBloodRavensEffect)
+        {
+            // The mass action has its own count and no alternate_minion. BloodwingSummonBloodRaven
+            // identifies the matching raven via SummonedSpecificMonsters 62.
+            var ravenStats = NativeMonsterSkillStats(catalog, effect, level);
+            int count = NativeMonsterStat(ravenStats, Stat.NumberOfBloodRavensToSummon);
+            int duration = NativeMonsterStat(ravenStats, Stat.BaseSkillEffectDuration);
+            return count > 0 && duration > 0
+                && Monsters.Find("Metadata/Monsters/SummonedSkull/SummonedBloodRavenBossBloodwing") is { Supported: true } raven
+                ? new(raven.Row, count, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                {
+                    Lifetime = duration / 1000d,
+                    DiesWithParent = NativeMonsterStat(ravenStats, Stat.MinionDiesWhenParentDies) != 0,
+                }
+                : null;
+        }
         if (effect == TriskeriakiTailEffect)
         {
             var tailStats = NativeMonsterSkillStats(catalog, effect, level);
@@ -83,6 +112,29 @@ public static partial class Game
         };
     }
 
+    const string ParasiteTreeSpawner = "Metadata/Monsters/Monkeys/TreeMonkeySpawnerParasite";
+    static readonly RuleTable<ServerLevels.Level, (int X, int Y)[]> ParasiteTrees = new();
+
+    static (int X, int Y)? ParasiteTreeFor(Player player, (int X, int Y) from, double reach)
+    {
+        if (player.Layout.Level is not { } level) return null;
+        var trees = ParasiteTrees.GetValue(level, static layout => layout.TileMonsterObjects.Concat(layout.RoomObjects)
+            .Where(o => o.Type.Equals(ParasiteTreeSpawner, StringComparison.OrdinalIgnoreCase))
+            .Select(o => (o.X, o.Y)).Distinct().ToArray());
+        (int X, int Y)? closest = null;
+        double nearest = reach;
+        foreach (var tree in trees)
+        {
+            double distance = Dist(from, tree);
+            if (distance > nearest || distance == nearest && closest.HasValue) continue;
+            var at = player.Layout.Near(tree);
+            if (!player.Layout.WalkableFor(at.X, at.Y, 0) || player.Barrier.Contains(at)) continue;
+            closest = at;
+            nearest = distance;
+        }
+        return closest;
+    }
+
     static List<SkillCatalog.SummonGroup> MonsterSkeletonArmy(Func<uint, int> stat)
     {
         List<SkillCatalog.SummonGroup> groups = [];
@@ -102,6 +154,7 @@ public static partial class Game
     static bool IsSummonedVariety(SpawnedMonster monster, SkillCatalog.MonsterSummonInfo summon)
     {
         if (monster.Variety?.Row is not int row) return false;
+        if (summon.Variety is >= 6962 and <= 6964 && row is >= 6962 and <= 6964) return true;
         if (row == summon.Variety) return true;
         if (summon.Groups is { } groups)
             foreach (var group in groups)
@@ -200,6 +253,10 @@ public static partial class Game
         bool isTotemSkill = Get(Stat.IsTotem) != 0 || Get(Stat.BaseSkillIsTotemified) != 0
             || (catalog.HasType(effect, "SummonsTotem") && Get(Stat.BaseTotemDuration) > 0);
         if (!isTotemSkill) return null;
+        // Dominus' Chilling Bond totem casts the native bond, which links to an entity the server never creates: the client
+        // crashed at 0x1401297ca a few seconds later (#1952, as the attack did: MavenNucleus.CombatEffect). DominusEncounter
+        // raises its own safe totems.
+        if (catalog.EffectId(effect)?.StartsWith("DominusChillingBond", StringComparison.Ordinal) == true) return null;
         int? skillKey = ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.IntOrNull("ActiveSkill") is int active
             ? ClientTables.TableOrNull("ActiveSkills")?.Row(active)?.IntOrNull("SkillTotemId") : null;
         int skin = Get(Stat.TotemArtVariation) is int ownSkin and not 0 ? ownSkin : inheritedSkin;

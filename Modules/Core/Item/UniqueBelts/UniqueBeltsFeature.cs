@@ -689,7 +689,7 @@ static class UniqueBeltsFeature
             }
             if (ambushAt is { } bestAt)
             {
-                await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, bestAt.X, bestAt.Y),
+                await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, bestAt.X, bestAt.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"0x01b7 Shroud Walker ambush to ({bestAt.X}, {bestAt.Y})");
                 await global::Game.CreatePlayerGround(player, FlaskGrounds.Kind.SmokeCloud, bestAt, 18, 4.0);
             }

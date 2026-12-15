@@ -4,6 +4,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int ExileFrostWallEffect = 1024;
     const string FrostWallType = "Metadata/Effects/Spells/frostwall/FrostWall";
     const int FrostWallBlocker = 3; // Positioned.object_size 4, minus one for the walker.
     const int FrostWallSectionWidth = 2 * FrostWallBlocker + 1;
@@ -34,6 +35,31 @@ public static partial class Game
             foreach (var wall in walls) wall.Attach(player);
     }
 
+    static uint[] DiscardFrostWall(FrostWall wall)
+    {
+        var areaWalls = FrostWallsByArea.GetOrCreateValue(wall.Area);
+        Player[] viewers;
+        (ProjectileInteraction Surface, uint Id)[] sections;
+        lock (areaWalls)
+        {
+            if (wall.Ended) return [];
+            wall.Ended = true;
+            areaWalls.Remove(wall);
+            sections = [.. wall.Sections.Select(s => (s.Surface, (uint)s.Surface.Id))];
+            viewers = [.. wall.Viewers];
+            wall.Viewers.Clear();
+        }
+        var surfaces = ProjectileSurfaces.GetOrCreateValue(wall.Area);
+        lock (surfaces)
+            foreach (var (surface, _) in sections)
+                surfaces.Remove(surface);
+        uint[] ids = [.. sections.Select(section => section.Id)];
+        foreach (uint id in ids)
+            foreach (var viewer in viewers)
+                if (ReferenceEquals(viewer.Area, wall.Area)) viewer.RemoveBlocker(id);
+        return ids;
+    }
+
     internal sealed record FrostWallContact((int X, int Y) At, int Radius, double More,
         Func<uint, (int X, int Y), bool> Covers, Action<uint> Hit);
 
@@ -54,6 +80,19 @@ public static partial class Game
             return length > 0 && seconds > 0
                 ? new(length, interval, seconds, own.GetValueOrDefault(Stat.FrostWallDamagePlusPctFinalPerActiveWall))
                 : null;
+        }
+
+        internal void ReleaseExileFrostWall(uint actor, SpawnedMonster monster, (int X, int Y) from, (int X, int Y) target)
+        {
+            var normal = (Vector(target) - Vector(from)).Unit;
+            if (normal.Length == 0) return;
+            // Keep the first section clear of the target's body; extend the wall across its escape route.
+            var centre = Vector(target) + normal * (2 * FrostWallBlocker + 2);
+            var aim = ((int)Math.Round(centre.X), (int)Math.Round(centre.Y));
+            if (NativeMonsterSkillStats(SkillsFor(Player), ExileFrostWallEffect, monster.Level) is not { } stats) return;
+            var area = Player.Area;
+            ReleaseFrostWall(actor, ExileFrostWallEffect, stats, new Dictionary<uint, int>(), from, aim,
+                () => ReferenceEquals(Player.Area, area), _ => { });
         }
 
         internal void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
@@ -140,8 +179,9 @@ public static partial class Game
                 void Hit(uint target)
                 {
                     struck.Add(target);
-                    if (!area.Monsters.TryGetValue(target, out var monster) || !KnockbackAllowed(monster)) return;
-                    PushFromFrostWall(Player, monster, point, normal, ProjectileWorldTime(Player));
+                    double now = ProjectileWorldTime(Player);
+                    if (!area.Monsters.TryGetValue(target, out var monster) || !KnockbackAllowed(monster, now)) return;
+                    PushFromFrostWall(Player, monster, point, normal, now);
                 }
             }
         }
@@ -255,27 +295,8 @@ public static partial class Game
         void EndFrostWall(FrostWall wall)
         {
             if (wall.Ended) return;
-            wall.Ended = true;
             frostWalls.Remove(wall);
-            var areaWalls = FrostWallsByArea.GetOrCreateValue(wall.Area);
-            (ProjectileInteraction Surface, uint Id)[] sections;
-            Player[] viewers;
-            lock (areaWalls)
-            {
-                areaWalls.Remove(wall);
-                sections = [.. wall.Sections.Select(s => (s.Surface, (uint)s.Surface.Id))];
-                viewers = [.. wall.Viewers];
-                wall.Viewers.Clear();
-            }
-            var surfaces = ProjectileSurfaces.GetOrCreateValue(wall.Area);
-            lock (surfaces)
-                foreach (var (surface, _) in sections)
-                    surfaces.Remove(surface);
-            foreach (var (_, id) in sections)
-            {
-                foreach (var viewer in viewers) viewer.RemoveBlocker(id);
-                RemoveTemporaryWallObject(wall.Area, id);
-            }
+            foreach (uint id in DiscardFrostWall(wall)) RemoveTemporaryWallObject(wall.Area, id);
         }
 
         void ClearFrostWalls()

@@ -39,6 +39,14 @@ public static partial class BestiaryTables
 
     /// <summary>Wild Einhar's NPCs row (<c>Metadata/Monsters/Masters/Einhar</c>, row 173), resolved by Id.</summary>
     public static ushort EinharNpcRow { get; private set; }
+    /// <summary>1-based <c>QuestFlags.dat</c> and <c>ClientStrings.dat</c> rows for <c>S→C 0x015f</c> Einhar HUD tracking.</summary>
+    public static ushort EinharReceivedFlagRow1Based { get; private set; }
+    public static ushort EinharCompleteFlagRow1Based { get; private set; }
+    public static ushort EinharFailedFlagRow1Based { get; private set; }
+    public static ushort KillBeastsStringRow1Based { get; private set; }
+    public static ushort KillBeastsScoreStringRow1Based { get; private set; }
+    public static ushort MissionCompleteStringRow1Based { get; private set; }
+    public static ushort MissionFailedStringRow1Based { get; private set; }
     /// <summary>Einhar's <c>NPCTextAudio</c> rows for arrival, beast capture, red-beast capture, and mission completion.</summary>
     public static IReadOnlyList<ushort> EinharArriveVoices { get; private set; } = [];
     public static IReadOnlyList<ushort> EinharCaptureVoices { get; private set; } = [];
@@ -130,6 +138,34 @@ public static partial class BestiaryTables
             "BetrayalEinharMissionEndsOne", "BetrayalEinharMissionEndsTwo",
             "BetrayalEinharMissionEndsThree", "BetrayalEinharMissionEndsFour");
         EinharFirstMissionCompleteVoice = audioById.TryGetValue("EinharFirstMissionComplete", out ushort first) ? first : null;
+        LoadTrackerRows();
+    }
+
+    static void LoadTrackerRows()
+    {
+        EinharReceivedFlagRow1Based = EinharCompleteFlagRow1Based = EinharFailedFlagRow1Based = 0;
+        KillBeastsStringRow1Based = KillBeastsScoreStringRow1Based = MissionCompleteStringRow1Based = MissionFailedStringRow1Based = 0;
+        foreach (var r in ClientTables.TableOrEmpty("QuestFlags"))
+        {
+            if (r.Index is < 0 or >= ushort.MaxValue) continue;
+            switch (r.TextOrNull("Id"))
+            {
+                case BestiaryEncounter.ReceivedFlag: EinharReceivedFlagRow1Based = (ushort)(r.Index + 1); break;
+                case BestiaryEncounter.CompleteFlag: EinharCompleteFlagRow1Based = (ushort)(r.Index + 1); break;
+                case BestiaryEncounter.FailedFlag: EinharFailedFlagRow1Based = (ushort)(r.Index + 1); break;
+            }
+        }
+        foreach (var r in ClientTables.TableOrEmpty("ClientStrings"))
+        {
+            if (r.Index is < 0 or >= ushort.MaxValue) continue;
+            switch (r.TextOrNull("Id"))
+            {
+                case "BeastCatcherMissionKillBeasts": KillBeastsStringRow1Based = (ushort)(r.Index + 1); break;
+                case "BeastCatcherMissionKillBeastsScore": KillBeastsScoreStringRow1Based = (ushort)(r.Index + 1); break;
+                case "BeastCatcherMissionComplete": MissionCompleteStringRow1Based = (ushort)(r.Index + 1); break;
+                case "MissionTrackDexIntFailedTargetDead": MissionFailedStringRow1Based = (ushort)(r.Index + 1); break;
+            }
+        }
     }
 
     /// <summary>The EinharMissions row whose level range holds the area level, or null.</summary>
@@ -161,10 +197,35 @@ public static partial class BestiaryTables
         return pool[^1].Row;
     }
 
+    public static RedKind DrawRed(IReadOnlyList<RedKind> pool, Random rng, IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (stats is null) return pool[rng.Next(pool.Count)];
+        // The client has no encounter weights. Natural Selection gives each Bestiary group equal
+        // weight before applying family bonuses, favouring the less represented groups [ESTIMATE].
+        bool natural = stats.GetValueOrDefault(Stat.MapRareBeastsMoreCommon) > 0;
+        long Weight(RedKind kind) => (natural && CaptureOf(kind.Row) is { } capture
+            ? 1000 / groupSizes.GetValueOrDefault(capture.Group, 1) : 1) * Math.Max(0, 100L + stats.GetValueOrDefault(kind.Family switch
+        {
+            "SeaCreatures" => Stat.MapRedBeastFromDeepChancePlusPct,
+            "Mammals" => Stat.MapRedBeastFromWildsChancePlusPct,
+            "InsectsAndArachnids" => Stat.MapRedBeastFromCavernsChancePlusPct,
+            "BirdsAndReptiles" => Stat.MapRedBeastFromSandsChancePlusPct,
+            _ => 0u,
+        }));
+        var weights = pool.Select(Weight).ToArray();
+        if (weights.All(w => w == weights[0])) return pool[rng.Next(pool.Count)];
+        long pick = rng.NextInt64(weights.Sum());
+        for (int i = 0; i < pool.Count; i++)
+            if ((pick -= weights[i]) < 0) return pool[i];
+        return pool[^1];
+    }
+
     /// <summary>The mission of an area at a level: the row, the red beast kinds drawn (filtered by
     /// <see cref="RedKind.MinLevel"/>) and the yellow count with its pool. Null when the level has no row or nothing
     /// can be placed.</summary>
-    public static Plan? PlanFor(string areaId, int level, Random rng)
+    public static Plan? PlanFor(string areaId, int level, Random rng) => PlanForOrdinary(areaId, level, rng, null);
+
+    static Plan? PlanForOrdinary(string areaId, int level, Random rng, IReadOnlyDictionary<uint, int>? stats)
     {
         if (MissionFor(level) is not { } mission) return null;
         int baseRed = mission.BaseRedChance >= 100 || (mission.BaseRedChance > 0 && rng.Next(100) < mission.BaseRedChance) ? 1 : 0;
@@ -172,8 +233,12 @@ public static partial class BestiaryTables
         var eligible = redPool.Where(k => k.MinLevel <= level).ToList();
         if (eligible.Count == 0) eligible = [.. redPool];
         var reds = new List<RedKind>();
-        for (int i = 0; i < redCount && eligible.Count > 0; i++) reds.Add(eligible[rng.Next(eligible.Count)]);
+        for (int i = 0; i < redCount && eligible.Count > 0; i++) reds.Add(DrawRed(eligible, rng, stats));
         var pool = YellowPool(areaId);
+        // Natural Selection says "Beasts", including mission yellows. [ESTIMATE] Flatten the area's
+        // pack weights so a less common eligible variety is as likely as a common one.
+        if (stats?.GetValueOrDefault(Stat.MapRareBeastsMoreCommon) > 0)
+            pool = [.. pool.Select(entry => (entry.Row, 1))];
         int yellow = pool.Count == 0 ? 0 : rng.Next(mission.YellowMin, Math.Max(mission.YellowMin, mission.YellowMax) + 1);
         return reds.Count + yellow == 0 ? null : new(mission, reds, yellow, pool);
     }

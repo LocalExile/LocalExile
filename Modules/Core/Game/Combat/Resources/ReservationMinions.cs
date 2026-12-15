@@ -4,6 +4,9 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    internal static bool IsReservationMinionEffect(string? effect) =>
+        effect is "HeraldOfAgony" or "HeraldOfPurity" or "SummonSkitterbots";
+
     static GolemState.Golem? OwnedFighter(Player player, uint id) =>
         player.Golems.All.GetValueOrDefault(id) ?? player.Reservations.Fighters.GetValueOrDefault(id) ?? player.Summons.Fighters.GetValueOrDefault(id);
 
@@ -49,7 +52,7 @@ public static partial class Game
         if (!supported.RequirementsMet) return;
         var playerStats = CharacterPlayerStats(player);
         if (!DarkMonarchAllows(kind, playerStats)) return;
-        int limit = kind == "Purity" ? PurityMinionLimit(supported, playerStats) : 1;
+        int limit = ReservationFighterLimit(kind, supported, playerStats);
         if (limit <= 0) return;
         if (ReservationAura(player, aura.EffectId) is null) return;
         var existing = player.Reservations.Fighters.Values.Where(g => g.Definition.Kind == kind && !g.Monster.Dead).ToArray();
@@ -80,7 +83,7 @@ public static partial class Game
         var fighter = new GolemState.Golem(0, null!, definition, aura.SkillId)
         {
             GemLevel = supported.Level, Quality = supported.Quality, Own = ReservationMinionStats(player, aura, kind),
-            Player = new(playerStats), Limit = limit,
+            Player = new(playerStats), Limit = limit, SummonedAt = preparedNow,
             FreshMeatUntil = freshMeat > 0 ? preparedNow + freshMeat : 0,
         };
         ApplyMinionRadiantFaith(player, fighter, preparedNow);
@@ -122,16 +125,20 @@ public static partial class Game
             });
     }
 
-    static int PurityMinionLimit(SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats) =>
-        (int)Math.Clamp(DarkMonarchLimit("Purity",
+    static int ReservationFighterLimit(string kind, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats) => kind switch
+    {
+        "Purity" => (int)Math.Clamp(DarkMonarchLimit("Purity",
             (long)GolemStat(gem.Stats, Stat.BaseNumberOfChampionsOfLightAllowed)
-            + GolemStat(playerStats, Stat.BaseNumberOfChampionsOfLightAllowed), playerStats), 0, 200);
+            + GolemStat(playerStats, Stat.BaseNumberOfChampionsOfLightAllowed), playerStats), 0, 200),
+        "Agony" => HeraldOfAgonyScorpionLimit(gem.Stats, playerStats),
+        _ => 1,
+    };
 
     static void RemoveReservationFighterLocked(Player player, GolemState.Golem fighter, double now, bool dies = true)
     {
         if (dies && !fighter.Monster.Dead && fighter.Monster.Life > 0)
             OwnedMinionDeathEffectsLocked(player, fighter, now);
-        ClearSkitterAuraLocked(fighter);
+        ClearSkitterAuraLocked(fighter, now);
         player.Reservations.Fighters.Remove(fighter.Id);
         player.Reservations.Until.Remove(fighter.Id);
         RemoveGolemLocked(player, fighter, now);
@@ -165,12 +172,18 @@ public static partial class Game
             bool refresh = now >= state.RefreshFightersAt;
             if (refresh) state.RefreshFightersAt = now + .5;
             var playerStats = refresh && state.Fighters.Count > 0 ? CharacterPlayerStats(player) : null;
-            if (playerStats is not null && ReservationAura(player, "HeraldOfPurity") is { } purity)
+            if (playerStats is not null)
             {
-                int limit = PurityMinionLimit(SupportedSkill(player, purity.SkillId), playerStats);
-                foreach (var excess in state.Fighters.Values.Where(fighter => fighter.Definition.Kind == "Purity")
-                    .OrderByDescending(fighter => state.Until[fighter.Id]).Skip(limit).ToArray())
-                    RemoveReservationFighterLocked(player, excess, now);
+                foreach (var family in state.Fighters.Values.GroupBy(fighter => fighter.Definition.Kind).ToArray())
+                {
+                    var supported = SupportedSkill(player, family.First().Source);
+                    int limit = ReservationFighterLimit(family.Key, supported, playerStats);
+                    foreach (var excess in family
+                        .OrderByDescending(fighter => state.Until.GetValueOrDefault(fighter.Id))
+                        .ThenByDescending(fighter => fighter.SummonedAt)
+                        .Skip(limit))
+                        RemoveReservationFighterLocked(player, excess, now);
+                }
             }
             foreach (var fighter in state.Fighters.Values.ToArray())
             {
@@ -182,16 +195,6 @@ public static partial class Game
                     {
                         RemoveReservationFighterLocked(player, fighter, now);
                         continue;
-                    }
-                    if (fighter.Definition.Kind == "Purity")
-                    {
-                        int purityLimit = ApplyDarkMonarchLimit(ReservationStat(player, aura, Stat.BaseNumberOfChampionsOfLightAllowed)
-                            + PlayerStat(Stat.BaseNumberOfChampionsOfLightAllowed), PlayerStat, "Purity");
-                        if (state.Fighters.Values.Count(g => g.Definition.Kind == "Purity" && !g.Monster.Dead) > purityLimit)
-                        {
-                            RemoveReservationFighterLocked(player, fighter, now);
-                            continue;
-                        }
                     }
                     fighter.Own = ReservationMinionStats(player, aura, fighter.Definition.Kind);
                     ApplyMinionRadiantFaith(player, fighter, now);

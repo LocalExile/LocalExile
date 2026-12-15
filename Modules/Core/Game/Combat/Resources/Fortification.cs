@@ -64,21 +64,32 @@ public static partial class Game
     // Called only at an accepted melee damage commit, before any notification can yield to another action/area.
     public static bool FortificationOnHitLocked(Player player, SpawnedMonster target, decimal rawDamage,
         bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill = null, Random? random = null,
-        bool movement = false)
+        bool movement = false) =>
+        FortificationOnHitLocked(player, target, rawDamage, melee, playerStats, skill, random, movement, extraFortifyMs: 0);
+
+    internal static bool FortificationOnHitLocked(Player player, SpawnedMonster target, decimal rawDamage,
+        bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, Random? random,
+        bool movement, int extraFortifyMs, bool retaliation = false)
     {
         if (!melee || !target.Hostile || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
         int Get(uint key)
         {
             long value = (long)playerStats.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0);
             // "Melee Movement Skills have #% chance to Fortify on Hit".
+            if (retaliation && key == FortificationSession.OnMeleeHit
+                && (playerStats.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) != 0
+                    || skill?.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) is not (null or 0)))
+                return 1;
             if (movement && key == FortificationSession.ChanceOnMeleeHit)
                 value += playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct);
+            if (extraFortifyMs > 0 && key == Stat.GainFortifyOnMeleeHitMs)
+                value = Math.Max(value, extraFortifyMs);
             return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
         }
         var session = FortificationOf(player);
         double now = AreaTime(player);
         bool wasFortified = session.Read(now).Current > 0;
-        bool gained = session.Hit(now, rawDamage, target.MaxLife,
+        bool gained = session.Hit(now, rawDamage, AilmentThresholdOf(target),
             target.Rarity, Get, random ?? AreaRng(player));
         if (gained && !wasFortified && session.Value.Current > 0)
             EnsureFortificationPools(player);
@@ -128,7 +139,11 @@ public static partial class Game
         double multiplier = oath
             ? (PanelStats.LifeRegenerationBlocked(get) || !EnergyShield.ConversionAllowed(get) ? 0 : EnergyShield.RegenerationMultiplier(get))
             : PanelStats.LifeRegenerationMultiplier(get);
-        FortificationOf(player).ConfigureRecovery(AreaTime(player), pool, false, multiplier);
+        double now = AreaTime(player);
+        var session = FortificationOf(player);
+        if (session.RegenPerStack != 0) EvaluateFortificationLocked(player, now);
+        session.ConfigureRecovery(now, pool, false, multiplier,
+            samplePulses: !oath && get(Stat.Recover1LifePerXLifeRegenerationPerMinuteEvery4Seconds) > 0);
     }
 
     public static void CarryFortification(Player player, uint ticket)

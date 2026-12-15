@@ -27,9 +27,26 @@ using GameServer.Core;
 // GameServer.Auth. Auth control: 127.0.0.1:Game_AUTH_CONTROL_PORT (20495); without it every ticket gets Lioneye's Watch.
 
 // The client tables (ClientTables) are in data/client.db, built and brought up to date from sql/ before anything reads
-// them (Agents/docs/dev/databases.md). Its lines go to standard error: the commands below print JSON.
-try { GameServer.Storage.SqlUpdater.Update(ClientTables.DefaultPath, "client", log: Console.Error.WriteLine); }
-catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or Microsoft.Data.Sqlite.SqliteException)
+// them (Agents/docs/dev/databases.md). Its lines go to the server log; for the commands below, which print JSON on
+// standard output, to standard error. A server run's standard error holds only failures (live.ps1 stops on any line).
+Action<string> sqlLog = args.Length == 0 ? Console.WriteLine : Console.Error.WriteLine;
+try
+{
+    // With the mods' new areas (mod.json "areas") after the game's own rows.
+    var modAreas = GameServer.Core.Accounts.ModAreas.On;
+    GameServer.Storage.ModAreaRows.Update(ClientTables.DefaultPath, modAreas, sqlLog);
+    // The level generator's WorldAreas (the game files with the same areas) is read now: an area it cannot make, or
+    // makes at another row, stops the start instead of the first time the area is generated.
+    if (modAreas.Count > 0)
+    {
+        var rows = GameServer.Storage.ModAreaRows.RowsOf(ClientTables.DefaultPath);
+        if (File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile))
+            GameServer.Data.Dat.DatAppend.CheckRows(rows, GameServer.Data.Ggpk.GamePack.Default.Read("Data/WorldAreas.datc64"));
+        LeceHandshake.Configure(modAreas, GameServer.Core.Accounts.ModAreaDigest.Compute(modAreas, rows));
+    }
+}
+catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or InvalidDataException
+    or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or GameServer.Data.Dat.DatFormatException)
 {
     Console.Error.WriteLine($"[gateway] {ClientTables.DefaultPath} can't be built: {e.Message}");
     return 1;
@@ -183,10 +200,11 @@ StartMods();
 // Loading the tables above leaves free GC memory committed; give it back
 // before serving, since several stacks often run side by side (Agents/docs/dev/performance.md).
 GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+using var cts = new CancellationTokenSource();
+var stopSignal = GatewayControl.ListenForStopAsync(cts);
 listener.Start();
 Console.WriteLine($"[gateway] listening on {bind}:{port}");
 
-using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 // Periodically prune expired idle instances so InstanceEvents.InstanceClosing fires even when no new player enters.
 using var instancePruner = Program.Instances.StartIdlePruning(cancellationToken: cts.Token);
@@ -213,6 +231,7 @@ while (!cts.IsCancellationRequested)
 }
 
 listener.Stop();
+await stopSignal;
 SaveUnsavedProgressNow("the Gateway stopped");
 Console.WriteLine("[gateway] stopped");
 return 0;
@@ -225,8 +244,43 @@ public sealed partial class Program
     // Destination tickets of waypoint travel: that connection's player arrives next to the area's waypoint.
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> WaypointArrivals = new();
 
+    /// <summary>Destination tickets of every move the server sends a client on (Travel's 0x27), with expiry ticks:
+    /// a connection whose ticket is not here came from the login (<see cref="Player.LoggedIn"/>).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, long> TransferTickets = new();
+
     /// <summary>Tickets whose connection arrives at a given cell (back through a town portal).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (int X, int Y)> SpotArrivals = new();
+    /// <summary>Tickets whose connection asks <see cref="GameEvents.ArrivalSpot"/> for its arrival cell (value-type kind
+    /// and expiry tick, never a module delegate).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (byte Kind, long ExpiresTick)> ArrivalKinds = new();
+
+    const long ArrivalKindTtlMs = 120_000;
+
+    /// <summary>Records a value-type arrival kind for <paramref name="ticket"/> with bounded TTL eviction.</summary>
+    public static void RecordArrivalKind(uint ticket, byte kind)
+    {
+        long now = Environment.TickCount64;
+        if (ArrivalKinds.Count >= 64)
+            foreach (var entry in ArrivalKinds)
+                if (entry.Value.ExpiresTick <= now) ArrivalKinds.TryRemove(entry.Key, out _);
+        ArrivalKinds[ticket] = (kind, now + ArrivalKindTtlMs);
+    }
+
+    internal static byte? TakeArrivalKind(uint ticket) =>
+        ArrivalKinds.TryRemove(ticket, out var entry) && entry.ExpiresTick > Environment.TickCount64 ? entry.Kind : null;
+
+    /// <summary>Records a move destination <paramref name="ticket"/> with bounded TTL eviction.</summary>
+    public static void RecordTransferTicket(uint ticket)
+    {
+        long now = Environment.TickCount64;
+        if (TransferTickets.Count >= 64)
+            foreach (var entry in TransferTickets)
+                if (entry.Value <= now) TransferTickets.TryRemove(entry);
+        TransferTickets[ticket] = now + ArrivalKindTtlMs;
+    }
+
+    internal static bool TakeTransferTicket(uint ticket) =>
+        TransferTickets.TryRemove(ticket, out long expiresTick) && expiresTick > Environment.TickCount64;
     // The game data the rules read, built at startup by WorldLoader before the Gateway listens.
     // The skills granted to players (the default attack).
     public static SkillCatalog Skills = null!;

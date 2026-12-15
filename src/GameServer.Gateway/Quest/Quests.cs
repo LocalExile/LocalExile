@@ -88,8 +88,12 @@ public static partial class Quests
     /// <summary>The initially disabled teleports in this area open when the flag is set.</summary>
     public sealed record DisabledTeleportRule(string Area, string Flag) : Rule;
     /// <summary>The exit from one area to the other needs the flag: the Gateway refuses it and creates it only once the
-    /// client has the flag.</summary>
-    public sealed record ExitRule(string From, string To, string Flag) : Rule;
+    /// client has the flag. With <see cref="Entrance"/> only that "entranceN" is gated, and the area's other exits to the
+    /// same destination stay open (The Flooded Depths' boat, entrance2disabled, beside its way back, entrance1).</summary>
+    public sealed record ExitRule(string From, string To, string Flag) : Rule
+    {
+        public int? Entrance { get; init; }
+    }
     /// <summary>The monster never dies: when a hit takes its life to <see cref="LifePct"/> % of its maximum or below (a
     /// lethal hit and /kill included) the flags are set and it leaves the fight (Kitava on the Cathedral Rooftop:
     /// a5q6-CompletedBoss; the real fight ends when he destroys the Sign of Purity at about half life).</summary>
@@ -137,6 +141,8 @@ public static partial class Quests
         public int? GoneWithLeagueFlag { get; init; }
         /// <summary>League quest flag id required for this NPC to appear (optional, checked alongside <see cref="ShownBy"/>).</summary>
         public int? ShownByLeagueFlag { get; init; }
+        /// <summary>Keep an already-present NPC in the current instance after <see cref="GoneWith"/> is set (still omitted on later visits).</summary>
+        public bool StayInInstance { get; init; }
     }
     /// <summary>An object type that exists only from <see cref="From"/> and/or until <see cref="Until"/> is set: its .ot
     /// BaseEvents <c>serialisation_start_flag</c> / <c>serialisation_stop_flag</c> (Lilly on the Cathedral Rooftop after
@@ -157,6 +163,9 @@ public static partial class Quests
     {
         /// <summary>Advance the newly created NPC once to release its paused entrance animation.</summary>
         public bool AdvanceOnAppearance { get; init; }
+        /// <summary>The NPC is the boss itself turning back (PietyBelly's create state plays untransform_defeated; a dead
+        /// PietyBeastBoss hides all its meshes): the boss's body leaves as the NPC appears.</summary>
+        public bool ReplacesBody { get; init; }
         /// <summary>Room/tile object where the NPC stands on a later visit to a fresh instance while the kill flag is
         /// set and <see cref="GoneWith"/> is not (when no death site is remembered in this instance).</summary>
         public string? AtObject { get; init; }
@@ -255,29 +264,44 @@ public static partial class Quests
         public static Rule Object(string area, string objectType, string? transitionedBy, string? untransitionedBy) =>
             new ObjectRule(area, objectType, transitionedBy) { UntransitionedBy = untransitionedBy };
         public static Rule Door(string area, string objectType, string openedBy) =>
-            new ObjectRule(area, objectType, openedBy) { GoneWhenTransitioned = true };
+            new ObjectRule(area, objectType, openedBy) { GoneWhenTransitioned = !QuestObjectTypes.OpensInPlace(objectType) };
         public static Rule Spawns(string area, string objectType, string variety) => new SpawnRule(area, objectType, variety);
         public static Rule Cleared(string area, string? after, params string[] flags) => new ClearedRule(area, flags, after);
         public static Rule Exit(string from, string to, string flag) => new ExitRule(from, to, flag);
+        public static Rule Exit(string from, string to, string flag, int entrance) => new ExitRule(from, to, flag) { Entrance = entrance };
         public static Rule LevelUp(string area, string variety, int level) => new LevelRule(area, variety, level);
         public static Rule Threshold(string area, string variety, int lifePct, params string[] flags) => new ThresholdRule(area, variety, lifePct, flags);
         public static Rule Chest(string area, string chestType, string item, string? opensWith = null) => new ChestRule(area, chestType, item, opensWith);
         public static Rule ScatteredChest(string area, string chestType, string item) => new ChestRule(area, chestType, item) { Scattered = true };
         public static Rule SpawnsNear(string area, string objectType, string variety, string? until = null) => new NearSpawnRule(area, objectType, variety, until);
         public static Rule Drops(string area, string variety, string item) => new DropRule(area, variety, item);
+        // Binary-compatible overload for compiled mods built before stayInInstance.
+        public static Rule Npc(string area, string npcType, string? goneWith, string? transitionedBy, string? shownBy,
+            string? freedBy, string? atObject, byte? transitionedTo, int? goneWithLeagueFlag, int? shownByLeagueFlag) =>
+            Npc(area, npcType, goneWith, transitionedBy, shownBy, freedBy, atObject, transitionedTo,
+                goneWithLeagueFlag, shownByLeagueFlag, stayInInstance: false);
         public static Rule Npc(string area, string npcType, string? goneWith, string? transitionedBy = null, string? shownBy = null,
             string? freedBy = null, string? atObject = null, byte? transitionedTo = null,
-            int? goneWithLeagueFlag = null, int? shownByLeagueFlag = null) =>
+            int? goneWithLeagueFlag = null, int? shownByLeagueFlag = null, bool stayInInstance = false) =>
             new NpcRule(area, npcType, goneWith, transitionedBy, shownBy)
             {
                 FreedBy = freedBy, AtObject = atObject, TransitionedTo = transitionedTo,
                 GoneWithLeagueFlag = goneWithLeagueFlag, ShownByLeagueFlag = shownByLeagueFlag,
+                StayInInstance = stayInInstance,
             };
         public static Rule Exists(string objectType, string? from = null, string? until = null, string? to = null) =>
             new ExistsRule(objectType, from, until) { To = to };
+        // The 7-parameter signature compiled mods call, from before replacesBody.
+        public static Rule Appears(string area, string variety, string npcType, string? goneWith, bool stayAfterReward,
+            bool advanceOnAppearance, string? atObject) =>
+            Appears(area, variety, npcType, goneWith, stayAfterReward, advanceOnAppearance, atObject, replacesBody: false);
+
         public static Rule Appears(string area, string variety, string npcType, string? goneWith = null, bool stayAfterReward = false,
-            bool advanceOnAppearance = false, string? atObject = null) =>
-            new AppearsRule(area, variety, npcType, goneWith, stayAfterReward) { AdvanceOnAppearance = advanceOnAppearance, AtObject = atObject };
+            bool advanceOnAppearance = false, string? atObject = null, bool replacesBody = false) =>
+            new AppearsRule(area, variety, npcType, goneWith, stayAfterReward)
+            {
+                AdvanceOnAppearance = advanceOnAppearance, AtObject = atObject, ReplacesBody = replacesBody,
+            };
         public static Rule HandIn(string npc, string option, string item, int? row = null) => new HandInRule(npc, option, item) { Row = row };
         public static Rule TalkRow(int row, params string[] flags) => new TalkRowRule(row, flags);
         public static Rule Portal(string area, string atObject, string to, string type) => new PortalRule(area, atObject, to, type);
@@ -523,12 +547,18 @@ public static partial class Quests
         /// <summary>The flag that opens the area's initially disabled teleports, or null.</summary>
         public string? DisabledTeleportFlag(string area) => In<DisabledTeleportRule>(area).FirstOrDefault()?.Flag;
 
-        /// <summary>The flag a character needs to take the exit from one area to the other, or null.</summary>
-        public string? FlagToEnter(string fromArea, string toArea) => ExitOf(fromArea, toArea)?.Flag;
+        /// <summary>The flag a character needs to take any exit from one area to the other, or null (also when the rule
+        /// gates only one of them: <see cref="ExitRule.Entrance"/>).</summary>
+        public string? FlagToEnter(string fromArea, string toArea) => ExitOf(fromArea, toArea, entrance: null)?.Flag;
 
         /// <summary>The rule that gates the exit from one area to the other, or null.</summary>
         public ExitRule? ExitOf(string fromArea, string toArea) =>
             In<ExitRule>(fromArea).FirstOrDefault(r => r.To == toArea);
+
+        /// <summary>The rule that gates <paramref name="entrance"/> (or every entrance to <paramref name="toArea"/>
+        /// when <see cref="ExitRule.Entrance"/> is null), or null.</summary>
+        public ExitRule? ExitOf(string fromArea, string toArea, int? entrance) =>
+            In<ExitRule>(fromArea).FirstOrDefault(r => r.To == toArea && (r.Entrance is null || r.Entrance == entrance));
 
         /// <summary>For a room's server object of this type in this area: the flag that takes it away, or null when no rule
         /// manages it as a wall (only managed room objects are created).</summary>
@@ -574,10 +604,15 @@ public static partial class Quests
 
         /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
         public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague = null) =>
+            NpcPresent(areaId, npcType, has, hasLeague, alreadyPresent: false);
+
+        /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
+        public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague, bool alreadyPresent) =>
             Exists(npcType, has) && In<NpcRule>(areaId).Where(r => r.NpcType == npcType)
-                .All(r => (r.ShownBy is null || has(r.ShownBy)) && (r.GoneWith is null || !has(r.GoneWith))
+                .All(r => (r.ShownBy is null || has(r.ShownBy))
+                    && (r.GoneWith is null || !has(r.GoneWith) || alreadyPresent && r.StayInInstance)
                     && (r.ShownByLeagueFlag is not int reqLqf || hasLeague?.Invoke(reqLqf) == true)
-                    && (r.GoneWithLeagueFlag is not int goneLqf || hasLeague?.Invoke(goneLqf) != true));
+                    && (r.GoneWithLeagueFlag is not int goneLqf || hasLeague?.Invoke(goneLqf) != true || alreadyPresent && r.StayInInstance));
 
         /// <summary>Whether the NPC stands in its last Transitionable state (<see cref="NpcRule.TransitionedBy"/>).</summary>
         public bool NpcTransitioned(string areaId, string npcType, Func<string, bool> has) =>
@@ -609,7 +644,8 @@ public static partial class Quests
             || Of<ThresholdRule>().Any(r => r.Flags.Contains(flag));
 
         /// <summary>The flag a dialogue row sets when chosen: its QuestFlag4, unless an event owns that flag (<see cref="SetByEvent"/>).</summary>
-        public string? TalkStartFlag(NpcCatalog.Talk talk) => talk.StartFlag is { } start && !SetByEvent(start) ? start : null;
+        public string? TalkStartFlag(NpcCatalog.Talk talk) => talk.StartFlag is { } start && !SetByEvent(start)
+            && (talk.RewardOffer is not null || !RewardTakenFlags.Value.Contains(start)) ? start : null;
 
         /// <summary>Whether the area's population leaves this boss out: a quest brings it (an NPC that turns into it, a second
         /// form).</summary>
@@ -660,6 +696,7 @@ public static partial class Quests
     public static int LevelAfterKill(string areaId, string varietyId) => Everything.LevelAfterKill(areaId, varietyId);
     public static string? FlagToEnter(string fromArea, string toArea) => Everything.FlagToEnter(fromArea, toArea);
     public static ExitRule? ExitOf(string fromArea, string toArea) => Everything.ExitOf(fromArea, toArea);
+    public static ExitRule? ExitOf(string fromArea, string toArea, int? entrance) => Everything.ExitOf(fromArea, toArea, entrance);
     public static string? RoomObjectRemovedBy(string areaId, string objectType) => Everything.RoomObjectRemovedBy(areaId, objectType);
     public static IReadOnlyList<ChestRule> Chests(string areaId) => Everything.Chests(areaId);
     public static IReadOnlyList<string> DropsOnKill(string areaId, string varietyId) => Everything.DropsOnKill(areaId, varietyId);
@@ -770,6 +807,25 @@ public static partial class Quests
             if (r.TextOrNull("Id") is { } name) rows.TryAdd(name, r.Index);
         return rows;
     }
+
+    // A QuestRewardOffers row's own flag is set by taking that reward, never by an ordinary talk that names it as its
+    // QuestFlag4 for the "!" marker: Dialla's eye hand-in at the Rapture (NPCTalk 527-529) names a4q3q4-QuestRewardTaken,
+    // which her withered self's "The Rapture Device" and "Rapture Reward" rows (523, 524: offer 29) refuse, so setting it
+    // there left both eye quests without their reward.
+    static readonly Lazy<HashSet<string>> RewardTakenFlags = new(() =>
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            if (ClientTables.TableOrNull("QuestRewardOffers") is not { } offers || ClientTables.TableOrNull("QuestFlags") is not { } flags) return names;
+            var ids = flags.Select(f => f.TextOrNull("Id") ?? "").ToList();
+            foreach (var r in offers)
+                if (r.IntOrNull("QuestFlag") is int row && row >= 0 && row < ids.Count && ids[row] is { Length: > 0 } id && id != "NEVER_SET")
+                    names.Add(id);
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException) { Console.WriteLine($"[gateway] QuestRewardOffers: {ex.Message}"); }
+        return names;
+    });
 
     static Dictionary<string, int> TableRows = default!;
 

@@ -181,9 +181,20 @@ public static class PetrifiedBlood
     public static bool OnLowLife(Player player) =>
         LowLife.Is(player.PlayerLife, player.PlayerMaxLife, player.PetrifiedBlood.LowLifeThresholdPct);
 
+    static readonly string[] LowLifeMaxInputs = ["max_life", "threshold_pct"];
+    static readonly string[] ImmediateLossInputs = ["life", "max_life", "life_loss", "prevent_pct"];
+    static readonly string[] DeferredLossInputs = ["life", "max_life", "life_loss", "prevent_pct", "lose_over_time_pct", "immediate"];
+    static readonly string[] CeilingLifeInputs = ["max_life", "ceiling_pct"];
+    static readonly string[] LifeCostInputs = ["mana_cost", "life_cost_pct"];
+    static readonly string[] ReservedTotalInputs = ["maximum", "efficiency_pct", "percent", "additional_efficiency"];
+
     /// <summary>The largest whole Life total that is still Low Life under the buff's threshold.</summary>
-    public static uint LowLifeMaximum(Player player) =>
-        (uint)((long)player.PlayerMaxLife * player.PetrifiedBlood.LowLifeThresholdPct / 100);
+    public static uint LowLifeMaximum(Player player)
+    {
+        uint code = (uint)((long)player.PlayerMaxLife * player.PetrifiedBlood.LowLifeThresholdPct / 100);
+        return !Quantities.HasOverrides ? code
+            : (uint)Math.Clamp(Quantities.Of("low_life_maximum", code, LowLifeMaxInputs, [player.PlayerMaxLife, player.PetrifiedBlood.LowLifeThresholdPct]), 0, uint.MaxValue);
+    }
 
     /// <summary>Whether the buff currently stops non-flask recovery: it runs and Life is at or above Low Life.</summary>
     public static bool BlocksRecovery(Player player) =>
@@ -202,12 +213,16 @@ public static class PetrifiedBlood
         long half = maxLife / 2;
         long aboveHalf = Math.Min(lifeLoss, Math.Max(0, life - half));
         long belowHalf = lifeLoss - aboveHalf;
-        if (belowHalf <= 0) return (lifeLoss, 0);
+        if (belowHalf <= 0 && !Quantities.HasOverrides) return (lifeLoss, 0);
         double prevented = belowHalf * preventPct / 100.0;
         int immediate = (int)Math.Round(lifeLoss - prevented, MidpointRounding.AwayFromZero);
+        if (Quantities.HasOverrides)
+            immediate = (int)Math.Clamp(Quantities.OfDouble("petrified_blood_immediate_loss", immediate, ImmediateLossInputs, [life, maxLife, lifeLoss, preventPct]), 0, int.MaxValue);
         // The integer immediate part can move the split by less than one point; never defer more than the hit still
         // has left to lose, or a level-1 Petrified Blood could take more Life than the hit dealt.
         double deferred = Math.Min(prevented * loseOverTimePct / 100.0, Math.Max(0, lifeLoss - immediate));
+        if (Quantities.HasOverrides)
+            deferred = Math.Max(0, Quantities.OfDouble("petrified_blood_deferred_loss", deferred, DeferredLossInputs, [life, maxLife, lifeLoss, preventPct, loseOverTimePct, immediate]));
         return (immediate, deferred);
     }
 
@@ -241,46 +256,77 @@ public static class PetrifiedBlood
         return remaining;
     }
 
-    /// <summary>
-    /// Life recovery other than flasks, including life leech, cannot raise Life above Low Life. A pool already above
-    /// it gains nothing; below it the recovery stops at the boundary. Damage (a negative amount) keeps the ordinary
-    /// full maximum. Leech instances themselves are not cleared at Low Life: their own cap is maximum unreserved Life,
-    /// but the recovery they apply through this function is capped like regeneration and Recoup.
-    /// </summary>
     /// <summary>The lowest active life/ES recovery ceiling percentage (1..100), or 100 when no recovery ceiling applies.
-    /// Reads <c>cannot_recover_life_or_energy_shield_above_%</c> and, while <c>is_in_ritual</c> is active,
-    /// <c>map_ritual_cannot_recover_life_or_energy_shield_above_x_%</c> and
+    /// Reads <c>cannot_recover_life_or_energy_shield_above_%</c>, Executioner's Presence's
+    /// <c>archnemesis_cannot_recover_life_or_energy_shield_above_%</c> and, while <c>is_in_ritual</c> is active,
+    /// <c>map_ritual_cannot_recover_life_or_energy_shield_above_X_%</c> and
     /// <c>cannot_recover_life_or_energy_shield_above_%_while_in_ritual</c>.</summary>
-    public static int RecoveryCeilingPct(Func<uint, int> get)
+    public static int RecoveryCeilingPct(Func<uint, int> get) =>
+        RecoveryCeilingPct(get(Stat.CannotRecoverLifeOrEnergyShieldAbovePct),
+            get(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct), get(Stat.IsInRitual) > 0,
+            get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct), get(Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual));
+
+    /// <summary><see cref="RecoveryCeilingPct(Func{uint, int})"/> read straight from a stats dictionary, without a delegate
+    /// (the per-tick and per-hit callers).</summary>
+    public static int RecoveryCeilingPct(IReadOnlyDictionary<uint, int> stats) =>
+        RecoveryCeilingPct(stats.GetValueOrDefault(Stat.CannotRecoverLifeOrEnergyShieldAbovePct),
+            stats.GetValueOrDefault(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct), stats.GetValueOrDefault(Stat.IsInRitual) > 0,
+            stats.GetValueOrDefault(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct),
+            stats.GetValueOrDefault(Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual));
+
+    static int RecoveryCeilingPct(int general, int archnemesis, bool inRitual, int ritual, int ritualOwn)
     {
         int cap = 100;
-        int general = get(Stat.CannotRecoverLifeOrEnergyShieldAbovePct);
         if (general is > 0 and < 100) cap = Math.Min(cap, general);
-        if (get(Stat.IsInRitual) > 0)
+        if (archnemesis is > 0 and < 100) cap = Math.Min(cap, archnemesis);
+        if (inRitual)
         {
-            int ritual = get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct);
             if (ritual is > 0 and < 100) cap = Math.Min(cap, ritual);
-            int ritual2 = get(Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual);
-            if (ritual2 is > 0 and < 100) cap = Math.Min(cap, ritual2);
+            if (ritualOwn is > 0 and < 100) cap = Math.Min(cap, ritualOwn);
         }
         return cap;
     }
 
-    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int ceilingPct = 100)
+    /// <summary>The player's <see cref="RecoveryCeilingPct"/> from their current stats, for a <see cref="RecoverLife"/>
+    /// caller that passes no ceiling (leech, on kill, on block, charges, banners, warcries...). Set by the rules that
+    /// build player stats; without them no ceiling applies.</summary>
+    public static Func<Player, int>? CeilingPctOf;
+
+    /// <summary>The whole Life a "cannot recover above X%" ceiling allows, or null without one below the maximum.</summary>
+    public static uint? LifeCeiling(Player player, int ceilingPct)
+    {
+        if (ceilingPct is not (> 0 and < 100)) return null;
+        uint code = (uint)((long)player.PlayerMaxLife * ceilingPct / 100);
+        return !Quantities.HasOverrides ? code
+            : (uint)Math.Clamp(Quantities.Of("petrified_blood_recovery_ceiling_life", code, CeilingLifeInputs, [player.PlayerMaxLife, ceilingPct]), 0, uint.MaxValue);
+    }
+
+    /// <summary>Life is at, above, or within <paramref name="margin"/> of a "cannot recover above X%" ceiling: the
+    /// client's own Life step only clamps to the maximum pool, so its recovery rate goes out as 0 (as Petrified Blood's
+    /// Low Life boundary does).</summary>
+    public static bool LifeCeilingReached(Player player, uint life, int ceilingPct, uint margin) =>
+        life > 0 && LifeCeiling(player, ceilingPct) is uint ceiling && (long)life + margin >= ceiling;
+
+    /// <summary>
+    /// Life recovery other than flasks, including life leech, cannot raise Life above Low Life while Petrified Blood
+    /// runs, nor above a "cannot recover above X%" ceiling (<paramref name="ceilingPct"/>, or the player's own through
+    /// <see cref="CeilingPctOf"/> when 0 or less; 100 is none). A pool already above gains nothing; below, the recovery stops at the
+    /// boundary. Damage (a negative amount) keeps the ordinary full maximum. Leech instances themselves are not cleared
+    /// there: their own cap is maximum unreserved Life, but the recovery they apply here is capped like regeneration.
+    /// </summary>
+    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int ceilingPct = 0)
     {
         uint maximum = player.PlayerUnreservedLife;
         if (amount > 0)
         {
+            int pct = ceilingPct > 0 ? ceilingPct : CeilingPctOf?.Invoke(player) ?? 100;
             if (player.PetrifiedBlood.Active)
             {
                 uint half = LowLifeMaximum(player);
                 maximum = Math.Min(maximum, current >= half ? current : half);
             }
-            if (ceilingPct is > 0 and < 100)
-            {
-                uint ceil = (uint)((long)player.PlayerMaxLife * ceilingPct / 100);
+            if (LifeCeiling(player, pct) is uint ceil)
                 maximum = Math.Min(maximum, current >= ceil ? current : ceil);
-            }
         }
         return RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
     }
@@ -291,7 +337,9 @@ public static class PetrifiedBlood
     {
         var state = player.PetrifiedBlood;
         if (!state.Active || manaCost <= 0 || OnLowLife(player)) return 0;
-        return (int)Math.Round(manaCost * (double)state.LifeCostPct / 100.0, MidpointRounding.AwayFromZero);
+        int code = (int)Math.Round(manaCost * (double)state.LifeCostPct / 100.0, MidpointRounding.AwayFromZero);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("petrified_blood_life_cost", code, LifeCostInputs, [manaCost, state.LifeCostPct]), 0, int.MaxValue);
     }
 
     /// <summary>The mana the buff reserves, using the same efficiency and per-skill percent rounding as
@@ -312,6 +360,8 @@ public static class PetrifiedBlood
         if (percent <= 0) return 0;
         double efficiency = Math.Max(-99L, (long)efficiencyPct + additionalEfficiency) / 100.0 + 1;
         double reservedPercent = Math.Round(percent / 100.0 / efficiency, 2, MidpointRounding.AwayFromZero);
-        return (int)Math.Clamp(Math.Ceiling(maximum * reservedPercent / 100.0), 0, int.MaxValue);
+        int code = (int)Math.Clamp(Math.Ceiling(maximum * reservedPercent / 100.0), 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("petrified_blood_reserved_total", code, ReservedTotalInputs, [maximum, efficiencyPct, percent, additionalEfficiency]), 0, int.MaxValue);
     }
 }

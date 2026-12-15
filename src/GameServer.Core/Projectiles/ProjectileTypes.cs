@@ -21,6 +21,10 @@ public sealed record ProjectileActor(ProjectileActorKey Key, int Team, Func<long
     /// −1 is no footprint, which the client never contacts.</summary>
     public int Size { get; init; }
     public bool CanBeChainTarget { get; init; } = true;
+
+    /// <summary>Optional guarantee that all positions in this interval stay in the rectangle of its endpoints.
+    /// The runtime checks this actor unconditionally on a flight ending mid-step unless its current guarantee holds.</summary>
+    public Func<long, long, bool>? InsideEndpoints { get; init; }
 }
 public readonly record struct TerrainContact(double Fraction, ProjectileVector Normal)
 {
@@ -84,9 +88,13 @@ public sealed record ProjectileEmissionRecipe(ProjectileProfile Child, bool Radi
 {
     /// <summary>Wait this long after the parent's end before emitting (Arrow Nova's rain delay).</summary>
     public long Delay { get; init; }
+    /// <summary>Distribute ordered children across this half-open interval in simulation quanta.</summary>
+    public long LaunchWindow { get; init; }
     /// <summary>Adapts the parent's release data once for each group of child projectiles.</summary>
     public Func<object?, object?>? ChildPayload { get; init; }
     public bool ExcludeImpactTarget { get; init; }
+    /// <summary>Continuing siblings prefer chain targets the group has neither met nor picked.</summary>
+    public bool ShareChainTargets { get; init; }
     /// <summary>Stop a travel recipe after this many emitted groups. Null keeps emitting until the flight ends.</summary>
     public int? TravelGroups { get; init; }
     /// <summary>Emit children on continuing enemy contacts (chain, fork, split, pierce) as well as terminal stops.</summary>
@@ -207,6 +215,8 @@ public sealed record ProjectileProfile(string Id)
     /// The host adopts/calibrates the reference distance, independently of projectile count.</summary>
     public double AimSpreadDistance { get; init; }
     public double Speed { get; init; } = 100;
+    /// <summary>Constant acceleration in cells per second squared.</summary>
+    public double Acceleration { get; init; }
     /// <summary>Maximum flight distance of one movement instance, in cells (10 cells = 1 m): the client caps direct
     /// flight at 150 cells = 15 m. The Gateway seeds this from <c>system_settings.projectile_maximum_range_cells</c>;
     /// fork, chain and split start a new movement instance with a fresh budget.</summary>
@@ -225,9 +235,12 @@ public sealed record ProjectileProfile(string Id)
     public bool DirectDamage { get; init; } = true;
     public int Pierce { get; init; }
     public int Fork { get; init; }
+    /// <summary>The distance from each flight's launch at which it spends a fork without needing a target.</summary>
+    public double ForkAfterDistance { get; init; }
     /// <summary>Half of the client's fork fan: two children at center -/+ 45 degrees (Agents/docs/re/projectiles/continuation-and-memory.md §8).</summary>
     public double ForkAngleRadians { get; init; } = Math.PI / 4;
     public bool PierceAllAfterFork { get; init; }
+    public bool PierceAllAfterChain { get; init; }
     /// <summary>When positive, projectiles pierce all targets within this distance (cells) from launch without spending pierce count.</summary>
     public double PierceAllNearbyDistance { get; init; }
     /// <summary>"X% chance for an additional Projectile when Forking" (Greater Fork): the extra child flies straight
@@ -281,6 +294,7 @@ public sealed record ProjectileProfile(string Id)
     /// <summary>The contact area supplies the direct victim's damage profile.</summary>
     public bool ContactAreaReplacesDirectContact { get; init; }
     public bool ContactAreaOnReturn { get; init; } = true;
+    public bool ContactAreaOnForceWall { get; init; }
     /// <summary>Suppress outbound terminal areas after actor contacts, including terrain contact areas.</summary>
     public bool TerminalAreaRequiresNoContact { get; init; }
     public ProjectileEmissionRecipe? EndEmission { get; init; }
@@ -360,6 +374,12 @@ public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey
     public uint RepeatsLeft { get; init; }
 }
 
+internal sealed class ProjectileChainTargets
+{
+    public readonly HashSet<ProjectileActorKey> Contacts = [];
+    public readonly Dictionary<long, ProjectileActorKey> Reservations = [];
+}
+
 public sealed class ProjectileEntity
 {
     internal ProjectileEntity(long id, long useId, long emissionId, long parent, ProjectileUse use,
@@ -378,6 +398,7 @@ public sealed class ProjectileEntity
         RewardRandomSource = new(seed ^ 0x5e418ac3);
         ReactionRandomSource = new(seed ^ 0x1a736d49);
         Speed = use.Profile.Speed;
+        Acceleration = use.Profile.Acceleration;
         ExpiresAt = at + use.Profile.Lifetime;
     }
     public long Id { get; }
@@ -395,7 +416,11 @@ public sealed class ProjectileEntity
     public int Phase { get; internal set; }
     public double Remaining { get; internal set; }
     public double Distance { get; internal set; }
+    internal double DistanceAtSpawn;
     public double Speed { get; internal set; }
+    // Immutable for this flight. Keep it with Speed so moving every flight after each contact
+    // does not dereference two cold objects (Use.Profile) per movement step.
+    internal readonly double Acceleration;
     public int Form { get; internal set; }
     public int GroundBounces { get; internal set; }
     public int ChainsRemaining => Chain;
@@ -425,6 +450,7 @@ public sealed class ProjectileEntity
     public Random RewardRandomSource { get; }
     public Random ReactionRandomSource { get; }
     internal readonly HashSet<ProjectileActorKey> Contacts = [];
+    internal ProjectileChainTargets? SharedChainTargets;
     internal readonly HashSet<long> Interactions = [];
     internal bool ContactedForceWall;
     /// <summary>Host state acquired from an augmenting surface and carried by the continuing flight.</summary>
@@ -432,6 +458,8 @@ public sealed class ProjectileEntity
     // The first actor this flight meets (its place in the step's actors, -1 for none, and when), as last worked out
     // (ProjectileRuntime.NextContact), with the runtime's contactEpoch and the flight's path then: kept while both stand.
     internal long ContactEpoch = -1, ContactAt, ContactEnd;
+    internal int MoveIndex;
+    internal long SweepFrom = -1; // Earliest possible contact given the last sweep's actor boxes.
     internal int ContactIndex = -1;
     internal ProjectileVector ContactFrom, ContactTo;
     // Clear straight terrain segment already traced in this terrainEpoch (no wall between TerrainOrigin and
@@ -451,6 +479,8 @@ public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileAct
     public int Phase { get; } = Projectile.Phase;
     /// <summary>Selects the host's area offensive snapshot without changing direct-hit admission.</summary>
     public bool IsArea { get; init; }
+    /// <summary>The flight collided with this actor, even when splash damage replaces its direct damage.</summary>
+    public bool IsDirectContact { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,
@@ -458,6 +488,18 @@ public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity 
 {
     /// <summary>The enemy damaged by the final contact, when the projectile did not continue or return.</summary>
     public ProjectileActorKey? HitTarget { get; init; }
+}
+
+/// <summary>An optional fast path for hosts that already enumerate actors in contact order.</summary>
+public interface IOrderedProjectileWorld : IProjectileWorld
+{
+    /// <summary>Fill the empty list with the current actors in ascending id, then generation order.
+    /// The runtime reuses the list after resolving this contact. Do not retain it.</summary>
+    void CollectActors(long from, long until, List<ProjectileActor> actors);
+
+    /// <summary>Fill the empty list with nearby actors. The runtime snapshots it before the first hit.</summary>
+    void CollectActorsNear(ProjectileVector centre, double radius, long at, List<ProjectileActor> actors) =>
+        actors.AddRange(ActorsNear(centre, radius, at));
 }
 
 /// <summary>All methods run synchronously under the host's combat lock. Hit commits gameplay before returning.

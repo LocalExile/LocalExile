@@ -22,11 +22,14 @@ public static partial class Game
         public long PrepaidRawExtra { get; init; }
         public long BaseChaos { get; init; }
         public int ScaledBlastChaos { get; init; }
+        public DamagePacket? BaseExtra { get; init; }
 
         // Area, hand & melee shape overlays
         public bool? Melee { get; init; }
         public int? RadiusOverride { get; init; }
         public double RadiusMore { get; init; } = 1;
+        public ImmolationChargeAdmission? ImmolationUse { get; init; }
+        public int FistArea { get; init; }
         public bool NearbyOnly { get; init; }
         public bool AllowMeleeSplash { get; init; } = true;
         public bool OffHandWeapon { get; init; }
@@ -67,6 +70,8 @@ public static partial class Game
         // Skill-specific payload overlays
         public HolySweepHammers.Settings? Hammer { get; init; }
         public RetainedAreaAttack? RetainedAttack { get; init; }
+        public VaalUseReservation? SavedVaalPayment { get; init; }
+        public VaalFlickerCuts? FlickerCuts { get; init; }
         public ShieldCrushUse? ShieldUse { get; init; }
         public BoneshatterContact? Boneshatter { get; init; }
         public InfernalBlowUse? InfernalBlast { get; init; }
@@ -74,6 +79,7 @@ public static partial class Game
         public LacerateUse? Lacerate { get; init; }
         public SupportedGem? TriggeredSpellSource { get; init; }
         public IncinerateWave? IncinerateWave { get; init; }
+        public FrostboltNovaUse? FrostboltNova { get; init; }
         public IReadOnlyList<(int X, int Y)>? SuspendExtraAreas { get; init; }
         public SuspendedAreaSpell? SuspendedSpell { get; init; }
 
@@ -97,6 +103,7 @@ public static partial class Game
         public (int X, int Y) To { get; init; }
         public uint TargetId { get; init; }
         public ushort Sequence { get; init; }
+        public byte ChannelActionByte { get; init; }
         public int? ActionToken { get; init; }
         public CooldownUseTicket? CooldownUse { get; init; }
         public bool Immediate { get; init; }
@@ -144,8 +151,13 @@ public static partial class Game
         public SpiderDamageSource? SweepOffSpider { get; init; }
         public double MainHandMore { get; init; } = 1;
         public double DualWieldMore { get; init; } = 1;
+        public bool PrimaryChills { get; init; }
+        public bool SplitChill { get; init; }
+        public SweepHandHits? AlternateBurningHands { get; init; }
+        public SweepHandHits? AlternateBlindedBurningHands { get; init; }
         public int SweepMultiplier { get; init; }
         public AttackAccuracyProfile Accuracy { get; init; }
+        public AttackAccuracyProfile OffHandAccuracy { get; init; }
         public LeechSources? Leech { get; init; }
         public bool WeaponAttack { get; init; }
         public bool ClawAttack { get; init; }
@@ -166,6 +178,7 @@ public static partial class Game
         public ImpaleRules Impale { get; init; }
         public ImpaleRules CriticalImpale { get; init; }
         public HitRollModifiers SweepDamageRoll { get; init; }
+        public bool DoubleMainHand { get; init; }
         public int HeavyStrikeDoubleDamage { get; init; }
         public long CriticalDoubleDamage { get; init; }
         public long VsBleedingCritIncrease { get; init; }
@@ -206,10 +219,13 @@ public static partial class Game
         public GroundCritical CachedExtraCritVsGround { get; set; }
         public long CachedTargetExtraCrit { get; set; }
 
+        public int CritCacheVersion { get; private set; }
+
         public void InvalidateCritCache()
         {
             SweepCritReady = false;
             ExtraCritCached = false;
+            CritCacheVersion++;
         }
     }
 
@@ -232,8 +248,10 @@ public static partial class Game
 
         // Stage 1: Admission & Pre-Contact Plan
         public VaalUseReservation? PaidVaal;
+        public bool VaalGlacialHammerRingReleased;
         public SkillHitPlan HitPlan = default!;
         public bool Spell;
+        public bool FinalSpellRepeat;
         public bool Attack;
         public bool HoldsItsSwing;
         public bool PreservesSwing;
@@ -260,6 +278,7 @@ public static partial class Game
         public int InversionChance;
         public DualStrikeBonuses DualStrikeBonuses;
         public double ChargeAttackMore = 1;
+        public double TectonicSlamMore = 1;
         public double ChargeRadius = 1;
         public bool? CryExerted;
         public bool SeismicExerted;
@@ -338,6 +357,7 @@ public static partial class Game
         public List<(uint Id, SpawnedMonster M)> Targets = [];
         public Dictionary<uint, double> SplashMore = [];
         public Dictionary<int, double>? SplashIndexMore;
+        public bool ColdOnlySplash;
         public bool Ring;
         public bool TravellingSweep;
         public TectonicFissureUse? Tectonic;
@@ -371,6 +391,8 @@ public static partial class Game
         public AreaSweepSnapshot? Snapshot;
         public PlayerStatScope? SweepStats;
         public bool FortificationGranted;
+        public bool VigilGranted;
+        public bool OffHandSplash;
         public bool RageGranted;
         public HolySweepHammers.Settings? HolyHammers;
         public List<(uint Id, (int X, int Y) At)>? HammerTargets;
@@ -378,7 +400,7 @@ public static partial class Game
         public bool BloodSpell;
         public bool Reap;
         public int Landed;
-        public bool GainedImmolationCharge;
+        public ImmolationChargeAdmission? ImmolationUse;
         public bool PrimaryChargeUsed;
         public string? ImpactArt;
         public readonly List<(uint Id, SpawnedMonster M)> Deaths = [];
@@ -387,21 +409,25 @@ public static partial class Game
 
         public int SkillStat(uint key) => SkillStats.GetValueOrDefault(key);
 
-        public bool TokenCurrent() => HoldsItsSwing || PreservesSwing
-            ? PlayerStateAllowsAction(Player)
-            : Context.CooldownUse?.Current(Player) ?? (Context.ActionToken is null || Player.ActionCount == Context.ActionToken);
+        public bool TokenCurrent() => Overlay.FrostboltNova is { Attached: true } nova
+            ? nova.Current(Player)
+            : HoldsItsSwing || PreservesSwing ? PlayerStateAllowsAction(Player)
+                : Context.CooldownUse?.Current(Player) ?? (Context.ActionToken is null || Player.ActionCount == Context.ActionToken);
 
         public bool Current() => (Context.TriggeredCurrent?.Invoke() ?? true) && TokenCurrent()
             && (Lacerate?.Current(Player) ?? true)
             && (Context.Repeat == 0 || Spell || Player.ActionInterruptionGeneration == InterruptionGeneration)
             && (SkillsFor(Player).VaalBudget(Gem.Effect, Gem.Level) is null
-                || PaidVaal is not null && VaalAdmissionCurrent(Player, PaidVaal))
+                || PaidVaal is { } payment && (Overlay.SavedVaalPayment is not null
+                    ? Context.TriggeredCurrent is not null && RetainedVaalPaymentCurrent(Player, payment, SkillId, Gem.Effect)
+                    : VaalAdmissionCurrent(Player, payment)))
             && (Context.ChannelGeneration is not int generation
                 || ChannelCurrent(Player, SkillId, Context.ActionToken ?? Player.ActionCount, generation));
 
         public bool Replaced()
         {
-            if (Context.TriggeredCurrent is not null || Context.CooldownUse?.Instant == true || Player.ActionCount == Action)
+            if (Context.TriggeredCurrent is not null || Context.CooldownUse?.Instant == true
+                || Overlay.FrostboltNova is { Attached: true } || Player.ActionCount == Action)
                 return false;
             if ((HoldsItsSwing || PreservesSwing) && PlayerStateAllowsAction(Player))
             {

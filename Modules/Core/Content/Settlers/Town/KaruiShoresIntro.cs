@@ -8,7 +8,7 @@ namespace GameServer.Modules.Settlers.Town;
 /// <summary>
 /// Karui Shores intro, Act 11 Settlers quests (<c>Quest</c> 196 <c>settlers_tutorial</c> and 197 <c>settlers_mining</c>),
 /// Johan &amp; Faustus Hideout invitations, and the <c>0x1d</c> header's <c>VillageRules</c> (<c>0x9b</c>) + village sync
-/// across Kingsmarch, Karui Shores, and Hideouts.
+/// globally across all zones (towns, hideouts, maps, Delve, Menagerie, Monastery).
 /// </summary>
 public static class KaruiShoresIntro
 {
@@ -108,11 +108,43 @@ public static class KaruiShoresIntro
         public bool FaustusNearbyPlayed;
     }
     static readonly ConditionalWeakTable<Player, TickAccumulator> TickAccumulators = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<TownScope, bool> KnownActiveTowns = new();
 
-    public static bool NeedsVillageRuleset(Player player) =>
+    public static void ResetCaches() => KnownActiveTowns.Clear();
+
+    public static bool IsVillageHubArea(Player player) =>
         player.Layout.Id.Equals(KingsmarchAreaId, StringComparison.OrdinalIgnoreCase)
         || player.Layout.Id.Equals(KaruiShoresAreaId, StringComparison.OrdinalIgnoreCase)
         || HideoutCatalog.ByArea(player.Layout.Hash) is not null;
+
+    /// <summary>Retail attaches <c>VillageRules</c> (row 155, <c>0x9b</c>) in <c>0x001d</c> globally across all zones
+    /// (towns, hideouts, maps, Delve, Menagerie, Monastery) so live Kingsmarch town state and toasts work everywhere.</summary>
+    public static bool NeedsVillageRuleset(Player player) => true;
+
+    /// <summary>Whether entering/ticking/leaving this area should load and sync the Kingsmarch settlement.
+    /// Always true in hub areas (Kingsmarch, Karui Shores, Hideout); elsewhere true only once Settlers is unlocked or
+    /// a saved village row already exists so fresh Act 1 accounts never create premature DB rows or spam <c>0x02c9</c>.</summary>
+    static bool ShouldSyncVillage(Player player)
+    {
+        var scope = VillageTownService.ScopeOf(player);
+        if (IsVillageHubArea(player))
+        {
+            KnownActiveTowns[scope] = true;
+            return true;
+        }
+        if (player.Character.LeagueQuestFlags.Contains(LqfKingsmarchUnlocked)
+            || player.Character.LeagueQuestFlags.Contains(LqfJohanTownIntro))
+        {
+            KnownActiveTowns[scope] = true;
+            return true;
+        }
+        if (KnownActiveTowns.TryGetValue(scope, out bool active)) return active;
+        if (!Saves.IsOpen) return false;
+        var (account, league) = VillageStore.ScopeOf(player);
+        bool exists = VillageStore.Load(account, league) is not null;
+        KnownActiveTowns[scope] = exists;
+        return exists;
+    }
 
     /// <summary>Area-local quest flags granted in Kingsmarch (<c>IsKingsmarchArea</c> + <c>IsMapOwner</c>).</summary>
     public static IReadOnlyList<string> AreaQuestFlags(Player player) =>
@@ -122,10 +154,11 @@ public static class KaruiShoresIntro
     public static bool UsesNpcLeagueFlags(Player player, NpcCatalog.Npc npc) =>
         npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal);
 
-    /// <summary>On entering Kingsmarch, Karui Shores, or Hideout: ensure 3.29 flags, run offline catch-up, and sync full village state.</summary>
+    /// <summary>On entering a hub or any zone for an account with an existing village: ensure 3.29 flags (when unlocked),
+    /// run offline catch-up, and sync full village state.</summary>
     public static async Task OnPlayerEnteredAsync(Player player)
     {
-        if (!NeedsVillageRuleset(player)) return;
+        if (!ShouldSyncVillage(player)) return;
         VillageTownService.TrackPlayer(player);
         VillageGoldLedger.ReconcilePendingIfNeeded(player);
 
@@ -324,7 +357,7 @@ public static class KaruiShoresIntro
 
     public static Func<Player, double, Task>? TickFor(Player player)
     {
-        if (!NeedsVillageRuleset(player)) return null;
+        if (!ShouldSyncVillage(player)) return null;
         return async (p, dt) =>
         {
             var acc = TickAccumulators.GetOrCreateValue(p);
@@ -384,7 +417,7 @@ public static class KaruiShoresIntro
     {
         VillageTownService.UntrackPlayer(player);
         KingsmarchHubWorld.OnPlayerLeaving(player);
-        if (NeedsVillageRuleset(player))
+        if (ShouldSyncVillage(player))
         {
             var state = VillageTownService.GetState(player);
             lock (state.Gate)
@@ -399,6 +432,7 @@ public static class KaruiShoresIntro
     public static Task OnCharacterAtRestAsync(Player player)
     {
         VillageTownService.UntrackPlayer(player);
+        if (!ShouldSyncVillage(player)) return Task.CompletedTask;
         var state = VillageTownService.GetState(player);
         lock (state.Gate)
         {
@@ -481,12 +515,9 @@ public static class TownSubsystem
 
         VillageTownService.OnStateSynced += KingsmarchHubWorld.SyncWorldVisualsAsync;
 
-        // VillageRules (row 155, 0x9b) now rides the 0x1d area header instead of a
-        // separate 0x001f attach: the same NeedsVillageRuleset predicate is evaluated
-        // when the header is built (GameEvents.AreaRulesets), and it depends only on
-        // the entering player's layout, so it is already decided at that point.
-        // Retail carries row 155 in the header in every entry window and never
-        // sends 0x001f there; the 0x02c9 VillageRules records are untouched.
+        // VillageRules (row 155, 0x9b) rides the 0x1d area header globally across all zones
+        // (verified in retail captures across towns, hideouts, maps, Delve, Menagerie, and Monastery)
+        // so live Kingsmarch town state and shipment/mapper toasts work everywhere.
         GameEvents.AreaRuleset.Add(id, player =>
         {
             if (!KaruiShoresIntro.NeedsVillageRuleset(player)) return null;
@@ -519,6 +550,10 @@ public static class TownSubsystem
 
     sealed class Cleanup : IDisposable
     {
-        public void Dispose() => VillageTownService.Reset();
+        public void Dispose()
+        {
+            KaruiShoresIntro.ResetCaches();
+            VillageTownService.Reset();
+        }
     }
 }

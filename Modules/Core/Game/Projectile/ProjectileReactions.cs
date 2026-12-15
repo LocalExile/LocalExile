@@ -4,6 +4,34 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    public sealed partial class ProjectileSession
+    {
+        // A burst can roll charges thousands of times with the same equipped items. Re-read the
+        // immutable inventory snapshot for each event. Transforms, inactive requirements, formula
+        // hooks and unarmed passives can change independently of that snapshot.
+        sealed record ChargeWeapon(object Equipment, ItemCatalog Catalog, long Revision, object? Rules, WeaponProfile Profile);
+        ChargeWeapon? chargeWeapon;
+
+        internal WeaponProfile ChargeWeaponForHit()
+        {
+            if (Quantities.HasOverrides || GameEvents.ItemExtraMods.Any || CurrentEnergyBlade(Player) is not null
+                || InactiveItems.GetValueOrDefault(CharacterName(Player)) is { Count: > 0 })
+                return WeaponProfileFor(Player);
+            var items = ItemsOf(Player).EquipmentSnapshot();
+            var catalog = ItemsFor(Player);
+            long revision = catalog.Revision;
+            var rules = Program.GameLogicOrNull;
+            if (chargeWeapon is { } cached && ReferenceEquals(cached.Equipment, items)
+                && ReferenceEquals(cached.Catalog, catalog) && cached.Revision == revision
+                && ReferenceEquals(cached.Rules, rules))
+                return cached.Profile;
+            var profile = WeaponProfileFor(Player);
+            if (!profile.Unarmed)
+                chargeWeapon = new(items, catalog, revision, rules, profile);
+            return profile;
+        }
+    }
+
     public static void CommitBossStage(Player player, uint id, SpawnedMonster monster, double at)
     {
         var session = ProjectilesFor(player);
@@ -50,13 +78,16 @@ public static partial class Game
         if (shot.HitPacket)
         {
             // S→C 0x1af before the life update, as the melee default attack sends it: an immediate package (kind 3) for the
-            // shot's action with blood (0x0001), the generic particles (0x4000) of its largest damage type, the critical
-            // bit when it crit, and the main-hand bit (0x0200: the weapon's own effect and stat selection), which GGG's
-            // server sets on every bow hit (live capture 2026-10-29, Agents/docs/protocol/11-skills.md §17).
+            // shot's action with blood/weapon impact (0x0001 when physical damage is dealt, 0x0200/0x0100 main/off hand),
+            // the generic particles and elemental impact sound (0x4000) of its largest damage type, and the critical bit
+            // when it crit (3.29.3c FUN_141602cd0, Agents/docs/protocol/11-skills.md §17).
             // Derived byte 2 matches the retained projectile action in Actor +0x1e8..+0x1f0 after the root attack ends.
             var direction = contact.Projectile.Direction;
-            byte code = HitCode(shot.Hit, damage, target.MaxLife, critical || hit.Life == 0);
-            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (shot.Spell ? 0 : 0x0200) | (critical ? 0x0020 : 0));
+            var hitPacket = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            byte code = HitCode(hitPacket, damage, target.MaxLife, critical || hit.Life == 0);
+            bool hasPhysical = hitPacket[DamageType.Physical].Max > 0;
+            ushort handFlag = shot.Spell ? (ushort)0 : shot.OffHandWeapon ? (ushort)0x0100 : (ushort)0x0200;
+            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (hasPhysical ? 0x0001 : 0) | handFlag | (critical ? 0x0020 : 0));
             byte kind = 0x03, angle = HitAngle((int)Math.Round(direction.X * 1000), (int)Math.Round(direction.Y * 1000));
             ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
             // The emitter is the attacker: the player, or his totem. Only the player's own hit goes into his turn of the frame
@@ -73,9 +104,13 @@ public static partial class Game
                 + $" phase={contact.Phase} form={contact.Projectile.Form} at={contact.Position}"
                 + $" target=0x{id:x} damage={damage} life={hit.Life}/{target.MaxLife}");
         if (critical && shot.ActualCaster is null) CommitProjectileCritFlasks(session, now, random);
-        if (hit.Life == 0 && shot.FromTotem) TotemKillLocked(target, 0);
+        if (hit.Life == 0 && shot.FromTotem)
+        {
+            TotemKillLocked(target, 0);
+            TotemDevourOnKillLocked(target, shot.SkillStats);
+        }
         else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
-        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats);
+        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats, meleeKill: false, killerId: contact.Projectile.Use.Emitter.Id);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);
         // Charges affect the next chronological hit/use, rather than waiting for the presentation ticker.
         var charges = ChargesOf(player);
@@ -84,7 +119,7 @@ public static partial class Game
             var final = CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
             charges.Observe(Get);
-            var step = charges.Step(now, Get, () => WeaponProfileFor(player), player.PlayerLife > 0,
+            var step = charges.Step(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
                 player.Walk.Moving(now), InTown(player), random);
             foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (projectile hit)");
             ChargeSideEffectsLocked(player, charges, now);
@@ -140,16 +175,22 @@ public static partial class Game
         CommitProjectileKill(session, id, monster, at, random, playerKill, skillStats, meleeKill: false);
 
     public static void CommitProjectileKill(ProjectileSession session, uint id, SpawnedMonster monster, long at, Random random,
-        bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill)
+        bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill) =>
+        CommitProjectileKill(session, id, monster, at, random, playerKill, skillStats, meleeKill, killerId: 0);
+
+    internal static void CommitProjectileKill(ProjectileSession session, uint id, SpawnedMonster monster, long at, Random random,
+        bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill, uint killerId)
     {
         var player = session.Player;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
+        ClearCorpseRarityLook(player, id, monster);
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
+        SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;
         bool destroyCorpse;
@@ -164,6 +205,8 @@ public static partial class Game
         QueueInfernalCryDeath(id, monster, now, session);
         QueueVoltaxicBurstDeath(id, monster, now, session);
         SpreadPestilentStrike(player, id, monster, at / (double)ProjectileRuntime.QuantaPerSecond);
+        if (SpreadContagionLocked(player, id, monster, now) is { } contagion)
+            session.EnqueueLater(() => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         // A soul only moves on some kills: an unchanged balance must not take a gate turn through the presentation.
         if (VaalSoulsUnpresented(player))
             session.World(player.Id, () => VaalSoulPresentation(player), "Vaal souls after projectile kill");
@@ -174,12 +217,25 @@ public static partial class Game
                 HitSummonsOnDeathLocked(player, id, monster, now);
         }
         TransferCursesOnDeathLocked(player, monster, now);
+        QueueDeathBurst(player, id, monster, position);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
+        uint creditedId = playerKill ? player.Id : killerId;
+        if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, id, monster, creditedId) is { } onKill)
+            session.World(creditedId, onKill, $"0x0261 actor on kill killer=0x{creditedId:x} victim=0x{id:x}");
         if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
+        // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs).
+        bool shattered = ShatterCorpseLocked(player, id, monster);
+        if (shattered)
+        {
+            var shatterArea = player.Area;
+            var shatterInstance = player.Instance;
+            int shatterEpoch = player.ProjectileEpoch;
+            session.Enqueue(() => SendShatter(player, id, monster, position, shatterArea, shatterInstance, shatterEpoch));
+        }
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
-        bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
+        bool corpseDestroyed = !shattered && destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
         if (corpseDestroyed)
             session.Enqueue(async () =>
             {
@@ -187,7 +243,8 @@ public static partial class Game
                 await SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
             });
         // Devour consumes the killing blow's corpse: its object leaves before the kill's loot and quest work.
-        bool devoured = !corpseDestroyed && ConsumeDevouredCorpseLocked(player, id, monster, now);
+        bool devoured = !corpseDestroyed
+            && ConsumeDevouredCorpseLocked(player, id, monster, now, playerConsumes: !IsTotemKill(monster));
         if (devoured)
             session.Enqueue(() => SendWorldRemoval(player, id,
                 $"0x02bd corpse 0x{id:x} ({monster.Label}) devoured by the supported skill"));
@@ -207,17 +264,23 @@ public static partial class Game
             // the projectile step's world group, and the first kill's life update went a frame before the others.
             if (GameEvents.MonsterKilled.Any)
                 session.EnqueueLater(() => GameEvents.RunMonsterKilled(new(PlayerOf(killer), modMonster)));
+            if (monster.TauntedAtDeath) RecordTauntedKillLocked(player, now);
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 session.EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
             if (GrantKillBuffsLocked(player, monster, meleeKill, now, random))
                 session.EnqueueLater(() => SendWardBreak(player));
+            if (TryRollJewelRound5PunishmentOnKill(player, PlayerStatValues(player), now, random, out var punishment))
+                session.EnqueueLater(() => AddPlayerDebuff(player, punishment.Buff, player.Id, punishment.Stats, punishment.BaseSeconds, endsOnDeath: true));
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
-            ChargesOnKill(player, monster, killSkill);
+            var killEvent = ChargesOnKillEvent(player, monster, killSkill);
             if (RecoverOnKill(player, monster, tinctureKill) is int deathEpoch)
                 session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
             else if (player.PlayerLife > 0)
-                GainPhasingOnKill(player);
+            {
+                if (killEvent is not null) GainAfterKillRecovery(player, killEvent);
+                else GainPhasingOnKill(player);
+            }
             QueueEquipmentKillTriggersLocked(player, monster, position);
             var explosionStats = PlayerStatValues(player);
             var explosionEquipment = CaptureKillEquipment(player, monster, position, now, explosionStats);
@@ -230,7 +293,7 @@ public static partial class Game
             session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, totemOnly: true));
         SoulEaterSoul(player, id, position);
         MinionSoulEaterSoulLocked(player, monster, position, now);
-        MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now);
+        MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now, player);
         session.EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, id, monster, position));
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
@@ -371,7 +434,7 @@ public static partial class Game
         if (!player.FlaskChargeCarry.CritReady(at)) return;
         var catalog = ItemsFor(player);
         var flasks = ItemsOf(player).Items(PlayerInventories.Flask);
-        var bar = new List<(uint Id, int Chance, bool Full)>(flasks.Count);
+        var bar = new List<(uint Id, int Chance, int Sure, bool Full)>(flasks.Count);
         bool anyNotFull = false;
         foreach (var f in flasks)
         {
@@ -380,7 +443,8 @@ public static partial class Game
                 || catalog.FlaskChargesOf(type) is not { } basis
                 || f.Item.Charges >= FlaskCharges.Of(basis, local).MaxCharges;
             if (!full) anyNotFull = true;
-            bar.Add((f.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct), full));
+            bar.Add((f.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct),
+                local.GetValueOrDefault(Stat.LocalRechargeOnCrit), full));
         }
         if (!anyNotFull) return;
         var stats = PlayerStatValues(player);

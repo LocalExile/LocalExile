@@ -37,6 +37,8 @@ public sealed class RitualModule : IModule
         });
         GameEvents.EnterMessages.Add(id, _encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
+        GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteRituals && _encounter.AllAltarsCompleted(player));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { _encounter.Leaving(player); return Task.CompletedTask; });
         GameEvents.AreaQuestFlags.Add(id, _encounter.QuestFlags);
         GameEvents.AreaTick.Add(id, start => !InTown(start) && HideoutCatalog.ByArea(start.Layout.Hash) is null
@@ -65,7 +67,7 @@ public sealed class RitualModule : IModule
         GameEvents.Packet(InstanceItems.UseItemTypeOnObjectId).Add(id, _encounter.OnUseItemTypeOnObject);
 
         // Ritual Omens (crafting, death, low life, level up).
-        GameEvents.CurrencyCrafting.Add(id, RitualOmens.OnCurrencyCrafting);
+        GameEvents.CurrencyCraftingWithCost.Add(id, RitualOmens.PrepareCraft);
         GameEvents.DeathPenaltyPct.Add(id, RitualOmens.OnDeathPenaltyPct);
         GameEvents.PlayerDied.Add(id, RitualOmens.OnPlayerDied);
         GameEvents.PlayerLevelUp.Add(id, RitualOmens.OnLevelUp);

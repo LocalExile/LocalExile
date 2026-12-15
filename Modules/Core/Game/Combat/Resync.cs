@@ -16,16 +16,31 @@ public static partial class Game
     // A lockstep client gets none. GGG's resync is S→C 0x128, which that client skips (07 §6), and its monsters already
     // stand where the orders put them. A teleport there zeroes each walker's step accumulator (0x141e34b40) while the
     // server's walk keeps its fraction of a step, so every later order of those walks found the client a cell behind.
-    public static byte[] ResyncPacketLocked(Player player, double now)
+    public static byte[] ResyncPacketLocked(Player player, double now) => ResyncPacketLocked(player, now, false);
+
+    static byte[] ResyncPacketLocked(Player player, double now, bool landing)
     {
         if (player.Connection.LockstepClient) return [];
         var playerAt = player.Walk.Position(now);
         var bytes = new List<byte>();
-        foreach (var (id, m) in player.Area.Monsters)
+        // The next path queries beyond each step by the player's collision search radius
+        // (see Step). A monster centred just outside the landing region can close its exit.
+        int radius = landing ? ResyncRadius + player.Walk.Size + 4 : ResyncRadius;
+        var candidates = landing ? player.Area.MonstersNear(playerAt, radius) : player.Area.Monsters;
+        foreach (var (id, m) in candidates)
         {
             if (m.Dead || m.Life <= 0 || m.Asleep) continue;
             var at = m.Walk.Position(now);
-            if (Dist(at, playerAt) <= ResyncRadius) bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff));
+            if (Dist(at, playerAt) > radius) continue;
+            if (landing)
+            {
+                if (!m.Hostile || !LivingCollision.Blocks(m) || LivingCollision.PlayerPassesThrough(m)
+                    || m.Walk.Slides || m.Walk.ChargesThrough) continue;
+                // A Positioned correction clears the client's current walk and partial step.
+                // Keep the estimate on that same cell until the next monster order.
+                m.Walk.Teleport(at.X, at.Y, now);
+            }
+            bytes.AddRange(InstanceProtocol.Teleport(id, at.X, at.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
         }
         return [.. bytes];
     }
@@ -70,6 +85,10 @@ public static partial class Game
     public static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim) =>
         MovementLanding(player, effect, from, aim, 0, 0);
 
+    public static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim,
+        IReadOnlyDictionary<uint, int>? own, IReadOnlyDictionary<uint, int> caster) =>
+        MovementLanding(player, effect, from, aim, 0, own, caster);
+
     /// <summary>Admits a travel skill inside the cooldown critical section only when its resolved landing moves the player
     /// at least five cells, as Flame Dash (0x141d39830) and Misty Reflection (0x141c08830) require before spending a
     /// charge, and hands the resolved timing and landing to <paramref name="onAccepted"/> so rejected casts never
@@ -100,7 +119,12 @@ public static partial class Game
             });
     }
 
-    static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim, ushort skill, ushort flags)
+    static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim, ushort skill, ushort flags) =>
+        MovementLanding(player, effect, from, aim, flags,
+            skill != 0 ? SupportedSkill(player, skill).Stats : null, CharacterPlayerStats(player));
+
+    static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim,
+        ushort flags, IReadOnlyDictionary<uint, int>? own, IReadOnlyDictionary<uint, int> caster)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (player.Layout.Walkable is not { } floor) return IsFlameDashEffect(id) || id == MistyReflectionEffect ? from : aim;
@@ -108,8 +132,7 @@ public static partial class Game
         if (id == "FrostblinkAltX")
         {
             const uint distanceStat = Stat.SkillMaximumTravelDistancePlusPct;
-            int travel = GolemStat(CharacterPlayerStats(player), distanceStat);
-            if (skill != 0) travel += GolemStat(SupportedSkill(player, skill).Stats, distanceStat);
+            int travel = GolemStat(caster, distanceStat) + (own is null ? 0 : GolemStat(own, distanceStat));
             return InstantLocationSkill.TryResolveLanding(player, from, aim, travel, allowTerrainFallback: true, out var landing)
                 ? landing : from;
         }
@@ -118,7 +141,7 @@ public static partial class Game
             // 3.29.3c 0x141d39ea0 / 0x141d39d10 / 0x141d399a0 / 0x141d3b790 / 0x141d39830: Flame Dash clamps to
             // [25, 60 * (100 + travel + maxTravel) / 100], checks layer-1 sight along direct travel, falls back with
             // the same layer-0-abort / layer-1-record trace as IceDash, and requires dx^2 + dy^2 >= 25.
-            return FlameDashLanding(player, from, aim, skill, minRange: 25);
+            return FlameDashLanding(player, from, aim, own, caster, minRange: 25);
         }
         if (id == MistyReflectionEffect)
         {
@@ -129,30 +152,38 @@ public static partial class Game
                 aim = (from.X + x, from.Y + y);
             }
             const uint travelDistance = Stat.SkillTravelDistancePlusPct;
-            int travel = GolemStat(CharacterPlayerStats(player), travelDistance);
-            if (skill != 0) travel += GolemStat(SupportedSkill(player, skill).Stats, travelDistance);
+            int travel = GolemStat(caster, travelDistance) + (own is null ? 0 : GolemStat(own, travelDistance));
             return DashLanding(player.Layout, player.Barrier, from, aim, travel, reverse: true,
                 size: 1, sightBarriers: player.SightBarrier);
         }
         if (id == QuickstepEffect)
             return QuickstepLanding(player, from, aim, (flags & 1) != 0);
-        if (id is "Dash" or "DashHardMode" or "DashRoyale")
+        if (IsDashEffect(id))
         {
             const uint distanceStat = Stat.SkillTravelDistancePlusPct;
-            int travel = GolemStat(CharacterPlayerStats(player), distanceStat);
-            if (skill != 0) travel += GolemStat(SupportedSkill(player, skill).Stats, distanceStat);
+            int travel = GolemStat(caster, distanceStat) + (own is null ? 0 : GolemStat(own, distanceStat));
             return DashLanding(player.Layout, player.Barrier, from, aim, travel, (flags & 1) != 0,
                 size: 1, sightBarriers: player.SightBarrier);
         }
         if (IsWhirlingBlades(id) && aim != from)
         {
-            const int cells = 40;
-            double f = cells / Math.Sqrt((double)(aim.X - from.X) * (aim.X - from.X) + (double)(aim.Y - from.Y) * (aim.Y - from.Y));
-            var end = ((int)Math.Round(from.X + (aim.X - from.X) * f), (int)Math.Round(from.Y + (aim.Y - from.Y) * f));
+            // Its class (ActionTypes BladeFlurry, setup 0x141b5cc70) travels the aim's distance clamped to 40..55 cells
+            // (55..55 for skill_behaviour_variation 1, 25..25 for 2), scaling the offset by floor(x * f + 0.5)
+            // (0x1406722c0), then 0x141b633f0 stops before the first cell on the line the player cannot stand on. Live
+            // 2026-12-08: aims of 44 to 51 cells travelled exactly, 65 and more 55.6, 11 to 20 stretched to 40.
+            int variation = SkillsFor(player).BehaviourVariation(effect);
+            int least = variation switch { 1 => 55, 2 => 25, _ => 40 }, most = variation == 2 ? 25 : 55;
+            int dx = aim.X - from.X, dy = aim.Y - from.Y, d2 = dx * dx + dy * dy;
+            float length = MathF.Sqrt(d2);
+            float f = d2 < least * least ? least / length : d2 > most * most ? most / length : 1f;
+            var end = (from.X + (int)MathF.Floor(dx * f + 0.5f), from.Y + (int)MathF.Floor(dy * f + 0.5f));
             var last = from;
+            bool hasGrid = player.Layout.GridW > 0 && player.Layout.GridH > 0;
             foreach (var cell in ClientPathfinder.Line(from, end).Skip(1))
             {
-                if (!walkable(cell.X, cell.Y)) break;
+                if (hasGrid && (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
+                    || !player.Layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize))
+                    || player.Barrier.Contains(cell)) break;
                 last = cell;
             }
             return last;
@@ -280,16 +311,48 @@ public static partial class Game
             - b.Size < 2);
     }
 
+    internal static double FlameDashPointToSegment((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y, lenSq = dx * dx + dy * dy;
+        if (lenSq <= 0) return Dist(p, a);
+        double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1);
+        double px = a.X + t * dx - p.X, py = a.Y + t * dy - p.Y;
+        return Math.Sqrt(px * px + py * py);
+    }
+
+    internal static bool ReleaseProxyFlameDash(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        (int X, int Y) origin, (int X, int Y) aim, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, double damageMore,
+        Action<(int X, int Y), (int X, int Y), double> hit,
+        Action<(int X, int Y)>? teleport = null, bool mine = false, bool trap = false,
+        TotemState.Totem? totem = null)
+    {
+        if (!session.Active || !current()) return false;
+        var landing = FlameDashLanding(player, origin, aim, source.Stats, caster, minRange: 25);
+        if (landing == origin) return false;
+        int radius = SkillRadius(player, SkillArea.BaseRadius(SkillsFor(player).EffectId(gem.Effect), source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
+        teleport?.Invoke(landing);
+        PlaceFlameDashGround(player, origin, landing, gem.Id, gem.Effect, ProjectileWorldTime(player), caster, source.Stats,
+            proxy: true, mine: mine, trap: trap, totem: totem, damageMore: damageMore);
+        hit(origin, landing, radius);
+        return true;
+    }
+
     static (int X, int Y) FlameDashLanding(Player player, (int X, int Y) from, (int X, int Y) aim,
         ushort skill, int minRange)
     {
         var stats = CharacterPlayerStats(player);
-        int travel = GolemStat(stats, Stat.SkillTravelDistancePlusPct) + GolemStat(stats, Stat.SkillMaximumTravelDistancePlusPct);
-        if (skill != 0)
-        {
-            var own = SupportedSkill(player, skill).Stats;
+        var own = skill != 0 ? SupportedSkill(player, skill).Stats : null;
+        return FlameDashLanding(player, from, aim, own, stats, minRange);
+    }
+
+    static (int X, int Y) FlameDashLanding(Player player, (int X, int Y) from, (int X, int Y) aim,
+        IReadOnlyDictionary<uint, int>? own, IReadOnlyDictionary<uint, int> caster, int minRange)
+    {
+        int travel = GolemStat(caster, Stat.SkillTravelDistancePlusPct) + GolemStat(caster, Stat.SkillMaximumTravelDistancePlusPct);
+        if (own is not null)
             travel += GolemStat(own, Stat.SkillTravelDistancePlusPct) + GolemStat(own, Stat.SkillMaximumTravelDistancePlusPct);
-        }
         return InstantLocationSkill.TryResolveLanding(player, from, aim, travel, allowTerrainFallback: true,
             out var landing, minRange: minRange, baseMaxRange: 60) ? landing : from;
     }
@@ -327,10 +390,72 @@ public static partial class Game
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });
 
+    // Let the first movement update settle, as for the Shield Charge arrival hit. A
+    // blocker one cell out of place can divert the next walk around the whole pack.
+    static void SyncLandingBlockers(Player player, string why, int epoch, bool blink)
+    {
+        const double delay = 0.05;
+        if (blink && player.Instance?.PlayersSnapshot.Length > 1) return;
+        if (blink && player.Walk.Speed > 0) CheckBlinkExit(player, epoch);
+        if (player.Connection.LockstepClient) return;
+        var walk = player.Walk;
+        int teleports = walk.TeleportCount;
+        if (!blink) player.LandingUntil = Math.Max(player.LandingUntil, AreaTime(player) + delay);
+        SendAfter(player, delay, () => Send(player, [], $"Landing blockers ({why})", atGate: () =>
+        {
+            double now = AreaTime(player);
+            if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.PlayerLife == 0 || player.Connection.LockstepClient
+                || player.Walk != walk || walk.TeleportCount != teleports || walk.Slides || walk.ChargesThrough
+                || now < Math.BitDecrement(player.LandingUntil)) return null;
+            // Never restart shared walks for one observer. Preserve the ordinary charge resync.
+            if (player.Instance?.PlayersSnapshot.Length > 1) return blink ? null : ResyncPacketLocked(player, now);
+            StepWalkers(player, now);
+            return ResyncPacketLocked(player, now, landing: true);
+        }));
+    }
+
+    // A return into a pack can leave the two walks on opposite sides of an obstacle.
+    // Allow time to cross the landing region. Only check a stopped walk that failed
+    // to reach its goal. Native 0x128 ignores even persistent gaps under 20 cells (07 §6).
+    static void CheckBlinkExit(Player player, int epoch)
+    {
+        var walk = player.Walk;
+        int teleports = walk.TeleportCount, interruption = player.ActionInterruptionGeneration;
+        bool lockstep = player.Connection.LockstepClient;
+        double crossing = 2 * ResyncRadius / walk.Speed;
+        SendAfter(player, crossing, () => Check(waitForWalk: true));
+
+        Task Check(bool waitForWalk) =>
+            Send(player, [], "0x01b7 blocked Frostblink exit", atGate: () =>
+            {
+                if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Connection.LockstepClient != lockstep || player.PlayerLife == 0
+                    || player.Instance?.PlayersSnapshot.Length > 1 || player.ActionInterruptionGeneration != interruption
+                    || player.Walk != walk || walk.TeleportCount != teleports || walk.Slides || walk.ChargesThrough) return null;
+                double now = AreaTime(player);
+                if (now < player.LandingUntil) return null;
+                // Held input can replace the current order before ArrivesAt. Allow one
+                // more crossing interval for the final order, then leave active walks alone.
+                if (walk.ArrivesAt > now || !walk.Reached)
+                {
+                    if (waitForWalk) SendAfter(player, crossing, () => Check(waitForWalk: false));
+                    return null;
+                }
+                if (walk.ReachedGoal || player.ChannelSkill != 0 || now < player.NextAttackAt) return null;
+                var at = walk.Position(now);
+                foreach (var (_, m) in player.Area.MonstersNear(at, ResyncRadius))
+                    if (m.Hostile && !m.Asleep && LivingCollision.Blocks(m) && !LivingCollision.PlayerPassesThrough(m)
+                        && Dist(m.Walk.Position(now), at) <= ResyncRadius)
+                        return InstanceProtocol.Teleport(player.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                return null;
+            });
+    }
+
     public static Task SendResync(Player player, string why) =>
         Send(player, [], $"0x0128 resync ({why})", atGate: () =>
         {
-            return player.Closed || player.LeavingArea || player.Connection.LockstepClient || AreaTime(player) < player.LandingUntil ? null
+            // A frame-derived clock and a deadline formed by addition can differ by one floating-point step.
+            return player.Closed || player.LeavingArea || player.Connection.LockstepClient
+                || AreaTime(player) < Math.BitDecrement(player.LandingUntil) ? null
                 : ResyncPacketLocked(player, AreaTime(player));
         });
 }

@@ -14,6 +14,7 @@ public sealed class IncursionRun(IReadOnlyList<(int X, int Y)> spots, byte level
 
     readonly object gate = new();
     readonly HashSet<uint> monsters = [];
+    readonly HashSet<uint> awaitingDrops = [];
     readonly Dictionary<uint, int> architects = [];
     readonly List<int> killedArchitects = [];
     Stage stage = Stage.Hidden;
@@ -71,6 +72,18 @@ public sealed class IncursionRun(IReadOnlyList<(int X, int Y)> spots, byte level
     public IReadOnlyList<int> KilledArchitects { get { lock (gate) return [.. killedArchitects]; } }
     public IReadOnlyList<uint> RoomMonsters { get { lock (gate) return [.. monsters]; } }
 
+    // The kill callback removes an eligible monster before the game rolls its loot. A late kill
+    // during teardown must neither pay beside Alva nor drop a second set of items in the room.
+    internal bool InterceptDrop(uint id, out bool expired)
+    {
+        lock (gate)
+        {
+            expired = running && left <= 0 && monsters.Contains(id);
+            return expired || awaitingDrops.Contains(id);
+        }
+    }
+    internal bool TakeDrop(uint id) { lock (gate) return awaitingDrops.Remove(id); }
+
     /// <summary>Moves a spot's stage on by one step (Hidden → PortalShown → Shown → Open); false when it is not at
     /// <paramref name="from"/>.</summary>
     public bool Step(Stage from, Stage to)
@@ -121,16 +134,24 @@ public sealed class IncursionRun(IReadOnlyList<(int X, int Y)> spots, byte level
     /// <summary>A kill of one of the run's monsters (by the character or a minion): it adds <paramref name="seconds"/> and
     /// moves the bar; an architect's kill adds the same and is counted for the temple, not in the bar. False for anything
     /// that is not a live monster of the run.</summary>
-    public bool Kill(uint id, double seconds)
+    public bool Kill(uint id, double seconds) => Kill(id, seconds, out _);
+
+    internal bool Kill(uint id, double seconds, out IReadOnlyList<uint> fleeing)
     {
+        fleeing = [];
         lock (gate)
         {
-            if (stage != Stage.Inside || !monsters.Remove(id)) return false;
+            // A cursed treasure can exhaust the timer between ticks. Only time still on
+            // the clock can be extended, even while Finish is returning the other players.
+            if (stage != Stage.Inside || running && left <= 0 || !monsters.Remove(id)) return false;
             if (architects.TryGetValue(id, out int row))
             {
-                if (!killedArchitects.Contains(row)) killedArchitects.Add(row);
+                if (killedArchitects.Count != 0) return false;
+                killedArchitects.Add(row);
+                fleeing = architects.Keys.Where(monsters.Remove).ToArray();
             }
             else killed++;
+            awaitingDrops.Add(id);
             left += seconds;
             return true;
         }
@@ -221,6 +242,7 @@ public sealed class IncursionRun(IReadOnlyList<(int X, int Y)> spots, byte level
     void Clear()
     {
         monsters.Clear();
+        awaitingDrops.Clear();
         architects.Clear();
         left = null;
         running = false;

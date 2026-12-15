@@ -8,10 +8,13 @@ public static partial class Game
         readonly GemSourceScope? outer = GemSources.Value;
         public readonly Player Player = player;
         public Dictionary<uint, int>? Sources;
+        public SkillBuildScope? Build;
         public void Enter() => GemSources.Value = this;
         public void Dispose() => GemSources.Value = outer;
     }
     static readonly AsyncLocal<GemSourceScope?> GemSources = new();
+    static readonly string[] EffectiveGemLevelInputs = ["total_level", "max_level"];
+    static readonly string[] ActiveGemQualityBonusInputs = ["all_quality", "minion_quality"];
     // Read raw sources rather than CharacterPlayerStats: reservation/pool calculations can already be resolving
     // this skill. A native developer replacement wins over the aggregate source, without feeding a derived level back.
     public static int EffectiveGemLevel(Player player, GameServer.Core.Protocol.Instance.Item gem, int supportedBonus)
@@ -48,7 +51,10 @@ public static partial class Game
         }
         if (SkillGemLevel.HasElementalTag(skills, type.Row, variant))
             bonus += Get(info.IsSupport ? SkillGemLevel.ElementalSupportGems : SkillGemLevel.ElementalSkillGems);
-        return (int)Math.Clamp(bonus, 1, int.MaxValue);
+        int code = (int)Math.Clamp(bonus, 1, SkillGemLevel.MaxEffectiveLevel);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("effective_gem_level", code, EffectiveGemLevelInputs,
+                [bonus, SkillGemLevel.MaxEffectiveLevel], LeagueFor(player)), 1, SkillGemLevel.MaxEffectiveLevel);
     }
 
     // The attribute gem-level stat for a SkillGems GemColour (Active gems only: support gems have their own).
@@ -61,8 +67,12 @@ public static partial class Game
         if (items.ByHash(gem.TypeHash) is not { } type || items.Gem(type) is not { IsSupport: false, Variants.Count: > 0 } info) return 0;
         int quality = RawGemStat(player, SkillGemLevel.AllSkillGemQuality);
         int variant = info.Variant(gem.GemVariant).Index;
-        return !SkillsFor(player).FamilyStatRaises(Stat.LocalSocketedMinionGemLevelPlus, type.Row, variant) ? quality
-            : ActorScale.Saturate((long)quality + RawGemStat(player, Stat.MinionSkillGemQualityPlus));
+        int minionQuality = !SkillsFor(player).FamilyStatRaises(Stat.LocalSocketedMinionGemLevelPlus, type.Row, variant)
+            ? 0 : RawGemStat(player, Stat.MinionSkillGemQualityPlus);
+        int code = ActorScale.Saturate((long)quality + minionQuality);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("active_gem_quality_bonus", code, ActiveGemQualityBonusInputs,
+                [quality, minionQuality], LeagueFor(player)), int.MinValue, int.MaxValue);
     }
 
     public static int RawGemStat(Player player, uint stat) => RawGemStats(player).GetValueOrDefault(stat);
@@ -70,7 +80,17 @@ public static partial class Game
     static Dictionary<uint, int> RawGemStats(Player player)
     {
         var scope = GemSources.Value;
-        return scope is not null && ReferenceEquals(scope.Player, player)
-            ? scope.Sources ??= CharacterStatSources(player).Stats : CharacterStatSources(player).Stats;
+        if (scope is null || !ReferenceEquals(scope.Player, player)) return CharacterStatSources(player).Stats;
+        if (scope.Sources is { } own) return own;
+        if (scope.Build is not { } build) return scope.Sources = CharacterStatSources(player).Stats;
+        // One skill-list build reads the character's sources once for all its skills, until a league's code or a mod
+        // runs: either can change them between two skills. Marked before the read, so a provider of theirs is asked per skill.
+        long runs = GameEventOwners.OutsideRuns;
+        if (build.GemSources is not { } shared || build.GemSourcesAt != runs)
+        {
+            build.GemSourcesAt = runs;
+            build.GemSources = shared = CharacterStatSources(player).Stats;
+        }
+        return scope.Sources = shared;
     }
 }

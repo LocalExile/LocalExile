@@ -100,6 +100,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> raw)
     {
         var state = MadnessAt(player);
+        ManiaEnable(player, state.Active && AspectInput(player, raw, ManiaStat) != 0);
         if (!state.Active) return [];
         int Get(uint name) => AspectInput(player, raw, name);
         if (Get(Stat.YourSpellsAreDisabled) != 0)

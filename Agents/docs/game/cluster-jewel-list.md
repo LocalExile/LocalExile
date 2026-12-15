@@ -72,7 +72,7 @@ The theme is the stat every small passive of a cluster jewel grants. The client 
 | **Antivenom** | +23% to Chaos Resistance; 30% chance to Avoid being Poisoned; +1% to maximum Chaos Resistance | works |
 | **Arcane Adept** | Channelling Skills deal 20% increased Damage; 5% increased Attack and Cast Speed while Channelling; Gain Arcane Surge after Channelling for 1 second | inert (no stat read); conditional |
 | **Arcane Heroism** | 10% chance to gain Arcane Surge when you Hit a Unique enemy; 30% increased Effect of Arcane Surge on you | inert (no stat read); conditional |
-| **Arcane Pyrotechnics** | 20% increased Trap Damage; 20% increased Mine Damage; Gain Arcane Surge when your Trap is Triggered by an Enemy; Gain Arcane Surge when your Mine is Detonated targeting an Enemy | inert (no stat read); conditional |
+| **Arcane Pyrotechnics** | 20% increased Trap Damage; 20% increased Mine Damage; Gain Arcane Surge when your Trap is Triggered by an Enemy; Gain Arcane Surge when your Mine is Detonated targeting an Enemy | wired (offline) |
 | **Arcing Shot** | Arrows gain Damage as they travel farther, dealing up to 50% increased Damage with Hits to targets; Arrows gain Critical Strike Chance as they travel farther, up to 100% increased Critical Strike Chance | inert (no stat read) |
 | **Assert Dominance** | 25% increased Area of Effect if you've Killed at least 5 Enemies Recently | inert (no stat read); conditional |
 | **Astonishing Affliction** | 20% increased Effect of Non-Damaging Ailments; 20% increased Damage with Hits and Ailments against Enemies affected by Ailments; 20% increased Duration of Elemental Ailments on Enemies | partial (2/3 stats read) |
@@ -128,11 +128,11 @@ The theme is the stat every small passive of a cluster jewel grants. The client 
 | **Deep Cuts** | 15% chance to Impale Enemies on Hit with Attacks; Impales you inflict last 1 additional Hit | partial (1/2 stats read); conditional |
 | **Devastator** | 20% increased Attack Damage; 20% increased Damage with Ailments from Attack Skills; Enemies Killed with Attack Hits have a 15% chance to Explode, dealing a tenth of their Life as Physical Damage | partial (1/3 stats read); conditional |
 | **Disciples** | Minions deal 20% increased Damage while you are affected by a Herald; Summoned Sentinels have 25% increased Cooldown Recovery Rate | inert (no stat read); conditional |
-| **Disease Vector** | +6% to Damage over Time Multiplier for Poison while wielding a Claw or Dagger; Enemies Poisoned by you cannot Regenerate Life | inert (no stat read); conditional |
+| **Disease Vector** | +6% to Damage over Time Multiplier for Poison while wielding a Claw or Dagger; Enemies Poisoned by you cannot Regenerate Life | wired (offline) |
 | **Disorienting Display** | 25% increased Elemental Damage; 10% chance to Blind nearby Enemies when you use an Elemental Skill | partial (1/2 stats read) |
 | **Disorienting Wounds** | 25% increased Damage with Bleeding; 25% chance to Blind with Hits against Bleeding Enemies | inert (no stat read); conditional |
 | **Distilled Perfection** | 25% increased Life Recovery from Flasks; 25% increased Mana Recovery from Flasks; 10% increased Flask Effect Duration | works |
-| **Doedre's Apathy** | Temporal Chains can affect Hexproof Enemies; Enemies you Curse are Unnerved | inert (no stat read) |
+| **Doedre's Apathy** | Temporal Chains can affect Hexproof Enemies; Enemies you Curse are Unnerved | wired (offline) |
 | **Doedre's Gluttony** | Punishment can affect Hexproof Enemies; You have Culling Strike against Cursed Enemies | inert (no stat read) |
 | **Doryani's Lesson** | 25% increased Elemental Damage; 20% of Elemental Damage Leeched as Life | partial (1/2 stats read); conditional |
 | **Dragon Hunter** | +20% to Fire Resistance; 30% increased Armour; 15% chance to Defend with 200% of Armour | partial (3/3 stats read); conditional |
@@ -216,7 +216,7 @@ The theme is the stat every small passive of a cluster jewel grants. The client 
 | **Martial Prowess** | 20% increased Attack Damage; 6% increased Attack Speed; 15% increased Global Accuracy Rating; 20% increased Damage with Ailments from Attack Skills | partial (3/4 stats read) |
 | **Master of the Maelstrom** | Elemental Weakness can affect Hexproof Enemies; +1% to all maximum Elemental Resistances if you have Killed a Cursed Enemy Recently | inert (no stat read); conditional |
 | **Master of Command** | Banner Skills have 20% increased Area of Effect; Banner Skills have 10% increased Aura Effect | inert (no stat read) |
-| **Master of Fear** | Enemies you Curse are Unnerved | inert (no stat read) |
+| **Master of Fear** | Enemies you Curse are Unnerved | wired (offline) |
 | **Master of Fire** | Nearby Enemies have Fire Exposure | inert (no stat read) |
 | **Master the Fundamentals** | 35% increased Global Physical Damage; -35% increased Elemental Damage; +10% to all Elemental Resistances | works |
 | **Mender's Wellspring** | 25% increased Life Recovery from Flasks; Life Flasks gain 1 Charge every 3 seconds; Remove Bleeding when you use a Life Flask | partial (2/3 stats read); conditional |
@@ -235,7 +235,7 @@ The theme is the stat every small passive of a cluster jewel grants. The client 
 | **Opportunistic Fusilade** | 35% increased Damage with Wands if you've dealt a Critical Strike Recently; 50% increased Critical Strike Chance with Wands | partial (1/2 stats read); conditional |
 | **Overlord** | Melee Hits with Maces, Sceptres or Staves Fortify for 6 seconds; 30% increased Damage with Maces, Sceptres or Staves | inert (no stat read); conditional |
 | **Overshock** | 30% increased Lightning Damage; 40% increased Effect of Lightning Ailments | works |
-| **Overwhelming Malice** | 10% chance to gain Unholy Might for 4 seconds on Critical Strike | inert (no stat read); conditional |
+| **Overwhelming Malice** | 10% chance to gain Unholy Might for 4 seconds on Critical Strike | wired (offline) |
 | **Paralysis** | 30% increased Lightning Damage; Lightning Skills have 10% reduced Enemy Stun Threshold; 10% chance to double Stun Duration | partial (1/3 stats read) |
 | **Peace Amidst Chaos** | 8% increased maximum Life; Regenerate 120% of Life per second while stationary; 20% increased Armour while stationary | partial (1/3 stats read); conditional |
 | **Peak Vigour** | 8% increased maximum Life; 20% increased Life Recovery from Flasks | works |
@@ -304,7 +304,7 @@ The theme is the stat every small passive of a cluster jewel grants. The client 
 | **Steady Torment** | +6% to Damage over Time Multiplier for Bleeding you inflict on Poisoned Enemies; +6% to Damage over Time Multiplier for Poison you inflict on Bleeding Enemies; 15% increased Bleeding Duration; 15% increased Poison Duration | inert (no stat read) |
 | **Stoic Focus** | Channelling Skills deal 25% increased Damage; +5% Chance to Block Attack Damage while Channelling; +5% Chance to Block Spell Damage while Channelling | inert (no stat read); conditional |
 | **Storm Drinker** | Damage Penetrates 8% Lightning Resistance; 50% of Lightning Damage Leeched as Energy Shield | partial (1/2 stats read); conditional |
-| **Stormrider** | 10% chance to gain a Power Charge when you Shock a Chilled Enemy; 25% increased Cold Damage with Hits against Shocked Enemies; 25% increased Lightning Damage with Hits against Chilled Enemies | inert (no stat read); conditional |
+| **Stormrider** | 10% chance to gain a Power Charge when you Shock a Chilled Enemy; 25% increased Cold Damage with Hits against Shocked Enemies; 25% increased Lightning Damage with Hits against Chilled Enemies | wired (offline) |
 | **Storm's Hand** | Gain 10% of Wand Physical Damage as Extra Lightning Damage; 25% of Wand Physical Damage converted to Lightning Damage | inert (no stat read) |
 | **Streamlined** | 20% increased Projectile Damage; 20% increased Projectile Speed | works |
 | **Strike Leader** | +4% Chance to Block Attack Damage; Attack Skills deal 30% increased Damage while holding a Shield; +2 metre to Melee Strike Range while Holding a Shield | partial (1/3 stats read); conditional |
@@ -322,7 +322,7 @@ The theme is the stat every small passive of a cluster jewel grants. The client 
 | **Thaumophage** | 60% of Spell Damage Leeched as Energy Shield; 25% increased Spell Damage while on Full Energy Shield; 10% chance to Hinder Enemies on Hit with Spells | inert (no stat read); conditional |
 | **Thunderstruck** | 20% increased Lightning Damage; 30% increased Global Critical Strike Chance; Your Critical Strikes Knock Back Shocked Enemies | partial (2/3 stats read) |
 | **Titanic Swings** | 15% increased Area of Effect while wielding a Two Handed Melee Weapon; 20% increased Area Damage while wielding a Two Handed Melee Weapon | inert (no stat read) |
-| **Touch of Cruelty** | Chaos Spells have 10% chance to Hinder Enemies on Hit; Enemies Hindered by you take 10% increased Chaos Damage | inert (no stat read); conditional |
+| **Touch of Cruelty** | Chaos Spells have 10% chance to Hinder Enemies on Hit; Enemies Hindered by you take 10% increased Chaos Damage | wired (offline) |
 | **Towering Threat** | 10% increased Area of Effect; 8% increased maximum Life | works |
 | **Uncompromising** | Determination has 50% increased Mana Reservation Efficiency; 20% increased Stun Threshold | partial (1/2 stats read) |
 | **Unholy Grace** | 30% increased Chaos Damage; 10% increased Attack and Cast Speed | partial (1/2 stats read) |

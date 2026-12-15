@@ -199,6 +199,8 @@ public static partial class Game
     {
         var old = oldGolem.Monster;
         var target = replacement.Monster;
+        MinionHoldCarry(player, oldGolem, replacement);
+        MinionAliveCarry(oldGolem, replacement, now);
         old.Ignites.MoveTo(target.Ignites);
         old.Bleeds.MoveTo(target.Bleeds);
         old.Poisons.MoveTo(target.Poisons);
@@ -293,7 +295,7 @@ public static partial class Game
                 .GroupBy(source => source.Id).ToDictionary(group => group.Key, group => group.First());
             // Only living golems follow the character: one dead or waiting to be resummoned is lost with the area.
             local = player.Golems.All.Values
-                .Where(g => !g.Monster.Dead && g.Monster.Life > 0)
+                .Where(g => !g.Monster.Dead && g.Monster.Life > 0 && !MinionHeld(player, g))
                 .Select(g => new LocalGolemSave(g.Source, g.Definition.Effect, SavedGolem(player, g, now), g.GemSource))
                 .ToArray();
             character = CharacterName(player);
@@ -367,8 +369,10 @@ public static partial class Game
         ushort source, GolemCatalog.Definition definition, (int X, int Y) aim, int recovery, Func<bool> current,
         bool triggered = false, bool atProxy = false, (int X, int Y)? casterAt = null)
     {
-        int onslaughtMs = triggered ? 0 : GolemStat(SupportedSkill(player, source).Stats,
-            Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned);
+        var golemStats = SupportedSkill(player, source).Stats;
+        int onslaughtMs = triggered ? 0
+            : GolemStat(golemStats, Stat.GainOnslaughtMsOnSkillUse) is > 0 and var gainMs ? gainMs
+                : GolemStat(golemStats, Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned);
         return RepeatSummonCast(player, source, recovery, current, triggered, async () =>
         {
             uint id = await SpawnGolem(player, source, definition, aim, current: current, atProxy: atProxy, casterAt: casterAt);
@@ -488,12 +492,10 @@ public static partial class Game
             at = landing.Value;
             placement = MonsterPlacement.Established;
         }
-        float scale = Math.Max(.01f, 1 + playerStats.GetValueOrDefault(Stat.GolemScalePlusPct) / 100f);
         uint id = await SpawnPackMonster(0, player, variety, level, MonsterRarity.Normal, at.X, at.Y,
             friendly: true, mods: mods, unrisen: false, extraStats: MinionStats, placement: placement,
             ownedSkills: probe.Skills, ownedMaximumLife: transportMaximum, ownedMaximumEnergyShield: maximumEnergyShield,
             ownedEnergyShield: energyShield,
-            visualScale: scale,
             damagedLife: wireLife,
             ownedInitialDeath: pools.Fatal,
             ownedCurrent: () => player.PlayerLife > 0 && (current?.Invoke() ?? true)
@@ -615,6 +617,7 @@ public static partial class Game
         MinionLifeLeeches.Remove(golem);
         MinionShieldLeeches.Remove(golem);
         MinionFortification.Remove(golem);
+        ClearAscendedDominanceSunderLocked(golem);
         player.Golems.IncomingHits.RemoveAll(hit => ReferenceEquals(hit.Target, golem));
         golem.Pending = null;
         foreach (var hazard in golem.Hazards) if (hazard.Object is uint art)
@@ -777,6 +780,7 @@ public static partial class Game
             foreach (var golem in player.Golems.All.Values.ToArray())
                 GolemStepLocked(player, golem, now);
         }
+        if (HeldMinionSaveDue(player, golems: true)) changed = true;
         if (changed) SaveGolems(player);
         await PublishMinionOutcomes(player);
     }

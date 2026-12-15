@@ -61,6 +61,8 @@ public static partial class Game
                 // the monster: MonsterSkills.Auras).
                 if (skills.IsMovement(effect) || skills.CastsOnDeath(effect) || MonsterSkills.IsCorpseSkill(effect)
                     || BossKits.IsDamageTakenTrigger(skills, effect) || skills.IsAura(effect)
+                    || MonsterCandidateCues.IsPayloadOnly(variety, effect)
+                    || MonsterCandidateCues.IsDisgustVomit(variety, effect)
                     // A mercenary's way out is no attack: a variety with nothing else has no combat effect here (-1), so the
                     // duel opponent's kit has to supply the swing (MercenaryEncounter.KitOf); nothing here falls back to a plain hit.
                     || BossKits.IsLeavePortal(skills, effect)) continue;
@@ -91,11 +93,14 @@ public static partial class Game
                 foreach (int effect in effects)
                     if (skills.EffectId(effect)?.StartsWith("MeleeAtAnimationSpeed", StringComparison.Ordinal) == true)
                         return effect;
-            return fallback ?? effects.FirstOrDefault(e => !skills.CastsOnDeath(e) && !BossKits.IsLeavePortal(skills, e), -1);
+            return fallback ?? effects.FirstOrDefault(e => !skills.CastsOnDeath(e) && !BossKits.IsLeavePortal(skills, e)
+                && !MonsterCandidateCues.IsPayloadOnly(variety, e) && !MonsterCandidateCues.IsDisgustVomit(variety, e), -1);
         }
 
         public static bool AttackIsRanged(SkillCatalog skills, int effect) =>
-            effect >= 0 && (skills.IsRangedAttack(effect)
+            effect >= 0
+            && SkillCatalog.ActionTypeId(effect) is not ("SuicideExplosion" or "SuicideExplosionSelf")
+            && (skills.IsRangedAttack(effect)
                 || skills.IsProjectile(effect) && !skills.IsMelee(effect)
                 || skills.IsSpell(effect) && !skills.IsMelee(effect));
 

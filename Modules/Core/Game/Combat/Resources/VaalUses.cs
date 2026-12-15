@@ -9,6 +9,7 @@ public sealed record VaalUseReservation(ushort Skill, int Effect, int Action, in
     public int RecoveryGeneration;
     public bool RageConverted;
     public int? TotemPlacements;
+    internal int? PlacedCopies { get; init; }
     internal bool SacrificePools { get; init; }
     internal int TemptationPerMinute { get; init; }
     internal int SoulRefundChance { get; init; }
@@ -23,11 +24,16 @@ public static partial class Game
     public static bool VaalExecutor(Player player, int effect)
     {
         string id = SkillsFor(player).EffectId(effect) ?? "";
-        return id is "VaalGroundSlam" or "VaalColdSnap" or "VaalFireball" or "VaalSpark" or "VaalMoltenStrike" or "VaalFireTrap" or "VaalSweep" or VaalReaveEffect
+        return id is "VaalGroundSlam" or "VaalColdSnap" or "VaalFireball" or "VaalSpark" or "VaalMoltenStrike" or "VaalFireTrap" or "VaalLightningTrap" or "VaalSweep" or VaalReaveEffect
             or VaalImmortalCallEffect or VaalArcticArmourEffect or VaalRejuvenationTotemEffect or VaalRighteousFireEffect
             or "VaalHaste" or "VaalSmite" or "VaalHeavyStrike" or VaalMoltenShellEffect or VaalLightningWarpEffect
+            or VaalBladeFlurryEffect or VaalCycloneEffect or VaalFlickerStrikeEffect or VaalLightningStrikeEffect or VaalEarthquakeEffect
             or VaalAncestralWarchiefEffect or "VaalDetonateDead" or VaalArcEffect or VaalBladeVortexEffect or VaalVenomGyreEffect or VaalReapEffect
+            or VaalBurningArrowEffect or VaalCausticArrowEffect or VaalLightningArrowEffect or VaalPowerSiphonEffect
+            or VaalSpectralThrowEffect or VaalSplitArrowEffect or VaalRainOfArrowsEffect
+            or "VaalCleave" or VaalDoubleStrikeEffect or VaalGlacialHammerEffect or VaalVolcanicFissureEffect
             or VaalFlameblastEffect or VaalBlightEffect or VaalIceShotEffect
+            or VaalFirestormEffect or VaalIceNovaEffect or VaalStormCallEffect
             || IsVaalMinion(id) || TimedVaalAuraBuffRows.ContainsKey(id);
     }
     static double VaalResourceTime(Player player) => player.LeavingArea && player.RampageTransferAt is double frozen
@@ -126,7 +132,7 @@ public static partial class Game
         return true;
     }
 
-    static void CommitVaalUse(Player player, VaalUseReservation plan, double? attackDeadline)
+    static bool CommitVaalUse(Player player, VaalUseReservation plan, double? attackDeadline)
     {
         // The caller checked every resource under this same combat lock before changing action/cooldown state.
         var stats = CharacterPlayerStats(player);
@@ -150,7 +156,10 @@ public static partial class Game
             player.PlayerLife -= fireSacrifice.Life;
         }
         ManaSpentLocked(player, plan.Mana, stats);
-        ManaCostSelfHitLocked(player, plan.Mana, stats);
+        if (plan.Life > 0 || plan.Mana > 0)
+            ApplyPaidSupportCostsLocked(player, plan.Skill, SupportedSkill(player, plan.Skill).Stats, plan.Mana, (int)plan.Life, now);
+        if (!SettleSkillPaymentLocked(player, plan.Effect, plan.Mana, (long)plan.Mana + plan.Life + plan.Rage, stats))
+            return false;
         uint adrenaline = Stat.AdrenalineOnVaalSkillUseDurationMs;
         int adrenalineMs = stats.GetValueOrDefault(adrenaline);
         if (adrenalineMs > 0 && !AlreadyHasAdrenaline(player, now, stats)
@@ -160,8 +169,6 @@ public static partial class Game
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
         }
-        if (plan.Life > 0 || plan.Mana > 0)
-            ApplyPaidSupportCostsLocked(player, plan.Skill, SupportedSkill(player, plan.Skill).Stats, plan.Mana, (int)plan.Life, now);
         uint sacrificed = SacrificeItemLifeLocked(player, plan.Effect, stats) + (plan.FireSacrifice?.Life ?? 0u);
         uint shieldSacrificed = 0;
         if (plan.SacrificePools)
@@ -176,14 +183,26 @@ public static partial class Game
         }
         if (plan.Life + sacrificed > 0 || shieldSacrificed > 0) PresentStats(player);
         if (attackDeadline is double next) player.NextAttackAt = next;
-        double prevention = plan.TemptationPerMinute > 0 ? 0 : plan.PreventionSeconds;
-        if (plan.TemptationPerMinute > 0 && plan.PreventionSeconds > 0)
-            StartVaalTemptation(player, plan.Skill, now, plan.PreventionSeconds, plan.TemptationPerMinute);
-        player.VaalPreventionUntil = Math.Max(player.VaalPreventionUntil, now + prevention);
+        double prevention = plan.PlacedCopies is null
+            ? StartVaalPrevention(player, plan.Skill, now, plan.PreventionSeconds, plan.TemptationPerMinute)
+            : 0;
         Console.WriteLine($"[gateway] Vaal use paid: skill 0x{plan.Skill:x4} {SkillsFor(player).EffectId(plan.Effect)}, " +
             $"-{plan.Souls} souls, -{plan.Rage} Rage, soul gain prevention {prevention:0.##} s (until t={player.VaalPreventionUntil:0.000})");
         player.VaalUse = plan with { Action = player.ActionCount, Epoch = player.ProjectileEpoch, Life = plan.Life + sacrificed,
             CriticalRoll = CaptureSkillCriticalRoll(player, plan.Skill), RecoveryGeneration = player.ActionInterruptionGeneration };
+        return true;
+    }
+
+    static double StartVaalPrevention(Player player, ushort skill, double now, double seconds, int temptationPerMinute)
+    {
+        if (seconds <= 0) return 0;
+        if (temptationPerMinute > 0)
+        {
+            StartVaalTemptation(player, skill, now, seconds, temptationPerMinute);
+            return 0;
+        }
+        player.VaalPreventionUntil = Math.Max(player.VaalPreventionUntil, now + seconds);
+        return seconds;
     }
 
     public const uint MaximumPowerOnVaalUse = Stat.GainMaximumPowerChargesOnVaalSkillUse;
@@ -205,8 +224,10 @@ public static partial class Game
             || paid.Effect != effect || paid.Action != player.ActionCount || paid.Epoch != player.ProjectileEpoch
             || !VaalAdmissionCurrent(player, paid) || !PlayerActionCurrent(player, paid.Action)) return null;
         paid.Executed = true;
-        player.RecentEvents.Record(StatConditions.UsedVaalSkill, VaalResourceTime(player));
-        GrantVaalUseChargesLocked(player, VaalResourceTime(player));
+        double useTime = VaalResourceTime(player);
+        player.RecentEvents.Record(StatConditions.UsedVaalSkill, useTime);
+        RecordShepherdVaalUse(player, useTime);
+        GrantVaalUseChargesLocked(player, useTime);
         var stats = SupportedSkill(player, id).Stats;
         if (stats.GetValueOrDefault(Stat.SkillGrantElusiveWhenUsed) != 0)
             GrantVaalElusiveLocked(player);
@@ -242,8 +263,14 @@ public static partial class Game
         return activeUntil;
     }
 
-    static bool VaalAdmissionCurrent(Player player, VaalUseReservation paid) => CurrentGameRules
-        && ReferenceEquals(player.VaalUse, paid) && player.OwnedCombatState is RampageWorld world
+    static bool VaalAdmissionCurrent(Player player, VaalUseReservation paid) =>
+        ReferenceEquals(player.VaalUse, paid) && VaalPaymentOwnerCurrent(player, paid);
+
+    static bool RetainedVaalPaymentCurrent(Player player, VaalUseReservation paid, ushort skill, int effect) =>
+        paid.Executed && paid.Skill == skill && paid.Effect == effect && VaalPaymentOwnerCurrent(player, paid);
+
+    static bool VaalPaymentOwnerCurrent(Player player, VaalUseReservation paid) => CurrentGameRules
+        && paid.Epoch == player.ProjectileEpoch && player.OwnedCombatState is RampageWorld world
         && ReferenceEquals(world.SourceOwner, AscendancyPolicies.SourceOwner(player))
         && player.OwnedCombatWorker.Current(CombatLifetime!, world.SourceOwner, world, paid.WorkGeneration)
         && (!paid.RageConverted || Stat.VaalAttackRageCostInsteadOfSoulsPerUse is var conversion

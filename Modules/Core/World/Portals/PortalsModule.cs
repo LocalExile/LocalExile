@@ -44,9 +44,27 @@ public sealed class PortalsModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        var stopping = module.Lifetime.Stopping;
+        RegisterDeviceOpener(stopping);
+        // A refusal after spending a portal ends the owner's run for everyone.
+        GameHooks.MapPortalRefusal.Add(module.Manifest.Id, (player, map) => LeceHandshake.Refusal(player, map.Area.Hash16));
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, TransientMapAreaFlags);
+        GameEvents.ArrivalSpot.Add(module.Manifest.Id, (player, kind) =>
+            kind == InstanceTransfer.TransitionTownPortal ? TownPortalSpot(player) : null);
         // A portal does not outlive its owner (ForgetPortals).
         GameEvents.CharacterAtRest.Add(module.Manifest.Id, ForgetPortals);
+        foreach (var run in MapDevice.ActivePortalTimers()) _ = RunMapPortalTimer(run, module);
+        GameEvents.ClientReady.Add(module.Manifest.Id, player =>
+        {
+            if (MapDevice.ForInstance(player) is { PortalExpirySeconds: > 0 } run
+                && MapDevice.StartPortalTimer(run, Environment.TickCount64) is { } timed)
+                _ = RunMapPortalTimer(timed, module);
+            return Task.CompletedTask;
+        });
+        GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) =>
+            MapDevice.ForInstance(player) is { PortalsCloseOnDeath: true } run
+                ? ExpireMapPortals(run, onDeath: true)
+                : Task.CompletedTask);
         GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>
         {
             if (PlayerInventories.Row(place.InventoryId) != PlayerInventories.MapDevice)
@@ -62,6 +80,7 @@ public sealed class PortalsModule : IModule
         // The portals a player can take are their own view (each keeps its own portal state): theirs alone to see.
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
+            var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = player;
             try
             {
@@ -71,19 +90,14 @@ public sealed class PortalsModule : IModule
                 await SpawnTownPortals(player);
                 // A hideout's instance is gone six minutes after its last player leaves, and its device with it: a run whose
                 // portals stood there follows the character into the instance they enter now, so the portals come up below.
-                await PortalsRules.FollowDeviceToThisInstance(player);
-                // Everyone in a hideout/campaign device instance sees the same run's portals; in Karui Shores, each player sees their own.
-                if (player.Layout.Id == MapDevice.EndgameTownArea)
-                {
-                    if (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0 } ownOpen
-                        && (ownOpen.Entrance ?? ownOpen.ReturnTo) is { } ownOrigin
-                        && ownOrigin.Area == player.Layout.Hash && ownOrigin.Instance == player.InstanceNumber)
-                        await SpawnMapPortals(player, ownOpen, firstAfterMs: MapPortalEntryMs, standing: true);
-                }
-                else if (MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) is { PortalsLeft: > 0 } open)
-                    await SpawnMapPortals(player, open, firstAfterMs: MapPortalEntryMs, standing: true);
+                await PortalsRules.FollowDeviceToThisInstance(player, stopping);
+                // Karui Shores defaults to personal portals unless this transfer requested a specific party device.
+                var open = player.Layout.Id == MapDevice.EndgameTownArea ? TownRun(player)
+                    : MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);
+                if (open is { PortalsLeft: > 0 })
+                    await RestoreMapPortals(player, open, stopping);
             }
-            finally { Program.ViewOf.Value = null; }
+            finally { Program.ViewOf.Value = previousView; }
         });
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, requestedAt) =>
         {
@@ -221,6 +235,8 @@ public sealed class PortalsModule : IModule
             await MoveToMapDevice(player, InstanceMapDevice.ReadMove(bytes));
             return true;
         });
+        GameEvents.MapDeviceOpenableLabel.Add(module.Manifest.Id, OpenableNonAtlasLabel);
+        GameEvents.ActivateMapDevice.Add(module.Manifest.Id, ActivateMapDeviceCommand);
         // Ctrl + click with the map device open, for the items that are not Atlas Idols: a map moves with one of these, and
         // without them the click reached no one and the map had to be dragged in.
         foreach (ushort clicked in new[] { InstanceMapDevice.MoveIntoDeviceId, InstanceMapDevice.MoveOutOfDeviceId })

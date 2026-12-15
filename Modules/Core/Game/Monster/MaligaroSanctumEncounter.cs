@@ -28,6 +28,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
 
     const string PhaseKey = "MaligaroSanctum";
     static readonly int[] PhaseThresholds = [66, 33];
+    static string VanishFlag(int sub) => $"boss-phase:{PhaseKey}:vanish-{sub}";
     static readonly int[] MaligaroEffects = [406, 6415, 6412, 6426, 6434, 6418, 5596, 6420, 6422, 6424];
     static readonly int[] BlackDeathEffects = [420, 6335, 6428, 6427];
     static readonly int[] FidelitasEffects = [420, 6433, 7807, 2848];
@@ -120,6 +121,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
         (int X, int Y) arenaCenter;
         bool initialized, vanished, cleaned, stopped;
         int activeSubBoss; // 0 = none, 1 = Black Death, 2 = Fidelitas
+        double hideAt = double.PositiveInfinity;
         double nextChaseAt, nextTeleportSlamAt, nextWhirlAt, nextBladesAt;
         double nextSubChaseAt, nextMortarAt, nextCausticNovaAt, nextRapidSlamAt, nextVortexAt;
 
@@ -134,6 +136,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
         public void StopAndClear()
         {
             stopped = true;
+            hideAt = double.PositiveInfinity;
             if (maligaroId != 0 && area.Monsters.TryGetValue(maligaroId, out var m))
             {
                 ClearInvulnerableOnUnload(area, maligaroId, m, CannotBeDamagedBuff);
@@ -183,6 +186,21 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             }
 
             SyncSavedPhases(runner.Instance, maligaro, PhaseKey, PhaseThresholds);
+            var phases = maligaro.LifePhases!;
+            // Restore an in-progress sub-boss intermission after portal re-entry / encounter recreation so
+            // Maligaro stays invulnerable & hidden and the active sub-boss is not hidden back away.
+            if (!vanished && activeSubBoss == 0 && phases.Completed < 2)
+            {
+                int expectedSub = phases.Completed + 1;
+                if (runner.Instance.HasState(VanishFlag(expectedSub)))
+                {
+                    vanished = true;
+                    activeSubBoss = expectedSub;
+                    if (!phases.Active) phases.Begin(0, 1);
+                    SetInvulnerable(runner, maligaroId, maligaro, true, CannotBeDamagedBuff);
+                    await Combat.SetWorldHidden(runner, maligaroId, maligaro, true);
+                }
+            }
             // Read each sub-boss by its remembered id first; scan the area only when that lookup is gone.
             SpawnedMonster? bdHold = null;
             if (blackDeathId != 0 && runner.Area.Monsters.TryGetValue(blackDeathId, out var cachedBd) && cachedBd.Hostile && cachedBd.Variety?.Id == BlackDeath)
@@ -213,6 +231,13 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             if (activeSubBoss != 2 && fidHold is { } holdFid && Alive(holdFid))
                 await HoldSubBoss(runner, fidelitasId, holdFid, hold: true);
 
+            // The vanish clip ends even if the last target died or left the arena.
+            if (vanished && now >= hideAt)
+            {
+                hideAt = double.PositiveInfinity;
+                await Combat.SetWorldHidden(runner, maligaroId, maligaro, true);
+            }
+
             var pos = maligaro.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: vanished ? null : maligaroId);
             if (target is null)
@@ -228,7 +253,11 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                 maligaro.Aggro = true;
                 MarkStarted(runner.Instance, PhaseKey);
                 await BindEffects(runner, maligaroId, maligaro, MaligaroEffects);
-                await EnsureBossBar(runner, maligaroId, maligaro);
+                if (!vanished)
+                {
+                    await EnsureBossBar(runner, maligaroId, maligaro);
+                    RememberVisibleState(runner, maligaro);
+                }
                 nextTeleportSlamAt = now + 5.5;
                 nextWhirlAt = now + 3.5;
                 nextBladesAt = now + 7.5;
@@ -237,14 +266,14 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             else
             {
                 maligaro.Target = target;
-                if (!vanished) await EnsureBossBar(runner, maligaroId, maligaro);
             }
 
             await StepCausticGround(runner, maligaro, now);
 
-            var phases = maligaro.LifePhases!;
             if (vanished)
             {
+                if (!maligaro.DamageImmune || maligaro.Effects[Stat.BaseCannotBeDamaged] == 0)
+                    SetInvulnerable(runner, maligaroId, maligaro, true, CannotBeDamagedBuff);
                 if (activeSubBoss == 1)
                 {
                     if (blackDeathId != 0 && runner.Area.Monsters.TryGetValue(blackDeathId, out var bd) && Alive(bd))
@@ -268,7 +297,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             }
 
             // Ensure Maligaro is vulnerable and visible outside intermissions
-            if (maligaro.Effects[Stat.BaseCannotBeDamaged] != 0)
+            if (maligaro.DamageImmune || maligaro.Effects[Stat.BaseCannotBeDamaged] != 0)
                 SetInvulnerable(runner, maligaroId, maligaro, false, CannotBeDamagedBuff);
             if (maligaro.WorldHidden)
                 await Combat.SetWorldHidden(runner, maligaroId, maligaro, false);
@@ -295,7 +324,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                 if (await CastAction(runner, maligaroId, maligaro, 6412, landing, 1.35, now, "[Maligaro] Teleport Slam") is { } gen)
                 {
                     maligaro.Walk.Teleport(landing.X, landing.Y, now);
-                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     await SpawnTimedEffect(runner, effects, landing, ComboArt, now + 1.2, scale: 1.25f);
                     hits.Add(new(now + 0.85, maligaroId, maligaro, landing, 14,
                         HybridAttack(maligaro, DamageType.Chaos, 0.9, 0.7, 14), gen, DesecrateArt, 1.15f));
@@ -338,7 +367,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                 {
                     var mid = ((pos.X + dest.X) / 2, (pos.Y + dest.Y) / 2);
                     maligaro.Walk.Teleport(dest.X, dest.Y, now);
-                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     var atk = HybridAttack(maligaro, DamageType.Chaos, 0.8, 0.45, 11);
                     hits.Add(new(now + 0.35, maligaroId, maligaro, mid, 10, atk, gen));
                     hits.Add(new(now + 0.6, maligaroId, maligaro, dest, 11, atk, gen, ComboArt, 1.0f));
@@ -353,24 +382,22 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
         {
             vanished = true;
             activeSubBoss = sub;
+            runner.Instance.SetState(VanishFlag(sub));
+            // Enforce full invulnerability before awaiting the vanish cast so no hit, projectile, or ailment can
+            // damage Maligaro during the transition window.
+            SetInvulnerable(runner, maligaroId, maligaro, true, CannotBeDamagedBuff);
             var pos = maligaro.Walk.Position(now);
+            maligaro.Walk.Cancel(now);
+            maligaro.Walk.Teleport(pos.X, pos.Y, now);
             // MaligaroVanish[6426] (ActionType 636, tgt=[4]): OnStart reads targetEntity->Positioned unchecked, so
             // it must carry Maligaro's own object id rather than 0.
             await CastAction(runner, maligaroId, maligaro, 6426, pos, 0.8, now, "[Maligaro] Vanish", targetObjectId: maligaroId);
-            SetInvulnerable(runner, maligaroId, maligaro, true, CannotBeDamagedBuff);
-            uint hideId = maligaroId;
-            var targetArea = runner.Area;
-            _ = AreaFrames.Start(async () =>
-            {
-                try
-                {
-                    await Output.AreaDelay(runner, 0.65);
-                    if (!stopped && vanished && Game.CurrentGameWork && !runner.Closed && !runner.LeavingArea
-                        && ReferenceEquals(runner.Area, targetArea) && runner.Area.Monsters.TryGetValue(hideId, out var m))
-                        await Combat.SetWorldHidden(runner, hideId, m, true);
-                }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
-            });
+            // Maligaro2.ot state 3: ChangeStance(stance2); DisableRendering(); RemoveCollidability();
+            await SetMonsterTransition(runner, maligaroId, maligaro, 3, $"0x02bc Maligaro 0x{maligaroId:x} vanishes (Transitionable -> 3)");
+            // During the clip a joiner can still get a state-3 create. Keep its bar off too.
+            await Game.SetMonsterStateAsync(runner, maligaroId, maligaro, "boss_life_bar", 0);
+            // Hide Maligaro on the serialized encounter tick after the vanish clip finishes (no unlocked background task).
+            hideAt = Game.AreaTime(runner) + 0.65;
 
             if (sub == 1)
             {
@@ -381,7 +408,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                     blackDeathId = existing.Key;
                     await HoldSubBoss(runner, blackDeathId, bd, hold: false);
                     bd.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
-                    await Output.SendWorldRecord(runner, blackDeathId, InstanceProtocol.Teleport(blackDeathId, arenaCenter.X, arenaCenter.Y), null);
+                    await Output.SendWorldRecord(runner, blackDeathId, InstanceProtocol.Teleport(blackDeathId, arenaCenter.X, arenaCenter.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                 }
                 else if (Game.Monsters.Find(BlackDeath) is { Supported: true, Id: BlackDeath } bdVar)
                 {
@@ -405,7 +432,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                     fidelitasId = existing.Key;
                     await HoldSubBoss(runner, fidelitasId, fid, hold: false);
                     fid.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
-                    await Output.SendWorldRecord(runner, fidelitasId, InstanceProtocol.Teleport(fidelitasId, arenaCenter.X, arenaCenter.Y), null);
+                    await Output.SendWorldRecord(runner, fidelitasId, InstanceProtocol.Teleport(fidelitasId, arenaCenter.X, arenaCenter.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                 }
                 else if (Game.Monsters.Find(Fidelitas) is { Supported: true, Id: Fidelitas } fidVar)
                 {
@@ -427,14 +454,48 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             }
         }
 
+        // The bar update is once per area. A new viewer or a recreated actor gets its bar from the create instead.
+        void RememberVisibleState(Player runner, SpawnedMonster maligaro, byte? transition = null)
+        {
+            var origins = runner.Instance.World.MonsterOrigins;
+            if (!origins.TryGetValue(maligaroId, out var origin)) return;
+            origins[maligaroId] = origin with
+            {
+                Object = origin.Object with
+                {
+                    TransitionState = transition ?? origin.Object.TransitionState,
+                    StateMachine = maligaro.States ?? origin.Object.StateMachine,
+                },
+            };
+        }
+
         async Task ReturnFromVanish(Player runner, SpawnedMonster maligaro, LifePhaseGate phases, double now, string reason)
         {
             vanished = false;
             activeSubBoss = 0;
-            SetInvulnerable(runner, maligaroId, maligaro, false, CannotBeDamagedBuff);
-            await Combat.SetWorldHidden(runner, maligaroId, maligaro, false);
+            hideAt = double.PositiveInfinity;
+            byte returnState = phases.Completed == 0 ? (byte)2 : (byte)4;
             maligaro.Walk.Teleport(arenaCenter.X, arenaCenter.Y, now);
-            await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, arenaCenter.X, arenaCenter.Y), null);
+            // Update MonsterOrigins BEFORE unhiding so AddMonsterCreate creates Maligaro in returnState (2 or 4)
+            // rather than create_state_3 (which executes DisableRendering/RemoveCollidability with no on_transition_to_2).
+            // If the sub-boss died before the 0.65 s hide elapsed, force remove+recreate for returnState 2 so rendering
+            // and collidability are restored cleanly instead of leaving Maligaro stuck in state 3.
+            if (returnState == 2 && !maligaro.WorldHidden)
+                await Combat.SetWorldHidden(runner, maligaroId, maligaro, true);
+            bool recreate = maligaro.WorldHidden;
+            if (recreate)
+            {
+                maligaro.States = maligaro.States?.Set("boss_life_bar", 1);
+                RememberVisibleState(runner, maligaro, returnState);
+                await Combat.SetWorldHidden(runner, maligaroId, maligaro, false);
+            }
+            await Output.SendWorldRecord(runner, maligaroId, InstanceProtocol.Teleport(maligaroId, arenaCenter.X, arenaCenter.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
+            await SetMonsterTransition(runner, maligaroId, maligaro, returnState,
+                $"0x02bc Maligaro 0x{maligaroId:x} returns (Transitionable -> {returnState})");
+            // A quick Fidelitas kill leaves the existing actor in place. Show its bar after transition 4.
+            if (!recreate)
+                await Game.SetMonsterStateAsync(runner, maligaroId, maligaro, "boss_life_bar", 1);
+            SetInvulnerable(runner, maligaroId, maligaro, false, CannotBeDamagedBuff);
             MarkPhaseCompleted(runner.Instance, PhaseKey, phases.Completed);
             phases.Finish();
             nextTeleportSlamAt = now + 3.0;
@@ -446,7 +507,7 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
         {
             if (hold)
             {
-                if (m.Effects[Stat.BaseCannotBeDamaged] == 0)
+                if (!m.DamageImmune || m.Effects[Stat.BaseCannotBeDamaged] == 0)
                     SetInvulnerable(runner, id, m, true, CannotBeDamagedBuff);
                 if (!m.WorldHidden)
                     await Combat.SetWorldHidden(runner, id, m, true);

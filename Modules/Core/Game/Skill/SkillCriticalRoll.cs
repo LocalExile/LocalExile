@@ -8,9 +8,11 @@ public sealed class SkillCriticalRoll(int extraRolls)
 {
     int? value;
     int? bifurcatedValue;
+    internal bool Forced { get; set; }
     internal bool AmbushExerted { get; private set; }
     internal int AmbushBaseCrit { get; private set; }
     internal int AmbushCritMultiplier { get; private set; }
+    internal bool GrantedPowerChargeOnCritical { get; set; }
     internal List<Game.CorruptingCryBlood>? CorruptingCryExerts { get; set; }
 
     internal void SetAmbush(int baseCrit, int multiplier)

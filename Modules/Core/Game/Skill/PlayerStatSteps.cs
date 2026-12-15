@@ -66,6 +66,7 @@ public static partial class Game
     {
         public double BaselineLifePerSecond;
         public double BaselineEnergyShieldFromLifePerSecond;
+        public (long Flat, long Percent) TimedLifeRegeneration;
         /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them.</summary>
         public IReadOnlyDictionary<uint, int>? Sources;
     }
@@ -87,7 +88,8 @@ public static partial class Game
             nodes = [.. player.Character.Passives];
             var sources = CharacterStatSources(player, nodes).Stats;
             outputs.Sources = sources;
-            foreach (var (k, v) in sources) stats[k] = v;
+            foreach (var (k, v) in sources)
+                stats[k] = v;
             var altQuality = EquippedAltQuality(player);
             if (altQuality.AnyGlobal)
             {
@@ -111,26 +113,36 @@ public static partial class Game
                 AddTo(stats, Stat.AvoidAllElementalStatusPct, 100);
             }
             double now = AreaTime(player);
-            if (ChaoticMightRemaining(player, now) is > 0 and var might)
+            if (HasChaoticMight(player, now, out double might))
             {
                 AddTo(stats, Stat.PhysicalDamagePctToAddAsChaos, ChaoticMightPhysicalAsChaos);
-                StatsChangeIn(might);
+                if (might > 0) StatsChangeIn(might);
             }
+            AddDivinationBuffStats(player, stats, now);
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);
-            int minionDamageShare = PlayerMinionDamageShare(sources);
-            if (minionDamageShare > 0)
-                AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
+            if (GetIn(stats, Stat.TwoHandedMeleeAreaDamagePlusPct) is int twoHandArea and not 0
+                && WeaponProfileFor(player, activeSet: true).TwoHandMelee)
+                AddTo(stats, Stat.AreaDamagePlusPct, twoHandArea);
             if (MapModsOf(player) is { } map)
             {
+                if (MapSkillCostPerUse(player) is int costPerUse and not 0)
+                    AddTo(stats, Stat.BaseCostPlusPct, (long)ActorScale.Saturate(player.RecentEvents.Amount(StatConditions.UsedSkill, now)) * costPerUse);
+                if (map.Get(Stat.MapPlayersDamagePlusPctFinalPerEquippedItem) is int damagePerItem and not 0)
+                    AddTo(stats, Stat.DamagePlusPctFinalPerEquippedItemFromSupporterMap,
+                        (long)damagePerItem * ItemsOf(player).EquipmentSnapshot().Count);
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));
                 AddTo(stats, Stat.CannotInflictExposure, map.Get(Stat.MapPlayerCannotExpose));
+                AddTo(stats, Stat.MapPlayerCannotRechargeEnergyShield, map.Get(Stat.MapPlayerCannotRechargeEnergyShield));
                 AddTo(stats, Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal,
                     map.Get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal));
                 AddTo(stats, Stat.MapPlayersSkillAreaOfEffectPlusPctFinal, map.Get(Stat.MapPlayersSkillAreaOfEffectPlusPctFinal));
                 AddTo(stats, Stat.MapPlayerMaximumLeechRatePlusPct, map.Get(Stat.MapPlayerMaximumLeechRatePlusPct));
                 AddTo(stats, Stat.BuffTimePassedPlusPctOnlyBuffCategory, map.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory));
+                // Valdo's Ritual map mod: read with is_in_ritual by PetrifiedBlood.RecoveryCeilingPct.
+                AddTo(stats, Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct,
+                    map.Get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct));
                 if (map.Get(Stat.MapPlayerActionSpeedPlusPctPerRecentSkillUse) != 0)
                     MarkLaterStep(player, PlayerStatStep.TailCritical);
             }
@@ -142,6 +154,14 @@ public static partial class Game
             if (perFreshShock > 0)
                 AddTo(stats, Stat.BurnDamagePlusPct, Math.Min(120L,
                     Math.Min(120L, player.RecentEvents.Amount(ShockedUnshockedEnemy, now)) * perFreshShock));
+            int minimumPerShockedKill = GetIn(stats, Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently);
+            int maximumPerShockedKill = GetIn(stats, Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently);
+            if (minimumPerShockedKill != 0 || maximumPerShockedKill != 0)
+            {
+                long recentShockedKills = player.RecentEvents.Amount(KilledShockedEnemyRecently, now);
+                AddTo(stats, Stat.GlobalMinimumAddedLightningDamage, recentShockedKills * minimumPerShockedKill);
+                AddTo(stats, Stat.GlobalMaximumAddedLightningDamage, recentShockedKills * maximumPerShockedKill);
+            }
             if (GetIn(stats, Stat.ChaosDamagePlusPctPer100MaxManaUpTo80) is int chaosPerMana and not 0)
                 AddTo(stats, Stat.ChaosDamagePlusPct, Math.Min(80L, (player.Pools.Mana / 100L) * chaosPerMana));
             if (GetIn(stats, Stat.AdditiveArmourModifiersApplyToEnergyShieldRechargeRateAtPctValue) is int rechargeShare and not 0)
@@ -194,15 +214,46 @@ public static partial class Game
                 }
             }
             MasteryMechanics.ApplyManaModifiersToShockEffect(stats);
+            ApplyUniqueTriggerPlayerStats(player, stats, now);
+            ApplyUniqueHitPlayerStats(player, stats, now);
+            if (TauntedKillDefence(player, stats, now) is not 0 and var taunted)
+                AddTo(stats, Stat.EvasionAndPhysicalDamageReductionRatingPlusPct, taunted);
             if (GetIn(stats, Stat.EsRegenerationPerMinutePctWhileStationary) is int stationaryRegen and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, stationaryRegen);
+            if (WeaponCriticalShieldRegeneration(player, now) is > 0 and var weaponCriticalRegen)
+                AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, weaponCriticalRegen);
             if (GetIn(stats, Stat.EnergyShieldRegenerationPctPerMinuteIfEnemyCursedRecently) is int cursedRegen and not 0
                 && player.RecentEvents.Happened(CursedEnemyRecently, now))
                 AddTo(stats, Stat.BaseEnergyShieldRegenerationRatePerMinutePct, cursedRegen);
             if (GetIn(stats, Stat.EssenceDisplayElementalDamageTakenWhileNotMovingPlusPct) is int stationaryElemental and not 0
                 && !player.Walk.Moving(now))
                 AddTo(stats, Stat.ElementalDamageTakenPlusPct, stationaryElemental);
+            if (player.ResourceEffectsState is ResourceEffectsState state
+                && (state.Kalisa.Started || state.ReplicaKalisa.Started || state.FoulbornKalisa.Started)
+                && ResourceEffectsCurrent(player, state))
+            {
+                int efficiency = GetIn(stats, Stat.BaseManaCostEfficiencyPlusPctFor2SecondsWhenYouSpend800Mana);
+                int cost = GetIn(stats, Stat.ManaCostPlusPctFor2SecondsWhenYouSpend800Mana);
+                if (KalisaRemaining(player, ref state.FoulbornKalisa, efficiency != 0 || cost != 0 ? 1 : 0) > 0)
+                {
+                    AddTo(stats, Stat.BaseManaCostEfficiencyPlusPct, efficiency);
+                    AddTo(stats, Stat.ManaCostPlusPct, cost);
+                    StatsChangeAt(state.FoulbornKalisa.Until, () => ResourceEffectsTime(player));
+                }
+                int crit = GetIn(stats, Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana);
+                int area = GetIn(stats, Stat.GainAreaOfEffectPlusPctFor2SecondsWhenYouSpend800Mana);
+                if (KalisaRemaining(player, ref state.Kalisa, crit) > 0)
+                {
+                    AddTo(stats, Stat.AdditionalBaseCriticalStrikeChance, crit);
+                    StatsChangeAt(state.Kalisa.Until, () => ResourceEffectsTime(player));
+                }
+                if (KalisaRemaining(player, ref state.ReplicaKalisa, area) > 0)
+                {
+                    AddTo(stats, SkillArea.BaseIncreased, area);
+                    StatsChangeAt(state.ReplicaKalisa.Until, () => ResourceEffectsTime(player));
+                }
+            }
             if (GetIn(stats, Stat.AreaOfEffectPlusPctForYouAndMinionsIfConsumedCorpseRecently) is int corpseArea and not 0
                 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 AddTo(stats, SkillArea.BaseIncreased, corpseArea);
@@ -213,6 +264,9 @@ public static partial class Game
             if (GetIn(stats, Stat.LifeRegenerationPctPerMinuteIfPlayerMinionDiedRecently) is int minionDiedRegen and not 0
                 && player.RecentEvents.Happened(StatConditions.OwnedMinionDied, now))
                 AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, minionDiedRegen);
+            LabBootEnchantMechanics.Apply(player, stats, now);
+            if (GetIn(stats, Stat.EnchantmentBootsAttackAndCastSpeedPlusPctFor4SecondsOnKill) != 0)
+                MarkLaterStep(player, PlayerStatStep.Rage);
             if (GetIn(stats, Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0)
             {
                 AddTo(stats, Stat.CastSpeedPlusPct, CorpsePactSpeed(player, stats, now));
@@ -227,6 +281,9 @@ public static partial class Game
                 if (armour < 100 && double.IsFinite(arrives))
                     StatsChangeIn(arrives + Math.Max(0, Math.Floor(now - arrives)) + 1 - now);
             }
+            int plantedTotemDamage = GetIn(stats, Stat.TotemDamagePlusPctIfHaventSummonedTotemInPast2Seconds);
+            if (plantedTotemDamage != 0 && !player.RecentEvents.Happened(TotemSummonedInPastTwoSeconds, now))
+                AddTo(stats, Stat.TotemDamagePlusPct, plantedTotemDamage);
             int totemSpeed = GetIn(stats, Stat.AttackAndCastSpeedPlusPctOnPlacingTotem);
             if (totemSpeed != 0 && player.RecentEvents.Happened(StatConditions.SummonedTotem, now))
             {
@@ -248,7 +305,35 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
+            ApplyCombatNotablePlayerStats(player, stats, now);
+            ApplyUniqueKeystonePlayerStats(player, stats, now);
+            // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the
+            // pools' own. When a window opens or closes, ClassAttributes rebuilds the pools (PlayerEvasion reaches
+            // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
+            var (rechargeEvasion, rechargeExpiry) = RechargeEvasionWindow(player, sources, now);
+            if (rechargeExpiry is double pastRecharge) StatsChangeIn(pastRecharge - now);
+            var (retaliationArmour, distinctRetaliations, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            if (GetIn(stats, Stat.TrackNumberOfRetaliationSkillsUsedInPast10Seconds) != 0)
+                stats[Stat.NumUniqueRetaliationSkillsUsedInPast10Seconds] = distinctRetaliations;
+            if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
+            if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
+                MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
+            if (GetIn(stats, Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou) is int regenerationPerAilment and not 0)
+            {
+                var elemental = player.ElementalAilments.Snapshot(now);
+                int kinds = (elemental.Ignite ? 1 : 0) + (elemental.Chill > 0 ? 1 : 0)
+                    + (elemental.Freeze ? 1 : 0) + (elemental.Shock > 0 ? 1 : 0)
+                    + (player.IncomingAilments.Bleeding(now) ? 1 : 0) + (player.IncomingAilments.PoisonStacks(now) > 0 ? 1 : 0);
+                foreach (var alternate in AlternateAilments)
+                {
+                    int kind = (int)alternate.Kind;
+                    if (player.RuleAilments.Magnitude(kind, now) <= 0) continue;
+                    kinds++;
+                    if (player.RuleAilments.NextExpiry(kind, now) is double end) StatsChangeIn(end - now);
+                }
+                AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, (long)kinds * regenerationPerAilment);
+            }
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
             if (player.UtilityFlaskEffects.NextExpiry(now) is double utilityFlask) StatsChangeIn(utilityFlask - now);
@@ -315,6 +400,9 @@ public static partial class Game
                 AddTo(stats, Stat.ElementalDamagePlusPct, heraldElementalDamage);
                 AddTo(stats, Stat.ChanceToFreezeShockIgnitePct, heraldAilmentChance);
             }
+            int heraldColdDamage = GetIn(stats, Stat.ColdDamagePlusPctWhileAffectedByHeraldOfIce);
+            if (heraldColdDamage != 0 && AffectedByHeraldOfIce(auras))
+                AddTo(stats, Stat.ColdDamagePlusPct, heraldColdDamage);
             if (damagePerHerald != 0 && heralds != 0) AddTo(stats, Stat.DamagePlusPct, (long)damagePerHerald * heralds);
             if (stunAvoidancePerHerald != 0 && heralds != 0)
                 AddTo(stats, Stat.AvoidStunPct, 35L * heralds);
@@ -327,8 +415,18 @@ public static partial class Game
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
-            if (GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0)
-                personalAuras = personalAuras.Select(a => a.IsHerald && a.MoreEffectPct == 0 ? a with { MoreEffectPct = 50 } : a);
+            bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
+            bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;
+            if (loneMessenger || farewellHerald || auras.Any(a => a.IsHerald && a.SecondaryMoreEffectPct != 0))
+                personalAuras = personalAuras.Select(a =>
+                {
+                    if (!a.IsHerald) return a;
+                    int more = loneMessenger && a.MoreEffectPct == 0 ? 50 : a.MoreEffectPct;
+                    int secondary = farewellHerald ? HeraldBuffMoreEffectPct(player, a, stats) : 0;
+                    return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
+                        : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };
+                });
+            var personalAurasList = personalAuras.ToList();
             int tempestShieldEffect = GetIn(stats, Stat.TempestShieldBuffEffectPlusPct);
             bool hasSpecificHerald = GetIn(stats, Stat.HeraldOfAshBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfIceBuffEffectPlusPct) != 0
@@ -338,7 +436,7 @@ public static partial class Game
             Func<AuraCatalog.Aura, int>? effectForAura = !hasSpecificHerald && tempestShieldEffect == 0
                 ? null
                 : aura => aura.EffectId == "TempestShield" ? tempestShieldEffect : HeraldBuffEffectPct(aura, stats);
-            foreach (var (k, v) in AuraCatalog.RawStats(personalAuras, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
+            foreach (var (k, v) in AuraCatalog.RawStats(personalAurasList, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
                          heraldEffectPct, effectForAura).Concat(minionAuras.SelectMany(a => a.Stats)).ToList())
                 AddTo(stats, k, v);
             if (GetIn(stats, Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) != 0)
@@ -352,21 +450,54 @@ public static partial class Game
                     .Select(a => a.CommanderDamagePct).DefaultIfEmpty(0).Max();
                 if (ownCommanderDamage > auraCommanderDamage) AddTo(stats, Stat.DamagePlusPct, ownCommanderDamage - auraCommanderDamage);
             }
-            // "Auras from your Skills grant #% increased Damage to you and Allies": once for each of the player's own Aura
-            // skills affecting them, scaled by that aura's effect as its other stats are.
-            // shortcut: allies and minions do not get it yet.
+            // "Auras from your Skills grant #% increased Damage to you and Allies": once per aura family affecting
+            // the player, deduplicated against any stronger external copy already counted by AuraCatalog.RawStats.
             if (GetIn(stats, Stat.AurasGrantDamagePlusPctToYouAndYourAllies) is int perAura and not 0)
             {
                 var skills = SkillsFor(player);
-                long auraDamage = 0;
-                for (int i = 0; i < auras.Count; i++)
+                Dictionary<string, int>? ownByFamily = null, externalByFamily = null;
+                for (int i = 0; i < personalAurasList.Count; i++)
                 {
-                    var aura = auras[i];
-                    if (aura.AffectsSelf && aura.ExternalEffectPct is null && skills.IsAura(aura.Effect))
-                        auraDamage += (long)Math.Round(perAura * Math.Max(0, 100 + player.Pools.AuraEffectPct + aura.SupportEffectPct) / 100.0,
-                            MidpointRounding.AwayFromZero);
+                    var aura = personalAurasList[i];
+                    if (!skills.IsAura(aura.Effect)) continue;
+                    string family = AuraCatalog.Family(aura.EffectId);
+                    if (aura.ExternalEffectPct is int external)
+                    {
+                        if (aura.GrantedDamagePct == 0) continue;
+                        int addedEffect = aura.IsHerald ? heraldEffectPct : 0;
+                        if (effectForAura is not null) addedEffect = ActorScale.Saturate((long)addedEffect + effectForAura(aura));
+                        double scale = Math.Max(0, 100d + external + aura.PerAuraEffectPct + addedEffect)
+                            * (100d + aura.MoreEffectPct) / 10_000d;
+                        int extDamage = (int)Math.Clamp(Math.Round(aura.GrantedDamagePct * scale, MidpointRounding.AwayFromZero),
+                            int.MinValue, int.MaxValue);
+                        externalByFamily ??= [];
+                        externalByFamily[family] = externalByFamily.TryGetValue(family, out int prev)
+                            ? Math.Max(prev, extDamage) : extDamage;
+                    }
+                    else
+                    {
+                        double scale = Math.Max(0, 100d + player.Pools.AuraEffectPct + aura.SupportEffectPct + aura.PerAuraEffectPct)
+                            * (100d + aura.MoreEffectPct) / 10_000d;
+                        int ownDamage = (int)Math.Clamp(Math.Round(perAura * scale, MidpointRounding.AwayFromZero),
+                            int.MinValue, int.MaxValue);
+                        ownByFamily ??= [];
+                        ownByFamily[family] = ownByFamily.TryGetValue(family, out int prev)
+                            ? Math.Max(prev, ownDamage) : ownDamage;
+                    }
                 }
-                if (auraDamage != 0) AddTo(stats, Stat.DamagePlusPct, auraDamage);
+                if (ownByFamily is not null)
+                {
+                    long auraDamage = 0;
+                    foreach (var (family, ownDamage) in ownByFamily)
+                    {
+                        if (externalByFamily is not null && externalByFamily.TryGetValue(family, out int ext))
+                        {
+                            if (ownDamage > ext) auraDamage += ownDamage - ext;
+                        }
+                        else auraDamage += ownDamage;
+                    }
+                    if (auraDamage != 0) AddTo(stats, Stat.DamagePlusPct, auraDamage);
+                }
             }
             SyncRadiantFaithPools(player, stats);
         });
@@ -433,7 +564,12 @@ public static partial class Game
                 GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt));
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
-            DynamicScalingStats.ApplyAttributeAndPoolStats(stats);
+            DynamicScalingStats.ApplyAttributeAndPoolStats(stats, player);
+            int minionDamageShare = PlayerMinionDamageShare(stats);
+            if (minionDamageShare > 0)
+                AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
+            if (GetIn(stats, Stat.PhysicalDamageTakenPlusPerLevel) is int takenPerLevel and not 0)
+                AddTo(stats, Stat.PhysicalDamageTakenPlus, (long)takenPerLevel * player.Pools.Level);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
         // the raw increased stats here (SpellCriticalStrike), while the attack and panel chances already fold the same value
@@ -470,11 +606,17 @@ public static partial class Game
         // "#% increased Damage per 1% Chance to Block Attack Damage": the capped attack block chance in Pools.
         Step(PlayerStatStep.BlockDamage, (player, stats, _) =>
         {
-            int block = Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax);
+            double now = AreaTime(player);
+            int block = RecentFireBlock(player, stats, Math.Clamp(player.Pools.BlockChance, 0, player.Pools.BlockChanceMax), now);
+            if (GetIn(stats, Stat.AttackBlockPctPer200FireHitDamageTakenRecently) != 0
+                && player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (GetIn(stats, Stat.DamagePlusPctPer1PctBlockChance) is int perBlock and not 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)perBlock * block);
+            if (GetIn(stats, Stat.SpellDamagePlusPctPer5PctBlockChance) is int spellPerBlock and not 0)
+                AddTo(stats, Stat.SpellDamagePlusPct, (long)spellPerBlock * (block / 5));
             if (GetIn(stats, Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int critPerBlock and not 0)
                 AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (long)critPerBlock * block);
+            ApplyExtendedResistanceAndBlockStats(player, stats, block);
         });
         // The passives' conditional attack speed is already one final value in Pools. main_hand_attack_speed_+% is the
         // total the client swings with, so Unarmed reads only it.
@@ -504,16 +646,28 @@ public static partial class Game
             {
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
+                ApplyJewelRound5UnholyMightStats(stats);
+                // Abyssal Bloodline gaze (Ghastly): needs enough minion Abyss Jewels.
+                int gazeWithered = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouWitheredEffectPlusPctIfEnoughMinionAbyssJewels);
+                int gazePenetration = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouPenetrateEnemyChaosResistancePctIfEnoughMinionAbyssJewels);
+                if ((gazeWithered != 0 || gazePenetration != 0)
+                    && GetIn(stats, Stat.AbyssalGazeMinionAbyssJewelsNeeded) is > 0 and var minionJewels
+                    && GetIn(stats, Stat.NumberOfMinionAbyssJewels) >= minionJewels)
+                {
+                    if (gazeWithered != 0) AddTo(stats, Stat.WitheredEffectPlusPct, gazeWithered);
+                    if (gazePenetration != 0) AddTo(stats, Stat.ReduceEnemyChaosResistancePct, gazePenetration);
+                }
             }
             ApplyWiseOak(stats, running);
-            if (player.FlaskGrounds.Consecrated
-                && GetIn(stats, Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0)
+            if (player.FlaskGrounds.ShieldRegeneration)
                 stats[Stat.RecoverEsAsWellAsLifeFromLifeRegeneration] = 1;
         });
         Step(PlayerStatStep.SelfVulnerability, (player, stats, _) =>
         {
             var selfVulnerability = AddSelfVulnerabilityStats(player, stats);
             AddMapHexStats(player, MapModsOf(player), stats, existingVulnerability: selfVulnerability);
+            if (GetIn(stats, Stat.DamagePlusPctPerActiveCurseOnSelf) is var damagePerCurse and not 0)
+                AddTo(stats, Stat.DamagePlusPct, (long)damagePerCurse * CountActivePlayerCurses(player, stats));
             const uint conditional = Stat.DamageTakenPlusPctIfNotHitRecentlyFinal;
             if (stats.GetValueOrDefault(conditional) == 0 ||
                 player.RecentEvents.LastWindow(StatConditions.BeenHit) is not { } hit || hit.Until <= AreaTime(player)) return;
@@ -527,7 +681,17 @@ public static partial class Game
         Step(PlayerStatStep.VaalPrevention, (player, stats, _) => WithVaalPrevention(player, stats));
         Step(PlayerStatStep.VaalAura, (player, stats, _) => WithTemporaryAuraStats(player, stats));
         Step(PlayerStatStep.SpiritLeadership, (player, stats, _) => AddSpiritLeadershipStats(player, stats));
-        Step(PlayerStatStep.TotemAura, (player, stats, _) => AddTotemAuraStats(player, stats));
+        Step(PlayerStatStep.TotemAura, (player, stats, _) =>
+        {
+            AddTotemAuraStats(player, stats);
+            int perTotem = GetIn(stats, Stat.DamageTakenPlusPctFinalPerTotem);
+            if (perTotem == 0) return;
+            double now = AreaTime(player);
+            int active = 0;
+            foreach (var totem in player.Totems.All)
+                if (totem.Alive(now)) active++;
+            if (active > 0) AddTo(stats, Stat.DamageTakenPlusPctFinal, (long)perTotem * active);
+        });
         Step(PlayerStatStep.Rage, (player, stats, _) => WithRage(player, stats));
         Step(PlayerStatStep.Blind, (player, stats, _) => WithBlind(player, stats));
         Step(PlayerStatStep.UsingFlask, (player, stats, _) => WithUsingFlask(player, stats));
@@ -543,6 +707,14 @@ public static partial class Game
             double statsAt = AreaTime(player);
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
+            int lifeRegenWhileIgnited = Get(Stat.LifeRegenerationPerMinuteWhileIgnited);
+            if (lifeRegenWhileIgnited != 0)
+            {
+                if (player.ElementalAilments.Snapshot(statsAt).Ignite)
+                    AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, lifeRegenWhileIgnited);
+                if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
+                    StatsChangeIn(change - statsAt);
+            }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
             {
                 AddTo(stats, Stat.LifeRecoveryRatePlusPct, sharedRecovery);
@@ -568,9 +740,17 @@ public static partial class Game
                 if (evasion > 0) AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, (long)evasion * evaRegenPct / 100);
             }
             WithLeechConditions(player, stats);
+            if (player.Lifetap.ActiveAt(statsAt))
+            {
+                stats[Stat.HasLifetapBuff] = 1;
+                StatsChangeIn(player.Lifetap.Until - statsAt);
+            }
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.
-            stats[Stat.OnLowLife] = CriticalOnLowLife(player, stats) ? 1 : 0;
+            bool onLowLife = CriticalOnLowLife(player, stats);
+            stats[Stat.OnLowLife] = onLowLife ? 1 : 0;
+            if (onLowLife && stats.GetValueOrDefault(Stat.DamageTakenPlusPctOnLowLife) is int lowLifeTaken and not 0)
+                AddTo(stats, Stat.BaseDamageTakenPlusPct, lowLifeTaken);
             if (Get(Stat.KeystoneCorruptedDefences) != 0) AddTo(stats, IncomingResourceDefences.BypassStat, 50);
             // The unmodified recovery baseline, before the temporary contribution. The resource writer integrates
             // Fortification separately across exact expiry boundaries.
@@ -579,14 +759,18 @@ public static partial class Game
             outputs.BaselineLifePerSecond = (PanelStats.ZealotsOath(Get) ? esFromLifePerMinute : lifePerMinute) / 60;
             outputs.BaselineEnergyShieldFromLifePerSecond = esFromLifePerMinute / 60;
         });
-        Step(PlayerStatStep.TimedRecovery, (player, stats, _) =>
+        Step(PlayerStatStep.TimedRecovery, (player, stats, outputs) =>
         {
+            outputs.TimedLifeRegeneration = default;
             double now = AreaTime(player);
             if (player.WardBreak.RecoveryUntil(now) is var stun && stun > now) StatsChangeIn(stun - now);
             // Turtle Shell's exact one-second integral is consumed separately by the resource writer.
             if (Stat.BaseLifeRegenerationRatePerMinute is var turtle)
-                stats[turtle] = (int)Math.Clamp(stats.GetValueOrDefault(turtle)
-                    + player.WardBreak.RecoveryPerSecond(now) * 60, 0, int.MaxValue);
+            {
+                int before = stats.GetValueOrDefault(turtle);
+                stats[turtle] = (int)Math.Clamp(before + player.WardBreak.RecoveryPerSecond(now) * 60, 0, int.MaxValue);
+                outputs.TimedLifeRegeneration.Flat = (long)stats[turtle] - before;
+            }
             var session = FortificationOf(player);
             var value = EvaluateFortificationLocked(player, now, stats).Value;
             if (value.NextExpiry is double expires) StatsChangeIn(expires - now);
@@ -602,8 +786,11 @@ public static partial class Game
                     AddTo(stats, Stat.AttackDamagePlusPct, fortAtk);
             }
             if (FortificationSession.Regeneration is var regen)
-                stats[regen] = (int)Math.Clamp((long)stats.GetValueOrDefault(regen)
-                    + value.LifeRegenerationPerMinutePercent(session.RegenPerStack), int.MinValue, int.MaxValue);
+            {
+                int before = stats.GetValueOrDefault(regen);
+                stats[regen] = ActorScale.Saturate((long)before + value.LifeRegenerationPerMinutePercent(session.RegenPerStack));
+                outputs.TimedLifeRegeneration.Percent = (long)stats[regen] - before;
+            }
             int magmatic = GetIn(stats, Stat.Every10SecondsPhysicalDamagePctToAddAsFireFor3Seconds);
             if (magmatic != 0)
             {
@@ -617,13 +804,27 @@ public static partial class Game
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
         Step(PlayerStatStep.TailOffence, (player, stats, _) =>
         {
+            // Active buffs first (Mantra of Flames adds fire damage), so a derived step sees every added-damage stat.
+            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             // A module's own derived stats (GameEvents.DerivedStats), from this fresh snapshot: never written to the raw sources.
             if (GameEvents.DerivedStats.Any)
                 foreach (var run in GameEvents.DerivedStats.For(player)) run(player, stats);
             int remoraDamage = GetIn(stats, Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife);
             if (remoraDamage != 0 && CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats))
                 AddTo(stats, Stat.DamagePlusPct, remoraDamage);
-            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
+            int damageWhileAfflicted = GetIn(stats, Stat.DamagingAilmentDamagePlusPctWhileSufferingFromThatAilment);
+            if (damageWhileAfflicted != 0)
+            {
+                double now = AreaTime(player);
+                if (player.ElementalAilments.Snapshot(now).Ignite)
+                    AddTo(stats, Stat.IgniteDamagePlusPct, damageWhileAfflicted);
+                if (player.IncomingAilments.Bleeding(now))
+                    AddTo(stats, Stat.BleedingDamagePlusPct, damageWhileAfflicted);
+                if (player.IncomingAilments.PoisonStacks(now) > 0)
+                    AddTo(stats, Stat.BasePoisonDamagePlusPct, damageWhileAfflicted);
+                if (player.ElementalAilments.NextChangeAt(now) is double elemental) StatsChangeIn(elemental - now);
+                if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
+            }
             ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
         });
         Step(PlayerStatStep.TailCritical, (player, stats, _) =>
@@ -707,7 +908,13 @@ public static partial class Game
         CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out _, out panelSources, capturePanelSources);
 
     public static Dictionary<uint, int> CharacterPlayerStatsSnapshot(Player player, out double baselineLifePerSecond,
-        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources, bool capturePanelSources = false)
+        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources, bool capturePanelSources = false) =>
+        CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond,
+            out panelSources, out _, capturePanelSources);
+
+    static Dictionary<uint, int> CharacterPlayerStatsSnapshot(Player player, out double baselineLifePerSecond,
+        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources,
+        out (long Flat, long Percent) timedLifeRegeneration, bool capturePanelSources = false)
     {
         // Snapshots made inside a graph step belong to the outer measurement.
         long statProbe = StatGraph.InRule ? 0 : ConnectionPerformance.ProbeStart();
@@ -722,6 +929,7 @@ public static partial class Game
         }
         baselineLifePerSecond = outputs.BaselineLifePerSecond;
         baselineEnergyShieldFromLifePerSecond = outputs.BaselineEnergyShieldFromLifePerSecond;
+        timedLifeRegeneration = outputs.TimedLifeRegeneration;
         if (statProbe != 0) player.Connection.Performance.StatBuild(statProbe);
         return stats.Stats;
     }

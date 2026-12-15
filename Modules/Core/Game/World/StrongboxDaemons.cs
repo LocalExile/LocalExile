@@ -33,8 +33,7 @@ public static partial class MapStrongboxes
     /// <summary>A wave of guards that arrives at <paramref name="AtTicks"/> (UTC ticks).</summary>
     public sealed record Wave(long AtTicks, List<AreaPopulation.Spawn> Spawns);
 
-    /// <summary>The summon skills the guard mods already cover (their <c>summoned_monster_rarity</c> stats, the warbands)
-    /// or that are not guards (the Vaal temple's side-area boss).</summary>
+    /// <summary>The summon skills already covered by the guard mods or by the hazard daemon handler.</summary>
     static readonly HashSet<string> CoveredSummons = new(StringComparer.Ordinal)
     {
         "ChestSummonNormalMonsters", "ChestSummonMagicMonsters", "ChestSummonRareMonsters", "ChestSummonRareMonstersUniqueChest2",
@@ -66,19 +65,22 @@ public static partial class MapStrongboxes
         ["BarrelOfSpidersMagic2"] = SummonStandIns["BarrelOfSpidersMagic"],
     };
 
-    /// <summary>The daemons of the box's mods: each mod's MonsterMetadata variety and that variety's GrantedEffects ids.</summary>
-    static List<(string Mod, string Daemon, string[] Skills)> Daemons(Player player, StrongboxCatalog.Definition type, Box box)
+    /// <summary>The daemons of the box's mods: each mod's MonsterMetadata variety, that variety's GrantedEffects ids,
+    /// and whether the mod carries <c>chest_play_warning_sound</c> (telegraphed traps vs immediate on-activation traps).</summary>
+    static List<(string Mod, string Daemon, string[] Skills, bool Warning)> Daemons(Player player, StrongboxCatalog.Definition type, Box box)
     {
-        var result = new List<(string, string, string[])>();
+        var result = new List<(string, string, string[], bool)>();
         var mods = ClientTables.TableOrEmpty("Mods");
         var varieties = ClientTables.TableOrEmpty("MonsterVarieties");
         var effects = ClientTables.TableOrEmpty("GrantedEffects");
-        foreach (var (mod, _) in StrongboxMods.Lines(ItemsFor(player).Mods, type, box.Explicits))
+        foreach (var line in StrongboxMods.Lines(ItemsFor(player).Mods, type, box.Explicits))
         {
+            var mod = line.Mod;
             if (mods.Row(mod.Row) is not { } row || row.TextOrNull("MonsterMetadata") is not { Length: > 0 } daemon) continue;
             var variety = varieties.FirstOrDefault(v => v.Text("Id") == daemon);
             if (variety.Text("Id") != daemon) continue;
-            result.Add((mod.Id, daemon, [.. variety.Ints("GrantedEffectsKeys").Select(e => effects.Row(e)?.Text("Id") ?? "").Where(e => e.Length > 0)]));
+            bool warning = StrongboxMods.Value(line, "chest_play_warning_sound") > 0;
+            result.Add((mod.Id, daemon, [.. variety.Ints("GrantedEffectsKeys").Select(e => effects.Row(e)?.Text("Id") ?? "").Where(e => e.Length > 0)], warning));
         }
         return result;
     }
@@ -90,7 +92,7 @@ public static partial class MapStrongboxes
         var skills = SkillsFor(player);
         int level = AreaLevel(player);
         int spot = 0;
-        foreach (var (mod, daemon, effects) in Daemons(player, type, box))
+        foreach (var (mod, daemon, effects, _) in Daemons(player, type, box))
             foreach (string skill in effects)
             {
                 if (CoveredSummons.Contains(skill)) continue;
@@ -126,7 +128,11 @@ public static partial class MapStrongboxes
     static int[] SummonPool(Player player, string skill, int? variety, int level, Random random)
     {
         IEnumerable<int> rows;
-        if (variety is int v) rows = [v];
+        if (skill == "ChestSummonVaalSideAreaBoss")
+            rows = ClientTables.TableOrEmpty("WorldAreas")
+                .Where(r => r.Bool("IsVaalArea") && r.Text("Id") is { } id && id.StartsWith("MapSideArea", StringComparison.Ordinal))
+                .SelectMany(r => r.Ints("Bosses_MonsterVarietiesKeys"));
+        else if (variety is int v) rows = [v];
         else if (SummonStandIns.TryGetValue(skill, out var ids) || SummonAliases.TryGetValue(skill, out ids))
             rows = ids.Select(id => Monsters.Find(id)?.Row ?? -1);
         // Ashes of the Condemned's stream: the Tormented Spirits of the area level (TormentSpirits).

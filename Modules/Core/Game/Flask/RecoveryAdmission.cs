@@ -22,7 +22,8 @@ public static partial class Game
         (uint)((long)player.EnergyShield.Maximum * percent / 100);
 
     static bool CanRecoverFlaskEnergyShield(Player player, Func<uint, int> get) =>
-        RecoveryFlasksRestoreEnergyShield(get) && player.EnergyShield.Current < EnergyShieldRecoveryCeiling(player, get);
+        RecoveryFlasksRestoreEnergyShield(get)
+        && player.EnergyShield.Current < Math.Min(EnergyShieldRecoveryCeiling(player, get), EnergyShieldGainCeiling(player));
 
     // Called only inside SpendFlask's accepted charge transaction, in the area's frame and FlaskBarGate.
     // No continuation after the inventory send is allowed to install or acknowledge this paid use again.
@@ -50,27 +51,50 @@ public static partial class Game
         if (use.LifePerUse > 0)
         {
             player.RecentEvents.Record(StatConditions.UsedLifeFlask, now);
+            int rage = character(Stat.GainXRageWhenYouUseALifeFlask);
+            if (rage > 0)
+                player.Rage.Gain(rage, now, RageStats.Inputs(player, character), character(Stat.HasSoulGainPrevention) != 0);
             if (character(Stat.RemoveBleedOnLifeFlaskUse) != 0)
                 player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         }
+        if (use.ManaPerUse > 0)
+            player.RecentEvents.Record("used_mana_flask", now);
         ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
-        // Sample the payer at accepted use, including a hybrid flask whose life recovery goes to a minion.
+        static void RaiseFlaskUseEvent(Player player, uint flaskId, string flaskKind)
+        {
+            if (!(EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.FlaskUse)) && !GameEvents.Combat.Any)
+                return;
+            var used = new ChargeEvent.FlaskUse(flaskId, flaskKind);
+            EffectRules.Run(player, used);
+            GameEvents.RaiseCombat(player, used);
+        }
+        string flaskKind = use.LifePerUse > 0 && use.ManaPerUse > 0 ? "hybrid" : use.LifePerUse > 0 ? "life" : "mana";
         int chargeChance = use.ManaPerUse > 0 ? character(Stat.GainPowerChargeOnManaFlaskUsePctChance) : 0;
         if (chargeChance > 0 && RandomRolls.Chance(chargeChance, 100, AreaRng(player)))
             ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1,
                 Stats.Name(Stat.GainPowerChargeOnManaFlaskUsePctChance)));
         if (!appliesToPlayer)
         {
+            RaiseFlaskUseEvent(player, flask.Id, flaskKind);
             TryGrantAlchemistsGenius(player);
             return null;
         }
         uint lifeBefore = player.PlayerLife, manaBefore = player.PlayerMana;
         uint lifeCap = LifeCap(player);
         int unreservedMana = UnreservedMana(player);
+        var effectiveRecovery = recovery with
+        {
+            InstantLife = LifeRecovery.NonLeechBlocked(character) ? 0 : recovery.InstantLife,
+            InstantMana = character(Stat.NoManaRecovery) != 0 ? 0 : recovery.InstantMana,
+        };
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
-        var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
+        var (life, mana) = FlaskRecovery.Instant(effectiveRecovery, lifeBefore, manaBefore, player.PlayerMaxLife,
             lifeCap, unreservedMana)!.Value;
         if (ManaRecoveryBlocked(player, now)) mana = Math.Min(manaBefore, mana);
+        // "Cannot recover Life above X%" (Valdo's Ritual, Executioner's Presence) holds instant Life as it holds Life over
+        // time: the flask raises Life to the ceiling at most, and never lowers Life already above it.
+        if (life > lifeBefore && PetrifiedBlood.LifeCeiling(player, PetrifiedBlood.RecoveryCeilingPct(character)) is uint lifeCeiling)
+            life = Math.Min(life, Math.Max(lifeBefore, lifeCeiling));
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
         {
             uint removed = (uint)Math.Min(life, ((long)player.PlayerMaxLife * removeLife + 99) / 100);
@@ -85,7 +109,8 @@ public static partial class Game
             RecordHardcoreDeath(player);
         }
         else if (recovery.InstantLife > 0 && RecoveryFlasksRestoreEnergyShield(character))
-            player.EnergyShield.Gain(recovery.InstantLife, EnergyShieldRecoveryCeiling(player, character));
+            player.EnergyShield.Gain(recovery.InstantLife, Math.Min(EnergyShieldRecoveryCeiling(player, character),
+                EnergyShieldGainCeiling(player)));
         // Paid recovery flask modifiers can remove a pool, deal a separate hit, or grant charges.
         if (local.GetValueOrDefault(Stat.LocalFlaskRemovesPctMaximumEnergyShieldOnUse) is > 0 and var shieldPct)
         {
@@ -109,6 +134,8 @@ public static partial class Game
         ApplyFlaskHinderNearbyEnemiesLocked(player, local, character,
             !CountsAsFullLife(lifeBefore, player.PlayerMaxLife, character),
             manaBefore < player.Pools.Mana, now);
+        ApplyFlaskMasteryAilmentCleanseLocked(player, use, character, now);
+        bool uniqueStatChanged = ApplyFlaskOnUseEffectsLocked(player, local, character, now);
         bool hadRecoveryFlask = player.FlaskEffects.Any;
         bool hadLifeFlask = player.FlaskEffects.AnyLife;
         if (recovery.ExtraLife > 0)
@@ -122,8 +149,11 @@ public static partial class Game
         StartRecoveryEffectsLocked(player, effects, copyLife);
         bool startedDuring = during is { Count: > 0 } && effects.Count > 0;
         if (startedDuring) player.RecoveryFlaskStats.Start(effects, during!);
+        bool carrierChanged = (!hadRecoveryFlask && player.FlaskEffects.Any || !hadLifeFlask && player.FlaskEffects.AnyLife)
+            && EffectRules.HasCarrierRules(player, ItemCarrier);
+        if (carrierChanged) MarkPlayerStats(player, PlayerStatStep.Sources);
         bool grantedArcaneSurge = character(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && effects.Any(e => e.RestoresMana);
-        if (startedDuring || grantedArcaneSurge || !hadRecoveryFlask && player.FlaskEffects.Any
+        if (startedDuring || uniqueStatChanged || grantedArcaneSurge || carrierChanged || !hadRecoveryFlask && player.FlaskEffects.Any
             || !hadLifeFlask && player.FlaskEffects.AnyLife)
         {
             RecomputePoolsAndSpeed(player);
@@ -132,6 +162,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} flask {slot} ({type.Name}) during effect: " +
                     string.Join(", ", during!.Select(s => $"{s.Stat} {s.Value}")));
         }
+        RaiseFlaskUseEvent(player, flask.Id, flaskKind);
         // IsRecovery rows carry one u32 recovery-per-minute value, duration as f32 seconds (+0x68),
         // and the flask-bar source cell (+0x60). Preserve the existing native timer/sound payloads.
         bool withDuration = Environment.GetEnvironmentVariable("Game_FLASK_BUFF_DURATION") != "0";
@@ -147,6 +178,7 @@ public static partial class Game
                     $"(BuffDefinitions row {effect.BuffRow}), {perMinute} per minute, {(withDuration ? $"{duration:0.##} s" : "no duration")}");
             }
         }
+        if (FlaskBuffs) ShowRecoveryUniqueFlaskBuffs(player, flask.Item, local, effects, (byte)slot, withDuration);
         TryGrantAlchemistsGenius(player);
         return null;
     }
@@ -246,10 +278,61 @@ public static partial class Game
         ApplyCombatFlaskUseCleansesLocked(player, stats.GetValueOrDefault, now);
     }
 
+    static void ApplyFlaskMasteryAilmentCleanseLocked(Player player, Flasks.Flask use,
+        Func<uint, int> character, double now)
+    {
+        if (use.ManaPerUse > 0 && character(Stat.RemoveRandomElementalAilmentOnManaFlaskUse) != 0)
+        {
+            Span<int> candidates = stackalloc int[7];
+            int count = 0;
+            for (int k = 0; k <= (int)PlayerElementalAilments.Kind.Shock; k++)
+                if (player.ElementalAilments.Magnitude((PlayerElementalAilments.Kind)k, now) > 0)
+                    candidates[count++] = k;
+            for (int a = 0; a < AlternateAilments.Length; a++)
+                if (player.RuleAilments.Magnitude((int)AlternateAilments[a].Kind, now) > 0)
+                    candidates[count++] = 100 + (int)AlternateAilments[a].Kind;
+            if (count > 0)
+            {
+                int picked = candidates[count == 1 ? 0 : AreaRng(player).Next(count)];
+                if (picked < 100)
+                {
+                    var kind = (PlayerElementalAilments.Kind)picked;
+                    var before = player.ElementalAilments.Snapshot(now);
+                    if (player.ElementalAilments.Remove(now, kind))
+                    {
+                        if (kind == PlayerElementalAilments.Kind.Freeze)
+                            player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
+                        if (kind is PlayerElementalAilments.Kind.Chill or PlayerElementalAilments.Kind.Freeze)
+                            player.ApplyMovementSpeedAt(now);
+                        PlayerAilmentBuffs(player, before, player.ElementalAilments.Snapshot(now));
+                    }
+                }
+                else
+                {
+                    var altKind = (AlternateKind)(picked - 100);
+                    if (player.RuleAilments.RemoveActive((int)altKind, now))
+                        MarkPlayerAlternateAilmentStats(player, altKind);
+                }
+            }
+        }
+        if (use.LifePerUse > 0 && character(Stat.RemoveRandomNonElementalAilmentOnLifeFlaskUse) != 0)
+        {
+            bool bleeding = player.IncomingAilments.Bleeding(now);
+            bool poisoned = player.IncomingAilments.PoisonStacks(now) > 0;
+            if (bleeding && poisoned)
+            {
+                if (AreaRng(player).Next(2) == 0) player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+                else player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+            }
+            else if (bleeding) player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+            else if (poisoned) player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+        }
+    }
+
     static bool RemoveFlaskChillFreezeLocked(Player player, double now, int protectSeconds)
     {
         if (!player.ElementalAilments.RemoveOrProtectChillFreeze(now, protectSeconds)) return false;
-        if (player.FreezeHeldUntil > now) player.FreezeHeldUntil = now;
+        player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
         player.ApplyMovementSpeedAt(now);
         return true;
     }
@@ -345,6 +428,6 @@ public static partial class Game
             && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0
         || local.GetValueOrDefault(Stat.LocalFlaskImmuneToMaimForXSecondsIfMaimed) > 0 && HasPlayerDebuff(player, MaimedBuffRow)
         || local.GetValueOrDefault(Stat.LocalFlaskImmuneToHinderForXSecondsIfHindered) > 0 && HasPlayerDebuff(player, HinderedBuffRow)
-        || local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && HasAnyPlayerCurse(player, now)
+        || local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && (HasAnyPlayerCurse(player, now) || HasRemovablePlayerCurse(player))
         || DispelsBurning(local) && FlameTouchedActive(player);
 }

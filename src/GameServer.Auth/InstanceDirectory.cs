@@ -431,27 +431,31 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             {
                 AreaInstanceState? inst;
                 uint ticket;
+                bool personal = !string.IsNullOrWhiteSpace(req.Owner)
+                    && !string.Equals(req.Owner, info.Character, StringComparison.OrdinalIgnoreCase);
+                bool holds = req.Instance == 0 && !personal && req.New && req.HoldsSource;
                 lock (_lifecycle)
                 {
                     if (!_links.TryGetValue(info.Character, out var link) || !OwnsConnectionLocked(req.Ticket, info)
                         || link.Session.CharacterId != info.CharacterId
                         || !string.Equals(link.Session.CharacterLeague?.Name, info.League?.Name, StringComparison.OrdinalIgnoreCase))
                         return new ControlResponse { Ok = false, Error = "login connection changed" };
+                    bool atCapacity = false;
                     inst = req.Instance != 0
-                        ? (req.CheckVisibility || req.Party is not null
-                            ? registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                                req.Area, info.CharacterId?.ToString("N"), req.Party, checkVisibility: true)
-                            : registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                                req.Area, info.CharacterId?.ToString("N")))
-                        : !string.IsNullOrWhiteSpace(req.Owner)
-                            && !string.Equals(req.Owner, info.Character, StringComparison.OrdinalIgnoreCase)
-                            ? registry.EnterPersonal(req.Area, info.Character, req.Owner, info.League?.Name, info.League?.Ssf ?? false,
+                        ? registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
+                            req.Area, info.CharacterId?.ToString("N"), req.Party, req.CheckVisibility || req.Party is not null, out atCapacity)
+                        : personal
+                            ? registry.EnterPersonal(req.Area, info.Character, req.Owner!, info.League?.Name, info.League?.Ssf ?? false,
                                 info.CharacterId?.ToString("N"))
                         : req.New ? registry.EnterNew(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                            info.CharacterId?.ToString("N"), req.Seed)
+                            info.CharacterId?.ToString("N"), req.Seed, req.SinglePlayer, holds ? info.Instance : 0)
                         : registry.Enter(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
                             info.CharacterId?.ToString("N"));
-                    if (inst is null) return new ControlResponse { Ok = false, Error = $"instance {req.Instance} unavailable in this league" };
+                    if (inst is null) return new ControlResponse
+                    {
+                        Ok = false, Error = atCapacity ? ControlResponse.SinglePlayerInstanceFull
+                            : $"instance {req.Instance} unavailable in this league",
+                    };
                     // The Gateway hands the ticket to the client in 0x27: in game the client ignores login 0x14.
                     ticket = NewTicketLocked(link.Session, info.Character, inst, playTicket: info.PlayTicket);
                 }
@@ -460,6 +464,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 {
                     Ok = true, Area = inst.AreaHash, Instance = inst.Id, Created = inst.Created.ToUnixTimeMilliseconds(),
                     Seed = inst.Seed, IsTown = inst.IsTown, Ticket = ticket,
+                    Holds = holds ? inst.Holds : 0,
                 };
             }
             case "set_level":

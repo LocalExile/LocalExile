@@ -426,9 +426,19 @@ public static partial class Game
             double drainFrom = now - seconds, drain = 0;
             double Rate() => Tinctures.BurnPerSecond(effects.BurnStacks, maximum, ignored);
             PriorityQueue<(Tinctures.Active Active, int Steps), (double At, byte Slot)>? due = null;
-            foreach (var active in effects.ActiveSnapshot())
-                if (active.NextBurnAt <= now)
-                    (due ??= new()).Enqueue((active, 0), (active.NextBurnAt, active.Slot));
+            if (deactivateAt > 0 && stacksBefore >= deactivateAt)
+            {
+                deactivatedIds ??= [];
+                DeactivateAllTincturesLocked(player, now, recoveryStats,
+                    $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds);
+                statsChanged = true;
+            }
+            else
+            {
+                foreach (var active in effects.ActiveSnapshot())
+                    if (active.NextBurnAt <= now)
+                        (due ??= new()).Enqueue((active, 0), (active.NextBurnAt, active.Slot));
+            }
             while (due is not null && due.TryDequeue(out var entry, out var time))
             {
                 var active = entry.Active;
@@ -657,7 +667,7 @@ public static partial class Game
                     k => playerStats.GetValueOrDefault(k), now, player.Id, random);
             int refreshChance = Get("refresh_ignite_duration_on_tinctured_weapon_hit_%_chance");
             if (refreshChance > 0 && target.Ignites.IgnitedAt(now) && RandomRolls.Chance(refreshChance, 100, random))
-                target.Ignites.Refresh(now);
+                RefreshMonsterIgnitesLocked(target, now);
             int ashSeconds = Get("tinctured_weapon_cover_in_ash_on_hit_for_X_seconds_vs_full_life_enemies");
             if (ashSeconds > 0 && targetLifeBefore == target.MaxLife)
                 target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + ashSeconds);

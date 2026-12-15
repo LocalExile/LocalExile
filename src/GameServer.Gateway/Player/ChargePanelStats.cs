@@ -26,21 +26,29 @@ public static class ChargePanelStats
     /// 0 when absent). Reductions that would take a maximum below zero show zero instead.</summary>
     public static List<(uint Stat, int Value)> Compute(Func<uint, int> get) => Compute(get, 0, 0, 0);
 
+    static readonly string[] StandardMaxInputs = ["base_mod", "bonus", "shared", "all_mod"];
+    static readonly string[] MirroredMaxInputs = ["flag", "standard_max"];
+
     /// <summary>Computes the panel rows with type-specific bonuses provided by the current rules.</summary>
     public static List<(uint Stat, int Value)> Compute(Func<uint, int> get, int enduranceBonus, int frenzyBonus, int powerBonus)
     {
         int powerAndEndurance = get(Stat.MaximumPowerAndEnduranceChargesPlus);
         int all = get(Stat.MaximumFrenzyPowerEnduranceCharges);
-        static int Maximum(long value) => (int)Math.Clamp(value, 0, int.MaxValue);
-        int frenzy = Maximum((long)BaseMaximumCharges + get(Stat.MaxFrenzyCharges) + frenzyBonus + all);
+        int Maximum(int baseMod, int bonus, int shared)
+        {
+            int code = (int)Math.Clamp((long)BaseMaximumCharges + baseMod + bonus + shared + all, 0, int.MaxValue);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("charge_maximum_standard", code, StandardMaxInputs, [baseMod, bonus, shared, all]), 0, int.MaxValue);
+        }
+        int frenzy = Maximum(get(Stat.MaxFrenzyCharges), frenzyBonus, 0);
         return
         [
             // Masterful Form: the endurance maximum is the frenzy one instead of its own sum (client 0x142811290).
             (Stat.VirtualMaximumEnduranceCharges, get(EnduranceEqualsFrenzy) != 0 ? frenzy
-                : Maximum((long)BaseMaximumCharges + get(Stat.MaxEnduranceCharges) + enduranceBonus + powerAndEndurance + all)),
+                : Maximum(get(Stat.MaxEnduranceCharges), enduranceBonus, powerAndEndurance)),
             (Stat.VirtualMaximumFrenzyCharges, frenzy),
             (Stat.VirtualMaximumPowerCharges,
-                Maximum((long)BaseMaximumCharges + get(Stat.MaxPowerCharges) + powerBonus + powerAndEndurance + all)),
+                Maximum(get(Stat.MaxPowerCharges), powerBonus, powerAndEndurance)),
         ];
     }
 
@@ -56,7 +64,12 @@ public static class ChargePanelStats
             (Stat.VirtualMaximumAfflictionCharges, Mirror(Stat.MaximumAfflictionChargesIsEqualToMaximumFrenzyCharges, "frenzy")),
             (Stat.VirtualMaximumAbsorptionCharges, Mirror(Stat.MaximumAbsorptionChargesIsEqualToMaximumPowerCharges, "power")),
         ];
-        int Mirror(uint flag, string standard) => completed(flag) != 0
-            ? Math.Max(0, completed(Stat.Of($"virtual_maximum_{standard}_charges"))) : 0;
+        int Mirror(uint flag, string standard)
+        {
+            int flagVal = completed(flag), standardMax = completed(Stat.Of($"virtual_maximum_{standard}_charges"));
+            int code = flagVal != 0 ? Math.Max(0, standardMax) : 0;
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("charge_maximum_mirrored", code, MirroredMaxInputs, [flagVal, standardMax]), 0, int.MaxValue);
+        }
     }
 }

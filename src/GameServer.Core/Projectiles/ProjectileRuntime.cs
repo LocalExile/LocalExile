@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace GameServer.Core.Projectiles;
 
 /// <summary>A deterministic connection/instance-owned combat simulator. The caller serializes all access.
@@ -7,7 +9,12 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     public ProjectileRuntime(IProjectileWorld world) : this(world, null) { }
 
     public const long QuantaPerSecond = 120000, TickQuanta = 4000;
+    // Successive fractional steps can leave an inclusive tangent or area edge a few ulps outside the circle.
+    const double CircleTolerance = 1e-9;
     readonly SortedDictionary<long, ProjectileEntity> projectiles = [];
+    // Movement has no callbacks or ordering constraints. A dense list avoids walking the id tree or
+    // copying the heap's (flight, time, id) entries for every flight at every contact in ReadyToRun builds.
+    readonly List<ProjectileEntity> moving = [];
     readonly PriorityQueue<Action, (long At, long Order)> scheduled = new();
     readonly ProjectileHitLedger ledger = new();
     readonly Dictionary<long, ProjectileEntity> pendingAreas = [];
@@ -50,7 +57,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         int returnRoll = new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x3172c85d)).Next(100);
         var unresolved = use.Profile;
         use = use with { Profile = ResolveReturn(use.Profile, returnRoll) };
-        if (use.Profile.LaunchArea is { } area && use.CanEmit?.Invoke() != false)
+        bool independentSeries = use.Profile.SequentialDelay > 0 && !use.Profile.ShareSequentialHits && use.Profile.Count > 1;
+        var launchArea = use.Profile.LaunchArea;
+        if (!independentSeries && launchArea is { } area && use.CanEmit?.Invoke() != false)
         {
             var direction = (use.Aim - use.Origin).Unit;
             Area(new ProjectileEntity(++sequence, useId, ++sequence, 0, use, use.Origin, direction, Now), area);
@@ -76,7 +85,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 : random is not null ? spread * (random.NextDouble() - .5) : groupCount <= 1 ? 0 : spread *
                 (slot / (double)((use.Profile.CircularSpread ?? spread >= Math.Tau) ? groupCount : groupCount - 1) - .5);
             var direction = forward.Rotate(angle);
-            long group = use.Profile.SequentialDelay > 0 && !use.Profile.ShareSequentialHits && i > 0 ? ++sequence : emission;
+            long group = independentSeries && i > 0 ? ++sequence : emission;
             var projectileUse = use.ProjectilePayloads is { } snapshots
                 ? use with { Payload = snapshots[i], ProjectilePayloads = null } : use;
             var origin = use.Origin;
@@ -114,9 +123,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 if (sharedSeries && index == count - 1 && pendingEmissions.Remove(emission)) removals++;
                 if (use.CanEmit?.Invoke() == false || point != 0 && world.TraceTerrain(use.Origin, origin) is not null) return;
                 if (use.InitialAim?.Invoke(origin) is { } aim && double.IsFinite(aim.X) && double.IsFinite(aim.Y) && aim != origin)
-                    Spawn(projectileUse with { Aim = aim, InitialAim = null }, useId, group, 0, origin, (aim - origin).Unit, index: index);
-                else
-                    Spawn(projectileUse, useId, group, 0, origin, direction, index: index);
+                {
+                    projectileUse = projectileUse with { Aim = aim, InitialAim = null };
+                    direction = (aim - origin).Unit;
+                }
+                if (independentSeries && launchArea is { } cone)
+                    Area(new ProjectileEntity(++sequence, useId, ++sequence, 0, projectileUse, origin, direction, Now), cone);
+                Spawn(projectileUse, useId, group, 0, origin, direction, index: index);
             }
             if (use.Profile.SequentialDelay > 0 && i > 0) Schedule(Now + i * use.Profile.SequentialDelay, Emit);
             else Emit();
@@ -128,7 +141,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     {
         if (p.Count is < 0 or > 256 || p.Count == 0 && p.LaunchArea is null || !double.IsFinite(p.Speed) || p.Speed <= 0
             || !double.IsFinite(p.Range) || p.Range <= 0 || !double.IsFinite(p.Radius) || p.Radius < 0
+            || !double.IsFinite(p.ForkAfterDistance) || p.ForkAfterDistance < 0
             || p.Lifetime <= 0 || p.SequentialDelay < 0 || p.ReturnChancePercent is < 0 or > 100
+            || !double.IsFinite(p.Acceleration) || p.Acceleration < 0
             || p.SpeedVariationPercent is < 0 or > 99
             || p.ReturnRolls is { } rolls && rolls.Count < p.Count
             || !double.IsFinite(p.ReturnSpeedMultiplier) || p.ReturnSpeedMultiplier <= 0
@@ -153,7 +168,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     ProjectileEntity Spawn(ProjectileUse use, long useId, long emission, long parent,
         ProjectileVector position, ProjectileVector direction, ProjectileEntity? continuing = null, bool split = false,
-        int index = 0, bool fork = false)
+        int index = 0, bool fork = false, ProjectileChainTargets? sharedChainTargets = null)
     {
         var splitForm = split ? use.Profile.SplitForm : null;
         if (splitForm is { } form && (form.Metadata is not null || form.ContactCells is not null || form.EndArea is not null || form.HidePredictedVisual))
@@ -168,13 +183,20 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             } };
         }
         var p = new ProjectileEntity(++sequence, useId, emission, parent, use, position, direction, Now)
-            { VolleyIndex = index, HasSplit = split || continuing?.HasSplit == true };
+        {
+            VolleyIndex = index, HasSplit = split || continuing?.HasSplit == true,
+            SharedChainTargets = sharedChainTargets ?? continuing?.SharedChainTargets,
+        };
         projectiles.Add(p.Id, p);
+        p.MoveIndex = moving.Count;
+        moving.Add(p);
+        if (activeSearch is { TrackFlights: true } search) search.Pending.Add(p);
         if (continuing is { } previous)
         {
             // Fork and split start a new movement instance: the client caps each instance separately (150 units =
             // 15 m), so the child gets a fresh range budget while the total travelled distance keeps accumulating.
-            p.Remaining = p.Profile.Range; p.Distance = previous.Distance; p.ExpiresAt = previous.ExpiresAt;
+            p.Remaining = p.Profile.Range; p.Distance = p.DistanceAtSpawn = previous.Distance;
+            p.ExpiresAt = previous.ExpiresAt;
             p.Speed = previous.Speed; p.Form = previous.Form; p.DamageMultiplier = previous.DamageMultiplier;
             p.CompletedChains = previous.CompletedChains; p.EnemiesPierced = previous.EnemiesPierced;
             p.SuccessfulHits = previous.SuccessfulHits;
@@ -220,6 +242,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (until < Now) throw new ArgumentOutOfRangeException(nameof(until));
         terrainEpoch++;
         var search = Interlocked.Exchange(ref spareSearch, null) ?? new ContactSearch();
+        var outer = activeSearch;
+        activeSearch = search;
         try
         {
             while (true)
@@ -238,36 +262,35 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 }
                 long horizon = Math.Min(until, (Now / TickQuanta + 1) * TickQuanta);
                 if (scheduled.TryPeek(out _, out var next)) horizon = Math.Min(horizon, next.At);
-                var actors = world.Actors(Now, horizon);
+                var actors = search.Actors(world, Now, horizon);
                 // Every projectile used to sort the same actors and evaluate their walks repeatedly.
                 // This snapshot lasts only until the next contact/scheduled callback: deaths, new actors
                 // and motion changes from a hit are read again on the very next simulation iteration.
-                if (search.Take(actors, Now, horizon, IndexActorsFrom)) contactEpoch++;
-                Contact? first = null;
-                foreach (var p in projectiles.Values)
-                {
-                    var candidate = NextContact(p, horizon, search);
-                    if (candidate is { } c && (first is null || c.CompareTo(first.Value) < 0)) first = c;
-                }
+                bool track = KeepContacts && projectiles.Count >= 8
+                    && Interactions.Count == 0 && search.TrackAreaWalls(areaInteractions);
+                if (search.Take(actors, Now, horizon, IndexActorsFrom, track, terrainEpoch)) contactEpoch++;
+                Contact? first = FirstContact(horizon, search);
                 // The upper bound is inclusive: another flight may have a contact at the same instant.
                 if (first is null && Now == until) break;
                 long at = first?.At ?? horizon;
-                double seconds = (at - Now) / (double)QuantaPerSecond;
-                foreach (var p in projectiles.Values)
+                // Contacts sharing a quantum still resolve one at a time, but no flight moves between them.
+                if (at != Now)
                 {
-                    if (p.WaitUntil > Now) continue;
-                    double distance = Math.Min(p.Remaining, seconds * p.Speed);
-                    p.Position += p.Direction * distance;
-                    p.Remaining -= distance;
-                    p.Distance += distance;
+                    double seconds = (at - Now) / (double)QuantaPerSecond;
+                    foreach (var p in moving) Move(p, Now, seconds);
+                    Now = at;
                 }
-                Now = at;
-                if (first is { } contact) Resolve(contact, actors);
+                if (first is { } contact)
+                {
+                    Resolve(contact, actors);
+                    if (track && projectiles.ContainsKey(contact.Projectile.Id)) search.Pending.Add(contact.Projectile);
+                }
             }
         }
         finally
         {
             contactEpoch++;
+            activeSearch = outer;
             search.Release();
             spareSearch = search;
         }
@@ -308,27 +331,115 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     readonly record struct ActorMotion(ProjectileActor Actor, ProjectileVector From, ProjectileVector To);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static void Move(ProjectileEntity p, long now, double seconds)
+    {
+        if (p.WaitUntil > now) return;
+        double distance = Math.Min(p.Remaining, TravelDistance(p, seconds));
+        p.Speed += seconds * p.Acceleration;
+        p.Position += p.Direction * distance;
+        p.Remaining -= distance;
+        p.Distance += distance;
+    }
+
+    static double TravelDistance(ProjectileEntity p, double seconds) =>
+        seconds * (p.Speed + .5 * p.Acceleration * seconds);
+
+    static double TravelSeconds(ProjectileEntity p, double distance) =>
+        p.Acceleration == 0 ? distance / p.Speed
+            : 2 * distance / (p.Speed + Math.Sqrt(p.Speed * p.Speed + 2 * p.Acceleration * distance));
+
+    // A step commits just one contact. Search changed flights first, then only the flights that can still beat
+    // or tie the best time. A deferred time never decides a contact: the winning sweep always uses this step.
+    Contact? FirstContact(long horizon, ContactSearch search)
+    {
+        Contact? first = null;
+        if (!search.TrackFlights)
+        {
+            foreach (var p in projectiles.Values) Check(p);
+            return first;
+        }
+        search.Prepare(projectiles, Now);
+        var pending = search.Pending;
+        var deferred = search.Deferred;
+        foreach (var p in pending) Check(p);
+        while (deferred.TryPeek(out _, out var next) && (first is null || next.At < first.Value.At
+            || next.At == first.Value.At && next.Id < first.Value.Projectile.Id))
+        {
+            var p = deferred.Dequeue();
+            pending.Add(p);
+            Check(p);
+        }
+        // Leave flights without a useful bound in the next step's scan. Resolve puts the winner back if it lives.
+        for (int i = pending.Count - 1; i >= 0; i--)
+        {
+            var p = pending[i];
+            if (p != first?.Projectile)
+            {
+                if (p.SweepFrom < Now) continue;
+                deferred.Enqueue(p, (p.SweepFrom, p.Id));
+            }
+            pending[i] = pending[^1];
+            pending.RemoveAt(pending.Count - 1);
+        }
+        return first;
+
+        void Check(ProjectileEntity p)
+        {
+            // An immediate contact already beats any higher id. A repeating flight still has to
+            // forget actors it has left, even if it cannot win this step.
+            if (search.TrackFlights && first is { } winner && winner.At == Now && winner.Projectile.Id < p.Id
+                && DirectHitRule(p).Repeat == ProjectileRepeat.Once)
+            {
+                p.SweepFrom = Now;
+                return;
+            }
+            if (NextContact(p, horizon, search) is { } c && (first is null || c.CompareTo(first.Value) < 0)) first = c;
+        }
+    }
+
     Contact? NextContact(ProjectileEntity p, long horizon, ContactSearch search)
     {
+        p.SweepFrom = -1;
+        long actorHorizon = horizon;
+        var fork = p.WaitUntil > Now ? null : ForkContact(p, horizon);
+        if (fork is { } timedFork) horizon = timedFork.At;
         if (p.WaitUntil > Now)
             return p.ExpiresAt <= horizon ? new(p.ExpiresAt, p, null, ProjectileEndReason.Lifetime, default) : null;
         long end = Math.Min(horizon, p.ExpiresAt);
-        long rangeEnd = Now + (long)Math.Ceiling(Math.Max(0, p.Remaining) / p.Speed * QuantaPerSecond);
+        long rangeEnd = Now + (long)Math.Ceiling(TravelSeconds(p, Math.Max(0, p.Remaining)) * QuantaPerSecond);
         end = Math.Min(end, rangeEnd);
-        ProjectileVector to = p.Position + p.Direction * Math.Min(p.Remaining, p.Speed * (end - Now) / QuantaPerSecond);
         Contact? best = end == p.ExpiresAt ? new(end, p, null, ProjectileEndReason.Lifetime, default)
             : end == rangeEnd ? new(end, p, null, p.Profile.Lobbed ? ProjectileEndReason.Landing
                 : p.Phase == 0 ? ProjectileEndReason.Distance : ProjectileEndReason.Returned, default) : null;
+        if (fork is { } split && best is null)
+            best = split;
+        else if (best is { End: ProjectileEndReason.Landing } && p.Phase > 0)
+            best = best.Value with { End = ProjectileEndReason.Returned };
+        double stepSeconds = (end - Now) / (double)QuantaPerSecond;
+        double distance = Math.Min(p.Remaining, p.Acceleration == 0 ? p.Speed * (end - Now) / QuantaPerSecond
+            : TravelDistance(p, stepSeconds));
+        var to = p.Position + p.Direction * distance;
+        if (best is { End: ProjectileEndReason.Fork, TerrainPoint: { } forkAt })
+        {
+            to = forkAt;
+            distance = (to - p.Position).Length;
+        }
+        double travelSeconds = p.Acceleration == 0 ? stepSeconds : Math.Min(stepSeconds, TravelSeconds(p, distance));
+        var curve = p.Direction * (.5 * p.Acceleration * travelSeconds * travelSeconds);
+        long TimeAtDistanceFraction(double fraction) => Now + (long)Math.Ceiling(p.Acceleration == 0
+            ? (end - Now) * fraction : TravelSeconds(p, distance * fraction) * QuantaPerSecond);
         if (!(p.Phase > 0 && p.Profile.IgnoreTerrainOnReturn) && TraceFlightCached(p, p.Position, to) is { } wall)
         {
             double fraction = Math.Clamp(wall.Fraction, 0, 1);
-            best = new(Now + (long)Math.Ceiling((end - Now) * fraction), p, null,
+            best = new(TimeAtDistanceFraction(fraction), p, null,
                 ProjectileEndReason.Terrain, wall.Normal, TerrainPoint: wall.StopPosition ?? p.Position + (to - p.Position) * fraction);
         }
         int? contactLimit = p.Phase == 0 ? p.Profile.OutboundHitLimit : p.Profile.ReturnHitLimit;
         int contacts = p.Phase == 0 ? p.OutboundContacts : p.ReturnContacts;
         bool contactsEnemies = p.Profile.DirectDamage && (!p.Profile.Lobbed || p.Profile.LobbedEnemyContacts)
             && (contactLimit is not int limit || contacts < limit);
+        bool freeFlight = best is null || best.Value.End is ProjectileEndReason.Distance or ProjectileEndReason.Lifetime;
         if (Interactions.Count != 0) ConsiderInteractions(Interactions);
         if (areaInteractions is { Count: > 0 }) ConsiderInteractions(areaInteractions);
 
@@ -342,7 +453,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     || (surface.Kind == ProjectileInteractionKind.ForceWall
                         && (!contactsEnemies || p.ContactedForceWall || p.Use.IgnoreForceWall))) continue;
                 if (Crossing(p.Position, to, surface) is not double fraction) continue;
-                long at = Now + (long)Math.Ceiling((end - Now) * fraction);
+                long at = TimeAtDistanceFraction(fraction);
                 if (at < surface.StartsAt || at >= surface.EndsAt) continue;
                 if (best is null || at < best.Value.At || (at == best.Value.At && best.Value.Interaction is { } other
                     && surface.Id < other.Id))
@@ -363,9 +474,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         Contact? hit = null;
         int met = -1;
         // With the actor where it is at the horizon (or still at its start), a contact needs the actor near the path:
-        // only those are looked at, in the same order (ContactSearch). A flight that ends between the two asks each
-        // actor where it is then, which can be off the straight line: it scans them all, every step.
-        bool straight = end == horizon || end == Now;
+        // only those are looked at, in the same order (ContactSearch). For an earlier end, include
+        // any actor that may leave its box and only defer if all its bounds hold.
+        bool straight = end == actorHorizon || end == Now;
+        // A range end rounded up to this horizon can fall a quantum earlier after another move.
+        bool bounded = straight && end != rangeEnd || search.CanBoundShortFlights();
+        bool bound = search.TrackFlights && bounded && p.Acceleration == 0
+            && freeFlight && directRule.Repeat == ProjectileRepeat.Once;
+        double earliest = bound ? search.FirstWall(p.Position, to) : 1;
         if (straight && KeepContacts && p.ContactEpoch == contactEpoch && p.ContactEnd == end && p.ContactFrom == p.Position && p.ContactTo == to)
         {
             // Worked out in an earlier step of this instant, and nothing it came from has changed (contactEpoch).
@@ -373,13 +489,19 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         else
         {
-            if (straight && search.Near(p.Position, to, cells is int most ? most + search.MaxSize + .5 : p.Profile.Radius + search.MaxRadius, out var near))
+            double reach = cells is int most ? most + search.MaxSize + .5 : p.Profile.Radius + search.MaxRadius;
+            if (search.Near(p.Position, to, reach, !straight, out var near))
             {
                 ForgetLeft(p, search, cells, directRule);
                 foreach (int i in near) Sweep(i);
             }
             else
                 for (int i = 0; i < search.Count; i++) Sweep(i);
+            if (bound)
+            {
+                p.SweepFrom = Now + Math.Max(0, (long)Math.Floor((end - Now) * earliest) - 1);
+                if (!straight) { p.ContactTo = to; p.ContactEpoch = -1; }
+            }
             if (straight)
                 (p.ContactEpoch, p.ContactEnd, p.ContactFrom, p.ContactTo, p.ContactIndex, p.ContactAt) =
                     (contactEpoch, end, p.Position, to, met, hit?.At ?? 0);
@@ -396,24 +518,48 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             var actor = sweep.Actor;
             if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) return;
             if (cells is not null && actor.Size < 0) return;
-            double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius;
+            double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
             var gap = p.Position - sweep.From;
             if (p.Contacts.Contains(actor.Key) && directRule.Repeat != ProjectileRepeat.Once
                 && (cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
                 p.Contacts.Remove(actor.Key);
             if (p.Contacts.Contains(actor.Key)) return;
+            if (bound)
+            {
+                double entry = cells is null && sweep.From == sweep.To
+                    ? ProjectileGeometry.Contact(gap, to - sweep.To, reach + ContactSearch.Slack) ?? double.PositiveInfinity
+                    : ContactSearch.Earliest(p.Position, to, in sweep, reach);
+                if (entry < earliest)
+                {
+                    // This emission has already hit the actor. A Once rule cannot reopen while the
+                    // flight lives, even when many sibling arrows still overlap the same target.
+                    if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
+                        p.Phase, "direct", actor.Key, Now, p.CreatedAt, directRule)) return;
+                    earliest = entry;
+                }
+            }
             // Near expiry/range ends can precede horizon; use that exact walk position, not an
             // interpolation across a bend in the actor's path.
-            var endPosition = end == horizon ? sweep.To : end == Now ? sweep.From : actor.Position(end);
+            var endPosition = end == actorHorizon ? sweep.To : end == Now ? sweep.From : actor.Position(end);
             var endGap = to - endPosition;
-            // A separating axis rejects distant sweeps for both round and square footprints.
-            // Keep contact-history reset above this check and leave precise/tie rules unchanged.
-            if (Math.Min(gap.X, endGap.X) > reach || Math.Max(gap.X, endGap.X) < -reach
-                || Math.Min(gap.Y, endGap.Y) > reach || Math.Max(gap.Y, endGap.Y) < -reach) return;
-            double? t = cells is null ? ProjectileGeometry.Contact(gap, endGap, reach)
-                : ProjectileGeometry.SquareContact(gap, endGap, reach);
-            if (t is not double f) return;
-            long at = Now + (long)Math.Ceiling((end - Now) * f);
+            long at;
+            if (p.Acceleration > 0 && stepSeconds > 0 && endPosition != sweep.From)
+            {
+                var actorTravel = (endPosition - sweep.From) * (travelSeconds / stepSeconds);
+                var linear = to - p.Position - curve - actorTravel;
+                if (ProjectileGeometry.AcceleratedContact(gap, linear, curve, reach, cells is not null) is not double t) return;
+                at = Now + (long)Math.Ceiling(t * travelSeconds * QuantaPerSecond);
+            }
+            else
+            {
+                if (Math.Min(gap.X, endGap.X) > reach || Math.Max(gap.X, endGap.X) < -reach
+                    || Math.Min(gap.Y, endGap.Y) > reach || Math.Max(gap.Y, endGap.Y) < -reach) return;
+                double? t = cells is null ? ProjectileGeometry.Contact(gap, endGap, reach)
+                    : ProjectileGeometry.SquareContact(gap, endGap, reach);
+                if (t is not double f) return;
+                at = endPosition == sweep.From ? TimeAtDistanceFraction(f)
+                    : Now + (long)Math.Ceiling((end - Now) * f);
+            }
             if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
                 p.Phase, "direct", actor.Key, at, p.CreatedAt, directRule)) return;
             if (hit is null || at < hit.Value.At) { hit = new(at, p, actor, null, default); met = index; }
@@ -437,7 +583,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 var actor = sweep.Actor;
                 if (actor.Team == p.Use.Team || actor.Key == p.Use.Owner || actor.Key == p.TurnaroundTarget) continue;
                 if (cells is not null && actor.Size < 0) continue;
-                double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius;
+                double reach = cells is int c ? c + actor.Size + .5 : p.Profile.Radius + actor.Radius + CircleTolerance;
                 var gap = p.Position - sweep.From;
                 if ((cells is null ? gap.Length : Math.Max(Math.Abs(gap.X), Math.Abs(gap.Y))) > reach + .001)
                     p.Contacts.Remove(key);
@@ -449,6 +595,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     {
         var p = c.Projectile;
         p.ContactEpoch = -1;
+        p.SweepFrom = -1;
         if (c.TerrainPoint is { } point)
         {
             // Contact time is quantized upward, but geometry must stay on the surface. Otherwise
@@ -460,6 +607,11 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (c.Target is { } target)
         {
             p.Contacts.Add(target.Key);
+            if (p.SharedChainTargets is { } shared)
+            {
+                shared.Reservations.Remove(p.Id);
+                shared.Contacts.Add(target.Key);
+            }
             if (p.Phase > 0) p.ReturnContacts++;
             else p.OutboundContacts++;
             bool targetPierces = !p.Profile.CannotPierce && !p.Profile.StopOnEnemy
@@ -477,7 +629,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ProjectileVector? centre = contactArea is { CentreOnContactTarget: true } ? target.Position(Now) : null;
             var contactDamage = terminal ?? (p.Profile.ContactAreaReplacesDirectContact ? contactArea : null);
             var result = Damage(p, target, contactDamage?.Stage ?? "direct", multiplier: contactDamage?.Multiplier ?? 1,
-                admissionStage: "direct", isArea: contactDamage is not null);
+                admissionStage: "direct", isArea: contactDamage is not null, isDirectContact: true);
             if (result == ProjectileHitResult.Miss) return;
             if (contactArea is not null && (!contactArea.RequiresEnemyHit || result == ProjectileHitResult.Hit))
                 Area(p, contactArea, contactArea.ExcludeContactTarget ? target.Key : null, centre);
@@ -493,6 +645,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             }
             End(p, ProjectileEndReason.Enemy, victim: target.Key, hitTarget: result == ProjectileHitResult.Hit ? target.Key : null);
         }
+        else if (c.End == ProjectileEndReason.Fork)
+            ForkProjectiles(p);
         else if (c.End == ProjectileEndReason.Terrain && p.Legs is { } blockedLegs && p.Phase == 0
             && blockedLegs.NextTurn(p.Position + c.Normal * .001, blocked: true) is { } blockedTurn)
         {
@@ -509,6 +663,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         else if (c.End == ProjectileEndReason.Terrain)
         {
+            p.SharedChainTargets?.Reservations.Remove(p.Id);
             if (AllowsTerminalArea(p) && (p.Phase == 0 || p.Profile.ContactAreaOnReturn)
                 && p.Profile.ContactArea is { RequiresEnemyHit: false } area) Area(p, area);
             if (p.Profile.SplitOnTerrain && !p.Profile.CannotSplit && p.Split > 0)
@@ -521,13 +676,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             // wall it meets with chains left may chain it again, and the client's terminal tries the Chain before a Bounce
             // (Agents/docs/re/projectiles/continuation-and-memory.md: eligibility 0x141bb0250, "Chain before Bounce").
             if (p.TerrainChainChance > 0 && !p.Profile.CannotChain && p.Chain > 0
-                && Nearby(p, actors).FirstOrDefault(a => a.CanBeChainTarget
-                    && world.TraceTerrain(p.Position + c.Normal * .001, a.Position(Now)) is null)
-                    is { } chainTarget
+                && SelectChainTarget(p, actors, p.Position + c.Normal * .001) is { } chainTarget
                 && p.Random.Next(100) < p.TerrainChainChance)
             {
                 p.Chain--;
                 p.CompletedChains++;
+                if (p.SharedChainTargets is { } shared) shared.Reservations[p.Id] = chainTarget.Key;
+                if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
                 p.TerrainLeg = null;
                 p.Position += c.Normal * .001;
                 p.Direction = (chainTarget.Position(Now) - p.Position).Unit;
@@ -595,7 +750,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
-        bool isArea = false, int? admissionPhase = null)
+        bool isArea = false, int? admissionPhase = null, bool isDirectContact = false)
     {
         rule ??= (admissionStage ?? stage) == "direct" ? DirectHitRule(p) : p.Profile.HitRule;
         long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
@@ -609,7 +764,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 multiplier *= Math.Max(0, 1 + p.Profile.LifetimeDamageGainPercent / 100d
                     * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
             }
-            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier) { IsArea = isArea });
+            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
+                { IsArea = isArea, IsDirectContact = isDirectContact });
             return result != ProjectileHitResult.Miss;
         });
         if (result == ProjectileHitResult.Hit)
@@ -646,20 +802,16 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         if (!profile.CannotFork && p.Fork > 0)
         {
-            p.Fork--;
-            // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
-            if (profile.ForkExtraProjectileChancePercent > 0 && p.Random.Next(100) < profile.ForkExtraProjectileChancePercent)
-                ContinueChild(p, p.Direction);
-            ContinueChild(p, p.Direction.Rotate(profile.ForkAngleRadians));
-            ContinueChild(p, p.Direction.Rotate(-profile.ForkAngleRadians));
-            End(p, ProjectileEndReason.Fork, allowReturn: false);
+            ForkProjectiles(p);
             return true;
         }
         if (!profile.CannotChain && p.Chain > 0
-            && Nearby(p, actors).FirstOrDefault(a => a.CanBeChainTarget) is { } next)
+            && SelectChainTarget(p, actors) is { } next)
         {
             p.Chain--;
             p.CompletedChains++;
+            if (p.SharedChainTargets is { } shared) shared.Reservations[p.Id] = next.Key;
+            if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
             p.Direction = (next.Position(Now) - p.Position).Unit;
             // A chain jump starts a new movement instance, so its 15 m cap is fresh; Distance stays total for Far Shot.
             p.Remaining = p.Profile.Range;
@@ -667,6 +819,28 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             return true;
         }
         return false;
+    }
+
+    ProjectileActor? SelectChainTarget(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors,
+        ProjectileVector? terrainOrigin = null)
+    {
+        var shared = p.SharedChainTargets;
+        ProjectileActor? best = null;
+        int bestPriority = int.MaxValue;
+        foreach (var candidate in Nearby(p, actors))
+        {
+            if (!candidate.CanBeChainTarget || terrainOrigin is { } from
+                && world.TraceTerrain(from, candidate.Position(Now)) is not null) continue;
+            if (shared is null) return candidate;
+            // Prefer targets the group has not contacted, then those no sibling is already flying towards.
+            int priority = (shared.Contacts.Contains(candidate.Key) ? 2 : 0)
+                + (shared.Reservations.ContainsValue(candidate.Key) ? 1 : 0);
+            if (priority == 0) return candidate;
+            if (priority >= bestPriority) continue;
+            best = candidate;
+            bestPriority = priority;
+        }
+        return best;
     }
 
     IEnumerable<ProjectileActor> Nearby(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, double? range = null) => actors
@@ -698,6 +872,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         return true;
     }
 
+    void ForkProjectiles(ProjectileEntity p)
+    {
+        var profile = p.Profile;
+        p.Fork--;
+        // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
+        if (profile.ForkExtraProjectileChancePercent > 0 && p.Random.Next(100) < profile.ForkExtraProjectileChancePercent)
+            ContinueChild(p, p.Direction);
+        ContinueChild(p, p.Direction.Rotate(profile.ForkAngleRadians));
+        ContinueChild(p, p.Direction.Rotate(-profile.ForkAngleRadians));
+        End(p, ProjectileEndReason.Fork, allowReturn: false);
+    }
+
     void ContinueChild(ProjectileEntity p, ProjectileVector direction)
     {
         Spawn(p.Use, p.UseId, p.EmissionId, p.Id, p.Position, direction, continuing: p, fork: true);
@@ -706,6 +892,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     void End(ProjectileEntity p, ProjectileEndReason reason, bool allowReturn = true, ProjectileActorKey? victim = null,
         ProjectileVector? terrainNormal = null, ProjectileActorKey? hitTarget = null)
     {
+        p.SharedChainTargets?.Reservations.Remove(p.Id);
         if (allowReturn && ReturnDestination(p, reason) is { } destination)
         {
             if (p.Profile.EndAreaOnReturnTurnaround && AllowsEndArea(p, reason) && p.Profile.EndArea is { } turnArea)
@@ -730,16 +917,32 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             p.GroundChains--;
             p.GroundBounces++;
+            p.CompletedChains++;
+            p.Remaining = Math.Max(.001, p.Profile.GroundBounceKeepsRange ? p.Profile.Range : p.Profile.GroundBounceDistance);
             if (p.Profile.RandomGroundBounceDirection)
             {
-                double angle = p.Random.NextDouble() * Math.Tau;
-                p.Direction = new(Math.Cos(angle), Math.Sin(angle));
+                // Re-query after the landing's damage: a target killed by this impact cannot direct the next one.
+                var target = Nearby(p, world.ActorsNear(p.Position, p.Remaining, Now), p.Remaining)
+                    .FirstOrDefault(a => a.CanBeChainTarget && (a.Position(Now) - p.Position).Length > .001);
+                if (target is not null)
+                    p.Direction = (target.Position(Now) - p.Position).Unit;
+                else
+                {
+                    double angle = p.Random.NextDouble() * Math.Tau;
+                    p.Direction = new(Math.Cos(angle), Math.Sin(angle));
+                }
             }
-            p.Remaining = Math.Max(.001, p.Profile.GroundBounceKeepsRange ? p.Profile.Range : p.Profile.GroundBounceDistance);
             Publish(ProjectileEventKind.Redirect, p);
             return;
         }
-        if (projectiles.Remove(p.Id)) removals++;
+        if (projectiles.Remove(p.Id))
+        {
+            removals++;
+            var last = moving[^1];
+            moving[p.MoveIndex] = last;
+            last.MoveIndex = p.MoveIndex;
+            moving.RemoveAt(moving.Count - 1);
+        }
         world.Publish(new(ProjectileEventKind.End, p, Now, p.Position, reason) { HitTarget = hitTarget });
     }
 
@@ -810,5 +1013,16 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         terrainEpoch++;
         foreach (var p in projectiles.Values.ToArray()) End(p, ProjectileEndReason.Teardown, allowReturn: false);
         scheduled.Clear(); pendingEmissions.Clear(); pendingAreas.Clear(); ledger.Clear(); prunedAt = removals; Interactions.Clear();
+    }
+
+    Contact? ForkContact(ProjectileEntity p, long horizon)
+    {
+        if (p.Profile.ForkAfterDistance <= 0 || p.Profile.CannotFork || p.Fork <= 0 || p.Phase != 0) return null;
+        double distance = Math.Max(0, p.Profile.ForkAfterDistance - (p.Distance - p.DistanceAtSpawn));
+        if (distance >= p.Remaining) return null;
+        double duration = Math.Ceiling(TravelSeconds(p, distance) * QuantaPerSecond);
+        if (duration > horizon - Now || duration >= p.ExpiresAt - Now) return null;
+        return new(Now + (long)duration, p, null, ProjectileEndReason.Fork, default,
+            TerrainPoint: p.Position + p.Direction * distance);
     }
 }

@@ -23,6 +23,21 @@ public static partial class Game
         public readonly AiTickBudget Budget;
         public Task Pass = Task.CompletedTask;
 
+        public void StartPass(Task pass)
+        {
+            if (pass.IsCompleted)
+            {
+                Volatile.Write(ref Pass, Task.CompletedTask);
+                return;
+            }
+            Volatile.Write(ref Pass, pass);
+            _ = pass.ContinueWith(static (done, state) =>
+            {
+                var rt = (AreaAiRuntime)state!;
+                Interlocked.CompareExchange(ref rt.Pass, Task.CompletedTask, done);
+            }, this, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
         public AreaAiRuntime()
         {
             Timing = AiTiming;
@@ -154,7 +169,7 @@ public static partial class Game
             runtime.Cadence.Paths.End();
             runtime.Budget.End();
         }
-        if (plans is not null) runtime.Pass = SendMonsterAiArea(runtime, plans);
+        if (plans is not null) runtime.StartPass(SendMonsterAiArea(runtime, plans));
     }
 
     /// <summary>Keeps the frame's due brains for the next frame when the area's previous pass still runs. Returns true
@@ -236,13 +251,20 @@ public static partial class Game
     static async Task SendMonsterAiArea(AreaAiRuntime runtime,
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)> plans)
     {
-        foreach (var (peer, updates, plan) in plans)
-            await AsPlayer(peer, updates, async () =>
-            {
-                await SendMonsterAiPlan(peer, runtime.Cadence, plan);
-                // The next pass's upkeep, before its plan as in the AI loop.
-                await MonsterAiUpkeep(peer);
-            });
+        try
+        {
+            foreach (var (peer, updates, plan) in plans)
+                await AsPlayer(peer, updates, async () =>
+                {
+                    await SendMonsterAiPlan(peer, runtime.Cadence, plan);
+                    // The next pass's upkeep, before its plan as in the AI loop.
+                    await MonsterAiUpkeep(peer);
+                });
+        }
+        finally
+        {
+            plans.Clear();
+        }
     }
 
     /// <summary>Projects <see cref="AreaStatBuffs"/> changes onto a monster's temporary stat layer.
@@ -271,7 +293,8 @@ public static partial class Game
                         ToxicWalkFactor(monster), BearTrapWalkFactor(monster, now), EnsnaredWalkFactor(monster, now),
                         MonsterGroundHinder(area, monster, now), StepMonsterGraspingVinesLocked(area, entity.Value, monster, now),
                         MonsterOnLowLife(monster) && after[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0,
-                        after.MovementPct != monster.Mods.Effects.MovementPct);
+                        after.MovementPct != monster.Mods.Effects.MovementPct,
+                        tarSlow: BlockTarSlowPct(area, monster, now));
                 }
                 if (frames?.View is { } swingView && monster.Attack is not null)
                     SendAttackerSlows(swingView, entity.Value);
@@ -390,12 +413,57 @@ public static partial class Game
         return true;
     }
 
-    // Work of the area's pass that sends, run as the player's: on their frame waits (AreaUpdateContext) and output guard.
-    static async Task AsPlayer(Player player, PlayerUpdatesState updates, Func<Task> work)
+    static void UseAiView(Player player, PlayerUpdatesState updates)
     {
         AreaUpdateContext.Value = updates;
         Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(player, updates);
         Program.ActingPlayer.Value = player;
+    }
+
+    // The original aim and action clock survive a party member dying or leaving mid-cast.
+    // Retry only the wait, through another live view of that same area. A stun, a dead
+    // caster, a new generation or a rules change still cancels the contact.
+    internal static async ValueTask<Player?> WaitSharedMonsterAction(Player player, uint id,
+        SpawnedMonster monster, int action, double until)
+    {
+        var frames = player.Frames;
+        if (monster.ActionGeneration != action) return null;
+        monster.SharedActionGeneration = action;
+        while (CurrentGameRules)
+        {
+            try
+            {
+                if (await WaitMonsterActionTime(player, id, monster, action, until)) return player;
+            }
+            catch (OperationCanceledException) when (AreaUpdateContext.Value?.Stop.IsCancellationRequested == true) { }
+            if (!CurrentGameRules || monster.Dead || monster.Life == 0 || monster.ActionGeneration != action
+                || player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && player.PendingTransfer is null)
+                break;
+            var previous = player;
+            foreach (var peer in frames.Players())
+                if (!ReferenceEquals(peer, previous) && peer.PlayerLife > 0 && ReferenceEquals(peer.Frames, frames)
+                    && ContinueMonsterAction(ref player, peer)) break;
+            if (ReferenceEquals(previous, player)) break;
+        }
+        return null;
+    }
+
+    // The frame schedule and output guard are async-local. Bind them in the caller
+    // as well as in the wait so subsequent contacts use the same live connection.
+    internal static bool ContinueMonsterAction(ref Player player, Player? next)
+    {
+        if (next is null) return false;
+        if (ReferenceEquals(player, next)) return true;
+        if (!AreaAiPlayerCurrent(next, out var updates)) return false;
+        player = next;
+        UseAiView(next, updates);
+        return true;
+    }
+
+    // Work of the area's pass that sends, run as the player's: on their frame waits (AreaUpdateContext) and output guard.
+    static async Task AsPlayer(Player player, PlayerUpdatesState updates, Func<Task> work)
+    {
+        UseAiView(player, updates);
         try { await work(); }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         catch (Exception ex) { Console.WriteLine($"[gateway] {player.Connection.Remote} area AI work failed: {ServerLog.Describe(ex)}"); }

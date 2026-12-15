@@ -14,8 +14,8 @@ public static partial class Game
             if (!player.Layout.WalkableFor(landing.X, landing.Y, 0) || player.Barrier.Contains(landing)) return null;
             double now = ProjectileWorldTime(player);
             departure = player.Walk.Position(now);
-            player.Walk.Teleport(landing.X, landing.Y, now);
-            return InstanceProtocol.Teleport(player.Id, landing.X, landing.Y);
+            player.Walk.TeleportForSkill(landing.X, landing.Y, now);
+            return InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ);
         });
         return departure;
     }
@@ -54,17 +54,28 @@ public static partial class Game
             && SameTriggerSource(source, SupportedSkill(player, gem.Id));
         // At the cast clip's contact like every other spell, not at its end: the next action arrives about then
         // and would retire this one (current) with its cost already paid.
-        double windup = triggered ? 0 : cast.Value / 1000d
+        double interval = cast.Value / 1000d;
+        double windup = triggered ? 0 : interval
             * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-        long release = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + windup));
-        session.Runtime.Schedule(release, () =>
+        int repeats = triggered || vaal ? 0 : SpellRepeats(player, gem.Id, gem.Effect);
+        SacrificeUse? sacrifice = null;
+        for (int repeat = 0; repeat <= repeats; repeat++)
+        {
+            int index = repeat;
+            long release = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + windup + index * interval));
+            session.Runtime.Schedule(release, () => Release(index));
+        }
+        return true;
+
+        void Release(int repeat)
         {
             if (!SourceCurrent() || !current()
                 || !vaal && session.WarpCount >= Own(Stat.MaxNumberOfLightningWarpMarkers)) return;
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var origin = vaal || session.WarpCount == 0 ? player.Walk.Position(now) : session.LastWarpDestination;
             var landing = MovementLanding(player, gem.Effect, origin, aim);
-            if (origin == landing || player.Walk.Speed <= 0) return;
+            // Repeats may use the exact destination of the preceding marker.
+            if ((origin == landing && (repeat == 0 || aim != landing)) || player.Walk.Speed <= 0) return;
             var playerStats = CharacterPlayerStats(player);
             int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(origin, landing) / player.Walk.Speed);
             double delay = .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(playerStats, n), Own);
@@ -76,6 +87,8 @@ public static partial class Game
                 });
                 return;
             }
+            var castSacrifice = sacrifice ??= new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
+            castSacrifice.AddedChaos(() => session.Enqueue(() => SendPlayerMana(player, "Lightning Warp sacrifice")));
             long due = Math.Max(session.Runtime.Now, session.LastWarpTime) + ProjectileRuntime.Time(delay);
             session.WarpCount++;
             session.LastWarpTime = due;
@@ -87,15 +100,97 @@ public static partial class Game
                 session.Enqueue(async () =>
                 {
                     if (await CommitTravelLanding(player, landing, SourceCurrent) is not { } departure) return;
-                    var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
                     Task Hit((int X, int Y) at) => AreaSkillHit(player, gem.Id, gem, at, at,
-                        immediate: true, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: SourceCurrent);
+                        immediate: true, criticalRoll: critical, repeat: repeat,
+                        sacrifice: castSacrifice, triggeredCurrent: SourceCurrent);
                     await Hit(departure);
-                    await Hit(landing);
+                    if (departure != landing) await Hit(landing);
                 });
             });
-        });
+        }
+    }
+
+    static double ProxyLightningWarpDelay(Player player, SupportedGem source, IReadOnlyDictionary<uint, int> caster,
+        (int X, int Y) origin, (int X, int Y) landing)
+    {
+        int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(origin, landing) / player.Walk.Speed);
+        return .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(caster, n),
+            n => GolemStat(source.Stats, n));
+    }
+
+    internal static bool ReleaseProxyLightningWarp(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        (int X, int Y) origin, (int X, int Y) aim, Func<bool> current, IReadOnlyDictionary<uint, int> caster,
+        out double delay, Action<(int X, int Y), double> hit,
+        Action<(int X, int Y), double, IReadOnlyDictionary<uint, SpawnedMonster>>? hitTargets = null,
+        Action<(int X, int Y)>? teleport = null, Action? completed = null)
+    {
+        delay = 0;
+        if (!session.Active || !current()) return false;
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        bool vaal = effect == VaalLightningWarpEffect;
+        var landing = MovementLanding(player, gem.Effect, origin, aim, source.Stats, caster);
+        if (landing == origin || player.Walk.Speed <= 0) return false;
+        int radius = SkillRadius(player, SkillArea.BaseRadius(effect, source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
+        delay = ProxyLightningWarpDelay(player, source, caster, origin, landing);
+        session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(delay),
+            () => session.Active && current(), () =>
+            {
+                if (vaal)
+                {
+                    WarpEnemiesProxy(player, session, gem, source, origin, landing, radius, current, hitTargets);
+                    completed?.Invoke();
+                    return;
+                }
+                // A door can close after the warp was scheduled. A blocked landing still ends the cast.
+                if (player.Layout.WalkableFor(landing.X, landing.Y, 0) && !player.Barrier.Contains(landing))
+                {
+                    teleport?.Invoke(landing);
+                    hit(origin, radius);
+                    hit(landing, radius);
+                }
+                completed?.Invoke();
+            });
         return true;
+    }
+
+    static void WarpEnemiesProxy(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        SupportedGem source, (int X, int Y) origin, (int X, int Y) landing, int radius,
+        Func<bool> inArea, Action<(int X, int Y), double, IReadOnlyDictionary<uint, SpawnedMonster>>? hitTargets)
+    {
+        bool Current() => inArea() && SameTriggerSource(source, SupportedSkill(player, gem.Id));
+        if (!Current() || hitTargets is null) return;
+        double now = ProjectileWorldTime(player);
+        var targets = player.Area.MonstersNear(origin, radius).Where(entry =>
+                entry.Value is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, Invulnerable: false, OwnerId: null }
+                && Dist(origin, entry.Value.Walk.Position(now)) <= radius).ToDictionary();
+        if (targets.Count == 0) return;
+        hitTargets(origin, radius, targets);
+        if (!Current()) return;
+        var arrivals = new Dictionary<uint, SpawnedMonster>();
+        foreach (var (id, target) in targets)
+        {
+            if (!MonsterPresent(player, id, target) || target.Invulnerable || !target.Hostile
+                || target.Rarity == MonsterRarity.Unique
+                || target.Variety is { MovementSpeed: 0 } or { Immobile: true }
+                || target.Variety is not null && target.Walk.Speed <= 0) continue;
+            var at = target.Walk.Position(now);
+            if (Dist(origin, at) > radius) continue;
+            var destination = (X: landing.X + at.X - origin.X, Y: landing.Y + at.Y - origin.Y);
+            int size = LivingCollision.Size(target);
+            bool Walkable((int X, int Y) cell) => player.Layout.WalkableFor(cell.X, cell.Y, size) && !player.Barrier.Contains(cell);
+            if (!Walkable(destination)) destination = landing;
+            if (!Walkable(destination)) continue;
+            target.Walk.Teleport(destination.X, destination.Y, now);
+            player.Area.Grid.Set(new(id), destination);
+            target.ActionGeneration++;
+            Game.CancelMonsterAction(player.Area, target);
+            target.LastTarget = null;
+            session.World(id, InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Vaal Lightning Warp");
+            arrivals.Add(id, target);
+        }
+        if (arrivals.Count > 0) hitTargets(landing, radius, arrivals);
     }
 
     static void WarpEnemies(Player player, ProjectileSession session,
@@ -140,7 +235,7 @@ public static partial class Game
             target.ActionGeneration++;
             Game.CancelMonsterAction(player.Area, target);
             target.LastTarget = null;
-            session.World(id, InstanceProtocol.Teleport(id, destination.X, destination.Y), "Vaal Lightning Warp");
+            session.World(id, InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Vaal Lightning Warp");
             arrivals.Add(id, target);
         }
         if (arrivals.Count > 0) Hit(landing, arrivals);

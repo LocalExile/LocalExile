@@ -15,6 +15,43 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 public sealed record MonsterHitTaken(Player Player, uint AttackerId, SpawnedMonster Attacker, GameServer.Core.World.DamagePacket Incoming,
     GameServer.Core.World.DamagePacket Taken, int Damage, bool Blocked, double Now);
 
+/// <summary>A hit applied to a monster (<see cref="GameEvents.MonsterHitDealt"/>), after mitigation, avoidance, and
+/// resource absorption. <paramref name="Damage"/> is the post-mitigation hit total (including critical and impale bonus,
+/// before clamping to remaining life/energy shield); <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are
+/// the actual resources removed. Per-type totals apportion <paramref name="Damage"/> when the hit supplies a typed
+/// breakdown (otherwise only known shares such as <paramref name="Chaos"/> or physical impale bonus are populated).</summary>
+public readonly record struct MonsterHitDealt(
+    Player Player,
+    uint TargetId,
+    SpawnedMonster Target,
+    int Damage,
+    int LifeLost,
+    int ShieldLost,
+    int Physical,
+    int Fire,
+    int Cold,
+    int Lightning,
+    int Chaos,
+    bool Critical,
+    bool DirectPlayerHit,
+    bool KillingBlow,
+    bool Reflected,
+    double Now);
+
+/// <summary>A typed damage-over-time tick applied to a monster (<see cref="GameEvents.MonsterDamageOverTime"/>), after
+/// mitigation and resource absorption. <paramref name="Damage"/> is the mitigated tick before clamping to remaining
+/// life/energy shield; <paramref name="LifeLost"/> and <paramref name="ShieldLost"/> are the actual resources removed.</summary>
+public readonly record struct MonsterDamageOverTime(
+    Player Player,
+    uint TargetId,
+    SpawnedMonster Target,
+    GameServer.Core.World.DamageType Type,
+    int Damage,
+    int LifeLost,
+    int ShieldLost,
+    bool KillingBlow,
+    double Now);
+
 /// <summary>A monster the player killed, after its kill was committed (<see cref="GameEvents.MonsterKilled"/>).</summary>
 public sealed record MonsterKill(Player Player, MonsterInfo Monster)
 {
@@ -95,6 +132,8 @@ public sealed record InventoryPlacement(Player Player, byte Row, GameServer.Core
 /// <summary>An optional area encounter evaluating whether and at what level to spawn (<see cref="GameEvents.EncounterSpawn"/>).</summary>
 public sealed class EncounterSpawnRequest(Player player, string kind, byte level, long chance, bool allowed)
 {
+    HashSet<byte>? _excludedAttributeMasks;
+
     public Player Player { get; } = player;
     public IPlayer ModPlayer => Program.PlayerOf(Player);
     /// <summary>Lowercase encounter kind identifier (e.g. <c>"mercenary"</c>).</summary>
@@ -107,11 +146,95 @@ public sealed class EncounterSpawnRequest(Player player, string kind, byte level
     public byte Level { get; set; } = level;
     /// <summary>Spawn chance percentage (0..100+).</summary>
     public long Chance { get; set; } = chance;
+    /// <summary>Baseline area eligibility before mod overrides.</summary>
+    public bool BaselineAllowed { get; } = allowed;
     /// <summary>Whether the current area is eligible to spawn this encounter.</summary>
     public bool Allowed { get; set; } = allowed;
-    /// <summary>When true, guarantees spawning without a random roll.</summary>
+    /// <summary>When true, guarantees spawning without a random roll (unless <see cref="Vetoed"/>).</summary>
     public bool Force { get; set; }
+    /// <summary>Explicit refusal by a subscriber; takes precedence over <see cref="Allowed"/> and <see cref="Force"/>.</summary>
+    public bool Vetoed { get; set; }
+    /// <summary>Optional attribute masks excluded from selection (e.g. exiled mercenary attribute masks); null when none.</summary>
+    public IReadOnlySet<byte>? ExcludedAttributeMasks => _excludedAttributeMasks;
+
+    /// <summary>Excludes an attribute mask (e.g. Str=1, Dex=2, Int=4, StrDex=3, StrInt=5, DexInt=6, StrDexInt=0) from encounter selection.</summary>
+    public void ExcludeAttributeMask(byte attributeMask) => (_excludedAttributeMasks ??= []).Add(attributeMask);
 }
+
+/// <summary>Stage of a mercenary encounter in an instance.</summary>
+public enum MercenaryEncounterStage { None, Met, Talk, Countdown, Duel, Hired, Failed }
+
+/// <summary>Duel offer kind chosen for a mercenary encounter.</summary>
+public enum MercenaryEncounterOfferKind { None, TakeGearItem, TakeRucksack, Rematch, Hire, Custom }
+
+/// <summary>Authoritative outcome of requesting a mercenary encounter duel action (<see cref="GameEvents.MercenaryEncounterAction"/>).</summary>
+public enum MercenaryEncounterActionResult
+{
+    Accepted,
+    NoEncounter,
+    WrongStage,
+    NotOwner,
+    PlayerDead,
+    InsufficientGold,
+    RosterFull,
+    Unavailable,
+    Busy,
+}
+
+/// <summary>Snapshot of the active mercenary encounter in an instance (<see cref="GameEvents.MercenaryEncounterInspect"/>).</summary>
+public sealed record MercenaryEncounterInfo(
+    string AreaId,
+    int ClassRow,
+    int BuildRow,
+    string AttributeId,
+    byte AttributeMask,
+    string BuildName,
+    string DisplayName,
+    byte Level,
+    uint WagerCost,
+    bool IsWarrantCall,
+    bool IsInfamous,
+    MercenaryEncounterStage Stage,
+    string? OwnerName);
+
+/// <summary>Request to start a mercenary encounter duel choice via <see cref="GameEvents.MercenaryEncounterAction"/>.</summary>
+public sealed class MercenaryEncounterRequest(Player player, MercenaryEncounterOfferKind offerKind)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public MercenaryEncounterOfferKind OfferKind { get; } = offerKind;
+    /// <summary>Mod-defined identifier when <see cref="OfferKind"/> is <see cref="MercenaryEncounterOfferKind.Custom"/> (e.g. <c>"exile"</c>).</summary>
+    public string? CustomOfferId { get; init; }
+    /// <summary>For <see cref="MercenaryEncounterOfferKind.Hire"/>: join as active follower immediately (true) or send to reserve (false).</summary>
+    public bool JoinImmediately { get; init; } = true;
+    /// <summary>Whether to temporarily recruit on duel victory (for non-hire offers).</summary>
+    public bool ShouldRecruit { get; init; }
+    /// <summary>For <see cref="MercenaryEncounterOfferKind.TakeGearItem"/>: chosen encounter gear item ID.</summary>
+    public uint ChosenItemId { get; init; }
+    /// <summary>Optional voice event name played on winning a <see cref="MercenaryEncounterOfferKind.Custom"/> duel (defaults to <c>"Banish"</c>).</summary>
+    public string? CustomWinVoiceEvent { get; init; }
+}
+
+/// <summary>Authoritative outcome of a resolved mercenary encounter duel (<see cref="GameEvents.MercenaryDuelResolved"/>).</summary>
+public sealed record MercenaryDuelOutcome(
+    Player Player,
+    string AreaId,
+    int ClassRow,
+    int BuildRow,
+    string AttributeId,
+    byte AttributeMask,
+    string BuildName,
+    string DisplayName,
+    byte Level,
+    bool Won,
+    MercenaryEncounterOfferKind OfferKind,
+    string? CustomOfferId)
+{
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+}
+
+/// <summary>One exiled mercenary attribute entry (<c>0xa2</c> ruleset exiled pair): attribute mask and remaining encounter countdown.</summary>
+public readonly record struct MercenaryExiledAttribute(byte AttributeMask, byte RemainingEncounters);
 
 /// <summary>Evaluates companion follower eligibility and equipment rule overrides (<see cref="GameEvents.CompanionRules"/>).</summary>
 public sealed class CompanionRuleCheck(Player player, bool canHavePermanentFollower)
@@ -180,6 +303,9 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>What died.</summary>
     public MonsterInfo Monster { get; } = monster;
 
+    /// <summary>The defeated monster's affix count when supplied by the kill pipeline.</summary>
+    public int? MonsterAffixCount { get; internal init; }
+
     /// <summary>Scales how many items drop (1: the server's own).</summary>
     public double Quantity { get; set; } = 1;
 
@@ -206,6 +332,12 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
 
     /// <summary>Items to drop as well, each as /item takes it: a <c>BaseItemTypes</c> id or name, or a unique's name.</summary>
     public List<string> Items { get; } = [];
+
+    HashSet<string>? _excludedBossRewards;
+
+    /// <summary>Withhold a base type from the boss pool only. Other sources can still grant it on this kill.</summary>
+    public void ExcludeBossReward(string baseTypeId) => (_excludedBossRewards ??= new(StringComparer.Ordinal)).Add(baseTypeId);
+    public bool AllowsBossReward(string baseTypeId) => _excludedBossRewards?.Contains(baseTypeId) != true;
 
     /// <summary>Base types (a <c>BaseItemTypes</c> id or name) to drop as the kill's own items roll: its rarity chances
     /// (with <see cref="Rarity"/>) and the item level its rarity gives, so one may drop magic, rare or unique.</summary>
@@ -263,6 +395,27 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
         if (_transforms is null) return;
         foreach (var transform in Delegate.EnumerateInvocationList(_transforms))
             GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyTransforms), () => transform(drops));
+    }
+
+    Action<List<ItemDrops.Drop>>? _placing;
+
+    public bool HasPlacing => _placing is not null;
+
+    /// <summary>Registers a callback on the kill's finished drops (after every server rule: corruption, identification,
+    /// stacking), just before they are placed on the ground; it may take drops out of the list. Runs only for a kill
+    /// whose loot is committed, never for an inspection.</summary>
+    public void AddPlacing(Action<List<ItemDrops.Drop>> placing)
+    {
+        ArgumentNullException.ThrowIfNull(placing);
+        _placing += placing;
+    }
+
+    /// <summary>Runs every <see cref="AddPlacing"/> callback on <paramref name="drops"/>, in order.</summary>
+    public void ApplyPlacing(List<ItemDrops.Drop> drops)
+    {
+        if (_placing is null) return;
+        foreach (var placing in Delegate.EnumerateInvocationList(_placing))
+            GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyPlacing), () => placing(drops));
     }
 }
 
@@ -322,7 +475,7 @@ public enum ExchangeRatesLeague
 /// <param name="MaxRateAgeDays">Older rates are not traded at.</param>
 /// <param name="FaustusSpeaks">He speaks when an order is placed or filled.</param>
 public sealed record ExchangeOptions(ExchangeRatesLeague StandardPrices = ExchangeRatesLeague.Standard, ExchangeRatesLeague LeaguePrices = ExchangeRatesLeague.Current,
-    int OrderSlots = 20, double SpreadScale = 1, double VolumeShare = .1, double PatientRange = 1, double PatientSpeed = 1, int CatchUpHours = 168, double GoldFee = 1,
+    int OrderSlots = 10, double SpreadScale = 1, double VolumeShare = .1, double PatientRange = 1, double PatientSpeed = 1, int CatchUpHours = 168, double GoldFee = 1,
     double MaxRateAgeDays = 7, bool FaustusSpeaks = true);
 
 /// <summary>A chat message or slash command sent by the client (<c>C->S 0x0015</c>, <see cref="GameEvents.ClientMessage"/>).</summary>
@@ -539,5 +692,36 @@ public sealed class CurrencyCraftedContext(
     GameServer.Core.Protocol.Instance.Item _result = result;
 }
 
+/// <summary>Mod overrides for equipment hand slot compatibility (<see cref="GameEvents.EquipmentHandRules"/>).</summary>
+public readonly record struct EquipmentHandRules(bool IgnoreHandConflict = false, bool TwoHandedInOffHand = false);
+
 /// <summary>Result of storing an inventory item into a league locker via stash affinity (C→S 0x00e1, tab 0xffff).</summary>
 public readonly record struct LockerAffinityResult(bool Stored, byte CellX);
+
+/// <summary>A single rolled curio offer inside a Grand Heist display case (<see cref="HeistCurioRollContext"/>). Mods may
+/// replace its <see cref="Item"/>, <see cref="Type"/>, <see cref="Category"/>, and <see cref="Label"/>.</summary>
+public sealed class HeistCurioOffer(
+    GameServer.Core.Protocol.Instance.Item item,
+    ItemCatalog.BaseType? type,
+    string category,
+    string label)
+{
+    public GameServer.Core.Protocol.Instance.Item Item { get; set; } = item;
+    public ItemCatalog.BaseType? Type { get; set; } = type;
+    public string Category { get; set; } = category;
+    public string Label { get; set; } = label;
+}
+
+/// <summary>Offers rolled for a Grand Heist Blueprint Curio Display Case (<see cref="GameEvents.HeistCurioRoll"/>).</summary>
+public sealed class HeistCurioRollContext(
+    Player player,
+    int areaLevel,
+    Random random,
+    IList<HeistCurioOffer> offers)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public int AreaLevel { get; } = areaLevel;
+    public Random Random { get; } = random;
+    public IList<HeistCurioOffer> Offers { get; } = offers;
+}

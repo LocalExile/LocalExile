@@ -11,7 +11,7 @@ public static partial class Game
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.CausticArrowDamagePlusPct) + get(Stat.CausticArrowDamageOverTimePlusPct);
-        double more = 1;
+        double more = ProjectileDotMore(own);
         foreach (var stat in new[]
         {
             Stat.SupportVoidManipulationChaosDamagePlusPctFinal,
@@ -25,7 +25,7 @@ public static partial class Game
         return Math.Max(0, get(Stat.BaseChaosDamageToDealPerMinute) / 60d) * more * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
                 + get(Stat.DotMultiplierPlusWithBowSkills)) / 100)
-            * DamageStats.SkillDotMore(DamageType.Chaos, get);
+            * Game.SupportedDotMore(DamageType.Chaos, get);
     }
 
     static readonly uint[] FireGroundMore =
@@ -39,35 +39,58 @@ public static partial class Game
         Stat.SupportCrabTotemDamagePlusPctFinal,
     ];
 
-    static double FireSpellGroundDps(IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
-        IReadOnlyDictionary<uint, int> stats, double seconds, int basePerMin)
+    static double FireSpellGroundDps(Player player, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
+        IReadOnlyDictionary<uint, int> stats, double seconds, int basePerMin,
+        bool mine = false, bool trap = false, bool totem = false)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (basePerMin <= 0 || DamageStats.Prohibited(DamageType.Fire, Get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
             + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
+        if (mine || trap)
+            increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
+        if (totem) increased += Get(Stat.TotemDamagePlusPct);
         if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             increased += DamageStats.SpellIncrease(Get);
-        double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)) * ChargeDamageMore(caster);
+        double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
+            * InspirationElementalDamageFactor(player, own);
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
+        if (mine || trap)
+        {
+            foreach (uint stat in new[]
+            {
+                Stat.SupportTrapAndMineDamagePlusPctFinal, Stat.SupportTrapDamagePlusPctFinal,
+                Stat.SupportGemMineDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal,
+                Stat.SupportClustertrapDamagePlusPctFinal, Stat.SupportMultithrowDamagePlusPctFinal,
+                Stat.SupportLocusMineDamagePlusPctFinal,
+            }) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
+            more *= Math.Max(0, 1 + Get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
+        }
+        if (totem)
+            more *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) / 100d);
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
-            * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            * Game.SupportedDotMore(DamageType.Fire, Get);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds)).DamagePerSecond;
     }
 
     // 3.29.3c 0x142196f20 lays burning patches of radius 6..7 cells every 5 cells along Flame Dash's from -> to segment
     // when 0x02c8 arrives. Register the matching server fire DamageGround segment without spawning a duplicate visual.
     internal static void PlaceFlameDashGround(Player player, (int X, int Y) from, (int X, int Y) to,
-        ushort skillId, int effect, double now)
+        ushort skillId, int effect, double now, IReadOnlyDictionary<uint, int>? casterOverride = null,
+        IReadOnlyDictionary<uint, int>? ownOverride = null, bool proxy = false, bool mine = false, bool trap = false,
+        TotemState.Totem? totem = null, double damageMore = 1)
     {
-        var own = SupportedSkill(player, skillId).Stats;
-        var caster = CharacterPlayerStats(player);
+        var own = ownOverride ?? SupportedSkill(player, skillId).Stats;
+        var caster = casterOverride ?? CharacterPlayerStats(player);
         var stats = SkillAreaStats(player, own, effect, caster);
         double seconds = FlameDashGroundSeconds(player, skillId, effect, own, caster);
         int radius = SkillArea.Radius(7, key => stats.GetValueOrDefault(key), spell: true);
-        double dps = FireSpellGroundDps(own, caster, stats, seconds, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute));
+        double dps = FireSpellGroundDps(player, own, caster, stats, seconds,
+            own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute), mine, trap, totem is not null) * damageMore;
         if (dps <= 0 || seconds <= 0 || radius <= 0) return;
         var loot = KillLootSupport.Read(own);
 
@@ -78,7 +101,8 @@ public static partial class Game
             {
                 var session = ProjectilesFor(player);
                 if (session.Active)
-                    session.AddBurningGroundSegment(new(from.X, from.Y), new(to.X, to.Y), radius, seconds, dps, ProjectileRuntime.Time(now), loot);
+                    session.AddBurningGroundSegment(new(from.X, from.Y), new(to.X, to.Y), radius, seconds, dps,
+                        ProjectileRuntime.Time(now), loot, proxy: proxy, totem: totem);
             }
         }
         var area = player.Area;
@@ -107,6 +131,8 @@ public static partial class Game
             public FlameWallBurn WallBurn { get; init; }
             public PlacedSkills.Ground? Placement { get; init; }
             public SiphoningLinks? Siphoning { get; init; }
+            public bool Proxy { get; init; }
+            public TotemState.Totem? Totem { get; init; }
             public bool Registered;
             public Dictionary<SpawnedMonster, (uint Id, long Since, long Until)>? Residue;
 
@@ -177,6 +203,7 @@ public static partial class Game
         }
 
         static bool ActiveDamageGround(DamageGround ground) => ground.Source.Active
+            && (ground.Totem is not { } totem || SpellTotemCurrent(ground.Source.Player, totem))
             && (ground.Placement is not { } placement || !placement.Cancelled && ground.Source.Player.PlayerLife > 0)
             && (ground.Siphoning is null || ground.Source.Player.PlayerLife > 0);
 
@@ -202,7 +229,7 @@ public static partial class Game
             long at = ProjectileRuntime.Time(now);
             var point = Vector(position);
             return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
-                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner)
+                && ReferenceEquals(ground.Source.Player, owner) && ActiveDamageGround(ground)
                 && GroundCoversPoint(ground, point, GroundRadiusAt(ground, at)));
         }
 
@@ -272,11 +299,12 @@ public static partial class Game
 
         internal void PlaceDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
-            double linger = 0, KillLootSupport? loot = null)
+            double linger = 0, KillLootSupport? loot = null, bool proxy = false, TotemState.Totem? totem = null,
+            bool desecrated = false)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
             Visual? visual = null;
-            var kind = GroundKindOf(type switch
+            var kind = GroundKindOf(desecrated ? "Desecration" : type switch
             {
                 DamageType.Fire => "Fire",
                 DamageType.Cold => "Maelstorm",
@@ -299,17 +327,20 @@ public static partial class Game
                 }, wake: true);
             }
             AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
-                linger: ProjectileRuntime.Time(linger), loot: loot);
+                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem);
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
-            double seconds, double dps, long start, KillLootSupport loot) =>
-            AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to, loot: loot);
+            double seconds, double dps, long start, KillLootSupport loot, bool proxy = false,
+            TotemState.Totem? totem = null) =>
+            AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to, loot: loot,
+                proxy: proxy, totem: totem);
 
-        internal void AddChillingGround((int X, int Y) centre, int radius, double seconds, IReadOnlyDictionary<uint, int> stats)
+        internal void AddChillingGround((int X, int Y) centre, int radius, double seconds, IReadOnlyDictionary<uint, int> stats,
+            bool proxy = false)
         {
             if (Active && radius > 0 && seconds > 0)
-                AddDamageGround(Vector(centre), radius, seconds, DamageType.Cold, dps: 0, Runtime.Now, chillStats: stats);
+                AddDamageGround(Vector(centre), radius, seconds, DamageType.Cold, dps: 0, Runtime.Now, chillStats: stats, proxy: proxy);
         }
 
         // The placed object already renders the ground. Only its damage joins the area-wide burning ground group.
@@ -321,7 +352,8 @@ public static partial class Game
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
             long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None, PlacedSkills.Ground? placement = null,
-            SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0)
+            SiphoningLinks? siphoning = null, KillLootSupport? loot = null, double startRadius = 0, bool proxy = false,
+            TotemState.Totem? totem = null)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -345,6 +377,8 @@ public static partial class Game
                 Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd, Linger = linger, WallBurn = wallBurn,
                 Placement = placement,
                 Siphoning = siphoning,
+                Proxy = proxy,
+                Totem = totem,
             };
             RegisterDamageGround(area, state, ground, start, end);
             return ground;
@@ -529,14 +563,22 @@ public static partial class Game
                     if (ground.ChillStats is { } chill && chillLeft > 0)
                     {
                         uint owner = ground.Source.Player.Id;
+                        int ChillStat(uint key)
+                        {
+                            int value = PanelStats.Of(key, chill.GetValueOrDefault);
+                            return linked is null && key == Stat.VirtualChillEffectPlusPct
+                                ? ActorScale.Saturate((long)value + chill.GetValueOrDefault(Stat.ChilledGroundEffectPlusPct))
+                                : value;
+                        }
                         var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, ground.ChillSource, chillLeft, at,
-                            key => PanelStats.Of(key, chill.GetValueOrDefault), key => monster.Effects[key],
+                            ChillStat, key => monster.Effects[key],
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
                             coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
                         if (applied is { } effect)
                         {
-                            ground.Chilled.Add(monster);
+                            if (ground.Chilled.Add(monster) && !ground.Proxy && ground.Siphoning is null)
+                                RecoverLifeOnNewChillLocked(ground.Source.Player, monster, effect);
                             ground.Source.Player.RecentEvents.Record(StatConditions.ChilledEnemy, at);
                             RecordGlacialCageAuraChill(monster, owner, ground.ChillSource, at, effect.Until,
                                 chill.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
@@ -586,8 +628,10 @@ public static partial class Game
                 int siphoning = Accrue(exposure.Siphoning, ref carry.Siphoning);
                 int damage = ActorScale.Saturate((long)fire + cold + chaos + physical + desecrated + wallPrimary + wallSecondary + siphoning);
                 if (damage == 0) continue;
+                uint lifeBefore = monster.Life;
+                uint shieldBefore = CaptureMonsterShieldForDotLocked(area, monster);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);
-                if (lifeDamage <= 0) continue;
+                if (lifeDamage <= 0 && !GameEvents.MonsterDamageOverTime.Any) continue;
                 int groundDamage = Math.Max(Math.Max(physical, desecrated), Math.Max(fire, Math.Max(cold, chaos)));
                 var source = (siphoning > Math.Max(groundDamage, Math.Max(wallPrimary, wallSecondary)) ? exposure.Siphoning
                     : wallSecondary >= wallPrimary && wallSecondary > groundDamage ? exposure.WallSecondary
@@ -596,6 +640,13 @@ public static partial class Game
                     : physical > Math.Max(fire, Math.Max(cold, chaos)) ? exposure.Physical
                     : fire >= cold && fire >= chaos ? exposure.Fire : cold >= chaos ? exposure.Cold : exposure.Chaos)!.Source;
                 var player = source.Player;
+                if (lifeDamage <= 0)
+                {
+                    ReportGroundDotsLocked(player, id, monster, exposure, physical, fire, cold,
+                        ActorScale.Saturate((long)chaos + desecrated), wallPrimary, wallSecondary, siphoning,
+                        lifeBefore, shieldBefore, at);
+                    continue;
+                }
                 var (life, stage) = TakeOwnerDamageLocked(player, monster, lifeDamage);
                 monster.Life = life;
                 monster.Aggro = life > 0;
@@ -615,6 +666,58 @@ public static partial class Game
                 }
                 else if (!player.Connection.LockstepClient)
                     source.World(id, InstanceProtocol.LifeUpdate(id, life));
+                if (GameEvents.MonsterDamageOverTime.Any)
+                    ReportGroundDotsLocked(player, id, monster, exposure, physical, fire, cold,
+                        ActorScale.Saturate((long)chaos + desecrated), wallPrimary, wallSecondary, siphoning,
+                        lifeBefore, shieldBefore, at);
+            }
+        }
+
+        static void ReportGroundDotsLocked(Player player, uint id, SpawnedMonster monster, GroundExposure exposure,
+            int physical, int fire, int cold, int chaos, int wallPrimary, int wallSecondary, int siphoning,
+            uint lifeBefore, uint shieldBefore, double at)
+        {
+            Span<int> byType = stackalloc int[5];
+            byType[(int)DamageType.Physical] = physical;
+            byType[(int)DamageType.Fire] = fire;
+            byType[(int)DamageType.Cold] = cold;
+            byType[(int)DamageType.Chaos] = chaos;
+            static void AddExtra(Span<int> totals, DamageGround? g, int amount)
+            {
+                if (g is not null && amount > 0) totals[(int)g.Type] = ActorScale.Saturate((long)totals[(int)g.Type] + amount);
+            }
+            AddExtra(byType, exposure.WallPrimary, wallPrimary);
+            AddExtra(byType, exposure.WallSecondary, wallSecondary);
+            AddExtra(byType, exposure.Siphoning, siphoning);
+
+            long sum = 0;
+            int lastPositive = -1;
+            for (int i = 0; i < 5; i++)
+            {
+                if (byType[i] > 0) { sum += byType[i]; lastPositive = i; }
+            }
+            if (sum <= 0) return;
+
+            int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - monster.Life));
+            int shieldLost = shieldBefore > 0
+                ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(monster).Current))
+                : 0;
+            bool killed = lifeBefore > 0 && monster.Life == 0;
+            long acc = 0;
+            int prevLife = 0, prevShield = 0;
+            for (int i = 0; i <= lastPositive; i++)
+            {
+                int amt = byType[i];
+                if (amt <= 0) continue;
+                acc += amt;
+                int nextLife = i == lastPositive ? lifeLost : (int)Math.Round(lifeLost * ((double)acc / sum));
+                int nextShield = i == lastPositive ? shieldLost : (int)Math.Round(shieldLost * ((double)acc / sum));
+                GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
+                    player, id, monster, (DamageType)i, amt,
+                    nextLife - prevLife, nextShield - prevShield,
+                    killed && i == lastPositive, at));
+                prevLife = nextLife;
+                prevShield = nextShield;
             }
         }
     }

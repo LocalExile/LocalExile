@@ -1,0 +1,53 @@
+using GameServer.Core.World;
+using System.Collections.Concurrent;
+
+public static partial class Game
+{
+    const int WickerRighteousFireEffect = 718;
+
+    sealed record WickerBurn(SpawnedMonster Monster, MonsterPlacedObjects.Ground Aura);
+    static readonly RuleTable<GameArea, ConcurrentDictionary<uint, WickerBurn>> WickerBurns = new();
+
+    internal static bool IsWickerRighteousFire(MonsterCatalog.Variety? variety, int? effect) =>
+        variety?.Row == 5167 && effect == WickerRighteousFireEffect;
+
+    internal static bool WickerRighteousFireActive(GameArea area, SpawnedMonster monster) =>
+        WickerBurns.TryGetValue(area, out var burns) && burns.TryGetValue(monster.ObjectId, out var burn)
+        && ReferenceEquals(burn.Monster, monster);
+
+    static void ArmWickerRighteousFire(Player player, uint id, SpawnedMonster monster, MonsterAttack attack)
+    {
+        int rate = GolemData.Skill(SkillsFor(player), WickerRighteousFireEffect, monster.Level).Stats
+            .GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
+        int damage = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(rate, DamageType.Fire)), 0, int.MaxValue);
+        if (damage == 0 || !MonsterPresent(player, id, monster)) return;
+        var stats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage };
+        // Ground is only the held debuff here. Sample the live source position each frame.
+        var aura = new MonsterPlacedObjects.Ground(id, id, RighteousFireAuraBuffRow, stats, default,
+            attack.AreaRadius * monster.Effects.AreaScaleFactor, double.PositiveInfinity, false);
+        WickerBurns.GetOrCreateValue(player.Area)[id] = new(monster, aura);
+        player.Area.Buffs.Set(id, new(RighteousFireBuffRow, id, attack.SkillId));
+    }
+
+    static void SampleWickerRighteousFire(GameArea area, ConcurrentDictionary<uint, WickerBurn>? burns,
+        (int X, int Y) playerAt, double now, bool exposed, Dictionary<ushort, MonsterPlacedObjects.Ground?> standing)
+    {
+        if (burns is null) return;
+        foreach (var (id, burn) in burns)
+        {
+            var monster = burn.Monster;
+            if (monster.Dead || monster.Life == 0 || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster))
+            {
+                if (burns.TryRemove(new KeyValuePair<uint, WickerBurn>(id, burn)))
+                    area.Buffs.Clear(id, RighteousFireBuffRow, id);
+                continue;
+            }
+            if (!exposed || !monster.Hostile || MonsterDamageSuppressed(monster, now)) continue;
+            var at = monster.Walk.Position(now);
+            if (Dist(playerAt, at) > burn.Aura.Radius) continue;
+            if (standing.GetValueOrDefault(RighteousFireAuraBuffRow) is not { } best
+                || burn.Aura.Stats[Stat.BaseFireDamageTakenPerMinute] > best.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute))
+                standing[RighteousFireAuraBuffRow] = burn.Aura;
+        }
+    }
+}

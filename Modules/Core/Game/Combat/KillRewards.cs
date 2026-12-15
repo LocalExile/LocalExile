@@ -6,6 +6,8 @@ using GameServer.Modding;
 // (ProjectileReactions.cs), minions/accepted hits (MinionOutcomes.cs), and party kill shares (SharedKills.cs).
 public static partial class Game
 {
+    static readonly string[] StunAdrenalineInputs = ["stun_seconds", "ms_per_100"];
+
     /// <summary>Whether a monster gives no experience, loot, or gold (either instance-flagged
     /// <see cref="SpawnedMonster.NoRewards"/> or species mod <see cref="BossMods.NoRewards"/>).</summary>
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
@@ -21,6 +23,7 @@ public static partial class Game
     {
         if (player.PlayerLife == 0 || player.RageRetired) return false;
         var stats = PlayerStatValues(player);
+        OnCombatNotableKillLocked(player, monster, now, stats);
         if (ArcaneSurgeOnKillLocked(player, now, random, stats)) stats = PlayerStatValues(player);
         if (FortificationOnMeleeKillLocked(player, monster, meleeKill, now, stats)) stats = PlayerStatValues(player);
         return AdrenalineOnKillLocked(player, now, stats);
@@ -40,6 +43,49 @@ public static partial class Game
         EnsureWardBreakPools(player);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return true;
+    }
+
+    /// <summary>Stun Mastery (<c>gain_adrenaline_for_x_ms_per_100_ms_stun_duration_on_you</c>): "Gain Adrenaline when
+    /// Stunned, for 2 seconds per 100ms of Stun Duration". <paramref name="msPer100"/> is the stat's value, already
+    /// read by the caller; the stun's <paramref name="stunSeconds"/> sets the length. Adrenaline already active is kept.</summary>
+    static void AdrenalineOnStunnedLocked(Player player, double now, float stunSeconds, int msPer100)
+    {
+        if (msPer100 <= 0 || stunSeconds <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
+        double rawMs = (double)msPer100 * stunSeconds * 10.0;
+        if (Quantities.HasOverrides)
+        {
+            double seconds = Quantities.OfDouble("wave12_stun_adrenaline_seconds", rawMs / 1000, StunAdrenalineInputs,
+                [stunSeconds, msPer100], LeagueFor(player));
+            if (seconds != rawMs / 1000) rawMs = seconds * 1000;
+        }
+        if (!(rawMs > 0)) return;
+        int ms = rawMs >= int.MaxValue ? int.MaxValue : (int)Math.Round(rawMs, MidpointRounding.AwayFromZero);
+        if (ms <= 0 || !player.WardBreak.GrantAdrenaline(now, ms, Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou)) return;
+        ApplyOnGainAdrenalineEffectsLocked(player, now, PlayerStatValues(player));
+        EnsureWardBreakPools(player);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
+    /// <summary>Stun Mastery (<c>stun_nearby_enemies_when_stunned_chance_%</c>): rolled once per stun, a success stuns every
+    /// living hostile monster within <see cref="Slayer.NearbyRadius"/> with a plain stun (base duration, always lands).
+    /// Call under the Monsters lock. Returns whether it queued any monster's 0x1d1 on the minion outbox.</summary>
+    static bool StunNearbyEnemiesWhenStunnedLocked(Player player, double now, int chancePct)
+    {
+        if (chancePct <= 0 || player.PlayerLife == 0 || player.RageRetired) return false;
+        var rng = AreaRng(player);
+        if (!RandomRolls.Chance(Math.Min(chancePct, 100), 100, rng)) return false;
+        var at = player.Walk.Position(now);
+        var stun = new StunHit(1, Guaranteed: true);
+        bool queued = false;
+        foreach (var (id, m) in player.Area.MonstersNear(at, Slayer.NearbyRadius))
+        {
+            if (!m.Hostile || m.Dead || m.Life == 0 || Dist(at, m.Walk.Position(now)) > Slayer.NearbyRadius) continue;
+            if (!HitReaction.TryFlinch(m, stun, now, rng)) continue;
+            player.Minions.OutputQueue.Add(new([], $"0x01d1 monster 0x{id:x} TakeHit recovery", id, m,
+                PlayerMinions.OutputKind.Flinch, m.FlinchUntil, m.ActionGeneration));
+            queued = true;
+        }
+        return queued;
     }
 
     /// <summary>Grants Arcane Surge on kill when <c>gain_arcane_surge_on_kill_chance_%</c> succeeds.</summary>
@@ -88,7 +134,10 @@ public static partial class Game
             ? (int)Math.Round(variety.ExperienceMultiplier * (1 + speciesXpBonus / 100.0))
             : variety.ExperienceMultiplier;
         var experience = KillExperience(PlayerOf(player), modMonster, baseXp, xpMultiplier, m.Rarity,
-            player.Pools.Level, m.Level, partyShare);
+            EffectivePartyLevel(player), m.Level, partyShare);
+        // The map's own experience bonuses for this kill (Synthesised monsters, "Unique Boss gives X% increased Experience").
+        if (MapKillExperienceBonus(player, m) is > 0 and var mapBonus)
+            experience = ((uint)Math.Min(uint.MaxValue, experience.Character * (1 + mapBonus / 100d)), experience.Gems);
         return NativeAreaRule(player.Layout.Hash, Stat.MapNoExperienceGain) > 0
             || MapModsOf(player)?.Get(Stat.MapNoExperienceGain) > 0
             ? (0u, experience.Gems) : experience;
@@ -173,6 +222,16 @@ public static partial class Game
         return null;
     }
 
+    // These arenas have a WorldAreas level of 84 even on Uber runs. Only the matching MapDeviceRecipes
+    // run raises it to 85, including Uber Uber Elder in the regular Uber Elder arena.
+    static bool IsUberBossDrop(string bossId, MapDevice.Run? run, DropDataProvider.Snapshot data, string areaId, int areaLevel)
+    {
+        if (bossId is AtlasBosses.MavenBrain or AtlasBosses.SearingExarch or AtlasBosses.EaterOfWorlds or AtlasBosses.ElderUber)
+            return run is { Area.Level: >= 85 } && run.Area.Id == areaId
+                && data.Bosses.TryGetValue(bossId, out var boss) && boss.AreaId == areaId;
+        return areaLevel >= 85 || areaId == "MapAtziri2";
+    }
+
     /// <summary>Unified monster loot roll across Combat, Projectiles, and Minions: wires area-scoped campaign Divination
     /// Cards, overlevel currency/card penalty, curved IIR/IIQ gold scaling, Twilight Strand Hillock starter drops,
     /// first-kill Act/Quest boss bonuses, King in the Mists / Encounter Jewels / Party Currency / Map drops,
@@ -192,10 +251,13 @@ public static partial class Game
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
-        var modded = GameEvents.RunDrops(player, ModMonster(m, at));
-        int areaLevel = ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : m.Level;
+        var modded = GameEvents.RunDrops(player, ModMonster(m, at), m.Mods.AffixCount);
+        int areaLevel = LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : m.Level;
         var loot = LootModifiersOf(player, m, areaLevel, at);
         int iir = loot.MonsterIncreasedRarityPct;
+        // Synthesised monsters' quantity and rarity from the map's Synthesis mods (MapModExtras.cs).
+        var synthesised = SynthesisedDropBonus(player, m);
+        iir += synthesised.Rarity;
         bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
             || m.Rarity != MonsterRarity.Rare && m.Effects[Stat.MonsterNoMapDropsIfNotRare] > 0;
         var mapMods = MapModsOf(player);
@@ -213,9 +275,11 @@ public static partial class Game
 
         if (modded is not { Cancel: true })
         {
+            var map = MapRunOf(player);
             bool sirusClaimed = Sirus.ClaimRewards(player, m);
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
+                int bossDropStart = drops.Count;
                 // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
                 if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
                     drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
@@ -227,7 +291,6 @@ public static partial class Game
                 if (!hasDedicatedDrops)
                 {
                     // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
-                    // Regular Uber Elder (MapWorldsElderArenaUber, area level 84) is distinct from Uber Uber Elder (level 85).
                     // T17 Nightmare map bosses scale their Uber Boss Fragment drops with Area IIQ (map_is_uber_map).
                     // A gauntlet's Incarnation drops its own Incarnation's pool.
                     string dropBossId = AtlasBosses.IsFear(boss)
@@ -235,11 +298,18 @@ public static partial class Game
                         : AtlasBosses.IsDread(boss)
                             ? (AtlasBosses.IsDreadUber(boss) ? AtlasBosses.DreadBossUber : AtlasBosses.DreadBoss)
                             : boss.Id;
-                    bool isUber = areaLevel >= 85 || player.Layout.Id == "MapAtziri2";
+                    var data = DropDataProvider.Default.Current;
+                    bool isUber = IsUberBossDrop(dropBossId, map, data, player.Layout.Id, areaLevel);
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
-                    drops.AddRange(DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
-                        snapshot: DropDataProvider.Default.Current, fragmentQuantityFactor: bossFragIiq));
+                    foreach (var reward in DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
+                        snapshot: data, fragmentQuantityFactor: bossFragIiq))
+                        if (modded?.AllowsBossReward(reward.Type.Id) != false) drops.Add(reward);
                 }
+                if (ElderFight.UsesShaperEscort(player.Layout.Id, boss) && !ElderFight.ShaperSurvived(m))
+                    for (int i = drops.Count - 1; i >= bossDropStart; i--)
+                        if (drops[i].Type.Id == "Metadata/Items/Jewels/JewelPrismatic"
+                            && UniquesFor(player).NameOf(drops[i].Item) == "Watcher's Eye")
+                            drops.RemoveAt(i);
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
                     drops.AddRange(DropsFor(player).RollHillockStarterDrop(player.Character.ClassRow, rng));
@@ -254,31 +324,40 @@ public static partial class Game
                 }
             }
 
-            var map = MapRunOf(player);
             int mapTier = map?.Area.Tier ?? 0;
             string cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mapMods, rng);
             double dropPenalty = loot.CurrencyAndCardPenalty;
             var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            var catMults = CategoryMultipliersFor(m, mapMods, loot);
+            var catMults = CategoryMultipliersFor(mapMods, loot);
             // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
-                balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * loot.MonsterQuantityWithPartyFactor,
-                balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1),
+                balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * loot.MonsterQuantityWithPartyFactor * synthesised.Quantity,
+                balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1) * synthesised.Unique,
                 mapTier, mapMods, cardArea, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
-                areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
-                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity)),
-                categoryMultipliers: catMults));
-            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
+                areaLevel: areaLevel, weights: modded?.Weights, context: MapDropContext(killContext, mapMods),
+                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))
+                    + Math.Max(0, mapMods?.Get(Stat.MapMonsterDropHigherLevelGear) ?? 0)
+                    // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).
+                    + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
+                secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults,
+                areaCardPack: m.DropsAreaCard));
+            // A preview must account for the current bank without depositing or spending the map's equity.
+            var equity = player.Instance is not { } lootInstance ? null
+                : award ? LootStateOf(lootInstance).Equity
+                : LootStateIfAny(lootInstance)?.Equity.Copy() ?? new MapDropEquity();
+            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng,
+                (modded?.MapRelated ?? 1) * synthesised.Maps, equity) is { } mapDrop)
             {
-                if (mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
+                if (award && mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
                     Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
-                drops.Add(mapDrop);
+                var convertedMap = ConvertValdoMapDrop(player, mapDrop, mapMods, m.Level, rng, modded?.Weights, killContext);
+                drops.Add(convertedMap);
                 if (mapDrop.Type.Class != ItemDrops.GoldClass && mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
                     && rng.Next(1000) < dupPerm)
-                    drops.Add(mapDrop with { Item = mapDrop.Item });
+                    drops.Add(convertedMap with { Item = convertedMap.Item });
             }
             // Gold scales with Player+Area+Monster(normalized excess)+League IIQ/IIR, Party Currency (+100%/player),
             // map quality (+2%/quality per GameConstants.GoldPlusPercentPerQuality), and native gold stats.
@@ -305,11 +384,16 @@ public static partial class Game
                 drops.Add(new(ItemCatalog.Create(wisdom) with { StackSize = 1 }, wisdom));
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, cardArea, mapTier, dropPenalty, mapCurrencyContext, loot, catMults));
             // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
             // exiles, league uniques).
             if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
-                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights));
+                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights, equity));
+            // A map's own boss and Synthesised drops: only in a map, so other kills build no iterator for them.
+            if (mapMods is not null)
+            {
+                drops.AddRange(UniqueMapBossDrops(player, m, rng, modded?.Weights, mapCurrencyContext));
+                drops.AddRange(SynthesisedExtraDrops(player, m, rng, modded?.Weights, mapCurrencyContext));
+            }
         }
 
         if (modded is { Stacks.Count: > 0 }) drops.AddRange(ModStacks(player, modded));
@@ -317,35 +401,154 @@ public static partial class Game
         drops.AddRange(MadeDrops(player, modded));
         modded?.ApplyTransforms(drops);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
+        if (m.Effects[Stat.DroppedItemsAreFullyLinked] > 0) FullyLinkDrops(drops);
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
-        else if (mapMods is not null)
+        else
         {
-            int corruptionChance = m.Rarity switch
+            int corruptionChance = m.Effects[Stat.DroppedItemsAreCorrupted] > 0 || lootStats.GetValueOrDefault(Stat.PlayerFoundItemsAreCorrupted) > 0
+                ? 100 : Math.Max(0, m.Effects[Stat.MonsterAllDroppedItemsAreCorruptedPct]);
+            if (mapMods is not null)
             {
-                MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterItemsDropCorruptedPct),
-                // map_unique_monsters_drop_corrupted_items (Mods 6234; the client's stat 5161 is a flag, Semantics 4, "Unique Monsters drop Corrupted Items"): the same as stat 19193 at 100.
-                MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonstersDropCorruptedItems) != 0 ? 100 : mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
-                _ => 0,
-            };
+                int mapCorruption = m.Rarity switch
+                {
+                    MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterItemsDropCorruptedPct),
+                    // map_unique_monsters_drop_corrupted_items (Mods 6234; the client's stat 5161 is a flag, Semantics 4, "Unique Monsters drop Corrupted Items"): the same as stat 19193 at 100.
+                    MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonstersDropCorruptedItems) != 0 ? 100 : mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
+                    _ => 0,
+                };
+                // "Found Items have X% chance to drop Corrupted in Area" (unique maps: Vaults of Atziri, Machinarium).
+                corruptionChance += mapCorruption + mapMods.Get(Stat.MapItemsDropCorruptedPct) + synthesised.Corrupted;
+                SynthesisedFracture(player, m, drops, synthesised.Fractured, rng);
+            }
+            corruptionChance = Math.Min(100, corruptionChance);
             if (corruptionChance > 0) CorruptDrops(player, drops, corruptionChance, rng);
         }
         if (lootStats.GetValueOrDefault(Stat.MagicItemsDropIdentified) != 0)
             for (int i = 0; i < drops.Count; i++)
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
-        var stacked = ItemDrops.Stacked(drops);
-        if (award) modded?.Award();
+        ApplyMapDropTransforms(mapMods, player, drops, rng);
+        var stacked = ItemDrops.Stacked(mapMods?.Get(Stat.MapNonUniqueEquipmentDropsAsSellPrice) > 0
+            ? EquipmentSellPriceDrops(player, drops)
+            : drops);
+        if (!award || modded is null) return stacked;
+        if (modded.HasPlacing)
+        {
+            var placed = stacked as List<ItemDrops.Drop> ?? stacked.ToList();
+            modded.ApplyPlacing(placed);
+            stacked = placed;
+        }
+        modded.Award();
         return stacked;
     }
 
-    /// <summary>Scatters a dropped item 3 to 6 cells around <paramref name="at"/>, falling back to <paramref name="at"/>
-    /// if the scattered cell is unwalkable.</summary>
+    static IEnumerable<ItemDrops.Drop> EquipmentSellPriceDrops(Player player, List<ItemDrops.Drop> drops)
+    {
+        var catalog = ItemsFor(player);
+        foreach (var drop in drops)
+        {
+            // Each rolled item has its own sale price. Quoting the entire kill as a sale would trigger set recipes.
+            if (drop.Item.Rarity == ItemRarity.Unique || !ItemDrops.EquipmentClasses.Contains(drop.Type.Class)
+                || GameEvents.QuoteVendor(player, [new InventoryItem(1, 0, 0, drop.Item)]) is not { Error: null } quote)
+            {
+                yield return drop;
+                continue;
+            }
+
+            foreach (var reward in quote.Rewards)
+                if (catalog.ByHash(reward.TypeHash) is { Supported: true, Class: "StackableCurrency" } currency)
+                    yield return new ItemDrops.Drop(reward, currency);
+        }
+    }
+
+    static void FullyLinkDrops(List<ItemDrops.Drop> drops)
+    {
+        for (int i = 0; i < drops.Count; i++)
+        {
+            var d = drops[i];
+            if (d.Type.Stackable || d.Type.Unmodifiable || d.Type.Class == ItemDrops.GoldClass
+                || d.Item.Corrupted || d.Item.Mirrored || d.Item.Vestigial) continue;
+            int total = d.Item.Sockets.Count;
+            if (total <= 1) continue;
+            int abyss = 0;
+            for (int s = 0; s < total; s++)
+                if (d.Item.Sockets[s].Colour == SocketColour.Abyss) abyss++;
+            int ordinary = total - abyss;
+            if (ordinary <= 1) continue;
+            byte[] links;
+            if (abyss == 0)
+            {
+                links = [(byte)ordinary];
+            }
+            else
+            {
+                links = new byte[1 + abyss];
+                links[0] = (byte)ordinary;
+                for (int a = 0; a < abyss; a++) links[1 + a] = 1;
+            }
+            drops[i] = d with { Item = d.Item with { Links = links } };
+        }
+    }
+
+    /// <summary>Scatter 3 to 6 cells from the kill, keeping the kill cell as the first fallback.</summary>
     public static (int X, int Y) ScatterDropPosition(Player player, (int X, int Y) at, Random rng)
     {
         double angle = rng.NextDouble() * Math.Tau, radius = 3 + rng.NextDouble() * 3;
         int x = at.X + (int)Math.Round(Math.Cos(angle) * radius);
         int y = at.Y + (int)Math.Round(Math.Sin(angle) * radius);
-        if (player.Layout.Walkable is { } walks && !walks(x, y)) return at;
-        return (x, y);
+        return DropPosition(player, at, (x, y));
+    }
+
+    internal static (int X, int Y) DropPosition(Player player, (int X, int Y) at, (int X, int Y) rolled)
+    {
+        var layout = player.Layout;
+        var walk = player.Walk;
+        bool Floor(int x, int y) =>
+            (layout.GridW <= 0 || (uint)x < (uint)layout.GridW) && (layout.GridH <= 0 || (uint)y < (uint)layout.GridH)
+            && walk.Floor(x, y) && (layout.Walkable is not null || !player.Barrier.Contains((x, y)));
+
+        // A scatter across a thin wall can end on floor in a different room. Keep ordinary drops
+        // within pickup sight of the kill, without starting a path search for each item.
+        if (Floor(at.X, at.Y))
+            return Floor(rolled.X, rolled.Y) && CanPickUp(at, rolled) ? rolled : at;
+
+        // A boss can die inside solid terrain. Approach from the player's side so the nearest
+        // walkable pocket behind the wall cannot win the search. Stop on the first obstruction.
+        var here = walk.Position(AreaTime(player));
+        var anchor = here;
+        bool onFloor = Floor(here.X, here.Y);
+        if (onFloor)
+        {
+            int dx = rolled.X - here.X, dy = rolled.Y - here.Y;
+            int steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
+            for (int i = 1; i <= steps; i++)
+            {
+                int x = here.X + i * dx / steps, y = here.Y + i * dy / steps;
+                if (!Floor(x, y)) break;
+                anchor = (x, y);
+            }
+            if (anchor == rolled) return rolled;
+            if (Math.Abs(anchor.X - rolled.X) > PickupReach || Math.Abs(anchor.Y - rolled.Y) > PickupReach)
+                return anchor;
+        }
+
+        // Search around the roll to preserve spread and the area's RNG sequence.
+        bool Fits(int x, int y) => Floor(x, y) && CanPickUp(anchor, (x, y));
+        bool CanPickUp((int X, int Y) from, (int X, int Y) target) =>
+            ClientPathfinder.InReach(from, target, 0, (int)PickupReach, 1, layout.Sight, 1);
+
+        // A movement skill can leave the player over a gap for this frame. In that case
+        // search from the player, who still has pickup range, instead of a distant kill.
+        var (rx, ry) = onFloor ? rolled : here;
+        if (Fits(rx, ry)) return (rx, ry);
+        for (int r = 1; r <= PickupReach; r++)
+            for (int i = -r; i < r; i++)
+            {
+                if (Fits(rx + i, ry - r)) return (rx + i, ry - r);
+                if (Fits(rx + r, ry + i)) return (rx + r, ry + i);
+                if (Fits(rx - i, ry + r)) return (rx - i, ry + r);
+                if (Fits(rx - r, ry - i)) return (rx - r, ry - i);
+            }
+        return anchor;
     }
 }

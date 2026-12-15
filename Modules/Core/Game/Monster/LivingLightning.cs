@@ -5,6 +5,7 @@ public static partial class Game
 {
     const string LivingLightningFamily = "LivingLightning";
     const string LivingLightningSupport = "SupportLivingLightning";
+    const string LivingLightningTriggeredEffect = "TriggeredSupportLivingLightning";
     const int LivingLightningZapEffect = 9346;
 
     sealed record LivingLightningCooldown(int Epoch, SingleUseCooldownState State);
@@ -25,7 +26,7 @@ public static partial class Game
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive)
     {
         if (supports.FirstOrDefault(s => s.Effect.Id == LivingLightningSupport) is not { } support) return [];
-        int effect = SkillsFor(player).EffectRow("TriggeredSupportLivingLightning");
+        int effect = SkillsFor(player).EffectRow(LivingLightningTriggeredEffect);
         return ResolveEquippedSupports(player, effect, support.Gem.Level,
             candidates.Where(candidate => candidate.Effect != support.Gem.Effect).ToList(),
             equipment, inactive, sourceIsGem: false);
@@ -35,7 +36,7 @@ public static partial class Game
     {
         var support = source.Supports.First(s => s.Effect.Id == LivingLightningSupport);
         var catalog = SkillsFor(player);
-        int effect = catalog.EffectRow("TriggeredSupportLivingLightning");
+        int effect = catalog.EffectRow(LivingLightningTriggeredEffect);
         var stats = catalog.EffectStats(effect, support.Gem.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, stats, source.LivingLightningSupports);
         stats[Stat.BaseDisplayMinionActorLevel] = catalog.PlayerLevelReq(effect, support.Gem.Level);
@@ -55,7 +56,7 @@ public static partial class Game
             || LivingLightningDefinition(player, gem) is null) return;
         var support = gem.Supports.First(s => s.Effect.Id == LivingLightningSupport);
         var catalog = SkillsFor(player);
-        int effect = catalog.EffectRow("TriggeredSupportLivingLightning");
+        int effect = catalog.EffectRow(LivingLightningTriggeredEffect);
         var own = LivingLightningGem(player, gem).Stats;
         if (SingleUseCooldown.ForSkill(catalog, Stats, effect, support.Gem.Level,
                 PlayerStatValues(player), own) is not { } plan) return;
@@ -80,7 +81,8 @@ public static partial class Game
         for (int jump = 0; jump <= chains; jump++)
         {
             visited.Add(id);
-            GolemHitLocked(player, minion, ability, id, current, now);
+            if (GolemHitLocked(player, minion, ability, id, current, now))
+                GolemMeleeSplashLocked(player, minion, ability, id, current, now);
             if (jump == chains) break;
             var last = current.Walk.Position(now);
             var next = player.Area.MonstersNear(last, ability.Attack.Range)
@@ -90,8 +92,13 @@ public static partial class Game
             if (next.Value is null) break;
             (id, current) = (next.Key, next.Value);
         }
-        if (++LivingLightningAttackCounts.GetOrCreateValue(minion).Released >=
-            GolemStat(minion.Own, Stat.LivingLightningNumberOfAttacks))
+        if (action.RepeatIndex == 0)
+            LivingLightningAttackCounts.GetOrCreateValue(minion).Released++;
+        if (action.RepeatsRemaining == 0 && LivingLightningAttackBudgetSpent(minion))
             RemoveSummonLocked(player, minion, now);
     }
+
+    static bool LivingLightningAttackBudgetSpent(GolemState.Golem minion) =>
+        LivingLightningAttackCounts.TryGetValue(minion, out var count)
+        && count.Released >= GolemStat(minion.Own, Stat.LivingLightningNumberOfAttacks);
 }

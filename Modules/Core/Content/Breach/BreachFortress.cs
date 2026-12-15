@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -45,8 +46,10 @@ public sealed class BreachFortress
     const int HandSpacing = 3;
     /// <summary>The hand's art (breachtower_armblockage.ot's animated_object; the tile names it too).</summary>
     const string HandModel = "Metadata/Terrain/Leagues/Breach/Doodads/BreachArm02.ao";
-    /// <summary>The escape's burning pulse: a fire hit of this share of the player's maximum life, each pulse, through
-    /// their resistances ("continuous pulses of damage", PoE Vault). ESTIMATED.</summary>
+    /// <summary>The escape's pulse: a physical hit of this share of the player's maximum life, each pulse, through their
+    /// armour and spell block (poewiki "can be mitigated or blocked"; Hive Fortress: "significant physical damage"; the
+    /// real amount is unknown; client's GSChayulaFortressCollapseExplosion has physical and chaos spell damage, no fire).
+    /// ESTIMATED.</summary>
     const double EscapePulseLifeShare = 0.15;
     /// <summary>How often Ailith's pulse goes out in the escape: 2 s was too fast and 5 s too slow (live 2026-11-30). ESTIMATED.</summary>
     const double EscapePulseSeconds = 3.0;
@@ -149,6 +152,7 @@ public sealed class BreachFortress
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
         public int Kills { get; set; }
+        public int IndirectKills { get; set; }
         public bool Enraged { get; set; }
         public double ShieldUntil { get; set; }
         /// <summary>Ailith's Decoy (the Hiveborn go for it instead of her) and Enhanced Flame, as in a Hive.</summary>
@@ -193,7 +197,7 @@ public sealed class BreachFortress
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
-        [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
+        [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
         [JsonIgnore] internal List<(uint Id, SpawnedMonster Monster)> PendingKills { get; } = [];
         [JsonIgnore] internal HashSet<uint> SpottedPlayers { get; } = [];
         [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
@@ -204,17 +208,19 @@ public sealed class BreachFortress
 
     readonly ConditionalWeakTable<InstanceState, FortressState> _fortresses = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+    volatile bool _unloaded;
 
-    public void Clear() => _fortresses.Clear();
+    public void Clear() { _unloaded = true; _fortresses.Clear(); }
 
     public FortressState? Of(InstanceState instance)
     {
+        if (_unloaded) return null;
         if (_fortresses.TryGetValue(instance, out var known)) return known;
         if (!instance.ContentState.TryGetValue(StateKey, out var text)) return null;
         return _fortresses.GetValue(instance, _ =>
         {
             var restored = JsonSerializer.Deserialize<FortressState>(text, _json) ?? new();
-            foreach (uint id in restored.Monsters) restored.AllMonsterIds.Add(id);
+            foreach (uint id in restored.Monsters) restored.AllMonsterIds.TryAdd(id, 0);
             return restored;
         });
     }
@@ -223,8 +229,10 @@ public sealed class BreachFortress
         player.Instance is { } instance && _fortresses.TryGetValue(instance, out var f)
         && f.Phase is PhaseDefense or PhaseEscaping;
 
-    void Save(InstanceState instance, FortressState state) =>
-        instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+    void Save(InstanceState instance, FortressState state)
+    {
+        if (!_unloaded) instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+    }
 
     static BreachAtlas AtlasOf(Player player, FortressState state) => state.Atlas ??= BreachAtlas.From(player);
 
@@ -515,7 +523,7 @@ public sealed class BreachFortress
                     if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
                     uint id = await SpawnMonster(player, BreachEncounter.Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
                         alone: false, extraMods: extra, bulk: true);
-                    if (id != 0) { state.Monsters.Add(id); state.AllMonsterIds.Add(id); }
+                    if (id != 0) { state.Monsters.Add(id); state.AllMonsterIds.TryAdd(id, 0); }
                 }
             }
         }
@@ -840,9 +848,9 @@ public sealed class BreachFortress
                 {
                     state.NextPulseAt = now + EscapePulseSeconds;
                     // Ailith's pulse from the core (explosion_end.ao, ChannelEnd_Nova: "Ailith is still just pulsing", the
-                    // forum), and its burn on whoever is inside. Wave_Hard.ao, used first, is a defence wave's start stinger.
+                    // forum), and its physical hit on whoever is inside. Wave_Hard.ao, used first, is a defence wave's start stinger.
                     await ShowEscapeBlasts(runner, members, state, now);
-                    await BurnEscapers(members, state, now);
+                    await PulseEscapers(members, state, now);
                 }
                 if (now >= state.NextSpawnAt)
                 {
@@ -948,7 +956,7 @@ public sealed class BreachFortress
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
             }
         }
-        Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid");
+        Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid (kills={state.Kills}) indirect={state.IndirectKills}");
     }
 
     /// <summary>Fails the Fortress (Ailith fell, a player died, or the escape ran out): its monsters' loot stays, the banked
@@ -1061,7 +1069,7 @@ public sealed class BreachFortress
             $"0x0163 Hive Fortress escape timer ({EscapeSeconds}s)");
 
         // The Breach hands close every way out but one (PoE Vault: "All paths except one path will be blocked"),
-        // and the burning pulses and the Hiveborn keep coming until the players are out.
+        // and Ailith's pulses and the Hiveborn keep coming until the players are out.
         await RaiseEscapeHands(runner, members, state);
         // The core's end, as the client data has it: the Hive portal's close_01 (BrequelStabiliser.ot's server script
         // on_state_bomb_defence_2 = PlayAnimation(close_01): the state alone plays nothing on the client), and
@@ -1077,7 +1085,7 @@ public sealed class BreachFortress
         foreach (var m in members)
         {
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
-            await PlayerOf(m).Tell($"The Hive Fortress burns! The Breach hands close all ways out but one: find it within {EscapeSeconds} seconds!");
+            await PlayerOf(m).Tell($"The Hive Fortress collapses! The Breach hands close all ways out but one: find it within {EscapeSeconds} seconds!");
         }
         Console.WriteLine($"[breach] Hive Fortress core destroyed; escape sequence started ({EscapeSeconds}s)");
     }
@@ -1141,7 +1149,7 @@ public sealed class BreachFortress
                     alone: false, extraMods: extra, bulk: true, shape: o => BreachHive.WithMinimapIcon(hunter, o));
                 if (id != 0)
                 {
-                    state.Monsters.Add(id); state.AllMonsterIds.Add(id); state.WaveSpawned++; made++;
+                    state.Monsters.Add(id); state.AllMonsterIds.TryAdd(id, 0); state.WaveSpawned++; made++;
                     if (runner.Area.Monsters.TryGetValue(id, out var mon)) mon.Aggro = true;
                 }
             }
@@ -1165,13 +1173,8 @@ public sealed class BreachFortress
 
     /// <summary>A wave monster: risen (no emerge), and hunting across the Fortress.</summary>
     internal static MonsterCatalog.Variety Hunter(MonsterCatalog.Variety variety) =>
-        Hunters.GetValue(variety, v => BreachEncounter.Risen(v) with
-        {
-            AggroRange = HunterAggroRange, MinAgroRange = 0,
-            // Its red minimap dot from birth (BrequelMonster.ot: on_or_create_state_minimap_icon_1 = ShowMinimapIcon), so
-            // no separate update can miss it: some wave monsters showed none (live 2026-11-30).
-            StateMachine = v.StateMachine is { } sm && sm.IndexOf("minimap_icon") >= 0 ? sm.Set("minimap_icon", 1) : v.StateMachine,
-        });
+        // Its red minimap dot from birth (BreachEncounter.Marked): some wave monsters showed none (live 2026-11-30).
+        Hunters.GetValue(variety, v => BreachEncounter.Marked(v) with { AggroRange = HunterAggroRange, MinAgroRange = 0 });
 
     async Task ActivateFortressSkill(Player player, FortressState state, FortressSkill pad)
     {
@@ -1225,9 +1228,9 @@ public sealed class BreachFortress
                 await BreachHive.RaiseFlameWall(player, state.FlameWalls, origin, (state.CoreX, state.CoreY));
                 state.NextFlameWallTickAt = now;
                 break;
-            case 2: // Freeze and Hinder the Hiveborn: GSChayulaSkillFreezePulse
+            case 2: // Freeze and Hinder the Hiveborn: GSChayulaSkillFreezePulse, a real freeze as in the Hive
                 await BreachHive.DamageMonstersNear(player, state.Monsters, state.PendingKills, (state.CoreX, state.CoreY), 65,
-                    BreachHive.AilithSkillHit(BreachHive.FreezePulseEffect, level, atlas), rng, slowSeconds: 6.0);
+                    BreachHive.AilithSkillHit(BreachHive.FreezePulseEffect, level, atlas), rng, freezeSeconds: BreachHive.PulseFreezeSeconds);
                 break;
             case 3: // Distract the Hiveborn with a Decoy (its daemon also casts the freeze pulse)
                 state.DecoyX = pad.X;
@@ -1496,22 +1499,22 @@ public sealed class BreachFortress
         }
     }
 
-    async Task BurnEscapers(List<Player> members, FortressState state, double now)
+    async Task PulseEscapers(List<Player> members, FortressState state, double now)
     {
         foreach (var target in members)
         {
             if (target.PlayerLife == 0 || target.Immune || InGracePeriod(target) || !InSubArea(state, target.Walk.Position(now))) continue;
             int amount = (int)Math.Max(1, target.PlayerMaxLife * EscapePulseLifeShare);
-            if (!TrySyntheticEnemyHit(target, DamageType.Fire, amount, block: false, spell: true, suppress: false, out var hit)) continue;
+            if (!TrySyntheticEnemyHit(target, DamageType.Physical, amount, block: true, spell: true, suppress: false, out var hit)) continue;
             if (hit.Damage > 0)
-                ApplyPlayerAilmentsLocked(target, DamagePacket.Of(DamageType.Fire, amount, amount), hit.Taken,
+                ApplyPlayerAilmentsLocked(target, DamagePacket.Of(DamageType.Physical, amount, amount), hit.Taken,
                     false, hit.Blocked, AreaTime(target), CharacterPlayerStats(target));
             await SendWorldRecord(target, target.Id, InstanceProtocol.LifeUpdate(target.Id, target.PlayerLife, target.PlayerReservedLife), null);
             await SendPlayerEnergyShield(target);
-            if (hit.Mana != hit.ManaBefore) await SendPlayerMana(target, "Hive Fortress escape burn mana");
+            if (hit.Mana != hit.ManaBefore) await SendPlayerMana(target, "Hive Fortress escape pulse mana");
             if (target.PlayerLife > 0) await SendRage(target);
-            Console.WriteLine($"[breach] Hive Fortress escape burn: {amount} fire, {hit.Damage} taken, life {target.PlayerLife}");
-            if (target.PlayerLife == 0) await PlayerDied(target, "death in the burning Hive Fortress");
+            Console.WriteLine($"[breach] Hive Fortress escape pulse: {amount} physical, {hit.Damage} taken, life {target.PlayerLife}");
+            if (target.PlayerLife == 0) await PlayerDied(target, "death in the collapsing Hive Fortress");
         }
     }
 
@@ -1531,21 +1534,32 @@ public sealed class BreachFortress
         await SetMonsterStates(runner, state.BossId, ("boss_life_bar", show ? 1 : 0));
     }
 
-    public async Task OnMonsterKilled(MonsterKill kill)
+    public Task OnMonsterKilled(MonsterKill kill)
+    {
+        if (_unloaded || kill.Player.Instance is not { } instance || Of(instance) is not { } state
+            || !state.AllMonsterIds.ContainsKey(kill.Monster.ObjectId)) return Task.CompletedTask;
+        return CreditDeath(kill, instance, state, indirect: false);
+    }
+
+    internal async Task CreditDeath(MonsterKill kill, InstanceState instance, FortressState state, bool indirect)
     {
         var player = kill.Player;
-        if (player.Instance is not { } instance || Of(instance) is not { } state) return;
-        if (!state.AllMonsterIds.Contains(kill.Monster.ObjectId)) return;
         await state.Gate.WaitAsync();
         try
         {
-            if (!state.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
-            BreachHive.ScheduleCorpseRemoval(player, kill.Monster.ObjectId);
+            if (_unloaded || !_fortresses.TryGetValue(instance, out var current) || current != state
+                || state.Phase is PhaseComplete or PhaseFailed || !state.AllMonsterIds.ContainsKey(kill.Monster.ObjectId)) return;
+            var actor = ReferenceEquals(player.Instance, instance) && Current(player)
+                ? player
+                : instance.PlayersExcept(0).FirstOrDefault(p => ReferenceEquals(p.Instance, instance) && Current(p));
+            if (actor is null || !state.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            if (indirect) state.IndirectKills++;
+            BreachHive.ScheduleCorpseRemoval(actor, kill.Monster.ObjectId);
             state.Kills++;
             if (state.Phase == PhaseDefense) state.WaveKills++;
-            var atlas = AtlasOf(player, state);
+            var atlas = AtlasOf(actor, state);
             int baseBlood = kill.Monster.Rarity switch { MonsterRarity.Unique => 50, MonsterRarity.Rare => 20, MonsterRarity.Magic => 7, _ => 3 };
-            state.PendingHiveblood += atlas.ScaleHiveblood(player, baseBlood, enragedBonus: state.Enraged);
+            state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: state.Enraged);
             Save(instance, state);
         }
         finally { state.Gate.Release(); }

@@ -96,17 +96,19 @@ public static partial class Game
             long manaGain = (long)consumed * gem.Stats.GetValueOrDefault(Stat.FeastOfFleshGainXManaPerCorpseConsumed);
             long shieldGain = (long)consumed * gem.Stats.GetValueOrDefault(Stat.FeastOfFleshGainXEnergyShieldPerCorpseConsumed);
 
-            if (lifeGain > 0 && playerStats.GetValueOrDefault(Stat.CannotRecoverLife) == 0)
+            if (lifeGain > 0 && playerStats.GetValueOrDefault(Stat.CannotRecoverLife) == 0
+                && !LifeRecovery.NonLeechBlocked(playerStats.GetValueOrDefault))
             {
-                uint lifeCap = (uint)Math.Max(0, player.Pools.Life - ReservedLife(player));
-                uint nextLife = (uint)Math.Min(lifeCap, (long)player.PlayerLife + lifeGain);
+                double carry = 0;
+                uint nextLife = Math.Min(LifeCap(player), PetrifiedBlood.RecoverLife(player, player.PlayerLife, lifeGain, ref carry,
+                    ceilingPct: PetrifiedBlood.RecoveryCeilingPct(playerStats)));
                 if (nextLife > player.PlayerLife)
                 {
                     player.PlayerLife = nextLife;
                     lifeChanged = true;
                 }
             }
-            if (manaGain > 0)
+            if (manaGain > 0 && !ManaRecoveryBlocked(player, now))
             {
                 uint manaCap = (uint)Math.Max(0, player.Pools.Mana - ReservedMana(player));
                 uint nextMana = (uint)Math.Min(manaCap, (long)player.PlayerMana + manaGain);
@@ -119,7 +121,7 @@ public static partial class Game
             if (shieldGain > 0)
             {
                 uint beforeEs = player.EnergyShield.Current;
-                player.EnergyShield.Recover((uint)Math.Min(uint.MaxValue, shieldGain));
+                player.EnergyShield.Recover((uint)Math.Min(uint.MaxValue, shieldGain), EnergyShieldGainCeiling(player));
                 shieldChanged = player.EnergyShield.Current != beforeEs;
             }
 

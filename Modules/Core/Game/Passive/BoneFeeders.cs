@@ -94,7 +94,7 @@ public static partial class Game
             feeder.Body.Walk = player.NewMonsterWalk(feeder.Id, x, y, feeder.Body.Walk.Speed, 0, false);
             feeder.LastFeedingPosition = null;
             feeder.NextOrder = now + .25;
-            return InstanceProtocol.Teleport(feeder.Id, x, y);
+            return InstanceProtocol.Teleport(feeder.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ);
         }
         if (now < feeder.NextOrder) return null;
         var goal = slot == 0 ? (X: ownerAt.X - 8, Y: ownerAt.Y + 6) : (X: ownerAt.X + 8, Y: ownerAt.Y - 6);

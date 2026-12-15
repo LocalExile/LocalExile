@@ -183,6 +183,13 @@ public sealed class WorldOutput
         lock (sync) return objects.ContainsKey(id);
     }
 
+    /// <summary>Whether <paramref name="id"/> has a real (non-placeholder) ready incarnation that has not been queued for removal.</summary>
+    public bool IsPublished(uint id)
+    {
+        lock (sync) return !closed && objects.TryGetValue(id, out var target)
+            && !target.Placeholder && target.State == WorldObject.BirthState.Ready && !target.RemovalRequested;
+    }
+
     /// <summary>Whether this connection's own output has admitted or written a create for <paramref name="id"/>.</summary>
     public bool HasDirect(uint id)
     {
@@ -383,6 +390,16 @@ public sealed class WorldOutput
         record.Kind == OutputRecord.RecordKind.Create ? record.Object : null,
         record.Kind == OutputRecord.RecordKind.Remove ? record.Object : null,
         record.Kind != OutputRecord.RecordKind.Immediate, record.SharedView);
+
+    internal void CollectPendingCreateIds(ref List<uint>? into)
+    {
+        lock (sync)
+        {
+            for (int i = 0; i < frame.Count; i++)
+                if (frame[i].Creates is { } obj)
+                    (into ??= []).Add(obj.Id);
+        }
+    }
 
     public Frame TakeFrame()
     {

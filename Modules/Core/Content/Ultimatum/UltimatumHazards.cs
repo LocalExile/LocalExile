@@ -14,6 +14,17 @@ public sealed partial class UltimatumModule
         }
     }
 
+    // Ruinous Wager names both monsters and modifiers. Scripted hazards bypass
+    // the wave's MonsterModEffects, including the runes' individual storm hits.
+    static double ModifierDamageFactor(Player p) =>
+        p.Instance is null ? 1 : Math.Max(0, 1 + Stats(p).GetValueOrDefault(Stat.MapUltimatumMonsterDamagePlusPctFinal) / 100d);
+
+    static MonsterAttack ModifierAttack(Player p, MonsterAttack attack)
+    {
+        double factor = ModifierDamageFactor(p);
+        return factor == 1 ? attack : attack with { Damage = attack.Damage.Scale(factor) };
+    }
+
     public static MonsterAttack RuneAttack(Player p, MonsterCatalog.Variety variety, byte level)
     {
         int effect = variety.GrantedEffects!.Single();
@@ -24,6 +35,7 @@ public sealed partial class UltimatumModule
         if (duration <= 0 || delay <= 0 || attack.Damage.IsZero)
             throw new InvalidDataException($"Ultimatum rune {variety.Id} has invalid storm data");
         double radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, true);
+        attack = ModifierAttack(p, attack);
         return attack with { AreaAtSelf = true, Storm = new(duration, delay, radius, attack.Damage)
         {
             ImpactRadius = radius,
@@ -43,7 +55,7 @@ public sealed partial class UltimatumModule
             var variety = config.Variety;
             int effect = variety.GrantedEffects!.Single();
             var attack = RuneAttack(p, variety, live.Level);
-            if (attack.Storm is null || attack.Damage.IsZero)
+            if (attack.Storm is null)
                 throw new InvalidDataException($"Ultimatum rune {variety.Id} has no storm executor");
             for (int i = 0; i < config.Count; i++)
             {
@@ -72,8 +84,9 @@ public sealed partial class UltimatumModule
                 || body.Dead || body.Attack is not { Storm: { } storm } attack) continue;
             if (rune.Casting)
             {
-                await RuneState(p, body, rune.Id, false);
+                await RuneState(p, body, rune.Id, RunePhase.Idle);
                 live.Hazards[i] = rune with { Casting = false, ChargeStarted = null };
+                Keep(p, live);
                 continue;
             }
             var at = body.Walk.Position(now);
@@ -85,24 +98,30 @@ public sealed partial class UltimatumModule
             live.Hazards[i] = charged;
             if (charged.ChargeStarted != rune.ChargeStarted)
             {
-                await RuneState(p, body, rune.Id, charged.ChargeStarted is not null);
+                await RuneState(p, body, rune.Id, charged.ChargeStarted is null ? RunePhase.Idle : RunePhase.Charging);
                 Keep(p, live);
             }
             if (!ready) continue;
             int generation = ++body.ActionGeneration;
             body.BusyUntil = now + attack.Seconds + storm.Falls * storm.IntervalSeconds;
             live.Hazards[i] = new(rune.Id, body.BusyUntil, true);
+            // LightningRuneDaemon and its large variant remove the charging effect at
+            // chargestate 3. The storm is no longer a warning once the rune discharges.
+            await RuneState(p, body, rune.Id, RunePhase.Discharged);
+            Keep(p, live);
             // The normal storm path owns native casts, timing, typed hits, defences and all nearby recipients.
             _ = MonsterSwing(target!, rune.Id, body, generation, use: attack);
         }
     }
 
-    static Task RuneState(Player p, SpawnedMonster body, uint id, bool charging)
+    enum RunePhase { Idle, Charging, Discharged = 3 }
+
+    static Task RuneState(Player p, SpawnedMonster body, uint id, RunePhase phase)
     {
         if (body.States is not { } states || body.Variety is not { } variety) return Task.CompletedTask;
         int component = variety.ComponentsOrBase.ToList().IndexOf("StateMachine");
         if (component < 0) return Task.CompletedTask;
-        body.States = states.Set("charging", charging ? 1 : 0).Set("chargestate", charging ? 1 : 0);
+        body.States = states.Set("charging", phase == RunePhase.Idle ? 0 : 1).Set("chargestate", (int)phase);
         return SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)component, body.States), "Ultimatum rune charge");
     }
 }

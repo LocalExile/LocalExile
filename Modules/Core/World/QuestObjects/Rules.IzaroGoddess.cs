@@ -123,7 +123,7 @@ static partial class QuestobjectsRules
             _ = RemoveIzaroCircle(player, layout, effect);
             for (int k = 0; k < IzaroGoddess.GuardiansInACircle; k++)
             {
-                uint id = await SpawnMonster(player, guardian, (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100),
+                uint id = await SpawnMonster(player, guardian, (byte)Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100),
                     MonsterRarity.Normal, spot.X, spot.Y, log: false, owned: (_, s) => (s.SummonerId, s.NoRewards) = (arena.Izaro, true));
                 if (id != 0) _ = ExpireIzaroGuardian(player, layout, id);
             }

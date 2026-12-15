@@ -5,6 +5,23 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    // Social calls this after resolving the party member and checking area access.
+    public static Func<Player, Player, PendingTransfer, Task<PendingTransfer>>? PartyDeviceVisit;
+
+    // A mission can replace an exhausted device, or a run that Auth confirms is gone.
+    // The old portals may be in a different town, so the owner cannot click them here.
+    public static async ValueTask<bool> MissionDeviceAvailable(Player player)
+    {
+        string owner = CharacterName(player);
+        var previous = MapDevice.OpenOf(owner);
+        if (previous is { EntryPending: true }) return false;
+        if (previous is { PortalsLeft: > 0 } && (previous.Instance == 0
+            || !await AreaInstances.Gone(player, previous.Area.Hash16, previous.Instance)
+            || !ReferenceEquals(previous, MapDevice.OpenOf(owner)))) return false;
+        var here = MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);
+        return here is null or { EntryPending: false, PortalsLeft: 0 } || ReferenceEquals(previous, here);
+    }
+
     sealed class MapRunProgress(Guid run, int[] bosses)
     {
         public readonly Guid Run = run;
@@ -55,11 +72,37 @@ public static partial class Game
             if (!MapBossesDefeatedLocked(player, progress)) return;
             progress.Completed = true;
         }
+        await MapRunCompleted(player, instance, run);
+    }
+
+    /// <summary>Completes the run of a map without a boss to kill (its rooms cleared: GameEvents.MapObjectiveCompleted).</summary>
+    public static async Task CompleteMapRun(Player player)
+    {
+        if (player.Instance is not { } instance || MapDevice.ForInstance(player) is not { } run) return;
+        var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
+        lock (progress)
+        {
+            if (progress.Completed) return;
+            progress.Completed = true;
+        }
+        await MapRunCompleted(player, instance, run);
+    }
+
+    static async Task MapRunCompleted(Player player, InstanceState instance, MapDevice.OpenMap run)
+    {
         Console.WriteLine($"[gateway] {run.Owner} map run {run.Run} completed: {run.Area.Id}");
+        var present = Program.InGame.Keys.Where(c => ReferenceEquals(c.Instance, instance) && !c.Closed && !c.LeavingArea)
+            .ToList();
+        // The Divine Vessel captures the soul only for an owner who is in the map when its boss dies (the wiki's The
+        // Pantheon, Upgrading). Otherwise the vessel, used up when the map opened, stays empty.
         if (run.PantheonSoul is { } soul)
-            await DeliverCapturedSouls(player, run.Owner, soul.VesselItemId);
-        foreach (var member in Program.InGame.Keys.Where(c => ReferenceEquals(c.Instance, instance)
-            && !c.Closed && !c.LeavingArea && !c.Character.LeagueQuestFlags.Contains(1037)))
+        {
+            if (present.Any(c => string.Equals(CharacterName(c), run.Owner, StringComparison.OrdinalIgnoreCase)))
+                await DeliverCapturedSouls(player, run.Owner, soul.VesselItemId);
+            else
+                Console.WriteLine($"[gateway] {run.Owner} was not in {run.Area.Id}: the Divine Vessel captured no soul");
+        }
+        foreach (var member in present.Where(c => !c.Character.LeagueQuestFlags.Contains(1037)))
         {
             try { await SetLeagueQuestFlags(member, [1037]); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
@@ -90,12 +133,14 @@ public static partial class Game
             else alive = true;
         }
         // Keep a defeated boss after its corpse leaves the roster. Check live twins and later forms too.
+        if (player.Layout.Id == TwilightTemple.Area && TwilightTemple.UsesEncounter(player))
+            return !alive && progress.Killed.Contains(TwilightTemple.SelectedBoss(player));
         return !alive && progress.Bosses.IsSubsetOf(progress.Killed);
     }
 
     const string PendingSoulsKey = "pantheon.pendingSouls";
 
-    // A guest can finish the owner's map while the owner is offline or has both inventories full.
+    // The owner can have both inventories full when the soul is captured.
     // Keep undelivered vessels in the character save until the owner makes space and opens the device.
     public static async Task DeliverCapturedSouls(Player context, string ownerName, string? captured = null)
     {
@@ -142,6 +187,46 @@ public static partial class Game
     /// <summary>The Karui Shores War Room interactive Map Device spawned for this player, or null outside Karui Shores.</summary>
     public static TownMapDevice? EndgameTownDevice(Player player) =>
         player.Layout.Id == MapDevice.EndgameTownArea && TownMapDevices.TryGetValue(player, out var dev) ? dev : null;
+
+    /// <summary>Seal the entrances of this instance's own map. Its return route survives,
+    /// as it does after spending the last portal. Replacing the device cannot close its newer run.</summary>
+    public static async Task CloseMapEntrances(Player player)
+    {
+        if (MapDevice.ForInstance(player) is not { } run) return;
+        MapDevice.Close(run.Owner, run.Run);
+        foreach (var visitor in InGame.Keys.Where(c => !c.Closed && !c.LeavingArea && c.MapPortalRun?.Run == run.Run))
+        {
+            try { await RemoveMapPortals(visitor, run); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        }
+    }
+
+    // A run that ends late names itself: a refused transfer's Done is fire-and-forget, and by the time it runs the
+    // device may have been activated again. Only a connection still showing that run's portals loses them, so the
+    // newer run's six portals and its placement sequence stay (review 2026-11-18: a late failure of run A after B).
+    public static async Task RemoveMapPortals(Player player, MapDevice.OpenMap? run = null)
+    {
+        List<uint> ids;
+        lock (player.MapPortals)
+        {
+            if (run is not null && player.MapPortalRun?.Run != run.Run) return;
+            Interlocked.Increment(ref player.MapPortalGeneration);   // stops a sequence still placing them
+            player.MapPortalRun = null;
+            ids = [.. player.MapPortals.Keys];
+            player.MapPortals.Clear();
+        }
+        uint deviceId = MapDeviceHere(player)?.Id ?? 0;
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            if (ids.Count > 0 && deviceId != 0)
+                await Send(player, InstanceMapDevice.Portals(deviceId, [.. ids.Select(id => new InstanceMapDevice.Portal(id, 0))]),
+                    $"0x008f map device 0x{deviceId:x}: {ids.Count} portal(s) closed");
+            foreach (uint id in ids) RemoveAfterDelay(player, id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
 
     /// <summary>Creates the interactive War Room Map Device in Karui Shores (<c>2_11_endgame_town</c>) overlaying
     /// camp.arm's FlashBack_MapDevice_01 visual doodad so characters can complete a11q1 without visiting a hideout.</summary>
@@ -291,7 +376,8 @@ public static partial class Game
         public bool InFlight;
     }
 
-    sealed record CustomReturnOrigin(ushort Area, ulong Instance, int X, int Y, string? Owner, ushort? Variation, DateTimeOffset RecordedAt);
+    sealed record CustomReturnOrigin(ushort Area, ulong Instance, int X, int Y, string? Owner, ushort? Variation, DateTimeOffset RecordedAt,
+        bool PlaceEntrancePortal, int TrialUpgradeChance);
     sealed record CustomReturnKey(ushort Area, ulong Instance);
 
     static readonly Store<Player, System.Collections.Concurrent.ConcurrentDictionary<uint, CustomPortal>> CustomPortals = new();
@@ -302,7 +388,8 @@ public static partial class Game
         CustomPortals.TryGetValue(player, out var portals) && portals.ContainsKey(id);
 
     internal static void RecordCustomReturnOrigin(ushort targetArea, ulong targetInstance,
-        ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null)
+        ushort originArea, ulong originInstance, int originX, int originY, string? owner = null, ushort? variation = null,
+        bool placeEntrancePortal = true, int trialUpgradeChance = 0)
     {
         var now = DateTimeOffset.UtcNow;
         if (CustomReturnOrigins.Count >= 64)
@@ -313,7 +400,7 @@ public static partial class Game
                     CustomReturnOrigins.TryRemove(entry.Key, out _);
         }
         CustomReturnOrigins[(targetArea, targetInstance)] =
-            new CustomReturnOrigin(originArea, originInstance, originX, originY, owner, variation, now);
+            new CustomReturnOrigin(originArea, originInstance, originX, originY, owner, variation, now, placeEntrancePortal, trialUpgradeChance);
     }
 
     internal static bool HasCustomReturnOrigin(ushort targetArea, ulong targetInstance) =>
@@ -463,6 +550,7 @@ public static partial class Game
             return;
         if (player.Instance is { } instance)
             CustomReturnInstanceKeys.GetValue(instance, _ => new CustomReturnKey(player.Layout.Hash, player.InstanceNumber));
+        if (!origin.PlaceEntrancePortal) return;
         var (x, y) = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         var opts = new PortalOptions(
             TargetInstance: origin.Instance,
@@ -511,8 +599,9 @@ public static partial class Game
         var list = (closed == 0 ? [] : new List<InstanceMapDevice.Portal> { new(closed, 0) })
             .Concat(ids.Select(p => new InstanceMapDevice.Portal(p.Id, area, owner, style,
                 run is null ? PortalVariation(player, p.Id) : MapPortalVariation(run, p.Index)))).ToList();
-        await Send(player, InstanceMapDevice.Portals(deviceId, list, RunBossKilled(run)),
-            $"0x008f map device 0x{deviceId:x} portals: {ids.Count} open to 0x{area:x4}{(closed == 0 ? "" : $", 0x{closed:x} closed")}");
+        byte areaLevel = (byte)Math.Clamp(run?.Area.Level ?? 0, 0, byte.MaxValue);
+        await Send(player, InstanceMapDevice.Portals(deviceId, list, RunBossKilled(run), areaLevel),
+            $"0x008f map device 0x{deviceId:x} portals: {ids.Count} open to 0x{area:x4} (level {areaLevel}){(closed == 0 ? "" : $", 0x{closed:x} closed")}");
     }
 
     static ushort MapPortalVariation(MapDevice.OpenMap run, int index)

@@ -13,15 +13,37 @@ public static partial class Game
 
     internal static byte[] MeleeHitFeedback(uint attacker, ushort sequence, uint target, byte code, byte angle,
         bool critical, string? impactArt, uint orderKey = 0, ushort checkpoint = 0,
-        SpawnedMonster.NativeKnockback? knockback = null)
+        SpawnedMonster.NativeKnockback? knockback = null,
+        byte actionByte = 0, ushort stunMs = 0, bool killingBlow = false, bool blocked = false)
     {
-        ushort flags = (ushort)(0x4200 | HitTypeFlag(code) | (critical ? 0x20 : 0));
+        // Retail 0x01af flags: 0x0040 blocked (0x4241, or 0x4641 with 0x0400 + u34 ms for block recovery),
+        // 0x0400 stun (+ u34 ms for directional TakeHit 0x141e9cda0), 0x8000 killing blow (kill audio).
+        ushort flags = blocked
+            ? (ushort)(0x4201 | InstanceProtocol.ActionHitBlocked
+                | (critical ? 0x20 : 0)
+                | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0))
+            : (ushort)(0x4200 | HitTypeFlag(code) | (critical ? 0x20 : 0)
+                | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+                | (killingBlow ? InstanceProtocol.ActionHitKillingBlow : 0));
         byte kind = 3;
-        ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
-        return InstanceProtocol.ActionHit(attacker, impactArt is null ? sequence : (ushort)0xffff, target,
-            flags: flags, kind: kind, code: code, angle: angle, u3c: u3c, u3e: u3e,
-            orderKey: orderKey, checkpoint: checkpoint);
+        ushort u3c = 0, u3e = 0;
+        if (!blocked)
+            ApplyNativeKnockback(knockback, ref flags, ref kind, ref angle, out u3c, out u3e);
+        // Even sentinel 0xfffe when stunned avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
+        ushort hitSequence = impactArt is null ? sequence : (ushort)(stunMs > 0 ? 0xfffe : 0xffff);
+        return InstanceProtocol.ActionHit(attacker, hitSequence, target,
+            actionByte: actionByte, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
+            u3c: u3c, u3e: u3e, orderKey: orderKey, checkpoint: checkpoint);
     }
+
+    /// <summary>Retail <c>S→C 0x01af ActionHit</c> for secondary/reflected hits such as Impale triggers:
+    /// <c>sequence=0</c>, <c>flags=0x5001</c> (or <c>0xd001</c> on a killing blow).</summary>
+    internal static byte[] SecondaryHitFeedback(uint attacker, uint target, byte angle, bool killingBlow,
+        uint orderKey = 0, ushort checkpoint = 0) =>
+        InstanceProtocol.ActionHit(attacker, sequence: 0, target,
+            flags: (ushort)(0x4001 | InstanceProtocol.ActionHitSecondary
+                | (killingBlow ? InstanceProtocol.ActionHitKillingBlow : 0)),
+            kind: 0x03, code: 0, angle: angle, orderKey: orderKey, checkpoint: checkpoint);
 
     /// <summary>Plays <paramref name="art"/> once at <paramref name="at"/>, drawn <paramref name="radius"/> cells wide:
     /// an area a server-run actor's hit makes there, which the client does not predict for it.</summary>

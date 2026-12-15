@@ -16,6 +16,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     public static readonly TimeSpan DefaultPruneInterval = TimeSpan.FromSeconds(15);
 
     readonly Dictionary<(ulong Id, long Created, string? SoloOwner), InstanceState> _instances = [];
+    int _holderCount;
 
     /// <summary>Current UTC timestamp from this store's clock.</summary>
     public DateTimeOffset Now => clock.GetUtcNow();
@@ -34,7 +35,11 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     /// <summary>Gets or creates the instance state before a connection opens (during a transfer's "Entering" wait),
     /// without claiming a connection slot: a newly created state starts with <see cref="InstanceState.EmptySince"/> set
     /// so it still expires after <c>lifetime</c> if the client never connects.</summary>
-    public InstanceState Prepare(ulong id, long created, string? soloOwner = null)
+    public InstanceState Prepare(ulong id, long created, string? soloOwner = null) => Prepare(id, created, soloOwner, null);
+
+    /// <summary><see cref="Prepare(ulong, long, string?)"/>; a state created here holds <paramref name="holds"/>
+    /// (<see cref="InstanceState.Holds"/>) when that one is still kept.</summary>
+    public InstanceState Prepare(ulong id, long created, string? soloOwner, InstanceState? holds)
     {
         InstanceState state;
         List<InstanceState>? evicted;
@@ -47,12 +52,29 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             {
                 var presence = _instances.Where(e => e.Key.Id == id && e.Key.Created == created)
                     .Select(e => e.Value.Presence).FirstOrDefault();
-                _instances[instanceKey] = state = new InstanceState(presence) { EmptySince = now };
+                var held = holds is not null && _instances.ContainsValue(holds) ? holds : null;
+                _instances[instanceKey] = state = new InstanceState(presence)
+                {
+                    EmptySince = now,
+                    Holds = held,
+                };
+                if (held is not null) _holderCount++;
             }
-            else if (state.Connections == 0)
+            else
             {
-                // Refresh expiry so an empty instance near its lifetime is not pruned between Prepare and Enter.
-                state.EmptySince = now;
+                // A concurrent entrant can prepare or enter the destination before the holding transfer finishes;
+                // attach the missing hold once under the store lock without introducing cycles.
+                if (state.Holds is null && holds is not null && !ReferenceEquals(holds, state)
+                    && _instances.ContainsValue(holds) && !HoldsTransitively(holds, state))
+                {
+                    state.Holds = holds;
+                    _holderCount++;
+                }
+                if (state.Connections == 0)
+                {
+                    // Refresh expiry so an empty instance near its lifetime is not pruned between Prepare and Enter.
+                    state.EmptySince = now;
+                }
             }
         }
         NotifyClosing(evicted);
@@ -67,11 +89,21 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
                 state.ReleasePreparedLayout();
     }
 
+    static bool HoldsTransitively(InstanceState start, InstanceState target)
+    {
+        for (var current = start; current is not null; current = current.Holds)
+            if (ReferenceEquals(current, target)) return true;
+        return false;
+    }
+
     internal bool Remove(ulong id, long created, string? soloOwner = null)
     {
         InstanceState? removed;
         lock (_instances)
-            _instances.Remove((id, created, soloOwner?.ToUpperInvariant()), out removed);
+        {
+            if (_instances.Remove((id, created, soloOwner?.ToUpperInvariant()), out removed) && removed.Holds is not null)
+                _holderCount--;
+        }
         if (removed is null) return false;
         InstanceEvents.RunInstanceClosing(removed);
         return true;
@@ -131,11 +163,25 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     List<InstanceState>? PruneLocked(DateTimeOffset now)
     {
         if (_instances.Count == 0) return null;
+        HashSet<InstanceState>? gone = null;
+        foreach (var state in _instances.Values)
+            if (state.EmptySince is { } t && now - t >= lifetime)
+                (gone ??= new(ReferenceEqualityComparer.Instance)).Add(state);
+        // An instance held by one that stays, stays too (and then keeps what it holds), as on Auth.
+        if (_holderCount > 0 && gone is not null)
+        {
+            for (bool kept = true; kept && gone.Count > 0;)
+            {
+                kept = false;
+                foreach (var holder in _instances.Values)
+                    if (holder.Holds is { } held && !gone.Contains(holder) && gone.Remove(held)) kept = true;
+            }
+        }
         List<(ulong Id, long Created, string? SoloOwner)>? expiredKeys = null;
         List<InstanceState>? evicted = null;
         foreach (var (key, state) in _instances)
         {
-            if (state.EmptySince is { } t && now - t >= lifetime)
+            if (gone is not null && gone.Contains(state))
             {
                 (expiredKeys ??= []).Add(key);
                 (evicted ??= []).Add(state);
@@ -146,8 +192,11 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             }
         }
         if (expiredKeys is not null)
-            foreach (var key in expiredKeys)
-                _instances.Remove(key);
+            for (int i = 0; i < expiredKeys.Count; i++)
+            {
+                _instances.Remove(expiredKeys[i]);
+                if (evicted![i].Holds is not null) _holderCount--;
+            }
         return evicted;
     }
 
@@ -282,6 +331,54 @@ public sealed partial class InstanceState
         return false;
     }
 
+    IReadOnlyDictionary<uint, int>? _levelStats;
+
+    /// <summary>Takes <paramref name="source"/>'s composed area stats, display stats, league category and terrain plugin
+    /// states before this instance composes its own (<see cref="InstanceCopy"/>). <paramref name="extraStats"/> are
+    /// added to (summed with) the area stats but not to <see cref="LevelStats"/>; a copy of a copy starts from the
+    /// first source's level stats, so it gets only its own extras. False when the source has not composed them yet or
+    /// this instance already has.</summary>
+    public bool CopyAreaFrom(InstanceState source, IReadOnlyDictionary<uint, int>? extraStats = null)
+    {
+        if (ReferenceEquals(source, this)) return false;
+        IReadOnlyDictionary<uint, int>? stats, display;
+        int? category;
+        IReadOnlyList<(ushort Plugin, byte[] State)>? plugins;
+        lock (source._areaStatsGate)
+        {
+            stats = source._levelStats ?? source._areaStats;
+            display = source._areaDisplayStats;
+            category = source._leagueCategory;
+            plugins = source._terrainPluginStates;
+        }
+        if (stats is null || KeptAreaStats is not null) return false;
+        // Build merged stats before locking or publishing fields so a throwing extraStats enumerator leaves this state untouched.
+        IReadOnlyDictionary<uint, int> areaStats = stats;
+        if (extraStats is { Count: > 0 })
+        {
+            var merged = new Dictionary<uint, int>(stats);
+            foreach (var (key, value) in extraStats) merged[key] = merged.GetValueOrDefault(key) + value;
+            areaStats = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(merged);
+        }
+        lock (_areaStatsGate)
+        {
+            if (_areaStats is not null) return false;
+            _levelStats = stats;
+            _areaStats = areaStats;
+            _areaDisplayStats = display;
+            _leagueCategory = category;
+            _terrainPluginStates = plugins;
+        }
+        return true;
+    }
+
+    /// <summary>The area stats the instance's level is generated with: <paramref name="areaStats"/>, or a copied
+    /// instance's source stats without its extra stats (<see cref="CopyAreaFrom"/>).</summary>
+    public IReadOnlyDictionary<uint, int> LevelStats(IReadOnlyDictionary<uint, int> areaStats)
+    {
+        lock (_areaStatsGate) return _levelStats ?? areaStats;
+    }
+
     /// <summary>The instance is played without terrain plugin states from now on (0x1d carries other extra data).</summary>
     public void DropTerrainPluginStates()
     {
@@ -382,17 +479,29 @@ public sealed partial class InstanceState
     public volatile List<SavedMonster>? Monsters;
     public int Connections;
     public DateTimeOffset? EmptySince;
+    InstanceState? _holds;
+    /// <summary>The instance this one holds, as on Auth (<c>AreaInstanceState.Holds</c>): it is not dropped while this
+    /// one is kept. Set when the store creates or attaches the hold (<see cref="InstanceStore.Prepare"/>).</summary>
+    public InstanceState? Holds
+    {
+        get => Volatile.Read(ref _holds);
+        internal set => Volatile.Write(ref _holds, value);
+    }
     readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Puts a character's start weapon (<see cref="PlayerInventories.StartWeapon"/>) on this instance's ground
     /// once: its ground id, or null when this weapon was put here before (it is still on the ground, or was picked up).
-    /// A new character of a deleted one's name has a weapon of its own, so it gets it here too. <paramref name="by"/> is the
+    /// A login loads the save again, so the weapon is a new object then: the one put here before still lies here, and
+    /// InstanceGround.Reassign shows it to the new connection. A new character of a deleted one's name has a weapon of its
+    /// own, so it gets it here too unless the earlier one, of the same type, still lies here. <paramref name="by"/> is the
     /// connection it is for: an unshared ground item is shown only to the one that owns it.</summary>
     public uint? PlaceStartWeapon(string character, WorldItemObject weapon, object? by = null)
     {
         lock (_startWeapons)
         {
-            if (_startWeapons.TryGetValue(character, out var placed) && ReferenceEquals(placed.Weapon, weapon.Item)) return null;
+            if (_startWeapons.TryGetValue(character, out var placed)
+                && (ReferenceEquals(placed.Weapon, weapon.Item)
+                    || Ground.Get(placed.Id) is { } lying && lying.Item.TypeHash == weapon.Item.TypeHash)) return null;
             uint id = Ground.Add(weapon, by, shared: false, justDropped: false);
             _startWeapons[character] = (id, weapon.Item);
             return id;
@@ -517,7 +626,12 @@ public sealed class InstanceGround
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, Item> preparedItems = new();
     long birthVersion;
     readonly Dictionary<uint, long> births = [];
-    sealed record Observer(long Since);
+    sealed record Observer(long Since)
+    {
+        public uint Next;
+        public (int X, int Y)? Centre;
+        public Dictionary<uint, bool>? Deferred;
+    }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Observer> observers = new();
 
     // The baseline belongs to an admitted connection, not to the reloadable Game module.
@@ -529,6 +643,86 @@ public sealed class InstanceGround
     public bool IsNewFor(object observer, uint id)
     {
         lock (_items) return births.GetValueOrDefault(id) > observers.GetValue(observer, _ => new(birthVersion)).Since;
+    }
+
+    // A delayed publication or a rules unload can prevent a change from reaching the frame.
+    public void DeferViewChange(object viewer, uint id, bool show)
+    {
+        lock (_items)
+            if (observers.TryGetValue(viewer, out var view))
+                (view.Deferred ??= [])[id] = show;
+    }
+
+    // Ground objects don't move. The first pass sees the entry snapshot, then only fresh ids and the
+    // strips that changed when the viewer moved. The cursor survives rule reloads.
+    public void CollectViewChanges(object viewer, (int X, int Y) centre, int halfSide,
+        List<(uint Id, WorldItemObject Item, bool Show)> changes)
+    {
+        lock (_items)
+        {
+            if (!observers.TryGetValue(viewer, out var view))
+                observers.Add(viewer, view = new(birthVersion));
+            var previous = view.Centre;
+            if (previous == centre && view.Next == _nextId && view.Deferred is not { Count: > 0 }) return;
+
+            bool Inside(WorldItemObject item, (int X, int Y) at) =>
+                Math.Abs(item.GridX - at.X) <= halfSide && Math.Abs(item.GridY - at.Y) <= halfSide;
+            bool Visible(uint id) => !_private.Contains(id) || ReferenceEquals(_by.GetValueOrDefault(id), viewer);
+
+            // Entry and newly published drops start out shown.
+            if (previous is null)
+            {
+                foreach (var (id, item) in _items)
+                    if (Visible(id) && !Inside(item, centre)) changes.Add((id, item, false));
+            }
+            else
+            {
+                for (uint id = view.Next; id < _nextId; id++)
+                    if (_items.TryGetValue(id, out var item) && Visible(id) && !Inside(item, centre))
+                        changes.Add((id, item, false));
+                if (previous.Value != centre && _items.Count != 0)
+                {
+                    Collect(previous.Value, centre, false);
+                    Collect(centre, previous.Value, true);
+                }
+                // A crossing back cancels an undelivered change. A pickup discards it altogether.
+                if (view.Deferred is { Count: > 0 } deferred)
+                {
+                    foreach (var (id, show) in deferred)
+                        if (_items.TryGetValue(id, out var item) && Visible(id) && Inside(item, centre) == show)
+                            changes.Add((id, item, show));
+                    deferred.Clear();
+                }
+            }
+            view.Centre = centre;
+            view.Next = _nextId;
+
+            void Collect((int X, int Y) from, (int X, int Y) to, bool show)
+            {
+                // The part of the first square outside the second: a full-height strip, then
+                // a horizontal strip over the remaining width. A teleport can take the whole square.
+                _nearScratch.Clear();
+                int left = from.X - halfSide, right = from.X + halfSide;
+                int top = from.Y - halfSide, bottom = from.Y + halfSide;
+                if (from.X < to.X)
+                    _cells.InRectangle(left, top, Math.Min(right, to.X - halfSide - 1), bottom, _nearScratch);
+                else if (from.X > to.X)
+                    _cells.InRectangle(Math.Max(left, to.X + halfSide + 1), top, right, bottom, _nearScratch);
+                left = Math.Max(left, to.X - halfSide);
+                right = Math.Min(right, to.X + halfSide);
+                if (from.Y < to.Y)
+                    _cells.InRectangle(left, top, right, Math.Min(bottom, to.Y - halfSide - 1), _nearScratch);
+                else if (from.Y > to.Y)
+                    _cells.InRectangle(left, Math.Max(top, to.Y + halfSide + 1), right, bottom, _nearScratch);
+                foreach (var entity in _nearScratch)
+                {
+                    uint id = entity.Value;
+                    if (id >= view.Next || view.Deferred?.ContainsKey(id) == true
+                        || !Visible(id) || !_items.TryGetValue(id, out var item)) continue;
+                    changes.Add((id, item, show));
+                }
+            }
+        }
     }
 
     public void Restore(uint id, WorldItemObject item) => Restore(id, item, null, true);
@@ -656,7 +850,13 @@ public sealed class InstanceGround
     {
         lock (_items)
             foreach (var (id, by) in _by.ToList())
-                if (!ReferenceEquals(by, owner) && earlier(by)) _by[id] = owner;
+            {
+                if (ReferenceEquals(by, owner) || !earlier(by)) continue;
+                _by[id] = owner;
+                // Entry can finish after the first wake pass skipped this old owner's private item.
+                if (_private.Contains(id) && observers.TryGetValue(owner, out var view) && id < view.Next)
+                    (view.Deferred ??= [])[id] = false;
+            }
     }
 
     /// <summary>Replaces direct references to a departing player in <see cref="_by"/> with their character name so an
@@ -756,8 +956,13 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
 
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when standalone).</summary>
     public int PackId { get; init; }
+    public bool DropsAreaCard { get; init; }
     public bool Scripted { get; init; }
     public bool NoRewards { get; init; }
+    public bool ExcludedFromRemaining { get; init; }
+    public bool RestoreAtEntry { get; init; }
+    public bool TerrainBlocked { get; init; }
+    public float Rotation { get; init; }
     [System.Text.Json.Serialization.JsonConverter(typeof(StateMachineSnapshotConverter))]
     public StateMachineData? States { get; init; }
     public ActorAction? CurrentAction { get; init; }
@@ -796,7 +1001,10 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
             var shown = origin?.Invoke(m);
             return new SavedMonster(m.Variety!.Row, m.Level, m.Rarity, m.OriginallyHostile, x, y, m.Life, waiting.Contains(m))
             {
-                Mods = m.Mods, PackId = m.PackId, Scripted = m.Scripted, NoRewards = m.NoRewards, States = m.States,
+                Mods = m.Mods, PackId = m.PackId, DropsAreaCard = m.DropsAreaCard,
+                Scripted = m.Scripted, NoRewards = m.NoRewards, States = m.States,
+                ExcludedFromRemaining = m.ExcludedFromRemaining, RestoreAtEntry = m.RestoreAtEntry,
+                TerrainBlocked = shown?.TerrainBlocked ?? false, Rotation = shown?.Rotation ?? 0,
                 CurrentAction = m.Scripted ? shown?.CurrentAction : null, Equipped = shown?.Equipped, ActorBuild = shown?.MercenaryBuild ?? 0,
                 OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(),
             };

@@ -208,16 +208,14 @@ public static partial class Game
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + specificIncreased;
-        double more = ChargeDamageMore(playerStats)
-            * Math.Max(0, 1 + Player(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100d)
-            * Math.Max(0, 1 + Player(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
+        double more = Math.Max(0, 1 + Player(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
         foreach (uint stat in CorruptedBloodSupportMore)
             if (Own(stat) is int pct and not 0) more *= Math.Max(0, 1 + pct / 100d);
         if (player.Lifetap.Until > now && Own(Lifetap.DamageStat) is int lifetap and not 0)
             more *= Math.Max(0, 1 + lifetap / 100d);
         double dotMult = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
         return damagePerMinute / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMult
-            * DamageStats.SkillDotMore(DamageType.Physical, Get);
+            * Game.SupportedDotMore(DamageType.Physical, Get, lifetap: false);
     }
 
     static bool CanInflictAreaCorruptedBlood(SpawnedMonster target) =>
@@ -309,6 +307,8 @@ public static partial class Game
                     (done ??= []).Add(id);
                 }
                 if (damage == 0) continue;
+                uint lifeBefore = m.Life;
+                uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: false, AreaTime(player));
                 bool stageStarts = false;
                 if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
@@ -323,6 +323,7 @@ public static partial class Game
                     cb.Clear();
                     (done ??= []).Add(id);
                 }
+                ReportMonsterDotLocked(player, id, m, DamageType.Physical, damage, lifeBefore, shieldBefore, now);
                 hits.Add((id, m, m.Life, damage));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }

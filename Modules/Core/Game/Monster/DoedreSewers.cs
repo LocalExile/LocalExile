@@ -344,7 +344,7 @@ public static class DoedreSewers
             await ClearHazards(c, drainLiquid: true);
             foreach (var p in Present) await Clear(p);
             foreach (ushort row in (ushort[])[835, 836, 837]) c.Area.Buffs.Clear(id, row);
-            await AllRecord(id, InstanceProtocol.Teleport(id, centre.X, centre.Y), true);
+            await AllRecord(id, InstanceProtocol.Teleport(id, centre.X, centre.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
             await Cast(c, started ? Drain : Emerge, now, centre);
             ready = now + Attack(c, boss.Variety!, boss.Level, started ? Drain : Emerge, Math.Max(0, phase)).Seconds;
             started = true;
@@ -455,7 +455,7 @@ public static class DoedreSewers
                 contacts.Remove(hit);
                 if (hit.Generation != boss.ActionGeneration || MonsterActionFactor(boss, now) == 0) continue;
                 if (hit.Effect == Warp && hit.To != hit.From)
-                { boss.Walk.Teleport(hit.To.X, hit.To.Y, now); await AllRecord(id, InstanceProtocol.Teleport(id, hit.To.X, hit.To.Y), true); }
+                { boss.Walk.Teleport(hit.To.X, hit.To.Y, now); await AllRecord(id, InstanceProtocol.Teleport(id, hit.To.X, hit.To.Y, worldZ: InstanceProtocol.FollowTerrainZ), true); }
                 foreach (var p in Present) await Hit(p, Attack(c, boss.Variety!, boss.Level, hit.Effect, Math.Max(0, phase)), hit);
             }
         }
@@ -640,19 +640,7 @@ public static class DoedreSewers
 public static partial class Game
 {
     public static void DoedreCloudMinionsLocked(Player c, double now, double rawDps,
-        Func<(int X, int Y), bool> inside, Dictionary<uint, double> carry)
-    {
-        foreach (var g in c.Golems.All.Values.Concat(c.Reservations.Fighters.Values).Concat(c.Summons.Fighters.Values).ToArray())
-        {
-            var m = g.Monster;
-            if (!GolemCurrent(c, g) || m.Dead || m.Life == 0 || GolemIgnoresDots(g)
-                || !inside(m.Walk.Position(now))) continue;
-            var res = MonsterHitResistance(m, DamageType.Chaos, default);
-            double damage = rawDps * .25 * Math.Max(0, 1 - Math.Min(res.Value, res.Maximum) / 100d) + carry.GetValueOrDefault(g.Id);
-            int amount = (int)Math.Floor(damage); carry[g.Id] = damage - amount;
-            m.Life = (uint)Math.Max(0, (long)m.Life - amount);
-            c.Minions.OutputQueue.Add(new([], "Doedre sewage cloud damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
-            if (m.Life == 0) GolemDieLocked(c, g, now);
-        }
-    }
+        Func<(int X, int Y), bool> inside, Dictionary<uint, double> carry) =>
+        ApplyCampaignMinionGroundLocked(c, now, .25, DamageType.Chaos,
+            at => inside(at) ? rawDps : 0, carry, "Doedre sewage cloud damages minion");
 }

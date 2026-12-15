@@ -156,6 +156,11 @@ public sealed class NpcCatalog
         /// <summary>The screen name from <see cref="OpenScreenRequest"/>, or null.</summary>
         public string? OpensScreen => OpenScreenRequest?.Screen;
 
+        /// <summary><c>triggerer.SendOpenDescendancySelectScreen('&lt;id&gt;')</c>: the Descendancy.dat Id offered by the dialogue row.</summary>
+        public string? OpenDescendancyScreen =>
+            System.Text.RegularExpressions.Regex.Match(Scripts, @"SendOpenDescendancySelectScreen\(\s*[""']([^""']+)[""']\s*\)") is { Success: true } m
+                ? m.Groups[1].Value : null;
+
         /// <summary><c>triggerer.DropQuestItem("&lt;itemId&gt;")</c>: quest items dropped by the dialogue script.</summary>
         public IReadOnlyList<string> DropQuestItems => [.. System.Text.RegularExpressions.Regex
             .Matches(Scripts, @"DropQuestItem\(\s*""([^""]+)""\s*\)")
@@ -574,6 +579,25 @@ public sealed class NpcCatalog
     }
 
     /// <summary>The quest reward offers any NPC currently shows (the quests complete), for the vendors' gem stock.</summary>
+    /// <summary>The reward offers a character can take now or after one more talk: a quest whose reward waits behind the
+    /// questgiver's "well done" row (Maramoa's Lost in Love: "Clarissa Reward" needs a3q1-Congratulated, which talking to
+    /// him sets) counts once that row is open, the point where the quest says to return to the questgiver. The gem vendors
+    /// sell a quest's gems from there.</summary>
+    public IReadOnlySet<int> AvailableOrNextRewards(IReadOnlySet<string> flags)
+    {
+        var talks = CurrentSnapshot().Talk.Values.ToList();
+        var rewards = new HashSet<int>(AvailableRewards(flags));
+        var next = talks.Where(t => t.StartFlag is { } f && !flags.Contains(f) && t.Available(flags)).Select(t => t.StartFlag!).Distinct().ToList();
+        foreach (string f in next)
+        {
+            var after = new HashSet<string>(flags) { f };
+            foreach (var t in talks)
+                if (t.RewardOffer is { } offer && t.Category != "BanditRespec" && t.RequiredFlags.Contains(f) && t.Available(after))
+                    rewards.Add(offer);
+        }
+        return rewards;
+    }
+
     public IReadOnlySet<int> AvailableRewards(IReadOnlySet<string> flags) =>
         CurrentSnapshot().Talk.Values.Where(t => t.RewardOffer is { } offer && t.Category != "BanditRespec" && t.Available(flags))
             .Select(t => t.RewardOffer!.Value).ToHashSet();

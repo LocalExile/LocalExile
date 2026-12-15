@@ -231,11 +231,12 @@ public sealed class HarvestCrafting
     static bool IsHarvestItemCraftBase(ItemCatalog.BaseType type) =>
         type.ModDomain is 1 or 10 or 13 or 21 && !string.Equals(type.Class, "HiddenItem", StringComparison.OrdinalIgnoreCase);
 
+    // "Harvest crafts will obey metamods" (poewiki Harvest crafting, Metamod): a reforge, augment or conversion keeps
+    // a locked side and rolls under "Cannot Roll Attack/Caster Modifiers"; it is not refused for having one.
     Item? ApplyItemCraft(Recipe recipe, Item item, Random rng)
     {
         if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
-            HasSocketedGems(item) || !_items.Modifiable(item)
-            || recipe.Operation != Operation.ReforgeTag && _items.HasExplicitStat(item, Metamods))
+            HasSocketedGems(item) || !_items.Modifiable(item))
             return null;
         if (_catalog.ByHash(item.TypeHash) is not { } type || !IsHarvestItemCraftBase(type))
             return null;
@@ -256,10 +257,9 @@ public sealed class HarvestCrafting
 
     Item? Augment(Item item, string tag, Random rng)
     {
-        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) ||
-            _items.Annul(item, rng) is not { } removed) return null;
+        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return null;
         (int Prefix, int Suffix) max = item.Rarity == ItemRarity.Magic ? (1, 1) : _items.RareMaxAffixes(item);
-        return _items.AddTaggedAffix(removed, max, rng, tag);
+        return _items.RemoveAndAddTaggedAffix(item, max, rng, tag);
     }
 
     // 3.29.3c 0x141d5e680: identified, non-corrupted, non-mirrored, modifiable base in the allowed ItemClasses list.
@@ -880,6 +880,8 @@ public sealed class HarvestCrafting
         readonly List<ItemCatalog.BaseType> _fragmentLayout;
         readonly List<ItemCatalog.BaseType> _deliriumOrbs;
         readonly List<ItemCatalog.BaseType> _basicOils;
+        // CurrencyExchange rows enabled for challenge leagues (3.29.3c flags; both-0 rows are removed orbs).
+        readonly HashSet<int> _challengeExchange = [];
 
         public ExchangeSetLoader(ItemCatalog catalog, IReadOnlyDictionary<int, List<ItemCatalog.BaseType>> scalingByCraft)
         {
@@ -902,6 +904,7 @@ public sealed class HarvestCrafting
                     if (row.IntOrNull("Item") is not int baseRow ||
                         catalog.Row(baseRow) is not { Supported: true } type) continue;
                     _inCurrencyExchange.Add(baseRow);
+                    if (row.Bool("EnabledInChallengeLeague")) _challengeExchange.Add(baseRow);
                     if (row.IntOrNull("Category") is int cat) AddCat(cat, type);
                     if (row.IntOrNull("SubCategory") is int sub) AddCat(sub, type);
                 }
@@ -923,9 +926,10 @@ public sealed class HarvestCrafting
                 var seen = new HashSet<uint>();
                 foreach (var row in ClientTables.Table("DeliriumStashTabLayout"))
                     if (row.IntOrNull("StoredItem") is int baseRow &&
-                        (_inCurrencyExchange.Count == 0 || _inCurrencyExchange.Contains(baseRow)) &&
+                        (_inCurrencyExchange.Count == 0 || _challengeExchange.Contains(baseRow)) &&
                         catalog.Row(baseRow) is { Supported: true } type &&
-                        type.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.OrdinalIgnoreCase) &&
+                        // The shared 3.29 rule; the table still enables the Obscured (Breach) orb, 3.28.0 removed it.
+                        DeliriumOrbs.Obtainable(type.Id) &&
                         seen.Add(type.Hash))
                         _deliriumOrbs.Add(type);
             }

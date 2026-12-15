@@ -6,7 +6,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 - **Stash deposit audio and guild peer sync.** Unopened stash tabs exclude newly deposited items from `0x00c0` and preloaded currency tabs bind `0x00c8` before `0x00bf` so `InventoryView::OnItemAdded` plays `BaseItemTypes.SoundEffect`, and guild stash item/tab updates broadcast to open guild peers ([31](../docs/protocol/31-presentation-audio-and-polish.md) §1).
-- Campaign towns in Acts 2–9 have personal and guild stashes at player-confirmed positions.
+- Campaign towns, the Mine Encampment and the Menagerie place their stashes at their rooms' own Stash/GuildStash lines.
 - A hideout's stash and guild stash still open after a Game module hot reload (found again among the area's objects).
 - Delve stash correction: publishes the native 41 × 4 inventory bounds;
   all fossil/resonator slots retain the 5000 limit.
@@ -23,7 +23,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Real-client/Gateway logs confirm bulk 0 takes 40 from 218, leaving 178;
   bulk 1 takes 178 as four stacks of 40 and one of 18.
   Automated tests cover quantity limits, existing-stack top-ups, partial/full inventory, rollback and save reloads.
-- Stash: the Stash in Lioneye's Watch at (319, 272) opens the stash panel (S→C 0x7b kind 1) with the account's 11 tabs
+- Stash: the Stash in Lioneye's Watch at (313, 279) opens the stash panel (S→C 0x7b kind 1) with the account's 11 tabs
   of the character's league (normal, premium, quad, currency, essence, fragment, map, flask, gem) from the tab list in
   S→C 0x21; each tab's contents come on the client's request (C→S 0xc7 → 0xc0 row 26 + 0xc8);
   items go into and out of tabs by click (0x28 / 0x2a) and Ctrl + click (C→S 0xe0 in, 0xe3 out, stacks onto stacks);
@@ -91,12 +91,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Legacy items can make the native collected count exceed its current-league denominator.
   Loaded collection categories remain registered across tab changes. Category switching and close/reopen were
   checked live with a populated collection on 3.29.3c.
+  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked).
+  The client has no group for the Growing Wombgift, which 3.27.0i removed (poewiki), so the four groups are complete.
 - `AccountStash.AddTabs` appends general tabs (normal, premium, quad) for a mod; they show in the next tab list
   (0x21, on entering an area) or after a relog. Automated test: `StashAddTabsTests`.
 
 ## Partly working
 
-- Stash affinity results (`0x00d5`), personal tab ids (`0x00d6`), and quick-moves (`0x00e2`, `0x002b`, `0x0114`).
+- Stash affinity results (`0x00d5` ordered before `0x00bf`, omitted on `0xffff` League Lockers), personal tab ids
+  (`0x00d6`), and quick-moves (`0x00e2`, `0x002b`, `0x0114`).
 - Async-trade stash (`0x7b` `0x63`, mode 2, `0x01a1`, `0x01a2`, `0x02ac`–`0x02b0`, `0x008e`): offline verified.
 - Tab folders: Create New Folder, moving tabs in and out (C→S 0xd1) and Delete Folder (0xd2) are kept with the stash; a
   deleted folder stays hidden so the later tabs keep their places, and S→C 0xd3 encodes guild stash affinity updates
@@ -115,6 +118,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the 60-cell map row (blighted maps only) take items and persist after relog; Ctrl + click (`C→S 0xf5`) routes oils
   and blighted maps (live 2026-11-24). Anointing from the Blight tab (`C→S 0x026b`) is wired offline (live pending).
   Delve sockets (colour 6) now accept only Fossils and reject skill gems (offline verified; live client check pending).
+- Currency paid from the stash (vendors, benches) comes after the inventory, from the leftmost tab in slot order.
+  Not checked live.
 
 ## Not working yet
 

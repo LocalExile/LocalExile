@@ -9,8 +9,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and via `WorldOutput` framing outside owned frames for lockstep clients, despawning NPCs send `Talk(0)`, Identify All
   emits `PlaySoundEffect` (`0x01c9` row 704), and Divination MTX wells pass `NPCDivinationWindowVisuals` plus `0x015c`
   turn-in reveal ([31](../docs/protocol/31-presentation-audio-and-polish.md) §2–3).
-- Ordinary vendors/Kirac persist stock with retail-sized inventory and level-up refresh; hideout Lilly serves new
-  characters; campaign Lilly saves her account shop unlock after her introduction: [17](../docs/protocol/17-npcs.md).
+- Ordinary vendors rotate saved stock on level-up. Kirac shares stock by account and league and restocks on tier gains.
+  Hideout Lilly serves new characters. Campaign Lilly saves her account unlock after her introduction
+  ([17](../docs/protocol/17-npcs.md)).
 - Gold gambling at the gamble NPCs (black-market window, 3.29 prices and rolls): [17](../docs/protocol/17-npcs.md) §5.
 - `/played` saves online character time across area changes, relog and module reload: [10](../docs/protocol/10-chat-and-commands.md).
   Retail commands `/remaining`, `/deaths`, `/kills`, `/age`, `/itemlevel`, `/whois`, `/ladder`, `/invite`, `/afk`,
@@ -54,7 +55,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   placed; other league NPCs and remaining quest-stage variants are not placed ([17](../docs/protocol/17-npcs.md) §2).
   Niko also stands in Act 4 Highgate at the player's confirmed position and facing.
   Jun stands in Highgate, Karui Shores and the Act 9 Oasis vault at her room lines; her talk uses league flags.
-  Clicking walks to them and opens the dialogue window (S→C 0x84); talk options play (0x82 → 0x84 + index);
+  NPCs accept fresh clicks and controller interactions (0x84). Talk options play (0x82 → 0x84 + index).
   Continue and Goodbye (C→S 0x85) are answered; Purchase Items opens the shop (S→C 0xc0 manager 1 + 0x8c) and buying
   (C→S 0x88) uses item-specific prices; Sell Items: the sell window (S→C 0xb8) takes drops, Ctrl + click (first free
   cell) and Shift + click, Accept pays the quoted reward and Cancel returns them, and the player can walk
@@ -83,7 +84,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Party rows carry each member's area; campaign travel and quest-gate refusal were checked through the native client.
   Native map travel arrives outside the owner's device, spends its shared portals on entry and returns to that source ([28](../docs/protocol/28-player-trade.md)).
   Public party descriptions (`C→S 0x98`) and disconnect cleanup on drop or stale accept are implemented.
-  Decline remains open; live verification of disconnect and public party handling is pending.
+  Declined invitations expire. A pending invitation follows a character through an area change.
+  Campaign downscaling uses the lowest active member in the instance through area level 67.
+  Live verification of disconnect and public party handling is pending.
   See [28](../docs/protocol/28-player-trade.md) §5.
   Mode integration refuses SSF, different leagues and terminal/departing owners at admission and settlement.
   Composed automated checks cover eligibility, item ownership and rollback when the second inventory save fails.
@@ -99,11 +102,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Mods can make an NPC speak a voice line by `NPCTextAudio` Id with `VoiceLines.Play` (S→C 0x1c7), including new lines a
+  client mod adds with LocalExile-ClientExtender `voiceLines` (row from the server's
+  `Client/Mods/.merged-cache/content-row-map.json`; wrong for a client with other client mods).
+  See [modding](../docs/dev/modding.md#hooks).
 - Public party noticeboard (`0xac`/`0xa2` → `0xad`/`0xa9`) and noticeboard joins (`0x95`) are built (not checked live).
 - Guilds (`0x0140`–`0x014f`, `0x0146`–`0x014c`, `&` chat, shared stash & `0x00cc` reorder): offline verified.
 - PvP queue bar (`0x118`/`0x119`, `0x11a`/`0x18d`) and duel triggers (`0x155`/`0x156`) in `Modules/Core/Player/Social`
   (not yet checked live).
 - Direct vendor equipment purchases validate placement, preserve payment on failure and refresh equipped items; 3.29.3c belt purchase/swap protocol controls pass; rendered UI checks remain open.
+- Kirac charges Gold for a stock refresh in the open shop and refuses it when funds fall short.
 - Kirac's maps cost Gold by tier and Orbs of Chance by rarity (client costs); stock is normal, magic, rare or corrupted,
   with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)); prices checked live.
 
@@ -138,8 +146,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Acceptance pays the cached outputs atomically, refuses a full inventory and preserves ingredients on save failure.
   Exact affix prices and special league/unique recipes remain partial; real-client recipe verification is pending.
   See [vendor recipes](../docs/protocol/24-vendor-recipes.md) for supported cases and explicit limitations.
+  An influenced rare set pays Exalted Orbs.
+  The flask chain stops at Sanctified.
+  The five-matching-bases recipe refuses corrupted inputs (not checked live).
+  60 Breach rings give an unidentified Grasping Mail with 1-3 Breachlord modifiers (not checked live).
   Live visibility verification pending; see protocol/17-npcs.md.
-- Captured gem grouping is restored; uncaptured classes/vendors use documented ordering, and Kirac refresh UI remains open.
+- Captured gem grouping is restored; uncaptured classes/vendors use documented ordering.
 - Campaign lore interactables (`Metadata/NPC/Info/*` from rooms and tiles, including Letters of Exile, Weathered
   Carvings, Sailor's Skin, Damp Diary, Shavronne's Journal and Arteri's Letter) spawn with `.ot`-matched components,
   read/close via `0x84`/`0x85` and fire `CharacterAudioEvents` lore reactions (not checked live).

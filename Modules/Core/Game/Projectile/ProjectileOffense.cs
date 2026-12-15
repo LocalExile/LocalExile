@@ -15,7 +15,10 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal Game.ArrowDistanceCritical? DistanceCritical { get; init; }
     public bool WeaponAttack { get; init; }
     internal bool FiresWandProjectiles { get; init; }
+    internal bool OwnerAttackProjectile { get; init; }
     internal bool DirectAttackContact { get; init; }
+    internal bool Secondary { get; init; }
+    internal bool FinalSpellRepeat { get; init; }
     public GameServer.Core.Protocol.Instance.Item? SkeletonWeaponContactSource { get; init; }
     /// <summary>Whether an attack hit counts as a projectile attack (false for non-projectile rains and secondary explosions).</summary>
     public bool? ProjectileAttack { get; init; }
@@ -38,6 +41,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal AreaAilments? ConeAilments { get; init; }
     internal AreaAilments? BlindedConeAilments { get; init; }
     internal Game.ForbiddenRiteCast? ForbiddenRite { get; init; }
+    internal Action<SpawnedMonster, double>? CrystalfallContact { get; init; }
     public Penetration.PerType Penetration { get; init; }
     public HitResistances.Mods ResistanceMods { get; init; }
     public int ImpaleChance { get; init; }
@@ -47,6 +51,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public MonsterIgnites.Settings Bleed { get; init; }
     /// <summary>The maim chance an attack's hits can inflict, captured at release; the default maims nothing.</summary>
     public int MaimChance { get; init; }
+    internal int MaimMovementSlowPct { get; init; }
     /// <summary>The poison damage and duration its hits deal, captured at release (MonsterPoisons); the default poisons
     /// nothing.</summary>
     public MonsterPoisons.Settings Poison { get; init; }
@@ -63,6 +68,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     /// <summary>Caustic Arrow's non-stacking caustic ground cloud, spawned at every arrow impact and end (CausticClouds.cs).</summary>
     public sealed record CausticCloudSpec(int Radius, double Duration, double Dps, int ArtVariation);
     public CausticCloudSpec? CausticCloud { get; init; }
+    public CausticCloudSpec? CausticTrail { get; init; }
     public sealed record GroundBladeSpec(int EveryProjectile, int Maximum, long Lifetime);
     public GroundBladeSpec? GroundBlade { get; init; }
     internal Game.UnearthCorpse? Unearth { get; init; }
@@ -88,6 +94,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     }
     internal readonly struct ImpaleModifiers(Game.ImpaleRules rules)
     {
+        readonly int matureEffect = rules.MatureEffectPercent;
         readonly int nonImpaledEffect = rules.NonImpaledEffectPercent;
         // WeaponImpaleRules caps all five percentages at 100.
         readonly byte consumeAll = (byte)rules.ConsumeAllChance;
@@ -96,7 +103,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         readonly byte ignore = (byte)rules.IgnorePhysReductionChance;
         readonly byte overwhelm = (byte)rules.OverwhelmPhysReductionPct;
         internal Game.ImpaleRules WithBase(ImpaleStats.Settings settings) =>
-            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm);
+            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm, matureEffect);
     }
     internal ImpaleModifiers ImpaleMasteries { get; init; }
     internal Game.ImpaleRules ImpaleFor(bool critical) =>
@@ -112,6 +119,8 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal bool FreezingPulseFalloff { get; init; }
     internal int RemainingChainDamagePercent { get; init; }
     internal int CompletedChainDamagePercent { get; init; }
+    internal ProjectileDistanceDamage DistanceDamage { get; init; }
+    internal int CloseArrowHitMorePct { get; init; }
     internal int DamageIncreasePerChain { get; init; }
     internal int DamageIncreasePerRemainingChain { get; init; }
     internal int DamageIncreasePerPreviousHit { get; init; }
@@ -144,6 +153,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public GameServer.Core.Projectiles.ProjectileActorKey? ExcludedTarget { get; init; }
     public bool FarShot { get; init; }
     public bool PointBlank { get; init; }
+    internal int FarArrowHitMorePct { get; init; }
     public double ReturnMultiplier { get; init; } = 1;
     public int DamageMorePerGroundBounce { get; init; }
     public int DamageMoreAfterPierce { get; init; }
@@ -262,11 +272,23 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
 
     static MonsterIgnites.Settings Scale(MonsterIgnites.Settings value, double more) => value.ScaleDamage(more);
 
-    static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value with
+    static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value.ScaleDamage(more);
+}
+
+internal readonly record struct ProjectileDistanceDamage(long FarIncrease, int NearIncrease)
+{
+    internal bool HasIncrease => FarIncrease != 0 || NearIncrease != 0;
+
+    internal static ProjectileDistanceDamage Capture(Func<uint, int> get, bool arrow) =>
+        new((long)get(Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases)
+            + (arrow ? get(Stat.ArrowDamagePlusPctMaxAsDistanceTravelledIncreases) : 0),
+            get(Stat.ProjectileDamagePlusPctMaxBeforeDistanceIncrease));
+
+    internal long IncreasedHit(double distance)
     {
-        Min = value.Min * more, Max = value.Max * more,
-        CriticalMin = value.CriticalMin * more, CriticalMax = value.CriticalMax * more,
-    };
+        double far = Math.Clamp((distance - 35) / 35, 0, 1);
+        return (long)(FarIncrease * far + NearIncrease * (1 - far));
+    }
 }
 
 /// <summary>Claimed once by whichever of a use's projectiles hits first.</summary>

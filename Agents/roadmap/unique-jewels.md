@@ -32,7 +32,7 @@ change.
   Client name, limit and weight rows are not a playable catalogue.
 - No conditional-stat engine: today every non-local mod is applied unconditionally, so "if you have", "recently",
   "on kill", per-charge and threshold mods would be wrong.
-- No passive-tree radius model, so "in Radius" jewels, threshold jewels and node-modifying jewels are not modelled.
+- Check native threshold tooltips and nearby party grants across socket changes.
 - No timeless-jewel (Legion) seed, alternate tree or keystone substitution.
 - Abyss jewels belong in abyss sockets on items and are a separate feature (see the items status).
 - Cluster jewels (expansion sockets, proxy passives and notables) are a separate PR.
@@ -60,9 +60,12 @@ change.
 - Done when every Global row can be created, socketed in an allocated socket, and produces the same final stat keys the
   item tooltip describes; unsupported stat keys are listed rather than silently ignored.
 
-### 3. Conditional unique jewels (40 remaining; The Adorned done)
+### 3. Conditional unique jewels
 
 - The Adorned is implemented as the pilot (ordinary passive sockets only; see above).
+- Hidden Potential (mod 10248) grants 20–25% increased damage per qualified magic item in active equipment.
+  Flasks and jewels are excluded (ReminderText 117), including magic jewels that contribute other passive stats.
+  Check the damage panel live after swapping weapon sets and losing an item's required attributes.
 - Model the condition where it is cheap: per-item counts (Primordial items), per-charge, low/full life, recent kill,
   reserved mana, and per-allocated-node counts.
 - Until a condition is modelled, the server must **not** apply the conditional part: either refuse the jewel in a
@@ -89,7 +92,7 @@ Full classification, mechanics, radius/ring model and reuse notes:
 - **Reuse from timeless:** the `nodeStats` override pattern in `EquipmentStatSources`, the TinyMT32-independent
   per-node stat replacement, the `PassiveTree` geometry (`NodesInRadius`/`NodesInRing`), the passive-jewel
   socket/refusal path and the item-art table.
-- **Missing layers:** skill-scoped threshold consumers; Lioneye's Fall's conditional modifiers without a mapped bow
+- **Missing layers:** Lioneye's Fall's conditional modifiers without a mapped bow
   stat; special mechanics (corpse destruction).
 - **Wiki gap check (2026-10-29):** of the poewiki names this catalogue lacked, Bound By Destiny, Megalomaniac,
   Sublime Vision, The Balance of Terror and Watcher's Eye now have item generation (their encounter drop rates and
@@ -127,10 +130,10 @@ Full classification, mechanics, radius/ring model and reuse notes:
   passive in radius and adds the mapped stats when the attribute total is met. Live: `Combat Focus Cobalt` in socket
   36634 logged `elemental_hit_cannot_roll_fire_damage 1` (60 Int); `Collateral Damage` in socket 60735 logged
   `galvanic_arrow_area_damage_+% 50` and `shrapnel_shot_radius_+% 25` (60 Dex); `Spirited Response` in a spare socket
-  changed mana 2355 -> 2476 from its 10% maximum mana global. Skill-specific consumers remain partial. Unnatural
+  changed mana 2355 -> 2476 from its 10% maximum mana global. See the per-item skill consumer list. Unnatural
   Instinct changed life 5520 -> 5685, mana 2355 -> 2326 and ES 277 -> 285). Lioneye's Fall converts melee and
   melee-weapon stats in its radius to their bow equivalents; conditional modifiers without a mapped bow stat remain.
-- **Order:** skill-specific threshold consumers -> Lioneye's Fall's unmapped conditional modifiers -> the remaining
+- **Order:** Lioneye's Fall's unmapped conditional modifiers -> the remaining
   special mechanics.
 - Done when each group has tests on a small synthetic tree, a dev-created jewel changes only the intended nodes, the
   global mods still apply, and removing the jewel restores the baseline.
@@ -142,7 +145,7 @@ Reference, measurements and live evidence: [timeless-jewels](../docs/game/timele
 - Done: the item data, `/timeless`, the alternate-tree generator, the fixed radius, replacement/addition stats, the
   one-Historic limit, save/load, the live client check, Militant Faith's two random devotion mods on the item, and the
   `DevotionStats` scaling of those mods by `floor(Devotion / 10)`.
-- Remaining: live checks for the implemented keystone effects, the other conqueror keystones, and legacy conquerors.
+- Remaining: check Supreme Grandstanding in co-op, unmapped cluster cells and all five legacy revisions live.
 - Per-Devotion consumers are still missing for curse duration, minions, totems, brands, channelled skills, mana cost
   and shield defences. Future per-node stat overrides are shared with radius unique jewels.
 - Next done point: exercise the conqueror keystones in live combat and retain the existing alternate-tree replacement.

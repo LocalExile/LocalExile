@@ -143,6 +143,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     /// <summary>A file's bytes as they are (tables), uncached.</summary>
     public byte[]? Raw(string path) => read(path);
 
+    internal RawDat? Table(string path) => Get("dat", path, static data => new RawDat(data));
+
     public GroundType? Ground(string? path) => path is null ? null : Get("gt", path, d =>
     {
         var lines = TerrainText.Lines(TerrainText.Decode(d)).Where(l => l.Trim().Length > 0).ToArray();

@@ -14,21 +14,62 @@ public static partial class Game
     /// (<see cref="AreaPopulation.ForInstance"/>). Everything that picks a monster out of "the area's packs" asks here
     /// rather than reading <c>Packs.For(...).Scattered</c>, so the scattered monsters, a strongbox's guards and summons,
     /// an Essence's monster and the like draw from the one set: on a map whose signature list is one single-entry pack
-    /// (Forbidden Woods: Vendigo) they were otherwise all that one variety. A pure function of (area, area hash, seed,
-    /// extra pack kinds), so no two callers can disagree; kept for the instance, as the pool is walked once per draw.
-    /// Null for an area the pack catalog does not know.</summary>
+    /// (Forbidden Woods: Vendigo) they were otherwise all that one variety. The first player to request a draw
+    /// supplies the league's input for the whole instance. Null for an area the pack catalog does not know.</summary>
     public static PackCatalog.AreaPacks? InstancePacks(Player player)
     {
         var layout = player.Layout;
         int extra = ExtraPackKinds(player);
         if (player.Instance is null) return InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
-        var cached = InstancePackCache.TryGetValue(player.Instance, out var hit) ? hit : null;
-        if (cached is not null && cached.AreaId == layout.Id && cached.Hash == layout.Hash && cached.Seed == player.Seed
-            && cached.Extra == extra)
-            return cached.Packs;
-        var packs = InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
-        InstancePackCache.AddOrUpdate(player.Instance, new InstancePackEntry(layout.Id, layout.Hash, player.Seed, extra, packs));
-        return packs;
+        var slot = InstancePackCache.GetOrCreateValue(player.Instance);
+        Lazy<PackCatalog.AreaPacks?> draw;
+        lock (slot)
+        {
+            var key = (layout.Id, layout.Hash, player.Seed, extra, GameEvents.InstancePacks.Revision);
+            if (slot.Draw is null || slot.Key != key)
+            {
+                slot.Key = key;
+                slot.Draw = new(() =>
+                {
+                    if (!HasPackHook(player)) return InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
+                    if (Packs.For(layout.Id) is not { } raw) return null;
+                    var area = GameEvents.RunInstancePacks(player, PopulationSource(player, raw));
+                    return AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(layout.Hash, player.Seed),
+                        PoolSpawnable, null, extra);
+                });
+            }
+            draw = slot.Draw;
+        }
+        // Co-op arrivals share one evaluation. A handler that recursively asks for this draw fails inside its guard.
+        return draw.Value;
+    }
+
+    // Do not let a handler for empty combat areas populate a town or an owned hideout.
+    static bool HasPackHook(Player player) => GameEvents.InstancePacks.Any && !InTown(player)
+        && HideoutCatalog.ByArea(player.Layout.Hash) is null && GameEvents.InstancePacks.For(player).Any();
+
+    // Both arrival paths use the same draw as guards and summons when a hook applies. Without one the planner
+    // still draws on its worker thread and records the pool in its notes.
+    static PackCatalog.AreaPacks? PopulationPacks(Player player)
+    {
+        bool hooked = HasPackHook(player);
+        var area = hooked ? InstancePacks(player) : Packs.For(player.Layout.Id);
+        if (area is null || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) return null;
+        return hooked ? area : PopulationSource(player, area);
+    }
+
+    static PackCatalog.AreaPacks PopulationSource(Player player, PackCatalog.AreaPacks area)
+    {
+        // The Crux of Nothingness has the boss arena only. Its scattered packs belong to the separate maze.
+        if (area.AreaId == "AzmeriLeagueBoss") return area with { Scattered = [], Pool = [] };
+        // A Vaal side area uses its parent's monsters. The hook can replace those too.
+        if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash)
+            && MapRunOf(player)?.ReturnTo is { } vaalOrigin
+            && AreaTransitionCatalog.IdOf(vaalOrigin.Area) is { Length: > 0 } vaalOriginId
+            && Packs.For(vaalOriginId) is { } originPacks
+            && (originPacks.Scattered.Count > 0 || originPacks.Pool.Count > 0))
+            return area with { Scattered = originPacks.Scattered, Pool = originPacks.Pool };
+        return area;
     }
 
     // Kept with its earlier signature for compiled mods.
@@ -46,7 +87,11 @@ public static partial class Game
     static int ExtraPackKinds(Player player) =>
         Math.Max(0, MapModsOf(player)?.Get(Stat.MapAdditionalNumberOfPacksToChoose) ?? 0);
 
-    sealed record InstancePackEntry(string AreaId, ushort Hash, uint Seed, int Extra, PackCatalog.AreaPacks? Packs);
+    sealed class InstancePackEntry
+    {
+        public (string AreaId, ushort Hash, uint Seed, int Extra, long Revision) Key;
+        public Lazy<PackCatalog.AreaPacks?>? Draw;
+    }
 
     static readonly ConditionalWeakTable<InstanceState, InstancePackEntry> InstancePackCache = new();
 
@@ -63,7 +108,10 @@ public static partial class Game
 
     // Plans begun when the area's 0x1d went out (PlanPopulationAhead), one per connection until its 0x7d takes it. A
     // reloaded module starts with none, and its 0x7d plans there.
-    static readonly ConditionalWeakTable<Player, Task<PopulationPlan?>> PopulationsAhead = new();
+    static long PopulationRevision => GameEvents.InstancePacks.Revision + GameHooks.AreaPackScale.Revision + GameHooks.AreaPackDensity.Revision;
+
+    sealed record PendingPopulation(long Revision, Task<PopulationPlan?> Plan);
+    static readonly ConditionalWeakTable<Player, PendingPopulation> PopulationsAhead = new();
 
     /// <summary>Plans the area's packs while the client generates the area (from S→C 0x1d to C→S 0x7d, about as long as
     /// the plan takes), so its 0x7d only creates them. Nothing when the area would get no plan there either.</summary>
@@ -73,10 +121,9 @@ public static partial class Game
             || CaptureTour.Active(CharacterName(player)) || Monsters.Error is not null
             || MapModsOf(player)?.Get(Stat.MapNukeEverything) > 0) return;
         var layout = ArrivalLayout(player).Layout;
-        if (layout.Walkable is null || layout.Id == Sirus.Area
-            || Packs.For(layout.Id) is not { } area || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) return;
-        if (layout.Id == "AzmeriLeagueBoss") area = area with { Scattered = [], Pool = [] };
-        PopulationsAhead.AddOrUpdate(player, Task.Run(() =>
+        long revision = PopulationRevision;
+        if (layout.Walkable is null || layout.Id == Sirus.Area || PopulationPacks(player) is not { } area) return;
+        PopulationsAhead.AddOrUpdate(player, new(revision, Task.Run(() =>
         {
             try { return PlanPopulation(player, layout, area); }
             catch (Exception ex)
@@ -84,7 +131,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] area {layout.Id} monsters: the plan ahead failed, planned on arrival instead: {ex}");
                 return null;
             }
-        }));
+        })));
     }
 
     // The plan made ahead, when it was made for what the area is now: the arrival that 0x7d settled on and the quest
@@ -93,7 +140,7 @@ public static partial class Game
     {
         if (!PopulationsAhead.TryGetValue(player, out var ahead)) return null;
         PopulationsAhead.Remove(player);
-        if (await ahead is not { } plan) return null;
+        if (await ahead.Plan is not { } plan || ahead.Revision != PopulationRevision) return null;
         if (plan.Layout == layout && plan.QuestFlags.SetEquals(player.Character.QuestFlagsSnapshot())) return plan;
         Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} monsters: planned again on arrival ({(plan.Layout == layout ? "quest flags" : "arrival")} changed)");
         return null;
@@ -107,12 +154,27 @@ public static partial class Game
         var questFlags = player.Character.QuestFlagsSnapshot();
         var walkable = layout.Walkable!;
         // Emerge monsters (Gravel Eater, Tide Strider …) are placed waiting and rise near the player (MonsterEmerge.cs).
+        bool taxEncounter = layout.Id == DeathAndTaxes.Area && DeathAndTaxes.Markers(layout.Level?.RoomObjects) is not null;
+        bool maoKunEncounter = layout.Id == MaoKun.Area && MaoKun.FindRoom(layout.Level?.RoomObjects) is not null;
+        bool twilightTemple = layout.Id == TwilightTemple.Area && TwilightTemple.Plan(layout.Level?.RoomObjects).Length > 0;
         var quests = QuestsOf(player);
         bool useWetlandsFallback = false;
         // A boss a quest brings (an NPC that turns into it, a second form, an object's use: Quests.QuestSpawned) is not
         // placed with the area.
+        var vinktar = layout.Id == VinktarSquare.Area ? VinktarSquare.Plan(layout.Level) : null;
+        bool olmec = layout.Id == OlmecsSanctum.Area && OlmecsSanctum.BossPoint(layout.Level?.RoomObjects) is not null;
+        bool cowardsTrial = layout.Id == UniqueMapFloors.CowardsTrial
+            && UniqueMapFloors.BossPoint(layout.Level?.RoomObjects) is not null;
         bool Spawnable(int row) => Monsters.Find(row.ToString()) is { Supported: true } v && Emerges.CanPlace(v)
+            && !(vinktar is not null && (v.Row == VinktarSquare.AvatarRow || VinktarSquare.IsGuardian(v.Row)))
             && !(layout.Id == BossForms.MaelstromArea && v.Id == BossForms.MaelstromSecond)
+            // The Apex Assembly rises once its three arms are augmented (Machinarium.cs).
+            && !Machinarium.HoldsBoss(layout.Id, v.Id)
+            && !(olmec && v.Id == OlmecsSanctum.CentralBoss)
+            && !(cowardsTrial && v.Id == UniqueMapFloors.TrialBoss)
+            && !(taxEncounter && DeathAndTaxes.IsAvatar(v.Id))
+            && !(maoKunEncounter && v.Id == MaoKun.Boss)
+            && !(twilightTemple && TwilightTemple.IsBoss(v.Row))
             && (!quests.QuestSpawned(layout.Id, v.Id) || useWetlandsFallback && v.Id == RyslathaEncounter.Boss);
         // A boss's later form (Abberath2, Shakari2, Malachai's second form, The Depraved Trinity) comes with its fight.
         area = AreaPopulation.LaterForms(area, row => Monsters.Find(row.ToString()) is { } v ? (v.Id, v.Name) : null);
@@ -121,16 +183,7 @@ public static partial class Game
         // The Ashen Fields' boss depends on the character's Act 2 bandit choice (MapBossOverride).
         area = MapBossOverride.Apply(area, Quests.Names(PlayerQuestFlags(player)), row => Monsters.Find(row.ToString())?.Id);
         var notes = new List<string>();
-        // When entering a Vaal side area from a parent area (campaign act or map), prefer that parent's act/map pack
-        // pool over the static VaalArea fallback so Act 6 and map side areas match their parent's monster families.
-        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)
-            && MapRunOf(player)?.ReturnTo is { } vaalOrigin
-            && AreaTransitionCatalog.IdOf(vaalOrigin.Area) is { Length: > 0 } vaalOriginId
-            && Packs.For(vaalOriginId) is { } originPacks
-            && (originPacks.Scattered.Count > 0 || originPacks.Pool.Count > 0))
-            area = area with { Scattered = originPacks.Scattered, Pool = originPacks.Pool };
-        // This instance's draw from the shared map pool, before anything reads the area's packs (a no-op where the
-        // area has no pool, or where the override above emptied it).
+        // A hooked instance has already drawn its pool. ForInstance leaves that draw alone.
         area = AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(layout.Hash, player.Seed), PoolSpawnable, notes,
             ExtraPackKinds(player));
         var placedRooms = new List<AreaPopulation.PlacedRoom>();
@@ -139,6 +192,11 @@ public static partial class Game
         points.AddRange(AreaPopulation.SpawnerPoints(area, objects, row => Monsters.Find(row.ToString())?.Id));
         if (layout.Level?.TileBossSpawners is { Count: > 0 } tileSpawners)
             points.AddRange(AreaPopulation.SpawnerPoints(area, tileSpawners, row => Monsters.Find(row.ToString())?.Id));
+        // Whakawairua Tuahu has a ring of spawners in the arena, not a named mapboss point.
+        if (layout.Id == "MapWorldsStrandUnique" && layout.Level is { } strand)
+            foreach (var obj in strand.RoomObjects)
+                if (obj.Type == "Metadata/Terrain/EndGame/MapShipGraveyardCagan/Objects/BossSpawner")
+                    points.Add(new("mapboss", obj.X, obj.Y, obj.Rotation));
         // A shrine the level generator placed is guarded (ShrineGuards): its own pack rows when the Shrines row names
         // them, else one of the area's packs at that pack's own count. A shrine too close to an entrance or waypoint is not
         // guarded (the 1.0.0d note). The guards are planned with the area's monsters, so an instance keeps them and a
@@ -169,7 +227,7 @@ public static partial class Game
         // scattered packs keep away from them (LabyrinthTrials.TrapClearance); what the room file places stands there:
         // its normal / magic / rare pack points (the Lower Prison trial's plaque platform), its monsters (the Imperial
         // Gardens trial's four Devourers) and its spawners' monsters (LabyrinthTrials.Spawners), rare.
-        var trialRooms = placedRooms.Where(r => r.Objects.Any(o => o.Type is LabyrinthTrials.Plaque or LabyrinthTrials.IntroDoor)).ToList();
+        var trialRooms = placedRooms.Where(r => r.Objects.Any(o => LabyrinthTrials.IsPlaque(o.Type) || o.Type == LabyrinthTrials.IntroDoor)).ToList();
         // Any other room of a generated layout places its pack points the same way: the rooms the layout gives a magic
         // or rare pack of their own (The Chamber of Innocence: twelve magic packs).
         // A sub-area an ExtraTerrainFeatures row adds is that row's world area; the map's population stays out (the
@@ -194,12 +252,19 @@ public static partial class Game
         var layoutDirectMonsters = new List<(string Room, AreaPopulation.RoomPoint Point)>();
         if (layout.Level?.Records is { Count: > 0 } records)
         {
-            var (extraPoints, directMonsters) = AreaPopulation.LayoutRoomPoints(records);
+            var directPacks = area.Direct();
+            // The Precinct's seven exiles share a single named pack marker in the generated boss room.
+            bool precinct = layout.Id == "MapWorldsPrecinct";
+            bool NamedPack(string name) => directPacks.ContainsKey(name) || precinct && name == "mapbossexilepack";
+            var (extraPoints, directMonsters) = AreaPopulation.LayoutRoomPoints(records,
+                precinct ? NamedPack : directPacks.ContainsKey);
             foreach (var ep in extraPoints)
             {
-                if (InFeatureArea(ep.X, ep.Y) || ep.Room is { } r && (capturedSet.Contains(r) || trialSet.Contains(r))) continue;
+                // The captured room index has no directly named pack points, so a captured room still gives those.
+                bool captured = ep.Room is { } cr && capturedSet.Contains(cr) && !NamedPack(ep.Name);
+                if (InFeatureArea(ep.X, ep.Y) || captured || ep.Room is { } r && trialSet.Contains(r)) continue;
                 if (!points.Any(existing => existing.Name == ep.Name && Math.Abs(existing.X - ep.X) <= 3 && Math.Abs(existing.Y - ep.Y) <= 3))
-                    points.Add(ep);
+                    points.Add(precinct && ep.Name == "mapbossexilepack" ? ep with { Name = "mapboss" } : ep);
             }
             layoutDirectMonsters = directMonsters;
         }
@@ -229,7 +294,12 @@ public static partial class Game
                 useWetlandsFallback = true;
         }
         var mapMods = MapModsOf(player);
-        var scale = mapMods?.Packs ?? default;
+        var scale = mapMods?.Packs ?? new AreaPopulation.PackScale(Size: 1);
+        // Alluring side areas promote normal packs without demoting rare packs or the boss.
+        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)
+            && mapMods?.Get(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) is int chance and > 0
+            && (chance >= 100 || new Random(unchecked((int)player.Seed)).Next(100) < chance))
+            scale = scale with { UpgradeToMagic = int.MaxValue };
         int synthesisSize = mapMods?.Get(Stat.MapSynthesisedMonsterPackSizePlusPct) ?? 0;
         if (synthesisSize != 0)
             scale = scale with
@@ -238,8 +308,8 @@ public static partial class Game
                     && pack.Entries.All(member => MonsterModRolls.HasVarietyTag(member.Variety, "synthesised_monster"))
                     ? synthesisSize / 100d : 0,
             };
-        Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0 ? null
-            : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y);
+        // A mod's change to the pack size and the number of magic and rare packs, in a map or outside one.
+        scale = GameHooks.ResolveAreaPackScale(player, scale);
         var localTransitions = layout.AreaTransitions
             .Where(t => t.Transition.TeleportTo is { } target
                 && t.Transition.Feature is null
@@ -248,6 +318,41 @@ public static partial class Game
                 To: layout.Near(t.Transition.TeleportTo!.Value)))
             .Where(t => !InFeatureArea(t.To.X, t.To.Y))
             .ToList();
+        // Dedicated boss subgraphs reached only across a local teleport transition (e.g. Act 1 Warden's Quarters in
+        // 1_1_7_2, Merveil's Lair, Vaal Apex, Dominus rooftop): they hold a boss spawn point and zero generic pack
+        // points of their own, so scattered packs from the parent floor must not flood into them.
+        var packRoomPoints = (layout.Level?.PackRooms ?? [])
+            .SelectMany(r => r.Points)
+            .ToList();
+        var bossOnlySubgraphs = new List<(int X0, int Y0, int X1, int Y1)>();
+        if (localTransitions.Count > 0 && layout.Level?.Records is { Count: > 1 } areaRecords)
+        {
+            foreach (var rec in areaRecords)
+            {
+                if (rec.FeatureWorldArea >= 0 || rec.SubAreaWorldArea >= 0 || rec.Rooms.Count == 0) continue;
+                int x0 = rec.X * 23, y0 = rec.Y * 23, x1 = (rec.X + rec.W) * 23, y1 = (rec.Y + rec.H) * 23;
+                if (layout.SpawnX >= x0 && layout.SpawnY >= y0 && layout.SpawnX < x1 && layout.SpawnY < y1) continue;
+                bool hasLocalArrival = localTransitions.Any(t => t.To.X >= x0 && t.To.Y >= y0 && t.To.X < x1 && t.To.Y < y1);
+                if (!hasLocalArrival) continue;
+                bool hasBossPoint = points.Any(p => p.X >= x0 && p.Y >= y0 && p.X < x1 && p.Y < y1
+                    && AreaPopulation.BossPoint(p.Name) is not null);
+                if (!hasBossPoint) continue;
+                bool hasGenericPackPoint = packRoomPoints.Any(p => p.X >= x0 && p.Y >= y0 && p.X < x1 && p.Y < y1);
+                if (!hasGenericPackPoint)
+                    bossOnlySubgraphs.Add((x0, y0, x1, y1));
+            }
+        }
+        bool InBossOnlySubgraph(int x, int y)
+        {
+            for (int i = 0; i < bossOnlySubgraphs.Count; i++)
+            {
+                var b = bossOnlySubgraphs[i];
+                if (x >= b.X0 && y >= b.Y0 && x < b.X1 && y < b.Y1) return true;
+            }
+            return false;
+        }
+        Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0 && bossOnlySubgraphs.Count == 0 ? null
+            : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y) && !InBossOnlySubgraph(x, y);
         // Sub-area records embedded inside a parent zone (e.g. HideoutForest_Claim inside 1_2_13): reserve any
         // mapboss* points inside their bounds for the sub-area's own WorldAreas.Bosses (Nadia & Aidan) rather than
         // letting the parent zone's boss planner claim them.
@@ -272,7 +377,7 @@ public static partial class Game
         bool isSingleRoomRecipeArena = MapDevices.IsRecipeArea(layout.Hash)
             && !MultiRoomRecipeAreas.Contains(layout.Id)
             && localTransitions.Count == 0;
-        var spawns = AreaPopulation.Plan(area, layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY),
+        var spawns = AreaPopulation.Plan(GameHooks.ResolveAreaPackDensity(player, area), layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY),
             safePoints, points,
             AreaPopulation.PopulationSeed(layout.Hash, player.Seed), Spawnable, notes, scale,
             unassignedAtArrival: isSingleRoomRecipeArena, roomPacks: [.. trialRooms.SelectMany(r => r.Points), .. layoutPacks], shrineGuards: shrineGuards,
@@ -281,7 +386,8 @@ public static partial class Game
             scatterable: scatterable,
             localTransitions: localTransitions,
             additionalPacks: [.. MapScarabPacks.Requests(mapMods, area), .. MapInfluence.Requests(mapMods), .. MapStatMonsters.Requests(mapMods)],
-            ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0,
+            // "Area contains no monsters" (Monstrous Treasure; Vaults of Atziri's display_map_no_monsters).
+            ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0 && mapMods?.Get(Stat.DisplayMapNoMonsters) is not > 0,
             grounds: layout.Level?.Grounds);
         if (subAreaRecords.Count > 0 && ClientTables.Has("WorldAreas"))
         {
@@ -345,8 +451,14 @@ public static partial class Game
         // "Area is inhabited by …" and "Area contains …" map stats (MapInhabitants, AdditionalMonstersFromMapStats).
         if (isMapArea) spawns = MapStatMonsters.Apply(spawns, mapMods, player.Seed, (layout.SpawnX, layout.SpawnY),
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0), notes);
+        // The Synthesis mods' pack upgrades and duplicated rares (MapModExtras.cs).
+        if (isMapArea) spawns = MapSynthesisPacks(spawns, mapMods, player.Seed,
+            (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0));
         // Twinned doubles the area's own bosses, not the shrines' Atlas guards.
         spawns = WithTwinBosses(spawns, mapMods).ToList();
+        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash) && mapMods != null)
+            global::VaalSideAreas.Populate(spawns, mapMods, area.Bosses, MapRunOf(player)?.Area.Level ?? 1,
+                player.Seed, layout);
         if (isMapArea)
         {
             spawns = MapScarabBosses.ReplacePacks(spawns, mapMods, player.Seed,
@@ -354,13 +466,30 @@ public static partial class Game
             MapStatMonsters.AddUnstableTentacleFiends(spawns, mapMods, player.Seed,
                 (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
                     && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
+            MapStatMonsters.AddTotems(spawns, mapMods, player.Seed,
+                (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
+                    && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
             MapStatMonsters.AddSynthesisBoss(spawns, area.Bosses, mapMods, player.Seed, layout.WalkableFor);
         }
+        else if (mapMods?.Get(Stat.MapPacksAreMechanicalTotems) > 0)
+            MapStatMonsters.AddTotems(spawns, mapMods, player.Seed,
+                (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
+                    && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
         spawns.AddRange(MapInfluence.Accompany(player, layout, spawns));
         if (allowRandomLeagues && mapMods?.Get(Stat.MapShrinesHaveStandaloneMapBoss) > 0 && ServerLevels.For(layout.Id, player.Seed) is { } shrineRooms)
             spawns.AddRange(MapScarabBosses.Guards(player,
                 [.. MapShrines.Plan(shrineRooms.RoomObjects, walkable, player.Seed, mapMods).Select(p => (p.X, p.Y))], spawns, layout));
         spawns.AddRange(nests);
+        if (vinktar is not null)
+        {
+            int packId = spawns.Count == 0 ? 1 : spawns.Max(s => s.PackId) + 1;
+            foreach (var guard in vinktar.Guards)
+            {
+                var at = layout.Near((guard.Point.X, guard.Point.Y));
+                spawns.Add(new AreaPopulation.Spawn(guard.Row, at.X, at.Y, MonsterRarity.Unique, "Vinktar guardian")
+                    { PackId = packId++ });
+            }
+        }
         var directPlaced = new HashSet<(int Variety, int X, int Y)>();
         foreach (var chest in QuestsOf(player).Chests(layout.Id).Where(r => r.Guards is not null))
             foreach (var room in placedRooms.Where(r => !trialRooms.Contains(r) && r.Objects.Any(o => o.Type == chest.ChestType)))
@@ -378,6 +507,12 @@ public static partial class Game
             var preplacedCandidates = placedRooms.Where(r => !trialRooms.Contains(r))
                 .SelectMany(r => r.Points.Where(p => p.Name.StartsWith("Metadata/Monsters/", StringComparison.Ordinal)).Select(p => (Room: r.Path, Point: p)))
                 .Concat(layoutDirectMonsters.Where(d => !trialSet.Contains(d.Room) && !capturedSet.Contains(d.Room)));
+            // The Augmented Memory arena has captured monster points but no quest objects, so FitRooms
+            // returns its points without a PlacedRoom. Keep the same room guard allowlist and cell deduplication.
+            if (layout.Id == SyntheteMark.Area)
+                preplacedCandidates = preplacedCandidates.Concat(points
+                    .Where(p => p.Room is not null && capturedSet.Contains(p.Room) && mapRoomMonsters!.ContainsKey(p.Name))
+                    .Select(p => (Room: p.Room!, Point: p)));
             int directPackId = spawns.Count == 0 ? 1 : spawns.Max(s => s.PackId) + 1;
             var roomDirectPackIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var (roomPath, p) in preplacedCandidates)
@@ -453,6 +588,11 @@ public static partial class Game
         {
             ["Metadata/Monsters/Lion/LionMapWolfColdBoss"] = MonsterRarity.Unique,
             ["Metadata/Monsters/Lion/LionMapWolfLightningBoss"] = MonsterRarity.Unique,
+        },
+        // Ulaman's Depths: the pit chamber's Rooms_Boss1/feature_0*.arm places the Consort of the Depths (poewiki: unique).
+        ["AbyssLeagueBoss"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Metadata/Monsters/AbyssTwoLeague/MonolithicSlugDepths"] = MonsterRarity.Unique,
         },
         ["Synthesis_MapGuardian2"] = new(StringComparer.OrdinalIgnoreCase)
         {

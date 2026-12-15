@@ -63,6 +63,8 @@ public static class Penetration
             : this;
     }
 
+    static readonly string[] TargetTotalInputs = ["blocked", "general", "attack_only", "with_weapon", "local_pen", "extra"];
+
     /// <summary>The penetration of one hit: the general stats on every hit, the attack-only ones added for an attack.
     /// The player's and skill's contributions to the same raw penetration stat add, without overwriting either source.</summary>
     public static PerType Of(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog, bool attack,
@@ -83,15 +85,22 @@ public static class Penetration
             : Get(ElementStats[element].Attack) + Get(Stat.BaseAttackDamagePenetratesElementalResistPct);
         long WithWeapon(int element) => !withWeapon ? 0
             : Get(ElementStats[element].Weapons) + Get(Stat.ReduceEnemyElementalResistanceWithWeaponsPct);
-        int Element(int element) => elementalBlocked ? 0 : Project(General(element) + AttackOnly(element)
-            + WithWeapon(element) + Local(ElementStats[element].Local) + Local(Stat.LocalElementalPenetrationPct));
+        int ResolveTarget(int blockedFlag, long general, long attackOnly, long withWep, long localPen, long extra)
+        {
+            int code = blockedFlag != 0 ? 0 : Project(general + attackOnly + withWep + localPen + extra);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("penetration_target_total", code, TargetTotalInputs, [blockedFlag, general, attackOnly, withWep, localPen, extra]), int.MinValue, int.MaxValue);
+        }
+        int Element(int element) => ResolveTarget(elementalBlocked ? 1 : 0, General(element), AttackOnly(element),
+            WithWeapon(element), Local(ElementStats[element].Local), Local(Stat.LocalElementalPenetrationPct));
+        int blocked = elementalBlocked ? 1 : 0;
         return new PerType(
             Element(0), Element(1), Element(2),
-            Project(Get(Stat.ReduceEnemyChaosResistancePct) + Local(Stat.LocalChaosPenetrationPct)
-                + (attack ? Get(Stat.BaseAttackDamagePenetratesChaosResistPct) : 0)),
-            elementalBlocked ? 0 : Project(Get(Stat.ColdPenetrationPctVsChilledEnemies)))
+            ResolveTarget(0, Get(Stat.ReduceEnemyChaosResistancePct),
+                attack ? Get(Stat.BaseAttackDamagePenetratesChaosResistPct) : 0, 0, Local(Stat.LocalChaosPenetrationPct), 0),
+            ResolveTarget(blocked, Get(Stat.ColdPenetrationPctVsChilledEnemies), 0, 0, 0, 0))
         {
-            FireVsBlinded = elementalBlocked ? 0 : Project(Get(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)),
+            FireVsBlinded = ResolveTarget(blocked, Get(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies), 0, 0, 0, 0),
         };
     }
 }

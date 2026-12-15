@@ -13,7 +13,7 @@ public static partial class Game
     internal static Task TickFrigidBondDamage(Player player) =>
         FrigidBondTargets.TryGetValue(player.Area, out var targets)
             ? TickStrongestDots(player, targets, FrigidBondDamage.GetOrCreateValue,
-                (monster, now) => MonsterDotTaken(monster, DamageType.Cold, now), "dies from Frigid Bond")
+                (monster, now) => MonsterDotTaken(monster, DamageType.Cold, now), "dies from Frigid Bond", DamageType.Cold)
             : Task.CompletedTask;
 
     static void ApplyFrigidBondLocked(Player player, LinkSkills.Link link, (int X, int Y) from, (int X, int Y) to,
@@ -46,17 +46,28 @@ public static partial class Game
             if (dps > 0)
             {
                 var damage = FrigidBondDamage.GetOrCreateValue(monster);
-                damage.SetExpiryRate(time, monster.RecipientDebuffRate);
+                if (damage.ExpiryRate != monster.RecipientDebuffRate)
+                    damage.SetExpiryRate(time, monster.RecipientDebuffRate);
                 damage.Renew(time, dps, seconds, source);
                 FrigidBondTargets.GetOrCreateValue(player.Area).Add(id);
             }
             var chill = canChill ? monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, seconds, time,
                 key => PanelStats.Of(key, Get), key => monster.Effects[key], stated: null, coldTakenFromChill: bonechill, owner: 0) : null;
             if (!canChill) monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Chill, source);
-            if (chill is not null) player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
+            if (chill is not null)
+            {
+                RecoverLifeOnNewChillLocked(player, monster, chill, playerStats);
+                player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
+            }
             RecordGlacialCageAuraChill(monster, player.Id, source, time, chill?.Until ?? time,
                 Get(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }
+    }
+
+    static void RetimeFrigidBondDamage(SpawnedMonster monster, double now, double rate)
+    {
+        if (FrigidBondDamage.TryGetValue(monster, out var damage))
+            damage.SetExpiryRate(now, rate);
     }
 
     static double ColdSpellDamageOverTime(IReadOnlyDictionary<uint, int> skill, Func<uint, int> get)
@@ -65,13 +76,15 @@ public static partial class Game
         if (basis <= 0 || DamageStats.Prohibited(DamageType.Cold, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct) + get(Stat.ElementalDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct) + get(Stat.AreaDamagePlusPct)
+            + get(Stat.DamageOverTimePlusPctWithSpells)
             + (get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(get) : 0);
         double more = WintertideDotSupportMore.Aggregate(1.0, (factor, name) =>
             factor * Math.Max(0, 1 + BrandStat(skill, name) / 100d));
-        double dotMultiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
+        double dotMultiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)
+            + get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
         return basis * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
-            * DamageStats.SkillDotMore(DamageType.Cold, get);
+            * Game.SupportedDotMore(DamageType.Cold, get, lifetap: false);
     }
 
     static bool InsideBondBeam((int X, int Y) at, (int X, int Y) from, (int X, int Y) to, int radius)

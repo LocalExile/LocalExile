@@ -5,6 +5,9 @@ public static partial class Game
 {
     public const int ChampionFortitudeRadius = 40;
     public const int KingmakerAuraRadius = 30;
+    // BuffTemplates row 286 (NearbyAlliesCannotBeSlowedUnique__1): AuraRadius = 50, BuffDefinitions row 1291.
+    public const int GarbActionSpeedFloorRadius = 50;
+    const ushort GarbActionSpeedFloorBuffRow = 1291;
 
     public readonly record struct KingmakerAura(int Fortify, bool Culling, int CritMulti, int Iir, int Radius = KingmakerAuraRadius)
     {
@@ -17,6 +20,9 @@ public static partial class Game
     static readonly RuleTable<FortificationSession, PermanentPresentation> PresentedPermanent = new();
     static readonly RuleTable<Item, CachedItemKingmaker> ItemKingmakers = new();
     static readonly RuleTable<Player, CachedOwnKingmaker> OwnKingmakerCache = new();
+    static readonly RuleTable<Item, CachedItemGarb> ItemGarbAuras = new();
+    static readonly RuleTable<Player, CachedOwnGarb> OwnGarbCache = new();
+    static readonly RuleTable<Player, PresentedActionSpeedFloor> PresentedGarbFloor = new();
 
     sealed class PermanentPresentation
     {
@@ -39,6 +45,235 @@ public static partial class Game
         public int InactiveCount;
         public ModCatalog? Mods;
         public KingmakerAura Aura;
+    }
+
+    sealed class CachedItemGarb(ModCatalog mods, bool grants)
+    {
+        public readonly ModCatalog Mods = mods;
+        public readonly bool Grants = grants;
+    }
+
+    sealed class CachedOwnGarb
+    {
+        public PlayerInventories? Items;
+        public long Changes;
+        public HashSet<uint>? Inactive;
+        public int InactiveCount;
+        public ModCatalog? Mods;
+        public bool Grants;
+    }
+
+    sealed class PresentedActionSpeedFloor
+    {
+        public uint? Source;
+        public GameArea? Area;
+    }
+
+    static bool ReadGarbActionSpeedFloor(Item item, ModCatalog mods)
+    {
+        if (item.Mods.Count == 0) return false;
+        if (ItemGarbAuras.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods))
+            return cached.Grants;
+        bool grants = false;
+        foreach (var mod in item.Mods)
+        {
+            if (mods.ByHash(mod.Hash) is not { } row) continue;
+            for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
+                if (row.Stats[s].Id == Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase && mod.Values[s] != 0)
+                {
+                    grants = true;
+                    break;
+                }
+            if (grants) break;
+        }
+        ItemGarbAuras.AddOrUpdate(item, new CachedItemGarb(mods, grants));
+        return grants;
+    }
+
+    static GolemState.Golem? LiveAnimatedGuardianWithGarbLocked(Player player)
+    {
+        if (player.Summons.GuardianEquipment.Count == 0) return null;
+        GolemState.Golem? ag = null;
+        foreach (var g in player.Summons.Fighters.Values)
+            if (g.Definition.Kind == "AnimatedGuardian" && !g.Monster.Dead && g.Monster.Life > 0)
+            {
+                ag = g;
+                break;
+            }
+        if (ag is null) return null;
+        var mods = ItemsFor(player).Mods;
+        foreach (var item in player.Summons.GuardianEquipment.Values)
+            if (ReadGarbActionSpeedFloor(item, mods))
+                return ag;
+        return null;
+    }
+
+    static bool OwnEquippedGarbActionSpeedFloorLocked(Player player)
+    {
+        var items = ItemsOf(player);
+        var mods = ItemsFor(player).Mods;
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        int inactiveCount = inactive?.Count ?? 0;
+        long changes = items.Changes;
+        var entry = OwnGarbCache.GetOrCreateValue(player);
+        if (ReferenceEquals(entry.Items, items) && entry.Changes == changes
+            && ReferenceEquals(entry.Inactive, inactive) && entry.InactiveCount == inactiveCount
+            && ReferenceEquals(entry.Mods, mods))
+            return entry.Grants;
+
+        bool grants = false;
+        foreach (byte row in ItemModStats.EquipmentRows)
+        {
+            foreach (var placed in items.Items(row))
+                if ((inactive is null || !inactive.Contains(placed.Id)) && ReadGarbActionSpeedFloor(placed.Item, mods))
+                {
+                    grants = true;
+                    break;
+                }
+            if (grants) break;
+        }
+
+        entry.Items = items;
+        entry.Changes = changes;
+        entry.Inactive = inactive;
+        entry.InactiveCount = inactiveCount;
+        entry.Mods = mods;
+        entry.Grants = grants;
+        return grants;
+    }
+
+    static ActiveCompanion? LiveCompanionWithGarbLocked(Player player) =>
+        player.Companion is { ActionSpeedFloorAura: true } c && !c.Monster.Dead && c.Monster.Life > 0 ? c : null;
+
+    public static ActionSpeedFloorShare? OwnActionSpeedFloorShareLocked(Player player, double now)
+    {
+        if (player.PlayerLife == 0 || InTown(player)) return null;
+        bool own = OwnEquippedGarbActionSpeedFloorLocked(player);
+        var ag = LiveAnimatedGuardianWithGarbLocked(player);
+        var comp = LiveCompanionWithGarbLocked(player);
+        if (!own && ag is null && comp is null) return null;
+        return new(own, GarbActionSpeedFloorRadius,
+            ag is not null ? ag.Monster.Walk.Position(now) : null,
+            own ? player.Walk.Position(now) : null,
+            comp is not null ? comp.Monster.Walk.Position(now) : null);
+    }
+
+    internal static void UpdateActionSpeedFloorShareLocked(Player player, double now)
+    {
+        var next = player.Closed || player.LeavingArea ? null : OwnActionSpeedFloorShareLocked(player, now);
+        var previous = player.ActionSpeedFloor;
+        if (next == previous) return;
+        player.ActionSpeedFloor = next;
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                PresentNearby(peer);
+    }
+
+    public static uint? SelfAllyActionSpeedFloorSourceLocked(Player player, double now)
+    {
+        if (player.PlayerLife == 0 || InTown(player)) return null;
+        var peers = player.Instance?.PlayersExcept(player.Id);
+        var comp = LiveCompanionWithGarbLocked(player);
+        if (player.Summons.GuardianEquipment.Count == 0 && comp is null && (peers is null || peers.Length == 0)) return null;
+        var here = player.Walk.Position(now);
+        if (LiveAnimatedGuardianWithGarbLocked(player) is { } ag
+            && Dist(here, ag.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
+            return ag.Id;
+        if (comp is not null && Dist(here, comp.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
+            return comp.EntityId;
+        if (peers is not null)
+            for (int i = 0; i < peers.Length; i++)
+            {
+                var peer = peers[i];
+                if (peer.PlayerLife == 0 || peer.ActionSpeedFloor is not { } share) continue;
+                if (share.OwnAura && Dist(here, peer.Walk.Position(now)) <= share.Radius)
+                    return peer.Id;
+                if (share.AnimatedGuardianAt is { } peerAg && Dist(here, peerAg) <= share.Radius)
+                    return peer.Id;
+                if (share.CompanionAt is { } peerComp && Dist(here, peerComp) <= share.Radius)
+                    return peer.Id;
+            }
+        return null;
+    }
+
+    public static uint? AllyActionSpeedFloorSourceLocked(Player player, GolemState.Golem? golem,
+        (int X, int Y) allyAt, double now) =>
+        AllyActionSpeedFloorSourceLocked(player, golem, allyAt, now, excludeEntityId: 0);
+
+    public static uint? AllyActionSpeedFloorSourceLocked(Player player, GolemState.Golem? golem,
+        (int X, int Y) allyAt, double now, uint excludeEntityId)
+    {
+        if (player.PlayerLife == 0 || InTown(player)) return null;
+        if (OwnEquippedGarbActionSpeedFloorLocked(player)
+            && Dist(allyAt, player.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
+            return player.Id;
+        if (LiveAnimatedGuardianWithGarbLocked(player) is { } ag && !ReferenceEquals(ag, golem)
+            && Dist(allyAt, ag.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
+            return ag.Id;
+        if (LiveCompanionWithGarbLocked(player) is { } comp && comp.EntityId != excludeEntityId
+            && Dist(allyAt, comp.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
+            return comp.EntityId;
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+            {
+                if (peer.PlayerLife == 0 || peer.ActionSpeedFloor is not { } share) continue;
+                if (share.OwnAura && Dist(allyAt, peer.Walk.Position(now)) <= share.Radius)
+                    return peer.Id;
+                if (share.AnimatedGuardianAt is { } peerAg && Dist(allyAt, peerAg) <= share.Radius)
+                    return peer.Id;
+                if (share.CompanionAt is { } peerComp && Dist(allyAt, peerComp) <= share.Radius)
+                    return peer.Id;
+            }
+        return null;
+    }
+
+    static Task SendActionSpeedFloor(Player player)
+    {
+        double now = AreaTime(player);
+        var comp = LiveCompanionWithGarbLocked(player);
+        if (player.Connection.PlayerSent && (player.ActionSpeedFloor is not null
+            || player.Summons.GuardianEquipment.Count > 0 || comp is not null || OwnEquippedGarbActionSpeedFloorLocked(player)))
+            UpdateActionSpeedFloorShareLocked(player, now);
+        bool hadPresented = PresentedGarbFloor.TryGetValue(player, out var presented) && presented.Source is not null;
+        var peers = player.Instance?.PlayersExcept(player.Id);
+        if (!hadPresented && player.Summons.GuardianEquipment.Count == 0 && comp is null
+            && (peers is null || peers.Length == 0 || !peers.Any(p => p.PlayerLife > 0 && p.ActionSpeedFloor is not null)))
+            return Task.CompletedTask;
+
+        uint? source = !CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired
+            ? null : SelfAllyActionSpeedFloorSourceLocked(player, now);
+        uint? oldSource = presented?.Source;
+        bool sameArea = presented is not null && ReferenceEquals(presented.Area, player.Area);
+        if (oldSource == source && (source is null || sameArea)) return Task.CompletedTask;
+
+        if (oldSource is uint previous && sameArea)
+            player.Area.Buffs.Clear(player.Id, GarbActionSpeedFloorBuffRow, previous);
+        if (source is uint next)
+        {
+            presented ??= PresentedGarbFloor.GetOrCreateValue(player);
+            presented.Source = next;
+            presented.Area = player.Area;
+            player.Area.Buffs.Set(player.Id, new(GarbActionSpeedFloorBuffRow, next));
+        }
+        else if (presented is not null)
+        {
+            presented.Source = null;
+            presented.Area = null;
+            PresentedGarbFloor.Remove(player);
+        }
+
+        if ((oldSource is not null) != (source is not null) && !player.Closed && !player.LeavingArea)
+        {
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            MarkPlayerStats(player, PlayerStatStep.TailCritical);
+            if (!player.Frames.Running)
+            {
+                var stats = CharacterPlayerStats(player);
+                player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault));
+                player.ApplyMovementSpeedAt(now);
+            }
+        }
+        return Task.CompletedTask;
     }
 
     static KingmakerAura ReadKingmaker(Item item, ModCatalog mods)
@@ -133,6 +368,17 @@ public static partial class Game
         return aura;
     }
 
+    static KingmakerAura PeerKingmakerAt(FortificationShare share, (int X, int Y) ownerAt, (int X, int Y) recipient)
+    {
+        KingmakerAura aura = Dist(recipient, ownerAt) <= share.KingmakerRadius
+            ? new(share.KingmakerFortify, share.KingmakerCulling, share.KingmakerCritMulti, share.KingmakerIir, share.KingmakerRadius)
+            : default;
+        var ag = share.GuardianKingmaker;
+        if (share.AnimatedGuardianAt is { } guardian && Dist(recipient, guardian) <= ag.Radius)
+            aura = MergeKingmaker(aura, new(ag.Fortify, ag.Culling, ag.CritMulti, ag.Iir, ag.Radius));
+        return aura;
+    }
+
     static bool HasGuardianOrPeerFortificationAura(Player player)
     {
         if (player.PlayerLife == 0) return false;
@@ -166,12 +412,7 @@ public static partial class Game
                 var peerPos = peer.Walk.Position(now);
                 if (share.ChampionFortification > 0 && Dist(here, peerPos) <= share.ChampionRadius)
                     championFort = Math.Max(championFort, share.ChampionFortification);
-                bool peerKm = share.KingmakerFortify > 0 || share.KingmakerCulling || share.KingmakerCritMulti > 0 || share.KingmakerIir > 0;
-                if (!peerKm) continue;
-                bool inRange = Dist(here, peerPos) <= share.KingmakerRadius
-                    || share.AnimatedGuardianAt is { } peerAg && Dist(here, peerAg) <= share.KingmakerRadius;
-                if (inRange)
-                    km = MergeKingmaker(km, new(share.KingmakerFortify, share.KingmakerCulling, share.KingmakerCritMulti, share.KingmakerIir));
+                km = MergeKingmaker(km, PeerKingmakerAt(share, peerPos, here));
             }
 
         return new(championFort, km.Fortify, km.Culling, km.CritMulti, km.Iir);
@@ -192,6 +433,7 @@ public static partial class Game
         var ally = allyOverride ?? (skipPeerShare ? default : SelfAllyFortificationBonusLocked(player, now));
         int minimumOverride = Math.Max(hasChampionFortitude ? maximum : 0, ally.ChampionFortification);
         var value = session.Read(now, addedMax, ally.KingmakerFortify, minimumOverride);
+        if (!skipPeerShare) session.State.SetRecoveryFloors(now, ally.KingmakerFortify, minimumOverride);
         int above20 = Math.Max(0, value.Current - 20);
         int speed = above20 * GetStat(Stat.AttackSpeedPlusPctPerFortificationAbove20);
         int defenceMore = above20 * GetStat(Stat.ArmourEvasionRatingPlusPctFinalPerFortificationAbove20);
@@ -222,11 +464,13 @@ public static partial class Game
         }
         var ownKm = OwnEquippedKingmakerLocked(player);
         var (ag, agKm) = LiveAnimatedGuardianKingmakerLocked(player);
-        var combined = ag is not null && agKm.Active ? MergeKingmaker(ownKm, agKm) : ownKm;
         (int X, int Y)? agPos = ag is not null && agKm.Active ? ag.Monster.Walk.Position(now) : null;
-        if (championFort <= 0 && !combined.Active) return null;
-        return new(championFort, ChampionFortitudeRadius, combined.Fortify, combined.Culling,
-            combined.CritMulti, combined.Iir, KingmakerAuraRadius, agPos);
+        if (championFort <= 0 && !ownKm.Active && agPos is null) return null;
+        return new(championFort, ChampionFortitudeRadius, ownKm.Fortify, ownKm.Culling, ownKm.CritMulti,
+            ownKm.Iir, ownKm.Radius, agPos)
+        {
+            GuardianKingmaker = (agKm.Fortify, agKm.Culling, agKm.CritMulti, agKm.Iir, agKm.Radius),
+        };
     }
 
     public static Dictionary<uint, int> FortificationAllyPlayerStats(Player player, Dictionary<uint, int> stats)
@@ -246,13 +490,17 @@ public static partial class Game
         int minionLifePct = minionLifeShare != 0
             ? (int)Math.Clamp((long)GetStat(Stat.MinionMaximumLifePlusPct) * minionLifeShare / 100, int.MinValue, int.MaxValue)
             : 0;
+        bool allyActionFloor = GetStat(Stat.ActionSpeedCannotBeReducedBelowBase) == 0
+            && SelfAllyActionSpeedFloorSourceLocked(player, now) is not null;
 
         if (!countsChanged && !ally.KingmakerCulling && ally.KingmakerCritMulti == 0 && ally.KingmakerIir == 0
-            && extraAttackSpeed == 0 && suppression == 0 && minionLifePct == 0 && recovery == 0)
+            && extraAttackSpeed == 0 && suppression == 0 && minionLifePct == 0 && recovery == 0 && !allyActionFloor)
             return stats;
 
         var next = new Dictionary<uint, int>(stats);
         if (countsChanged) AddFortificationCounts(new PlainStatMap(next), eval.Value);
+        if (allyActionFloor)
+            next[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
         if (ally.KingmakerCulling)
             next[Stat.KillEnemyOnHitIfUnder10PctLife] = Math.Max(next.GetValueOrDefault(Stat.KillEnemyOnHitIfUnder10PctLife), 1);
         if (ally.KingmakerCritMulti != 0)
@@ -308,17 +556,59 @@ public static partial class Game
                 var peerPos = peer.Walk.Position(now);
                 if (share.ChampionFortification > 0 && Dist(minionAt, peerPos) <= share.ChampionRadius)
                     championFort = Math.Max(championFort, share.ChampionFortification);
-                bool peerKm = share.KingmakerFortify > 0 || share.KingmakerCulling || share.KingmakerCritMulti > 0 || share.KingmakerIir > 0;
-                if (peerKm && (Dist(minionAt, peerPos) <= share.KingmakerRadius
-                    || share.AnimatedGuardianAt is { } peerAg && Dist(minionAt, peerAg) <= share.KingmakerRadius))
-                    km = MergeKingmaker(km, new(share.KingmakerFortify, share.KingmakerCulling, share.KingmakerCritMulti, share.KingmakerIir));
+                km = MergeKingmaker(km, PeerKingmakerAt(share, peerPos, minionAt));
             }
 
         return new(championFort, km.Fortify, km.Culling, km.CritMulti, km.Iir);
     }
 
+    sealed class VigilFortification { public double Until; }
+    static readonly RuleTable<GolemState.Golem, VigilFortification> VigilFortifications = new();
+
+    // The Vigil is a timed grant at the hit, not an aura that follows the attacker.
+    static void FortifyVigilAlliesLocked(Player player, int seconds, double now)
+    {
+        var origin = player.Walk.Position(now);
+        void FortifyMinions(Player owner, double at)
+        {
+            foreach (var minion in owner.Golems.All.Values.Concat(owner.Summons.Fighters.Values)
+                .Concat(owner.Reservations.Fighters.Values))
+            {
+                if (minion.Monster.Dead || Dist(origin, minion.Monster.Walk.Position(at)) > GuardianShareRadius) continue;
+                var buff = VigilFortifications.GetOrCreateValue(minion);
+                buff.Until = Math.Max(buff.Until, at + seconds);
+            }
+        }
+        FortifyMinions(player, now);
+        if (HumanPartyMembers(player) is not { } party) return;
+        var area = player.Area;
+        foreach (var peer in party)
+        {
+            if (!IsAlliedAreaPeer(player, peer) || peer.PlayerLife == 0) continue;
+            int epoch = peer.IncomingHitEpoch;
+            ProjectilesFor(player).Enqueue(async () =>
+            {
+                using (ProjectileMutation(peer, advance: false))
+                {
+                    if (!CurrentGameWork || !ReferenceEquals(peer.Area, area) || !IsAlliedAreaPeer(player, peer)
+                        || peer.PlayerLife == 0 || peer.IncomingHitEpoch != epoch) return;
+                    double at = AreaTime(peer);
+                    FortifyMinions(peer, at);
+                    if (Dist(origin, peer.Walk.Position(at)) > GuardianShareRadius) return;
+                    var stats = CharacterPlayerStats(peer);
+                    if (!FortificationOf(peer).GrantFromAlly(at, seconds, stats.GetValueOrDefault)) return;
+                    EnsureFortificationPools(peer);
+                    AfterFortificationGainLocked(peer, stats);
+                }
+                await SendFortification(peer);
+            });
+        }
+    }
+
     public static int MinionFortificationStacksLocked(Player player, GolemState.Golem? golem, (int X, int Y) minionAt, double now)
     {
+        if (golem is not null && VigilFortifications.TryGetValue(golem, out var buff) && now < buff.Until)
+            return FortificationState.BaseMaximum;
         var ally = MinionAllyFortificationLocked(player, golem, minionAt, now);
         int kingmaker = Math.Min(FortificationState.BaseMaximum, ally.KingmakerFortify);
         return Math.Max(kingmaker, ally.ChampionFortification);
@@ -334,9 +624,10 @@ public static partial class Game
     }
 
     public static IReadOnlyDictionary<uint, int>? WithStrikeFortifySkillStat(IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skillStats, bool strike)
+        IReadOnlyDictionary<uint, int>? skillStats, bool strike, bool cleave = false)
     {
-        if (!strike || GolemStat(playerStats, Stat.StrikeSkillsFortifyOnHit) == 0
+        if (!(strike && GolemStat(playerStats, Stat.StrikeSkillsFortifyOnHit) != 0
+                || cleave && GolemStat(playerStats, Stat.CleaveFortifyOnHit) != 0)
             || (skillStats is not null && GolemStat(skillStats, FortificationSession.OnMeleeHit) != 0))
             return skillStats;
         var copy = skillStats is not null ? new Dictionary<uint, int>(skillStats) : new Dictionary<uint, int>();

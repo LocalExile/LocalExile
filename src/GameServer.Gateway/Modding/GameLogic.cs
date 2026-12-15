@@ -2,11 +2,21 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
+using GameServer.Data.Terrain.Generation;
 
 /// <summary>What the framework asks of the game. The <c>Game</c> module (Modules/Core/Game) gives it when it loads: the Gateway holds the
 /// connections, the state and the saves, and the module the rules. Agents/docs/dev/modules.md.</summary>
 public interface IGameLogic
 {
+    /// <summary>The registering module's lifetime, used to recognize replacement of the active rules.</summary>
+    IModuleLifetime? Lifetime => null;
+
+    /// <summary>Adjust the incoming ailment limit using the target's current stats.</summary>
+    int AilmentLimit(PlayerElementalAilments.Kind kind, int limit, Func<uint, int> get) => limit;
+
+    /// <summary>Collects additional exits and quest objects for the generated area.</summary>
+    void AddGeneratedObjects(string area, TerrainCache files, GenerationResult layout,
+        List<PlacedExit> exits, List<PlacedTileObject> questObjects) { }
     /// <summary>Validate an imported character's native progress against this game's rules, without saving it.</summary>
     void ValidateImportedBuild(GameServer.Core.Accounts.Character character, CharacterSaves.Save save) { }
     /// <summary>Claim this already active area's player updates after entry or game replacement.</summary>
@@ -18,6 +28,8 @@ public interface IGameLogic
     void WritingWorldDelta(Player player, IReadOnlyList<AreaDelta.Record> delta) { }
     /// <summary>Prepare immutable item-value rules for this game generation, or null for the existing calculation.</summary>
     ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) => null;
+    /// <summary>Whether an item's own implicit modifiers are ignored when aggregating its stats.</summary>
+    bool IgnoreItemImplicits(Item item, ModCatalog mods) => false;
     /// <summary>Stats an item gives beyond its modifiers' own values, worked out by a game rule from the item (its
     /// quality, say), each marked local or not; null when there are none. Unconditional. A rule that remembers its answer
     /// keys it by the item (immutable), the mod catalog and <c>GameEvents.ItemExtraMods.Revision</c>.</summary>

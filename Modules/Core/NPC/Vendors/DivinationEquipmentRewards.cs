@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 static class DivinationEquipmentRewards
@@ -5,6 +6,12 @@ static class DivinationEquipmentRewards
     internal sealed record Rule(ItemInfluence Influences, int RandomInfluences, string Affix, bool Fractured,
         int Links, int Implicits, bool Unidentified, int Modifiers, string Special);
     internal sealed record Member(string Kind, string Id, string Base, int Weight);
+
+    static readonly string[] CircleOfFearHeraldMods =
+    [
+        "HeraldBonusIceReservationEfficiency__", "HeraldBonusIceColdDamage", "HeraldBonusIceEffect_",
+        "HeraldBonusMaxColdResist__", "HeraldBonusColdResist",
+    ];
 
     internal static Dictionary<string, Rule> LoadRules() => GameData.Store!.LoadRows("divination_reward_rules", "card_id")
         .ToDictionary(r => (string)r["card_id"]!, r =>
@@ -35,7 +42,7 @@ static class DivinationEquipmentRewards
     }
 
     internal static Item? Apply(Item item, ItemCatalog.BaseType type, DivinationRewards.Reward reward, Rule rule,
-        ItemCatalog items, ItemRolls rolls, Random random)
+        ItemCatalog items, ItemRolls rolls, Random random, bool hardMode)
     {
         var influence = rule.Influences;
         var available = Enum.GetValues<ItemInfluence>().Where(i => i != ItemInfluence.None && !influence.HasFlag(i)).ToList();
@@ -81,7 +88,11 @@ static class DivinationEquipmentRewards
             var original = items.Mods.ById("MagicUtilityFlasksAlwaysApplyUnique__1");
             var replacement = items.Mods.ById("MutatedUniqueBelt43MagicUtilityFlasksAlwaysApplyRightmost");
             if (original is null || replacement is null || !item.Mods.Any(m => m.Hash == original.Hash)) return null;
-            item = item with { Mods = [.. item.Mods.Select(m => m.Hash == original.Hash ? replacement.Roll(m.Section, random) : m)] };
+            item = item with
+            {
+                Foulborn = true,
+                Mods = [.. item.Mods.Select(m => m.Hash == original.Hash ? replacement.Roll(m.Section, random) : m)],
+            };
         }
         if (rule.Special == "corrupted_blood")
         {
@@ -119,6 +130,19 @@ static class DivinationEquipmentRewards
             }
             item = item with { Synthesised = true, Mods = [.. chosen.Select(m => m.Roll(ModSection.Implicit, random)),
                 .. item.Mods.Where(m => m.Section != ModSection.Implicit)] };
+            if (reward.Card == "Metadata/Items/DivinationCards/DivinationCardWintersEmbrace")
+            {
+                var heraldMods = CircleOfFearHeraldMods.Select(items.Mods.ById).OfType<ModCatalog.Mod>().ToArray();
+                if (heraldMods.Length != CircleOfFearHeraldMods.Length) return null;
+
+                int first = random.Next(heraldMods.Length);
+                int second = random.Next(heraldMods.Length - 1);
+                if (second >= first) second++;
+
+                item = item with { Mods = [.. item.Mods.Where(mod => mod.Section != ModSection.Explicit
+                    || !heraldMods.Any(herald => herald.Hash == mod.Hash)),
+                    heraldMods[first].Roll(ModSection.Explicit, random), heraldMods[second].Roll(ModSection.Explicit, random)] };
+            }
         }
         if (rule.Special == "elder_guardian")
         {
@@ -128,13 +152,22 @@ static class DivinationEquipmentRewards
         }
         if (rule.Special == "delirium")
         {
+            const int layers = 5;
+            // Active 3.29 Delirium reward types (matching DeliriumMirrorEncounter.MirrorRewardPool; excludes retired Abyss=7, Generic=18, Talismans=19, Incubators=22 and includes Delirium=25).
+            ReadOnlySpan<int> rewards = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 17, 20, 23, 24, 25];
             if (items.Mods.ById("MapDeliriumEverywhere") is not { } delirium
-                || items.Mods.ById("AfflictionMapReward1__") is not { } rewards) return null;
+                || items.Mods.ById("AfflictionMapDeliriumStacks") is not { } stacks) return null;
+            var slots = ClientTables.TableOrEmpty("AfflictionRewardMapMods").Take(layers)
+                .Select(row => items.Mods.Row(row.Int("ModsKey"))).OfType<ModCatalog.Mod>().ToArray();
+            if (slots.Length != layers) return null;
+            int[] chosen = new int[layers];
+            for (int i = 0; i < layers; i++) chosen[i] = rewards[random.Next(rewards.Length)] + 1;
             item = item with { Mods = [.. item.Mods,
                 delirium.With(ModSection.Implicit, [random.Next(1, int.MaxValue), 0], random),
-                rewards.With(ModSection.Enchant, [5], random)] };
+                stacks.With(ModSection.Enchant, [20 * layers], random),
+                .. slots.Select((slot, i) => slot.With(ModSection.Enchant, [chosen[i]], random))] };
         }
-        if (rule.Special == "blueprint") return DivinationBlueprintRewards.Create(item, type, random);
+        if (rule.Special == "blueprint") return DivinationBlueprintRewards.Create(item, type, random, hardMode);
         return item;
     }
 

@@ -92,14 +92,14 @@ public static partial class Game
     }
 
     /// <summary>
-    /// Triggered-spell hook (called in <c>TriggeredPayloads.cs</c> <c>PrepareTriggeredPayload</c> when
-    /// <c>brandOrigin is null</c>): if the player has active Triggerbots and the skill is an eligible triggered
-    /// spell, prepares the payload from each Triggerbot's position. The caller pays for the first cast and
+    /// Prepares the payload of an eligible triggered spell from each active Triggerbot when the trigger
+    /// can replace the spell's default origin. The caller pays for the first cast and
     /// commits the shared cooldown. The second cast pays its own skill cost without using another cooldown.
     /// </summary>
     public static bool TryWrapTriggerbotsPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, SpawnedMonster? brandedTarget, uint triggerTarget,
-        out Action? release, bool allowDead = false)
+        out Action? release, bool allowDead = false, TriggerSourceFamily family = TriggerSourceFamily.Spell,
+        TriggerPayloadOptions? options = null)
     {
         release = null;
         if (!HasActiveTriggerbots(player)) return false;
@@ -113,11 +113,27 @@ public static partial class Game
         var positions = TriggerbotPositions(player, now);
         if (positions.Count == 0) return false;
 
+        // A triggerbot-wrapped release must apply a one-shot cooldown recovery callback once, not once per bot.
+        TriggerPayloadOptions? singleOptions = options;
+        if (options?.FrostblinkRecovery is { } recovery)
+        {
+            bool applied = false;
+            singleOptions = options with
+            {
+                FrostblinkRecovery = bonus =>
+                {
+                    if (applied) return;
+                    applied = true;
+                    recovery(bonus);
+                },
+            };
+        }
         var releases = new List<Action>(positions.Count);
         foreach (var pos in positions)
         {
             var single = PrepareTriggeredPayload(player, session, id, aim, current,
-                brandOrigin: pos, brandedTarget: brandedTarget, triggerTarget: triggerTarget, allowDead: allowDead);
+                brandOrigin: pos, brandedTarget: brandedTarget, triggerTarget: triggerTarget, allowDead: allowDead,
+                family: family, options: singleOptions);
             if (single is not null) releases.Add(single);
         }
         if (releases.Count == 0) return false;
@@ -200,7 +216,7 @@ public static partial class Game
                         var (tx, ty) = NextToPlayer(player, 0, bot.Id);
                         bot.Monster.Walk = player.NewMonsterWalk(bot.Id, tx, ty, bot.Monster.Walk.Speed, 0, false);
                         bot.MoveOrderAt = now;
-                        (orders ??= []).Add((bot.Id, InstanceProtocol.Teleport(bot.Id, tx, ty)));
+                        (orders ??= []).Add((bot.Id, InstanceProtocol.Teleport(bot.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ)));
                         continue;
                     }
                     if (now - bot.MoveOrderAt < 0.25) continue;

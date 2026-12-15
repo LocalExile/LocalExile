@@ -8,14 +8,27 @@
 /// </summary>
 public static class AttackTiming
 {
+    static readonly string[] WindowInputs = ["now", "next", "seconds"],
+        ContactInputs = ["seconds", "contact", "offset", "early"];
+
     /// <summary>How early a use may arrive, as a fraction of the attack time.</summary>
     public const double EarlyAllowance = 0.25;
 
     /// <summary>Whether a use at <paramref name="now"/> may start an attack whose previous one was at <paramref name="next"/>.</summary>
-    public static bool Ready(double now, double next, double seconds) => now >= next - seconds * EarlyAllowance;
+    public static bool Ready(double now, double next, double seconds)
+    {
+        bool code = now >= next - seconds * EarlyAllowance;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("attack_timing_early_ready", code ? 1 : 0, WindowInputs, [now, next, seconds]) != 0;
+    }
 
     /// <summary>When the attack after this one may start: one attack time after the later of now and the previous one.</summary>
-    public static double After(double now, double next, double seconds) => Math.Max(now, next) + seconds;
+    public static double After(double now, double next, double seconds)
+    {
+        double code = Math.Max(now, next) + seconds;
+        return !Quantities.HasOverrides ? code
+            : Math.Max(now, Quantities.OfDouble("attack_timing_after", code, WindowInputs, [now, next, seconds]));
+    }
 
     /// <summary>How long before the next use may arrive a pending hit has landed at the latest (seconds): the next use
     /// starts a new action, which cancels a hit still waiting.</summary>
@@ -29,6 +42,8 @@ public static class AttackTiming
     {
         double latest = Math.Max(0, seconds * (early ? 1 - EarlyAllowance : 1) - LandMargin);
         double delay = seconds * contact + offset;
-        return double.IsFinite(delay) ? Math.Clamp(delay, 0, latest) : Math.Min(seconds / 2, latest);
+        double code = double.IsFinite(delay) ? Math.Clamp(delay, 0, latest) : Math.Min(seconds / 2, latest);
+        return !Quantities.HasOverrides ? code
+            : Math.Clamp(Quantities.OfDouble("attack_timing_contact_delay", code, ContactInputs, [seconds, contact, offset, early ? 1 : 0]), 0, latest);
     }
 }

@@ -31,7 +31,7 @@ public static partial class Game
             progress.Walk = walk;
             progress.LastTrigger = 0;
         }
-        double distance = walk.TravelledCells(at);
+        double distance = walk.TravelledCellsWithSkills(at);
         double since = distance - progress.LastTrigger;
         if (since < metres * 10d) return;
 
@@ -40,7 +40,7 @@ public static partial class Game
             || parent.Stats.GetValueOrDefault(WindburstDistanceStat) != metres
             || !SkillsFor(player).IsAttack(parent.Effect) || !parent.RequirementsMet
             || PlacedKind(parent) is not (false, false) || parent.Stats.GetValueOrDefault(Stat.IsTotem) != 0
-            || TriggerOnlyReason(parent) is not null
+            || TriggerOnlyReason(player, parent) is not null
             || parent.Supports.FirstOrDefault(s => SupportHas(s, WindburstDistanceStat)) is not { } support
             || SupportCompanionSourceLocked(player, parent, support, WindburstEffect, "HungryLoopSupportedByTornados") is not { } source
             || GemSkillInstanceDisabled(player, source.Effect, source.Id, triggered: true) is not null) return;

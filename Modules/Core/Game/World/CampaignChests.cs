@@ -13,21 +13,24 @@ using static Game;
 /// </summary>
 public static class CampaignChests
 {
+    const string DirectCoffer = "Metadata/Chests/Labyrinth/LabyrinthGenericChestNoFlag";
     const string BaseChestType = "Metadata/Chests/Chest";
     const string ChemistGrainGateType = "Metadata/Chests/StrongBoxes/ChemistGrainGate";
     const string GrainGateChemistStrongboxType = "Metadata/Chests/GrainGate/GrainGateChemistStrongbox";
-    const string ProminadeGardenChestType = "Metadata/Chests/QuestChests/ProminadeGardenChest";
+    const string LabyrinthRewardPrefix = "Metadata/Terrain/Labyrinth/Objects/Rewards/";
+    const string HiddenCoffer = "Metadata/Chests/Labyrinth/LabyrinthReward0Generic";
+    const string LabyrinthTrove = "Metadata/Chests/Labyrinth/LabyrinthRewardDangerGeneric";
     enum ChestTier { Breakable, Standard, Rich }
 
     static readonly HashSet<string> SpecialStaticChests = new(StringComparer.OrdinalIgnoreCase)
     {
         ChemistGrainGateType,
         GrainGateChemistStrongboxType,
-        ProminadeGardenChestType,
+        PromenadeGarden.Chest,
     };
 
     sealed record ChestDef(string Id, string Name, string Model, IReadOnlyList<string> Components, int States,
-        int MinLevel, int MaxLevel, ChestTier Tier, bool WoodenBarrel);
+        int MinLevel, int MaxLevel, ChestTier Tier, bool WoodenBarrel, int Rarity);
 
     sealed record ClusterDef(string Id, IReadOnlyList<(ChestDef Chest, int Weight)> Entries, int MinCount, int MaxCount, int Radius);
 
@@ -41,11 +44,15 @@ public static class CampaignChests
         public List<PlacedChest>? Chests;
         public readonly Dictionary<uint, bool> Shown = [];
         public int RemainingBreakables;
+        public volatile bool AdditionalBreakables;
     }
+
+    /// <summary>Enable the existing hit and projectile callbacks for an instance with module-owned breakables.</summary>
+    public static void RegisterBreakables(InstanceState instance) => Areas.GetOrCreateValue(instance).AdditionalBreakables = true;
 
     internal static bool HasBreakables(Player player) =>
         (player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
-            && Volatile.Read(ref area.RemainingBreakables) > 0)
+            && (area.AdditionalBreakables || Volatile.Read(ref area.RemainingBreakables) > 0))
         || CampaignDoors.HasRemainingSmashables(player);
 
     static Dictionary<string, ChestDef> Catalog = new(StringComparer.OrdinalIgnoreCase);
@@ -124,7 +131,8 @@ public static class CampaignChests
                 bool isSpecial = SpecialStaticChests.Contains(id)
                     || (inheritsFrom is { Length: > 0 } && SpecialStaticChests.Contains(inheritsFrom));
                 bool isOrdinary = IsOrdinaryChestRow(id, inheritsFrom);
-                if (!isOrdinary && !isSpecial) continue;
+                bool isLabyrinthReward = id is DirectCoffer or HiddenCoffer or LabyrinthTrove;
+                if (!isOrdinary && !isSpecial && !isLabyrinthReward) continue;
                 if (!types.TryGetValue(id, out var ot)
                     && !(inheritsFrom is { Length: > 0 } parent && types.TryGetValue(parent, out ot)))
                     continue;
@@ -137,8 +145,17 @@ public static class CampaignChests
                 int maxLevel = row.IntOrNull("MaxLevel") ?? 100;
                 string name = row.Text("Name") ?? id.Split('/')[^1];
                 bool woodenBarrel = isOrdinary && IsWoodenBarrel(id);
-                var tier = isSpecial ? ChestTier.Rich : woodenBarrel ? ChestTier.Breakable : ClassifyTier(id, name);
-                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier, woodenBarrel);
+                int rarity = 0;
+                if (id == DirectCoffer)
+                {
+                    // The coffer has a fixed chest rarity roll from LabyrinthChestTier0.
+                    var mods = ClientTables.TableOrEmpty("Mods");
+                    foreach (int key in row.Ints("ModsKeys"))
+                        if (mods.Row(key) is { } mod && mod.IntOrNull("StatsKey1") + 1 == Stat.ChestItemRarityPlusPct)
+                            rarity += mod.Int("Stat1Min");
+                }
+                var tier = isSpecial || isLabyrinthReward ? ChestTier.Rich : woodenBarrel ? ChestTier.Breakable : ClassifyTier(id, name);
+                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier, woodenBarrel, rarity);
                 catalog[id] = def;
                 if (isSpecial && inheritsFrom is { Length: > 0 } specialParent && SpecialStaticChests.Contains(specialParent))
                     catalog.TryAdd(specialParent, def with { Id = specialParent });
@@ -278,29 +295,46 @@ public static class CampaignChests
 
     public static void Leave(Player player) => Presented.Remove(player);
 
+    const string PlanKey = "Promenade/Chests";
+
+    internal static void RestorePromenade(Player player)
+    {
+        var area = Areas.GetOrCreateValue(player.Instance);
+        PromenadeGarden.RestorePlan(player, PlanKey, area.Gate, ref area.Chests, area.Shown,
+            static obj => obj.Id, plan => Bind(player.Instance, area, plan));
+    }
+
+    static void Bind(InstanceState instance, Area area, List<PlacedChest> plan)
+    {
+        int breakables = 0;
+        foreach (var c in plan)
+            if (Catalog.TryGetValue(c.Type, out var def) && def.Tier == ChestTier.Breakable
+                && !instance.ChestOpened(c.X, c.Y))
+                breakables++;
+        Volatile.Write(ref area.RemainingBreakables, breakables);
+        area.Chests = plan;
+    }
+
     static async Task EnsureAndPresent(Player player)
     {
-        if (player.Instance is null || IsNonCombatHub(player)
-            || player.Layout.Walkable is null
-            || !IsCampaignCombatArea(player.Layout.Id)
-            || MapDevices.IsMapArea(player.Layout.Hash)
-            || LabyrinthTrials.InLabyrinth(player.Layout.Id))
+        bool labyrinth = LabyrinthTrials.InLabyrinth(player.Layout.Id);
+        if (player.Instance is null || player.Layout.Walkable is null
+            || (!labyrinth && (IsNonCombatHub(player) || !IsCampaignCombatArea(player.Layout.Id)
+                || MapDevices.IsMapArea(player.Layout.Hash))))
             return;
+        if (player.Layout.Id == PromenadeGarden.Area) RestorePromenade(player);
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
         {
             if (area.Chests is null)
             {
-                area.Chests = Plan(player);
-                int breakables = 0;
-                foreach (var c in area.Chests)
-                    if (Catalog.TryGetValue(c.Type, out var def) && def.Tier == ChestTier.Breakable
-                        && !player.Instance.ChestOpened(c.X, c.Y))
-                        breakables++;
-                Volatile.Write(ref area.RemainingBreakables, breakables);
+                var plan = labyrinth ? PlanLabyrinthRewards(player) : Plan(player);
+                if (player.Layout.Id == PromenadeGarden.Area)
+                    player.Instance.ContentState[PlanKey] = System.Text.Json.JsonSerializer.Serialize(plan);
+                Bind(player.Instance, area, plan);
             }
-            foreach (var chest in area.Chests)
+            foreach (var chest in area.Chests!)
                 await Present(player, area, chest);
         }
         finally { area.Gate.Release(); }
@@ -332,13 +366,33 @@ public static class CampaignChests
         return cells;
     }
 
+    static List<PlacedChest> PlanLabyrinthRewards(Player player)
+    {
+        var result = new List<PlacedChest>();
+        if (ServerLevels.For(player.Layout.Id, player.Seed) is not { } level) return result;
+        foreach (var marker in level.RoomObjects)
+        {
+            string? type = marker.Type switch
+            {
+                DirectCoffer => DirectCoffer,
+                LabyrinthRewardPrefix + "RewardHidden" => HiddenCoffer,
+                LabyrinthRewardPrefix + "RewardDanger" => LabyrinthTrove,
+                _ => null,
+            };
+            if (type is null || !Catalog.ContainsKey(type)) continue;
+            result.Add(new PlacedChest(player.Instance.World.TakeObjectId(), result.Count, type,
+                marker.X, marker.Y, marker.Rotation, float.IsNaN(marker.Z) ? null : marker.Z));
+        }
+        return result;
+    }
+
     static List<PlacedChest> Plan(Player player)
     {
         var result = new List<PlacedChest>();
         double density = DensityMultiplier();
         if (density <= 0 || Catalog.Count == 0 || player.Layout.Walkable is not { } walkable) return result;
         var layout = player.Layout;
-        int level = Math.Clamp(ServerLevels.AreaLevel(layout.Id), 1, 100);
+        int level = Math.Clamp(LabyrinthDay.AreaLevel(layout.Id, player.Seed), 1, 100);
         var featureAreas = layout.Level?.FeatureAreas ?? [];
         bool InFeatureArea(int x, int y)
         {
@@ -350,15 +404,20 @@ public static class CampaignChests
             return false;
         }
         var transitions = layout.AreaTransitions.Select(t => (X: t.Transition.GridX, Y: t.Transition.GridY)).ToList();
+        foreach (var (_, t) in layout.AreaTransitions)
+            if (t.TeleportTo is { } target)
+                transitions.Add(target);
         if (layout.Waypoint is { } wp) transitions.Add((wp.GridX, wp.GridY));
         lock (player.Npcs)
             foreach (var npc in player.Npcs.Values)
                 transitions.Add((npc.X, npc.Y));
         if (StashCatalog.In(layout.Hash) is { } stash)
             transitions.Add((stash.X, stash.Y));
-        var arrival = (X: layout.SpawnX, Y: layout.SpawnY);
+        var doorways = DoorwayPositions(layout);
+        var arrivals = ArrivalPositions(layout);
         static bool Near((int X, int Y) a, (int X, int Y) b, int d) =>
             (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y) < (long)d * d;
+        bool NearArrival((int X, int Y) at, int distance) => arrivals.Any(p => Near(at, p, distance));
 
         var questChestCells = QuestChestPositions(player, layout);
 
@@ -369,7 +428,7 @@ public static class CampaignChests
             foreach (var o in staticSources)
             {
                 if (!Catalog.TryGetValue(o.Type, out var def)) continue;
-                if (InFeatureArea(o.X, o.Y) || Near((o.X, o.Y), arrival, 20) || transitions.Any(t => Near((o.X, o.Y), t, 14))) continue;
+                if (InFeatureArea(o.X, o.Y) || NearArrival((o.X, o.Y), 20) || transitions.Any(t => Near((o.X, o.Y), t, 14))) continue;
                 if (questChestCells.Any(q => Near(q, (o.X, o.Y), 8))) continue;
                 if (result.Any(c => Near((c.X, c.Y), (o.X, o.Y), 3))) continue;
                 result.Add(new PlacedChest(player.Instance.World.TakeObjectId(), result.Count, def.Id, o.X, o.Y, o.Rotation,
@@ -378,7 +437,7 @@ public static class CampaignChests
         }
 
         // 2. Seeded ChestClusters + standalone containers scattered over reachable walkable cells.
-        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, arrival);
+        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, layout.Anchor);
         if (reach is null) return result;
         int reachableCells = 0;
         var candidates = new List<(int X, int Y)>();
@@ -388,8 +447,9 @@ public static class CampaignChests
                 if (!reach[y * layout.GridW + x]) continue;
                 reachableCells++;
                 if ((x & 7) == 0 && (y & 7) == 0 && layout.WalkableFor(x, y, 2)
-                    && !InFeatureArea(x, y) && !Near((x, y), arrival, 45)
-                    && !transitions.Any(t => Near((x, y), t, 30)))
+                    && !InFeatureArea(x, y) && !Near((x, y), layout.Anchor, 45)
+                    && !transitions.Any(t => Near((x, y), t, 30))
+                    && !doorways.Any(d => Near((x, y), d, DoorwayClearance)))
                     candidates.Add((x, y));
             }
         if (candidates.Count == 0) return result;
@@ -422,7 +482,10 @@ public static class CampaignChests
         foreach (var c in candidates)
         {
             if (placedGroups >= targetGroups || result.Count - scatteredStart >= maxScattered) break;
+            // Apply landing clearance after the shuffle to preserve the order of unaffected candidates.
+            if (NearArrival(c, 30)) continue;
             if (centres.Any(other => Near(other, c, 24)) || questChestCells.Any(q => Near(q, c, 12))) continue;
+            if (!HasPassageClearance(layout, c.X, c.Y, result)) continue;
 
             bool standalone = themeStandalones.Count > 0 && (themeClusters.Count == 0 || rng.Next(4) == 0);
             if (standalone)
@@ -447,9 +510,12 @@ public static class CampaignChests
                     int dy = k == 0 && attempt == 0 ? 0 : rng.Next(-cluster.Radius, cluster.Radius + 1);
                     int x = c.X + dx, y = c.Y + dy;
                     if ((uint)x >= (uint)layout.GridW || (uint)y >= (uint)layout.GridH || !reach[y * layout.GridW + x]) continue;
-                    if (!layout.WalkableFor(x, y, 1) || InFeatureArea(x, y)) continue;
+                    if (!layout.WalkableFor(x, y, 2) || InFeatureArea(x, y)) continue;
+                    if (NearArrival((x, y), 30) || transitions.Any(t => Near((x, y), t, 20))) continue;
+                    if (doorways.Any(d => Near((x, y), d, DoorwayClearance))) continue;
                     if (questChestCells.Any(q => Near(q, (x, y), 8))) continue;
                     if (result.Any(existing => Near((existing.X, existing.Y), (x, y), 3))) continue;
+                    if (!HasPassageClearance(layout, x, y, result)) continue;
                     int roll = rng.Next(Math.Max(1, totalWeight));
                     var picked = cluster.Entries[^1].Chest;
                     foreach (var (chest, weight) in cluster.Entries)
@@ -470,25 +536,173 @@ public static class CampaignChests
         return result;
     }
 
+    // SpawnX/Y belong to the first player. Reserve the layout's possible landings instead, including
+    // disabled exits (Overseer's Tower into The Slave Pens) and the walkable offsets used by AreaLayout.Arrival.
+    static HashSet<(int X, int Y)> ArrivalPositions(AreaLayout layout)
+    {
+        var cells = new HashSet<(int X, int Y)> { layout.Anchor };
+        foreach (var point in layout.Level?.Entrances ?? [])
+        {
+            cells.Add((point.X, point.Y));
+            cells.Add(layout.Near((point.X, point.Y)));
+        }
+        foreach (var (_, t) in layout.AreaTransitions)
+            cells.Add(t.TeleportTo is null ? layout.Near((t.GridX, t.GridY)) : GateArrival(layout, t));
+        if (layout.Waypoint is { } wp) cells.Add(layout.Near((wp.GridX, wp.GridY)));
+        return cells;
+    }
+
+    const int DoorwayClearance = 12;
+
+    static List<(int X, int Y)> DoorwayPositions(AreaLayout layout)
+    {
+        var cells = new List<(int X, int Y)>();
+        if (layout.Level is not { } lvl) return cells;
+        foreach (var o in lvl.TileDoors)
+            cells.Add((o.X, o.Y));
+        static bool IsDoorOrBlocker(string type)
+        {
+            if (ServerLevels.IsOrdinaryDoorType(type)) return true;
+            if (QuestObjectTypes.Find(type) is { } info && info.Components.Contains("TriggerableBlockage")) return true;
+            return type.Contains("Door", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("Gate", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("Blocker", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("Bridge", StringComparison.OrdinalIgnoreCase);
+        }
+        foreach (var o in lvl.RoomObjects)
+            if (IsDoorOrBlocker(o.Type)) cells.Add((o.X, o.Y));
+        foreach (var o in lvl.TileQuestObjects)
+            if (IsDoorOrBlocker(o.Type)) cells.Add((o.X, o.Y));
+        return cells;
+    }
+
+    /// <summary>Verifies that placing a container (with player pass-by clearance) at (<paramref name="cx"/>,
+    /// <paramref name="cy"/>) alongside already-placed containers does not pinch off any open archway, doorway, bridge,
+    /// corridor, or small alcove in a local 17x17 window.</summary>
+    static bool HasPassageClearance(AreaLayout layout, int cx, int cy,
+        IReadOnlyList<PlacedChest> placed)
+    {
+        const int radius = 8;
+        const int size = radius * 2 + 1;
+        const int total = size * size;
+        const int blockHalf = 3;
+
+        Span<byte> cell = stackalloc byte[total]; // bit 0: passable, bit 1: reachable before, bit 2: blocked by chest, bit 3: visited after
+        for (int vy = 0; vy < size; vy++)
+        {
+            int wy = cy + vy - radius;
+            for (int vx = 0; vx < size; vx++)
+            {
+                int wx = cx + vx - radius;
+                if ((uint)wx < (uint)layout.GridW && (uint)wy < (uint)layout.GridH && layout.WalkableFor(wx, wy, 2))
+                    cell[vy * size + vx] = 1;
+            }
+        }
+        int center = radius * size + radius;
+        if ((cell[center] & 1) == 0) return false;
+
+        // 1. Flood-fill locally reachable walkable cells from the candidate before adding the blocker footprint.
+        Span<int> queue = stackalloc int[total];
+        int head = 0, tail = 0;
+        cell[center] |= 2;
+        queue[tail++] = center;
+        int reachedBorder = 0;
+        while (head < tail)
+        {
+            int idx = queue[head++];
+            int x = idx % size, y = idx / size;
+            if (x == 0 || y == 0 || x == size - 1 || y == size - 1) reachedBorder++;
+            if (x > 0 && (cell[idx - 1] & 3) == 1) { cell[idx - 1] |= 2; queue[tail++] = idx - 1; }
+            if (x + 1 < size && (cell[idx + 1] & 3) == 1) { cell[idx + 1] |= 2; queue[tail++] = idx + 1; }
+            if (y > 0 && (cell[idx - size] & 3) == 1) { cell[idx - size] |= 2; queue[tail++] = idx - size; }
+            if (y + 1 < size && (cell[idx + size] & 3) == 1) { cell[idx + size] |= 2; queue[tail++] = idx + size; }
+        }
+        if (reachedBorder < 2) return false;
+
+        // 2. Mark candidate chest + player clearance footprint and any nearby already-placed containers.
+        static void MarkBox(Span<byte> grid, int lx, int ly)
+        {
+            int x0 = Math.Max(0, lx - blockHalf), x1 = Math.Min(size - 1, lx + blockHalf);
+            int y0 = Math.Max(0, ly - blockHalf), y1 = Math.Min(size - 1, ly + blockHalf);
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                    grid[y * size + x] |= 4;
+        }
+        MarkBox(cell, radius, radius);
+        for (int i = 0; i < placed.Count; i++)
+        {
+            int dx = placed[i].X - cx, dy = placed[i].Y - cy;
+            if (Math.Abs(dx) <= radius + blockHalf && Math.Abs(dy) <= radius + blockHalf)
+                MarkBox(cell, radius + dx, radius + dy);
+        }
+
+        // 3. Every remaining locally reachable cell (interior and border) must stay in one connected component.
+        int start = -1, remaining = 0;
+        for (int i = 0; i < total; i++)
+        {
+            if ((cell[i] & 6) == 2) // reachable before (2) and not blocked (4)
+            {
+                if (start < 0) start = i;
+                remaining++;
+            }
+        }
+        if (start < 0) return false;
+
+        head = 0; tail = 0;
+        cell[start] |= 8;
+        queue[tail++] = start;
+        int visited = 0;
+        while (head < tail)
+        {
+            int idx = queue[head++];
+            visited++;
+            int x = idx % size, y = idx / size;
+            if (x > 0 && (cell[idx - 1] & 14) == 2) { cell[idx - 1] |= 8; queue[tail++] = idx - 1; }
+            if (x + 1 < size && (cell[idx + 1] & 14) == 2) { cell[idx + 1] |= 8; queue[tail++] = idx + 1; }
+            if (y > 0 && (cell[idx - size] & 14) == 2) { cell[idx - size] |= 8; queue[tail++] = idx - size; }
+            if (y + 1 < size && (cell[idx + size] & 14) == 2) { cell[idx + size] |= 8; queue[tail++] = idx + size; }
+        }
+        return visited == remaining;
+    }
+
+    static Task Create(Player player, PlacedChest chest, ChestDef def, bool opened)
+    {
+        var blob = new QuestObject(chest.X, chest.Y, def.Components, chest.Rotation, chest.Z, def.Model,
+            TransitionState: (byte)(opened ? def.States : 1), Opened: opened).Blob();
+        return SendWorldCreate(player, chest.Id,
+            () => InstanceEntities.CreateObject(chest.Id, InstanceEntities.ObjectTypeHash(chest.Type), blob),
+            chest.Type == PromenadeGarden.Chest ? $"Twilight's End: chest at ({chest.X}, {chest.Y}), opened={opened}" : null,
+            wake: true, awaitBirth: false);
+    }
+
     static async Task Present(Player player, Area area, PlacedChest chest)
     {
         var shown = Presented.GetOrCreateValue(player);
         if (shown.Contains(chest.Id)) return;
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
         bool opened = player.Instance.ChestOpened(chest.X, chest.Y);
-        if (!area.Shown.ContainsKey(chest.Id))
+        if (chest.Type == PromenadeGarden.Chest)
         {
-            var blob = new QuestObject(chest.X, chest.Y, def.Components, chest.Rotation, chest.Z, def.Model,
-                TransitionState: (byte)(opened ? def.States : 1), Opened: opened).Blob();
-            await SendWorldCreate(player, chest.Id,
-                () => InstanceEntities.CreateObject(chest.Id, InstanceEntities.ObjectTypeHash(chest.Type), blob),
-                null, wake: true, awaitBirth: false);
+            opened = player.Character.HasQuestFlag(PromenadeGarden.Complete);
+            await Private(player, () => Create(player, chest, def, opened));
+        }
+        else if (!area.Shown.ContainsKey(chest.Id))
+        {
+            await Create(player, chest, def, opened);
             area.Shown[chest.Id] = opened;
         }
         if (opened && def.Tier == ChestTier.Breakable) player.RemoveBlocker(chest.Id);
-        else player.SetBlocker(chest.Id, chest.X, chest.Y, 1);
+        // A chest is passed by what passes actors and chests (a Shield Charge's steps, 0x141a6f9b0 tests the Chest component
+        // with 0x140149cd0): live 2026-12-08, a charge stopped at a cluster of crates the client went through.
+        else player.SetObjectBlocker(chest.Id, chest.X, chest.Y, 1,
+            actorOrChest: def.Components.Contains("Actor") || def.Components.Contains("Chest"));
         shown.Add(chest.Id);
     }
+
+    internal static bool Contains(Player player, uint target, bool breakableOnly = false) =>
+        player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
+        && area.Chests?.FirstOrDefault(c => c.Id == target) is { } chest
+        && (!breakableOnly || Catalog.GetValueOrDefault(chest.Type)?.Tier == ChestTier.Breakable);
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
@@ -496,14 +710,17 @@ public static class CampaignChests
             || area.Chests?.FirstOrDefault(c => c.Id == use.TargetId) is not { } chest)
             return false;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
-        if (player.Instance.ChestOpened(chest.X, chest.Y))
+        if (chest.Type == PromenadeGarden.Chest ? player.Character.HasQuestFlag(PromenadeGarden.Complete)
+            : player.Instance.ChestOpened(chest.X, chest.Y))
         {
             int current = player.ActionCount;
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
                 still: () => PlayerActionCurrent(player, current));
             return true;
         }
+        if (!use.InitialPress && RepeatedInteraction(player, use.TargetId)) return true;
         if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, 1, out var walk)) return true;
+        using var interaction = new ObjectInteraction(player, use.TargetId, walk.Action);
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
             await SendWorldRecord(player, player.Id,
@@ -517,7 +734,7 @@ public static class CampaignChests
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (chest.X, chest.Y), 1))
                 return true;
-            await Open(player, area, chest);
+            await Open(player, area, chest, action);
         }
         finally
         {
@@ -562,7 +779,7 @@ public static class CampaignChests
             {
                 var chest = area.Chests[i];
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
-                if (!instance.ChestOpened(chest.X, chest.Y)
+                if (chest.Type is not (DirectCoffer or HiddenCoffer or LabyrinthTrove) && !instance.ChestOpened(chest.X, chest.Y)
                     && (long)(chest.X - at.X) * (chest.X - at.X) + (long)(chest.Y - at.Y) * (chest.Y - at.Y) <= (long)radius * radius
                     && (!breakablesOnly || Catalog.TryGetValue(chest.Type, out var definition) && definition.Tier == ChestTier.Breakable
                         && MeleeArcSight(player, sightFrom, (chest.X, chest.Y))))
@@ -627,11 +844,17 @@ public static class CampaignChests
         finally { area.Gate.Release(); }
     }
 
-    static async Task Open(Player player, Area area, PlacedChest chest)
+    static async Task Open(Player player, Area area, PlacedChest chest, int? action = null)
     {
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
+        if (chest.Type == PromenadeGarden.Chest)
+        {
+            await OpenGarden(player, chest, def, action);
+            return;
+        }
         if (!player.Instance.OpenChest(chest.X, chest.Y)) return;
         if (def.Tier == ChestTier.Breakable) Interlocked.Decrement(ref area.RemainingBreakables);
+        if (MapStrongboxes.BarrelBlasts(chest.Type)) _ = MapStrongboxes.BarrelBlast(player, (chest.X, chest.Y));
 
         // S→C 0x01bd (ChestUpdate) opens the chest in place: no entity removal/recreation flash, plays the client's
         // native directional open/break animation and SoundEvents from frame 0, and drops the nameplate.
@@ -640,16 +863,38 @@ public static class CampaignChests
             foreach (var member in Members(player)) member.RemoveBlocker(chest.Id);
 
         await ChestAnimations.Open(player, chest.Id);
-        var placed = PlaceLoot(player, chest, def);
+        var placed = PlaceLoot(player, chest, def, RollLoot(player, chest, def));
         double dropDelay = def.Tier == ChestTier.Breakable
             ? ChestAnimations.BreakableDropDelaySeconds
             : ChestAnimations.ChestDropDelaySeconds;
-        if (placed.Count > 0)
-            await ChestAnimations.DropAfterOpen(player, dropDelay, async viewer =>
+        if (placed.Count > 0) await PresentDrops(player, placed, dropDelay);
+    }
+
+    // Clicks and area-opening skills share the area gate. Recheck after waiting for the
+    // character's quest gate, then commit both the claim and loot before the first send.
+    static async Task OpenGarden(Player player, PlacedChest chest, ChestDef def, int? action)
+    {
+        if (!PromenadeGarden.Unlocked(player))
+        {
+            await PromenadeGarden.Locked(player);
+            return;
+        }
+        await player.Character.QuestGate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || HardcoreProgressBlocked(player)
+                || action is int token && !PlayerActionCurrent(player, token)
+                || player.Character.HasQuestFlag(PromenadeGarden.Complete) || !PromenadeGarden.Unlocked(player)) return;
+            var drops = RollLoot(player, chest, def);
+            if (drops.Count == 0 || CommitQuestFlags(player, [PromenadeGarden.Complete]) is not { } change) return;
+            var placed = PlaceLoot(player, chest, def, drops);
+            await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds, async () =>
             {
-                foreach (var (id, ground, log) in placed)
-                    await SendGroundItem(viewer, id, ground, log, justDropped: true);
+                await PublishQuestFlags(player, change);
+                await Private(player, () => ChestAnimations.Open(player, chest.Id));
             });
+        }
+        finally { player.Character.QuestGate.Release(); }
     }
 
     // loot_constants (campaign_chest.*): per chest tier gold multiplier and chance, and the area level from which maps can drop.
@@ -660,10 +905,10 @@ public static class CampaignChests
         BreakableGoldMultiplier = new("campaign_chest.breakable.gold_multiplier", 0.4),
         BreakableGoldChancePct = new("campaign_chest.breakable.gold_chance_pct", 25);
 
-    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceLoot(Player player, PlacedChest chest, ChestDef def)
+    static IReadOnlyList<ItemDrops.Drop> RollLoot(Player player, PlacedChest chest, ChestDef def)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
-        int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        int level = Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         int charLevel = player.Pools.Level;
         string areaId = player.Layout.Id;
         // Area quantity/rarity and the party's bonus; never the player's own (ContainerLoot).
@@ -673,6 +918,8 @@ public static class CampaignChests
         var rules = LeagueFor(player).Rules;
         double chestQty = scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
         double chestRar = Math.Max(0, rules.EquipmentRarityMultiplier);
+        // "Chests have X% increased Item Rarity" (Vaults of Atziri: 2500-3500%).
+        int chestIir = areaIir + def.Rarity + (MapModsOf(player)?.Get(Stat.MapChestItemRarityPlusPct) ?? 0);
         var rng = AreaRng(player);
         var drops = DropsFor(player);
         var league = LeagueFor(player);
@@ -680,13 +927,17 @@ public static class CampaignChests
         var rolled = new List<ItemDrops.Drop>();
         switch (def.Tier)
         {
+            case ChestTier.Rich when def.Id == PromenadeGarden.Chest:
+                if (drops.UniqueDrop(level, rng, itemLevel: level, context: chestContext) is not { } reward) return [];
+                rolled.Add(reward);
+                break;
             case ChestTier.Rich:
                 // 2–4 Rare-rarity rolls + gold (matching Large/Silver/Golden Chests), plus Tier 1 map chance at L58+.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: areaIir, quantityMultiplier: chestQty,
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
                     rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
                     context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
                 if (SpecialStaticChests.Contains(def.Id))
-                    rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: chestQty,
+                    rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
                         rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
                     context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
                 if (level >= MapMinLevel.Value && drops.Map(level, MonsterRarity.Rare, mapTier: 0, rng, chanceFactor: areaIiq) is { } richMap)
@@ -695,7 +946,7 @@ public static class CampaignChests
                 break;
             case ChestTier.Standard:
                 // 1–2 Magic-rarity rolls + moderate gold (Copper/Tribal/Sarcophagus/Boulder), plus Tier 1 map chance at L58+.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: chestQty,
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
                     rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
                     context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
                 if (level >= MapMinLevel.Value && drops.Map(level, MonsterRarity.Magic, mapTier: 0, rng, chanceFactor: areaIiq) is { } stdMap)
@@ -704,7 +955,7 @@ public static class CampaignChests
                 break;
             default:
                 // Breakables (Barrels/Pots/Urns/Baskets/Crates/Cairns/Vases): Normal-rarity roll (~35% for 1 item) + small gold.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Normal, rng, increasedRarity: areaIir, quantityMultiplier: chestQty,
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Normal, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
                     rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
                     context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
                 if (rng.Next(100) < BreakableGoldChancePct.Value && drops.Gold(level, MonsterRarity.Normal, rng, multiplier: BreakableGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } smallGold) rolled.Add(smallGold);
@@ -712,11 +963,23 @@ public static class CampaignChests
         }
         GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
         if (rolled.Count == 0) return [];
-        var stacked = ItemDrops.Stacked(rolled);
+        // "Found Items have X% chance to drop Corrupted in Area" counts chest finds too.
+        if (MapModsOf(player)?.Get(Stat.MapItemsDropCorruptedPct) is > 0 and var corrupted) CorruptDrops(player, rolled, Math.Min(100, corrupted), rng);
+        return ItemDrops.Stacked(rolled);
+    }
+
+    static List<(uint Id, WorldItemObject Item, string Log)> PlaceLoot(Player player, PlacedChest chest, ChestDef def,
+        IReadOnlyList<ItemDrops.Drop> stacked)
+    {
+        if (stacked.Count == 0) return [];
+        var rng = AreaRng(player);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(stacked.Count);
         foreach (var drop in stacked)
         {
-            var at = player.Layout.Near((chest.X + rng.Next(-3, 4), chest.Y + rng.Next(-3, 4)));
+            var rolled = (chest.X + rng.Next(-3, 4), chest.Y + rng.Next(-3, 4));
+            var at = player.Layout.Near(rolled);
+            if (chest.Type == PromenadeGarden.Chest || !player.Walk.Floor(at.X, at.Y))
+                at = DropPosition(player, (chest.X, chest.Y), rolled);
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
             placed.Add((id, ground, $"campaign chest {def.Name} drops {drop.Type.Name}"));

@@ -45,7 +45,8 @@ public static partial class Game
             var (x, y, rotation) = scene.Station(slot, editorKey);
             uint id = player.TakeObjectId();
             // One value per shared state: the client refuses a StateMachine whose count differs from its type's.
-            var obj = new HideoutObject(x, y, rotation, components, new HideoutDoodad(0, 0), [.. states.Select(_ => 0)]);
+            var obj = new HideoutObject(x, y, rotation, components, new HideoutDoodad(0, 0), [.. states.Select(_ => 0)])
+                { SharedTimers = HideoutCatalog.SharedTimers(metadataPath) };
             await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(metadataPath), obj.Blob()),
                 $"0x02bb create {name} 0x{id:x} at ({x}, {y})");
             await SendWorldRecord(player, id, () => InstanceProtocol.EnterWakeZone(id));
@@ -193,7 +194,7 @@ public static partial class Game
             var opts = options ?? new MonsterSpawnOptions();
             byte level = opts.Level > 0
                 ? opts.Level
-                : (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+                : (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
             uint id = await SpawnMonster(player, variety, level, opts.Rarity, x, y,
                 name: opts.Name,
                 friendly: opts.Friendly,
@@ -407,14 +408,17 @@ public sealed class ModuleItemCrafting : IItemCrafting
     public Item? Annul(Item item, Random rng) => rolls.Annul(item, rng);
     public (int Prefix, int Suffix) RareMaxAffixes(Item item) => rolls.RareMaxAffixes(item);
     public Item? AddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag) => rolls.AddTaggedAffix(item, max, rng, tag);
+    public Item? RemoveAndAddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag) =>
+        rolls.RemoveAndAddTaggedAffix(item, max, rng, tag);
 
     public Item? ConvertMod(Item item, IReadOnlyDictionary<string, string> map, Random rng)
     {
         // A unique's explicits are its own rolls, not pool affixes: the bench refuses uniques and unmodifiable items.
         if (item.Rarity == ItemRarity.Unique || !rolls.Modifiable(item)) return null;
-        var fractured = item.FracturedIndexes();
+        // Fractured mods and a side locked by "Prefixes/Suffixes Cannot Be Changed" stay (poewiki Metamod).
+        var rules = new MetacraftRules(item, catalog.Mods);
         var candidates = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Explicit
-            && !fractured.Contains(i) && catalog.Mods.ByHash(item.Mods[i].Hash) is { } mod && map.ContainsKey(mod.ModType)).ToList();
+            && !rules.Protected(i) && catalog.Mods.ByHash(item.Mods[i].Hash) is { } mod && map.ContainsKey(mod.ModType)).ToList();
         if (candidates.Count == 0) return null;
         int at = candidates[rng.Next(candidates.Count)];
         var source = catalog.Mods.ByHash(item.Mods[at].Hash)!;

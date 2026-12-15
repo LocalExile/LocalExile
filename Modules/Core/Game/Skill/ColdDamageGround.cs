@@ -34,11 +34,11 @@ public static partial class Game
     const string SkillChilledGroundArt = "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao";
 
     static void PlaceSkillChillingGroundLocked(Player player, (int X, int Y) at, int radius, double duration,
-        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt)
+        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt, bool proxy = false)
     {
         if (duration <= 0 || radius <= 0) return;
         ShowReservationArtLocked(player, at, art, radius / 23f, duration);
-        ProjectilesFor(player).AddChillingGround(at, radius, duration, stats);
+        ProjectilesFor(player).AddChillingGround(at, radius, duration, stats, proxy: proxy);
     }
 
     static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap, bool totem = false)
@@ -56,7 +56,7 @@ public static partial class Game
             more *= Math.Max(0, 1 + get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
-            * DamageStats.SkillDotMore(DamageType.Cold, get)
+            * Game.SupportedDotMore(DamageType.Cold, get)
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
     }
 
@@ -86,7 +86,9 @@ public static partial class Game
             int chance = coldSnapGrounds.Where(snap => GroundCoversPoint(snap.Ground, point, GroundRadiusAt(snap.Ground, atQuanta)))
                 .Select(snap => snap.KillChance).DefaultIfEmpty(0).Max();
             if (chance <= 0 || chance < 100 && AreaRng(Player).Next(100) >= chance) return;
-            ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Cold Snap ground kill"));
+            var charge = PlayerStat(Player, Stat.ColdSnapUsesAndGainsPowerChargesInsteadOfFrenzy) != 0
+                ? ChargeType.Power : ChargeType.Frenzy;
+            ChargesOf(Player).Enqueue(new ChargeEvent.Grant(charge, 1, "Cold Snap ground kill"));
         }
 
         void ColdSnapEachSecond(GameArea area, DamageGround ground, double at)
@@ -104,7 +106,11 @@ public static partial class Game
                 Console.WriteLine($"[gateway] Vaal Cold Snap Frenzy Charge: enemy in its area (t={at:0.00})");
         }
 
-        sealed record GroundMovement(int Effect, double CellsPerSecond, int Limit, bool FollowsOwner = false);
+        sealed record GroundMovement(int Effect, double CellsPerSecond, int Limit, bool FollowsOwner = false)
+        {
+            // A proxy's Vaal Cold Snap area is fixed at the proxy's position but still ticks the owner's Frenzy aura.
+            public bool StaticOwnerArea { get; init; }
+        }
 
         void CreepingFrostAtEnd(ProjectileEvent value)
         {
@@ -138,8 +144,8 @@ public static partial class Game
                 if (ArcaneSurgeActive(Player, now))
                     dps *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
             }
-            dps *= LifetapDamageOverTimeMore(Player, now, Own);
-            PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own));
+            PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own),
+                proxy: shot.FromTotem || shot.FromTrapOrMine || shot.Mirage || shot.ActualCaster is not null);
         }
 
         internal void PlaceVortexGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
@@ -155,7 +161,7 @@ public static partial class Game
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own));
+                chillStats: area, loot: KillLootSupport.Read(own), proxy: placed is not null);
         }
 
         internal void PlaceKatabasisGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
@@ -174,7 +180,7 @@ public static partial class Game
                 chillStats: area, loot: KillLootSupport.Read(own));
         }
 
-        internal void PlaceVortexTotemGround(int effect, IReadOnlyDictionary<uint, int> own,
+        internal void PlaceVortexTotemGround(TotemState.Totem totem, int effect, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, (int X, int Y) centre, double damageMore)
         {
             var area = SkillAreaStats(Player, own, effect, caster);
@@ -187,7 +193,7 @@ public static partial class Game
                 * damageMore;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own));
+                chillStats: area, loot: KillLootSupport.Read(own), proxy: true, totem: totem);
         }
 
         internal void ReleaseVortexProjection((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
@@ -243,30 +249,31 @@ public static partial class Game
         internal void PlaceColdSnapPlacedGround(PlacedSkills.Placed placed, uint gemHash,
             IReadOnlyDictionary<uint, int> caster, double damageMore) =>
             PlaceColdSnapGroundCore(placed.Effect, gemHash, placed.At, placed.Own, caster, damageMore,
-                mine: placed.Mine, trap: !placed.Mine, durationOverride: placed.EffectDurationSeconds);
+                mine: placed.Mine, trap: !placed.Mine, durationOverride: placed.EffectDurationSeconds, proxy: true);
 
         internal void PlaceColdSnapTotemGround((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) at, SupportedGem source, IReadOnlyDictionary<uint, int> caster, double damageMore) =>
             PlaceColdSnapGroundCore(gem.Effect, gem.Gem, at, source.Stats, caster, damageMore,
-                mine: false, trap: false, durationOverride: null, totem: true);
+                mine: false, trap: false, durationOverride: null, totem: true, proxy: true);
 
         void PlaceColdSnapGroundCore(int effectRow, uint gemHash, (int X, int Y) at,
             IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, double damageMore,
-            bool mine, bool trap, double? durationOverride, bool totem = false)
+            bool mine, bool trap, double? durationOverride, bool totem = false, bool proxy = false)
         {
             if (!Active) return;
             var area = SkillAreaStats(Player, own, effectRow, caster);
             int Get(uint key) => area.GetValueOrDefault(key);
             int Own(uint key) => own.GetValueOrDefault(key);
             int Caster(uint key) => caster.GetValueOrDefault(key);
-            double duration = durationOverride ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own);
+            bool vaal = SkillsFor(Player).EffectId(effectRow) == "VaalColdSnap";
+            var durationKind = vaal ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None;
+            double duration = durationOverride ?? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Caster, Own, durationKind);
             double dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(
                 new(DamageType.Cold, ColdGroundDps(Get, Own, spell: true, mine, trap, totem), duration)).DamagePerSecond
                 * damageMore;
             int start = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             int end = Math.Max(start, SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius)), Get, spell: true));
             if (duration <= 0 || start <= 0 || Own(Stat.BaseColdDamageToDealPerMinute) <= 0) return;
-            bool vaal = SkillsFor(Player).EffectId(effectRow) == "VaalColdSnap";
             // The worn skin's ground (SkillArtVariations cold_snap: Default, BigHands, Azurite, ProtoVaal, Overseer,
             // Blighted, Delirium), MiscAnimatedArtVariations by skill_art_variation; the default skin's when it has none.
             string artId = vaal ? "vaal_cold_snap_ground_effect" : "cold_snap_ground_effect";
@@ -285,8 +292,8 @@ public static partial class Game
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             AddDamageGround(Vector(at), end, duration, DamageType.Cold, dps, Runtime.Now, visual, area,
-                vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: true) : null, loot: KillLootSupport.Read(own),
-                startRadius: start);
+                vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: !proxy) { StaticOwnerArea = proxy } : null,
+                loot: KillLootSupport.Read(own), startRadius: start, proxy: mine || trap || totem || proxy);
             coldSnapGrounds.RemoveAll(snap => !LiveColdSnap(snap));
             if (DamageGroundsByArea.TryGetValue(Player.Area, out var grounds)
                 && grounds.Grounds.LastOrDefault(g => ReferenceEquals(g.Visual, visual)) is { } placed)
@@ -298,7 +305,7 @@ public static partial class Game
         }
 
         void PlaceCreepingGround(ProjectileVector centre, int radius, double duration, double dps,
-            IReadOnlyDictionary<uint, int> chill, GroundMovement movement, KillLootSupport loot)
+            IReadOnlyDictionary<uint, int> chill, GroundMovement movement, KillLootSupport loot, bool proxy = false)
         {
             if (duration <= 0 || radius <= 0) return;
             uint id = Player.TakeObjectId();
@@ -313,22 +320,27 @@ public static partial class Game
                 visual.Created = true;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
-            AddDamageGround(centre, radius, duration, DamageType.Cold, dps, Runtime.Now, visual, chill, movement, loot: loot);
+            AddDamageGround(centre, radius, duration, DamageType.Cold, dps, Runtime.Now, visual, chill, movement, loot: loot, proxy: proxy);
         }
 
         static void MoveColdGround(GameArea area, DamageGround ground, double at, double seconds)
         {
-            if (ground.Movement is { FollowsOwner: true })
+            if (ground.Movement is { } ownerArea && (ownerArea.FollowsOwner || ownerArea.StaticOwnerArea))
             {
+                if (ownerArea.FollowsOwner)
+                {
+                    // Vaal Cold Snap's area is around the caster: move it before testing for nearby enemies.
+                    var owner = Vector(ground.Source.Player.Walk.Position(at));
+                    var from = ground.CurrentCentre;
+                    if ((owner - from).Length >= .5)
+                    {
+                        ground.CurrentCentre = owner;
+                        int ox = (int)Math.Round(owner.X), oy = (int)Math.Round(owner.Y);
+                        if (ground.Visual is { } follow && (ox != (int)Math.Round(from.X) || oy != (int)Math.Round(from.Y)))
+                            ground.Source.World(follow.Id, InstanceProtocol.MoveTo(follow.Id, ox, oy, (float)seconds, InstanceProtocol.FollowTerrain));
+                    }
+                }
                 ground.Source.ColdSnapEachSecond(area, ground, at);
-                // Vaal Cold Snap's area is around the caster: it moves with them.
-                var owner = Vector(ground.Source.Player.Walk.Position(at));
-                var from = ground.CurrentCentre;
-                if ((owner - from).Length < .5) return;
-                ground.CurrentCentre = owner;
-                int ox = (int)Math.Round(owner.X), oy = (int)Math.Round(owner.Y);
-                if (ground.Visual is { } follow && (ox != (int)Math.Round(from.X) || oy != (int)Math.Round(from.Y)))
-                    ground.Source.World(follow.Id, InstanceProtocol.MoveTo(follow.Id, ox, oy, (float)seconds, InstanceProtocol.FollowTerrain));
                 return;
             }
             if (ground.Movement is not { CellsPerSecond: > 0 } move) return;

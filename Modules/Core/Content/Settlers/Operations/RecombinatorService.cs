@@ -56,10 +56,14 @@ public sealed class RecombinatorService(IOperationsHost host)
         if (item.Mirrored) return "mirrored items cannot be recombined";
         if (!item.Identified) return "unidentified items cannot be recombined";
         if (item.Rarity == ItemRarity.Unique) return "unique items cannot be recombined";
+        if (HasUnrevealedAffix(item, catalog.Mods)) return "veiled items cannot be recombined";
         foreach (var s in item.Sockets)
             if (s.Gem is not null) return "remove socketed gems before recombining";
         return null;
     }
+
+    static bool HasUnrevealedAffix(Item item, ModCatalog mods) => item.Mods.Any(mod => mod.Section == ModSection.Explicit
+        && mods.ByHash(mod.Hash) is { } definition && definition.Stats.Any(static stat => stat.Id == Stat.VeiledModType));
 
     public string? ValidateInputPlacementAt(Player player, Item item, InventoryItem? replaced, byte x, byte y)
     {
@@ -160,7 +164,8 @@ public sealed class RecombinatorService(IOperationsHost host)
         Item item0,
         Item item1,
         IReadOnlyList<(ItemMod Mod, ModCatalog.Mod Def)> selected,
-        ItemCatalog catalog)
+        ItemCatalog catalog,
+        ItemRolls rolls)
     {
         var bt0 = catalog.ByHash(item0.TypeHash);
         var bt1 = catalog.ByHash(item1.TypeHash);
@@ -187,8 +192,10 @@ public sealed class RecombinatorService(IOperationsHost host)
             combinedWeightFactor *= weightFactor * tierPenalty;
         }
 
-        int maxAffixes = bt0.Class.Contains("Jewel", StringComparison.OrdinalIgnoreCase) ? 2 : 3;
-        if (prefixes > maxAffixes || suffixes > maxAffixes) return 0;
+        // Predictable mode retains all selected modifiers while either input can become the result's base.
+        var (prefixCap0, suffixCap0) = rolls.RareMaxAffixes(item0);
+        var (prefixCap1, suffixCap1) = rolls.RareMaxAffixes(item1);
+        if (prefixes > Math.Min(prefixCap0, prefixCap1) || suffixes > Math.Min(suffixCap0, suffixCap1)) return 0;
 
         double baseBonus = item0.TypeHash == item1.TypeHash ? 1.12 : 1.0;
         double rawChance = Math.Pow(combinedWeightFactor, 0.72) * baseBonus;
@@ -314,6 +321,7 @@ public sealed class RecombinatorService(IOperationsHost host)
 
         OperationsData.EnsureLoaded();
         var catalog = ItemsFor(player);
+        var rolls = RollsFor(player);
         // Wire mode byte: 0 = Predictable, 1 = Unpredictable (verified at 0x141d6c8f0 / 0x141d6d700).
         byte wireMode = (byte)(req.PredictableMode ? 0 : 1);
 
@@ -321,11 +329,12 @@ public sealed class RecombinatorService(IOperationsHost host)
         {
             var previewPair = GetInputPair(player);
             uint previewBps = 0;
-            if (previewPair is var (p0, p1))
+            if (previewPair is var (p0, p1) && !HasUnrevealedAffix(p0.Item, catalog.Mods)
+                && !HasUnrevealedAffix(p1.Item, catalog.Mods))
             {
                 var pSelected = CollectSelectedMods(p0.Item, req.Slot0SelectedModIndices, p1.Item, req.Slot1SelectedModIndices, catalog);
                 previewBps = req.PredictableMode
-                    ? ComputePredictableChanceBps(p0.Item, p1.Item, pSelected, catalog)
+                    ? ComputePredictableChanceBps(p0.Item, p1.Item, [.. pSelected.Select(s => (s.Mod, s.Def))], catalog, rolls)
                     : 10_000u;
             }
             await Send(player, InstanceVillage.RecombinationChance(previewBps, wireMode),
@@ -346,7 +355,7 @@ public sealed class RecombinatorService(IOperationsHost host)
         var inv = ItemsOf(player);
         var (account, league) = VillageStore.ScopeOf(player);
         InventoryItem? removed0 = null, removed1 = null, placedOutput = null;
-        List<(ItemMod Mod, ModCatalog.Mod Def)> selected;
+        List<(ItemMod Mod, ModCatalog.Mod Def, int Source, bool IsFractured)> selected;
         uint chanceBps, goldCost, dustCost;
         uint? goldLeftAfter = null;
         bool succeeded = false;
@@ -364,7 +373,7 @@ public sealed class RecombinatorService(IOperationsHost host)
                 var bt1 = catalog.ByHash(slot1.Item.TypeHash);
                 selected = CollectSelectedMods(slot0.Item, req.Slot0SelectedModIndices, slot1.Item, req.Slot1SelectedModIndices, catalog);
                 chanceBps = req.PredictableMode
-                    ? ComputePredictableChanceBps(slot0.Item, slot1.Item, selected, catalog)
+                    ? ComputePredictableChanceBps(slot0.Item, slot1.Item, [.. selected.Select(s => (s.Mod, s.Def))], catalog, rolls)
                     : 10_000u;
                 (goldCost, dustCost) = ComputeCosts(slot0.Item, slot1.Item, [.. selected.Select(s => s.Def)], req.PredictableMode, catalog);
 
@@ -401,8 +410,8 @@ public sealed class RecombinatorService(IOperationsHost host)
                             Item? result = null;
                             if (succeeded)
                                 result = req.PredictableMode
-                                    ? BuildPredictableResult(slot0.Item, slot1.Item, selected, catalog, RollsFor(player), rng)
-                                    : BuildUnpredictableResult(slot0.Item, slot1.Item, catalog, RollsFor(player), rng);
+                                    ? BuildPredictableResult(slot0.Item, slot1.Item, selected, catalog, rolls, rng)
+                                    : BuildUnpredictableResult(slot0.Item, slot1.Item, catalog, rolls, rng);
                             if (!inv.TryExchangePair(PlayerInventories.RecombinatorInput, slot0, slot1,
                                     PlayerInventories.RecombinatorOutput, result, out placedOutput))
                             {
@@ -471,25 +480,25 @@ public sealed class RecombinatorService(IOperationsHost host)
         return left is not null && right is not null ? (left, right) : null;
     }
 
-    static List<(ItemMod Mod, ModCatalog.Mod Def)> CollectSelectedMods(
+    static List<(ItemMod Mod, ModCatalog.Mod Def, int Source, bool IsFractured)> CollectSelectedMods(
         Item item0,
         byte[] idx0,
         Item item1,
         byte[] idx1,
         ItemCatalog catalog)
     {
-        var result = new List<(ItemMod, ModCatalog.Mod)>();
+        var result = new List<(ItemMod, ModCatalog.Mod, int, bool)>();
         var exp0 = item0.Mods.Where(m => m.Section == ModSection.Explicit).ToList();
         var exp1 = item1.Mods.Where(m => m.Section == ModSection.Explicit).ToList();
 
         var seen0 = new HashSet<byte>();
         foreach (byte i in idx0)
             if (seen0.Add(i) && i < exp0.Count && catalog.Mods.ByHash(exp0[i].Hash) is { } def)
-                result.Add((exp0[i], def));
+                result.Add((exp0[i], def, 0, i < item0.FracturedCount));
         var seen1 = new HashSet<byte>();
         foreach (byte i in idx1)
             if (seen1.Add(i) && i < exp1.Count && catalog.Mods.ByHash(exp1[i].Hash) is { } def)
-                result.Add((exp1[i], def));
+                result.Add((exp1[i], def, 1, i < item1.FracturedCount));
 
         return result;
     }
@@ -497,17 +506,19 @@ public sealed class RecombinatorService(IOperationsHost host)
     static Item BuildPredictableResult(
         Item item0,
         Item item1,
-        IReadOnlyList<(ItemMod Mod, ModCatalog.Mod Def)> selected,
+        IReadOnlyList<(ItemMod Mod, ModCatalog.Mod Def, int Source, bool IsFractured)> selected,
         ItemCatalog catalog,
         ItemRolls rolls,
         Random rng)
     {
-        Item chosenBase = rng.Next(2) == 0 ? item0 : item1;
+        bool baseIsZero = rng.Next(2) == 0;
+        Item chosenBase = baseIsZero ? item0 : item1;
+        int baseSource = baseIsZero ? 0 : 1;
         byte outIlvl = ComputeOutputItemLevel(item0.ItemLevel, item1.ItemLevel);
         var baseType = catalog.ByHash(chosenBase.TypeHash)!;
 
         var preservedImplicits = chosenBase.Mods.Where(m => m.Section is ModSection.Implicit or ModSection.Enchant).ToList();
-        var explicitMods = selected.Select(s => s.Mod with { Section = ModSection.Explicit }).ToList();
+        var explicitMods = selected.Select(s => (s.Mod with { Section = ModSection.Explicit }, s.IsFractured && s.Source == baseSource)).ToList();
         return AssembleResultItem(chosenBase, baseType, outIlvl, preservedImplicits, explicitMods, catalog, rolls, rng);
     }
 
@@ -518,48 +529,52 @@ public sealed class RecombinatorService(IOperationsHost host)
         ItemRolls rolls,
         Random rng)
     {
-        Item chosenBase = rng.Next(2) == 0 ? item0 : item1;
+        bool baseIsZero = rng.Next(2) == 0;
+        Item chosenBase = baseIsZero ? item0 : item1;
         byte outIlvl = ComputeOutputItemLevel(item0.ItemLevel, item1.ItemLevel);
         var baseType = catalog.ByHash(chosenBase.TypeHash)!;
 
-        var prefixPool = new List<(ItemMod Mod, ModCatalog.Mod Def)>();
-        var suffixPool = new List<(ItemMod Mod, ModCatalog.Mod Def)>();
+        var prefixPool = new List<(ItemMod Mod, ModCatalog.Mod Def, bool IsBaseFractured)>();
+        var suffixPool = new List<(ItemMod Mod, ModCatalog.Mod Def, bool IsBaseFractured)>();
 
         HashSet<ushort>? influenceLegalHashes = chosenBase.Influences != ItemInfluence.None
             ? rolls.Pool(baseType, outIlvl, chosenBase.Influences).Select(p => p.Mod.Hash).ToHashSet()
             : null;
-        int maxAffixes = baseType.Class.Contains("Jewel", StringComparison.OrdinalIgnoreCase) ? 2 : 3;
+        var (prefixCap, suffixCap) = rolls.RareMaxAffixes(chosenBase);
 
-        void AddPool(Item src)
+        void AddPool(Item src, bool isBase)
         {
-            foreach (var m in src.Mods)
+            IReadOnlySet<int>? baseFractured = isBase ? src.FracturedIndexes() : null;
+            for (int i = 0; i < src.Mods.Count; i++)
             {
+                var m = src.Mods[i];
                 if (m.Section != ModSection.Explicit) continue;
                 if (catalog.Mods.ByHash(m.Hash) is not { } def) continue;
                 bool legalByWeight = def.WeightFor(baseType.Tags) > 0 || (influenceLegalHashes?.Contains(m.Hash) == true);
                 if (def.Domain == baseType.ModDomain && !legalByWeight && !def.EssenceOnly && def.Domain != 9)
                     continue;
-                if (def.GenerationType == 1) prefixPool.Add((m, def));
-                else if (def.GenerationType == 2) suffixPool.Add((m, def));
+                bool isBaseFractured = baseFractured?.Contains(i) == true;
+                if (def.GenerationType == 1) prefixPool.Add((m, def, isBaseFractured));
+                else if (def.GenerationType == 2) suffixPool.Add((m, def, isBaseFractured));
             }
         }
-        AddPool(item0);
-        AddPool(item1);
+        AddPool(item0, isBase: baseIsZero);
+        AddPool(item1, isBase: !baseIsZero);
 
-        var chosenExplicits = new List<ItemMod>();
+        var chosenExplicits = new List<(ItemMod Mod, bool IsBaseFractured)>();
         var usedFamilies = new HashSet<int>();
         bool hasExclusive = false;
 
         bool prefixesFirst = rng.Next(2) == 0;
         if (prefixesFirst)
         {
-            PickAffixes(prefixPool, chosenExplicits, usedFamilies, ref hasExclusive, maxAffixes, rng);
-            PickAffixes(suffixPool, chosenExplicits, usedFamilies, ref hasExclusive, maxAffixes, rng);
+            PickAffixes(prefixPool, chosenExplicits, usedFamilies, ref hasExclusive, prefixCap, rng);
+            PickAffixes(suffixPool, chosenExplicits, usedFamilies, ref hasExclusive, suffixCap, rng);
         }
         else
         {
-            PickAffixes(suffixPool, chosenExplicits, usedFamilies, ref hasExclusive, maxAffixes, rng);
-            PickAffixes(prefixPool, chosenExplicits, usedFamilies, ref hasExclusive, maxAffixes, rng);
+            PickAffixes(suffixPool, chosenExplicits, usedFamilies, ref hasExclusive, suffixCap, rng);
+            PickAffixes(prefixPool, chosenExplicits, usedFamilies, ref hasExclusive, prefixCap, rng);
         }
 
         var preservedImplicits = chosenBase.Mods.Where(m => m.Section is ModSection.Implicit or ModSection.Enchant).ToList();
@@ -567,8 +582,8 @@ public sealed class RecombinatorService(IOperationsHost host)
     }
 
     static void PickAffixes(
-        List<(ItemMod Mod, ModCatalog.Mod Def)> pool,
-        List<ItemMod> output,
+        List<(ItemMod Mod, ModCatalog.Mod Def, bool IsBaseFractured)> pool,
+        List<(ItemMod Mod, bool IsBaseFractured)> output,
         HashSet<int> usedFamilies,
         ref bool hasExclusive,
         int maxAffixes,
@@ -595,7 +610,7 @@ public sealed class RecombinatorService(IOperationsHost host)
         }
 
         int picked = 0;
-        foreach (var (mod, def) in pool)
+        foreach (var (mod, def, isBaseFractured) in pool)
         {
             if (picked >= targetCount) break;
             bool isExclusive = def.EssenceOnly || def.Domain == 9;
@@ -608,7 +623,7 @@ public sealed class RecombinatorService(IOperationsHost host)
 
             foreach (int fam in def.Families) usedFamilies.Add(fam);
             if (isExclusive) hasExclusive = true;
-            output.Add(mod with { Section = ModSection.Explicit });
+            output.Add((mod with { Section = ModSection.Explicit }, isBaseFractured));
             picked++;
         }
     }
@@ -618,11 +633,22 @@ public sealed class RecombinatorService(IOperationsHost host)
         ItemCatalog.BaseType baseType,
         byte outIlvl,
         List<ItemMod> implicits,
-        List<ItemMod> explicits,
+        List<(ItemMod Mod, bool IsBaseFractured)> chosenExplicits,
         ItemCatalog catalog,
         ItemRolls rolls,
         Random rng)
     {
+        // Fractured mods survive only from the chosen base (never more than it had) and lead the explicits, as
+        // Item.FracturedIndexes counts the first FracturedCount explicits. The other input's fractured mods come out ordinary.
+        var fracturedKept = new List<ItemMod>();
+        var ordinary = new List<ItemMod>(chosenExplicits.Count);
+        foreach (var (m, isBaseFractured) in chosenExplicits)
+        {
+            if (isBaseFractured) fracturedKept.Add(m);
+            else ordinary.Add(m);
+        }
+        List<ItemMod> explicits = [.. fracturedKept, .. ordinary];
+
         var allMods = new List<ItemMod>(implicits.Count + explicits.Count);
         allMods.AddRange(implicits);
         allMods.AddRange(explicits);
@@ -654,8 +680,9 @@ public sealed class RecombinatorService(IOperationsHost host)
             ItemLevel = outIlvl,
             Rarity = rarity,
             Identified = true,
-            FracturedCount = 0,
+            FracturedCount = (byte)fracturedKept.Count,
             Foreseeing = false,
+            Intangibility = 0,
             ForeseeSeed = 0,
             Note = null,
             SkinTransferSource = null,

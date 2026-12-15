@@ -21,6 +21,7 @@ public static partial class Game
 {
     public const string GeneralsCrySupportEffect = "GeneralsCrySupport";
     public const string UniqueMirageWarriorsEffect = "UniqueMirageWarriors";
+    const string VaalDoubleStrikeEffect = "VaalDoubleStrike";
 
     /// <summary>BuffDefinitions 1748 (<c>mirage_archer_mirage_display_buff</c>) with BuffVisuals 1215 (<c>mirage_warrior_visual</c>).</summary>
     const ushort MirageWarriorDisplayBuffRow = 1748;
@@ -60,17 +61,19 @@ public static partial class Game
         public bool Channelled;
         public double ChannelInterval;
         public bool Repeating;
+        public bool VaalDouble;
+        public int ExertingWarcries;
     }
 
-    sealed record SaviourReflectionRequest(ushort AttackSkillId, SupportedGem AttackGem,
-        SupportedGem ReflectionGem, (int X, int Y) At, int Epoch);
+    sealed record RepeatingMirageRequest(ushort AttackSkillId, SupportedGem AttackGem,
+        SupportedGem SourceGem, (int X, int Y) At, int Epoch, bool VaalDouble = false);
 
     sealed class MirageWarriorState(int epoch, object? rules)
     {
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
         public readonly List<MirageWarrior> Warriors = [];
-        public readonly List<SaviourReflectionRequest> PendingReflections = [];
+        public readonly List<RepeatingMirageRequest> PendingMirages = [];
     }
 
     static readonly RuleTable<Player, MirageWarriorState> MirageWarriors = new();
@@ -100,6 +103,18 @@ public static partial class Game
         var stats = SkillsFor(player).EffectStats(supportRow, cryLevel, cryQuality);
         int pct = stats.Where(s => s.Item1 == Stat.SupportSpiritualCryDamagePlusPctFinal).Sum(s => s.Item2);
         return Math.Max(0, 1 + pct / 100.0);
+    }
+
+    // General's Cry is the warcry exerting its own Mirage Warriors. The hidden support carries
+    // number_of_warcries_exerting_this_action = 1 in client data; fall back to the single source warcry if the row
+    // is absent rather than treating the unset per-skill stat as zero.
+    static int GeneralsCryExertingWarcries(Player player, SupportedGem cryGem)
+    {
+        int supportRow = SkillsFor(player).EffectRow(GeneralsCrySupportEffect);
+        if (supportRow < 0) return 1;
+        int count = SkillsFor(player).EffectStats(supportRow, cryGem.Level, cryGem.Quality)
+            .Where(s => s.Item1 == Stat.NumberOfWarcriesExertingThisAction).Sum(s => s.Item2);
+        return count > 0 ? count : 1;
     }
 
     /// <summary>
@@ -137,13 +152,14 @@ public static partial class Game
         return result;
     }
 
+    static string MirageCharacterClass(Player player) => player.Character.ClassRow switch
+    {
+        0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar",
+    };
+
     static MonsterCatalog.Variety? MirageWarriorVariety(Player player)
     {
-        string cls = player.Character.ClassRow switch
-        {
-            0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar",
-        };
-        return Monsters.Find($"Metadata/Monsters/MirageWarrior/MirageWarrior{cls}")
+        return Monsters.Find($"Metadata/Monsters/MirageWarrior/MirageWarrior{MirageCharacterClass(player)}")
             ?? Monsters.Find("Metadata/Monsters/MirageWarrior/MirageWarriorDuelist");
     }
 
@@ -177,6 +193,7 @@ public static partial class Game
             Own(Stat.BaseSkillEffectDuration) is > 0 and var baseDur ? baseDur : 4000,
             PlayerStat, Own, DurationKinds(player, cryGem.Effect)));
         double damageFactor = MirageWarriorDamageFactor(player, cryGem.Level, cryGem.Quality);
+        int exertingWarcries = GeneralsCryExertingWarcries(player, cryGem);
         int extraMovePct = PlayerStat(Stat.SpiritualCryDoubleMovementVelocityPlusPct) + Own(Stat.SpiritualCryDoubleMovementVelocityPlusPct);
         double speedFactor = MirageWarriorBaseSpeedFactor * Math.Max(0.25, 1 + extraMovePct / 100.0);
 
@@ -263,6 +280,7 @@ public static partial class Game
                         ExpiresAt = now + duration,
                         ActiveLimit = maxWarriors,
                         Channelled = SkillsFor(player).IsChannelled(linkedGem.Effect),
+                        ExertingWarcries = exertingWarcries,
                     };
                     releaseState.Warriors.Add(warrior);
                 });
@@ -342,20 +360,26 @@ public static partial class Game
             && (target.Types.Contains(5) || target.Types.Contains(6) || target.Types.Contains(15) || target.Types.Contains(16)))
             return false; // exclude totem/trap/mine/vaal
         var state = MirageWarriorStateOfLocked(player);
-        state.PendingReflections.Add(new(attackSkillId, attackGem, reflectionGem, at, player.ProjectileEpoch));
+        state.PendingMirages.Add(new(attackSkillId, attackGem, reflectionGem, at, player.ProjectileEpoch));
         return true;
     }
 
-    static async Task DrainSaviourReflections(Player player, double now)
+    static void QueueVaalDoubleLocked(Player player, ushort skillId, SupportedGem gem, (int X, int Y) at)
     {
-        if (!MirageWarriors.TryGetValue(player, out var state) || state.PendingReflections.Count == 0) return;
-        SaviourReflectionRequest[] pending = [.. state.PendingReflections];
-        state.PendingReflections.Clear();
-        if (MirageWarriorVariety(player) is not { Supported: true } variety) return;
+        var state = MirageWarriorStateOfLocked(player);
+        int count = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.NumberOfMonstersToSummon), 0, 8);
+        for (int i = 0; i < count; i++)
+            state.PendingMirages.Add(new(skillId, gem, gem, at, player.ProjectileEpoch, VaalDouble: true));
+    }
+
+    static async Task DrainRepeatingMirages(Player player, double now)
+    {
+        if (!MirageWarriors.TryGetValue(player, out var state) || state.PendingMirages.Count == 0) return;
+        RepeatingMirageRequest[] pending = [.. state.PendingMirages];
+        state.PendingMirages.Clear();
         var rules = CombatLifetime;
         var looks = Looks(player, ItemsOf(player));
         var extraStats = new (uint Key, int Value)[] { (Stat.HideMiniLifeBar, 1) };
-        var movement = new MonsterMovement { SpeedFactor = MirageWarriorBaseSpeedFactor, ThroughBodies = true };
         byte level = (byte)Math.Clamp(player.Pools.Level, 1, 100);
         var playerStats = CharacterPlayerStats(player);
         int PlayerStat(uint k) => playerStats.GetValueOrDefault(k);
@@ -367,18 +391,31 @@ public static partial class Game
                 && !player.Closed && !player.LeavingArea && player.ProjectileActive(req.Epoch) && player.PlayerLife > 0;
             if (!Current()) break;
 
-            int Own(uint k) => GolemStat(req.ReflectionGem.Stats, k);
-            int maxReflections = Math.Clamp(Own(Stat.MaximumNumberOfMirageWarriors) is > 0 and var cap ? cap : 2, 1, 10);
-            double duration = Math.Max(0.5, SkillDurationModifiers.Seconds(
-                Own(Stat.BaseSkillEffectDuration) is > 0 and var dur ? dur : 10_000,
-                PlayerStat, Own, DurationKinds(player, req.ReflectionGem.Effect)));
-            int dmgPct = Own(Stat.SkillUsedByMirageWarriorDamagePlusPctFinal);
-            double damageFactor = Math.Max(0, 1 + (dmgPct != 0 ? dmgPct : -50) / 100.0);
+            var variety = req.VaalDouble
+                ? Monsters.Find($"Metadata/Monsters/Clone/{MirageCharacterClass(player)}Clone")
+                : MirageWarriorVariety(player);
+            if (variety is not { Supported: true }) continue;
 
-            // Cap active Saviour reflections at MaximumNumberOfMirageWarriors (replace oldest repeating reflection).
+            int Own(uint k) => GolemStat(req.SourceGem.Stats, k);
+            int limit = req.VaalDouble
+                ? Math.Clamp(Own(Stat.MaximumNumberOfSummonedDoubles), 1, 8)
+                : Math.Clamp(Own(Stat.MaximumNumberOfMirageWarriors) is > 0 and var cap ? cap : 2, 1, 10);
+            double duration = SkillDurationModifiers.Seconds(
+                Own(Stat.BaseSkillEffectDuration) is > 0 and var dur ? dur : 10_000,
+                PlayerStat, Own, DurationKinds(player, req.SourceGem.Effect));
+            if (!req.VaalDouble) duration = Math.Max(.5, duration);
+            if (duration <= 0) continue;
+            int dmgPct = Own(Stat.SkillUsedByMirageWarriorDamagePlusPctFinal);
+            double damageFactor = req.VaalDouble ? 1 : Math.Max(0, 1 + (dmgPct != 0 ? dmgPct : -50) / 100.0);
+            double speedFactor = req.VaalDouble ? Math.Max(.01, 1 + Own(Stat.DoublesHaveMovementSpeedPlusPct) / 100d)
+                : MirageWarriorBaseSpeedFactor;
+            var movement = new MonsterMovement { SpeedFactor = speedFactor, ThroughBodies = true };
+            string label = req.VaalDouble ? "Vaal Double Strike double" : "saviour reflection";
+
             List<uint> replaced = [];
-            var repeating = state.Warriors.Where(w => w.Repeating).OrderBy(w => w.SpawnedAt).ToList();
-            while (repeating.Count >= maxReflections)
+            var repeating = state.Warriors.Where(w => w.Repeating && w.VaalDouble == req.VaalDouble)
+                .OrderBy(w => w.SpawnedAt).ToList();
+            while (repeating.Count >= limit)
             {
                 var oldest = repeating[0];
                 repeating.RemoveAt(0);
@@ -388,7 +425,7 @@ public static partial class Game
                 replaced.Add(oldest.Id);
             }
             foreach (uint oldId in replaced)
-                await SendWorldRemoval(player, oldId, $"0x02bd saviour reflection 0x{oldId:x} replaced");
+                await SendWorldRemoval(player, oldId, $"0x02bd {label} 0x{oldId:x} replaced");
 
             var spawnAt = player.Layout.WalkableFor(req.At.X, req.At.Y, 0) ? req.At : player.Walk.Position(now);
             var actorSkill = BuildMirageWarriorSkill(player, req.AttackSkillId, req.AttackGem);
@@ -420,18 +457,22 @@ public static partial class Game
                         ExpiresAt = spawnNow + duration,
                         Channelled = SkillsFor(player).IsChannelled(req.AttackGem.Effect),
                         Repeating = true,
+                        VaalDouble = req.VaalDouble,
+                        // Repeating mirages (The Saviour's Reflections and Vaal doubles) are not summoned by an
+                        // exerting warcry and never inherit General's Cry exertion.
+                        ExertingWarcries = 0,
                     };
                     MirageWarriorStateOfLocked(player).Warriors.Add(warrior);
                 });
             if (id != 0 && warrior is not null)
                 await SendWorldRecord(player, id, MirageWarriorDisplay(id),
-                    $"0x01c1 saviour reflection 0x{id:x} visual", still: Current);
+                    $"0x01c1 {label} 0x{id:x} visual", still: Current);
         }
     }
 
     public static async Task MirageWarriorsTick(Player player, double now)
     {
-        await DrainSaviourReflections(player, now);
+        await DrainRepeatingMirages(player, now);
         List<uint> toDespawn = [];
         List<(uint Id, byte[] Packet, string? Log)> actions = [];
         List<(MirageWarrior Warrior, bool FollowUp)> toStrike = [];
@@ -469,10 +510,10 @@ public static partial class Game
                         var target = PickMirageWarriorTargetLocked(player, here, w.TargetId, now);
                         if (target is not { } picked) continue;
                         w.TargetId = picked.Id;
-                        if (w.ActivatedAt is null)
+                        if (!w.Repeating && w.ActivatedAt is null)
                         {
                             w.ActivatedAt = now;
-                            var older = state.Warriors.Where(other => other != w && !other.Replaced
+                            var older = state.Warriors.Where(other => other != w && !other.Repeating && !other.Replaced
                                 && other.Phase != MirageWarriorPhase.Done && other.ExpiresAt > now
                                 && other.ActivatedAt is not null)
                                 .OrderBy(other => other.ActivatedAt).ThenBy(other => other.SpawnedAt).ToList();
@@ -678,11 +719,15 @@ public static partial class Game
                 admittedGem = selected;
             }
             var skillStats = admittedGem.Stats;
-            var weapon = WeaponFor(player);
+            var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
-            // The warcry that summoned the warrior exerts this attack. It never consumes a player exertion.
-            double factor = w.DamageFactor * OverexertionDamageMore(skillStats, warcries: 1);
+            // Repeating mirages (The Saviour's Reflections and Vaal doubles) have no exerting warcry.
+            int exertingWarcries = w.VaalDouble || w.Repeating ? 0
+                : GolemStat(skillStats, Stat.NumberOfWarcriesExertingThisAction) is > 0 and var statWarcries
+                    ? statWarcries : w.ExertingWarcries;
+            double factor = exertingWarcries <= 0 ? w.DamageFactor
+                : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: exertingWarcries);
             if (IsBoneshatter(gem.Effect))
             {
                 using var mutation = ProjectileMutation(player, advance: false);
@@ -749,6 +794,8 @@ public static partial class Game
                 var bleed = ScaleSnipeIgnite(SupportedBleed(player, skillId, false, playerStats, null, melee: true, 0, capturedInputs), factor);
                 var poison = ScaleSnipePoison(SupportedPoison(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
                 var accuracy = SupportedAccuracy(player, skillId, w.Hand);
+                AttackAccuracyProfile? offAccuracy = w.Hand == AttackHand.Both && off is not null
+                    ? SupportedAccuracy(player, skillId, AttackHand.Off) : null;
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
                 var ailmentStats = WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
                 var resMods = HitResistMods(playerStats, skillStats, local);
@@ -818,7 +865,8 @@ public static partial class Game
                     var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
                     int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats, ownerAttack: false);
                     if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
-                    if (MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats)) continue;
+                    int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats) ? MonsterBlockedDamagePct(m) : -1;
+                    if (blockedPct == 0) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     var priorAilments = elementalHit ? ElementalHitAilmentsOn(m, now) : ElementalHitAilments.None;
                     double elementalMore = ElementalHitDamageMore(elementalHitPerAilment, priorAilments);
@@ -833,14 +881,39 @@ public static partial class Game
                     var targetRoll = damageRoll.Against(m, now);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                         GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
-                    int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
-                        SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
-                        SupportedCriticalChanceVsGround(player, skillId, release: false, null));
-                    bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
-                        attack: true, skillRoll: criticalRoll, playerStats: playerStats)
-                        && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
-                    rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck)), now,
+                        immolateResolved: false, controlledBlaze: ignite.ControlledBlaze);
+                    bool critical;
+                    if (w.Hand == AttackHand.Both && off is not null)
+                    {
+                        int offWeaponCrit = HandWeaponCritical(player, AttackHand.Off, playerStats);
+                        int mainCrit = fullLifeStrike.CriticalChance(CriticalChanceOn(player, id,
+                            SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: 0, weaponCritical: null),
+                            SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
+                            SupportedCriticalChanceVsGround(player, skillId, release: false, null)));
+                        int offCrit = fullLifeStrike.CriticalChance(CriticalChanceOn(player, id,
+                            SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: 0, weaponCritical: offWeaponCrit),
+                            SupportedCriticalChanceVsBlinded(player, skillId, release: false, offWeaponCrit),
+                            SupportedCriticalChanceVsGround(player, skillId, release: false, offWeaponCrit)));
+                        var effectiveOffAccuracy = AccuracyAgainst(player, id, now, offAccuracy!.Value);
+                        int offHitChance = AttackHitChanceAt(player, id, m, now, effectiveOffAccuracy, playerStats, ownerAttack: false);
+                        critical = CanCritTarget(m, playerStats, now) && RollDualWieldBothHandsCriticalStrike(player,
+                            WeaponCriticalChanceOverride(mainCrit, local), WeaponCriticalChanceOverride(offCrit, off.LocalSources),
+                            out _, skillStats, mainHitChance: hitChance, offHitChance: offHitChance, skillRoll: criticalRoll, playerStats: playerStats);
+                    }
+                    else
+                    {
+                        int? swingCrit = SwingWeaponCritical(player, w.Hand, playerStats);
+                        int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId, w.Hand),
+                            SupportedCriticalChanceVsBlinded(player, skillId, release: false, swingCrit),
+                            SupportedCriticalChanceVsGround(player, skillId, release: false, swingCrit));
+                        critical = CanCritTarget(m, playerStats, now) && RollCriticalStrike(player,
+                            WeaponCriticalChanceOverride(fullLifeStrike.CriticalChance(critChance), local), skillStats,
+                            attack: true, skillRoll: criticalRoll, playerStats: playerStats)
+                            && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    }
+                    rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
+                    rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,
@@ -850,15 +923,25 @@ public static partial class Game
                     double splashScale = splashMore.GetValueOrDefault(id, 1);
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
-                    damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale).Damage;
+                    if (blockedPct > 0)
+                    {
+                        ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: warriorPos,
+                            cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).CannotKill,
+                            byMinion: true, skillStats: skillStats);
+                        continue;
+                    }
+                    int directDamage = damage;
+                    var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale);
+                    damage = impaleResult.Damage;
+                    ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
                     var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
                     if (i == 0 && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
                         cull = cull with { ShatterFrozen = true };
-                    if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: warriorPos,
-                        cull: cull, cullPlayer: playerStats,
-                        chaosDamage: chaosDamage) is not { } applied) continue;
+                    if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: warriorPos,
+                        cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
+                        critical: critical, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } applied) continue;
                     if (applied.StageStarts)
                     {
                         CommitBossStage(player, id, m, now);
@@ -878,13 +961,15 @@ public static partial class Game
                                 Exerted: false, MirageAttack: attack);
                             ApplyInfernalBlowContact(player, id, m, use, immolation: false, splash: false, playerStats, now);
                         }
+                        ExcommunicateOnMeleeHit(player, m, skillStats, now);
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                             sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
                             hitOrigin: warriorPos, attackerSize: LivingCollision.Size(w.Monster),
-                            weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
+                            weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                            decay: new(DecayActor.Player, More: factor));
                     knockback = TakeNativeKnockbackLocked(m);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
@@ -894,7 +979,8 @@ public static partial class Game
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
-                                critical, now, reflect: false, playerOwned: false, attackHit: true) is { } bld)
+                                critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
+                                attackHit: true, impaleToken: impaleToken) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

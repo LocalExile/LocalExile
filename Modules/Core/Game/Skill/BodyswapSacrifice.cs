@@ -82,8 +82,8 @@ public static partial class Game
         var from = player.Walk.Position(now);
         if (CommitBodyswapSacrifice(player, target, from, gem.Effect, source.Stats, now) is not { } release) return;
         var (to, radius, minionLife) = release;
-        player.Walk.Teleport(to.X, to.Y, now);
-        session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), "Bodyswap of Sacrifice landing");
+        player.Walk.TeleportForSkill(to.X, to.Y, now);
+        session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Bodyswap of Sacrifice landing");
         Hit(from);
         Hit(to);
         if (minionLife > 0)
@@ -124,7 +124,7 @@ public static partial class Game
             totem.NextCast = now + .25;
             return;
         }
-        if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double seconds) return;
         var aim = target.Walk.Position(now);
         ushort sequence = ++totem.Sequence;
         totem.NextCast = now + seconds;
@@ -141,7 +141,7 @@ public static partial class Game
             var (to, radius, minionLife) = release;
             totem.Relocate(to);
             if (totem.Movement is null) player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
-            session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y), "Bodyswap totem landing");
+            session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Bodyswap totem landing");
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
             TotemNovaLocked(player, session, totem, from, radius, sequence, sharedCritical: critical);
             TotemNovaLocked(player, session, totem, to, radius, sequence, sharedCritical: critical);
@@ -160,7 +160,8 @@ public static partial class Game
             return;
         var (to, radius, minionLife) = release;
         PlacedActionRecords(bytes, device.Id, from, to, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.ObjectId);
-        bytes.World(device.Id, InstanceProtocol.Teleport(device.Id, to.X, to.Y));
+        RelocatePlaced(player, device, to);
+        bytes.World(device.Id, InstanceProtocol.Teleport(device.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ));
         placement.Apply(player, from, radius, now);
         placement.Apply(player, to, radius, now);
         if (minionLife > 0)

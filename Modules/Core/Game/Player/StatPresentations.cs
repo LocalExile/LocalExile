@@ -10,11 +10,11 @@ public static partial class Game
     [
         SendWardBreak, SendKillOnslaught, SendChaoticMight, SendSoulEater, SendRecentEnemyHits,
         SendAvatarOfFire, SendHerEmbrace, SendElusive, SendConditionalItemStats, SendElementalAilmentChanges,
-        SendIncomingAilmentChanges, SendLeechBuffs, SendSpreadPoisonRegeneration,
+        SendPlayerAlternateAilmentChanges, SendIncomingAilmentChanges, SendIncomingImpale, SendLeechBuffs, SendSpreadPoisonRegeneration,
         SendSupportGemBuffs, SendLifetap, SendPetrifiedBloodLoss,
         SendPhysicalAegis, SendElementalAegis, SendVoidArrows, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
         SendAttackerSlows, SendExpandedInventory, SendQuestItems, SendRage, SendFortification, DrainFlaskTriggers,
-        SendConsumedCorpseCharges, SendPlayerStatsChanged,
+        SendConsumedCorpseCharges, SendTimedBuffs, SendPlayerStatsChanged,
     ];
 
     static Task SendPlayerStatsChanged(Player player) =>
@@ -44,7 +44,7 @@ public static partial class Game
     // movement), a blocker was added, and with the stat presentations (a stat change moves radii and grants).
     static readonly Func<Player, Task>[] NearbyPresentations =
     [
-        SendNearbyAuras, SendReceivedTotemAura, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
+        SendNearbyAuras, SendReceivedTotemAura, SendActionSpeedFloor, TickPassiveAuras, SendBlind, SendPushOut, SendNearbyWorld,
         SendQuestThresholds, SendFlaskGrounds, SendCraftedAspects, SendThirstForBlood,
     ];
 
@@ -136,8 +136,7 @@ public static partial class Game
         if (player.QuestNearSpawns.Count > 0) await CheckQuestNearSpawns(player, at);
     }
 
-    // Death ends the auras, Righteous Fire and Bladefall of Trarthus; an empty mana pool ends Bladefall (the resource
-    // writer spends it). Both are stat conditions, so their flip runs this.
+    // Death ends the auras, Righteous Fire and Bladefall of Trarthus. The recovery step owns drain exhaustion.
     static async Task SendLifeAndManaEndings(Player player)
     {
         if (player.PlayerLife == 0)
@@ -147,14 +146,6 @@ public static partial class Game
             rf = player.RighteousFire;
             if (rf is not null) await EndRighteousFire(player, "death", rf);
             if (player.BladefallTrarthus is not null) await EndBladefallTrarthus(player, "death");
-        }
-        else if (player.BladefallTrarthus is { PaysLife: false } bladefall)
-        {
-            bool freeMana = NoManaCostFor(player, CharacterPlayerStats(player).GetValueOrDefault(Stat.NoManaCost));
-            if (!freeMana && player.PlayerMana == 0)
-                await EndBladefallTrarthus(player, "out of mana");
-            else
-                await SendBladefallCost(player, life: false, freeMana ? 0 : bladefall.CostPerMinute);
         }
     }
 
@@ -171,6 +162,9 @@ public static partial class Game
         // The presentations ran once (the verifier compares only after the first stat update showed them).
         public volatile bool Ran;
         public (bool Ignite, int Chill, bool Freeze, int Shock) Ailments;
+        public (double Ignite, double Chill, double Freeze, double Shock) AilmentUntil =
+            (double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
+        public GameArea? AilmentsArea;
         public int SightEpoch = int.MinValue;
         public string? SightLayout;
         public bool SightHasWaypoint;
@@ -205,14 +199,38 @@ public static partial class Game
     }
 
     // The player's elemental ailment buffs, against the ones the client was shown.
-    static async Task SendElementalAilmentChanges(Player player)
+    static Task SendElementalAilmentChanges(Player player)
     {
         var presenting = PresentingOf.GetOrCreateValue(player);
-        var next = player.ElementalAilments.Snapshot(AreaTime(player));
-        if (next == presenting.Ailments) return;
+        double now = AreaTime(player);
+        if (!ReferenceEquals(presenting.AilmentsArea, player.Area))
+        {
+            presenting.Ailments = default;
+            presenting.AilmentUntil = (double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
+            presenting.AilmentsArea = player.Area;
+        }
+        var next = player.ElementalAilments.Snapshot(now);
+        static double NormalizeUntil(bool active, bool sameMagnitude, double beforeUntil, double nextUntil) =>
+            active && sameMagnitude && double.IsFinite(beforeUntil) && double.IsFinite(nextUntil)
+                && Math.Abs(nextUntil - beforeUntil) < .25 ? beforeUntil : nextUntil;
         var before = presenting.Ailments;
+        var beforeUntil = presenting.AilmentUntil;
+        var nextUntil = (
+            NormalizeUntil(next.Ignite, before.Ignite == next.Ignite, beforeUntil.Ignite,
+                next.Ignite ? player.ElementalAilments.Until(PlayerElementalAilments.Kind.Ignite, now) : double.NegativeInfinity),
+            NormalizeUntil(next.Chill > 0, before.Chill == next.Chill, beforeUntil.Chill,
+                next.Chill > 0 ? player.ElementalAilments.Until(PlayerElementalAilments.Kind.Chill, now) : double.NegativeInfinity),
+            NormalizeUntil(next.Freeze, before.Freeze == next.Freeze, beforeUntil.Freeze,
+                next.Freeze ? player.ElementalAilments.Until(PlayerElementalAilments.Kind.Freeze, now) : double.NegativeInfinity),
+            NormalizeUntil(next.Shock > 0, before.Shock == next.Shock, beforeUntil.Shock,
+                next.Shock > 0 ? player.ElementalAilments.Until(PlayerElementalAilments.Kind.Shock, now) : double.NegativeInfinity));
+        if (player.ElementalAilments.NextChangeAt(now) is double nextChange && nextChange > now)
+            PresentIn(player, nextChange - now + 1e-6);
+        if (next == before && nextUntil == beforeUntil) return Task.CompletedTask;
         presenting.Ailments = next;
-        await SendPlayerAilmentBuffs(player, before, next);
+        presenting.AilmentUntil = nextUntil;
+        PlayerAilmentBuffs(player, before, next, beforeUntil, nextUntil, now);
+        return Task.CompletedTask;
     }
     static readonly Store<Player, Presenting> PresentingOf = new();
 

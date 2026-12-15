@@ -55,10 +55,13 @@ public static partial class Game
         ProjectileUse? anomaly = null;
         double anomalyDuration = 0;
         int anomalyRadius = 0, anomalyLimit = 0;
-        if (effect == "KineticRain")
+        if (effect == "KineticRain" && SupportedSkill(player, gem.Id).SourceGem is { } sourceGem)
         {
-            var child = GemSkillEffects(player).FirstOrDefault(g => g.Gem == gem.Gem &&
-                SkillsFor(player).EffectId(g.Effect) == KineticAnomalyEffect);
+            var sourceIdentity = PlayerInventories.GemIdentity(sourceGem);
+            var child = GemSkillEffects(player).FirstOrDefault(g => g.Gem == gem.Gem
+                && SkillsFor(player).EffectId(g.Effect) == KineticAnomalyEffect
+                && SupportedSkill(player, g.Id).SourceGem is { } childGem
+                && ReferenceEquals(sourceIdentity, PlayerInventories.GemIdentity(childGem)));
             if (child.Name is not null)
             {
                 var stats = SupportedSkill(player, child.Id).Stats;
@@ -70,7 +73,15 @@ public static partial class Game
                 {
                     anomaly = CaptureGemProjectile(player, session, child.Id, child, aim, critical, sequence);
                     var offense = (ProjectileOffense)anomaly.Payload!;
-                    anomaly = anomaly with { Payload = offense with { AreaVisual = null, MirageSource = null, CriticalTrigger = null } };
+                    offense = offense with { AreaVisual = null, MirageSource = null, CriticalTrigger = null };
+                    if (use.Payload is ProjectileOffense { ActualCaster: { } caster } wisp
+                        && wisp.SkillStats.GetValueOrDefault(Stat.SkillUsedBySacredWisp) != 0)
+                    {
+                        double factor = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SkillUsedBySacredWispDamagePlusPctFinal) / 100d);
+                        offense = ProjectileSession.SacredWispOffense(offense, caster, factor);
+                        anomaly = anomaly with { Emitter = use.Emitter, Origin = use.Origin, ReturnAnchor = use.ReturnAnchor };
+                    }
+                    anomaly = anomaly with { Payload = offense };
                 }
             }
         }
@@ -93,6 +104,13 @@ public static partial class Game
                 if (anomaly is not null) session.PlantKineticAnomaly(anomaly, position, anomalyRadius, anomalyDuration, anomalyLimit);
             });
         }
+
+        if (areas.Count > 0 && use.Emitter.Id == player.Id && own.GetValueOrDefault(Stat.SummonSacredWispsOnHit) > 0)
+            session.SacredWispsOnRelease(use, wisp =>
+            {
+                var offense = (ProjectileOffense)wisp.Payload!;
+                ReleaseKineticRain(session, wisp, gem, effect, aim, offense.SkillStats, offense.ActualCaster!, critical, 0xffff);
+            });
     }
 
     public sealed partial class ProjectileSession

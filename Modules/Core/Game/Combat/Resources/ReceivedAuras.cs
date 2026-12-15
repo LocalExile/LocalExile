@@ -63,6 +63,17 @@ public static partial class Game
     static int SharedSkillAuraEffect(Player player) => ActorScale.Saturate((long)player.Pools.AuraEffectPct
         - StatSourceValues(player).GetValueOrDefault(Stat.AuraEffectOnSelfFromYourSkillsPlusPct));
 
+    static IEnumerable<SharedAura> SharedSkillBuffAuras(Player player)
+    {
+        if (player.Pools.BuffAurasDoNotReachAllies) return [];
+
+        int sharedEffect = SharedSkillAuraEffect(player);
+        return player.Auras.Values.Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId))
+            .Select(a => new SharedAura(a, AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
+                ActorScale.Saturate((long)sharedEffect + a.SupportEffectPct)))
+            .Concat(SharedAvianAuras(player));
+    }
+
     static bool NonCurseAurasOnlyReachLinks(Player player) =>
         StatSourceValues(player).GetValueOrDefault(Stat.NonCurseAurasOnlyApplyToYouAndLinkedTargets) != 0;
 
@@ -84,11 +95,18 @@ public static partial class Game
     // Several copies of one aura do not stack. External snapshots retain the caster's effect,
     // never the receiving player's aura-effect modifier; Generosity still reaches nearby allies.
     public static List<AuraCatalog.Aura> AffectingAuras(Player player) => player.Auras.Values.Where(a => a.AffectsSelf)
-        .Concat(player.ReceivedAuras.Values).ToList();
+        .Concat(player.Pools.ImmuneToAllyBuffAuras ? [] : player.ReceivedAuras.Values).ToList();
+
+    // Buff instance IDs change on renewal. The record's other fields and every skill stat determine its effect.
+    static bool SameAuraEffect(AuraCatalog.Aura old, AuraCatalog.Aura next) =>
+        next with { Buff = old.Buff, SourceBuff = old.SourceBuff, SkillStats = old.SkillStats } == old
+        && (ReferenceEquals(next.SkillStats, old.SkillStats)
+            || next.SkillStats is { } stats && old.SkillStats is { } oldStats && stats.SequenceEqual(oldStats));
 
     static byte[][] ReconcileReceivedAuraRecordsLocked(Player player)
     {
-        var desired = player.PlayerLife == 0 || InTown(player) ? [] : player.Instance.PlayersExcept(player.Id)
+        var desired = player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras
+            ? [] : player.Instance.PlayersExcept(player.Id)
             .Where(p => p.PlayerLife > 0).SelectMany(p => p.SharedAuras.Where(a => SharedAuraReaches(player, p.Id, a.Aura.SkillId, player.Id))
                 .Select(a => (Key: (p.Id, a.Aura.SkillId), Aura: a.Aura with { SourceBuff = null,
                     AffectsSelf = true, ExternalEffectPct = a.Effect }))).ToDictionary(p => p.Key, p => p.Aura);
@@ -98,10 +116,7 @@ public static partial class Game
         foreach (var (key, old) in player.ReceivedAuras.ToArray())
         {
             // Peer snapshots can recreate the stat array without changing the received effect.
-            if (desired.TryGetValue(key, out var next)
-                && next with { Buff = old.Buff, SkillStats = old.SkillStats } == old
-                && (ReferenceEquals(next.SkillStats, old.SkillStats)
-                    || next.SkillStats is { } stats && old.SkillStats is { } oldStats && stats.SequenceEqual(oldStats)))
+            if (desired.TryGetValue(key, out var next) && next.SourceBuff == old.SourceBuff && SameAuraEffect(old, next))
                 continue;
             if (old.BuffRow != 0) player.Area.Buffs.Clear(player.Id, old.BuffRow, key.Item1);
             player.ReceivedAuras.Remove(key); changed = true;
@@ -162,6 +177,11 @@ public static partial class Game
         }
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
+        uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, minion, at, auraTime);
+        if (actionFloorSource is not null)
+            values[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
+        if (minion.Monster is { } floorTarget)
+            floorTarget.ReceivedActionFloor = actionFloorSource is not null;
         AddMinionSigilLightning(player, at, auraTime, values);
         return values;
     }
@@ -172,18 +192,37 @@ public static partial class Game
     /// <paramref name="icons"/> is each player aura reaching it, by buff row and caster, for its buff bar.</summary>
     public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body, out List<(ushort Row, uint Source)> icons)
     {
+        var values = AllyAuraStats(player, id, body, out List<(ushort Row, uint Source, ushort SkillId)> detailed);
+        icons = [.. detailed.Select(i => (i.Row, i.Source))];
+        return values;
+    }
+
+    /// <summary>Same as <see cref="AllyAuraStats(Player, uint, SpawnedMonster, out List{ValueTuple{ushort, uint}})"/>
+    /// but includes the caster's skill id on each buff icon so the client binds the buff to the source skill.</summary>
+    public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body,
+        out List<(ushort Row, uint Source, ushort SkillId)> icons)
+    {
         // shortcut: under "non-curse auras only apply to you and linked targets" a Mercenary is never counted as linked;
         // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         icons = [];
-        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly)
+        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly && !player.Pools.BuffAurasDoNotReachAllies)
             foreach (var a in player.Auras.Values)
                 if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
-                    icons.Add((a.BuffRow, player.Id));
+                    icons.Add((a.BuffRow, player.Id, a.SkillId));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
-                if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
-        return AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out _, out _);
+                if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id))
+                    icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
+        var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
+        uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, golem: null, at, auraTime, excludeEntityId: id);
+        if (actionFloorSource is uint floorSource)
+        {
+            values[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
+            icons.Add((GarbActionSpeedFloorBuffRow, floorSource, 0));
+        }
+        body.ReceivedActionFloor = actionFloorSource is not null;
+        return values;
     }
 
     // The auras reaching an allied body (a minion, or a Mercenary): its owner's whose zone holds it (a body-less minion stands
@@ -195,12 +234,13 @@ public static partial class Game
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
         bool active = player.PlayerLife > 0 && !InTown(player);
+        bool sharesSkillBuffs = active && !player.Pools.BuffAurasDoNotReachAllies;
         int sharedEffect = active && player.Auras.Count > 0 ? SharedSkillAuraEffect(player) : 0;
-        var own = !active ? [] : player.Auras.Values
+        var own = !sharesSkillBuffs ? [] : player.Auras.Values
             .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
             .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)sharedEffect
                 + a.SupportEffectPct + ownEffect) });
-        var directAvian = SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
+        var directAvian = !sharesSkillBuffs ? [] : SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
             .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
         var ownHelmet = player.SharedAuras
             .Where(a => (a.Aura.EffectId is AuraCatalog.TyrantCrownAlly or AuraCatalog.TribunalAlly) && Reaches(player.Id, a.Aura.SkillId))
@@ -222,7 +262,11 @@ public static partial class Game
             if (value != 0) values[name] = values.GetValueOrDefault(name) + value;
         }
         foreach (var aura in shared)
+        {
+            if (aura.PoolBonus is { } poolBonus)
+                bonus = AuraCatalog.CombineAuraPoolBonuses(bonus, poolBonus);
             foreach (var (stat, value) in aura.Stats) Add(stat, value);
+        }
         Add(Stat.BaseFireDamageResistancePct, bonus.FireResistance);
         Add(Stat.BaseColdDamageResistancePct, bonus.ColdResistance);
         Add(Stat.BaseLightningDamageResistancePct, bonus.LightningResistance);
@@ -235,6 +279,11 @@ public static partial class Game
         Add(Stat.DeterminationAuraArmourPlusPctFinal, bonus.ArmourMorePct);
         Add(Stat.BaseEvasionRating, bonus.Evasion); Add(Stat.GraceAuraEvasionRatingPlusPctFinal, bonus.EvasionMorePct);
         auraTime = AreaTime(player);
+        if (body is not null && HasSpectreOvercharge(body, auraTime))
+        {
+            Add(Stat.DamagePlusPct, SpectreOverchargeDamagePct);
+            Add(Stat.AttackAndCastSpeedPlusPct, SpectreOverchargeSpeedPct);
+        }
         at = body?.Walk.Position(auraTime) ?? player.Walk.Position(auraTime);
         if (player.PlayerLife > 0 && !InTown(player)
             && (body is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))
@@ -263,6 +312,9 @@ public static partial class Game
         Add(Stat.LifeRegenerationRatePerMinutePct, itemRegeneration.LifePerMinutePct);
         Add(Stat.ManaRegenerationRatePlusPct, itemRegeneration.ManaRatePct);
         AddAllyGuardianWarcrySpeed(player, at, auraTime, values);
+        var radiant = RadiantEffects(player, at, auraTime);
+        if (radiant.Damage > 0) values[RadiantDamage] = radiant.Damage;
+        if (radiant.Onslaught) values[Stat.CurrentlyHasOnslaught] = 1;
         return values;
     }
 }

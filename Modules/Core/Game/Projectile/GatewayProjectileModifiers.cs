@@ -9,6 +9,8 @@ public static class GatewayProjectileModifiers
         int skillExtraProjectiles = 0, int skillPierce = 0)
     {
         var p = profile;
+        long eyeChance = (long)get(Stat.ProjecitleChanceToBeAbleToChainFromTerrainPctPerRangedAbyssJewelUpTo20Pct)
+            * get(Stat.NumberOfRangedAbyssJewels);
         int splitTargets = Math.Max(get(Stat.ProjectileNumberToSplit), get(Stat.Of("projectile_number_of_targets_to_split_to")));
         int extra = 0;
         if (get(Stat.ModifiersToProjectileCountDoNotApply) == 0)
@@ -22,13 +24,23 @@ public static class GatewayProjectileModifiers
                 + (get(Stat.IsTotem) != 0 ? get(Stat.TotemNumberOfAdditionalProjectiles) : 0)
                 + (arrows ? AdditionalArrows(get) : 0);
         }
-        int pierce = skillPierce + Math.Max(get(Stat.ProjectileNumberOfTargetsToPierce), get(Stat.ProjectileBaseNumberOfTargetsToPierce));
-        if (attack) pierce += Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), get(Stat.ArrowBaseNumberOfTargetsToPierce));
+        // The arrow result already includes generic pierce. A snapshot can contain both that result
+        // and the raw inputs, including the two legacy quiver stats.
+        bool arrowSkill = arrows && attack && get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow
+            && get(Stat.SkillCanFireArrows) != 0;
+        long rawPierce = (long)get(Stat.ProjectileNumberOfTargetsToPierce) + get(Stat.ProjectileBaseNumberOfTargetsToPierce);
+        if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
+        if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
+        if (arrowSkill)
+            rawPierce = Math.Max(get(Stat.ArrowNumberOfTargetsToPierce), rawPierce
+                + get(Stat.ArrowBaseNumberOfTargetsToPierce) + get(Stat.ArrowsPierceAdditionalTarget)
+                + get(Stat.ArrowsPierce1AdditionalTargetPer10StatValue) / 10);
+        int pierce = Math.Max(0, ActorScale.Saturate(rawPierce + skillPierce));
         if (get(Stat.AlwaysPierce) != 0 || get(Stat.VirtualAlwaysPierce) != 0
-            || attack && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
+            || arrowSkill && (get(Stat.ArrowsAlwaysPierce) != 0 || get(Stat.BaseArrowsAlwaysPierce) != 0)) pierce = -1;
         int chains = Math.Max(get(Stat.NumberOfChains), get(Stat.VirtualNumberOfChainsForProjectiles))
             + get(Stat.NumberOfAdditionalChainsForProjectiles)
-            + (attack ? get(Stat.AttacksNumOfAdditionalChains) : 0);
+            + (attack ? get(Stat.AttacksNumOfAdditionalChains) : get(Stat.NumberOfAdditionalChainsForSpellProjectiles));
         if (arrows) chains += get(Stat.ArrowChainsPlus);
         if (get(Stat.VirtualMaximumFrenzyCharges) is > 0 and var maximumFrenzy
             && get(Stat.CurrentFrenzyCharges) >= maximumFrenzy)
@@ -36,32 +48,41 @@ public static class GatewayProjectileModifiers
         // "Supported Skills Chain X% more times" (Greater Chain): a more multiplier on the whole count. PoB keeps the
         // resulting fraction instead of rounding up, so a single chain no longer gains one from a fractional result.
         int chainMore = get(Stat.SupportChainCountPlusPctFinal);
-        if (chains > 0 && chainMore > 0) chains = (int)(chains * (1 + chainMore / 100.0));
+        bool convertsProjectilesToGroundChains = p.CountConsumer == ProjectileCountConsumer.GroundChains;
+        if (!convertsProjectilesToGroundChains && chains > 0 && chainMore > 0)
+            chains = (int)(chains * (1 + chainMore / 100.0));
         if (chainInputConsumed) chains = 0;
         bool forks = get(Stat.ProjectilesFork) != 0 || get(Stat.VirtualProjectilesFork) != 0
-            || (attack ? get(Stat.AttackProjectilesFork) != 0 || get(Stat.ArrowsFork) != 0
-                : get(Stat.ProjectilesFromSpellsFork) != 0);
+            || (attack ? get(Stat.AttackProjectilesFork) != 0 : get(Stat.ProjectilesFromSpellsFork) != 0)
+            || arrowSkill && (get(Stat.ArrowsFork) != 0 || get(Stat.VirtualArrowsFork) != 0);
         int forkCount = Math.Max(get(Stat.VirtualNumberOfForksForProjectilesFinal),
             (forks ? 1 : 0) + get(Stat.NumberOfAdditionalForksBase)
                 + (attack ? get(Stat.AttackProjectilesForkAdditionalTimes) : 0));
         bool forksApplyToZigZags = get(Stat.KineticBoltForksApplyToZigZags) != 0;
         int theoreticalForks = Math.Max(get(Stat.TheoreticalNumberOfForks), forkCount);
         int zigZags = Math.Max(0, get(Stat.KineticWandBaseNumberOfZigZags) + (forksApplyToZigZags ? theoreticalForks : 0));
+        bool vaalLightningArrow = get(Stat.VaalLightningArrowNumberOfRedirects) > 0;
+        bool redirectsReplaceContinuations = vaalLightningArrow
+            && get(Stat.VaalLightningArrowForkAndChainModifiersApplyToNumberOfRedirects) != 0;
+        if (vaalLightningArrow)
+            zigZags = Math.Clamp(ActorScale.Saturate((long)get(Stat.VaalLightningArrowNumberOfRedirects)
+                + (redirectsReplaceContinuations ? Math.Max(0L, (long)chains) + Math.Max(0L, (long)theoreticalForks) : 0)), 0, 64);
         bool barbedTips = get(Stat.KeystoneBarbedTips) != 0;
         var modifiers = new ProjectileModifiers
         {
             ExtraProjectiles = extra, Pierce = pierce,
             Fork = forkCount, Chain = chains,
             ForkExtraProjectileChance = Math.Clamp(get(Stat.ChanceToForkExtraProjectilePct), 0, 100),
-            TerrainChainChance = Math.Clamp(get(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+            TerrainChainChance = (int)Math.Clamp((long)get(Stat.ProjectileChainFromTerrainChancePct)
+                + Math.Clamp(eyeChance, 0, 20), 0, 100),
             Split = Math.Max(splitTargets, get(Stat.IntermediaryProjectileNumberOfTargetsToSplitTo)),
             Returns = get(Stat.ProjectilesReturn) != 0 || attack && get(Stat.AttackProjectilesReturn) != 0
                 || get(Stat.ProjectileReturnPctChance) >= 100,
             CannotPierce = barbedTips || get(Stat.CannotPierce) != 0 || get(Stat.VirtualProjectilesCannotPierce) != 0
                 || !attack && get(Stat.ProjectilesFromSpellsCannotPierce) != 0,
-            CannotFork = barbedTips || forksApplyToZigZags || get(Stat.VirtualProjectilesCannotFork) != 0
+            CannotFork = barbedTips || forksApplyToZigZags || redirectsReplaceContinuations || get(Stat.VirtualProjectilesCannotFork) != 0
                 || !attack && get(Stat.ProjectilesFromSpellsCannotFork) != 0,
-            CannotChain = barbedTips || get(Stat.VirtualProjectilesCannotChain) != 0 || !attack && get(Stat.ProjectilesFromSpellsCannotChain) != 0,
+            CannotChain = barbedTips || redirectsReplaceContinuations || get(Stat.VirtualProjectilesCannotChain) != 0 || !attack && get(Stat.ProjectilesFromSpellsCannotChain) != 0,
             CannotSplit = get(Stat.ProjectilesCannotSplit) != 0,
             CannotReturn = get(Stat.SkillProjectilesCannotReturn) != 0
         };
@@ -103,7 +124,11 @@ public static class GatewayProjectileModifiers
             ChainRange = target.ChainRange * chainRangeFactor,
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
-            PierceAllAfterFork = target.PierceAllAfterFork || arrows && get(Stat.ArrowsAlwaysPierceAfterForking) != 0,
+            Pierce = target.CannotPierce ? 0 : target.Pierce,
+            PierceAllAfterFork = !target.CannotPierce && (target.PierceAllAfterFork
+                || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterForking) != 0),
+            PierceAllAfterChain = !target.CannotPierce && (target.PierceAllAfterChain
+                || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterChaining) != 0),
             PierceAllNearbyDistance = Math.Max(target.PierceAllNearbyDistance, get(Stat.ProjectilesPierceAllNearbyTargets) != 0 ? 35 : 0),
             SplitOnTerrain = target.SplitOnTerrain || splitOnTerrain,
             SplitAtEndOfRange = target.SplitAtEndOfRange || splitAtEndOfRange,
@@ -118,6 +143,8 @@ public static class GatewayProjectileModifiers
                 + get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99)
         }, modifiers));
         // Children receive already resolved continuation grants, never another count expansion.
+        if (!chainInputConsumed && convertsProjectilesToGroundChains && p.GroundChains > 0 && chainMore > 0)
+            p = p with { GroundChains = (int)(p.GroundChains * (1 + chainMore / 100.0)) };
         if ((p.EndEmission is not null || p.TravelEmission is not null) && modifiers.ExtraProjectiles != 0)
             modifiers = modifiers with { ExtraProjectiles = 0 };
         if (p.EndEmission is { } endEmission)
@@ -142,7 +169,11 @@ public static class GatewayProjectileModifiers
             };
         }
         if (get(Stat.MaximumNumberOfProjectilesToFireIs1) != 0)
+        {
             p = p with { Count = Math.Min(1, p.Count) };
+            if (p.CountConsumer == ProjectileCountConsumer.ContactAreas && p.ContactArea is { } area)
+                p = p with { ContactArea = area with { Count = Math.Min(1, area.Count) } };
+        }
         if (get(Stat.MinimumNumberOfProjectilesToFireIs1) != 0)
             p = p.CountConsumer switch
             {

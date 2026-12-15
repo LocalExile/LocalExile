@@ -198,6 +198,7 @@ G addresses are the 3.29.3c release's: data moves between builds whose code does
 | `0x14346cd80` (read `0x140e27980`) | Cls | S→C 0x1a0 monsters remaining, one byte: handler case 0x7e at `0x14215718b` stores it at `instance+0xd7cd` ([14](14-monster-packs.md) §2) |
 | `0x1406b25f0` | Fn | map overlay builder: area name from the WorldAreas row, the count at `instance+0xd7cd` → `0x1406b24e0`, the level at `+0xd7cc` → `0x1406b2400` |
 | `0x1406b24e0` | Fn | map overlay "X monsters remain": 1 → ClientStrings `0x1ab6`, 0..50 → `0x1ab7`, 51..255 → `0x1ab8` ([14](14-monster-packs.md) §2) |
+| `0x1433bfc50` / `0x141d34510` | Vt / Fn | monster FireStorm action / its slot 0x538: runs the falls for `skill_effect_duration` |
 
 ## Patching
 | Address | Kind | What |
@@ -378,6 +379,13 @@ G addresses are the 3.29.3c release's: data moves between builds whose code does
 | `0x1423fa9d0` / `0x1423fa920` | Fn | item Map component read / write (u8, u8, u8 flag [u32]) |
 | `0x140c259f0` | Fn | map device window constructor (HUD +0x7d8) |
 | `0x140dba5d0` | Fn | HUD: registers its 0x7b listeners on the instance lists |
+| `0x140486800` / `0x140e27920` | Fn | C→S `0x00d9` Activate Logbook (3B, class `0x14346cd80`: `u8 areaIndex` from `ExpeditionMapWindow`) |
+| `0x141fa47f0` (`0x140750b30`/`d60`/`c50`) | Fn | C→S `0x00da` Rog deal decision (3B, class `0x1435ca2e0`: `u8 (action<<1)\|flag`; 0 Take, 1 Upgrade, 2 Skip) |
+| `0x140756560` / `0x140911160` | Fn | C→S `0x0171` Expedition vendor refresh (2B, class `0x1431768d8`) |
+| `0x1421b6630` (case `0x6f`) / `0x1421b67c0` (case `0x70`) | Fn | S→C `0x0172` Rog offer (10B, `InGameState+0xcf48`, inv 42) / S→C `0x0173` Dannig discount map (`+0xcf80`) |
+| `0x1421b6220` (`0x73`) / `0x141fa4610` / `0x1421b6390` (`0x74`) | Fn | Tujen haggle S→C `0x0176` (11B mood mask `+0xcf78`), C→S `0x0177` (11B offer), S→C `0x0178` (8B/12B outcome) |
+| `0x14169b0f0` / `0x14168a080` | Fn | `ClientExpedition::UndoPlacement` C→S `0x02ca` action `0x02` (2B inner) / S→C `0x02c9` ruleset 116 handler |
+| `0x141d92db0` / `0x141f3cbb0` / `0x141f3d230` | Fn | `ExpeditionPlugin` (`0x086a`, vtable `0x1435c4890`): Logbook mode (`state[0] & 0x02`) feature roll and subareas |
 
 ## Stash ([18](18-stash.md))
 | Address | Kind | What |
@@ -428,6 +436,9 @@ that does not exist with hash: ", "Area reported by instance does not exist", "U
 | `0x141f98850` / `0x141f988f0` | Fn | world object header write / read |
 | `0x1416b21d0` | Fn | perf overlay ("network: {} ms") |
 | `0x141e81c20` | Fn | Pathfinding component MoveTo (target, min/max range, precision, tolerance) |
+| `0x14123fa00` | Fn | Attack action vtable +0x168 (max walk-up range): returns the class's +0x160 |
+| `0x141b58670` | Fn | Attack base +0x160: the weapon's reach |
+| `0x141c9d280` | Fn | Strike +0x160: the attack base's reach |
 | `0x141e82010` / `0x141e81de0` | Fn | Pathfinding: compute the path (waypoints `+0xd4`, count `+0x518`) / start the next segment |
 | `0x141e52690` / `0x141e50f90` | Fn | the pathfinder (A*, player ellipse, waypoint pruning; `ClientPathfinder`) |
 | `0x141e50ed0` | Fn | pathfinder heuristic (distance outside the range + 0.001 × cross product) |

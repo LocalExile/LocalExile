@@ -142,13 +142,13 @@ internal static class DeepwaterBuffs
         module.Log($"{CharacterName(roll.Player)}: Sailor's Lantern duplicates the gold of {roll.Monster.Name}");
     }
 
-    // MonsterPacks 3160 (3-8 of CoconutCrabEncounter / NimbleCrabEncounter) at the corpse: normal, the area level,
+    // MonsterPacks 3160 (3-8 of CoconutCrabEncounter / NimbleCrabEncounter) at the corpse: magic, the area level,
     // aggressive (G: the data names only the pack), each emerging (the crabs' emerge_01: DeepwaterEntrances).
     static async Task SpawnCrabs(IModuleContext module, Player player, (int X, int Y) at)
     {
         if (Packs.Find(CrabPack) is not { } pack) return;
         var layout = player.Layout;
-        var members = AreaPopulation.AtPacks([(pack, at.X, at.Y, MonsterRarity.Normal)], (x, y) => layout.WalkableFor(x, y, 1),
+        var members = AreaPopulation.AtPacks([(pack, at.X, at.Y, MonsterRarity.Magic)], (x, y) => layout.WalkableFor(x, y, 1),
             v => Monsters.Find(v.ToString()) is { Supported: true }, AreaRng(player).Next());
         byte level = (byte)DeepwaterEncounters.AreaLevel(player);
         int spawned = 0;

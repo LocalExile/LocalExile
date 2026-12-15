@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Data.Ggpk;
 /// <summary>
 /// The game data the Gateway reads from data/ (extracted from the client in Client/ by scripts/dev/extract-data.ps1,
 /// which live.ps1 runs on every start; the client's tables and the generated ones come from client.db through
@@ -83,7 +84,7 @@ public static class GameDataFiles
     /// <summary>The files read from data/ itself.</summary>
     public static readonly (string File, string Feature)[] Files =
     [
-        ("data/game-files.zip", "levels the Gateway generates itself, the Phrecia classes' passive graph check"),
+        (GamePack.DefaultFile, "levels the Gateway generates itself, the Phrecia classes' passive graph check"),
     ];
 
     public static IEnumerable<(string File, string Feature)> Missing(string root = ".") =>
@@ -94,7 +95,7 @@ public static class GameDataFiles
     /// entry, the version that added it): with an older one the feature runs without it, silently.</summary>
     public static readonly (string Entry, int Version, string Feature)[] Needed =
     [
-        ("game-pack", 6, "native Delve encounter rooms (4), the terrain plugins and the Deepwater rooms (5): without them, the Allflame encounter areas are not generated; MercenaryClasses (6): without it, no Mercenary camp room"),
+        ("game-pack", 9, "native Delve encounter rooms (4), the terrain plugins and the Deepwater rooms (5): without them, the Allflame encounter areas are not generated; MercenaryClasses (6): without it, no Mercenary camp room; BetrayalJobs and BetrayalForts (7): without them, no area with a Betrayal job (the Act 9 fort) is generated; Hall of Grandmasters .gm snapshots (8): without them, Hall of Grandmasters has no Grandmasters; DelveBiomes, DelveFeatures, DelveLevelScaling and SpecialRooms (9): without them, non-Mines Delve biomes, boss/chamber sub-areas and outer end-caps cannot be generated"),
         ("tables", 4, "Kirac progression, gold refresh prices and native trap identities"),
         ("vendor-stock", 2, "vendor-specific quest/class gem membership and captured layout groups"),
         ("item-types", 2, "quest items' .it Quest flags (held, picked up, handed in, used): without them quest items set no flags"),
@@ -144,13 +145,35 @@ public static class GameDataFiles
             ". Run .\\scripts\\dev\\extract-data.ps1 (live.ps1 runs it unless -NoExtract).";
     }
 
+    // A copied zip can disagree with the local stamp. Reuse the terrain reader's
+    // directory, without decompressing anything or consulting the client's archive.
+    static string? PackProblem(string root)
+    {
+        string path = Path.Combine(root, GamePack.DefaultFile);
+        if (!File.Exists(path)) return null; // Missing already reports the whole file.
+        try
+        {
+            using var local = root == "." ? null : GamePack.Open(path);
+            var absent = (local ?? GamePack.Default).MissingFiles();
+            return absent.Length == 0 ? null : "missing or empty entries " + string.Join(", ", absent);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return "unreadable archive: " + ex.Message;
+        }
+    }
+
     /// <summary>One warning naming every missing file and what goes without it, or null when nothing is missing.</summary>
     public static string? Warning(string root = ".")
     {
         var missing = Missing(root).ToList();
+        var problem = PackProblem(root);
+        if (problem != null) missing.Add((GamePack.DefaultFile, problem));
         if (missing.Count == 0) return null;
-        return $"[gateway] WARNING: {missing.Count} game data file(s) missing, these features are off: " +
-            string.Join("; ", missing.Select(m => $"{m.File} ({m.Feature})")) +
-            ". Run .\\scripts\\dev\\extract-data.ps1 (live.ps1 runs it unless -NoExtract).";
+        string recovery = problem != null
+            ? @"Stop the servers and run .\scripts\dev\extract-data.ps1 -Only game-pack. In a release, move data/game-files.zip aside and restart the launcher."
+            : @"Run .\scripts\dev\extract-data.ps1 (live.ps1 runs it unless -NoExtract).";
+        return $"[gateway] WARNING: {missing.Count} game data file(s) missing or incomplete: " +
+            string.Join("; ", missing.Select(m => $"{m.File} ({m.Feature})")) + ". " + recovery;
     }
 }

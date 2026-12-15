@@ -5,7 +5,19 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Incursion totems heal architects, Expedition attacks land in stages and Legion archers fire spreading volleys.
+- Bestiary and Breach attacks, Pit crystals, Frostwing volleys and Tacati's pipes hit players.
+- Renkarr in Silo switches stance at half life and uses his enraged melee attack.
+- Winterfang and Storm Eye revive together when the party engages Solus in Caer Blaidd.
+- Distant Memory guardians pause attacks until their reinforcement wave dies.
+- Liantra fires separate volleys from the ground and in the air in Tower.
+- Liantra empowers Bazur in Tower, enabling his stronger melee attack, hook and levitating slam.
+- The Master of the Blade channels and releases Blade Flurry in Strand.
+- Shavronne summons a spectral Brutus slam in Cells.
+- Jeinei uses Blink Arrow, Mirror Arrow and a clone trap in Iceberg.
 - Ordinary melee with resolved clip metadata follows native timing ([11](../docs/protocol/11-skills.md) §6).
+- Encounter phases and landings: Vinktar staff, Silo sawblade and Matriarch mortar.
+- Lioneye marks siege strikes with flares, Napuatzi's pulse contracts, and Erebix fires four orb patterns.
 - Breaker Toruul's spectral hammers return to their caster ([11](../docs/protocol/11-skills.md)).
 - Bearded Skycaller's Orb of Storms can hit party members who enter its range ([11](../docs/protocol/11-skills.md)).
 - Monsters belong to the area instance: re-entering it finds the living ones where they were, with their damage, and
@@ -17,9 +29,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   (red) or friendly, that chases the player when near (its attack aimed at the player, 0x1ab, client pathing).
   Code: `MonsterObject`, `MonsterCatalog.cs`, Gateway.
   Docs: [10](../docs/protocol/10-chat-and-commands.md) §5.
+- A client mod's appended MonsterVarieties row (a re-skin) can be spawned: a server mod reads its row and HASH16 from
+  `ContentRowMap` and registers a copy of the stock variety whose `TimingFrom` borrows the stock timing (hits, emerge,
+  contacts, melee clocks, stances; not boss or quest roles). Verified live 2026-12-10 with LECE's checker-corpse
+  example. Code: `ContentRowMap.cs`, `MonsterCatalog.TimingId`, Gateway.
+  Docs: [modding](../docs/dev/modding.md).
 - Monster packs in areas: on entry the area fills with its MonsterPacks at the area level (The Coast: crab and Drowned
   packs, some magic, at least 2 with a rare; cannibal packs at the bonfires) and the unique boss at the camp's
   `mapboss` point with its boss pack (Fire Fury beside the campfire, verified live 2026-10-18);
+  Fire Fury closes in for Flame Surge (13 cells) and her Firestorm draws its 30 falls, one storm at a time.
   Seeded pack plans repeat across server restarts.
   room points are found by fitting rooms to the doodads `-Walkmaps` captures.
   The Tidal Island's boat rooms are too sparse to fit and use their captured placement: Hailrake stands on the wreck.
@@ -35,6 +53,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   scattered set on top of them (#668). The scattered packs stand only on cells the arrival can walk to, so the pockets
   a generated map's walk map walls off from the entrance get none: a pack standing in one was a monster the area
   counted and nobody could reach or kill.
+  A section-zero room point that names one of the area's packs by its Id stands that pack on top of the scattered set
+  (it does not count against the budget; #1169): Kaom's Stronghold's 32 `kaomwarriorpack` points, four Kaom warriors
+  each, in the boss room, whares, carvings and lavafall room.
   A map area adds a draw from the shared `chaos-*` pool to its Maps.dat signature packs, cut to the packs whose `Tags`
   suit the area's `AreaTypeTags`: before that Forbidden Woods had only `chaos-vendigo1` and every monster of the map was
   a Vendigo. The draw is the instance's one set of packs (`AreaPopulation.ForInstance`, asked for through
@@ -91,7 +112,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   one per family): magic one affix shared by the monsters of one name in an instance, rare two to four (poewiki
   "Rarity"), with a rare name from the Words.dat monster lists.
   Magic monsters glow blue and rare ones gold: the server puts the hidden champion buff on them
-  (`MonsterRarityBuffs`, BuffDefinitions 66 / 67; [14](../docs/protocol/14-monster-packs.md) §2).
+  (`MonsterRarityBuffs`, BuffDefinitions 66 / 67; [14](../docs/protocol/14-monster-packs.md) §2), ended at death.
   The client shows them on hover (verified live 2026-10-25: "Gorewalker" / "Extra Life", "Quick Hungry Corpse" /
   "Hasted").
   Their life, hit, attack time, walk (sent as movement_velocity_+%, the client walks at the same speed), resistances,
@@ -165,42 +186,48 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `MonsterAttack`, `Resurrect`, Gateway.
   Docs: [11](../docs/protocol/11-skills.md) §6–7.
 - The Shaper (`MapWorldsShapersRealm`, TheShaperBoss; `TheShaperBossUberElder` in the Uber Elder arena), the Elder
-  (`MapWorldsElderArena`, TheElder; TheElderUber) and Sirus (`AtlasExilesBoss5` "Eye of the Storm", AtlasExile5;
-  the Gauntlet and standalone rows fight the same way) fight with their own kits instead of one granted effect as a plain
-  swing. All are scripted (the ordinary AI skips them), own their whole effect list on the actor under ids 0x4000-0x4005
-  (Shaper), 0x4010-0x4015 (Elder) and 0x4020-0x402c (Sirus) — never a gem id — and play it from one controller per
-  monster: the Shaper's melee (481), Celestial Beam (6093, a three-second degen whose fire/cold/lightning come from its
-  per-minute stats), accelerating projectiles (6106), flicker slam (6091), retreat (6089) and the bullet-hell ring (6111,
-  twelve in a circle) behind `immune_shield.ao` at 75/50/25%; the Elder's melee (406), siphon (9058, a physical degen
-  that heals him a quarter of what it takes), slamming tentacles (9062, five portals around the player), expanding nova
-  (9066), doom projectile (9351) and three-shot spellcast (9330) behind `eldershield` at the same thresholds; Sirus'
-  beam blast (7008, his record's own skill — he never swings a weapon), corridor "Die" beam (10948, a five-unit corridor
-  that hits 1.1 s into the cast), meteor arena (10141, eight circles then the desolation 10945 burning for four seconds),
-  circle-maze sweep (10949-10953, five blasts of a turn each), multi-beam barrage (8098/8099 with the clone beam 7031)
-  and beam bomb (10973) behind `atlas_orion_immunity` (row 1464) at the same thresholds, blinking out of a player's face
-  and back into reach (the teleport clips are art, not actions: an action would land its contact too). The arena is a
-  phased one (`MapBossFights`): WorldAreas lists the throne row first and the walking row as the held-back last boss, so
-  a fresh arena holds only `AtlasExile5Throne` — Sirus seated, no granted effects of its own — and killing him is what
-  forms the walking Sirus and his four storms. Both are Sirus and both fight; the seated one casts without leaving the
-  throne. Damage comes from
-  each effect's own stat set at the area's level, pacing from its clip's cast time; a timed hit lands on every player
+  (`MapWorldsElderArena`, TheElder, TheElderUber) and the Gauntlet and standalone Sirus variants use scripted kits.
+  The shared Atlas controller uses 0x4000-0x400B for Shaper, 0x4010-0x4015 for Elder and 0x4200-0x4223 for Sirus.
+  The Shaper uses melee (481), Celestial Beam (6093, a three-second degen whose fire/cold/lightning come from its
+  per-minute stats), accelerating projectiles (6106), flicker slam (6091) and bullet hell (6111, Uber 6112-6114).
+  The realm has gauntlets at 50% and 25%, Volatile Anomalies, vortex pools, a monster portal and Zana's bubble.
+  The Elder uses melee (406), siphon (9058, a physical degen that heals him a quarter of what it takes), slamming
+  tentacles (9062, five portals around the player), expanding nova (9066), doom projectile (9351) and three-shot
+  spellcast (9330) behind `eldershield` at 75/50/25%.
+  The Atlas variants of Sirus blink, cast beams, form a maze and leave burning ground.
+  Damage comes from each effect’s stat set at the area level. A timed hit lands on every player
   standing in it, not only on the connection that owns the fight, and an intermission returns the boss to the arena's
-  own `ArenaMiddle` marker (the layout's spawn is the map entrance, which put the Shaper at the door). Sirus' rows carry it as a fraction of
+  own `ArenaMiddle` marker. The Atlas variants of Sirus use a fraction of
   the variety's damage (0.8-2.4, read as a multiplier, not as the flat hit the rounded row would suggest); every `.ao`
-  path is checked against the client's metadata. Not yet: the Shaper's fragment summon (3429 names a GameObject, not a
-  monster variety), his teleport-the-player (6092) and portal warp (6090), the uber phase variants (6112-6114, 7905), the
-  Elder's super siphon (9061), the Uber Elder pairing's shared phases (each boss runs its own), Sirus' death storms and
-  the apparitions/clones (separate monsters and encounters) and his meteor's per-effect ground layers. Code:
+  path is checked against the client's metadata.
+  Missing mechanics include the Elder's super siphon (9061), the Uber Elder pairing's shared phases, the Atlas
+  variants' death storms and the Shaper's `TheShaper.ot` phase states (its thirteen `Transitionable` states and the
+  half-health NoHood stance); the client's contract for them, with the per-state timings, is in
+  [shaper](../docs/game/shaper.md).
   `Modules/Core/Game/Monster/AtlasBosses.cs`, `AtlasBossFight.cs`, `ShaperFight.cs`, `ElderFight.cs`, `SirusFight.cs`.
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).
 - Dominus (Upper Sceptre of God): both forms fight to the end without a client crash (live 2026-11-05).
-  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped); a far boss is created asleep and
-  woken when the player comes near. Code: `MavenNucleus.CombatEffect`, `SpawnMonster`.
+  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped, and no generic-AI
+  `DominusChillingBond` totem is raised: #1952); a far boss is created asleep and woken when the player comes near.
+  Chilling Bond raises 3 totems for 10 s. Players between linked totems take cold damage over time and slow down.
+  Totems retire on expiry, phase change or module reload. The native bond cast crashes the client, so the beams
+  remain invisible. The 16 s recast, formation and beam width are estimates.
+  Code: `MavenNucleus.CombatEffect`, `MonsterTotemOf`, `SpawnMonster`, `DominusEncounter`.
+  Blood Rain's Corrupted Blood clears on flask cleanse and respects the resulting protection window.
   Docs: [11](../docs/protocol/11-skills.md) §6.
+
+- Yorishi raises blocking ice walls on hit, Neglect's beams track then lock, and Palace totem links slow on contact.
 
 ## Partly working
 
+- Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
+- Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
+- Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
+- Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
+- Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
+  Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
+  Minion attacks always hit, use ailment thresholds, keep +30% crit DoT multi, and carry across combat areas.
 - League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does
   (the HardMode rows in Ruthless, flagged in 0x1d), and modules place theirs after the packs.
   Anarchy: wild Rogue Exiles (5% in campaign and map areas), unique, with their
@@ -219,6 +246,25 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Bestiary: maps use their mission and Bestiary Atlas rules, including Bestial Rage on spawned beasts.
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
+  Pit placement checks that players can walk around the rotated blockage on narrow paths.
+  3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (not checked in the client).
+  3.29: level 78+ final pits can open the Depths unaided (10% ESTIMATED), adding the Consort or a Crystal Spire.
+  Atlas and Eagon pit stats add pits: Additional Pit Chance, Sustained Horde, Trail of Destruction
+  (not checked in the client).
+  The reward platform stands at the ground's height one cell behind the pit and fills it (robot-checked).
+  The Trove's items appear 10 frames after its open starts, one per frame, as retail's (robot-checked).
+  Abyss monsters climb out of the ground (Emerge) and wait for their clip before acting (robot-checked).
+  The reward chest and item bias follow the pit's Lich (Trove kind; bias 75% ESTIMATED; robot-checked).
+  3.29.2: elite Abyss monsters give 50% more experience and item quantity (amounts ESTIMATED; robot-checked).
+  Pit and crack minimap icons (row names, ESTIMATE; checked in the client); a pit that opened the Depths is Inactive.
+  Ulaman and Amanamu have +25% life; three Lightless chests appear in the room behind the arena (checked).
+  Each Lightless chest adds its type's bonus: a unique of its category, or Divine/Annulment (ESTIMATED; checked).
+  Ulaman's Depths: the Consort of the Depths drops 2-3 Abyss jewels (rarity ESTIMATED; robot-checked).
+  Amanamu's three Crystal Spires beam each other every 6 s (no immunity phase; timing ESTIMATED; checked).
+  Zorath: four different Eyes in the Map Device open The Lightless Hollow (checked in the client).
+  Eyes drop from Ulaman and Amanamu (20%); the Eye of the Inevitable has no source until Kurgal spawns.
+  Zorath is immune for 15 s at half life; drops one unique plus Crystalfall Support 10% (ESTIMATED; checked).
+  Historic Abyss jewels and Reclaimed Malevolence carry their mod (checked); their conquered passives are not applied.
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
   Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
   full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,
@@ -240,6 +286,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
+  Party members can walk through hired followers while enemies still collide with them (not checked live).
+  A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most
+  20 levels above their owner.
   A surviving follower returns when its owner resurrects at a checkpoint in the same instance.
   In combat areas, the owner opens the follower's loadout from its portrait.
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
@@ -247,18 +297,26 @@ Part of [Status](../Status.md); what to build next in this area is in
   decorations, which the editor moves and turns with their Mercenary in front.
   Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its
   build's weapon types and items within 70% of their level. A hired Mercenary on screen gets its owner's buff shrines
-  (not spell or lesser shrines) and every player aura reaching it (Defence panel included); it notices at MinAgroRange 105, chases to 200, leads with
-  its strongest no-cooldown attack (Smite included) and uses cooldown set-up skills when ready. Cyclone is not in its kit.
+  (not spell or lesser shrines) and every player aura reaching it (Defence panel included).
+  It notices enemies at MinAgroRange 105, chases to 200 and moves closer when a wall blocks targeted attacks.
+  It rotates attacks and uses cooldown skills when ready. Cyclone is not in its kit.
   Its strikes release their follow-ups (Frost Blades, Lightning Strike, Molten Strike, Wild Strike, Elemental Hit),
   its projectiles fly at their row's speed, Frost Bomb is a pulsing crystal and spells are cast in place; its other
-  spells use the generic area and projectile shapes. Verified live on 3.29.3d.
+  spells use the generic area and projectile shapes. Companion auras apply gear aura area, per-aura effect, pool
+  bonuses (defences, resistances, speed, crit), and clear Blasphemy hexes when enemies leave range. Verified live on
+  3.29.3d.
   Docs: [league encounters](../docs/game/league-encounters.md).
+- Mercenary ally-target buffs (Bastion Prismplate, Impenetrable Bastion, Steelskin Ally's guard) reach the owner and
+  allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
+  Empty arenas and stranded survivors no longer hold the next altar locked (offline checks, live retest pending).
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Forbidden Sanctum: Foyer (Relic Altar and Locker, slot unlocks by league flag), 4 floors with airlocks and the
   Sanctum Map, Lycia (two halves, transformation) and Beyond, the final reward room (Gilded Font), Resolve/Inspiration/
   Aegis, fountains, Merchant, Offer (now/floor/Sanctum)/Pact windows, every Boon/Affliction/Pact
-  (`SanctumPersistentEffects`), and room hazards (server-run approximations of the `.arm` hazards). Not yet: retail
+  (`SanctumPersistentEffects`), and room hazards (server-run approximations of the `.arm` hazards). Unique Relic rules
+  (Resolve = 1, no Inspiration, no Resolve recovery/defences, no Boons, hidden rooms, level restriction) apply via a
+  cached catalog lookup. Not yet: retail
   numbers for Arcane Aegis, Musty Wine's duration and Lycia's phase timings, which the client data does not give.
 - Population follows local gates and waits for walkability; isolated pockets stay empty and cleared saves stay cleared.
 
@@ -266,11 +324,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   animation seeds (`+0x21c`) reach ordinary monster inventories/creation; explicit equipment overrides remain
   authoritative. Native appearance references resolve; rendered model parity remains unverified.
 
+- Betrayal combos, Hillock's leap and Stitched Brute wheel attacks follow their clip contacts in automated checks.
 - Native ranged actions receive final projectile counts, including `MonsterProjectileSpell` and `rolling_magma`
-  server-published projectiles; other than simulated mortars and spell projectiles, flight damage remains incomplete.
+  server-published projectiles. Shaper volleys and the Bow Lieutenant’s Split Arrow hit on flight contact.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
   variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.
+- `SlaveCatcherNetThrow` (the Slavers' net) leaves Tar ground (-80% movement, 2 s) where each of its three shots ends.
+- `mortar_with_ground_effects` and `decelerating_projectile` skills take their projectile from the tables in the
+  client's code (by `monster_projectile_variation` and `skill_art_variation`). Only the Slavers' were seen live.
+- Spell-form mortars (`monster_mortar`: Tide Striders) draw their own MonsterMortar row, not `MortarMolten`.
 - Monster skill data, combos, kits & `.ot` state flags (PR #1618 S0–S6; automated coverage only, not yet verified live
   with the real client): `monster-contacts` v9 extracts profile-normalized `Animation.dat` pools, ACT modifiers, `.ao`
   views, named clip events, and `GE.Animation` priority (missing projectile clips 811 → 185/2,342; `EmptyAction*` parent
@@ -280,13 +343,21 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MonsterStates.DefaultVisibleStates`) and `MonsterStateMachine` runtime `0x2bc` state updates.
   Code: `MonsterCombos.cs`, `MonsterKits.cs`, `MonsterKitHooks.cs`, `MonsterStates.cs`, `MonsterStateMachine.cs`,
   `scripts/re/monster_contacts.py`, `scripts/re/ot_components.py`. Docs: [11](../docs/protocol/11-skills.md) §6.
-- Normal Sirus: entry, four phases and rewards; AI/drop tuning provisional ([14](../docs/protocol/14-monster-packs.md)).
+- Normal and Uber Sirus share the laboratory, six portals, four phases and per-instance rewards.
+  The home arena uses native skill IDs from 0x4000 for the body and both apparition forms.
+  Corridor walls, meteor mazes, rotating beams and clone volleys run on the area clock.
+  Storm radii, projection timing and AI weights remain provisional.
+  See [Sirus](../docs/game/sirus.md) and [client actions](../docs/game/sirus-client.md).
 - Act 11 pinnacle bosses (arenas and spawns verified live in 3.29.3d; full AI/combat tuning pending): The Maven (with
   Nucleus and Ruleset 112 memory game), The Infinite Hunger (drown swamp), The Black Star (astral polarity), The Eater
   of Worlds (energising orbs), The Searing Exarch (ball phase), and the Zana Memory Incarnations of Neglect, Fear, and
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
+  In Seething Chyme, both Infinite Hunger intermissions use the side room and its exit. A 3.29.3d client
+  returned on the 14-second timer and by reaching the exit. The server applies damage and slow without
+  the Drowning visual that crashed the client during submersion.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
+- Memory Incarnations use staged attacks. Moving under Mark of the Synthete draws turret fire in Augmented Memory.
 - Incarnation of Fear (verified live in 3.29.3d): Valdo's study memory (props dissolving, young Zana's and Valdo's
   lines, the boss hidden and untargetable until the transform) and its poewiki kit on the `PrisonerBoss.act` clips,
   each held for its clip's length; Crush, Scorch, Ignite and fire conversion from its skill stats; Orb Fire stops life
@@ -294,17 +365,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   pool (guaranteed unique by its poewiki shares, Bound By Destiny, Greater Devour, Orb of Intention, guaranteed
   Astrolabe, and Uber Traumatic Reliquary Key).
   Code: `MemoryBossFights.cs`, `MemoryBossFight.cs`, `MemoryArena.cs`, `AtlasBosses.Drops`.
-- Incarnation of Dread (not yet verified live in full): the Moment of Reverence memory (Valdo's speech, the crowd and
+- Incarnation of Dread (live solo; known problems below): the Moment of Reverence memory (Valdo's speech, the crowd and
   railings dissolving at the boss clip's `dissolve` event) and its poewiki kit on the `SpectacularDemonBoss.act` clips;
   rose phases at 75/50/25% (uber 90/60/30%) with portal volleys, both roses ending each phase, and Harness Memory after
   the first; the uber's 8 eyebeams, rose-carrying Neglect and Fear, stacking hazards, random roses with their burst and
   lasting ground; `world.db` drop pool (poewiki shares, Bound By Destiny, Congregation, Orb of Unravelling, Astrolabe,
   Reverent Reliquary Key, Memory Strand equipment; the uber's Mantle of Dreams is not in the 3.29 client).
+  Known problems: the boss sometimes blinks mid-skill, and a second Double Front Slam right after the first showed no
+  visuals (it now never follows itself). Co-op is untested.
   Code: `MemoryBossFights.cs` (`DreadFight`), `MemoryTears.cs`, `AtlasBosses.Drops`.
 
 - Enemy Ancestral Protector attacks use the native parent range ([14](../docs/protocol/14-monster-packs.md)).
 
 - Monsters using the ordinary AI can acquire an in-range fighting golem even while its owner is outside aggro range.
+- Hector Titucius walks his shield charge and marks the charge, fire-orb and combo damage areas before impact.
 - Campaign bosses play their whole skill kit rather than one attack: a monster an act's area names as its boss
   (`WorldAreas` `Bosses_MonsterVarietiesKeys`, bar or not) or one with a bar of its own that no encounter controller
   drives acts with every granted effect the client can play as a hit — 463 varieties, 2307 actions — each with the
@@ -323,12 +397,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   A skill that declares a duration and a per-stack percentage but no stack count applies one stack: the blood-projectile
   and bonespire family (Greed's essence nova, Belly Totem, Breach, Pyramid, Vendigo) rows omit the count.
   Death-triggered skills such as the Noble Dead and Rhys of Abram soul explosions stay out of living monsters’ attack choices.
+  Sword-and-shield Blood Champions fire their death daemon's blood projectile nova from where they died, shattered or
+  not.
+  Bloodsoaked Fallen (sword-and-shield Blood Champions) burst at their "explode" death clip's contact (1.166 s)
+  and leave (`DeathBursts`, ESTIMATED: no retail capture).
   Arakaali's unsafe generic laser activators and entity-targeted `ArakaaliHide` stay out of generic kits; her dedicated
   controller supplies linked native turret rails, engagement-gated combat/relocation timers, and created
   `TeleportMarkerSerialized1..4` scene objects for native `ArakaaliHide[6885]` corner travel (with server-hidden fallback).
   Campaign Yugul finishes his native entrance before generic AI, making him targetable on first entry as on reentry;
   his two mirror intervals hide the body until ten images die; pools chill, Fearful orbs chase and four native turrets
-  fire piercing volleys with terminal bursts. Fearful magnitudes, orb escalation and aura radii remain calibrated.
+  fire piercing volleys with terminal bursts. Orbs and turrets ignore players under entry protection.
   Solaris/Lunaris hand off corporeal/celestial forms; celestial fire sweeps/flares and lunar darkness/ice cascades
   have typed contacts. Official cadence, heading distribution and some hazard radii remain calibrated.
   Effects that hit for nothing, summon nothing and fire nothing (a breath's own segments, geometry triggers,
@@ -337,20 +415,40 @@ Part of [Status](../Status.md); what to build next in this area is in
   attacks (verified live on The Faun), and the attack a boss had before is still its first, unchanged. Checked against
   the tables and in `BossKitsTests`; **not yet played against the real client**: which of the remaining list a client
   animates, and how the bosses' official AI weights compare, are unverified.
+  Brutus, Lord Incarcerator, was verified live with his kit: his spiked ground draws the boss's own spike art in even
+  rings (16 cells of area, a 0.15 s delay), his chain hook casts from 30 to 80 cells and drags a target that does not
+  step off its line, and his ground slam casts from range.
   Boss kits also cover teleports, movement moves, family summons, barrages, geyser hazards and second-form transitions.
+  Hostile uniques use ordinary caster reach for direct spells without a separate delivery mechanic.
   Grand Arena Gladiator Trio skills and monster ChargedBlast charging and explosion visuals are verified live.
   Code: `BossKits`, `BossMoves`, `BossSummons`, `BossForms`, `MonsterKitSkill`, `Monsters.PlanMonsterAi`.
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.
   Docs: [Act 9](../docs/game/campaign/act9.md).
-- Act 10 Kitava: three hearts, finale and manual Epilogue portal; allies retain visibility for later observers.
+- Act 10 Kitava: three hearts (first two sink), finale, manual Epilogue portal; allies stay visible to later observers.
   Kitava's Act 5 and Act 10 bodies stay at the terrain's exact boss point and keep its facing during combat.
   AI provisional ([Act 10](../docs/game/campaign/act10.md)).
 - Act 1–10 boss encounters have dedicated staged controllers (Hillock through Kitava, including Act 6–10 Pantheon gods,
   Ryslatha, Abberath, Tukohama, Shavronne/Brutus, Tolman, General Adus, Basilisk and Plaguewing) and multi-skill AI
   (not all verified live).
-- Act 5 Kitava: body/heart sequence and rescue; AI tuning provisional ([Act 5](../docs/game/campaign/act5.md)).
+  Casticus summons five ravens, throws a shattering shield and hits with two overlapping Lacerate waves.
+  The boss bar turns gold during Avarius's and Innocence's summons, Tukohama's shield and the Brine King's floods.
+  Shavronne and Brutus each show their own immunity during the handoff and possession.
+  Avarius and Innocence shield themselves during summons. Active Guardians Maim on hit. Dormant Guardians block
+  Divine Beam and Purging Orb projectiles ([Act 5](../docs/game/campaign/act5.md)).
+  Tukohama keeps chasing and attacking at half life until the last Protection totem falls, then loses his shield.
+  In the Reef, Nessa speaks while Tsoagoth is disguised. His emergence hits before the life bar opens. The
+  fight includes both claw sweeps, moving warnings for cold cascades, a slowing Tidal Rush and three floods with a
+  damaging tide.
+  On the Act 6 rooftop, Shavronne channels over Brutus, supports him with a beam, lightning and tomes, then
+  leaves her shield to cast volleys, pulses and marked teleports before possessing him. Brutus uses his
+  empowered aura, melee, wall hooks, three tracking slam waves and a locked levitation landing.
+  Greust waits for both beasts, charges in a fixed line with Maim on hit and throws a spear that causes Bleeding.
+  Below 75% life, his five-second Blessing reduces damage taken by 75% and enables a 12-spear barrage.
+- Act 5 Kitava uses hand contacts for slams, swipes and debris, shows a gold bar during immunity, exposes the heart
+  twice and destroys the Sign before [Sin's rescue](../docs/game/campaign/act5.md).
+- In [Act 7](../docs/game/campaign/act7.md), Maligaro's life bar returns after both Black Death and Fidelitas.
 - Doedre: cauldron and effluent modes; AI tuning provisional ([Act 8](../docs/game/campaign/act8.md)).
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
   around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.
@@ -404,16 +502,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   estimate no longer moves either King form: it changed only the server cell without a packet, so a strafe settle near
   a melee player was reverted and the model snapped back to the ramp start. Some backward dashes still settle with
   20-41-cell corrections when the client cuts its move clip; the measured table is in PR #425.
-  Not yet: blood/caustic ground objects, the Ritual imprisonment/maim movement rule, the phase-trigger confirmation,
-  ground hazards, monster energy shield, Shadow Surge/Mystic Miasma damage over time, corpse items, the Unlight
-  Altar/Bloodline and the remaining native animation captures.
+  The maze return portal requires interaction. Rituals apply movement penalties and create blood and swamp ground
+  hazards. Shadow Effigies pulse Shadow Surge and treant effigies emit Mystic Miasma.
+  The exact phase triggers, monster Energy Shield, and remaining native animations need more capture evidence.
   Code: `Modules/Core/Game/Monster/KingInMists.cs`, `ItemDrops.KingInMists`, `MapDevice`.
   Docs: [king-in-the-mists](../docs/game/king-in-the-mists.md).
 - Inherited Life corpse eligibility and sinking flags flow from object-types manifest v4 through `MonsterCatalog`
   into ordinary monster creation.
   The combined object-types format retains the stationary collision footprints and models alongside Life data.
   Explicit false, native defaults, missing inheritance and the Player veto have focused extraction and Core tests.
-  The ordinary corpse path requires zero Life; a life-1 boss stage remains alive, with sinking handled independently.
+  Desecrate and itemised corpses start at zero Life in the dead pose. A boss stage at one Life stays alive.
   Six integrated native cases at source `dbfe717`, recorded by `53edc77`, cover ordinary alive/dead, Raised Zombie
   false, Hillock life 1, sinking and an owned Spectral Wolf forced false by that source's separate summon runtime.
   This branch preserves the ordinary flag math and fields; it has no independent native pass or owned-actor runtime.
@@ -476,8 +574,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Area monsters: pack counts, magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod
-  counts are our own numbers;
+- Area monsters: pack counts (except The Blood Aqueduct's, scaled 3.2x to an official capture's ~605 monsters),
+  magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod counts are our own numbers;
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;

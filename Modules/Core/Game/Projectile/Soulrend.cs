@@ -35,15 +35,18 @@ public static partial class Game
         if (placed.Trap || placed.Mine)
             increased += (double)get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
         double more = shot.DotProfileMore;
+        if (shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.FromTotem)
+            more *= EnergyLeechDotMore(player, own);
         foreach (uint stat in EssenceDrainSupportMore) more *= Math.Max(0, 1 + own(stat) / 100d);
         if (placed.Trap || placed.Mine)
             more *= Math.Max(0, 1 + own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + own(placed.Mine ? Stat.SupportRemoteMine2DamagePlusPctFinal : Stat.SupportTrapDamagePlusPctFinal) / 100d);
+        if (placed.Trap) more *= DamageFactor(own(Stat.SupportClustertrapDamagePlusPctFinal));
         double multiplier = 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
             + get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
             * more * Math.Max(0, multiplier) * shot.GhorrDotMore
-            * DamageStats.SkillDotMore(DamageType.Chaos, get);
+            * Game.SupportedDotMore(DamageType.Chaos, get);
         double seconds = SkillDurationModifiers.Seconds(own(Stat.BaseSkillEffectDuration), context.PlayerStat, own);
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return use;
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds));

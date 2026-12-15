@@ -411,7 +411,7 @@ static class LegionGenerals
         if (work.Move is var (x, y) && work.Self is { } self)
         {
             self.Walk.Teleport(x, y, now);
-            await LegionOutput.ToArea(player, p => global::Game.SendWorldRecord(p, r.Id, InstanceProtocol.Teleport(r.Id, x, y), null));
+            await LegionOutput.ToArea(player, p => global::Game.SendWorldRecord(p, r.Id, InstanceProtocol.Teleport(r.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ), null));
         }
         if (work.Cloned) Module?.Log($"Hyrri: rider 0x{r.Id:x} fired its water clone mortar: a clone is queued ({r.Clones} so far)");
     }

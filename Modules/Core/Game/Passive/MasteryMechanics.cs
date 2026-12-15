@@ -53,7 +53,7 @@ public static partial class Game
                 && IsAtMaximumCharges(player, ChargeType.Endurance, playerStats)
                 && RandomRolls.Chance(intimidateChance, 100, random))
                 ApplyIntimidateLocked(target, now, now + HitDebuffSeconds,
-                    Sum(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+                    Sum(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Sum);
         }
 
         /// <summary>Adds Main-Hand Claw Life Gain on Hit and Off-Hand Claw Mana Gain on Hit.</summary>
@@ -203,19 +203,6 @@ public static partial class Game
             return result;
         }
 
-        /// <summary>Bow Mastery: increased critical strike chance for arrows scaling linearly over travel distance (10..70 units).</summary>
-        public static int ArrowDistanceCriticalIncrease(double distance, IReadOnlyDictionary<uint, int> playerStats,
-            IReadOnlyDictionary<uint, int>? skillStats, bool spell, bool isBow)
-        {
-            if (spell || !isBow) return 0;
-            int max = ActorScale.Saturate(
-                (long)playerStats.GetValueOrDefault(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases)
-                + (skillStats?.GetValueOrDefault(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases) ?? 0));
-            if (max <= 0) return 0;
-            double factor = Math.Clamp((distance - 10.0) / 60.0, 0.0, 1.0);
-            return (int)Math.Floor(max * factor);
-        }
-
         /// <summary>Trap Mastery: recover X Life when an enemy triggers your trap.</summary>
         public static void RecoverOnTrapTriggeredLocked(Player player, IReadOnlyDictionary<uint, int> ownerStats)
         {
@@ -292,6 +279,22 @@ public static partial class Game
             if (chaosDuration == 0) return;
             own[SkillDurationModifiers.IncreasedDuration] = ActorScale.Saturate(
                 (long)own.GetValueOrDefault(SkillDurationModifiers.IncreasedDuration) + chaosDuration);
+        }
+
+        /// <summary>Reservation Mastery: "Non-Curse Aura Skills have 50% increased Duration" folds
+        /// <c>skill_effect_duration_+%_with_non_curse_aura_skills</c> onto Aura skills that are not Curses (Hex, Mark).
+        /// Runs after the skill's base-aura flag is set, so a support that makes the skill an Aura counts.</summary>
+        public static void ApplyNonCurseAuraDuration(Player player, int effect, Dictionary<uint, int> own)
+        {
+            long auraDuration = (long)own.GetValueOrDefault(Stat.SkillEffectDurationPlusPctWithNonCurseAuraSkills)
+                + RawGemStat(player, Stat.SkillEffectDurationPlusPctWithNonCurseAuraSkills);
+            if (auraDuration == 0) return;
+            var skills = SkillsFor(player);
+            if (own.GetValueOrDefault(OwnAuraRestriction.BaseAura) == 0
+                || skills.HasType(effect, "Hex") || skills.HasType(effect, "Mark")
+                || skills.HasType(effect, "Curse") || own.GetValueOrDefault(OwnAuraRestriction.Curse) != 0) return;
+            own[SkillDurationModifiers.IncreasedDuration] = ActorScale.Saturate(
+                (long)own.GetValueOrDefault(SkillDurationModifiers.IncreasedDuration) + auraDuration);
         }
     }
 }

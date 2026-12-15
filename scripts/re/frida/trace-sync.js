@@ -23,9 +23,11 @@ qpfFn(qbuf);
 send({qpf: qbuf.readU64().toString()});
 
 const PLAYER = 0x1000;
+const isPlayerId = id => id === PLAYER || ((id & 0xf0000000) >>> 0) === 0x20000000;
 const cell = p => [p.add(0x294).readS32(), p.add(0x298).readS32()];
 const objects = new Map();   // server object id → Positioned pointer
 let player = null;
+let playerId = PLAYER;
 
 const learn = (id, positioned) => {
   objects.set(id, positioned);
@@ -36,9 +38,13 @@ Interceptor.attach(at('0x14219aa10'), {
     const actor = a[0], msg = a[1], type = msg.add(8).readU16(), id = msg.add(0x10).readU32();
     const pos = actor.add(8).readPointer().add(0x98).readPointer();
     learn(id, pos);
-    // A lockstep client never sets the flag, so the player is known by its id there.
-    if (actor.add(0x1c8).readU8() === 0 && id !== PLAYER) return;
-    player = pos;
+    // A lockstep client never sets the flag, so the player is known by its peer id (0x20000000+) or legacy 0x1000.
+    const isLocal = actor.add(0x1c8).readU8() !== 0;
+    if (!isLocal && !isPlayerId(id)) return;
+    if (isLocal || player === null || id === playerId) {
+      player = pos;
+      playerId = id;
+    } else return;
     if (type === 0x1ab) {
       const seq = msg.add(0x36).readS16();
       if (seq < 0) return;
@@ -88,7 +94,7 @@ setInterval(() => {
     catch (e) { player = null; }
   }
   for (const [id, p] of objects) {
-    if (id === PLAYER) continue;
+    if (id === PLAYER || id === playerId) continue;
     try { const c = cell(p); samples.push([id, c[0], c[1], p.add(0x240).readFloat() !== 0 ? 1 : 0]); }
     catch (e) { objects.delete(id); }
   }

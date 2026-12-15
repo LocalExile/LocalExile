@@ -62,6 +62,8 @@ public sealed partial class Character
     public byte DescendancyRow;
     // The descendancy layer's allocated nodes (PassiveSkills rows with that DescendancyKey); sent in 0x33 with the rest.
     public HashSet<ushort> DescendancyNodes = [];
+    // The Descendancy.dat rows (3.29 Bloodlines / Wildwood) this character has unlocked at their altars.
+    public HashSet<byte> UnlockedDescendancies = [];
     // The Descendancy row the server last offered with 0x7b kind 0x4c, and the area it offered it in. C->S 0x3a is
     // accepted only for that row in that area, so a client cannot pick a row the server did not present.
     public byte OfferedDescendancyRow;

@@ -44,12 +44,17 @@ public sealed class GameArea(ulong seed)
     public readonly EmergeGround EmergeGround = new();
     /// <summary>The monster types the area's clients were told (S→C 0x20 "Id@level"; a create of the type needs it).</summary>
     public readonly HashSet<(int Row, byte Level)> MonsterTypes = [];
+    /// <summary>Static object type hashes preloaded for this instance (S→C 0x001d v1 and S→C 0x0023), preserved across
+    /// re-entry and party join so new entrants preload accumulated non-monster types during area load. Concurrent because
+    /// <see cref="Program.EndWorldFrame"/> writes co-op connections in parallel.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> PreloadedObjectTypes = [];
     /// <summary>Active subsets of <see cref="Monsters"/> with running DoTs, recent ignites, or attacker slows so per-tick
     /// and per-hit checks run in O(active) instead of scanning every monster in the area.</summary>
     public readonly HashSet<uint> RecentlyIgnitedMonsters = [];
     public readonly HashSet<uint> ActiveIgniteMonsters = [];
     public readonly HashSet<uint> ActiveBleedMonsters = [];
     public readonly HashSet<uint> ActivePoisonMonsters = [];
+    public readonly HashSet<uint> ActiveLeechReflectionMonsters = [];
     public readonly HashSet<uint> ActiveDecayMonsters = [];
     public readonly HashSet<uint> ActiveHeraldBurnMonsters = [];
     public readonly HashSet<uint> ActiveAilmentMonsters = [];
@@ -60,7 +65,8 @@ public sealed class GameArea(ulong seed)
     public bool HasRampageBlinds;
 
     public bool HasActiveDots =>
-        ActiveIgniteMonsters.Count > 0 || ActiveBleedMonsters.Count > 0 || ActivePoisonMonsters.Count > 0 || ActiveDecayMonsters.Count > 0
+        ActiveIgniteMonsters.Count > 0 || ActiveBleedMonsters.Count > 0 || ActivePoisonMonsters.Count > 0
+        || ActiveLeechReflectionMonsters.Count > 0 || ActiveDecayMonsters.Count > 0
         || MonsterContagion.AnyApplied || MonsterEssenceDrain.AnyApplied;
 
     // Order-preserving living-monster cache so 30 Hz movement, collision, blocker, and regen loops do not scan

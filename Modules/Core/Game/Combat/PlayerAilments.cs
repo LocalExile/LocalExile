@@ -18,7 +18,9 @@ public static partial class Game
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {
         NeverFreeze = get(Stat.NeverFreeze) != 0,
-        IgniteDamageIncreasedPct = get(Stat.BurnDamagePlusPct),
+        MinimumChill = Math.Max(get(Stat.ChillMinimumSlowPct), get(Stat.ChillMinimumSlowPctFromSkill)),
+        MinimumShock = get(Stat.ShockMinimumDamageTakenIncreasePct),
+        AllDamageCanChill = get(Stat.AllDamageCanChill) != 0,
         PhysicalDamageCanChill = get(Stat.PhysicalDamageCanChill) != 0,
         AllDamageCanIgnite = get(Stat.AllDamageCanIgnite) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
         AllDamageCanFreeze = get(Stat.AllDamageCanFreeze) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
@@ -77,14 +79,19 @@ public static partial class Game
         // physical damage taken as an element (PlayerDamageTaken.Shift).
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
             || (source is uint monsterId && player.Area.Monsters.TryGetValue(monsterId, out var attacker)
-                && (BlockedByCursedEnemyAilmentImmunity(attacker, stats, now) || IsMonsterExtinguished(attacker, now)))
+                && (BlockedByCursedEnemyAilmentImmunity(attacker, stats, now) || IsMonsterExtinguished(attacker, now)
+                    || MonsterSuppressedByLinkBeamLocked(player, attacker, stats, now)))
             || !baseHit.Components.Concat(taken.Components).Any(c => DamageTypes.IsElemental(c.Type))
                 && !settings.AllDamageCanIgnite && !settings.AllDamageCanFreeze && !settings.AllDamageCanShock
-                && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
+                && !settings.AllDamageCanChill && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
         // Ailment damage is a separate ordinary roll from the pre-hit range. Hit luck and the hit's critical
         // multiplier cannot alter its distribution; non-damaging ailments still use the actual mitigated hit.
+        bool blocksIgniteFromSource = Get(Stat.CannotBeIgnitedByIgnitedEnemies) != 0
+            && source is uint igniteSource && player.Area.Monsters.TryGetValue(igniteSource, out var ignitedEnemy)
+            && ignitedEnemy.Ignites.IgnitedAt(now);
+        if (blocksIgniteFromSource) settings = settings with { NeverIgnite = true };
         var ailmentBase = DamagePacket.Empty;
-        if (critical || settings.IgniteChance > 0)
+        if (!settings.NeverIgnite && (critical || settings.IgniteChance > 0))
         {
             if (settings.AllDamageCanIgnite) ailmentBase = baseHit.Roll(player.IncomingHitRandom);
             else
@@ -99,9 +106,14 @@ public static partial class Game
         long chillBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Chill) : 0;
         long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
+        int redirectChance = Get(Stat.ChancePctElementalAilmentsRedirectedToNearbyMinion);
+        Func<double, double, bool>? redirectIgnite = redirectChance > 0 && source is uint attackerId
+            ? (damagePerSecond, seconds) => TryRedirectIgniteToMinionLocked(player, attackerId, now, redirectChance,
+                damagePerSecond, seconds)
+            : null;
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.Pools.LifeBasedHitThreshold, now, defences, player.IncomingHitRandom, settings, source,
-                durationFactor), stats);
+                durationFactor, canInflict: null, redirectIgnite: redirectIgnite), stats);
         if (reflectChance > 0 && source is uint reflectSourceId
             && player.Area.Monsters.TryGetValue(reflectSourceId, out var reflectTarget)
             && reflectTarget is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
@@ -182,7 +194,7 @@ public static partial class Game
     // stops the client's too); any change of action speed re-times the walk.
     public static void PlayerAilmentsChangedLocked(Player player, double previousAction, double now)
     {
-        double frozenUntil = player.ElementalAilments.FreezeUntil(now);
+        double frozenUntil = player.ElementalAilments.ActionHeldUntil(now);
         if (player.ElementalAilments.ActionFactor(now) == 0 && (previousAction != 0 || frozenUntil > player.FreezeHeldUntil))
         {
             player.FreezeGeneration++;
@@ -190,6 +202,8 @@ public static partial class Game
             CancelMeleeRepeats(player, now);
             Interlocked.Increment(ref player.ActionCount);
             SetChannelSkill(player, 0, now);
+            // A held channel starts again when the freeze ends, as after a stun.
+            if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             // A lockstep client's walk ends with the freeze's 0x1d1 instead (ShowFreeze), as with a hit's recovery.
             if (!player.Connection.LockstepClient) player.Walk.Pause(now, frozenUntil - now);
         }
@@ -202,15 +216,21 @@ public static partial class Game
         && ChannelCurrent(player, paid.Skill, paid.Action, paid.Generation);
 
     public static double PlayerAilmentDamageTakenFactor(Player player, double now, int increasedPct = 0) =>
-        player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player));
+        player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player))
+        * VaalBladeFlurryTakenFactor(player, now);
 
+    /// <param name="lifeRecoveryCover">Life recovery of the same step left unspent at the life ceiling: the whole
+    /// points of damage over time it covers do not lower Life and are taken from it, so recovery that outpaces the
+    /// damage keeps the player on Full Life.</param>
     public static int AdvancePlayerAilmentsLocked(Player player, double from, double until,
-        IReadOnlyDictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> stats, System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
             DissolutionOfTheFlesh.Reset(player);
             player.ElementalAilments.Clear();
+            player.ElementalAilments.ReleaseActionStops();
+            player.RuleAilments.Clear();
             player.IncomingAilments.Clear();
             ClearFlaskMovementImmunity(player);
             ClearPlayerDecay(player);
@@ -237,14 +257,55 @@ public static partial class Game
         double letheFactor = Get(Stat.KeystoneLetheShade) != 0 && until - dotStart < 1 ? .5 : 1;
         int damage = 0, lifeDamage = auraDamage;
         bool cannotBeDamaged = player.Immune || Get(Stat.BaseCannotBeDamaged) > 0;
+        int fromBlinded = Get(FromBlindedDamageTakenStat);
+        int BlindTaken(uint id, double at) =>
+            fromBlinded != 0 && player.Area.Monsters.TryGetValue(id, out var source)
+                && BlindedAtDamageTime(player, source, at) ? fromBlinded : 0;
+        int focalPoint = Get(Stat.DamageTakenPlusPctFinalFromEnemiesNearMarkedEnemy);
+        var markPeriods = focalPoint != 0 && (player.ElementalAilments.HasIgnites || !player.IncomingAilments.Idle)
+            ? FocalPointMarkPeriods(player, from, until) : null;
+        var markBoundaries = markPeriods?.SelectMany(mark => new[] { mark.From, mark.Until })
+            .Where(at => from < at && at < until).Distinct().ToArray();
+        double FocalPointForSource(uint source, double at) =>
+            markPeriods is { Count: > 0 } && player.Area.Monsters.TryGetValue(source, out var attacker)
+                && markPeriods.Any(mark => mark.From <= at && at < mark.Until && !ReferenceEquals(mark.Target, attacker)
+                    && Dist(attacker.Walk.Position(at), mark.Target.Walk.Position(at)) <= Slayer.NearbyRadius)
+                ? DamageFactor(focalPoint) : 1;
+        // Capture before ignite settlement prunes expired effects. Movement already covered by an ailment counts once.
+        Func<double, double, double> movingSeconds = player.Walk.MovingSeconds;
+        if (!player.IncomingAilments.Idle && Get(Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments) != 0)
+        {
+            var periods = new List<(double From, double Until)>();
+            player.ElementalAilments.CollectPeriods(from, until, periods);
+            player.RuleAilments.CollectPeriods(from, until, periods, IsAlternateElementalAilment);
+            periods.Sort();
+            movingSeconds = (start, end) =>
+            {
+                double moved = 0;
+                foreach (var period in periods)
+                {
+                    if (period.Until <= start) continue;
+                    if (period.From >= end) break;
+                    if (period.From > start) moved += player.Walk.MovingSeconds(start, period.From);
+                    moved += Math.Min(end, period.Until) - Math.Max(start, period.From);
+                    start = period.Until;
+                    if (start >= end) return moved;
+                }
+                return moved + player.Walk.MovingSeconds(start, end);
+            };
+        }
         if (player.ElementalAilments.HasEffects)
         {
+            IEnumerable<double>? igniteBoundaries = markBoundaries;
+            if (fromBlinded != 0 && player.ElementalAilments.HasIgnites)
+                igniteBoundaries = player.ElementalAilments.IgniteSources()
+                    .SelectMany(id => BlindDamageBoundaries(player, id, from, until)).Concat(markBoundaries ?? []);
+            Func<uint, double, double>? focalSourceFactor = markPeriods is { Count: > 0 } ? FocalPointForSource : null;
             if (HasOverTimeShift(DamageType.Fire, Get, out _))
             {
                 double rawIgnite = player.ElementalAilments.AdvanceRaw(from, until, Get,
-                    source => DamageTakenFromBlindedPct(player, source, stats)
-                        + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
-                    letheFactor, PaidChannelSuppressesShock(player));
+                    source => DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
+                    letheFactor, PaidChannelSuppressesShock(player), focalSourceFactor, igniteBoundaries, BlindTaken);
                 if (cannotBeDamaged) rawIgnite = 0;
                 int shiftedLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Fire, rawIgnite, from, until,
                     stats, immunities, out damage, out _);
@@ -254,9 +315,9 @@ public static partial class Game
             {
                 damage = player.ElementalAilments.Advance(from, until, Get, Resistance(player, DamageType.Fire),
                     MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire), GuardDamageOverTime(player, DamageType.Fire),
-                    source => DamageTakenFromBlindedPct(player, source, stats)
-                        + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats), letheFactor,
-                    PaidChannelSuppressesShock(player));
+                    source => DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
+                    letheFactor * PlayerDamageTaken.ElementalFinalFactor(Get), PaidChannelSuppressesShock(player), focalSourceFactor,
+                    igniteBoundaries, BlindTaken);
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
                     IncomingResourceDefences.LessTakenPct(player.Pools, Get));
@@ -270,6 +331,11 @@ public static partial class Game
         var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
+            Func<uint, double, double>? sourceFactor = markPeriods is { Count: > 0 } ? FocalPointForSource : null;
+            Func<uint, double, double, IEnumerable<double>>? sourceBoundaries = fromBlinded != 0
+                ? (id, start, end) => BlindDamageBoundaries(player, id, start, end).Concat(markBoundaries ?? [])
+                : markBoundaries is { Length: > 0 }
+                ? (_, _, _) => markBoundaries : null;
             var physical = DamageType.Physical;
             var chaos = DamageType.Chaos;
             int bleedRes = Resistance(player, physical), bleedMaxRes = MaxResistance(player, physical);
@@ -339,11 +405,15 @@ public static partial class Game
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + player.IncomingAilments.Advance(from, until,
                 player.Pools, player.EnergyShield, ailmentGet, bleedRes, bleedMaxRes,
                 poisonRes, poisonMaxRes, cannotBeDamaged,
-                bleedImmune, poisonImmune, player.Walk.MovingSeconds,
+                bleedImmune, poisonImmune, movingSeconds,
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed,
+                sourceFactor: sourceFactor, sourceBoundaries: sourceBoundaries,
+                sourceIncreased: fromBlinded != 0 ? BlindTaken : null,
                 physicalTakenFactor: player.IncomingAilments.Bleeding(until) || player.IncomingAilments.Bleeding(from)
-                    ? MonsterPrideTakenFactorLocked(player, until) : 1));
+                    ? MonsterPrideTakenFactorLocked(player, until) : 1,
+                damageBleed: (bleedDmg, bleedAt) => DamagePlayerNonChaosOverTime(player, physical, bleedDmg, bleedAt,
+                    ailmentGet, ref player.NonChaosDotBypassCarry, reportDamage: false)));
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;
@@ -370,9 +440,14 @@ public static partial class Game
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
                 cbImmune, cbFactor, physProfile.Weights));
         }
+        lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + SacrificialZealPhysicalDotLocked(player, from, until, stats, immunities));
         lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeDamage, until, stats);
-        uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - lifeDamage), until);
-        RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter, until, stats);
+        int covered = lifeDamage > 0 && lifeRecoveryCover is { Value: >= 1 } cover
+            ? (int)Math.Min(lifeDamage, Math.Floor(cover.Value)) : 0;
+        if (covered > 0) lifeRecoveryCover!.Value -= covered;
+        uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - (lifeDamage - covered)), until);
+        // The covered damage was still taken, as for the ground degeneration the recovery step nets.
+        RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter + covered, until, stats);
         player.PlayerLife = lifeAfter;
         if (player.PlayerLife == 0)
         {
@@ -418,7 +493,8 @@ public static partial class Game
         int skillPoisonChance, double skillPoisonSeconds, bool critical, bool skillAlwaysBleeds)
     {
         if (blocked || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
-        var effects = m.Mods.Effects;
+        var effects = m.Effects;
+        bool hasInnatePenalties = HasAppliedSource(m.Mods.AppliedSources, MonsterModEffects.HostileAilmentPenaltiesSource);
         var playerStats = prepared ?? CharacterPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int critAvoid = critical ? Math.Max(0, Player(Stat.AvoidAilmentsPctFromCrit)) : 0;
@@ -431,6 +507,7 @@ public static partial class Game
             effects[Stat.BaseAttacksPoison] != 0 ? 100 : effects[Stat.ChanceToPoisonOnHitWithAttacksPct]);
         poisonChance = ActorScale.Saturate((long)poisonChance + Player(Stat.ChanceToBePoisonedPct));
         if (bleedChance <= 0 && poisonChance <= 0) return;
+        var victim = DamagingAilmentDefencesAt(player, now, Player);
         // Damaging ailments roll their base independently of the hit's roll, before victim mitigation.
         var rolled = hit.Roll(player.IncomingHitRandom);
         double physical = rolled[DamageType.Physical].Min;
@@ -442,16 +519,20 @@ public static partial class Game
         if (bleedChance > 0 && physical > 0 && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
+            && !(Player(Stat.CannotBeBledByBleedingEnemies) != 0 && m.Hostile && m.Bleeds.IgnitedAt(now))
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(bleedChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))
         {
             double more = Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0);
+            int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
+                + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
             double seconds = Ailments.BleedDurationSeconds
                 * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0);
             player.IncomingAilments.ApplyBleed(now, physical * 0.70 * more
-                * Math.Max(0, 1 + effects[Stat.MonsterBleedingDamagePlusPctFinal] / 100.0), seconds, source,
-                victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
+                * (critical ? PlayerElementalAilments.MonsterCriticalAilmentMultiplier : 1)
+                * Math.Max(0, 1 + bleedFinal / 100.0), seconds, source,
+                victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
         }
         if (poisonChance > 0 && poisonable && Player(Stat.CannotBePoisoned) == 0
             && Player(Stat.ImmuneToPoison) == 0
@@ -460,16 +541,19 @@ public static partial class Game
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidPoisonPct) + critAvoid, 100, player.IncomingHitRandom))
         {
             double more = Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0);
+            int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
+                + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
             double seconds = (skillPoisonSeconds > 0 ? skillPoisonSeconds : Ailments.PoisonDurationSeconds)
                 * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0);
             player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more
-                * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0), seconds, source,
-                victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
+                * (critical ? PlayerElementalAilments.MonsterCriticalAilmentMultiplier : 1)
+                * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source,
+                victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
         }
     }
 
-    // The chilled, frozen and shocked buffs on the player, as on monsters (AilmentBuff, on the fixed top instances that
-    // NextBuff never hands out); a kind whose magnitude changed is sent again. The player's ignited buff is not sent.
+    // Ignited (row 0), chilled (row 1), frozen (row 2), and shocked (row 3) debuff icons on the player, with their
+    // remaining countdowns (U68). Refreshes when magnitude or expiry changes, and clears when removed or expired.
     static async Task SendPlayerAilmentBuffs(Player player,
         (bool Ignite, int Chill, bool Freeze, int Shock) before, (bool Ignite, int Chill, bool Freeze, int Shock) after)
     {
@@ -480,15 +564,110 @@ public static partial class Game
     public static void PlayerAilmentBuffs(Player player, (bool Ignite, int Chill, bool Freeze, int Shock) before,
         (bool Ignite, int Chill, bool Freeze, int Shock) after)
     {
+        double now = AreaTime(player);
+        var afterUntil = (
+            after.Ignite ? player.ElementalAilments.Until(PlayerElementalAilments.Kind.Ignite, now) : double.NegativeInfinity,
+            after.Chill > 0 ? player.ElementalAilments.Until(PlayerElementalAilments.Kind.Chill, now) : double.NegativeInfinity,
+            after.Freeze ? player.ElementalAilments.Until(PlayerElementalAilments.Kind.Freeze, now) : double.NegativeInfinity,
+            after.Shock > 0 ? player.ElementalAilments.Until(PlayerElementalAilments.Kind.Shock, now) : double.NegativeInfinity);
+        var beforeUntil = (double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
+        PlayerAilmentBuffs(player, before, after, beforeUntil, afterUntil, now);
+    }
+
+    internal static void PlayerAilmentBuffs(Player player,
+        (bool Ignite, int Chill, bool Freeze, int Shock) before, (bool Ignite, int Chill, bool Freeze, int Shock) after,
+        (double Ignite, double Chill, double Freeze, double Shock) beforeUntil,
+        (double Ignite, double Chill, double Freeze, double Shock) afterUntil, double now)
+    {
         uint id = player.Id;
-        foreach (var (kind, old, now) in new[] { (MonsterElementalAilments.Kind.Chill, before.Chill, after.Chill),
-            (MonsterElementalAilments.Kind.Freeze, before.Freeze ? 100 : 0, after.Freeze ? 100 : 0),
-            (MonsterElementalAilments.Kind.Shock, before.Shock, after.Shock) })
+        var buffs = player.Area.Buffs;
+        static uint? Timer(double until, double at) =>
+            double.IsFinite(until) && until > at ? Buff.Seconds(until - at) : null;
+
+        if (before.Ignite != after.Ignite || after.Ignite && beforeUntil.Ignite != afterUntil.Ignite)
         {
-            if (old == now) continue;
-            if (now > 0) SetAilmentBuff(player, id, kind, now, id);
-            else player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
+            buffs.ClearRow(id, 0);
+            if (after.Ignite)
+                buffs.Set(id, new(0, id, U68: Timer(afterUntil.Ignite, now)));
         }
+        if (before.Chill != after.Chill || after.Chill > 0 && beforeUntil.Chill != afterUntil.Chill)
+        {
+            buffs.ClearRow(id, 1);
+            if (after.Chill > 0)
+                buffs.Set(id, new(1, id, U82: 0, Values: [(uint)after.Chill], U68: Timer(afterUntil.Chill, now)));
+        }
+        if (before.Freeze != after.Freeze || after.Freeze && beforeUntil.Freeze != afterUntil.Freeze)
+        {
+            buffs.ClearRow(id, 2);
+            if (after.Freeze)
+                buffs.Set(id, new(2, id, U82: 0, U68: Timer(afterUntil.Freeze, now)));
+        }
+        if (before.Shock != after.Shock || after.Shock > 0 && beforeUntil.Shock != afterUntil.Shock)
+        {
+            buffs.ClearRow(id, 3);
+            if (after.Shock > 0)
+                buffs.Set(id, new(3, id, U82: 0, Values: [(uint)after.Shock], U68: Timer(afterUntil.Shock, now)));
+        }
+    }
+
+    sealed class PresentedAlternateAilments
+    {
+        public GameArea? Area;
+        public readonly int[] Magnitude = new int[3];
+        public readonly double[] Until = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
+    }
+
+    static readonly RuleTable<Player, PresentedAlternateAilments> PresentedAltAilments = new();
+
+    // Scorched (row 1243), Brittle (row 1244), and Sapped (row 1245) debuff icons on the player from RuleAilments.
+    static Task SendPlayerAlternateAilmentChanges(Player player)
+    {
+        bool hadShown = PresentedAltAilments.TryGetValue(player, out var shown);
+        if (player.RuleAilments.Idle && !hadShown) return Task.CompletedTask;
+        double now = AreaTime(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
+            player.RuleAilments.Clear();
+        bool sameArea = shown is not null && ReferenceEquals(shown.Area, player.Area);
+        // Drain RuleAilments' internal shown map too so Idle returns true once cleared.
+        _ = player.RuleAilments.Present(now);
+        double earliest = double.PositiveInfinity;
+        bool anyActive = false;
+        for (int i = 0; i < AlternateAilments.Length; i++)
+        {
+            var a = AlternateAilments[i];
+            int mag = player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+                ? (int)player.RuleAilments.Magnitude((int)a.Kind, now) : 0;
+            double until = mag > 0 ? player.RuleAilments.Until((int)a.Kind, now) : double.NegativeInfinity;
+            int prevMag = sameArea ? shown!.Magnitude[i] : 0;
+            double prevUntil = sameArea ? shown!.Until[i] : double.NegativeInfinity;
+            if (mag > 0 && mag == prevMag && double.IsFinite(until) && double.IsFinite(prevUntil)
+                && Math.Abs(until - prevUntil) < .25)
+                until = prevUntil;
+            if (mag != prevMag || until != prevUntil)
+            {
+                shown ??= PresentedAltAilments.GetOrCreateValue(player);
+                shown.Area = player.Area;
+                shown.Magnitude[i] = mag;
+                shown.Until[i] = until;
+                if (mag > 0)
+                    player.Area.Buffs.Set(player.Id, new(a.BuffRow, player.Id, U82: 0,
+                        Values: [unchecked((uint)(a.Sign * mag))],
+                        U68: double.IsFinite(until) && until > now ? Buff.Seconds(until - now) : null));
+                else
+                    player.Area.Buffs.Clear(player.Id, a.BuffRow, player.Id);
+            }
+            if (mag > 0)
+            {
+                anyActive = true;
+                if (player.RuleAilments.NextExpiry((int)a.Kind, now) is double next && next > now)
+                    earliest = Math.Min(earliest, next);
+            }
+        }
+        if (!anyActive && shown is not null)
+            PresentedAltAilments.Remove(player);
+        else if (double.IsFinite(earliest) && earliest > now)
+            PresentIn(player, earliest - now + 1e-6);
+        return Task.CompletedTask;
     }
 
     internal static void CleanseTimeOfNeedElementalAilmentsLocked(Player player, double now)
@@ -496,7 +675,7 @@ public static partial class Game
         double previousAction = player.ElementalAilments.ActionFactor(now);
         var before = player.ElementalAilments.Snapshot(now);
         player.ElementalAilments.Clear();
-        player.FreezeHeldUntil = double.NegativeInfinity;
+        player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
         if (before != default)
             PlayerAilmentBuffs(player, before, default);
         RemovePlayerAlternateElementalAilments(player, now);
@@ -541,14 +720,16 @@ public static partial class Game
                 return StatSourceValues(player).GetValueOrDefault(key);
     }
 
-    public static double PlayerActionFactor(Player player)
+    public static double PlayerActionFactor(Player player) => Math.Max(.01, EffectivePlayerActionFactor(player));
+
+    static double EffectivePlayerActionFactor(Player player)
     {
         var sources = StatSourceValues(player);
         // The Spirit Leadership buff joins CharacterPlayerStats, not the raw source cache this path reads; Rakiata's
         // action-speed floor has to reach the server's own attack/cast timing too.
         SpiritChieftains.Leadership? leadership;
         leadership = player.PlayerLife > 0 ? player.SpiritChieftains.Active(AreaTime(player)) : null;
-        return Math.Max(.01, PlayerActionFactorFrom(player, name =>
+        return PlayerActionFactorFrom(player, name =>
         {
             if (!(name is var key)) return 0;
             long value = sources.GetValueOrDefault(key);
@@ -558,7 +739,7 @@ public static partial class Game
                 foreach (var (stat, amount) in active.Stats)
                     if (stat == key) value += amount;
             return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
-        }));
+        });
     }
 
     static int MapSkillActionSpeedPerUse(Player player) =>
@@ -617,8 +798,7 @@ public static partial class Game
         DamageType.Fire => get(Stat.FireDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
         DamageType.Cold => get(Stat.ColdDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
         DamageType.Lightning => get(Stat.LightningDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
-        DamageType.Chaos => get(Stat.ChaosDamageTakenPlusPct)
-            + (inCausticCloud ? get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
+        DamageType.Chaos => IncomingResourceDefences.ChaosOverTimeIncreasedPct(get, inCausticCloud),
         _ => 0,
     };
 
@@ -725,7 +905,8 @@ public static partial class Game
                     ? get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }
-            part *= BaseOverTimeFactor(type, get, type == DamageType.Chaos && player.InCausticCloud);
+            part *= BaseOverTimeFactor(type, get, type == DamageType.Chaos && player.InCausticCloud)
+                * PlayerDamageTaken.TypedFinalFactor(type, get);
             if (part <= 0) continue;
             total += part;
             if (weights is not null) weights[(int)type] += part;
@@ -761,6 +942,7 @@ public static partial class Game
                     ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }
+            part *= PlayerDamageTaken.TypedFinalFactor(type, Get);
             int whole = PlayerTakenOverTime(player, part, Get, ref player.NonChaosDotTakenCarry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
                 reductionPct: type == DamageType.Physical ? ChargeEffects.Reduction(Get).Physical : 0,

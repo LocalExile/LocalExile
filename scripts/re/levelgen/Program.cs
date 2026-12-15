@@ -184,9 +184,15 @@ static int Dispatch(string[] args)
                 QuestObjectsList(args[1], args.Length > 2 && args[2] != "--rooms" ? uint.Parse(args[2]) : 1, args.Contains("--rooms"));
                 break;
             case "generate":
-                // generate <area id> <seed> [trace.gen.json]: the server's generation, compared with a client trace when given.
-                Generate(args[1], uint.Parse(args[2]), args.Length > 3 ? args[3] : null,
-                    args.Length > 4 ? Convert.FromHexString(args[4]) : null);
+                // generate <area id> <seed> [trace.gen.json | -] [delve hex] | generate <area id> <seed> --delve <hex>
+                {
+                    int delveFlag = Array.IndexOf(args, "--delve");
+                    byte[]? delve = delveFlag > 0 && delveFlag + 1 < args.Length ? Convert.FromHexString(args[delveFlag + 1]) : null;
+                    var positional = args.Skip(1).Where((_, idx) => idx + 1 != delveFlag && idx + 1 != delveFlag + 1).ToArray();
+                    string? traceArg = positional.Length > 2 && positional[2] != "-" ? positional[2] : null;
+                    delve ??= positional.Length > 3 ? Convert.FromHexString(positional[3]) : null;
+                    Generate(positional[0], uint.Parse(positional[1]), traceArg, delve);
+                }
                 break;
             case "walk":
                 // walk [<area id> <seed>]: the port's walkability and projectile grids against the walk-map capture
@@ -503,7 +509,9 @@ static void Walk(string? areaId, uint seed)
         return;
     }
     // Every area with a seed-1 capture: whether the port's tile hash is the client's, and the cells that differ.
-    foreach (var bin in Directory.GetFiles(Path.Combine(root, "data", "walkability"), "*_seed1.bin").Order())
+    string captures = Path.Combine(root, "data", "walkability");
+    if (!Directory.Exists(captures)) { Console.WriteLine($"no {captures} (live.ps1 -Walkmaps)"); return; }
+    foreach (var bin in Directory.GetFiles(captures, "*_seed1.bin").Order())
     {
         string id = Path.GetFileName(bin)[..^"_seed1.bin".Length];
         try { WalkArea(fs, files, root, id, 1, verbose: false); }
@@ -521,15 +529,20 @@ static void Heights(string areaId, uint seed)
     string stem = Path.Combine(Root(), "data", "walkability", $"{areaId}_seed{seed}");
     int level = 1;
     Dictionary<ushort, byte[]>? pluginStates = TracePluginStates(null);
+    byte[]? delveTerrain = TraceDelveTerrain(null);
     if (File.Exists(stem + ".gen.json"))
         using (var head = JsonDocument.Parse(File.ReadAllText(stem + ".gen.json")))
         {
             level = head.RootElement.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
             pluginStates = TracePluginStates(head.RootElement);
+            delveTerrain = TraceDelveTerrain(head.RootElement);
         }
     var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
-    var grid = LevelGenerator.Generate(files, area, seed, topologyVariant: TopologyVariant(), pluginStates: pluginStates).Grid;
-    var mine = CellHeights.Build(grid, t => files.Walk(t.Path));
+    var result = LevelGenerator.Generate(files, area, seed, topologyVariant: TopologyVariant(), delveTerrain: delveTerrain, pluginStates: pluginStates);
+    var grid = result.Grid;
+    var stage = new DoodadStage(files, result.Random, grid, Walkability.Build(grid, t => files.Walk(t.Path)), []);
+    stage.Run(result.Records);
+    var mine = stage.BuildHeights(out _);
     int w = grid.Width * 23;
     Console.WriteLine($"{areaId} seed {seed}: {grid.Width}x{grid.Height} tiles, heights {mine.Min()} … {mine.Max()}");
     if (!File.Exists(stem + ".heights.bin")) { Console.WriteLine($"no {stem}.heights.bin (live.ps1 -Walkmaps)"); return; }
@@ -558,7 +571,7 @@ static void Doodads(string areaId, uint seed)
     int level = t.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
     var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
     var rng = new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };
-    var result = LevelGenerator.Generate(files, area, seed, topologyVariant: TopologyVariant(), rng: rng, pluginStates: TracePluginStates(t));
+    var result = LevelGenerator.Generate(files, area, seed, topologyVariant: TopologyVariant(), rng: rng, delveTerrain: TraceDelveTerrain(t), pluginStates: TracePluginStates(t));
     var grid = result.Grid;
     int before = rng.Log!.Count;
     var walk = Walkability.Build(grid, tile => files.Walk(tile.Path));
@@ -617,15 +630,17 @@ static void WalkArea(GameFileSystem fs, TerrainCache files, string root, string 
     int level = 1;
     uint? clientHash = null;
     Dictionary<ushort, byte[]>? pluginStates = TracePluginStates(null);
+    byte[]? delveTerrain = TraceDelveTerrain(null);
     if (File.Exists(stem + ".gen.json"))
         using (var head = JsonDocument.Parse(File.ReadAllText(stem + ".gen.json")))
         {
             level = head.RootElement.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
             clientHash = head.RootElement.TryGetProperty("tileHash", out var th) ? th.GetUInt32() : null;
             pluginStates = TracePluginStates(head.RootElement);
+            delveTerrain = TraceDelveTerrain(head.RootElement);
         }
     var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
-    var result = LevelGenerator.Generate(files, area, seed, topologyVariant: TopologyVariant(), pluginStates: pluginStates);
+    var result = LevelGenerator.Generate(files, area, seed, topologyVariant: TopologyVariant(), delveTerrain: delveTerrain, pluginStates: pluginStates);
     var grid = result.Grid;
     var walk = Walkability.Build(grid, t => files.Walk(t.Path));
     // The doodad stage stamps the generated doodads' collision; with LEVELGEN_CAPTURED_DOODADS the captured ones
@@ -692,9 +707,10 @@ static void WalkArea(GameFileSystem fs, TerrainCache files, string root, string 
         for (int y = vy; y <= vy + vh; y++)
             Console.WriteLine($"  v{y}: " + string.Join(" ", Enumerable.Range(vx, vw + 1).Select(x =>
                 $"{Path.GetFileNameWithoutExtension(grid.Corner(x, y).Ground ?? "-")}/{grid.Corner(x, y).Flags}")));
-    // LEVELGEN_HULL=x,y: the entry's sub-tile, its planes, and how many of the slot's cells each plane gets right.
+    // LEVELGEN_HULL=x,y: the entry's sub-tile, its planes, and how many of the slot's cells each plane gets right
+    // (needs the capture's .bin; without one, the compare below says so).
     if (Environment.GetEnvironmentVariable("LEVELGEN_HULL") is { Length: > 0 } hr && hr.Split(',').Select(int.Parse).ToArray() is [var hx, var hy] &&
-        grid[hx, hy] is { } he && files.Walk(he.Tile.Path) is { } hw)
+        grid[hx, hy] is { } he && files.Walk(he.Tile.Path) is { } hw && File.Exists(stem + ".bin"))
     {
         var capture = File.ReadAllBytes(stem + ".bin");
         int idx = Enumerable.Range(0, he.Tile.Width * he.Tile.Height).First(i =>
@@ -730,7 +746,8 @@ static void WalkArea(GameFileSystem fs, TerrainCache files, string root, string 
     // LEVELGEN_PROJECTILE=<file>: the port's projectile grid (as the capture's .projectile.bin).
     if (Environment.GetEnvironmentVariable("LEVELGEN_PROJECTILE") is { Length: > 0 } projOut) File.WriteAllBytes(projOut, walk.Projectile);
     Console.WriteLine($"{areaId} seed {seed}: tile hash {grid.Hash()} (client {clientHash}), grid {walk.Width}x{walk.Height}");
-    using (var meta = JsonDocument.Parse(File.ReadAllText(stem + ".json")))
+    if (!File.Exists(stem + ".json")) Console.WriteLine($"no {stem}.json (live.ps1 -Walkmaps)");
+    else using (var meta = JsonDocument.Parse(File.ReadAllText(stem + ".json")))
         Console.WriteLine($"capture: {meta.RootElement.GetProperty("w")}x{meta.RootElement.GetProperty("h")}");
     void Compare(string label, byte[] mine, string file)
     {
@@ -776,6 +793,17 @@ static Dictionary<ushort, byte[]>? TracePluginStates(JsonElement? trace)
     return null;
 }
 
+// The Delve terrain block the load was played with (the trace's delveTerrain, or LEVELGEN_DELVE=hex).
+static byte[]? TraceDelveTerrain(JsonElement? trace)
+{
+    if (Environment.GetEnvironmentVariable("LEVELGEN_DELVE") is { Length: > 0 } delveHex)
+        return Convert.FromHexString(delveHex);
+    if (trace is { } t && t.TryGetProperty("delveTerrain", out var dt) && dt.ValueKind == JsonValueKind.String
+        && dt.GetString() is { Length: > 0 } hex)
+        return Convert.FromHexString(hex);
+    return null;
+}
+
 // LEVELGEN_VARIANT: the league category (0x1d +0x28, 60 for none) the topology pick reads, e.g. 59 for Allflame's
 // Deepwater variants of The Coast.
 static int TopologyVariant() =>
@@ -788,11 +816,13 @@ static void Generate(string areaId, uint seed, string? tracePath, byte[]? delveT
     var files = Files();
     int level = 1;
     Dictionary<ushort, byte[]>? pluginStates = TracePluginStates(null);
+    delveTerrain ??= TraceDelveTerrain(null);
     if (tracePath is not null)
         using (var head = JsonDocument.Parse(File.ReadAllText(tracePath)))
         {
             level = head.RootElement.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
             pluginStates = TracePluginStates(head.RootElement);
+            delveTerrain ??= TraceDelveTerrain(head.RootElement);
         }
     // LEVELGEN_LEVEL: the area level without a trace; LEVELGEN_LAB=seed:row:difficulty: a Labyrinth room's node (0x1d extra data).
     if (int.TryParse(Environment.GetEnvironmentVariable("LEVELGEN_LEVEL"), out int levelOverride)) level = levelOverride;

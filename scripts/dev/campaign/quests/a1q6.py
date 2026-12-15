@@ -21,7 +21,8 @@ STEPS = [
      "skip_if": ["a1q6-HaveAllFlame", DELIVERED, KILLED]},
     {"verb": "goto", "area": "1_1_9", "skip_if": KILLED},
     # "Thank You" (NPCTalk 170, or 171 when the Allflame was given before): Fairgraves becomes the boss.
-    {"verb": "talk", "npc": "Fairgraves", "option": "Thank You", "skip_if": KILLED},
+    {"verb": "talk", "npc": "Fairgraves", "option": "Thank You", "expect_flag": "a1q6-FairgravesAggro",
+     "skip_if": ["a1q6-FairgravesAggro", KILLED]},
     {"verb": "kill", "target": "SkeletonBossFairgraves", "appear_timeout": 15, "expect_flag": KILLED, "skip_if": KILLED},
     {"verb": "talk", "npc": "Bestel", "option": "Captain Fairgraves", "area": "1_1_town", "expect_flag": "a1q6-Congratulated",
      "skip_if": ["a1q6-Congratulated", BOOK, DONE]},

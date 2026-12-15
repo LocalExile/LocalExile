@@ -21,9 +21,16 @@ public sealed class LinkSkills
     /// <summary>Links break after this long out of range (wiki Link skill).</summary>
     public const double BreakSeconds = 4;
 
+    static readonly string[] RangeInputs = ["increased_pct"];
+
     /// <summary>The link range in cells, as the client's link-target filter (0x141bfaf20): 80 × (100 +
     /// <c>link_skill_range_+%</c>) / 100, integer division.</summary>
-    public static int Range(int increasedPct) => (int)Math.Max(0, (100L + increasedPct) * 80 / 100);
+    public static int Range(int increasedPct)
+    {
+        int code = (int)Math.Max(0, (100L + increasedPct) * 80 / 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("link_skill_range", code, RangeInputs, [increasedPct]), 0, int.MaxValue);
+    }
 
     /// <summary>One link: its target, the skill (id and effect), until when it lasts (game seconds), its mana cost per
     /// minute (fixed at the cast: <c>skill_cost_over_time_is_not_removed_with_skill</c>), its two buff instances and since

@@ -69,8 +69,12 @@ internal sealed class DeepwaterRun
         }
     }
     readonly DeepwaterBoard _board = null!;
-    /// <summary>The character who holds the lanterns (QuestFlags 3550): the one whose entry made the run.</summary>
-    public required string Controller { get; init; }
+    public required string Owner { get; init; }
+    public required string? Controller { get; set; }
+    public sealed record LanternTransfer(uint Id, int X, int Y);
+    public LanternTransfer? PendingLanternTransfer { get; set; }
+
+    public bool ControlsLanterns(string character) => string.Equals(Controller, character, StringComparison.OrdinalIgnoreCase);
     public bool OwnerEntered { get; set; }
     public RunPhase Phase { get; set; } = RunPhase.Exploring;
     public readonly List<Lantern> Lanterns = [];
@@ -159,6 +163,8 @@ internal sealed class DeepwaterRun
     /// <summary>The run's Bathyspheres and capsules (DeepwaterExtraction), and the capsule window each character has open.</summary>
     public readonly List<DeepwaterExtraction.Device> Devices = [];
     public readonly Dictionary<string, uint> OpenCapsule = new(StringComparer.OrdinalIgnoreCase);
+    // Each depositor keeps their own item identifiers and save; their occupied cells are shared by the voyage.
+    public readonly HashSet<string> CapsuleUsers = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>When a called Bathysphere lands (instance seconds), 0 when none is coming.</summary>
     public double LandAt { get; set; }
     /// <summary>When the called Bathysphere started its descent (instance seconds), and the last stage of its
@@ -173,7 +179,10 @@ internal sealed class DeepwaterRun
     public bool Failed { get; set; }
     /// <summary>The deck's CollectionChest, once someone rode up.</summary>
     public uint DeckChest { get; set; }
+    /// <summary>Riders holding extraction protection and action freeze while the Bathysphere hatch closes and rides up.</summary>
+    public readonly List<Player> ExtractionRiders = [];
     public readonly object Gate = new();
+    public readonly HashSet<uint> DeathsHandled = [];
 
     // The run's delayed steps (a chest's open clip, a lantern's light, a beam's end, the ride up): each runs once, on the
     // first tick of any member past its instance time (DeepwaterModule.TickSteps), never on a timer holding a player.

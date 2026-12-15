@@ -47,7 +47,7 @@ public static partial class Game
     /// <summary>What the ordinary lethal hit records on the monster before its life is set to 0 (madness explosion, poison and
     /// taunt/wither/curse state at death, loot ailments, Rampage on-kill). The owner's kill path and Final Gasp's real death
     /// both call it, so a death after the ghost window carries the same state.</summary>
-    internal static void CaptureLethalStateLocked(Player player, SpawnedMonster m, bool? rampageSource = null,
+    public static void CaptureLethalStateLocked(Player player, SpawnedMonster m, bool? rampageSource = null,
         IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false)
     {
         CaptureMadnessExplosionLocked(player, m);
@@ -57,9 +57,10 @@ public static partial class Game
             || ActiveMinionTaunter(player, m.ObjectId, m, now) is not null;
         m.WitherStacksAtDeath = ReadWithered(m, now).Count;
         CaptureLootAilmentsAtDeath(m, now);
+        CaptureDeathCurseStats(m, now);
         m.CursedAtDeath = false;
         m.NonAuraHexUntilAtDeath = 0;
-        foreach (var curse in m.Curses.All.Values)
+        foreach (var curse in m.Curses.Applications)
         {
             if (curse.Until <= now) continue;
             m.CursedAtDeath = true;
@@ -76,13 +77,14 @@ public static partial class Game
     static bool RampageActive(Player player) =>
         !player.Closed && !player.LeavingArea && !player.RageRetired && !player.Paused;
 
-    /// <summary>The two streak sources, read from one place: an explicit /set_stat value for either wins over the
-    /// caller's snapshot and the passives/items, and one explicit key keeps the pair from rebuilding the sources.</summary>
+    /// <summary>Reads whether melee hits or kills grant Rampage. Maps can grant the kill source independently of
+    /// the player's stats and Dancing Dervish.</summary>
     static (bool Melee, bool Kill) RampageSources(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         uint? meleeKey = (RampageSession.Source), killKey = (RampageSession.KillSource);
         int Get(uint key) => playerStats is not null ? playerStats.GetValueOrDefault(key) : PlayerStat(player, key);
-        return (meleeKey is uint m2 && Get(m2) != 0, killKey is uint k2 && Get(k2) != 0);
+        return (meleeKey is uint m2 && Get(m2) != 0, killKey is uint k2 && Get(k2) != 0
+            || MapModsOf(player)?.Get(Stat.MapPlayersGainRampageStacks) > 0);
     }
 
     static bool RampageSource(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
@@ -136,8 +138,11 @@ public static partial class Game
         int Get(uint key) => PlayerStat(player, key);
         int heal = Get(Stat.RecoverPctMaximumLifeOnRampageThreshold);
         if (heal > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
-            player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
-                (long)player.PlayerLife + (long)player.PlayerMaxLife * heal / 100);
+        {
+            double carry = 0;
+            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife,
+                (long)player.PlayerMaxLife * heal / 100, ref carry);
+        }
         if (Get(Stat.GroundSmokeOnRampageThresholdMs) is int smokeMs and > 0)
         {
             const int radius = 16;
@@ -191,23 +196,19 @@ public static partial class Game
         return value;
     }
 
-    static bool RampageEnabled(IReadOnlyDictionary<uint, int> stats) =>
-        (RampageSession.Source is var meleeKey && stats.GetValueOrDefault(meleeKey) != 0)
-        || (RampageSession.KillSource is var killKey && stats.GetValueOrDefault(killKey) != 0);
-
     // The streak as the stats allow it (PlayerStatsUpdated): cleared without a source, the movement speed and worker.
     static void ReconcileRampageSource(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         if (!CurrentRampageWork) return;
         double now = player.LeavingArea && player.RampageTransferAt is double frozen ? frozen : ProjectileWorldTime(player);
-        ReconcileRampage(player, RampageEnabled(stats), now);
+        ReconcileRampage(player, RampageSource(player, stats), now);
     }
 
     static void WithRampage(Player player, StatMap stats)
     {
         if (!CurrentRampageWork) return;
         if (Stat.MaxRampageStacks is var maximumStacks) stats[maximumStacks] = RampageState.MaximumStacks;
-        if (!RampageEnabled(stats) || player.PlayerLife == 0) return;
+        if (!RampageSource(player, stats) || player.PlayerLife == 0) return;
         // Pausing holds the game clock; it does not remove a streak.
         double now = player.LeavingArea && player.RampageTransferAt is double frozen ? frozen : ProjectileWorldTime(player);
         var value = player.Rampage.Current;

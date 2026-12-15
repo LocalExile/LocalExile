@@ -6,6 +6,7 @@ public static class ProjectileSpeed
 {
     // Task.Delay(TimeSpan) accepts at most 0xfffffffe milliseconds on .NET 6 and later.
     const double MaximumFlightSeconds = (uint.MaxValue - 1L) / 1000.0;
+    static readonly string[] ProjectileSpeedScaledInputs = ["speed", "increased_pct", "more_factor"];
 
     /// <summary>
     /// The player's virtual projectile_speed_+% already includes base_projectile_speed_+% (PanelStats).
@@ -16,16 +17,44 @@ public static class ProjectileSpeed
         Func<uint, int> skillRaw, string? testOverride = null)
     {
         if (SpeedOverride(testOverride) is float forced) return forced;
-        return (float)Scale(Math.Max(0, worldUnitsPerSecond) / (250.0 / 23.0), playerFinal, skillRaw);
+        return (float)Scale(BaseCellsPerSecond(worldUnitsPerSecond), playerFinal, skillRaw);
     }
+
+    internal static double BaseCellsPerSecond(int worldUnitsPerSecond) =>
+        Math.Max(0, worldUnitsPerSecond) / (250.0 / 23.0);
+
+    internal static double MoreMultiplier(Func<uint, int> playerFinal, Func<uint, int> skillRaw) =>
+        Math.Max(0, 1 + playerFinal(Stat.UltimatumProjectileSpeedPlusPctFinal) / 100d)
+            * Math.Max(0, 1 + skillRaw(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d)
+            * Math.Max(0, 1 + skillRaw(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d)
+            * Math.Max(0, 1 + ((long)playerFinal(Stat.PassiveMasteryMoreProjectileSpeedPlusPctFinal)
+                + skillRaw(Stat.PassiveMasteryMoreProjectileSpeedPlusPctFinal)) / 100d)
+            * Math.Max(0, 1 + ((long)playerFinal(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)
+                + skillRaw(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)) / 100d);
 
     internal static double Scale(double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw)
     {
         long increased = (long)playerFinal(Stat.ProjectileSpeedPlusPct) + skillRaw(Stat.BaseProjectileSpeedPlusPct);
-        return speed * Math.Max(0, 1 + increased / 100.0)
-            * Math.Max(0, 1 + playerFinal(Stat.UltimatumProjectileSpeedPlusPctFinal) / 100d)
-            * Math.Max(0, 1 + skillRaw(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d)
-            * Math.Max(0, 1 + skillRaw(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d);
+        double more = MoreMultiplier(playerFinal, skillRaw);
+        double code = speed * Math.Max(0, 1 + increased / 100.0) * more;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("projectile_speed_scaled", code, ProjectileSpeedScaledInputs, [speed, increased, more]);
+    }
+
+    internal static double FrostboltFinalMultiplier(int frostboltFinalPct) =>
+        1 + Math.Max(-99, frostboltFinalPct) / 100d;
+
+    /// <summary>Constant acceleration in cells/s² from <c>frostbolt_projectile_acceleration</c>.
+    /// In the 3.29 client (<c>FUN_141b88290</c> + <c>FUN_141bb6080</c> + <c>FUN_141bb6360</c> + <c>FUN_141b88230</c>),
+    /// elapsed acceleration adds onto <c>100 + projectile_speed_+%</c> before more/less multipliers, so acceleration
+    /// scales base speed by more/less multipliers and <c>frostbolt_projectile_speed_+%_final</c>, excluding
+    /// <c>projectile_speed_+%</c> and <c>base_projectile_speed_+%</c>.</summary>
+    internal static double AccelerationCellsPerSecondSquared(int worldUnitsPerSecond, int acceleration,
+        Func<uint, int> playerFinal, Func<uint, int> skillRaw, int frostboltFinalPct = 0)
+    {
+        if (acceleration <= 0) return 0;
+        return BaseCellsPerSecond(worldUnitsPerSecond) * MoreMultiplier(playerFinal, skillRaw)
+            * FrostboltFinalMultiplier(frostboltFinalPct) * acceleration / 100d;
     }
 
     internal static float? SpeedOverride(string? testOverride) =>

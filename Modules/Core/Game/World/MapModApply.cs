@@ -1,9 +1,23 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
     /// <summary>The map this connection's instance plays with (InstanceState.Map), or null outside a map.</summary>
     public static MapDevice.Run? MapRunOf(Player player) => player.Instance?.Map is { } run && run.Area.Hash16 == player.Layout.Hash ? run : null;
+
+    /// <summary>The opener of the current map run, including runs entered through a subarea transfer.</summary>
+    public static string? MapOwnerOf(Player player) =>
+        MapRunOf(player)?.Owner is { Length: > 0 } owner ? owner : MapDevice.ForInstance(player)?.Owner;
+
+    // Grasp the Past affects the number of strands only after a piece of equipment qualifies.
+    public static byte RollMemoryStrands(Random rng, int luckyChance)
+    {
+        int strands = rng.Next(1, 4);
+        if (luckyChance > 0 && rng.Next(100) < luckyChance)
+            strands = Math.Max(strands, rng.Next(1, 4));
+        return (byte)strands;
+    }
 
     /// <summary>The map mods this connection's instance plays with: its area stats as the client got them in 0x1d
     /// (MapAreaStats: the explicit mods scaled by the atlas's map mod effect, the atlas's own stats, the fragments), so
@@ -27,9 +41,7 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> MarkedForDeathStats =
         new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = 50 };
 
-    // loot_constants (map_boss.*): chance factor of the boss's extra-map rolls, and the map tier from which the guardian/synthesis drops apply.
-    static readonly LootConstant BossExtraMapChanceFactor = new("map_boss.extra_map_chance_factor", 100),
-        GuardianMinTier = new("map_boss.guardian_min_tier", 14);
+    static readonly LootConstant BossExtraMapChanceFactor = new("map_boss.extra_map_chance_factor", 100);
 
     static int MapDeathMarkDuration(Player player, SpawnedMonster monster) =>
         monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
@@ -57,10 +69,37 @@ public static partial class Game
         return Math.Max(0, 1 + (double)perItem * ItemsOf(player).EquipmentSnapshot().Count / 100);
     }
 
+    static bool MapPlayerRadiusBlocksDamage(Player player, SpawnedMonster monster, double now)
+    {
+        int baseRadius = MapModsOf(player)?.Get(Stat.MapCanOnlyDamageEnemiesInXRadius) ?? 0;
+        if (baseRadius <= 0) return false;
+        var target = monster.Walk.Position(now);
+        bool Near(Player candidate) =>
+            candidate.PlayerLife > 0 && Dist(candidate.Walk.Position(now), target)
+                <= baseRadius * Math.Max(0, 1 + AdditiveLightRadiusPct(candidate, PlayerStatValues(candidate)) / 100d);
+        if (Near(player)) return false;
+        foreach (var candidate in player.Frames.Players())
+            if (!ReferenceEquals(candidate, player) && !candidate.Closed && !candidate.LeavingArea
+                && candidate.Connection.PlayerSent && ReferenceEquals(candidate.Instance, player.Instance) && Near(candidate))
+                return false;
+        return true;
+    }
+
     internal static bool ScarabsDisabled(MapMods? mods) => (mods?.Get(Stat.MapDisableScarabDrops) ?? 0) > 0;
 
-    public static double MapScarabQuantity(MapMods? mods) =>
-        ScarabsDisabled(mods) ? 0 : Math.Max(0, 1 + (mods?.Get(Stat.MapPlusPctIncreasedScarabDrops) ?? 0) / 100d);
+    static readonly string[] MapScarabQuantityInputs = ["inc_pct"];
+    static readonly string[] MapKillExperienceInputs = ["base_xp", "inc_pct"];
+    static readonly string[] MapDropChanceIiqScaleInputs = ["iiq_pct"];
+
+    public static double MapScarabQuantity(MapMods? mods)
+    {
+        if (ScarabsDisabled(mods)) return 0;
+        int incPct = mods?.Get(Stat.MapPlusPctIncreasedScarabDrops) ?? 0;
+        double code = Math.Max(0, 1 + incPct / 100d);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("map_scarab_quantity_factor", code,
+                MapScarabQuantityInputs, [incPct]));
+    }
 
     public static ItemDrops.Drop? MapScarab(ItemDrops drops, Random random, int level, MapMods? mods) =>
         MapScarab(drops, random, level, mods, null);
@@ -91,10 +130,17 @@ public static partial class Game
     {
         int inc = MapModsOf(gain.Player)?.Get(Stat.MapExperienceGainPlusPct) ?? 0;
         if (inc == 0 || !MapDevices.IsMapArea(gain.Player.Layout.Hash)) return;
-        gain.Experience = (uint)Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
+        double scaled = Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
+        if (Quantities.HasOverrides)
+            scaled = Math.Clamp(Quantities.OfDouble("map_kill_experience_scaled", scaled,
+                MapKillExperienceInputs, [gain.Experience, inc], LeagueFor(gain.Player)), 0, uint.MaxValue);
+        gain.Experience = (uint)scaled;
     }
 
-    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods)
+    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods) =>
+        MapMonsterEffects(mods, GameData.CurrentLeague());
+
+    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods, LeagueRuntime? league)
     {
         var extra = mods.MonsterEffectStats();
         if (mods.Get(Stat.MapMonstersStealCharges) is > 0 and var steal)
@@ -123,6 +169,15 @@ public static partial class Game
         Gain(Stat.MapMonstersAttackSpeedPlusPct, Stat.AttackSpeedPlusPct);
         Gain(Stat.MapMonstersCastSpeedPlusPct, Stat.BaseCastSpeedPlusPct);
         Gain(Stat.MapMonstersMovementSpeedPlusPct, Stat.BaseMovementVelocityPlusPct);
+        if (mods.Get(Stat.MapMonstersEnrageOnLowLife) != 0)
+        {
+            // The map row stores a flag only. Match the ordinary Enrage bonus until the Valdo value is available.
+            const int enrageBonusPct = 40;
+            ReadOnlySpan<uint> lowLifeStats = [Stat.DamagePlusPctWhenOnLowLife, Stat.AttackSpeedPlusPctWhenOnLowLife,
+                Stat.CastSpeedPlusPctWhenOnLowLife, Stat.MovementVelocityPlusPctWhenOnLowLife];
+            foreach (uint key in lowLifeStats)
+                extra[key] = ActorScale.Saturate((long)extra.GetValueOrDefault(key) + enrageBonusPct);
+        }
         Gain(Stat.MapMonsterSkillsChainXAdditionalTimes, Stat.NumberOfChains);
         Gain(Stat.MapMonsterProjectileChainFromTerrainChancePct, Stat.ProjectileChainFromTerrainChancePct);
         if (mods.Get(Stat.DelveBiomeMonsterProjectilesAlwaysPierce) != 0)
@@ -187,16 +242,106 @@ public static partial class Game
         Gain(Stat.MapMonstersAlwaysIgnite, Stat.AllDamageCanIgnite);
         Gain(Stat.MapMonstersCannotBeTaunted, Stat.CannotBeTaunted);
         Gain(Stat.MapMonstersWitheredOnHitFor2SecondsPctChance, Stat.WitheredOnHitFor2SecondsPctChance);
-        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.AvoidIgnitePct);
-        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidChillPct);
-        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidFreezePct);
-        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidShockPct);
+        Gain(Stat.MapMonstersPetrificationForXSecondsOnHit, Stat.ApplyPetrificationForXSecondsOnHit);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.AvoidAllElementalStatusPct);
+        // MapMonstersAvoidIgnitePct -> AvoidIgnitePct is mapped by fx_modifiers (enemies_area) via TableMonsterPairs below.
+        Gain(Stat.MapMonstersAvoidShockPct, Stat.BaseAvoidShockPct);
+        Gain(Stat.MapMonstersAvoidFreezeAndChillPct, Stat.BaseAvoidChillPct);
+        Gain(Stat.MapMonstersAvoidFreezeAndChillPct, Stat.BaseAvoidFreezePct);
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidPoisonPct);
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidBleedPct);
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidImpalePct);
         Gain(Stat.MapMonstersMaimOnHitPctChance, Stat.MaimOnHitPct);
         Gain(Stat.MapMonstersSpellsChanceToHinderOnHitPctChance, Stat.SpellsChanceToHinderOnHitPct);
+        // Unique map modifiers: The Vinktar Square's "Monsters are Unaffected by Shock", Pillars of Arun's "Monsters have
+        // 50% chance to avoid Ailments" and Whakawairua Tuahu's "50% reduced Effect of Curses on Monsters".
+        if (mods.Get(Stat.MapMonsterUnaffectedByShock) != 0)
+            extra[Stat.BaseCannotBeShocked] = 1;
+        foreach (uint avoid in (ReadOnlySpan<uint>)[Stat.AvoidAllElementalStatusPct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct])
+            Gain(Stat.MapMonstersAvoidAilmentsPct, avoid);
+        Gain(Stat.MapMonstersCurseEffectPlusPct, Stat.CurseEffectOnSelfPlusPct);
+        Gain(Stat.MapMonstersGainXFrenzyChargesEvery20Seconds, Stat.MapMonstersGainXFrenzyChargesEvery20Seconds);
+        Gain(Stat.MapMonstersGainXEnduranceChargesEvery20Seconds, Stat.MapMonstersGainXEnduranceChargesEvery20Seconds);
+        Gain(Stat.MapMonstersGainXPowerChargesEvery20Seconds, Stat.MapMonstersGainXPowerChargesEvery20Seconds);
+        foreach (var (map, monster, scale) in TableMonsterPairs(league))
+            if (mods.Get(map) is int value and not 0)
+                extra[monster] = ActorScale.Saturate((long)extra.GetValueOrDefault(monster)
+                    + (scale == 1 ? value : (long)Math.Round(value * scale, MidpointRounding.AwayFromZero)));
+        if (EffectRules.Enabled)
+            foreach (var grant in EffectRules.AreaGrantsFor(league))
+                if (grant.Target == "enemies_area" && mods.Get(grant.Stat) is int has and not 0)
+                    foreach (var (stat, value) in ForMonsters(BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has), league))
+                        extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + value);
         return extra;
+    }
+
+    sealed record TableAreaStats(object Rows, (uint Map, uint Target, double Scale)[] Pairs);
+    static readonly TableAreaStats EmptyTableArea = new(new object(), []);
+    static TableAreaStats _tableMonsterPairs = EmptyTableArea;
+    static TableAreaStats _tablePlayerPairs = EmptyTableArea;
+    static readonly RuleTable<LeagueRuntime, TableAreaStats> _leagueMonsterPairs = new();
+    static readonly RuleTable<LeagueRuntime, TableAreaStats> _leaguePlayerPairs = new();
+
+    static (uint Map, uint Target, double Scale)[] TableMonsterPairs(LeagueRuntime? league) =>
+        TableAreaPairs(GameData.FxAreaMonsterStatsFor(league), league, ref _tableMonsterPairs, _leagueMonsterPairs, "monsters");
+
+    static (uint Map, uint Target, double Scale)[] TablePlayerPairs(LeagueRuntime? league) =>
+        TableAreaPairs(GameData.FxAreaPlayerStatsFor(league), league, ref _tablePlayerPairs, _leaguePlayerPairs, "players");
+
+    static (uint Map, uint Target, double Scale)[] TableAreaPairs(
+        IReadOnlyList<GameServer.Storage.GameDataStore.FxAreaStatRow> rows,
+        LeagueRuntime? league,
+        ref TableAreaStats slot,
+        RuleTable<LeagueRuntime, TableAreaStats> leagueCache,
+        string label)
+    {
+        if (rows.Count == 0) return [];
+        bool perLeague = GameData.HasFxOverlays && league is not null;
+        var cached = perLeague && leagueCache.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref slot);
+        if (ReferenceEquals(cached.Rows, rows)) return cached.Pairs;
+        var pairs = new List<(uint, uint, double)>();
+        foreach (var row in rows)
+            if (double.IsFinite(row.Scale) && Stats.Key(row.Stat) is uint map && Stats.Key(row.TargetStat) is uint target)
+                pairs.Add((map, target, row.Scale));
+            else Console.WriteLine($"[rules] fx_modifiers {row.Stat}: invalid stat or scale; the area modifier is left out");
+        if (!perLeague && pairs.Count > 0)
+            Console.WriteLine($"[rules] {pairs.Count} area modifier(s) on {label} from the fx tables");
+        var built = new TableAreaStats(rows, [.. pairs]);
+        if (perLeague) leagueCache.AddOrUpdate(league!, built);
+        else Volatile.Write(ref slot, built);
+        return built.Pairs;
+    }
+
+    internal static void AddFxAreaStatsForPlayer(MapMods map, Action<uint, int> add, LeagueRuntime? league)
+    {
+        foreach (var (mapStat, playerStat, scale) in TablePlayerPairs(league))
+            if (map.Get(mapStat) is int value and not 0)
+            {
+                int amount = scale == 1
+                    ? value
+                    : ActorScale.Saturate((long)Math.Round(value * scale, MidpointRounding.AwayFromZero));
+                add(playerStat, amount);
+            }
+    }
+
+    internal static int FxAreaPlayerStat(MapMods map, uint targetStat, LeagueRuntime? league)
+    {
+        long total = 0;
+        foreach (var (mapStat, playerStat, scale) in TablePlayerPairs(league))
+            if (playerStat == targetStat && map.Get(mapStat) is int value and not 0)
+                total += scale == 1 ? value : (long)Math.Round(value * scale, MidpointRounding.AwayFromZero);
+        return ActorScale.Saturate(total);
+    }
+
+    static void AddAreaStatsForPlayer(Player player, Dictionary<uint, int> sources)
+    {
+        if (!EffectRules.Enabled) return;
+        var grants = EffectRules.AreaGrantsFor(LeagueFor(player));
+        if (grants.Count == 0 || MapModsOf(player) is not { } mods) return;
+        foreach (var grant in grants)
+            if (grant.Target == "players_area" && mods.Get(grant.Stat) is int has and not 0)
+                foreach (var (stat, value) in BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has))
+                    sources[stat] = ActorScale.Saturate((long)sources.GetValueOrDefault(stat) + value);
     }
 
     public static IReadOnlyDictionary<uint, int> MapBossEffects(MapMods mods) => new Dictionary<uint, int>
@@ -205,6 +350,7 @@ public static partial class Game
         [Stat.DamagePlusPct] = mods.Get(Stat.MapBossDamagePlusPct),
         [Stat.AttackSpeedPlusPct] = mods.Get(Stat.MapBossAttackAndCastSpeedPlusPct),
         [Stat.BaseCastSpeedPlusPct] = mods.Get(Stat.MapBossAttackAndCastSpeedPlusPct),
+        [Stat.BaseSkillAreaOfEffectPlusPct] = mods.Get(Stat.MapBossAreaOfEffectPlusPct),
         [Stat.BaseItemFoundQuantityPlusPct] = mods.Get(Stat.MapBossDroppedItemQuantityPlusPct),
         [Stat.BaseItemFoundRarityPlusPct] = mods.Get(Stat.MapBossItemRarityPlusPct),
     };
@@ -218,7 +364,99 @@ public static partial class Game
         return list;
     }
 
-    public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier, Random rng, double chanceFactor)
+    // The client supplies MapZanaInfluenced's two ranges, but no drop rate. [ESTIMATE]
+    // Apply the Atlas increase to the base chance, before rolling affixes on the new tags.
+    const double MemoryMapChance = .05;
+
+    public static Item RollMapInfluence(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, MapMods area, Random rng)
+    {
+        if (type.Id is not ("Metadata/Items/Maps/MapKeyTier16" or "Metadata/Items/Maps/MapKeyNightmareBoss")
+            || item.Rarity == ItemRarity.Unique || catalog.Mods.ById(OrbOfIntention.MemoryInfluencedImplicit) is not { } influence)
+            return item;
+        foreach (var mod in item.Mods)
+            if (mod.Hash == influence.Hash) return item;
+        double chance = MemoryMapChance * (100L + area.Get(Stat.MapZanaInfluenceMapItemChancePlusPct)) / 100;
+        if (chance <= 0 || rng.NextDouble() >= chance) return item;
+        return item with { Mods = [.. item.Mods, influence.Roll(ModSection.Implicit, rng)] };
+    }
+
+    static readonly uint[] ValdoMapConversions =
+    [
+        Stat.MapSupporterMapToShaperMapPermyriad, Stat.MapSupporterMapToElderMapPermyriad,
+        Stat.MapSupporterMapToConquerorMapPermyriad, Stat.MapSupporterMapToUniqueMapPermyriad, Stat.MapSupporterMapToScarab,
+    ];
+    static readonly string[] ValdoElderGuardianMods =
+        ["MapElderContainsBoss1", "MapElderContainsBoss2", "MapElderContainsBoss3", "MapElderContainsBoss4_"];
+    static readonly string[] ValdoConquerorMods =
+        ["MapConquerorContainsBoss1_", "MapConquerorContainsBoss2", "MapConquerorContainsBoss3_", "MapConquerorContainsBoss4"];
+
+    static ItemDrops.Drop ConvertValdoMapDrop(Player player, ItemDrops.Drop original, MapMods? mods,
+        int level, Random rng, DropWeights? weights, DropContext context)
+    {
+        if (mods is null || !original.Type.Id.StartsWith("Metadata/Items/Maps/MapKeyTier", StringComparison.Ordinal)) return original;
+        // Give each destination its share of the same 10,000 outcomes, since one drop can have one replacement.
+        int roll = -1;
+        foreach (uint stat in ValdoMapConversions)
+        {
+            int chance = Math.Clamp(mods.Get(stat), 0, 10_000);
+            if (chance == 0) continue;
+            if (roll < 0) roll = rng.Next(10_000);
+            if (roll >= chance)
+            {
+                roll -= chance;
+                continue;
+            }
+
+            var catalog = ItemsFor(player);
+            return (stat switch
+            {
+                Stat.MapSupporterMapToShaperMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyShaperGuardian"),
+                Stat.MapSupporterMapToElderMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyTier16", ValdoElderGuardianMods),
+                Stat.MapSupporterMapToConquerorMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyTier16", ValdoConquerorMods),
+                Stat.MapSupporterMapToUniqueMapPermyriad => ValdoLegendaryMap(catalog, original.Item.ItemLevel, rng),
+                Stat.MapSupporterMapToScarab when (weights?.Scarabs ?? 1) > 0
+                    => MapScarab(DropsFor(player), rng, level, mods, weights, context),
+                _ => null,
+            }) ?? original;
+        }
+        return original;
+    }
+
+    static ItemDrops.Drop? ValdoGuardianMap(ItemCatalog catalog, ItemDrops.Drop original, Random rng,
+        string key, string[]? guardianMods = null)
+    {
+        if (catalog.ById("Metadata/Items/Maps/" + key) is not { Supported: true } type) return null;
+        var implicits = (type.Implicits ?? []).Select(mod => mod.Roll(ModSection.Implicit, rng)).ToList();
+        if (guardianMods is not null)
+        {
+            if (catalog.Mods.ById(guardianMods[rng.Next(guardianMods.Length)]) is not { } guardian) return null;
+            implicits.Add(guardian.Roll(ModSection.Implicit, rng));
+        }
+        return new(original.Item with
+        {
+            TypeHash = type.Hash, Components = type.Components, VisualIdentity = type.VisualIdentity,
+            Mods = [.. implicits, .. original.Item.Mods.Where(m => m.Section != ModSection.Implicit)],
+        }, type);
+    }
+
+    static ItemDrops.Drop? ValdoLegendaryMap(ItemCatalog catalog, byte itemLevel, Random rng)
+    {
+        var enabled = ClientTables.TableOrEmpty("UniqueMaps").Where(r => !r.Bool("IsDropDisabled"))
+            .Select(r => r.Text("Name")).ToHashSet(StringComparer.Ordinal);
+        var pool = catalog.MapStock.Where(entry => entry.Item.Rarity == ItemRarity.Unique && enabled.Contains(entry.Name)
+            && MapDevices.UniqueAreaOf(entry.Item.NameWords) is not null).ToArray();
+        if (pool.Length == 0) return null;
+        // The map conversion stat gives no weights for individual unique maps.
+        var chosen = pool[rng.Next(pool.Length)];
+        return new(chosen.Item with { ItemLevel = itemLevel, Identified = false }, chosen.Type);
+    }
+
+    public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,
+        Random rng, double chanceFactor) => RollMapDropForKill(player, level, rarity, tier, rng, chanceFactor,
+            player.Instance is { } instance ? LootStateOf(instance).Equity : null);
+
+    static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,
+        Random rng, double chanceFactor, MapDropEquity? equity)
     {
         var mods = MapModsOf(player);
         var league = LeagueFor(player);
@@ -244,7 +482,14 @@ public static partial class Game
             // Ruthless: map modifiers also give twice their item quantity as increased chance to drop maps, multiplying
             // with the quantity (Announcing Ruthless, forum thread 3320651: 6% quantity also gives 12% more maps).
             if (league.HardMode)
-                chanceFactor *= Math.Max(0, 100 + 2 * mods.Get(Stat.MapItemDropQuantityPlusPct)) / 100.0;
+            {
+                int mapIiqPct = mods.Get(Stat.MapItemDropQuantityPlusPct);
+                double scale = Math.Max(0, 100 + 2 * mapIiqPct) / 100.0;
+                if (Quantities.HasOverrides)
+                    scale = Math.Max(0, Quantities.OfDouble("map_drop_chance_iiq_scale", scale,
+                        MapDropChanceIiqScaleInputs, [mapIiqPct], league));
+                chanceFactor *= scale;
+            }
         }
         int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
         // Completed bonus objectives give map item quantity instead (AtlasProgress.ApplyCompletionQuantity), not tiers.
@@ -253,7 +498,7 @@ public static partial class Game
         int mapRarity = mods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
         int uniqueMapPermillage = mods?.Get(Stat.MapDroppedMapAsRandomUniqueMapPermilliage) ?? 0;
         bool corruptEightMods = (mods?.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) ?? 0) > 0;
-        return DropsFor(player).Map(level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
+        return DropsFor(player).Map(mods, RollMapInfluence, level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
             tierUpgradePermillage: upgrade, increasedRarity: mapRarity,
             corruptEightMods: corruptEightMods, nightmareChancePermyriad: 0,
             elevatedRegion: mods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true,
@@ -262,7 +507,7 @@ public static partial class Game
             goldQuantityFactor: effectiveAreaIiqFactor,
             goldIncreasedRarity: effectiveAreaIir,
             useTierDistribution: tier >= 2,
-            equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null,
+            equity: equity,
             goldMultiplier: league.Rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier);
     }
 
@@ -270,7 +515,7 @@ public static partial class Game
     /// sums T17 scaled + unscaled More Currency/Scarabs into one MORE bucket, folds Maven Chisel &amp; Faridun Wish
     /// final multipliers, wires Atlas Scarab notables (Significant Troves, Amplified Artefacts, Remarkable Relics),
     /// and carries retail 3.26–3.29 Party Currency (+100%/player) and Unique (+50%/player) scaling.</summary>
-    static DropCategoryMultipliers CategoryMultipliersFor(SpawnedMonster monster, MapMods? mods, in LootModifiers loot)
+    static DropCategoryMultipliers CategoryMultipliersFor(MapMods? mods, in LootModifiers loot)
     {
         double currencyMore = 1.0, scarabMore = 1.0, cardMore = 1.0, cardInc = 1.0, scarabExp = 1.0;
         if (mods is not null)
@@ -282,14 +527,8 @@ public static partial class Game
 
             int scarabUber = mods.Get(Stat.MapScarabDropChancePlusPctFinalFromUberMod)
                 + mods.Get(Stat.MapUnscaledScarabDropChancePlusPctFinalFromUberMod);
-            double scarabMonsterInc = 1.0;
-            if (monster.Rarity == MonsterRarity.Unique)
-                scarabMonsterInc += Math.Max(0, mods.Get(Stat.MapUniqueMonsterScarabDropsPlusPct)) / 100.0;
-            else if (monster.Rarity == MonsterRarity.Rare)
-                scarabMonsterInc += Math.Max(0, mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier)) * monster.Mods.AffixCount / 100.0;
             scarabMore = Math.Max(0, 100 + scarabUber) / 100.0
-                * Math.Max(0, 100 + mods.Get(Stat.MapScarabDropChancePlusPctFinalFromFaridunWish)) / 100.0
-                * scarabMonsterInc;
+                * Math.Max(0, 100 + mods.Get(Stat.MapScarabDropChancePlusPctFinalFromFaridunWish)) / 100.0;
 
             cardInc = Math.Max(0, 100 + mods.Get(Stat.MapDivinationCardDropChancePlusPct)) / 100.0;
             cardMore = Math.Max(0, 100 + mods.Get(Stat.MapDivinationCardDropChancePlusPctFinalFromQuality)) / 100.0
@@ -319,34 +558,6 @@ public static partial class Game
     public static int SocketedVoidstoneMask(Player player) =>
         MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player));
 
-    /// <summary>Divination Scarab of Plenty extra magic-pack card drops, scaled cleanly by Area/Player/Party IIQ,
-    /// Card Increased/More multipliers, and over-level penalty (T17/Chisel More Currency/Scarabs/Cards now apply
-    /// multiplicatively inside <see cref="ItemDrops.Roll"/> via <see cref="CategoryMultipliersFor"/>).</summary>
-    internal static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
-        DropWeights? weights = null, string? areaId = null, int mapTier = 0, double dropPenalty = 1.0,
-        DropContext? context = null, LootModifiers? loot = null, DropCategoryMultipliers? categoryMults = null)
-    {
-        if (rarity != MonsterRarity.Magic || MapModsOf(player) is not { PacksDropCards: > 0 } mods) yield break;
-        if (weights is not null && weights.Cards <= 0) yield break;
-        var drops = DropsFor(player);
-        var map = MapRunOf(player);
-        var league = LeagueFor(player);
-        var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-        string cardArea = areaId ?? AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
-        int tier = mapTier > 0 ? mapTier : map?.Area.Tier ?? 0;
-        double penalty = double.IsFinite(dropPenalty) ? Math.Clamp(dropPenalty, 0.0, 1.0) : 1.0;
-        // Divination cards are not among the items a party drops more of (ClientStrings PartyModifierInfoHoverLootNoArgs).
-        double iiqScale = (loot?.MonsterQuantityFactor ?? 1.0) * league.Rules.ItemDropMultiplier;
-        var cat = categoryMults ?? DropCategoryMultipliers.Neutral;
-        double packShare = mods.PacksDropCards / (ItemDrops.PackCardBase.Value + mods.PacksDropCards);
-        double expected = Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0
-            * ItemDrops.PackCardScale.Value * packShare * iiqScale * cat.CardIncreased * cat.CardMore * penalty * (weights?.Cards ?? 1.0);
-        int count = (int)Math.Min(Math.Floor(expected), 20) + (rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
-        for (int i = 0; i < count; i++)
-            if (drops.Card(rng, monsterLevel, cardArea, tier, weights, ctx) is { } packCard)
-                yield return packCard;
-    }
-
     static readonly (uint StatId, string FamilyPrefix)[] BossMasterScarabStats =
     [
         (Stat.MapBossChanceToDropNikoScarabPct, "Metadata/Items/Scarabs/ScarabSulphite"),
@@ -355,15 +566,13 @@ public static partial class Game
         (Stat.MapBossChanceToDropJunScarabPct, "Metadata/Items/Scarabs/ScarabBetrayal"),
     ];
 
-    /// <summary>Atlas passive &amp; Scarab map-boss extra drops (Enriched Entities currency, Fated Conflict unique,
-    /// Chittering Champions scarab, Shaping the World adjacent map, Remnants of the Past Shaper/Elder guardian map,
-    /// Vivid Memories Synthesis map, Cartography Scarab of Singularity unique map, extra card/map, and master scarabs).</summary>
+    /// <summary>Map-boss currency, uniques, extra cards and maps, Singularity unique maps, and master scarabs.
+    /// The Atlas drop event handles adjacent maps, guardian maps, Synthesis maps, and Chittering Champions.</summary>
     static IEnumerable<ItemDrops.Drop> AtlasBossExtraDrops(Player player, int monsterLevel, int mapTier, string? areaId,
-        Random rng, DropWeights? weights = null)
+        Random rng, DropWeights? weights, MapDropEquity? equity)
     {
         if (mapTier <= 0 || MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
-        var catalog = ItemsFor(player);
         int extraCurrency = mods.Get(Stat.MapBossDropsAdditionalCurrencyItems);
         for (int i = 0; i < extraCurrency; i++)
             if (drops.CurrencyDrop(monsterLevel, rng, excludeScrolls: true, weights: weights) is { } cur)
@@ -383,13 +592,12 @@ public static partial class Game
 
         int cardPermillage = mods.Get(Stat.MapBossChanceToDropAdditionalDivinationCardPermillage);
         if (cardPermillage > 0 && rng.Next(1000) < cardPermillage
-            && drops.Card(rng, monsterLevel, areaId, mapTier, weights) is { } card)
+            && drops.Card(rng, monsterLevel, areaId, mapTier, weights, null, MapRunOf(player)?.Area.SecondaryDivinationCardArea) is { } card)
             yield return card;
 
-        int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10
-            + mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad);
+        int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10;
         if (extraMapPermyriad > 0 && rng.Next(10000) < extraMapPermyriad
-            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, chanceFactor: BossExtraMapChanceFactor.Value) is { } bossMap)
+            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, BossExtraMapChanceFactor.Value, equity) is { } bossMap)
             yield return bossMap;
 
         // Cartography Scarab of Singularity: map boss drops X additional Unique Maps.
@@ -398,37 +606,8 @@ public static partial class Game
             if (drops.UniqueMapDrop(monsterLevel, rng, itemLevel: monsterLevel + 2) is { } uMap)
                 yield return uMap;
 
-        // Remnants of the Past: Shaper Guardian Map (MapKeyShaperGuardian) & Elder Guardian / Vivid Memories Synthesis Map.
-        int shaperGuardianPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad);
-        if (mapTier >= GuardianMinTier.Value && shaperGuardianPermyriad > 0 && rng.Next(10000) < shaperGuardianPermyriad
-            && catalog.Find("Metadata/Items/Maps/MapKeyShaperGuardian") is { Supported: true } shaperMap)
-            yield return new(ItemCatalog.Create(shaperMap) with { ItemLevel = (byte)Math.Clamp(monsterLevel + 2, 1, 100) }, shaperMap);
-
-        int elderGuardianPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad);
-        if (mapTier >= GuardianMinTier.Value && elderGuardianPermyriad > 0 && rng.Next(10000) < elderGuardianPermyriad
-            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, Math.Max((int)GuardianMinTier.Value, mapTier), rng, chanceFactor: BossExtraMapChanceFactor.Value) is { } elderMap)
-            yield return elderMap;
-
-        int synthPermyriad = mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad);
-        if (mapTier >= GuardianMinTier.Value && synthPermyriad > 0 && rng.Next(10000) < synthPermyriad)
-        {
-            var synthPool = catalog.MapStock.Where(m => m.Item.Rarity == ItemRarity.Unique
-                && (m.Name == "Cortex" || m.Name.EndsWith("Distant Memory", StringComparison.Ordinal))).ToArray();
-            if (synthPool.Length > 0)
-            {
-                var chosen = synthPool[rng.Next(synthPool.Length)];
-                yield return new(chosen.Item with { ItemLevel = (byte)Math.Clamp(monsterLevel + 2, 1, 100), Identified = false }, chosen.Type);
-            }
-        }
-
         if (!ScarabsDisabled(mods))
         {
-            // Chittering Champions: map boss chance to drop an additional Scarab.
-            int bossScarabPermillage = mods.Get(Stat.MapBossChanceToDropAdditionalScarabPermillage);
-            if (bossScarabPermillage > 0 && rng.Next(1000) < bossScarabPermillage
-                && MapScarab(drops, rng, monsterLevel, mods, weights) is { } extraBossScarab)
-                yield return extraBossScarab;
-
             foreach (var (statId, prefix) in BossMasterScarabStats)
             {
                 int pct = mods.Get(statId);
@@ -436,6 +615,55 @@ public static partial class Game
                     && drops.ScarabByFilter(rng, monsterLevel, t => t.Id.StartsWith(prefix, StringComparison.Ordinal), mods) is { } scarab)
                     yield return scarab;
             }
+        }
+    }
+
+    /// <summary>Whether <paramref name="m"/> is the map's own boss: a unique monster its run must kill (the area's
+    /// WorldAreas bosses), which the unique maps' "Unique Boss drops ..." modifiers name.</summary>
+    static bool IsMapBoss(Player player, SpawnedMonster m) =>
+        m.Rarity == MonsterRarity.Unique && m.Variety is { } variety && MapModsOf(player) is not null
+        && CompletionBosses(player.Layout.Id).Contains(variety.Row);
+
+    /// <summary>The 24 equipment classes <c>unique_map_boss_class_of_rare_items_to_drop</c> (0..23) names, in ItemClasses
+    /// row order: checked against Poorjoy's Asylum tooltips (0 Amulets, 11 Two Hand Swords, 13 Two Hand Maces, 14 Quivers,
+    /// 15 Belts, 19 Helmets), live 2026-12-03; poewiki lists the same 24.</summary>
+    static readonly string[] UniqueBossRareClasses =
+    [
+        "Amulet", "Ring", "Claw", "Dagger", "Wand", "One Hand Sword", "Thrusting One Hand Sword", "One Hand Axe",
+        "One Hand Mace", "Bow", "Staff", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Quiver", "Belt", "Gloves",
+        "Boots", "Body Armour", "Helmet", "Shield", "Sceptre", "Rune Dagger", "Warstaff",
+    ];
+
+    /// <summary>A unique map's boss rewards: "Unique Boss drops X additional Maps" (Caer Blaidd, Hallowed Ground), Death
+    /// and Taxes' additional Currency, The Putrid Cloister's divination cards (one per kill: poewiki gives no count) and
+    /// Poorjoy's Asylum's X additional Rare items of one class.</summary>
+    static IEnumerable<ItemDrops.Drop> UniqueMapBossDrops(Player player, SpawnedMonster m, Random rng, DropWeights? weights,
+        DropContext context)
+    {
+        if (MapModsOf(player) is not { } mods || !IsMapBoss(player, m)) yield break;
+        var drops = DropsFor(player);
+        int tier = MapRunOf(player)?.Area.Tier ?? 0;
+        for (int i = mods.Get(Stat.MapDisplayUniqueBossDropsXMaps); i > 0; i--)
+            if (drops.Map(mods, RollMapInfluence, m.Level, MonsterRarity.Unique, Math.Max(1, tier), rng, chanceFactor: 1_000_000) is { } map) yield return map;
+        for (int i = mods.Get(Stat.MapDeathAndTaxesBossDropsAdditionalCurrency); i > 0; i--)
+            if (drops.CurrencyDrop(m.Level, rng, weights, context) is { } currency) yield return currency;
+        if (mods.Get(Stat.MapUniqueBossDropsDivinationCards) > 0 && drops.Card(rng, m.Level, weights, context) is { } card)
+            yield return card;
+        int rares = mods.Get(Stat.UniqueMapBossNumberOfRareItemsToDrop);
+        int classIndex = mods.Get(Stat.UniqueMapBossClassOfRareItemsToDrop);
+        if (rares <= 0 || (uint)classIndex >= (uint)UniqueBossRareClasses.Length) yield break;
+        var catalog = ItemsFor(player);
+        var bases = catalog.All.Where(t => t is { Supported: true } && t.Class == UniqueBossRareClasses[classIndex]
+            && t.DropLevel <= m.Level && !t.Id.Contains("Talisman", StringComparison.Ordinal)).ToList();
+        if (bases.Count == 0) yield break;
+        var rolls = RollsFor(player);
+        int itemLevel = Math.Clamp(m.Level + ItemDrops.ItemLevelBonus(m.Rarity), 1, 100);
+        for (int i = 0; i < rares; i++)
+        {
+            var type = bases[rng.Next(bases.Count)];
+            var item = ItemCatalog.Create(type) with { ItemLevel = (byte)itemLevel };
+            if (rolls.Pool(type, item).Count == 0) continue;
+            yield return new(rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false }, type);
         }
     }
 
@@ -512,9 +740,11 @@ public static partial class Game
     static SingleUseCooldown? WithMapCooldown(Player player, SingleUseCooldown? plan)
     {
         if (plan is not { } cooldown) return plan;
-        int more = MapModsOf(player)?.Get(Stat.MapPlayerCooldownSpeedPlusPctFinal) ?? 0;
-        if (more == 0) return cooldown;
-        double rate = cooldown.RecoveryRate * Math.Max(0, 1 + more / 100.0);
-        return cooldown with { RecoveryPercent = (int)Math.Round((rate - 1) * 100) };
+        double factor = MapCooldownRateFactor(player);
+        if (factor == 1) return cooldown;
+        return cooldown with { RecoveryPercent = (int)Math.Round((cooldown.RecoveryRate * factor - 1) * 100) };
     }
+
+    static double MapCooldownRateFactor(Player player) =>
+        DamageFactor(MapModsOf(player)?.Get(Stat.MapPlayerCooldownSpeedPlusPctFinal) ?? 0);
 }

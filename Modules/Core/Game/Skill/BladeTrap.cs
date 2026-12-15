@@ -31,7 +31,7 @@ public static partial class Game
         if (effect == "BladeTrapAltX") turns = seconds * rate;
         payload[Stat.WeaponTrapTotalRotationPct] = ActorScale.Saturate((long)Math.Round(turns * 100));
         payload[Stat.WeaponTrapRotationSpeedPlusPct] = speed;
-        var off = offFits && OffhandWeaponFor(player) is { } weapon ? CapturePlacedDamage(player, skill, gem, weapon) : null;
+        var off = offFits && EquippedOffhandWeaponFor(player) is { } weapon ? CapturePlacedDamage(player, skill, gem, weapon) : null;
         var first = mainFits ? main : off;
         return new(rate, seconds, SkillRadius(player, gem.Stats, spell: false, gem.Effect),
             first, off ?? first);

@@ -7,6 +7,21 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class GameHooks
 {
+    /// <summary>Authorise a server-held crafting currency for this specific source slot. The returned callback
+    /// runs only after the spend commits, including a use that destroys the target. Null keeps the slot sealed.</summary>
+    public static readonly GameEvent<Func<Player, ItemMoves.Spot, InventoryItem, Func<Task>?>> HeldCurrency = new();
+
+    internal static Func<Task>? AuthorizeHeldCurrency(Player player, ItemMoves.Spot source, InventoryItem currency)
+    {
+        foreach (var (owner, run) in HeldCurrency.Subscribers(player))
+        {
+            Func<Task>? spent = null;
+            GameEventOwners.Guard(owner, nameof(HeldCurrency), () => spent = run(player, source, currency));
+            if (spent is not null) return () => GameEventOwners.Guard(owner, nameof(HeldCurrency), spent);
+        }
+        return null;
+    }
+
     /// <summary>Extra <c>ActiveSkillType</c> rows granted to a socketed active gem beyond its skill's own, used when
     /// deciding which linked support gems apply to it. Return null or empty for none.</summary>
     public static readonly GameEvent<Func<Player, Item, IEnumerable<int>?>> SkillTypes = new();
@@ -23,10 +38,45 @@ public static class GameHooks
     /// map run, the opener's allocated Atlas nodes, and the mutable composed Atlas stats dictionary.</summary>
     public static readonly GameEvent<Action<string?, MapDevice.Run, IReadOnlyList<AtlasPassives.Node>, Dictionary<uint, int>>> MapAtlas = new();
 
+    /// <summary>A reason to deny this entrant before a device portal is spent.
+    /// Refusing the subsequent transfer would instead close the entire run.</summary>
+    public static readonly GameEvent<Func<Player, MapDevice.OpenMap, string?>> MapPortalRefusal = new();
+
+    /// <summary>Plan the Syndicate roster for an Atlas invitation before terrain selection, using
+    /// the opener, the WorldAreas row and the area level. A missing roster refuses the opening.</summary>
+    public static readonly GameEvent<Func<Player, int, int, Dictionary<string, string>?>> PlanSafehouseAnomaly = new();
+
+    /// <summary>Applies league-specific decisions after the area's map and Atlas stats have been composed.</summary>
+    public static readonly GameEvent<Action<AreaStatsRequest, Dictionary<uint, int>>> AreaStatsComposed = new();
+
+    internal static void RunAreaStatsComposed(AreaStatsRequest request, Dictionary<uint, int> stats)
+    {
+        if (!AreaStatsComposed.Any) return;
+        var runtime = ServerLeagues.Resolve(null, request.League, GameServer.Core.Accounts.LeagueCatalog.Startup);
+        foreach (var (owner, run) in AreaStatsComposed.Subscribers(runtime, request))
+            GameEventOwners.Guard(owner, nameof(AreaStatsComposed), () => run(request, stats));
+    }
+
+    /// <summary>A new instance's pack scale, as its packs are planned: a map's (<see cref="MapMods.Packs"/>: pack size,
+    /// extra packs, increased number of magic and rare packs, with a Synthesis pack size) or, outside a map, the default
+    /// (100% pack size, nothing extra). Receives the scale and returns the one to use; several subscribers chain.
+    /// A kept instance's monsters come back as they were.</summary>
+    public static readonly GameEvent<Func<Player, AreaPopulation.PackScale, AreaPopulation.PackScale>> AreaPackScale = new();
+
+    /// <summary>How many scattered packs a new instance has, as a factor of the ordinary count
+    /// (<see cref="PackCatalog.AreaPacks.Density"/>: 1, the Labyrinth's trials more): receives the area's factor and
+    /// returns the one to use; several subscribers chain. More packs stand only where there is room for them (pack centres
+    /// keep their spacing). A kept instance's monsters come back as they were.</summary>
+    public static readonly GameEvent<Func<Player, double, double>> AreaPackDensity = new();
+
+    // Gem levels and quality can change on a formula reload with identical equipment and player stats.
     internal static long SkillHooksRevision =>
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
         + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
-        + GameEvents.RequirementAttribute.Revision + GameEvents.ItemExtraMods.Revision;
+        + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
+        + GameEvents.EquipmentHandRules.Revision
+        + GameEvents.ItemExtraMods.Revision + GameEvents.FinalStatsBuilding.Revision
+        + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision + Quantities.Version;
 
     internal static IReadOnlyList<int>? ResolveSkillTypes(Player player, Item gem) =>
         SkillTypes.Any ? ResolveSkillTypesCore(player, gem) : null;
@@ -66,6 +116,32 @@ public static class GameHooks
     {
         foreach (var (owner, run) in SkillStats.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(SkillStats), () => run(player, skill, effect, level, quality, gem, host, own));
+    }
+
+    internal static AreaPopulation.PackScale ResolveAreaPackScale(Player player, AreaPopulation.PackScale scale) =>
+        AreaPackScale.Any ? ResolveAreaPackScaleCore(player, scale) : scale;
+
+    static AreaPopulation.PackScale ResolveAreaPackScaleCore(Player player, AreaPopulation.PackScale scale)
+    {
+        foreach (var (owner, run) in AreaPackScale.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(AreaPackScale), () => scale = run(player, scale));
+        return scale;
+    }
+
+    internal static PackCatalog.AreaPacks ResolveAreaPackDensity(Player player, PackCatalog.AreaPacks area) =>
+        AreaPackDensity.Any ? ResolveAreaPackDensityCore(player, area) : area;
+
+    static PackCatalog.AreaPacks ResolveAreaPackDensityCore(Player player, PackCatalog.AreaPacks area)
+    {
+        double density = area.Density;
+        foreach (var (owner, run) in AreaPackDensity.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(AreaPackDensity), () =>
+            {
+                double next = run(player, density);
+                if (double.IsFinite(next) && next >= 0) density = next;
+            });
+        // A copy for this instance's plan: the area's own record is shared (the pack catalog's, cached per instance).
+        return density != area.Density ? area with { Density = density } : area;
     }
 
     internal static void RunMapAtlas(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes,

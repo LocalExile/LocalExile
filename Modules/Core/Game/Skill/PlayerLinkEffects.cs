@@ -7,7 +7,7 @@ public static partial class Game
 
     readonly record struct PlayerLinkStats(LinkOffence Offence, int? AttackBlock = null, int BlockMax = 0,
         int RecoverOnBlock = 0, int StunThreshold = 0, int SoulTaken = 0, int Intercept = 0, int FullLifeDamage = 0,
-        bool RedirectCurses = false);
+        bool RedirectCurses = false, int? LifeLeechRate = null);
 
     sealed record LinkedPeerFlask(Player Caster, GameArea Area, ushort Buff, ushort? Extra, double Until,
         IReadOnlyList<UtilityFlasks.Source> Stats, ushort Row, ushort ExtraRow);
@@ -39,7 +39,8 @@ public static partial class Game
                 StunThreshold: Scale(Stat.BulwarkLinkGrantsStunThresholdPlusPct)),
             "SoulLink" => new(default, SoulTaken: Scale(Stat.SoulLinkGrantsDamageTakenPlusPctFinal),
                 Intercept: Math.Clamp(Scale(Stat.SoulLinkGrantsTakePctOfHitDamageFromSoulLinkSourceEnergyShieldBeforeYou), 0, 100)),
-            "VampiricLink" => new(default, FullLifeDamage: Scale(Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife)),
+            "VampiricLink" => new(default, FullLifeDamage: Scale(Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife),
+                LifeLeechRate: VampiricLinkLifeRate(caster, link, source)),
             _ => default
         };
         PlayerLinkStats snapshot = baseSnapshot with { RedirectCurses = redirectCurses };
@@ -53,10 +54,64 @@ public static partial class Game
         if (snapshot != default || previous is not null) PlayerStatBuffsChanged(peer);
     }
 
+    static int VampiricLinkLifeRate(Player source, LinkSkills.Link link, IReadOnlyDictionary<uint, int> stats)
+    {
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Bonus(LinkSkills.Link active) => ScaledLinkStat(active, Stat.RemoraLinkGrantsMaximumLifeLeechRatePctPerMinute,
+            LinkBuffEffectPercentForLink(source, active, Get));
+        int bonus = Bonus(link);
+        double now = ProjectileWorldTime(source);
+        foreach (var active in source.Links.All)
+            if (VampiricPlayerAt(source, active, now) is not null || VampiricMinionAt(source, active, now) is not null)
+                bonus = Math.Max(bonus, Bonus(active));
+        // Publish the caster's own cap. A chain of links must not feed a recipient's override back into its source.
+        int Read(uint key) => key switch
+        {
+            Stat.MaximumLifeLeechRatePctPerMinute => ActorScale.Saturate((long)Get(key) + bonus),
+            Stat.IsRemoraLinkTarget => 0,
+            _ => Get(key),
+        };
+        var caps = LeechLimits.Resolve(Read, source.Pools.Life, source.Pools.Mana, source.Pools.EnergyShield,
+            onLowLife: CriticalOnLowLife(source, stats));
+        decimal rate = caps.Resources[0].RatePermyriadPerMinute;
+        return (int)Math.Clamp(rate, 0, int.MaxValue);
+    }
+
     static bool ActivePlayerLink(Player source, Player peer, LinkSkills.Link link, double now) =>
-        source.PlayerLife > 0 && !source.Closed && !source.LeavingArea && source.PendingTransfer is null
+        source.PlayerLife > 0 && PlayerLinkRecipientPresent(source, peer, link, now);
+
+    static bool PlayerLinkRecipientPresent(Player source, Player peer, LinkSkills.Link link, double now) =>
+        !source.Closed && !source.LeavingArea && source.PendingTransfer is null
         && peer.PlayerLife > 0 && LinkPeerPresent(source, peer)
         && ReferenceEquals(peer.Links.Incoming?.Link, link) && now < LinkEndAt(link);
+
+    sealed record LinkedDeathProtection(int Epoch, double From, double Until);
+    static readonly RuleTable<Player, LinkedDeathProtection> LinkedDeathProtections = new();
+
+    static void ProtectLinkedPlayersOnDeath(Player source)
+    {
+        if (source.Links.Count == 0) return;
+        int seconds = PlayerStat(source, Stat.LinkSkillLinkTargetCannotDieForXSeconds);
+        if (seconds <= 0) return;
+        double deathAt = source.LastLifeEndedAt ?? AreaTime(source);
+        foreach (var link in source.Links.All)
+        {
+            if (link.PlayerTarget is not { } peer || !PlayerLinkRecipientPresent(source, peer, link, deathAt)) continue;
+            int epoch = peer.ProjectileEpoch;
+            double from = deathAt, until = deathAt + seconds;
+            if (LinkedDeathProtections.TryGetValue(peer, out var pending) && pending.Epoch == epoch
+                && deathAt <= pending.Until)
+            {
+                from = Math.Min(from, pending.From);
+                until = Math.Max(until, pending.Until);
+            }
+            LinkedDeathProtections.AddOrUpdate(peer, new(epoch, from, until));
+        }
+    }
+
+    static bool LinkedDeathProtectionActive(Player peer, double at) =>
+        LinkedDeathProtections.TryGetValue(peer, out var protection) && peer.ProjectileActive(protection.Epoch)
+        && at >= protection.From && at < protection.Until;
 
     static Dictionary<uint, int> WithPlayerLinkSources(Player peer, Dictionary<uint, int> sources)
     {
@@ -76,6 +131,11 @@ public static partial class Game
         Add(Stat.StunThresholdPlusPct, stats.StunThreshold);
         Add(Stat.SoulLinkGrantsDamageTakenPlusPctFinal, stats.SoulTaken);
         Add(Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife, stats.FullLifeDamage);
+        if (stats.LifeLeechRate is int lifeLeechRate)
+        {
+            sources[Stat.IsRemoraLinkTarget] = 1;
+            sources[Stat.OverrideMaximumLifeLeechRatePermyriadPerMinuteFromRemoraLink] = lifeLeechRate;
+        }
         if (stats.AttackBlock is int block)
         {
             sources[Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock] = 1;

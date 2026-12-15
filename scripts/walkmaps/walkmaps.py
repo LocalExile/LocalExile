@@ -311,6 +311,7 @@ def save_failed_generation(out, gen):
     if not gen.get("area"):
         return
     stem = os.path.join(out, f"{gen['area']}_seed{gen['seed']}")
+    add_terrain_context(gen, current_area(out))
     with open(stem + ".failtrace.json.tmp", "w", encoding="utf-8") as f:
         json.dump(gen, f)
     replace(stem + ".failtrace.json.tmp", stem + ".failtrace.json")
@@ -329,11 +330,8 @@ def save_generation(out, gen):
     if not gen.get("area"):
         return
     stem = os.path.join(out, f"{gen['area']}_seed{gen['seed']}")
-    # The terrain plugin states the Gateway sent with this load (the Deepwater grid): levelgen generates with them.
     area = current_area(out)
-    if (area is not None and area.get("pluginStates") and area["id"] == gen["area"]
-            and str(area["seed"]) == str(gen["seed"])):
-        gen["pluginStates"] = area["pluginStates"]
+    add_terrain_context(gen, area)
     with open(stem + ".gen.json.tmp", "w", encoding="utf-8") as f:
         json.dump(gen, f)
     replace(stem + ".gen.json.tmp", stem + ".gen.json")
@@ -348,6 +346,14 @@ def save_generation(out, gen):
         with open(stem + ".doodads.json.tmp", "w", encoding="utf-8") as f:
             json.dump({"area": gen["area"], "seed": gen["seed"], "models": [], "doodads": []}, f)
         replace(stem + ".doodads.json.tmp", stem + ".doodads.json")
+
+
+def add_terrain_context(gen, area):
+    if area is None or area["id"] != gen["area"] or str(area["seed"]) != str(gen["seed"]):
+        return
+    for field in ("pluginStates", "delveTerrain"):
+        if area.get(field):
+            gen[field] = area[field]
 
 
 def current_area(out):

@@ -335,6 +335,7 @@ public static class BanditLordController
         await arena.Gate.WaitAsync();
         try
         {
+            await SettlersBosses.SendPendingRemovals(player);
             if (!arena.PresentedPlayers.Add(player)) return;
             await SettlersBosses.ForViewer(player, async () =>
             {

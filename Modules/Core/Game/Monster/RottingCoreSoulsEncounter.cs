@@ -40,6 +40,12 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     const int DoedrePillarVuln = 2981;       // TriggerDoedreStonePillarVulnerability
     const int DoedrePillarTemp = 2982;       // TriggerDoedreStonePillarTemporalChains
     const int DoedrePillarEnfeeble = 2983;   // TriggerDoedreStonePillarEnfeeble
+    static readonly int[] DoedrePillarVarieties = [6239, 6241, 6243];
+    static readonly MonsterModSet DoedrePillarMods = new([], [], new MonsterModEffects(new Dictionary<uint, int>
+    {
+        [Stat.ImmuneToCurses] = 1,
+        [Stat.CannotBeKnockedBack] = 1,
+    }));
     const int DoedreScreech = 8696;          // DoedreScreech
     const int DoedreZombies = 4965;          // DoedreUnholySummonZombiesHandCast
     static readonly int[] DoedreEffects =
@@ -63,10 +69,15 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     static readonly int[] ShavronneEffects =
         [ShavTeleport, ShavMinions, ShavBrutusSlam, ShavStormBurst, ShavBallLightning];
 
-    // Verified BuffDefinitions rows in client.db:
-    const ushort VulnBuff = 79;              // curse_vulnerability
-    const ushort TempChainsBuff = 69;        // curse_temporal_chains
-    const ushort EnfeebleBuff = 76;          // curse_enfeeble
+    static readonly (ushort Row, uint StatId, int PerStack)[] PillarDebuffs =
+    [
+        (908, Stat.BaseDamageTakenPlusPct, 6),
+        (910, Stat.ActionSpeedMinusPct, 5),
+        (909, Stat.DoedreAuraDamagePlusPctFinal, -5),
+    ];
+    const ushort PillarStackLimit = 5;
+    // shortcut: the 7877 pillar action's 4s cooldown sets the cadence pending a live timing trace.
+    const double PillarStackSeconds = 4;
 
     // Verified .ao visual paths in game-files.zip:
     const string DoedreScreechArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/doedre/epic_screech/full_screech.ao";
@@ -79,26 +90,11 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     const string MaligaroVortexArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/maligaro/blade_vortex/blade_vortex.ao";
 
     const string ShavTornadoArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/living_storms/lightning_cyclone.ao";
-    const string ShavBrutusPrepArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/brutus_slam/brutus_slam.ao";
-    const string ShavBrutusBigArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/brutus_slam/bruteslam_big.ao";
+    internal const string ShavBrutusPrepArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/brutus_slam/brutus_slam.ao";
+    internal const string ShavBrutusBigArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/brutus_slam/bruteslam_big.ao";
     const string ShavStormBurstArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/storm_burst/projectile_explode.ao";
     const string ShavBallChargeArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/ultimate_ball_lightning/chargeup.ao";
     const string ShavLightningBoltArt = "Metadata/Effects/Spells/monsters_effects/act9/the_trio/shavronne/ultimate_ball_lightning/lightning_bolt.ao";
-
-    static readonly IReadOnlyDictionary<uint, int> VulnStats = new Dictionary<uint, int>
-    {
-        [Stat.BaseDamageTakenPlusPct] = 22,
-    };
-
-    static readonly IReadOnlyDictionary<uint, int> TempChainsStats = new Dictionary<uint, int>
-    {
-        [Stat.ActionSpeedMinusPct] = 22,
-    };
-
-    static readonly IReadOnlyDictionary<uint, int> EnfeebleStats = new Dictionary<uint, int>
-    {
-        [Stat.DoedreAuraDamagePlusPctFinal] = -18,
-    };
 
     // Per-instance state: the host owns one encounter object for the area instance.
     readonly EncounterContext context;
@@ -154,7 +150,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         readonly HashSet<uint> boundBosses = [];
         readonly HashSet<uint> doedreAdds = [];
         readonly HashSet<uint> maligaroClones = [];
-        readonly HashSet<Player> cursedPlayers = [];
+        readonly Dictionary<Player, (ushort Stacks, double Next)> cursedPlayers = [];
         readonly object curseHolder = new();
 
         // Cached organ room placements (loaded ONCE per instance).
@@ -164,7 +160,9 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         // Doedre state
         bool doedreInit, doedreCleaned;
         int activePillar = -1;
+        uint pillarId, pillarEffectId;
         (int X, int Y) activePillarPos;
+        double pillarUntil;
         double nextPillarSwitch, nextScreech, nextZombies, nextDoedreWarp, nextCurseCheck;
 
         // Maligaro state
@@ -194,7 +192,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         public void StopAndClear()
         {
             stopped = true;
-            foreach (var p in cursedPlayers.ToArray())
+            foreach (var p in cursedPlayers.Keys.ToArray())
                 _ = Combat.ReleasePlayerDebuff(p, curseHolder);
             cursedPlayers.Clear();
         }
@@ -218,6 +216,36 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
 
         // ---- 1. Doedre, Darksoul ----
 
+        async Task EndDoedrePillar(Player runner, bool expired)
+        {
+            uint id = pillarId;
+            pillarId = 0;
+            if (id != 0)
+            {
+                bool expiredAlive = false;
+                if (expired)
+                {
+                    using (Game.ProjectileMutation(runner))
+                        if (runner.Area.Monsters.GetValueOrDefault(id) is { Dead: false, Life: > 0 } pillar)
+                        {
+                            pillar.Life = 0;
+                            pillar.Dead = true;
+                            Game.StopCorpseBlocking(runner, id, pillar);
+                            expiredAlive = true;
+                        }
+                }
+                if (expiredAlive)
+                    await Game.SendWorldRecord(runner, id, InstanceProtocol.LifeUpdate(id, 0), "Doedre monolith expires");
+                await RetireMonsters(runner, [id]);
+            }
+            if (pillarEffectId != 0 && effects.RemoveAll(effect => effect.Id == pillarEffectId) > 0)
+                await Game.SendWorldRemoval(runner, pillarEffectId, null);
+            pillarEffectId = 0;
+            foreach (var p in cursedPlayers.Keys.ToArray())
+                await Combat.ReleasePlayerDebuff(p, curseHolder);
+            cursedPlayers.Clear();
+        }
+
         async Task StepDoedre(Player runner, double now)
         {
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == DoedreSoul);
@@ -230,13 +258,37 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 {
                     doedreCleaned = true;
                     activePillar = -1;
+                    await EndDoedrePillar(runner, false);
                     await RetireMonsters(runner, doedreAdds);
                     doedreAdds.Clear();
-                    foreach (var p in cursedPlayers.ToArray())
-                        await Combat.ReleasePlayerDebuff(p, curseHolder);
-                    cursedPlayers.Clear();
                 }
                 return;
+            }
+
+            if (pillarId != 0 && (now >= pillarUntil || !Alive(runner.Area.Monsters.GetValueOrDefault(pillarId))))
+                await EndDoedrePillar(runner, now >= pillarUntil);
+
+            if (pillarId != 0 && now >= nextCurseCheck)
+            {
+                nextCurseCheck = now + 0.35;
+                var (row, stat, perStack) = PillarDebuffs[activePillar];
+                foreach (var p in ActivePlayers(runner))
+                {
+                    bool inAura = p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)
+                        && Distance(p.Walk.Position(now), activePillarPos) <= 42;
+                    if (!inAura)
+                    {
+                        if (cursedPlayers.Remove(p)) await Combat.ReleasePlayerDebuff(p, curseHolder);
+                        continue;
+                    }
+                    var (stacks, next) = cursedPlayers.GetValueOrDefault(p);
+                    if (stacks >= PillarStackLimit || now < next) continue;
+                    stacks++;
+                    System.Diagnostics.Debug.Assert(stacks is >= 1 and <= PillarStackLimit);
+                    cursedPlayers[p] = (stacks, now + PillarStackSeconds);
+                    await Game.HoldStackedPlayerDebuff(p, curseHolder, row, pillarId,
+                        new Dictionary<uint, int> { [stat] = stacks * perStack }, stacks);
+                }
             }
 
             await EnsureNativeSkills(runner, bossId, boss, DoedreEffects, boundBosses);
@@ -258,28 +310,6 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 nextDoedreWarp = now + 10.0;
             }
 
-            // Apply active stone pillar curse aura to players inside Doedre's arena.
-            if (activePillar >= 0 && now >= nextCurseCheck)
-            {
-                nextCurseCheck = now + 0.35;
-                ushort buffRow = activePillar == 0 ? VulnBuff : activePillar == 1 ? TempChainsBuff : EnfeebleBuff;
-                var stats = activePillar == 0 ? VulnStats : activePillar == 1 ? TempChainsStats : EnfeebleStats;
-                foreach (var p in ActivePlayers(runner))
-                {
-                    bool inAura = p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)
-                        && Distance(p.Walk.Position(now), activePillarPos) <= 42;
-                    if (inAura)
-                    {
-                        cursedPlayers.Add(p);
-                        await Combat.HoldPlayerDebuff(p, curseHolder, buffRow, bossId, stats);
-                    }
-                    else if (cursedPlayers.Remove(p))
-                    {
-                        await Combat.ReleasePlayerDebuff(p, curseHolder);
-                    }
-                }
-            }
-
             if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
@@ -287,13 +317,28 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
             // Rotate Vulnerability / Temporal Chains / Enfeeble stone pillars.
             if (now >= nextPillarSwitch)
             {
+                if (pillarId != 0) await EndDoedrePillar(runner, true);
                 nextPillarSwitch = now + 12.5;
                 activePillar = (activePillar + 1) % 3;
                 int pillarEffect = activePillar == 0 ? DoedrePillarVuln : activePillar == 1 ? DoedrePillarTemp : DoedrePillarEnfeeble;
                 string pillarArt = activePillar == 0 ? PillarVulnArt : activePillar == 1 ? PillarTempArt : PillarEnfeebleArt;
-                activePillarPos = pillarSpots[activePillar] ?? RingSpot(runner, pos, activePillar * (Math.Tau / 3.0), 16);
-                await CastAction(runner, bossId, boss, DoedreEffects, pillarEffect, activePillarPos, now, DamageType.Chaos, 0.7, 16, "DoedreSoul");
-                await SpawnTimedEffect(runner, effects, activePillarPos, pillarArt, now + 12.5, scale: 1.4f);
+                activePillarPos = WalkableNear(runner,
+                    pillarSpots[activePillar] ?? RingSpot(runner, pos, activePillar * (Math.Tau / 3.0), 16));
+                if (await CastAction(runner, bossId, boss, DoedreEffects, pillarEffect, activePillarPos, now,
+                        DamageType.Chaos, 0.7, 16, "DoedreSoul") is not null
+                    && Game.Monsters.Find(DoedrePillarVarieties[activePillar].ToString()) is { Supported: true } variety)
+                {
+                    variety = variety with { LifeData = variety.LifeData with { CorpseUsable = false } };
+                    pillarId = await Game.SpawnMonster(runner, variety, boss.Level, MonsterRarity.Normal,
+                        activePillarPos.X, activePillarPos.Y, scripted: true, instanceOwned: true,
+                        extraMods: DoedrePillarMods, owned: (_, pillar) => pillar.NoRewards = true,
+                        ownedCurrent: () => !stopped && !doedreCleaned && Alive(boss));
+                    if (pillarId != 0)
+                    {
+                        pillarUntil = now + 12.5;
+                        pillarEffectId = await SpawnTimedEffect(runner, effects, activePillarPos, pillarArt, pillarUntil, scale: 1.4f);
+                    }
+                }
                 return;
             }
 

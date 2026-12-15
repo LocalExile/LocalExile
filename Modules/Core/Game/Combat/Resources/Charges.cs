@@ -25,8 +25,9 @@ public static partial class Game
             _ => StatConditions.GainedEnduranceCharge,
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
+            Owner = player,
             DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
-            ShareCharges = (type, count, at) => ShareConduitChargesLocked(player, type, count, at),
+            ShareCharges = (type, count, at) => SharePlayerChargesOnGainLocked(player, type, count, at),
             OnslaughtFromFrenzy = (at, seconds) =>
             {
                 if (player.PlayerLife == 0 || !KillOnslaughtOf(player).Gain(at, seconds)) return;
@@ -37,25 +38,35 @@ public static partial class Game
 
     const int ConduitRadius = 120;
 
-    static void ShareConduitChargesLocked(Player player, ChargeType type, int count, double now)
-    {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || HumanPartyMembers(player) is not { } party) return;
-        var at = player.Walk.Position(now);
-        foreach (var member in party)
-            if (!ReferenceEquals(member, player) && ReferenceEquals(member.Instance, player.Instance)
-                && !member.Closed && !member.LeavingArea && member.Connection.PlayerSent && member.PlayerLife > 0
-                && Dist(at, member.Walk.Position(AreaTime(member))) <= ConduitRadius)
-                ChargesOf(member).Enqueue(new ChargeEvent.Grant(type, count, "Conduit") { Shared = true });
-    }
-
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SkillCatalog, System.Collections.Concurrent.ConcurrentDictionary<(int Effect, int Level, int Quality), Func<uint, int>>> ChargeHitSkillStats = new();
+
+    // The stats of the skill whose hit killed a monster, kept from that hit until its kill is recorded (the hit comes
+    // first on every path that has them).
+    sealed class KillingSkill { public Func<uint, int>? Stats; }
+    static readonly RuleTable<SpawnedMonster, KillingSkill> KillingSkills = new();
+
+    // The one place a combat event of a player's is recorded: the charge rules take it, the effect rules run,
+    // then the other modules and mods.
+    public static void RaiseCombatEvent(Player player, ChargeEvent e)
+    {
+        ChargesOf(player).Enqueue(e);
+        if (TriggerDepth != 0 && e.Depth == 0) e = e with { Depth = TriggerDepth };
+        if (EffectRules.Enabled) EffectRules.Run(player, e);
+        if (e is ChargeEvent.Hit) return;
+        GameEvents.RaiseCombat(player, e);
+    }
 
     // A player hit on a monster that landed (Attack, AreaSkillHit, a projectile's impact): its "on hit", "on critical
     // strike" and "on non-critical strike" gains. effect: the gem skill's GrantedEffects row (-1: the default attack).
     // primary: the use's first target; once-per-use grants (the Frenzy gem) come only from it. skillStats: the used
     // skill's stats with its supports' (Power Charge on Critical); without them the gem's own.
     public static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, int effect = -1, int level = 1,
-        int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null)
+        int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        ChargesOnHit(player, m, critical, spell, criticalUse: null, effect, level, quality, melee, primary, skillStats);
+
+    static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, SkillCriticalRoll? criticalUse,
+        int effect = -1, int level = 1, int quality = 0, bool? melee = null, bool primary = true,
+        IReadOnlyDictionary<uint, int>? skillStats = null)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
@@ -72,19 +83,24 @@ public static partial class Game
         {
             var skills = SkillsFor(player);
             var cache = ChargeHitSkillStats.GetOrCreateValue(skills);
-            skill = cache.GetOrAdd((effect, level, quality), key =>
+            skill = cache.GetOrAdd((effect, level, quality), static (key, catalog) =>
             {
-                var own = skills.EffectStats(key.Effect, key.Level, key.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+                var own = catalog.EffectStats(key.Effect, key.Level, key.Quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
                 return name => own.GetValueOrDefault(name);
-            });
+            }, skills);
         }
+        if (skill is not null && (m.Dead || m.Life == 0))
+            KillingSkills.GetOrCreateValue(m).Stats = skill;
         double now = ProjectileWorldTime(player);
+        if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, now);
         var facts = ChargeHitFacts(player, m, now);
-        ChargesOf(player).Enqueue(new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
+        RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
             SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned)
         {
+            Monster = m,
             NoArmour = facts.NoArmour,
+            CriticalUse = criticalUse,
             NoEvasion = facts.NoEvasion,
             Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
             Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
@@ -157,15 +173,18 @@ public static partial class Game
             if (curse.Mark && curse.Caster == player.Id) { marked = true; break; }
         return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.Burning, marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
-            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0,
-            m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0) <= 0);
+            AfterCorrosion(m, m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0), 5000) == 0,
+            AfterCorrosion(m, m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0), 1000) <= 0);
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the
     // corpse kept a freeze (its killing hit's included) or shattered.
-    public static void ChargesOnKill(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skillStats = null)
+    public static void ChargesOnKill(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        _ = ChargesOnKillEvent(player, m, skillStats);
+
+    internal static ChargeEvent.Kill? ChargesOnKillEvent(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skillStats = null)
     {
-        if (player.PlayerLife == 0) return;
+        if (player.PlayerLife == 0) return null;
         bool frozen;
         double now = ProjectileWorldTime(player);
         frozen = m.Ailments.FrozenAtDeath(now);
@@ -174,15 +193,19 @@ public static partial class Game
         if (player.TinctureEffects.BurnStacks > 0) TinctureOnKillLocked(player, CharacterPlayerStats(player));
         TryGainElusiveLocked(player, critical: false, kill: true, now);
         Func<uint, int>? skill = skillStats is { Count: > 0 } own ? key => own.GetValueOrDefault(key) : null;
-        ChargesOf(player).Enqueue(new ChargeEvent.Kill(m.Rarity, frozen, poisons, skill)
+        skill ??= KillingSkills.TryGetValue(m, out var by) ? by.Stats : null;
+        var kill = new ChargeEvent.Kill(m.Rarity, frozen, poisons, skill)
         {
+            Monster = m,
+            Depth = TriggerDepth,
             Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
             Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
             Shocked = m.Ailments.ShockedAtDeath(now),
             Cursed = m.CursedAtDeath,
             WitherStacks = m.WitherStacksAtDeath,
             Taunted = m.TauntedUntil > now,
-        });
+        };
+        RaiseCombatEvent(player, kill);
         // Only an existing projectile session can hold Cold Snap grounds; a kill never starts one.
         if (player.ProjectileRuntime is { Active: true } projectiles) projectiles.ColdSnapFrenzyOnKill(m, now);
         SpiritChargeOnKill(player, AreaTime(player));
@@ -192,11 +215,16 @@ public static partial class Game
             player.EnergyShield.StartRecharge(AreaTime(player), stats.GetValueOrDefault);
         CurseCharges(player, m, death: true, now);
         PlayerGrantsNearbyChargesLocked(player, kill: true, now);
+        return kill;
     }
+
+    const string KilledShockedEnemyRecently = "killed_shocked_enemy";
 
     static void RecordPlayerMonsterKill(Player player, SpawnedMonster monster, double now)
     {
         player.RecentEvents.RecordAmount(StatConditions.KilledEnemy, now);
+        if (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now))
+            player.RecentEvents.RecordAmount(KilledShockedEnemyRecently, now);
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
         GrantEnemiesKillBuffsLocked(player, monster, now);
@@ -206,7 +234,12 @@ public static partial class Game
     // recently" counts blocked hits too (wiki Blocking, fixed in 3.11.1c). critical: the monster's hit was a critical
     // strike. Daresso's Defiance's "You gain Onslaught for X seconds per Endurance Charge when Hit" counts the charges
     // held before its own "You lose all Endurance Charges when Hit" (a ChargeGains rule) takes them.
-    public static void ChargesWhenHit(Player player, bool blocked, bool spell = false, bool critical = false)
+    public static void ChargesWhenHit(Player player, bool blocked, bool spell = false, bool critical = false) =>
+        ChargesWhenHit(player, blocked, spell, critical, null, null, null, 0, false, 0, false);
+
+    public static void ChargesWhenHit(Player player, bool blocked, bool spell, bool critical, SpawnedMonster? by,
+        IReadOnlyDictionary<uint, int>? stats = null, double? at = null, uint byId = 0, bool melee = false, int physicalTaken = 0,
+        bool suppressed = false)
     {
         bool onslaught = false;
         var session = ChargesOf(player);
@@ -218,20 +251,32 @@ public static partial class Game
             KillOnslaughtOf(player).Until = until;
             onslaught = true;
         }
-        session.Enqueue(new ChargeEvent.WhenHit(critical));
-        if (blocked) session.Enqueue(new ChargeEvent.Block(spell));
+        RaiseCombatEvent(player, new ChargeEvent.WhenHit(critical)
+        {
+            Monster = by, PlayerStats = stats, HitAt = at, MonsterId = byId, MeleeAttacker = melee,
+            PhysicalTaken = physicalTaken, Spell = spell, Suppressed = suppressed,
+        });
+        if (blocked)
+            RaiseCombatEvent(player, new ChargeEvent.Block(spell)
+            {
+                Monster = by, PlayerStats = stats, HitAt = at, MonsterId = byId, MeleeAttacker = melee,
+                PhysicalTaken = physicalTaken,
+            });
         if (onslaught) _ = AreaFrames.Start(() => SendKillOnslaught(player));
     }
 
     // A skill the player used, after its cost (CastGemSkill): the "when you use a Vaal Skill / Cast a Curse Spell /
     // Throw a Trap" gains.
-    public static void ChargesOnSkillUse(Player player, int effect, bool vaal)
+    public static void ChargesOnSkillUse(Player player, int effect, bool vaal) =>
+        ChargesOnSkillUse(player, effect, vaal, null, 0);
+
+    public static void ChargesOnSkillUse(Player player, int effect, bool vaal, (int X, int Y)? at, ushort skillId = 0)
     {
         if (effect < 0) return;
         var skills = SkillsFor(player);
         bool curse = CurseCatalog.All.ContainsKey(skills.EffectId(effect) ?? "");
-        ChargesOf(player).Enqueue(new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped"),
-            Spell: skills.IsSpell(effect) && !skills.IsAttack(effect)));
+        RaiseCombatEvent(player, new ChargeEvent.SkillUse(vaal, curse, skills.HasType(effect, "Trapped"),
+            Spell: skills.IsSpell(effect) && !skills.IsAttack(effect)) { Effect = effect, At = at, SkillId = skillId });
     }
 
     // Transfer: the charges go with the player to the area of the new ticket.
@@ -439,7 +484,7 @@ public static partial class Game
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
-            * WindDancerHitFactor(player, attack, now, stats) * hitMore);
+            * WindDancerHitFactor(player, attack, now, stats) * hitMore * PlayerDamageTaken.TypedFinalFactor(type, Get));
     }
 
     // Release the accepted warcry on the area clock: taunt, any buffs or charges, then on-warcry effects.
@@ -546,7 +591,7 @@ public static partial class Game
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
                 ? GeneralsCryReleased(player, skillId, here, radius, epoch)
                 : Task.CompletedTask;
-            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId));
+            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own));
         });
         return true;
     }
@@ -573,12 +618,20 @@ public static partial class Game
     static void StartCharges(Player player, PlayerUpdatesState updates)
     {
         var session = ChargesOf(player);
-        if (CarriedCharges.TryRemove(player.Ticket, out var entry) && entry.Charges is var carried)
+        if (CarriedCharges.TryRemove(player.Ticket, out var entry) && entry.Charges is { Count: > 0 } carried)
+        {
+            // A town takes the charges: the client clears its buff bar there, so charges kept on the server went on giving
+            // their stats (a Frenzy Charge's speed) and orbited the character with nothing on the bar until they ran out.
+            if (InTown(player))
+                Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area dropped in town: " +
+                    string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)}")));
+            else
             {
                 session.State.Restore(carried, updates.Schedule.Now(player));
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)} ({c.Remaining:0.0} s left)")));
             }
+        }
         session.Woken = () => WakeCharges(player);
         WakeCharges(player);
     }
@@ -633,7 +686,9 @@ public static partial class Game
                     inTown: InTown(player), AreaRng(player),
                     mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)),
                     channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now),
-                    activeRules: PlayerActiveEffectRulesOf(player));
+                    activeRules: PlayerActiveEffectRulesOf(player),
+                    channellingSpell: player.PaidChannel is { } spellPayment && CastingSpell(player, spellPayment.Effect)
+                        && ChannelPaymentActionCurrent(player, spellPayment, now));
                 bool held = session.AnyPresentationHeld(now);
                 presentationPending = ChargePresentationPending(session, now);
                 ChargeSideEffectsLocked(player, session, now);
@@ -717,7 +772,7 @@ public static partial class Game
         // (0x1b4 records replace no skill record, so no skill-bar restore is due).
         await SendPlayerStatSnapshot(player,
             () => PlayerSkillsBatchesIfChanged(player, skills),
-            $"0x02bc player Actor: {skills.Count} skill(s), charge stats");
+            $"player Actor: {skills.Count} skill(s), stats ({why})");
         await SendPlayerEnergyShield(player);
     }
 }

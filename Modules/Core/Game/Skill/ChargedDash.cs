@@ -81,7 +81,7 @@ public static partial class Game
     }
 
     sealed class ChargedDashChannel(SupportedGem source, ushort skill, ushort sequence, int action, int generation,
-        int areaEpoch, int interruption, double at, (int X, int Y) origin, (int X, int Y) aim, int travelPct)
+        int areaEpoch, int interruption, double at, (int X, int Y) origin, (int X, int Y) aim, int travelPct, SkillCriticalRoll? criticalRoll)
     {
         public SupportedGem Source { get; } = source;
         public ushort Skill { get; } = skill;
@@ -91,6 +91,7 @@ public static partial class Game
         public int AreaEpoch { get; } = areaEpoch;
         public int Interruption { get; } = interruption;
         public ChargedDashPath Path { get; } = new(origin, travelPct);
+        public SkillCriticalRoll? CriticalRoll { get; } = criticalRoll;
         public (int X, int Y) Aim = aim;
         public (int X, int Y)? Landing;
         public double At = at, StageDistance;
@@ -107,12 +108,12 @@ public static partial class Game
             && state.Skill == player.ChannelSkill && state.Action == player.ActionCount ? state : null;
 
     static void BeginChargedDash(Player player, SupportedGem source, ushort skill, ushort sequence, int action,
-        int generation, (int X, int Y) from, (int X, int Y) aim, double at)
+        int generation, (int X, int Y) from, (int X, int Y) aim, double at, SkillCriticalRoll? criticalRoll)
     {
         int travel = ActorScale.Saturate((long)source.Stats.GetValueOrDefault(Stat.SkillTravelDistancePlusPct)
             + CharacterPlayerStats(player).GetValueOrDefault(Stat.SkillTravelDistancePlusPct));
         ChargedDashChannels.AddOrUpdate(player, new(source, skill, sequence, action, generation, player.ProjectileEpoch,
-            player.ActionInterruptionGeneration, at, from, aim, travel));
+            player.ActionInterruptionGeneration, at, from, aim, travel, criticalRoll));
     }
 
     static void AdvanceChargedDash(Player player, ChargedDashChannel dash, double at)
@@ -174,7 +175,7 @@ public static partial class Game
         var landing = SkillsFor(player).IsMovement(dash.Source.Effect)
             ? dash.Path.Landing(player.Layout, player.Barrier, player.Blockers)
             : player.Walk.Position(at);
-        player.Walk.Teleport(landing.X, landing.Y, at);
+        player.Walk.TeleportForSkill(landing.X, landing.Y, at);
         dash.Landing = landing;
         int focus = dash.Source.Stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct);
         double startedAt = player.PaidChannel?.StartedAt ?? dash.At;
@@ -230,7 +231,8 @@ public static partial class Game
             int scale = 100 + SkillArea.RadiusPercent(stats.GetValueOrDefault, spell: false);
             int final = stats.GetValueOrDefault(Stat.ChargedDashAreaOfEffectRadiusPlusOfFinalExplosion);
             if (release) final += 5;
-            var rolledCrit = CaptureSkillCriticalRoll(player, dash.Skill);
+            var rolledCrit = dash.CriticalRoll is { Forced: true } guaranteed
+                ? guaranteed : CaptureSkillCriticalRoll(player, dash.Skill);
             var hit = new HashSet<uint>();
             for (int i = 0; i < points.Length; i++)
             {
@@ -255,6 +257,6 @@ public static partial class Game
     // Both variants use the client's ChargedDashAim action, which can relocate the local actor on release.
     // Follow the finish with the authoritative landing in the same record so both variants agree with the server.
     static byte[] ChannelFinishedRecord(Player player, ushort sequence, (int X, int Y)? landing) => landing is { } at
-        ? [.. InstanceProtocol.ChannelFinished(player.Id, sequence), .. InstanceProtocol.Teleport(player.Id, at.X, at.Y)]
+        ? [.. InstanceProtocol.ChannelFinished(player.Id, sequence), .. InstanceProtocol.Teleport(player.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ)]
         : InstanceProtocol.ChannelFinished(player.Id, sequence);
 }

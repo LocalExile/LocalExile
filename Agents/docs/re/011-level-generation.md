@@ -159,8 +159,9 @@ after its Vaal side area pick, so a VaalSideArea row added there is shared too) 
 (§3c2 "Mission rooms"); `0x141d8e950` removes a row (and counts the share down). In a `.tgr` subgraph
 (`0x1420460e0`) the share is spread after the preparation and only the area unique rooms take rows (`0x14211bc90`,
 parent record 0 only, the share as given; the special nodes take none; the shrines `0x14211c5c0` go by +0x148 for any
-record); after the layout a VaalSideArea row that graph added leaves uncounted, and +0xa is cleared when that row is
-among the placed rooms (+0x60).
+record). Both graph types remove the temporary VaalSideArea row without counting it after layout
+(`0x1420441c9`, `0x142046d66`) and clear +0xa if that row is among the placed rooms (+0x60).
+Direct replacements record the row at `0x142109c7e` and mission tiles at `0x1420f69b9`, when the room is tilised.
 
 ## 3c. Fixed layouts: one room (`LevelGenerator.cs`, `DungeonTiler`)
 
@@ -601,7 +602,10 @@ shrinks the overlay exclusion of rooms whose own overlap (`.arm` header after ve
 Not ported on this path (no draws in the cave): `0x1420fa910` / `0x1420fb3e0` (RoomOverlap), `0x1420fe260`,
 `0x1420f9a00` (pre-unique rooms). **Unique rooms** (`0x1420f7e90`, ported 2026-10-27): with rows left in the extra
 room pool (§3c2's mission rooms take the others first): when the RoomSet has "mission" rooms (+0x130) and master
-+0x15a is clear (taken to be so), only the oversize rows (+0x61), and nothing without one; then, for the first
++0x15a is clear, only the oversize rows (+0x61), and nothing without one. +0x15a is the master's `MixedMissions`
+(`0x142a0f6f0` stores it at its settings +3, `0x141ff7120` copies that to +0x15a; 2026-12-10): MapLookout and 12
+other masters set it, and there every row goes in, the oversize ones first (Lookout with a Betrayal fort: the fort,
+then a Vaal side area). Then, for the first
 subgraph (+0x92 = 0, or a "teleport" record's +0x91 bit 1, not tracked), the fill records are shuffled
 (`Next(count)`, the shuffle) and `0x1420f80d0` runs twice, the second time only while rows are left: a copy of the
 rows (only the oversize ones as above, else the oversize ones moved to the front by an unstable partition), in order;
@@ -686,7 +690,7 @@ entries, tile hash 1294234863, all 4 134 draws up to the doodads, every room of 
   then the whole tile-graph pipeline (`0x14211cf00`, §3d–3g) on that view over the tiles already there; the
   walkability pass (`0x14202f1f0`) only for the first generator +0x30 +9 records (the first and the queued sub-areas:
   MapWorldsGraveyard's hideout claim is flooded, the subgraphs graph nodes add later are not; 2026-10-27) or a master with
-  +0x164 (taken to be CountAsPrimary); the post-unique tiles and the outer stages are the driver's, as for `.dgr`
+  +0x164 (`FillOutside`, `0x141ff7120`); the post-unique tiles and the outer stages are the driver's, as for `.dgr`
   records (a `.tgr` record's outer ground and margins are not ported). All stages take separate x and y offsets now
   (`SpecialNodes`, `EdgeRouter`, `EdgeTiling`, `GroundStages`, `HeightLevels`, `Overlays`, `Fill`, `Storeys`).
   **MapWorldsGorge seed 1 (`mapglacier_01.dgr`, 14 × 14 units of 5, its "graph" node at (0, 0) 5 × 11 units taking
@@ -754,6 +758,34 @@ adjacent ones, its border mods, the per-connection conversions), and the mods ar
 A sent one-room chart and a 3 × 3 Voyage were traced and captured live (3.29.3d, [world](../../status/world.md)).
 Open: the record WorldArea switch to the biome's (+0x30; environments and doodads may read it), the hub record's +0x90 bits 0x10 / 0x20,
 and `killzone=3`, which the client never parses (guess: a server rule, a monster-free radius at the start).
+
+### Delve (`DelveGeneration.cs`)
+
+`DelvePlugin` (`0x141d924f0`, vtable `0x1435c43c0`) builds `Delve_Main` from `0x1d`'s extra-data flag bit `0x20`
+(`0x141ecdad0` / `0x141ecc7d0` / `0x141ecc430`: optional `0x08` return hash and `0x10` block, 8-byte window header
+`(originX, originY, unk16, width | height << 4, pad)`, `width × height` 5-byte cells, optional trailing biome mod
+lists). Its vtable hooks:
+
+- **+0x20** `0x141f35c90`: sizes `delve_main.dgr` to `width × height`, queues `Delve_Hub`, and queues each active
+  unblocked cell whose `DelveFeatures[feature].WorldAreasKey` (`+0x20`) is non-null (chambers/bosses rows 62–79);
+  loads `entrance_up.arm` (`0x141f35a60`) when a cell has `feature == 1`.
+- **+0x30** `0x141f3bd10` → `0x141f36130` (`delve_main.dgr` `graph` nodes for active/empty cells) & `0x141f36820`
+  (`Delve_Hub` `"link"` when `feature == 1` is present; per-cell biome master via `DelveBiomes.WorldAreasKeys` +
+  `DelveLevelScaling` monster level; `0x141ea9f50` neighbor `Blocked` bit; `0x141f38da0` side/outside nodes;
+  `DelveRooms` injection only when the biome's `RoomSet` has no matches for that tag, `0x14210c370`; features 1–5
+  `MineEntrance`/obstructions; `flags & 0x10`/`0x20` drill shafts using unconditional node delete `0x141f54890` and
+  4×4 `RoomSet` exit matching `0x142019150`; `degree < 3 && !isDrill` centre placement, `DarkChest` feature 6 +
+  `rooms.et` fractured wall; `degree > 1` bend insertion `0x141f392d0`).
+- **+0x28** `0x141f3ca60` → `0x141f3bd30`: same-biome horizontal (`0x141f39d00`) and vertical (`0x141f3aaa0` with
+  end-trim `0x141f3a3c0` + undo fallback) joins, cross-biome / obstruction / failed-vertical `0x141f3b940`
+  (`delve_connection.et` corners + middle), and outer-perimeter exit sealing with `SpecialRooms[0]` (`end_cap.arm`).
+- **Outer heights:** `0x14204b780` passes one shared `_fixHeights` flag to `0x1420243d0`, which skips height fixing
+  and lays empty outer entries at `master +0x153` whenever `OuterFillHeightOverride` (`master +0x161`) is set
+  (`Delve/master.tsi` sets `OuterFillHeightOverride 0`, while biome cell masters run height fixing).
+
+Sampled on 3.29.3d (`live.ps1 -Walkmaps` / `proton-recorder.so`) across `FirstMineTerrain`, all 10 biomes,
+cross-biome seams, branched junctions, DarkChest corridors, all 4 obstructions, outer end-caps, city bosses/chambers,
+Niko drill shafts, and a real 5×5 multi-biome retail window (replay needs the captured terrain block for each seed).
 
 ## 3d. Tile graphs (`.tgr`): first stages (`TileGraph.cs`, `FortuneVoronoi.cs`, `VoronoiCells.cs`)
 
@@ -1271,7 +1303,7 @@ value, so the order does not matter.
   outside the map are left out.
 - **Vertex flag 8** comes from the walkability pass (`0x14202f1f0`, §3g), which runs twice: in the tile-graph
   pipeline on the view, and in `0x14204b780` after the outer stages over each primary record's whole rectangle (the
-  buffer included; records with CountAsPrimary too), followed by `0x14202f0c0` (the map's border vertices). The
+  buffer included; records with `FillOutside` `+0x164` too, skipping `DoNotFillOutside` `+0x166`), followed by `0x14202f0c0` (the map's border vertices, unless record 0 sets `DoNotFillOutside`). The
   second run is what makes a tile graph's outer buffer unwalkable. Then `0x14204fc70` flags the vertices under a
   room's `outside_tiles` sector (`0x14202b9e0`; none in the areas checked, not ported). A tile the pass flags whole
   (`0x14202ed60`) that holds an area transition (tile data +0x16f bit 0) is fatal, "Area transition tile is
@@ -1301,8 +1333,14 @@ compression" otherwise. `0x141d932d0` reads a cell from it: 0x45 bytes are a pal
 0x89 a palette of 4 then 2 bits, 0x119 a palette of 16 then 4 bits, 0x211 one signed byte per cell. The recorder
 reads every cell through `0x141d880a0` once generation ends (`<area>_seed<seed>.heights.bin`, i16). In all 30 loads
 captured (2026-10-26), map +0x104 is 1 and there are no height rectangles. The port's entry heights already carry
-StoreyHeight, so it uses neither. All of those loads match cell for cell (`levelgen heights`, the gate's "cell
-heights").
+StoreyHeight. All of those loads match cell for cell (`levelgen heights`, the gate's "cell heights").
+
+The server reconstructs rectangles from fixed `height_tri` and `height_circle` shapes in a model's Hull.
+Triangle heights are interpolated in steps. Their rounding and the circle boundaries still need client traces.
+Movable decorations belong to the player's view. An optional `<area>_seed<seed>.surface.bin` in
+`data/walkability/` holds resolved heights as row-major little-endian i16 steps, with a matching
+`.surface.json` containing `w` and `h`. A value of −32768 falls through to the generated surface or, when
+there is no generated grid, the legacy terrain capture.
 
 ## 6c. Doodads (`DoodadStage.cs`, `DoodadHull.cs`)
 
@@ -1397,7 +1435,7 @@ y, +0x18 height, +0x1b orientation code). Order:
    plus the slot's (u, v) × 250, then cells = floor(× 0.092f) (`0x1402c2920`); the angle is turned by the code
    (2π − a for 4–7, + (code & 3)·π/2, wrapped), codes 4–7 xor the mirror and map the orientation mask through
    `0x143650f00`; height −= step × tile +0x177 × 7.8125. The entry then takes the callback like the others.
-   Ported (`DoodadStage.SubTileDoodads`; heights and the mask are not carried) and checked on the Dreadnought hideout
+   Ported (`DoodadStage.SubTileDoodads`; the mask is not carried) and checked on the Dreadnought hideout
    (2026-10-27; its 1364 doodads match). `0x142047e30` also has a **facing filter** (`0x1420368d0` / `0x1420366c0`,
    the type's MiscObjects row by ObjectHASH32): an AntiTallWallDoodad (0x5a1cf63) goes in only when its angle −
    0.7604, wrapped to [0, 2π), is under 3.1916; a TileUpperDoodad (0x684156a1), TileUpperDoodadNoOverlap (0xdfa74a63) or
@@ -1649,7 +1687,8 @@ This enables manual recording and Gateway `/tour`; `tourloop.py` and `client_con
   ("Could not permute edges" in the port) ends the client (uncaught C++ exception 0xe06d7363, no failure logged).
   The tour was stopped after 475 stops (101 areas): 469 match in every layer and in the monster points; 4 do not
   match by tile hash. 1_2_15 at 3 of 5 seeds (985067295, 493643698, 474438120): first difference at the client's
-  `n(2137)` from `0x14211bc2d` (the port draws `n(1)`), before the area unique rooms, with a shrine feature.
+  `n(2137)` from `0x14211bc2d` (the port draws `n(1)`), before the area unique rooms, with a shrine feature (fixed
+  2026-12-13: master `+0x164` is `FillOutside`, not `CountAsPrimary`, so `macro_ruins2.tgr` now runs walkability).
   1_2_14_2 496072668: the client's `n(1)` from `0x1420386d8` (the port `n(100)`), in the dungeon layout.
 - **Area level (2026-11-01):** the client generates at the 0x1d area level (an opened map's tier level), and the level
   changes the topology pick: MapWorldsChateau 1174023763 is `chateau_1.dgr` at its WorldAreas level 71 (tile hash
@@ -1672,9 +1711,11 @@ This enables manual recording and Gateway `/tour`; `tourloop.py` and `client_con
   Of 115 logged failures 107 match (the Delve cells, AbyssLeague and BetrayalTest give up as the client does when no room
   of a node's tag fits and the extra room pool is empty: "No possible rooms found for room at …").
   BetrayalMastermindFight seed 1 fails as the client does in a fill room's tagged slot with no tile in the tile set
-  (`0x141fef200`: a "missiontile" slot then takes a mission tile, any other the second store at param_1[2] + 0x90,
-  the extra room pool's tile store that its rows' tiles go to, neither ported; with no pool row bringing tiles the
-  port fails as the client does, else it stops): "Could not find matching feature tile at (36, 8) with feature name
+  (`0x141fef200`: a "missiontile" slot then takes a mission tile, not ported; any other slot looks in the second
+  store at param_1[2] + 0x90, the extra room pool's tile store that its rows' tiles go to, and places one draw from
+  it with no fit check, ported as `ExtraRoomPool.TileStore` (`Fill.PoolStore`, `RoomTiler.PoolStore`, the dungeon
+  tiler's fallback; Betrayal forts need it: their tower slots only have tiles in Fortress/tiles.tst, #1877); a tagged
+  slot with nothing in either store fails as the client does): "Could not find matching feature tile at (36, 8) with feature name
   'round west'" (churchruin_4.arm). The Sanctum floors: each `.dgr` is one node tagged
   "land", which no room has. The client does not use it: the floor's first graph is rebuilt (`0x141f65080`, a
   callback with the Sanctum state's two room bytes, +0x20 and +0x21, indexes into Data/SanctumRooms) as 6 × 4 cells

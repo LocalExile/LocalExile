@@ -145,6 +145,7 @@ Rules, as a checklist:
 | One copy of a notable per jewel, the same notable stacked across jewels | **no**: notables are not tracked |
 | Cluster passives are never in another jewel's radius; a radius jewel may go in a cluster socket and has no radius there | **works**: Path of Building precomputes each socket's `nodesInRadius` before `BuildClusterJewelGraphs` adds the cluster nodes, and the client draws them in a separate pane; the server's radius query covers only the ordinary PSG |
 | Abyss jewels in cluster sockets | **no**: abyss sockets live on items, out of scope |
+| Refracting Fog (action `reroll_cluster_type_enchant_mod_action`) gives an uncorrupted, unmirrored cluster jewel a theme of its size at random, possibly the one it had (a 3.28 Fog can leave the theme unchanged); count, sockets and affixes stay | **works** where the Delirium module is loaded (`RefractingFog`); each theme of the size is as likely, the current one included, as for a new jewel's theme; unique cluster jewels (Voices and the rest) have no theme enchantment and are refused; notables that no longer match the theme stay, as in the game (poewiki: the Fog keeps all other modifiers, allowing otherwise impossible combinations); a later Exalted Orb, Orb of Augmentation or Regal Orb rolls notables of the new theme (`ItemRolls.ItemPool` reads the current theme), so a Fogged jewel can carry notables of two themes |
 | Vendor recipe (5 magic or 5 rare of one size for one new unidentified jewel of that size and rarity, lowest item level, new enchantments and affixes, corruption not kept) | **works**: the general five-matching-bases recipe (`Rules.VendorRecipes.cs`) makes the output as a new item, so it gets a new theme and count |
 
 Mods, kind by kind:
@@ -154,7 +155,7 @@ Mods, kind by kind:
 | **Notables** (301) | Every notable's `affliction_notable_*` row is added once all of the jewel's passives are allocated (the sum does not need their positions). All 301 have a row. The generated list marks 42 with every stat read, 118 partial (condition or unread stat) and 141 with no read stat; a partly allocated cluster has no notable stats yet. | The server applies the row generically, but conditional or minion/trap/totem stats may have no consumer. |
 | **Small passives** (the theme, and 211 "also grant" mods of 42 stats) | Each allocated small passive grants the theme's own stats (its `PassiveSkills` row) and the jewel's "also grant" mods (`ClusterJewelStats.ThemeStats` translates the granted stat: `..._grant_str` is `additional_strength`, `..._grant_fire_resistance_%` is `base_fire_damage_resistance_%`…; 20 of the 42 are translated). | Sockets are assumed to be taken last, so a partly allocated cluster may count one as a small passive; the other 22 "also grant" stats (per-skill-type speeds, minion and totem grants and the like) are not translated, and a theme's stat counts only where the server reads that stat. |
 | **Small-passive effect** (2) | **works** for the theme: `local_affliction_jewel_small_nodes_have_effect_+%` scales it on every small passive of a fully allocated cluster. | Not applied to the notables (they are not small passives). |
-| **Keystones** (7) | **works**: one node at template index zero grants its `keystone_*` stat on allocation, and all seven effects match the client's stat descriptions. | A cell whose layout is not known yet grants no keystone. |
+| **Keystones** (7) | **works**: one node at template index zero grants its `keystone_*` stat on allocation, and all seven effects match the client's stat descriptions. | Unmapped cells grant the keystone once all non-socket passives are allocated. |
 | **Structure** (11) | **works**: a new jewel has its theme, count and sockets; `/voices` writes its override and empty passives; the socket counts drive which cells open. | The theme and the count are picked evenly, not by the game's weights. |
 
 A single-keystone small cluster in tree cell 20 constructs node 199 (block 195, start 4, template index 0). In nested cell 51 it constructs node 208 (position 3, block 207). Only allocated host sockets grant cluster stats.
@@ -171,7 +172,8 @@ The client sends the allocated cluster nodes as small ids (196, 198, 202, 206 fo
 The set mirrors the client's own (0x34 adds, 0x36 refunds) and is **saved with the character**, so a relog restores it:
 the block base is fixed per pane cell and the layout is deterministic for the same jewel, so the ids the client builds
 again are the same. On load the server only keeps as many as the socketed cluster jewels still have room for
-(`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets) and drops
+(`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets; a jewel
+in another cluster jewel's socket counts when the saved ids hold its parent's socket node) and drops
 them all when no cluster jewel is socketed; every load also drops the ids no socketed jewel's layout has (a socket
 given up by the trims returns its jewel first), and saves that. A cluster jewel leaves with allocated passives only
 through Refund Subtree (above), whose tree goes out before the jewel leaves: a tree that lists nodes of a jewel the

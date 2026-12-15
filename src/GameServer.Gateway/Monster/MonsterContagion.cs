@@ -23,7 +23,8 @@ public sealed class MonsterContagion
     // Applications that ended in the last Advance: a death inside that Advance may still have been affected by one.
     readonly List<(Cast Cast, double Start, double Until)> ended = [];
     double previous, last, carry;
-    // What spreads on death: the cast with its remaining duration already set as Seconds.
+    double expiryRate = 1;
+    // What spreads on death: the cast with its remaining base duration already set as Seconds.
     Cast? diedWith;
 
     /// <summary>The strongest application affecting the monster at the last advance; null when none is.</summary>
@@ -51,9 +52,18 @@ public sealed class MonsterContagion
         }
     }
 
+    public void SetExpiryRate(double now, double rate)
+    {
+        rate = Math.Max(.25, rate);
+        if (rate == expiryRate) return;
+        RetimeExpiry(now, expiryRate, rate);
+        expiryRate = rate;
+    }
+
     public Cast? ForHitSpread(double now)
     {
-        return Strongest(instances, now, spreadsOnHit: true) is { } hit ? hit.Cast with { Seconds = hit.Until - now } : null;
+        return Strongest(instances, now, spreadsOnHit: true) is { } hit
+            ? hit.Cast with { Seconds = (hit.Until - now) * expiryRate } : null;
     }
 
     /// <summary>The native <c>contagion</c> buff instance on the monster.</summary>
@@ -63,6 +73,9 @@ public sealed class MonsterContagion
 
     public bool Idle => instances.Count == 0 && Buff is null;
 
+    /// <summary>True after a lethal DoT tick captured the dying Contagion until death spread consumes it.</summary>
+    public bool HasPendingSpread => diedWith is not null;
+
     /// <summary>When the last application ends.</summary>
     public double Until => instances.Count == 0 ? 0 : instances.Max(i => i.Until);
 
@@ -70,7 +83,11 @@ public sealed class MonsterContagion
     /// <summary>True once any Contagion has been applied anywhere in the process.</summary>
     public static bool AnyApplied => Volatile.Read(ref applied) > 0;
 
-    public void Apply(double now, Cast cast) => Apply(now, cast, trackContagion: true);
+    public void Apply(double now, Cast cast) => Apply(now, cast, trackContagion: true, durationRate: expiryRate);
+
+    static readonly string[] s_contagionEffectiveUntilInputs = ["start", "seconds", "duration_rate"];
+    static readonly string[] s_contagionSegmentDamageInputs = ["dps", "elapsed", "factor"];
+    static readonly string[] s_contagionSampleTimeInputs = ["previous", "last", "fraction"];
 
     // Other strongest-only chaos debuffs can use this integrator without enabling the Contagion/Bane scan.
     public void Apply(double now, Cast cast, bool trackContagion, double durationRate = 1)
@@ -84,6 +101,9 @@ public sealed class MonsterContagion
         }
         // A cast timed before the last advance counts from that advance (that time is already paid).
         double start = Math.Max(now, last), until = start + cast.Seconds / Math.Max(.25, durationRate);
+        if (Quantities.HasOverrides)
+            until = Quantities.OfDouble("contagion_effective_until", until, s_contagionEffectiveUntilInputs,
+                [start, cast.Seconds, durationRate]);
         for (int i = instances.Count - 1; i >= 0; i--)
         {
             var existing = instances[i];
@@ -115,6 +135,7 @@ public sealed class MonsterContagion
     {
         ended.Clear();
         if (instances.Count == 0 || !(now > last)) return 0;
+        bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, t = last;
         while (t < now)
         {
@@ -126,7 +147,14 @@ public sealed class MonsterContagion
                 if (i.Start > t) next = Math.Min(next, i.Start);
             }
             if (Strongest(instances, t) is { } strongest)
-                damage += strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
+            {
+                double segFactor = factorBetween?.Invoke(t, next) ?? factor;
+                double seg = strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, segFactor);
+                if (hasOverrides)
+                    seg = Quantities.OfDouble("contagion_segment_damage", seg, s_contagionSegmentDamageInputs,
+                        [strongest.Cast.DamagePerSecond, next - t, segFactor]);
+                damage += seg;
+            }
             t = next;
         }
         previous = last;
@@ -140,7 +168,12 @@ public sealed class MonsterContagion
 
     /// <summary>The application that dealt the last Advance's damage at <paramref name="fraction"/> of its interval (the
     /// strongest then, also one that ended in that Advance): the one whose damage killed the monster.</summary>
-    public double SampleTime(double fraction) => previous + Math.Clamp(fraction, 0, 1) * (last - previous);
+    public double SampleTime(double fraction)
+    {
+        double code = previous + Math.Clamp(fraction, 0, 1) * (last - previous);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("contagion_sample_time", code, s_contagionSampleTimeInputs, [previous, last, fraction]);
+    }
 
     public Cast? WinnerAt(double fraction)
     {
@@ -161,7 +194,7 @@ public sealed class MonsterContagion
     void Clear(double at)
     {
         var strongest = Strongest(instances.Concat(ended), at, spreadsOnHit: false);
-        if (strongest is { } s && s.Until > at) diedWith = s.Cast with { Seconds = s.Until - at };
+        if (strongest is { } s && s.Until > at) diedWith = s.Cast with { Seconds = (s.Until - at) * expiryRate };
         instances.Clear();
         ended.Clear();
         carry = 0;
@@ -172,7 +205,7 @@ public sealed class MonsterContagion
     public Cast? TakeSpread(double now)
     {
         var current = Strongest(instances, now, spreadsOnHit: false);
-        var cast = current is { } c ? c.Cast with { Seconds = c.Until - now } : diedWith;
+        var cast = current is { } c ? c.Cast with { Seconds = (c.Until - now) * expiryRate } : diedWith;
         diedWith = null;
         instances.Clear();
         ended.Clear();

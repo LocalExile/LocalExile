@@ -65,6 +65,8 @@ Item component vtables (slot 4 write / slot 5 read). The ones with a bare `ret` 
 | Base | `0x1435eabe0` | `0x1421ed330` | u16 ItemVisualIdentity **HASH16** (unknown → "Attempt to set visual identity to NULL"), u8 +0xc0, u8 +0xc7 flags, u16 flags (low bit0 → u8, bit1 flavour text u16, bit2 wide string, bit3 u32, bit4 wide string, bit5 u8 n × (u32, i32), bit6 nested item, bit7 u8 n × (u32 item type, compact); high bits 0-2 → +0xc4, bit4 → 2 × u32), u8 +0xc6 the influences (§2f) |
 | Mods | `0x1435ea350` | `0x1421e6050` | u8 +0x2b8 (item level), u8 +0x2bc (the level requirement, kept as sent: §2d), u16 flags (§2f: bit1 mirrored, bit2 split, bit4 relic, bit5 synthesised, bit6 incubator u16 u16 u8 and then bit4's u8, bit7 → 0x1c8 record `0x1424bdb90`), base magic properties `0x142208700` (rarity, identified, mod lists: §2a), u8, u8 |
 | Quality | `0x143645898` | `0x1424b5720` | u8 |
+| NecropolisCorpse | `0x143647a60` | `0x1424fed20` | u16 MonsterVarieties HASH16, u8 level, u8 crafting mod key |
+| CocoonedItem | `0x143645e80` | `0x1424c9ce0` | Enshrouded items (3.29 Legion), component type 0xae. u8 +0x18, u8 +0x19, u32 +0x1c, u32 +0x20, u32 a Words key (looked up in Words.dat's u32 map at +0x78; the row kept at +0x28 is the "Original Unique" name, ClientStrings `CocoonedItemOriginalUnique`), u32 +0x24, u16 an ItemVisualIdentity key (map at +0x60; kept at +0x38). Write `0x1424c9bd0` sends the same order. Read off the tooltip with probe values (robot, 2026-12-08): u8 +0x19 the Variant Rarity ("{0}/3 Variant Rarity"), u32 +0x1c the Variants Tested needed, u32 +0x20 the Variants Tested in hundredths (100000000 shows "1,000,000/9" and a full bar); u8 +0x18 and u32 +0x24 change nothing shown. The server sends it from the item's ContentData `CocoonedItem` |
 | DeepwaterChart | | `0x1424bbe90` | u8 +0x30 the Area Level (tooltip, icon "L"), u8 +0x31 the rotation (quarter turns of the room's connection mask, the DeepwaterPlugin cell orientation `0x141fbeda0`; the component copy does not copy it), u8 +0x20 a DeepwaterRooms row, the chart's room (its name in the tooltip); a row past the end (`0xff`) crashes the client when it draws the chart |
 | Charges | `0x1436445f8` | `0x1424a3f80` | signed compact (`0x141e4c7e0`) |
 | Stack | `0x14363f6e8` | `0x1423fb5f0` | u16 stack size (§4a) |
@@ -80,7 +82,17 @@ The blueprint wing reader `0x1424c1bb0` takes a u8 job count << 1 / revealed bit
 per job, u8 crew count and one HeistNPCs row per crew slot (0xff: unassigned), then u8 room count and one packed
 u8 HeistChestRewardTypes row << 1 / revealed bit0 per room.
 Escape routes are room row 0 and carry the same reveal bit.
-The native writer `0x1424c2140` reproduces this layout; each in-memory wing is 0x50 bytes.
+For ordinary contracts, `0x141f430c0` skips reward rows whose mode at +0x50 (`__col11`) is 2 in Standard or
+1 in Ruthless before rolling by weight. Blueprints carry explicit rooms. The server applies that filter when
+rolling new rooms and retains the supplied rows on reveal and reload. Reward models can require a different
+job from the room door. Prefer an exact model on an eligible signed
+job, testing the door job first and then the remaining jobs in wing order. Use a generic model only as fallback.
+The native writer `0x1424c2140` reproduces this layout. Each in-memory wing is 0x50 bytes.
+
+The first click on a Grand Heist target sets `HeistRewardDisplay.OpenAttempts` to 1. A rebuilt case
+needs that count and the original item. The second click reserves the target for the leader and starts
+lockdown unless a crew bonus prevents the alarm. Each player's chest items become secure separately
+at the ladder. Claiming the target and collecting it on escape are separate steps.
 
 Minimal item the server sends: flags 0, Base with only the visual identity, Mods identified and normal with no mods.
 
@@ -279,7 +291,8 @@ rows over later website data when modifier values differ by game version.
 ### Ordinary random affixes
 
 `ItemRolls.cs`. An affix can roll when its Mods.dat row has the base's BaseItemTypes **ModDomain** (1 items, flasks
-their own), GenerationType 1 (prefix) or 2 (suffix), Level at most the item level, is not essence-only, and has a
+their own), GenerationType 1 (prefix) or 2 (suffix), Level at most the item level, is not essence-only, is not a
+battle royale row (Id containing `Royale`: `ModCatalog` gives those no spawn weights), and has a
 weight above 0 for the item's **tags**: the first of its SpawnWeight tags the item has gives the weight, the first
 matching GenerationWeight tag multiplies it by weight / 100. An item's tags are the `tag = "…"` lines of the Base
 sections along its `.it` chain (`ot_components.py --items` writes them to `data/item-types.json` as `tags`)
@@ -560,6 +573,17 @@ from another Kalandra's Touch, an empty or inactive slot, sockets or socketed ge
 102, no opposite slot). The item and its tooltip are unchanged on the wire; whether the client draws the reflected
 lines itself is not checked.
 
+**Left and right ring slot stats** (`ItemStatAliases.RingSlotStats`, Progression's equipment sum): a
+`local_left_ring_slot_*` stat counts only on a ring in Ring1 and a `local_right_ring_slot_*` stat only in Ring2, as
+the stat its description names ("Left ring slot: +{0} to maximum Energy Shield" adds `base_maximum_energy_shield`).
+Shavronne's Revelation: left no Energy Shield recharge or regeneration, flat and increased mana regeneration,
+maximum mana, Energy Shield and (mutated) Evasion; right no mana regeneration, Energy Shield regeneration per
+minute %, maximum mana, Energy Shield and (mutated) Armour. Anticipation's rapid fire count and Shockwave's added
+cooldown use the same table. The third ring slot gets neither side. A Kalandra's Touch in Ring1 or Ring2 gives its own
+slot's stats of the ring it reflects, as the Polaric Devastation and reflect readers do (retail not checked). Not
+mapped yet: the Kalandra `Reflected*ImplicitK1`-`K5` ring implicits and the spell projectile fork/chain ring-slot
+stats. The stat sources cache keys which item is in each ring slot, so moving a ring between the slots rebuilds the sum.
+
 Skin of the Loyal gets six linked random-colour sockets, and the 3.29 hidden no-white-socket property is on it and on
 Dialla's Malefaction. Fixed "Has X Sockets" counts (Loreweave, Voidfletcher, The Squire, crests and hats) and Malachai's
 all-white Unset Ring socket are generated from the unique rows too; their link groups use the Jeweller's approximation.
@@ -732,8 +756,8 @@ All senders sit together at `0x142165c70`… and queue through `0x1421752b0`.
 |---|---|---|---|---|
 | 0x28 | 13 | `0x1435ca008` / `0x141fa7730` | click on an item: pick it up. u32 inventory id **with HNC side-channel bits 21-29** (mask `0xc01fffff`, reader `0x141fa78d0`), u32 item id, u8 (3), u8, u8 | 0xbf remove from the inventory, 0xbf add to the cursor (row 12) at (0, 0) |
 | 0x2a | 18 | `0x1435ca128` / `0x141f967a0` | put the held item down: u32 inventory id, u32 x, u32 y (0, 0 for equipment), u8 Shift (1: one of a held stack, §4a), u8 (3), u8, u8. Sent for a click while holding on a cell; a click on an item sends 0x4a | 0xbf target (remove the displaced item, add the held one), 0xbf cursor (remove the held one, add the displaced one) |
-| 0x30 | 16 | `0x1435cb270` / `0x141f96f40` | put the held gem into a socket: u32 inventory id, u32 item id, u32 socket index, u8, u8 | 0xbf cursor, 0xbf replacing the item |
-| 0x2f | 17 | — | take a socketed gem onto the empty cursor: u32 inventory id, u32 item id, u32 socket index, 3 bytes | 0xbf replacing the item, 0xbf cursor |
+| 0x30 | 16 | `0x1435cb270` / `0x141f96f40` | put the held gem into a socket: u32 inventory id, u32 item id, u32 socket index, u8, u8 (the inventory can be a stash tab's while the stash is open) | 0xbf cursor, 0xbf replacing the item |
+| 0x2f | 17 | — | take a socketed gem onto the empty cursor: u32 inventory id, u32 item id, u32 socket index, 3 bytes (a stash tab's inventory too) | 0xbf replacing the item, 0xbf cursor (for a stash tab the cursor first, as retail) |
 | 0x31 | 14 | not traced | the **"+"** on a socketed gem ([19](19-gems.md) §4): u32 inventory id, u32 item id, u32 socket index | 0xbf replacing the item with the experience at the next level's threshold (the client derives the level), the 0x20 Actor update |
 | 0xd7 | 15 | not traced | a right-click on a socketed gem toggles its **level lock** ([19](19-gems.md) §4): u32 inventory id, u32 item id, u32 socket index, u8 locked | 0xbf replacing the item with SkillGem +0x10 bit 2 set or cleared |
 | 0x29 | 2 | `0x1431768d8` (id only), sender `0x140117ee0` | drop the held item into the world | 0xbf cursor, then a WorldItem (§5) |
@@ -821,12 +845,20 @@ tables; it changes nothing itself, the server's 0xbf does.
 - **One of the held stack** (Shift + click while holding): 0x2a with its first flag byte 1 puts one into an empty cell
   as a new item; 0x4a with flag bit 2 adds one to a stack of its type (refused on anything else). The rest stays held.
 - **Split** (Shift + click on a stack, then the split window's amount): C→S 0x7c. The stack shrinks in place and the
-  split-off part is held as a new item (`PlayerInventories.Split`). Refused with something held, an amount of 0 or the
-  whole stack. On a stash tab the tab's stack shrinks (`AccountStash.Shrink`, written first) and the held part gets a
-  character item id.
+  split-off part is held as a new item (`PlayerInventories.Split`). Refused with something held or an amount of 0. On a
+  stash tab the tab's stack shrinks (`AccountStash.Shrink`, written first) and the held part gets a character item id.
+  Some panels' plain click on a stack also sends 0x7c, with amount = min(stack size, max stack) (the item-click handlers
+  `0x1402efca0`, `0x1402f02f0`, `0x140302c40`, `0x140308b30`, `0x140309050`; the divination card trade slot, live
+  2026-12-09): an amount of the whole stack or more on an item with a Stack component is the pick-up (the client
+  sends 0x7c only for those; anything else is refused as a split). Character rows go through the 0x28 path and its
+  guards; a stash tab's whole stack is taken by `ItemMoves.SplitFromStash` ([18](18-stash.md)).
 - **Full stacks become their item:** CurrencyItems `FullStack_BaseItemTypesKey` (28 types: 5 Scroll Fragments → a
   Scroll of Wisdom, 20 shards → their orb, 100 splinters → their Breachstone or Emblem …). A stack that reaches its max
   by a merge or an add turns into one of that item in the same cell, with the same id (`PlayerInventories.Completed`).
+  When items go in (`StackInto`: pickup, `/item`, sell and trade rewards, Ctrl+click out of the stash, Stacked Deck and
+  Ritual/Bestiary/Blight returns), that one goes onto the fullest stack of its item with room instead and the filled
+  stack's id is removed (`Stacking.Gone`, `FoldFull`); with no such stack it stays in the cell. A manual cursor merge
+  still completes in place.
 - **Adding** (`PlayerInventories.AddStacked`): items picked up from the ground into the main inventory, `/item <type>
   <count>` (count = how many, up to a full main inventory: 60 stacks; the rest is reported as no room) and the sell window's reward go onto the stacks of their type first
   (fullest first), then as new stacks of at most the max in free cells. A ground stack is picked up only when all of it
@@ -843,11 +875,13 @@ Scroll Fragments → a Scroll of Wisdom.
 WorldItem, InteractionAction (u8 0). WorldItem `0x141ea7950`: u32 a, the allocation owner (the allocated player's Player +0x188, [04](04-player-entity.md) §4.6; 0 = anyone; non-zero → one more u32, the allocation time in ms, `0x141ea7e50`), u8 (+0x50), u32
 ItemVisualIdentity HASH16 override (0 = the item's), then the item data without its length prefix. Created with 0x2bb +
 wake zone 0x1a9 at the player's estimated cell, removed with 0x2bd.
-**Party loot allocation.** The owner is the player's object id (`Player.Id`; the client also compares it with its own entity
-`+0x88`), at message byte 0x25 of the 0x2bb; the time is the milliseconds *left* when the client receives it (it adds
+**Party loot allocation.** The owner at byte 0x25 of the 0x2bb is the player's object id (`Player.Id`). The ground label
+compares it with the local Player component's allocation key, populated with that same id at player creation.
+The time is the milliseconds *left* when the client receives it (it adds
 `GetTickCount`), so a late joiner is written the current remainder. Others' labels are dimmed until it runs out, and the
 client never blocks the click: it sends 0x24 skill 0x0266 and re-sends it while the button is held, so the server refuses
 silently. S→C 0x2bc on component 3 with `u32 0, u8 0` frees the item at once (a non-zero owner does not re-arm the timer).
+Until the area frame releases a departing owner's hold, item creates and pickup use the same allocation.
 Modes, durations and which drops are held: `Modules/Core/Game/Item/PartyAllocation.cs`, `loot_constants` `party.allocation.*`.
 The WorldItem u8 at +0x50 marks a fresh drop: `0x141ea7e50` dispatches it through the client override
 `0x1415e5c50`, which permits drop audio only when non-zero. Fresh drops send 1; area replay and partial-stack
@@ -1077,9 +1111,14 @@ CoE confirms the magic/rare rarity stays and the metamod candidate rule; see
 ### Armourer's Scrap
 
 `CurrencyArmourQuality`, same handler (0x71, 0x72 with Shift). `CurrencyEffects.ArmourerScrap` adds quality based on
-item level, or 1% for unique items, up to 20%; the client shows the raised
-defences from the quality. On this server the Orb of Scouring also sets an armour piece's quality back to 0 (and so
-accepts a normal armour piece with quality). Other items, or 20%, are refused and nothing is spent.
+item level, or 1% for unique items (poewiki's Quality "Amount" formula), up to the item's maximum quality; the client
+shows the raised defences from the quality. Other items, or an item at its maximum, are refused and nothing is spent.
+
+The maximum quality (`CurrencyEffects.MaximumQualityOf`) is 20%, or the item's `local_maximum_quality_is_%` ("Maximum
+Quality is #%": Ixchel's Temptation, 200), plus every `local_maximum_quality_+` ("+#% to Maximum Quality": the Foulborn
+Emperor's Vigilance, 20; `LocalMaximumQualityImplicitE1`-`E3`, 25, are on no base). The Scrap, Whetstone, Bauble and
+Catalysts stop there, and the Tainted Catalyst rolls 1% to it (live 2026-12-10). The Tainted Scrap and Whetstone still
+roll 0-20%.
 
 ### Sacred Orb
 
@@ -1117,28 +1156,73 @@ The reloaded stash vest kept roll 9, quality 20 and its 50% local increase, disp
 ### Blacksmith's Whetstone
 
 `CurrencyWeaponQuality`, the same as Armourer's Scrap for items with a Weapon component (`CurrencyEffects.Whetstone`):
-quality based on item level, or 1% for uniques, up to 20%, Shift included; the Orb of Scouring sets quality back to 0.
+quality based on item level, or 1% for uniques, up to the maximum quality, Shift included.
 
-### Orb of Chance (2026-10-21, verified live; CoE boundary 2026-10-30)
+### Orb of Chance (2026-10-21, verified live; CoE boundary 2026-10-30; unique model 2026-12-11)
 
-`CurrencyUpgradeRandomly`, same handler (0x71, 0x72 with Shift). A server rule, not the official one (which can also
-make uniques): `CurrencyEffects.Chance` delegates to `ItemRolls.Chance`, which turns a normal weapon or armour piece
-(Weapon or Armour component) rare with a 30% chance (4-6 affixes, rare name) and magic otherwise (2-4 affixes, at most
-two prefixes and two suffixes, a server rule above the normal magic limit); the item ends identified.
-Corrupted/mirrored items, unsupported/unknown or `Unmodifiable` bases and empty pools are refused before spending.
-The CoE beta method tree has no Chance handler, so the official unique/rarity outcome remains separate work; see
-[the admission check and boundary](../re/chance-coe.md).
+`CurrencyUpgradeRandomly`, same handler (0x71, 0x72 with Shift). `OrbOfChanceUnique.Apply` first rolls against the
+base's chanceable unique pool using `chance_orb_base_unique_chance_pct * min(1, TotalWeight / poolWeightCap)` (estimated
+3.29 default `0.4%`, cap `0.406` from `loot_constants.drop_engine.unique_pool_weight_cap`, ~0.967x T5 = 0.42), selecting by
+`ItemDrops.UniqueWeight` (with T0 weights tweakable via `system_settings.unique_t0_weight_multiplier`) and ignoring
+item level and drop level. Synthesised, Fractured and Runesmithing-enchanted bases cannot roll unique.
+Crafting Bench `Action 7` ("Reroll the Rarity of a non-Unique item") and Ritual's Omen of Fortune share
+`OrbOfChanceUnique.TryRollUnique`. It preserves influences, base implicits, enchants, quality, defence roll and
+sockets, subject to fixed-socket rules. The Omen guarantees a unique on eligible bases. The bench keeps its
+Normal, Magic and Rare fallback. Other Orb outcomes use `ItemRolls.Chance`, turning a normal modifiable item
+Rare with a 30% chance (4-6 affixes, rare name) and Magic otherwise (1-2 affixes, at most one prefix and one suffix).
+The item ends identified. Corrupted, mirrored, Eldritch-implicit, unsupported, unknown and `Unmodifiable` targets
+and empty mod pools are refused before spending.
+See [the admission check and boundary](../re/chance-coe.md).
 
 ### Glassblower's Bauble
 
 `CurrencyFlaskQuality`, same handler (0x71, 0x72 with Shift). `CurrencyEffects.Glassblower` adds quality based on item
-level, or 1% for uniques, up to 20%. The Orb of Scouring makes a flask normal, removes its explicit mods and sets its
-quality back to 0, as for armour and weapons.
+level, or 1% for uniques, up to the maximum quality. The Orb of Scouring keeps a flask's quality, as for armour and
+weapons.
 
 ### Gemcutter's Prism (2026-10-22, being tested)
 
 `CurrencyGemQuality`, same handler (0x71, 0x72 with Shift). `CurrencyEffects.Gemcutter`: +1% quality on an item with a
 SkillGem component (active or support) that is not corrupted, up to 20%. Anything else is refused and nothing is spent.
+
+### Gemcutters Lens (2026-12-07)
+
+`CurrencyRerollGem`, CurrencyItems action `reroll_basic_gem`, same handler (0x71). The client text is "Changes a
+Support or Skill Gem into another of the same type / Retains Gem Level, Quality and Experience"; no drop table or
+vendor lists it. The client's target check for the action (Game.exe `sub_141F90320`) refuses an item that is not a
+gem, corrupted (error 6402) or otherwise unmodifiable, and a gem whose GemEffects tags contain GemTags row 48
+`exceptional` or row 51 `awakened` (error 0x4F2); it checks no colour and not row 29 `low_max_level`.
+`CurrencyEffects.GemcuttersLens`: an uncorrupted, unmirrored gem becomes a random other gem of the same kind (support
+or skill) and the same colour (SkillGems `GemColour`; the wiki page "Gemcutters Lens": "a Strength Skill Gem stays
+both a strength gem and a skill gem"; white gems such as Portal become another white gem) as its normal variant, from
+the gems a player can obtain (`GemSources.DropPool`: quest rewards, vendors, drops; no Graft skills such as Falling
+Crystals, item-granted, legacy or placeholder rows) minus Vaal (always corrupted), Awakened and exceptional ones, one
+per name (of same-name twins the row the vendor sells, `ItemCatalog.IsLegacyGemTwin`). A gem outside that pool (a
+Graft, Vaal, Awakened or exceptional gem) is refused. Quality is kept and so is the level, capped at the new gem's
+maximum (a level 7 Fireball can become Brand Recall level 6); the experience is kept when it gives that level in the
+new gem, otherwise it becomes that level's threshold. Anything else is refused and nothing is spent. A Transfigured
+gem is taken as its base gem (the result is a normal variant). The result follows the character's league like its gem
+drops: a gem `LeagueRules.AllowsGemBase` refuses (Ruthless: the movement gems such as Dash and Phase Run, Venom Gyre,
+Item Rarity Support) is never rolled, and the Lens is refused when no gem is left. In the real game Ruthless has no
+Lens source (poewiki: the Lens only comes from Tora's Research crafting bench; Ruthless disables the bench and Tora's
+Research reward there is a chest of Domination Scarabs), so this keeps a Lens brought in another way from making a gem
+the league does not allow. Unknown: the server's real output pool (the client only checks the input); what the next
+Lens does after a cap (here the capped level is kept: that Brand Recall turned into another blue gem stays level 6);
+the Lens has no natural source yet.
+
+### Veiled Scarab (2026-12-07)
+
+`Metadata/Items/Currency/CurrencyStackedScarab`, CurrencyItems action `create_random_scarab`, text "Right Click to
+reveal a random Scarab". Its CurrencyUseType is 1, the Stacked Deck's, so it opens on the deck's path (inventory and
+stash use): one item per click, the result onto the cursor (or the inventory when the cursor is busy). The client
+(`0x140312a40`) sends the Ctrl / Shift flag (C→S 0x57) only for the Stacked Deck
+(`Metadata/Items/DivinationCards/DivinationCardDeck`); a Veiled Scarab right-click goes out as the generic use (C→S
+0x58, no flag), so Ctrl or Shift + right-click opens it like a plain right-click. The scarab is one draw from the
+player's league scarab drop pool (`ItemDrops.Scarab`, see [drop data](../dev/drop-data-schema.md)), stack size 1. The
+"drew a card" chat line (ClientString 8009) names divination cards, so a revealed scarab sends none. Sold to a vendor,
+each Veiled Scarab is one random scarab too (poewiki; [vendor recipes](24-vendor-recipes.md)), drawn from the same
+league pool, as the three-scarab recipe is; the offer shows "A random Scarab" and the scarab is drawn on accept.
+Unknown: the real reveal weights (the scarab drop weights stand in).
 
 ### Fracturing Orb (2026-10-21, verified live; rules rechecked 2026-10-30)
 
@@ -1162,9 +1246,9 @@ See [the game rules](../re/fracturing-mirror-mechanics.md).
 `CurrencyDuplicate`, same 0x71 / 0x72 messages (`UseItemOn`). Non-unique equipment, flasks and maps of tiers 1–16
 are eligible. Flask/map admission extends the native equipment-class rule; map tiers come from `MapKeys` or `Maps`.
 The target must be neither corrupted nor mirrored, on a supported non-`Unmodifiable` base with `Mods`.
-It is copied with every property (mods and values, fractured mods, quality, sockets, links, socketed gems, rarity,
-identification and name); the copy is **mirrored** and goes onto the cursor (S→C 0xbf on the cursor inventory) for
-the player to place, the original stays unchanged. A held item, a corrupted or mirrored target, a unique item, a
+The copy keeps the item's mods and values, fractured mods, quality, socket colours and links, rarity, identification
+and name. Its sockets are empty; socketed gems stay in the original. The **mirrored** copy goes onto the cursor
+(S→C 0xbf on the cursor inventory) for the player to place. A held item, a corrupted or mirrored target, a unique item, a
 different item class (including jewels and currency), a map outside tiers 1–16, an unmodifiable base or an item without mods is refused and
 nothing is spent. A mirrored item takes no currency at all, including a Scroll of Wisdom; Reflective Oil is not
 modelled. The Mirror and the target can each be in a stash tab (`ItemMoves.Use`, the copy as its held item): 0xbf on the
@@ -1173,6 +1257,35 @@ Mirror's tab or inventory, then on the cursor; the target's place gets none.
 `Item.Mirrored` (saved) is sent as the Mods component's u16 flags bit 1 (`+0x2df`, a plain bool with no data after
 it): the client's crafting check refuses an item with it (`0x141d6c62b`); the tooltip shows
 "Mirrored". See [the game rules](../re/fracturing-mirror-mechanics.md).
+
+### Reflecting Mist (2026-12-09)
+
+`Metadata/Items/Currency/ReflectiveMist` (`reflect_jewelry`), same 0x71 / 0x72 messages. After the generic checks
+(worn, unidentified, mirrored/corrupted state), `ReflectRefusal` follows the client's own check order (3.29.3d
+`0x141f8f850` then `0x141fcf210`), each with its `ItemError`: veiled mod,
+not a ring/amulet or no mods, unidentified, unmodifiable, vestigial (0x11D1, server-side: the client's Mist check
+does not test it), corrupted, mirrored, synthesised, influenced, not rare,
+has sockets, base cannot be mirrored. Fractured items are allowed (poewiki). The target becomes two **mirrored**
+copies: one multiplier per use, 130–160% in 1% steps, applied to every explicit mod with a scalable stat as
+`sign × floor(|value| × multiplier)`; each scaled mod is positive on one copy and negative on the other, where a
+mod with an `...Inverted` row in `Mods` uses that row (same values) instead of negated values. Unscalable mods stay
+on both copies unchanged. How many mods each copy gets positive is estimated from players' samples (the wiki only
+says "heavily skewed against a fully negative/positive result"): an even split ~92.5%, then 4.5 / 2.5 / 0.5% further
+from even. The target stays in place as one copy; the other goes onto the cursor, and the use is refused while
+something is held (as with the Mirror of Kalandra). Order, as a current retail client sends it (ids there 0x232 /
+0x270 / 0xc5): 0x225 effect, 0x263 used, 0xbf on the target's inventory (target and Mist replaced), then one server
+frame later 0xbf on the cursor (inventory 0x0d) adding the copy at 0,0; ours sends it a frame of real time later
+on the area's frame context (not an area timer, which a pause stops while the use's handling blocks the resume). The
+3.29.3d client holds the
+copy: clicking an empty cell places it (robot 2026-12-09).
+Retail's 0x225 seventh u32 is the target's ItemVisualIdentity HASH16 (0xf71f `Amulet8`, 0xfbe2 `Ring5` in the
+capture); ours sends 0. With the target in a stash tab the order is the same (robot 2026-12-11). A Hinekora's Lock on
+the target
+previews the kept copy, and both copies lose the Lock state. Only the copy is drawn flipped: the kept half also has
+Mods flag bit 3 `disable_mirrored_visuals` (retail: kept half flags `0x000a`, cursor copy `0x0002`; the client
+flips the art only for mirrored and not bit 3, `0x141572510`), saved in the item's content data
+(`MirroredVisualsDisabled`). The Base component's u8 +0xc0 also differs on retail (0x35 on the original and kept
+half, 0x01 on the copy); ours sends 0 on every item, meaning unknown.
 
 ### Hinekora's Lock (2026-10-31, server rules verified live)
 
@@ -1191,8 +1304,9 @@ u16 0x029d, u16 key (BE, the client's +0xe1fa counter), u32 currency inventory, 
 u32 target inventory, u32 target item (all BE)
 ```
 
-Captured: `029C 0001 00000001 0000054D 00000001 0000054F` = key 1, Orb of Alchemy 1357 on wand 1359. Sender
-`0x142173fa0`, reader `0x141fa52d0`; it only sends when both inventories are the player inventory (`client+0xc9d0`).
+Captured: `029D 0001 00000001 0000054D 00000001 0000054F` = key 1, Orb of Alchemy 1357 on wand 1359. Sender
+`0x142173fa0`, reader `0x141fa52d0`. The currency can be in a stash tab: `029D 0002 00000807 4000002B 00000001
+40000051` came from an orb in stash inventory 0x807 (live 2026-12-11).
 The client sends 0x71 immediately after the 0x29d on the same use: 0x29d asks for the preview, 0x71 is the commit.
 The currency and the target are looked up as for 0x71 (`Game.Locate`), so either can be in a stash tab.
 
@@ -1208,6 +1322,13 @@ The 0x71 commit uses the preview stored for the matching key/currency/target/see
 `seed ^ currencyTypeHash` result), clears the flag and seed, consumes the currency and sends the normal 0xbf. The
 preview item and the committed item are byte-for-byte the same payload. Bench, Harvest, essence and every successful
 currency clear the state; a refused modification keeps it.
+
+An Awakener's Orb asks with **C→S 0x029e** (28 bytes: key, the currency, then the donor and the target, each an
+inventory and an item id; live 2026-12-11). The preview is the awakened target from its Lock seed, and the 0x73 use
+commits that item only while the orb, donor and target are unchanged in their original inventories. This preview
+is separate from a single-item use (`AwakenersOrb.cs`). A Shift-held currency whose stack is
+used up asks with **C→S 0x029f** by type (25 bytes, live 2026-12-11, [Hinekora's Lock](../re/hinekora-lock.md));
+the server previews from a stack of that type.
 
 The client's preview popup is the item popup's foresight element (`HinekoraForesightPopupIcon`,
 `HinekorasLockFutureSight`). The item popup's controller sends 0x29d when a currency is used in use mode on a
@@ -1245,7 +1366,7 @@ brick's "much lower" chance and the chance to keep the base's implicit have no p
   fizzles to no-change when none exist, giving socketless gear an effective 50% no-change rate); a weighted
   `GenerationType = 5` (`Domain = 1`, `Level <= ilvl <= MaxLevel`) corrupted implicit (replacing one random existing
   implicit when Eldritch implicits are present, otherwise replacing implicits); or bricking into a 6-affix corrupted
-  rare (respecting base affix caps, preserving fractured mods, restoring base artwork and clearing unique hidden mods,
+  rare (respecting base affix caps, preserving fractured mods, keeping a unique's artwork (saved: `CharacterSaves.ToSaved` keeps the art of corrupted items) and clearing its hidden mods,
   with freshly rolled sockets/links and a 1/36 chance for maximum sockets fully linked when no gems are socketed).
 - **Maps and MapKeys** (normal, magic, rare and unique): non-unique maps roll four equal outcomes (poewiki Vaal Orb) —
   corrupted only; one added map corruption implicit (domain 5, `GenerationType = 5`, weighted by the map's own implicit
@@ -1287,6 +1408,25 @@ not 3.29's. The Temple area that holds them is not implemented, so they are reac
 destroyed target leaves with the currency in one save (`ItemMoves.UseAndDestroy`); Hinekora's Lock refuses to foresee a
 destruction.
 
+The Volatile Vaal Orb (`CurrencyHellscapeModValues`, `reroll_mod_values_outside_ranges_hellscape`) is
+`VaalCorruption.VolatileCorrupt`, after poewiki and the 3.28.0 to 3.29.0 patch notes.
+An uncorrupted unique weapon, armour, jewellery or quiver is destroyed 50% of the time.
+Otherwise its explicit values are rerolled as a Divine Orb rerolls them, and each explicit mod is then multiplied by its
+own 0.78-1.22 (0.01 steps), rounded to the nearest integer.
+Only stats with `Stats.IsScalable` on mods without `Mods.IsUnscalable` change, so flags and counts such as Loreweave's
+maximum resistance stay in range.
+Since 3.29 an item with no such mod is still taken.
+A corrupted unique that can be modified while corrupted (Hands of the High Templar) takes it like other currency
+(poewiki "Corrupted"); afterwards a Divine Orb on it rerolls the values back into their normal ranges.
+Catalyst quality and Heist enchantments scale the stored values afterwards, rounded down, as poewiki describes.
+Its `CurrencyUseEffects` burst (the Temple's `CurrencyEffect_IncursionSuperCorruption.bk2`) plays only on a destruction
+(a player's retail observation); a kept item changes without it.
+A non-unique target gets ItemErrorTargetNotUnique; the other refusals are the Vaal Orb's.
+[ESTIMATE: halves round away from zero, and unique jewels and flasks are refused; no source names either.]
+Live (2026-12-08): 29 uses gave 14 destructions, and every refusal spent nothing.
+A server-side sweep of all 1,386 uniques, 40 uses each, accepted every equipment class and found no value outside the
+scaled ranges.
+
 ### Eldritch Ichors and Embers (2026-10-30)
 
 `CurrencyEldritchIchor1..4` (Lesser, Greater, Grand, Exceptional), same 0x71/0x72 handler.
@@ -1296,8 +1436,11 @@ except Searing Exarch ones; explicit affixes, quality, sockets, links, rarity an
 The tier selects the `...EldritchImplicitN` row, including the Unique/Pinnacle Presence variants where the base allows.
 Uniques, corrupted/mirrored items, influenced items, non-armour classes and unsupported/unmodifiable bases are refused
 before spending.
-The item stores the implicit in its normal implicit list; a separate Eldritch dominance/influence state and the
-Orb of Conflict are not modelled.
+The item stores the implicit in its normal implicit list; no separate dominance state is stored.
+The dominant influence is the implicit of the higher tier;
+the Eldritch orbs below and the **Orb of Conflict** read it from the tiers.
+Conflict raises one implicit a tier and lowers the other; equal tiers are 50/50 and each tier of difference adds 11%
+to the lower one rising (at most 94% at 5 against 1), as the wiki says; a 6/6 pair is refused.
 The four `CurrencyEldritchEmber1..4` are the Searing Exarch mirror: `CurrencyEffects.EldritchEmber` adds the tier's
 Exarch implicit and replaces every other implicit except Eater of Worlds ones, with the same classes, rarity and
 admission.
@@ -1362,18 +1505,42 @@ item overrides remain open. No extracted-data changes are required.
 
 ### Ancient Orb, chisels and the Eldritch rerolls (2026-11-05; local rules)
 
-- **Ancient Orb** reforges an uncorrupted unique piece of equipment as another unique of its item class and inventory
-  size, by the uniques' drop weights, keeping item level, quality, sockets and links; no corrupted or Replica results
-  (`UniqueCatalog.Reforge`).
+- **Ancient Orb** reforges an uncorrupted unique piece of equipment (not a jewel, flask or map, poewiki: since 3.20) as
+  another unique of its item class and inventory size, never one of the same name (3.29), by the uniques' drop weights
+  (estimates); no corrupted or Replica results (`UniqueCatalog.Reforge`). A unique is a result only up to the item's
+  level, counted as at least 40 (poewiki: an item level 2 tower shield rolls only Lycosidae, Trolltimber Spire and
+  Titucius' Span). Only the item level is kept: quality becomes 0, and sockets, links and the defence roll are rolled
+  as on a drop of that level (poewiki; a player's retail report, 2026-12-11: quality 0, new sockets can come linked).
+  An item with a socketed gem is refused, our own rule so no gem is lost. A vestigial unique, which takes no other
+  currency, becomes a regular unique without the vestigial flag (poewiki).
 - **Cartographer's Chisel** and Maven's Chisel reach the map-quality effect through their `CurrencyItems.Action`
-  (`add_map_alt_quality`): 20% of the map's AlternateQualityTypes row (`CurrencyEffects.Chisel`/`TryAction`).
+  (`add_map_alt_quality`): 20% of the map's AlternateQualityTypes row (`CurrencyEffects.Chisel`/`TryAction`), on any
+  tier and rarity since 3.28 (poewiki), unique maps included (live 2026-12-11).
 - **Eldritch Chaos and Eldritch Exalted Orbs** reroll or add to a rare's explicits as Chaos/Exalted do, only on an
   item carrying an Eater of Worlds or Searing Exarch implicit, which stays. The **Eldritch Orb of Annulment** is an
   Annulment under the same condition.
+  All three act only on the dominant side (Exarch: prefixes, Eater: suffixes, per the `CurrencyItems` text): Chaos keeps
+  the other side's explicits and, unlike the other two, ignores "Prefixes/Suffixes Cannot Be Changed" (poewiki.net,
+  Metamod); equal tiers are refused before spending.
 - **Orb of Unmaking**, used from the bag (C→S 0x58), grants one Atlas passive respec point and is consumed
   (CurrencyItems "Grants an atlas passive skill refund point"; [15](15-progression.md) §2).
-- **Orb of Binding** turns a normal uncorrupted weapon or armour piece that can hold four sockets into a rare (as
-  Alchemy) with four linked sockets coloured from the base's requirements.
+- **Orb of Binding** checks the item (normal, not corrupted or mirrored, no socketed gem), rolls it rare as an Orb of
+  Alchemy (so no flask), then gives a weapon or armour piece up to four linked sockets: existing sockets keep their
+  colour and added ones are White. Anything else the Alchemy takes (maps, logbooks, rings, amulets, belts, jewels,
+  cluster jewels) keeps its sockets as they are (an Unset Ring keeps its one). The White sockets, the items taken and
+  the refusals follow a player's retail report (2026-12-11).
+  The cap is the base's socket capacity plus the item's local maximum-sockets stat; the item-level socket limit does
+  not apply (it works below item level 25).
+- **Tempering and Tailoring Orbs** (Heist module) add or replace a weapon or body armour Heist enchant: an equally
+  likely row of `WeaponEnchantmentHeist*`/`ArmourEnchantmentHeist*` (no weights) up to the item level, never the
+  White-socket or all-sockets-one-colour ones (3.29).
+  The socket enchants act on the sockets (-3 maximum sockets drops the sockets above the limit, all linked, no colour)
+  and the socket orbs and the crafting bench honour them; the Ritual omens (Jeweller, Trichromatism) and the Vaal
+  reroll do not yet.
+- **Refracting Fog** (Delirium module) rerolls a cluster jewel's small-passive theme among those of its size, the
+  current one included (a 3.28 Fog can leave the theme unchanged); the passive count, sockets and every affix stay.
+  A later Exalted Orb, Orb of Augmentation or Regal Orb rolls notables of the new theme, so a Fogged jewel can carry
+  notables of two themes.
 - **Tainted currency** (Chaos, Exalted, Chromatic, Fusing, Jeweller's, Armourer's Scrap, Blacksmith's Whetstone)
   applies only to a corrupted item, which stays corrupted (the client's `CurrencyItems` descriptions): Chaos rerolls
   or strips every non-fractured explicit (rarity drops as far as the fractured mods allow), Exalted adds or removes
@@ -1752,12 +1919,18 @@ created during its effect keeps its increased damage taken for enemies on it, wi
 per target at the hit (`Game.GroundCritical`, computed with Rational Doctrine's profane increase); Cinderswallow Urn's
 ignites during the effect retain damage taken individually until they end, and a corpse the player consumes while still
 ignited recharges it (paid by the flask-charge loop); Rumi's block adds before increased block; Stormblood lets a critical strike's every damage
-type count for shock, chill, freeze, sap and brittle (the Replica Rumi's Petrified is not modelled); the
+type count for shock, chill, freeze, sap and brittle; Replica Rumi's Petrified sets action speed to 0 during the
+effect (an action-speed floor lifts it) with the flask_petrification buff; Starlight Chalice inflicts Fire, Cold and
+Lightning Exposure on nearby enemies on use; the
 ailment, stun and curse ones (avoid, reduced effect or duration on you, immunities, "chance to Freeze, Shock and
 Ignite", stun recovery) reach the character panel only; life and energy shield leech are not applied (leech is not
 modelled).
-Oriath's End scales through the secondary-damage path, but its explosions still use the shared fixed radius and art
-and do not apply ailments.
+Oriath's End scales through the secondary-damage path; its explosions use the shared kill-explosion radius and art
+and apply no elemental ailments, as in the official client (checked live).
+A unique flask also shows its own BuffDefinitions rows beside the base flask's buff (`Game.UniqueFlaskBuffRows`): the
+visible row named after the unique (Words wordlist 6, "The " dropped for Overflowing Chalice), and for Vessel of Vinktar's
+per-mod rows, Lavianga's Cup (Lavianga's Spirit), Zealot's Oath, Eldritch Battery and Rumi's Concoction on Replica Rumi's
+Concoction, the row of its local stat. No client table links them; no capture shows what retail sends.
 Cinderswallow's damage-taken qualifier through ignite proliferation remains unverified.
 
 With `flasks_apply_to_your_linked_targets` (Paladin's Field Medicine), a non-unique utility flask also puts its buff
@@ -1944,8 +2117,12 @@ Measured with the official 3.29.3b client (2026-11-05), the radius is a fixed 25
 and 24.35 cells) and increased area of effect does not extend it; an earlier version used 20 cells scaled by area.
 The explosion consumes the corpse (0x2bd at once; on the official client the corpse went 0-6 ms after the death) and
 plays the native `HolyExplosion` art (MiscAnimated 2877, `Metadata/Effects/Spells/holy_explode/holy_explode.ao`) for two
-seconds. Not modelled: the chance-based and conditional (ignited, shocked, bleeding) variants and secondary damage's
-scaling by global physical or area damage.
+seconds. Hinekora, Death's Fury's explosion deals 250% of the monster's maximum life as fire damage and plays
+`DetonateDead2Blast` (MiscAnimated 1759, `Metadata/Effects/Spells/detonate_dead_v2/blast.ao`) instead, with the ring of
+`DetonateDead2BlastScalable` (1761, `blast_scalable.ao`) at the explosion's radius; a recording of the official game
+(2026-11-23) shows both. Its radius is larger than the others' (poewiki gives no number): 35 cells, chosen by eye. Not
+modelled: the chance-based and conditional (ignited, shocked, bleeding) variants and secondary damage's scaling by
+global physical or area damage.
 The Eater of Worlds body-armour implicits "1% less Damage Taken per X Strength/Dexterity/Intelligence" reduce hits,
 ignite and other damage over time taken as a final multiplier (`IncomingResourceDefences.cs`, `IncomingDamage.cs`).
 

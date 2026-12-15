@@ -117,6 +117,8 @@ public sealed class CurrencyExchangeModule : IModule
             await PlayerOf(player).Tell("The Currency Exchange unlocks in Act 6 (Lioneye's Watch).");
             return true;
         }
+        if (opcode is Wire.PlaceOrderId or Wire.CloseOrderId or Wire.ClaimId
+            && (player.ModuleWindow != Window || player.Closed || player.LeavingArea || player.PlayerLife == 0)) return true;
         await run(PlayerOf(player), bytes);
         return true;
     });
@@ -189,7 +191,9 @@ public sealed class CurrencyExchangeModule : IModule
 
     const string BaselineLeague = "Baseline";
 
-    ExchangeRates BaselineRates(ExchangeItems items)
+    /// <summary>The built-in baseline price of every exchange item, built once; the fallback for rates files that do
+    /// not price an item (see <see cref="WithUnpricedAtBaseline"/>).</summary>
+    Dictionary<string, ExchangePrice> BaselinePricesOf(ExchangeItems items)
     {
         lock (_ratesLock)
         {
@@ -208,11 +212,20 @@ public sealed class CurrencyExchangeModule : IModule
                 }
                 _baselinePrices = prices;
             }
+            return _baselinePrices;
+        }
+    }
+
+    ExchangeRates BaselineRates(ExchangeItems items)
+    {
+        var prices = BaselinePricesOf(items);
+        lock (_ratesLock)
+        {
             long hour = ExchangeRates.QuantizeHour(Now);
             return new ExchangeRates(hour, BaselineLeague, new Dictionary<string, Dictionary<string, ExchangePrice>>(StringComparer.Ordinal)
             {
-                [ExchangeRates.Standard] = _baselinePrices,
-                [BaselineLeague] = _baselinePrices,
+                [ExchangeRates.Standard] = prices,
+                [BaselineLeague] = prices,
             }, Hours: 1);
         }
     }
@@ -252,8 +265,20 @@ public sealed class CurrencyExchangeModule : IModule
         if (rates.Current != BaselineLeague && Now - rates.SourceHour > options.MaxRateAgeDays * 86400) return null;
         var league = player.League == ExchangeRates.Standard ? options.StandardPrices : options.LeaguePrices;
         return rates.Prices(league == ExchangeRatesLeague.Standard) is { } prices
-            ? new(rates, prices, hash => items.ByHash.TryGetValue(hash, out var row) ? row.Id : null, options.SpreadScale, options.VolumeShare,
+            ? new(rates, WithUnpricedAtBaseline(items, prices), hash => items.ByHash.TryGetValue(hash, out var row) ? row.Id : null, options.SpreadScale, options.VolumeShare,
                 options.PatientRange, options.PatientSpeed, options.CatchUpHours) : null;
+    }
+
+    /// <summary>The digests only price what the live league trades, which leaves
+    /// items of this client's exchange with no market at all (the 3.29 scarab families, the shard currencies; live 2026-12-01,
+    /// a Horned Scarab of Glittering): those trade at the built-in baseline.</summary>
+    Dictionary<string, ExchangePrice> WithUnpricedAtBaseline(ExchangeItems items, Dictionary<string, ExchangePrice> prices)
+    {
+        var baseline = BaselinePricesOf(items);
+        if (baseline.All(p => prices.ContainsKey(p.Key))) return prices;
+        var merged = new Dictionary<string, ExchangePrice>(prices, StringComparer.Ordinal);
+        foreach (var price in baseline) merged.TryAdd(price.Key, price.Value);
+        return merged;
     }
 
     ExchangeBook BookOf(IPlayer player) => ExchangeBook.Parse(WorldOf(player).AccountData.Get(SaveKey));
@@ -283,12 +308,25 @@ public sealed class CurrencyExchangeModule : IModule
             $"0x02e9 {orders.Count} Currency Exchange orders");
     }
 
-    /// <summary>The table's fee by the option: gold per item, or for a cheap item items per gold, which a dearer fee makes fewer.</summary>
-    static uint FeeOf(ExchangeItems.Row row) =>
-        (uint)Math.Max(1, Math.Round(row.ItemsPerGold ? row.Fee / Math.Max(Options.GoldFee, .01) : row.Fee * Options.GoldFee));
+    static readonly string[] CurrencyExchangeFeeInputs = ["base_fee", "gold_fee", "items_per_gold"];
 
-    Task SendFee(IPlayer player, uint item) => ItemsOf(player).ByHash.TryGetValue(item, out var row)
-        ? player.Send(Wire.Fee(item, FeeOf(row), row.ItemsPerGold), $"0x02f7 gold fee of {row.Id}: {FeeOf(row)}") : Task.CompletedTask;
+    /// <summary>The table's fee by the option: gold per item, or for a cheap item items per gold, which a dearer fee makes fewer.</summary>
+    static uint FeeOf(IPlayer player, ExchangeItems.Row row)
+    {
+        double multiplier = Options.GoldFee;
+        double fee = Math.Max(1, Math.Round(row.ItemsPerGold ? row.Fee / Math.Max(multiplier, .01) : row.Fee * multiplier));
+        if (Quantities.HasOverrides)
+            fee = Quantities.OfDouble("currency_exchange_gold_fee", fee, CurrencyExchangeFeeInputs,
+                [row.Fee, multiplier, row.ItemsPerGold ? 1 : 0], LeagueFor(PlayerOf(player)));
+        return (uint)Math.Clamp(fee, 1, uint.MaxValue);
+    }
+
+    Task SendFee(IPlayer player, uint item)
+    {
+        if (!ItemsOf(player).ByHash.TryGetValue(item, out var row)) return Task.CompletedTask;
+        uint fee = FeeOf(player, row);
+        return player.Send(Wire.Fee(item, fee, row.ItemsPerGold), $"0x02f7 gold fee of {row.Id}: {fee}");
+    }
 
     Task SendPartners(IPlayer player, uint item)
     {
@@ -333,7 +371,7 @@ public sealed class CurrencyExchangeModule : IModule
             await player.Tell("Currency Exchange: maximum number of active orders reached.");
             return;
         }
-        ulong fee = FeeOf(want), gold = want.ItemsPerGold ? (request.WantCount + fee - 1) / fee : request.WantCount * fee;
+        ulong fee = FeeOf(player, want), gold = want.ItemsPerGold ? (request.WantCount + fee - 1) / fee : request.WantCount * fee;
         if (gold > uint.MaxValue)
         {
             await player.Send(Wire.Error(Wire.ErrorGenericOrderFailure), "0x02f9 Currency Exchange gold fee overflow");

@@ -37,9 +37,18 @@ public static class FlaskCharges
     public static double KillCharges(MonsterRarity rarity, ModCatalog mods) =>
         KillCharges(rarity, mods, 0);
 
-    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct) =>
-        KillBase * (100 + (rarity == MonsterRarity.Normal ? 0 : RarityIncrease(rarity, mods))) / 100.0
-            * Math.Max(0, 100.0 + grantedPct) / 100.0;
+    static readonly string[] s_flaskKillChargesInputs = ["kill_base", "rarity_increase", "granted_pct"];
+    static readonly string[] s_flaskChargeGainMultiplierInputs = ["character_gained", "area_increase", "local_added"];
+    static readonly string[] s_flaskMaxChargesInputs = ["base_max", "local_extra"];
+    static readonly string[] s_flaskChargesPerUseInputs = ["base_used", "local_used", "character_used"];
+
+    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct)
+    {
+        int rarityIncrease = rarity == MonsterRarity.Normal ? 0 : RarityIncrease(rarity, mods);
+        double code = KillBase * (100 + rarityIncrease) / 100.0 * Math.Max(0, 100.0 + grantedPct) / 100.0;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("flask_kill_charges", code, s_flaskKillChargesInputs, [KillBase, rarityIncrease, grantedPct]);
+    }
 
     static int RarityIncrease(MonsterRarity rarity, ModCatalog mods) =>
         mods.ById($"Monster{rarity}6")?.Stats.FirstOrDefault(s => s.Id == Stat.MonsterSlainFlaskChargesGrantedPlusPct)?.Min ?? 0;
@@ -53,9 +62,15 @@ public static class FlaskCharges
 
     /// <summary>How much more a flask gains from any source: (1 + the character's flask_charges_gained_+%) × (1 + the
     /// flask's local_charges_added_+%, "increased Charge Recovery"); poewiki: these "stack multiplicatively".</summary>
-    public static double GainMultiplier(IReadOnlyDictionary<uint, int> local, Func<uint, int> character, int areaIncrease = 0) =>
-        Math.Max(0, 100.0 + character(Stat.FlaskChargesGainedPlusPct) + areaIncrease) / 100.0
-        * Math.Max(0, 100.0 + local.GetValueOrDefault(Stat.LocalChargesAddedPlusPct)) / 100.0;
+    public static double GainMultiplier(IReadOnlyDictionary<uint, int> local, Func<uint, int> character, int areaIncrease = 0)
+    {
+        int charGained = character(Stat.FlaskChargesGainedPlusPct);
+        int localAdded = local.GetValueOrDefault(Stat.LocalChargesAddedPlusPct);
+        double code = Math.Max(0, 100.0 + charGained + areaIncrease) / 100.0 * Math.Max(0, 100.0 + localAdded) / 100.0;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("flask_charge_gain_multiplier", code, s_flaskChargeGainMultiplierInputs,
+                [charGained, areaIncrease, localAdded]);
+    }
 
     /// <summary>The cooldown shared by every "gain a flask charge on critical strike" effect: 0.1 s, which the game's
     /// 0.033 s server frames make 0.132 s (poewiki); not affected by cooldown recovery.</summary>
@@ -80,11 +95,23 @@ public static class FlaskCharges
     public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, bool Full)> flasks, (int Chance, int Sure) character,
         Carry carry, double now, Func<int, int> roll)
     {
+        var adapted = new (uint Id, int Chance, int Sure, bool Full)[flasks.Count];
+        for (int i = 0; i < flasks.Count; i++)
+            adapted[i] = (flasks[i].Id, flasks[i].Chance, 0, flasks[i].Full);
+        return OnCrit(adapted, character, carry, now, roll);
+    }
+
+    public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, int Sure, bool Full)> flasks, (int Chance, int Sure) character,
+        Carry carry, double now, Func<int, int> roll)
+    {
         var gains = new Dictionary<uint, double>();
-        if (character.Chance <= 0 && character.Sure <= 0 && !flasks.Any(f => f.Chance > 0)) return gains;
+        if (character.Chance <= 0 && character.Sure <= 0 && !flasks.Any(f => f.Chance > 0 || f.Sure > 0)) return gains;
         if (!carry.TryCrit(now)) return gains;
         foreach (var f in flasks)
-            if (f.Chance > 0 && roll(100) < f.Chance) gains[f.Id] = 1;
+        {
+            if (f.Chance > 0 && roll(100) < f.Chance) gains[f.Id] = gains.GetValueOrDefault(f.Id) + 1;
+            if (f.Sure > 0) gains[f.Id] = gains.GetValueOrDefault(f.Id) + f.Sure;
+        }
         int charges = (character.Chance > 0 && roll(100) < character.Chance ? 1 : 0) + Math.Max(0, character.Sure);
         if (charges > 0 && flasks.Where(f => !f.Full).Select(f => (uint?)f.Id).FirstOrDefault() is uint id)
             gains[id] = gains.GetValueOrDefault(id) + charges;
@@ -156,12 +183,29 @@ public static class FlaskCharges
     /// maximum).</summary>
     public static Flasks.Flask Of(Flasks.Flask type, IReadOnlyDictionary<uint, int> local, Func<uint, int>? character = null)
     {
-        int perUse = (int)Math.Floor(type.ChargesPerUse * (100 + local.GetValueOrDefault(Stat.LocalChargesUsedPlusPct)) / 100.0);
-        perUse = (int)Math.Floor(perUse * (100 + (character?.Invoke(Stat.FlaskChargesUsedPlusPct) ?? 0)) / 100.0);
+        bool hasOverrides = Quantities.HasOverrides;
+        int localExtra = local.GetValueOrDefault(Stat.LocalExtraMaxCharges);
+        int maxCharges = Math.Max(1, type.MaxCharges + localExtra);
+        if (hasOverrides)
+            maxCharges = (int)Math.Clamp(Quantities.OfDouble("flask_max_charges", maxCharges, s_flaskMaxChargesInputs,
+                [type.MaxCharges, localExtra]), 1, int.MaxValue);
+        int perUse;
+        if (local.GetValueOrDefault(Stat.LocalFlaskConsumesMaxChargesOnUse) != 0)
+            perUse = maxCharges;
+        else
+        {
+            int localUsed = local.GetValueOrDefault(Stat.LocalChargesUsedPlusPct);
+            int charUsed = character?.Invoke(Stat.FlaskChargesUsedPlusPct) ?? 0;
+            perUse = (int)Math.Floor(type.ChargesPerUse * (100 + localUsed) / 100.0);
+            perUse = Math.Max(0, (int)Math.Floor(perUse * (100 + charUsed) / 100.0));
+            if (hasOverrides)
+                perUse = (int)Math.Clamp(Quantities.OfDouble("flask_charges_per_use", perUse, s_flaskChargesPerUseInputs,
+                    [type.ChargesPerUse, localUsed, charUsed]), 0, int.MaxValue);
+        }
         return type with
         {
             ChargesPerUse = Math.Max(0, perUse),
-            MaxCharges = Math.Max(1, type.MaxCharges + local.GetValueOrDefault(Stat.LocalExtraMaxCharges)),
+            MaxCharges = maxCharges,
         };
     }
 }

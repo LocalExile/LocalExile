@@ -74,6 +74,9 @@ public static partial class Game
         public readonly Dictionary<ushort, SupportedGem> Supported = [];
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
+        internal SkillSourceSnapshot? SkillSources;
+        internal Dictionary<uint, int>? GemSources;
+        internal long GemSourcesAt;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
         internal PlayerInventories? GemsItems;
@@ -118,6 +121,18 @@ public static partial class Game
     public static SkillBuildScope? BuildScopeOf(Player player) =>
         StatsScope.Value is { Active: true } scope && ReferenceEquals(scope.Player, player) ? scope : null;
 
+    internal static void RemoveLocalThresholdBonuses(List<(uint Key, int Value)> stats, IReadOnlyDictionary<uint, int> bonuses)
+    {
+        // Only full wire snapshots need this adjustment. Skill calculations retain the entire projection.
+        for (int i = stats.Count - 1; i >= 0; i--)
+        {
+            var (key, value) = stats[i];
+            if (!bonuses.TryGetValue(key, out int local)) continue;
+            if (value == local) stats.RemoveAt(i);
+            else stats[i] = (key, value - local);
+        }
+    }
+
     // The player's stats as the server sets them: what /set_stat set, then the attack's final values computed from them
     // (the client derives nothing itself: 11-skills.md §4). They are the player's whole list in the Stats component
     // (AreaStats), which writes what changed at the frame's start; nothing is sent here.
@@ -125,6 +140,7 @@ public static partial class Game
     {
         RefreshSingleUseCooldowns(player);
         var stats = ClientStats(player, FinalPlayerStats(player).ToList());
+        if (player.StatSourcesCache?.ThresholdBonuses is { } bonuses) RemoveLocalThresholdBonuses(stats, bonuses);
         if (RecoveryFlaskWaivesManaCost(player)) PublishFlag(Stat.NoManaCost);
         if (KiaraImmunityAt(player, AreaTime(player)))
             foreach (uint flag in KiaraClientImmunities) PublishFlag(flag);
@@ -183,7 +199,7 @@ public static partial class Game
         // Both hands' weapon stats. A dual-wielded attack swings the off hand as well, and the client sets that strike's
         // weapon up from the off hand's own final stats (it derives nothing itself, 11-skills.md §4).
         foreach (var (k, v) in WeaponStats(player, WeaponOf(player, mainHand), stats)) stats[k] = v;
-        foreach (var (k, v) in CosmeticStats(player).Where(s => !ActorScale.IsInput(s.Stat))) stats.TryAdd(k, v);
+        AddClientCosmeticStats(player, stats);
         foreach (var build in GameEvents.FinalStatsBuilding.For(player)) build(player, stats);
         return stats.Select(kv => (kv.Key, kv.Value));
     }
@@ -194,34 +210,57 @@ public static partial class Game
     // with a null animation set and the next action crashed (0x141c9b351, AnimationController+0x180 = 0). Frida 2026-10-25:
     // while it creates the attack action the client reads off_hand_minimum/maximum_attack_distance.
     // Each hand's local speed is already in its own duration; both receive only the character's shared speed bucket.
-    public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon, IReadOnlyDictionary<uint, int> stats)
+    public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats) => WeaponStats(player, weapon, stats, null);
+
+    static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
+        IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
+        var equipped = WeaponProfileFor(player, activeSet: true);
+        var selected = AttackWeaponProfile(equipped, weapon);
         var conversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), weapon, Get);
         var accuracy = OrdinaryAccuracy(player, stats, weapon.LocalSources);
         var mainHit = AttackHitConverted(weapon, stats, MeleeAttack(player), conversion, accuracy);
-        double damageFactor = CriticalStrikePolicy.DamageFactor(CriticalProhibitedBy(stats, attack: true, own: null)
-            ? 0 : player.Pools.AttackCriticalStrikeChance, AttackCriticalMultiplier(player, stats), CriticalExtraRollsFor(player, stats),
+        int mainCritChance = CriticalProhibitedBy(stats, attack: true, own: null)
+            ? 0 : HandAttackCriticalChance(player, AttackHand.Main, stats);
+        int baseMultiplier = AttackCriticalMultiplier(player, stats);
+        long mainFamilyMultiplier = selected == equipped ? 0
+            : AttackFamilyCriticalMultiplier(selected, Get) - AttackFamilyCriticalMultiplier(equipped, Get);
+        int mainCritMultiplier = mainFamilyMultiplier == 0 ? baseMultiplier
+            : CriticalHitMultiplier((long)baseMultiplier + mainFamilyMultiplier, stats);
+        double damageFactor = CriticalStrikePolicy.DamageFactor(stats, mainCritChance, mainCritMultiplier,
+            CriticalExtraRollsFor(player, stats),
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
-        var list = weapon.Stats(stats, mainHit, damageFactor).ToList();
+        int baseSpeed = weapon.IncreasedAttackSpeed(stats);
+        int mainSpeed = defaultMainHandSpeed ?? DefaultMainHandFamilySpeedPct(player, equipped, weapon, stats, baseSpeed);
+        var mainStats = mainSpeed != baseSpeed
+            ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = mainSpeed } : stats;
+        var list = weapon.Stats(mainStats, mainHit, damageFactor).ToList();
         AddHand(mainHit, "main_hand");
-        if (OffhandWeaponFor(player) is { } off)
+        if (EquippedOffhandWeaponFor(player) is { } off)
         {
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
             // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
-            int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-                stats, weapon.IncreasedAttackSpeed(stats), AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
-            list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
+            int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, equipped, off,
+                stats, baseSpeed, AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
+            double offMultiplier = OffHandRunegraftSpeedMultiplier(stats);
+            double offSeconds = DualWieldPanel.OffHandSeconds(off, offSpeed) / offMultiplier;
+            list.AddRange(off.OffStats(stats, offHit,
+                offHandAttackSpeedPct: SkillAttackTiming.FinalSpeedPercent(offSpeed, offMultiplier)));
             AddHand(offHit, "off_hand");
-            // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
-            // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
-            var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(stats),
-                offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
-                OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
-            Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
-            Put(Stat.HundredTimesDamagePerSecond, perSecond);
-            Put(Stat.HundredTimesAttacksPerSecond, attacksPerSecond);
+            if (OffhandWeaponFor(player) is not null)
+            {
+                // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
+                // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
+                var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(mainStats),
+                    offHit, offSeconds, damageFactor,
+                    OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
+                Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
+                Put(Stat.HundredTimesDamagePerSecond, perSecond);
+                Put(Stat.HundredTimesAttacksPerSecond, attacksPerSecond);
+            }
         }
         return list;
 
@@ -246,14 +285,14 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? own)
     {
         if (rows(Stat.SkillUsesOffHand) == 0) return null;
-        return CriticalStrikePolicy.DamageFactor(CriticalProhibitedBy(playerStats, attack: true, own) ? 0 : rows(Stat.OffHandCriticalStrikeChance),
+        return CriticalStrikePolicy.DamageFactor(playerStats, CriticalProhibitedBy(playerStats, attack: true, own) ? 0 : rows(Stat.OffHandCriticalStrikeChance),
             rows(Stat.OffHandCriticalStrikeMultiplier), CriticalExtraRollsFor(player, playerStats, own), rows(Stat.OffHandChanceToHitPct));
     }
 
     public static AttackAccuracyProfile OrdinaryAccuracy(Player player, IReadOnlyDictionary<uint, int> stats,
         IReadOnlyDictionary<uint, int>? local) =>
         OrdinaryAccuracy(SkillsFor(player), SkillEffectId(player, SkillCatalog.FirstSkillId), player.Pools, stats, local)
-            with { Rating = PlayerAccuracy(player, stats) };
+            with { Rating = HandAccuracy(player, AttackHand.Main, stats) };
 
     // From the default attack's GrantedEffects Id (SkillEffectId of the first skill) and the pools as read once.
     public static AttackAccuracyProfile OrdinaryAccuracy(SkillCatalog skills, string? attackEffectId, CharacterStats.Pools pools,
@@ -369,8 +408,8 @@ public static partial class Game
         var effectiveConversion = targetEffects.ApplyConversionGain(conversion ?? new());
         var hit = PlayerHitDamage.Resolve(raw, SupportedAttackDamage.HitModifiers(weapon, Get, accuracy.Rating),
             effectiveConversion, spell: false, melee: melee, projectile: !melee, wieldingBow: weapon.Bow, wieldingWand: weapon.WieldingWand,
-            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get),
-            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get)));
+            additionalIncreased: additionalIncreased + targetEffects.HitIncreased + SupportedAttackDamage.WeaponIncrease(weapon, Get, melee),
+            additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get, melee)));
         if (melee) hit = WithVaalWarchiefBuff(hit, Get);
         hit = GameEvents.WithAttackHit(RageStats.ApplyAttack(hit, Get), Get);
         return ApplyRoilingTempest(hit, Get).Scale(HitRollsFor(stats).DamageFactor * targetEffects.GeneralMoreFactor);
@@ -478,10 +517,11 @@ public static partial class Game
         {
             var supported = SupportedSkill(player, id);
             int level = supported.Level;
-            var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported));
             UnleashSeals(player, id, supported, ProjectileWorldTime(player));
             var skills = SkillsFor(player);
             var costScope = SkillCostScopeFor(skills, supported);
+            var own = WithResourcePoolCosts(player, supported, WithBlessingCost(player, supported), ManaCostPool(player, supported),
+                AdditionalLifeCostPercent(costScope, playerStats, supported.Stats));
             var stats = MergeSkillStats(playerStats, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
                 LightningCostShock(player, costScope, playerStats, own));
             // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
@@ -530,7 +570,7 @@ public static partial class Game
             bool gatheringLightning = IsGatheringLightning(effect);
             // These melee and projectile actions select their native behaviour through this stat.
             if (IsLeapSlam(player, effect) || gatheringLightning || skills.ActionHash(effect) is HolyHammersAction or EarthshatterFissures.Action
-                || effectId is "VolcanicFissureAltX" or "SparkAltY" or "BallLightningAltX"
+                || IsDirectedFissure(effectId) || effectId is "SparkAltY" or "BallLightningAltX"
                 || IsTrarthusChainHook(effectId) || IsRainOfArrowsVariant(effectId) || IsStormRain(effectId)
                 || IsChargedDash(player, effect) || IsIceSpear(effectId) || IsWaveOfConviction(effectId) || IsSpectralHelix(effectId))
                 stats[Stat.SkillBehaviourVariation] = skills.BehaviourVariation(effect);
@@ -586,6 +626,9 @@ public static partial class Game
                     .All(n => n is var k && stats.GetValueOrDefault(k) != 0)
                 && Stat.VirtualSelfTargetedSkillsTargetLocationInstead is var novaKey)
                 stats[novaKey] = 1;
+            if (stats.GetValueOrDefault(Stat.NovaSpellsCastAtMarkedTarget) != 0
+                && stats.GetValueOrDefault(Stat.CastingSpell) != 0 && stats.GetValueOrDefault(Stat.SkillIsNovaSkill) != 0)
+                stats[Stat.VirtualNovaSpellsCastAtMarkedTarget] = 1;
             // Parallel volley (0x141bbb460): the client reads virtual_additional_projectiles_fire_parallel_x_dist;
             // without it the distance is zero and parallel projectiles collapse onto each other.
             if (Stat.VirtualAdditionalProjectilesFireParallelXDist is var virtualParallelXKey
@@ -600,6 +643,8 @@ public static partial class Game
             }
             if (SkillsFor(player).IsSpell(effect) && !SkillsFor(player).IsAttack(effect) && Stat.SpellCriticalStrikeChance is var critKey)
                 stats[critKey] = SupportedCriticalChance(player, id);
+            // Its tooltip's Reservation (ReservationDisplayStats.cs).
+            AddReservationDisplayStats(player, id, stats);
             // The skill effects worn in the gem's Cosmetics tab slots: their stats (skill_art_variation …) on this skill only.
             bool appliedSkillCosmetic = false;
             foreach (var (key, worn) in skillCosmetics)
@@ -617,10 +662,13 @@ public static partial class Game
                 && CooldownBypass.FlickerVigilantOverride(SkillsFor(player).EffectId(effect), SkillsFor(player).CooldownBypassType(effect, level))
                 && CooldownBypass.PowerOverride is var overrideKey)
                 stats[overrideKey] = 1;
-            // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Holy Sweep's is 2).
-            if (Stat.SkillArtVariation is var artKey
-                && SkillArtBase.Variation(SkillsFor(player).EffectId(effect), stats.GetValueOrDefault(artKey)) is int art and not 0)
-                stats[artKey] = art;
+            // The worn effect's skill_art_variation counts from the skill's own (SkillArtBase: Holy Sweep's 2, Arc's 10).
+            if (Stat.SkillArtVariation is var artKey)
+            {
+                int art = SkillArtBase.Variation(SkillsFor(player), effect, stats.GetValueOrDefault(artKey));
+                if (art != 0) stats[artKey] = art;
+                else stats.Remove(artKey);
+            }
             // The Fissure support's companion uses the radial VolcanicSlam behaviour.
             if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) != 0)
                 stats[Stat.SkillBehaviourVariation] = 2;
@@ -660,7 +708,8 @@ public static partial class Game
             // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
             // read this final count.
             if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-                stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
+                stats[attackRepeatKey] = id == SkillCatalog.FirstSkillId && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null
+                    ? SelfAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs);
             if (IsBladeFlurry(player, effect))
                 stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
             // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.
@@ -717,13 +766,31 @@ public static partial class Game
                 if (skills.HasType(effect, "Slam") && SeismicSlamArea(player) is var seismicArea and not 0
                         && WarcryCanExert(player, id, effect))
                     areaMore *= Math.Max(0, 1 + seismicArea / 100.0);
+                // Fist of War. The plain slam is drawn from the radius sent below; the ancestor's
+                // blow from the parts: skill_area_of_effect_+% plus the blow's area, added (0x141b10be0, add at
+                // 0x141b10c69), times skill_area_of_effect_+%_final. The final makes that product the plain area times the
+                // blow's (live 2026-12-08: with the radius holding the blow the plain slams were drawn big, the blow small).
+                int increasedArea = SkillArea.Increased(AreaGet, spellArea);
+                int blowArea = Get(Stat.SupportAncestralSlamBigHitMaxCount) > 0 ? Get(Stat.SupportAncestralSlamBigHitAreaPlusPct) : 0;
+                if (blowArea != 0 && Stat.SkillAreaOfEffectPlusPctFinal is var finalKey)
+                {
+                    double partsIncreased = Math.Max(0.01, 1 + (increasedArea + blowArea) / 100.0);
+                    double target = SkillArea.Modifier(AreaGet, spellArea) * areaMore * Math.Max(0, 1 + blowArea / 100.0);
+                    stats[finalKey] = (int)Math.Round((target / partsIncreased - 1) * 100);
+                }
                 if (Stat.ActiveSkillAreaOfEffectRadius is var finalRadius)
                     stats[finalRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea, areaMore);
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey)
                     stats[scaleKey] = SkillArea.RadiusPercent(AreaGet, spellArea, areaMore);
                 if (Stat.SkillAreaOfEffectPlusPct is var areaKey)
-                    stats[areaKey] = SkillArea.Increased(AreaGet, spellArea);
+                    stats[areaKey] = increasedArea;
             }
+            // Fist of War's blow is the client's own: its ancestral_slam_big_hit_counter buff
+            // keeps the charge (Buff+0x40), counts the interval from its list (Buff+0x80: interval ms, max count;
+            // 0x141e0c9f0, null there crashed it) and on a use with a charge draws the ancestor and adds the blow's
+            // area (0x141e0cc20, 0x141b10c32). The server applies the blow's damage and area on the same rhythm (Combat).
+            FistOfWarCounter(player, id, effect, Get(Stat.SupportAncestralSlamBigHitMaxCount),
+                Get(Stat.AncestralSlamIntervalDuration));
             // The final secondary radius too (0x4879): Holy Sweep's hammer art scales to it over its base size
             // (0x1414f44b0, 0x1414f50e0), and at 0 the hammers were drawn at scale 0, never seen (live 2026-11-09).
             if (Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius) > 0
@@ -738,7 +805,7 @@ public static partial class Game
             if (!SkillsFor(player).IsAttack(effect) && Get(Stat.DisplaySkillDealsSecondaryDamage) != 0
                 && SkillsFor(player).SecondaryHitDamage(effect, supported.Level, supported.Quality) is { IsZero: false } secondaryBase)
             {
-                foreach (var (stat, value) in SecondaryPanelRows(player, Get, playerStats, supported, secondaryBase))
+                foreach (var (stat, value) in SecondaryPanelRows(player, Get, playerStats, supported, secondaryBase, id))
                     if (stat is var key)
                         stats[key] = value;
             }
@@ -756,7 +823,7 @@ public static partial class Game
                     chilled: false, lowLife: false, fullLife: false, lifetap: false,
                     powerCharges: StandardChargeCount(player, ChargeType.Power),
                     enduranceCharges: StandardChargeCount(player, ChargeType.Endurance));
-                double hitMore = bloodMore * chargeMore;
+                double hitMore = bloodMore * chargeMore * LyciaPanelMore(player, id, effect, supported);
                 var inputs = SupportedHitInputsFor(player, id, weapon: shieldWeapon);
                 SupportedHitInputs? offInputs = null;
                 if (inputs is not null && hitMore != 1) inputs = inputs with { Raw = inputs.Raw.Scale(hitMore) };
@@ -775,10 +842,22 @@ public static partial class Game
                 int criticalChance = SupportedCriticalChance(player, id);
                 int criticalMultiplier = SupportedCriticalMultiplier(player, id);
                 var accuracy = SkillsFor(player).IsAttack(effect) ? SupportedAccuracy(player, id) : default;
-                double damageFactor = CriticalStrikePolicy.DamageFactor(
-                    CriticalProhibitedBy(characterInputs, SkillsFor(player).IsAttack(effect), own) ? 0 : criticalChance,
-                    criticalMultiplier, CriticalExtraRollsFor(player, characterInputs, own),
-                    SkillsFor(player).IsAttack(effect) ? accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false) : 100);
+                bool attack = skills.IsAttack(effect);
+                if (CriticalProhibitedBy(characterInputs, attack, own)) criticalChance = 0;
+                int luck = CriticalExtraRollsFor(player, characterInputs, own);
+                double damageFactor;
+                if (attack)
+                    damageFactor = CriticalStrikePolicy.DamageFactor(characterInputs, criticalChance, criticalMultiplier, luck,
+                        accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
+                else
+                {
+                    var projection = CriticalStrikePolicy.SpellPanel(characterInputs, own, criticalChance, criticalMultiplier,
+                        luck, BifurcatesSpellCritical(characterInputs, own), repeats);
+                    damageFactor = projection.Factor;
+                    criticalChance = projection.Chance;
+                    stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical] = projection.Effective;
+                    stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeDoubleCritical] = projection.Twice;
+                }
                 var ranges = SkillsFor(player).IsAttack(effect)
                     ? AttackPanelStats.Compute(finalPlan, supportedHit, 1 / seconds, damageFactor)
                     : SpellPanelStats.Compute(finalPlan, supportedHit, 1 / seconds,
@@ -853,9 +932,6 @@ public static partial class Game
                 }
                 stats[SkillsFor(player).IsAttack(effect) ? Stat.MainHandCriticalStrikeChance : Stat.SpellCriticalStrikeChance] = criticalChance;
                 stats[SkillsFor(player).IsAttack(effect) ? Stat.MainHandCriticalStrikeMultiplier : Stat.SpellCriticalStrikeMultiplier] = criticalMultiplier;
-                if (!SkillsFor(player).IsAttack(effect))
-                    foreach (var (stat, value) in SpellEffectiveCritical(player, characterInputs, criticalChance, own))
-                        if (stat is var key) stats[key] = value;
                 // A spell flagged as dealing secondary damage (Vaal Detonate Dead) fills the secondary rows with its
                 // hit and critical values; the panel then draws those instead of the spell rows.
                 bool secondary = !SkillsFor(player).IsAttack(effect) && Get(Stat.DisplaySkillDealsSecondaryDamage) != 0;
@@ -904,7 +980,7 @@ public static partial class Game
                 && own.GetValueOrDefault(Stat.TriggeredByPyreSupport) == 0
                 && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
                 && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
-                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null
+                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(player, supported) is not null
                 || SupportWeaponDisabledReason(player, effect, own) is not null)
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // These display aliases use the same raw snapshot as the character derivation. Apply them after
@@ -926,12 +1002,15 @@ public static partial class Game
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
                 stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
-            ApplyProjectilePanelStats(effect, stats);
+            ApplyProjectilePanelStats(effect, stats, playerStats.GetValueOrDefault(Stat.MainHandWeaponType));
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);
-            if (IsRainOfArrowsVariant(effectId) || effectId is TrarthusBlastRain or ConflagrationEffect
+            bool directBlastRain = DirectBlastRain(player, effectId, supported);
+            if (directBlastRain || IsRainOfArrowsVariant(effectId) || effectId is TrarthusBlastRain or ConflagrationEffect
                 || IsStormRain(effectId) || summon is { Family: "Clone" })
                 stats[Stat.ArrowRainFallSpeedPlusPct] = RainOfArrowsFallSpeed(player, id, characterInputs, supported.Stats);
+            if (directBlastRain)
+                stats[Stat.TotalNumberOfArrowsToFire] = GroundArrow.Parameters.Resolve(stats.GetValueOrDefault, 1, true).Count;
             if (effectId == ConflagrationEffect)
                 stats[Stat.TotalNumberOfArrowsToFire] = ConflagrationArrowCount(stats.GetValueOrDefault);
             if (IsStormRain(effectId))
@@ -1102,6 +1181,14 @@ public static partial class Game
                 Publish(Stat.ActiveSkillBaseAreaOfEffectRadius, 22);
                 Publish(Stat.ActiveSkillAreaOfEffectRadius, CurseRadius(player, id, OwnAuraRestriction.IsAura(own), supported, playerStats));
             }
+            // Armour on the Defence tab belongs to the player (0x1b3). Copying it into every skill sent
+            // one 0x1b4 per skill whenever Inexorable switched on or off. Strip only inherited values after
+            // calculating damage, keeping local modifiers and the armour input for Molten Shell's limit.
+            if (!own.ContainsKey(Stat.MoltenShellDamageAbsorbLimitPctOfArmour))
+            {
+                if (!own.ContainsKey(Stat.PhysicalDamageReductionRating)) stats.Remove(Stat.PhysicalDamageReductionRating);
+                if (!own.ContainsKey(Stat.PhysicalDamageReductionRatingPlusPct)) stats.Remove(Stat.PhysicalDamageReductionRatingPlusPct);
+            }
             if (SkillsFor(player).FindByRow(id, effect, supported.Level, [.. stats.Select(kv => (kv.Key, kv.Value))]) is { } skill)
             {
                 if (appliedSkillCosmetic && Stat.SkillArtVariation is var extraArtKey
@@ -1142,6 +1229,9 @@ public static partial class Game
             {
                 var selected = PlayerSkillSourcesNow(player).FirstOrDefault(source => source.Id == skillId && source.Active);
                 if (selected is null || SkillsFor(player).EffectId(selected.Effect) is not { } effect) return null;
+                // The built-in Detonate Mines has its own D button and never takes a bar slot (live 3.30): nothing
+                // is saved, and the bar sent back takes it off the slot the client put it in.
+                if (effect == BuiltInDetonateMinesEffect) return "";
                 entry = effect;
                 if (selected.SourceGem is { } gem)
                 {
@@ -1179,24 +1269,35 @@ public static partial class Game
             pending.Force |= force;
             gen = Interlocked.Increment(ref player.SkillBarRestoreGeneration);
         }
-        if (player.Connection.LockstepClient)
+        var area = player.Area;
+        Task Restore()
         {
-            _ = Task.Delay(2 * FrameMs + 16).ContinueWith(_ =>
+            bool forced;
+            lock (pending)
             {
-                bool forced;
-                lock (pending)
-                {
-                    if (player.Closed || player.LeavingArea || player.SkillBarRestoreGeneration != gen) return;
-                    forced = pending.Force;
-                    pending.Force = false;
-                }
-                _ = player.Frames.Run(() => SendSkillBarHoldingGuard(player, forced));
-            });
-            return Task.CompletedTask;
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                    || player.SkillBarRestoreGeneration != gen) return Task.CompletedTask;
+                forced = pending.Force;
+                pending.Force = false;
+            }
+            return SendSkillBarHoldingGuard(player, forced);
         }
-        bool immediate;
-        lock (pending) { immediate = pending.Force; pending.Force = false; }
-        return SendSkillBarHoldingGuard(player, immediate);
+        if (player.Connection.LockstepClient)
+            _ = Task.Delay(2 * FrameMs + 16).ContinueWith(_ => player.Frames.Run(Restore));
+        else if (area.Driven && InAreaFrame(player))
+        {
+            // Predictive writes the bar immediately, but the Actor update is still in this frame's AreaDelta.
+            // A restore requested by another deferred callback can be drained in the very same Step.
+            long frame = area.Frame;
+            area.Defer(a =>
+            {
+                if (!ReferenceEquals(player.Area, a)) return;
+                if (a.Frame == frame) a.Timers.After(frame, 1, timer => _ = Restore(), source: CombatLifetime);
+                else _ = Restore();
+            });
+        }
+        else return Restore();
+        return Task.CompletedTask;
     }
 
     // The bar re-creates every slot's cooldown entry, so a held guard's frozen entry goes out again behind it, or its
@@ -1333,7 +1434,8 @@ public static partial class Game
             var bar = CharacterSaves.SkillBarForSet(current, weaponSet);
             var unassigned = SkillBarLayout.Unassigned(current, weaponSet);
             string attack = SkillEffectId(player, SkillCatalog.FirstSkillId)!;
-            var gems = GemSkillEffects(player).Select(g => SkillsFor(player).EffectId(g.Effect)).OfType<string>().ToList();
+            var gems = GemSkillEffects(player).Select(g => SkillsFor(player).EffectId(g.Effect)).OfType<string>()
+                .Where(effect => effect != BuiltInDetonateMinesEffect).ToList();
             // Seed Weapon Set 2 once from Set 1's shared actions and still-available skills when Set 2 has never been saved.
             List<(int Slot, string Entry)> seeded = [];
             if (weaponSet == 1 && bar.Count == 0)
@@ -1361,6 +1463,14 @@ public static partial class Game
                 }
             }
             List<int> discarded = [];
+            // The built-in Detonate Mines (the D button) was put on the bar by earlier fills: take it off.
+            foreach (var (slot, entry) in bar)
+                if (entry == BuiltInDetonateMinesEffect) discarded.Add(slot);
+            if (discarded.Count > 0)
+            {
+                bar = new(bar);
+                foreach (int slot in discarded) bar.Remove(slot);
+            }
             if (findDiscarded)
             {
                 foreach (var (slot, entry) in bar)
@@ -1429,7 +1539,11 @@ public static partial class Game
         return GemRequirementsUnmetAt(player, gem, null);
     }
 
-    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot, uint? targetItemId = null)
+    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot, uint? targetItemId = null) =>
+        GemRequirementsUnmetAt(player, gem, snapshot, targetItemId, targetSocket: null);
+
+    public static string? GemRequirementsUnmetAt(Player player, Item? gem, GemRequirementSnapshot? snapshot,
+        uint? targetItemId, (InventoryItem Host, SocketColour Colour)? targetSocket)
     {
         if (gem is null || ItemsFor(player).ByHash(gem.TypeHash) is not { } baseType || ItemsFor(player).Gem(baseType) is not { } type) return null;
         if (!LeagueFor(player).Rules.AllowsGemBase(baseType.Id))
@@ -1439,7 +1553,7 @@ public static partial class Game
         // inherit that exemption so pool rebuilds do not silently drop socketed supports on low-attribute characters.
         if (GameEvents.RequirementExemptions.Any && GameEvents.ExemptItems(player) is { Count: > 0 } exemptions)
         {
-            if (targetItemId is uint hostId && exemptions.Contains(hostId)) return null;
+            if ((targetSocket?.Host.Id ?? targetItemId) is uint hostId && exemptions.Contains(hostId)) return null;
             var places = snapshot?.Places ?? GemRequirementSnapshot.PlacesIn(ItemsOf(player).EquipmentSnapshot());
             if (places.Any(p => ReferenceEquals(p.Gem, gem) && exemptions.Contains(p.ItemId)))
                 return null;
@@ -1460,8 +1574,8 @@ public static partial class Game
             (dex, Stat.Dexterity, snapshot?.Dexterity ?? RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity)),
             (intel, Stat.Intelligence, snapshot?.Intelligence ?? RequirementAttribute(player, Stat.Intelligence, player.Pools.Intelligence)) })
             if (need > 0 && has < need)
-                return GemRequirementHost(player, gem, snapshot, targetItemId) is { Item: { } host }
-                    && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), host)
+                return (targetSocket ?? GemRequirementHost(player, gem, snapshot, targetItemId)) is { } placement
+                    && SocketedGemAttributeRequirementsIgnored(ItemsFor(player), placement.Host.Item, placement.Colour)
                     ? null : $"{name} at level {level} requires {need} {attr} (character has {has})";
         return null;
     }
@@ -1500,7 +1614,8 @@ public static partial class Game
     // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
     // else the character's attribute, overridable via GameEvents.RequirementAttribute.
     public static int RequirementAttribute(Player player, uint attribute, int value) =>
-        GameEvents.ResolveRequirementAttribute(player, attribute, value);
+        GameEvents.ResolveRequirementAttribute(player, attribute, Math.Max(value,
+            player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.OmniscienceForAttributeRequirements) ?? 0));
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.
@@ -1617,14 +1732,11 @@ public static partial class Game
         }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
+        if (!triggered && SkillProxyCapabilityRefusal(player, effect, skillId) is { } proxyRefusal) return proxyRefusal;
         if ((AllTravelSkillsDisabled(player, effect) ?? TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
         if (gem.Supports.Any(s => s.Effect.Added.Contains(36))
-            && !TriggeredSpellExecutable(player, skillId, gem)
-            && !CooldownTriggerExecutable(player, gem)
-            && !SnipeTriggeredAttackExecutable(player, skillId, gem)
-            && !ManaforgedAttackExecutable(player, skillId, gem)
-            && !MaloneyAttackExecutable(player, gem)
-            && !EnduranceLossWarcryExecutable(gem)) return "this trigger payload has no server executor";
+            && !TriggerPayloadExecutableForGem(player, skillId, gem))
+            return TriggerPayloadExclusionReason(player, skillId, gem) ?? "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {
             if (triggered) return "Energy Blade must be used directly";
@@ -1634,7 +1746,7 @@ public static partial class Game
             return "this minion is triggered on a critical strike";
         if (triggered && SkillsFor(player).EffectId(effect) == ThunderstormEffect)
             return "Thunderstorm must be used directly";
-        if (!triggered && TriggerOnlyReason(gem) is { } trigger) return trigger;
+        if (!triggered && TriggerOnlyReason(player, gem) is { } trigger) return trigger;
         if (SkillsFor(player).EffectId(effect) == SpellslingerEffect && !SpellslingerLinks(player, skillId).Any())
             return "Spellslinger requires a linked spell";
         if (SkillsFor(player).EffectId(effect) == ManaInfusedStaffEffect && player.Pools.Mana == 0)
@@ -1707,13 +1819,26 @@ public static partial class Game
             return CadenceWeapon(main) && CadenceWeapon(ActiveOffHand(player))
                 ? null : "Ice Crash of Cadence requires two compatible one-handed melee weapons";
         }
+        var offHand = ActiveOffHand(player);
+        bool mainIsWeapon = main?.Type is { } mainType && skills.WeaponBase(mainType.Row) is not null;
+        bool offIsWeapon = offHand?.Type is { } offType && skills.WeaponBase(offType.Row) is not null;
+        if (skills.IsAttack(effect))
+        {
+            // Retail PoE requires BOTH equipped weapons to be compatible with an attack skill when dual wielding.
+            if (mainIsWeapon && offIsWeapon)
+                return Fits(main, null) && Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            if (!mainIsWeapon && offIsWeapon)
+                return Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            if (mainIsWeapon)
+                return Fits(main, null) || Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            return Fits(main, UnarmedClassRow) || Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+        }
         if (Fits(main, UnarmedClassRow))
         {
             // An empty main hand fits Doryani's Touch only if the off hand also holds no weapon.
-            if (!allowed.Contains(UnarmedClassRow) || effectId != "DoryanisTouch"
-                || ActiveOffHand(player)?.Type is not { } offType || skills.WeaponBase(offType.Row) is null) return null;
+            if (!allowed.Contains(UnarmedClassRow) || effectId != "DoryanisTouch" || !offIsWeapon) return null;
         }
-        else if (Fits(ActiveOffHand(player), null)) return null;
+        else if (Fits(offHand, null)) return null;
         return "the equipped weapon cannot use this skill";
     }
 
@@ -1946,7 +2071,10 @@ public static partial class Game
     sealed record PlayerSkillsBuild(SkillSnapshotInputs Inputs, IReadOnlyList<GrantedSkill> Skills);
     static readonly Store<Player, PlayerSkillsBuild> PlayerSkillsInputs = new();
 
-    public static async Task SendCharacterStats(Player player, PlayerStatChange why)
+    public static Task SendCharacterStats(Player player, PlayerStatChange why) =>
+        SendCharacterStats(player, why, renewedAura: false);
+
+    static async Task SendCharacterStats(Player player, PlayerStatChange why, bool renewedAura)
     {
         // The skill list is built again when its inputs changed (PlayerSkills), and at once by the full publication.
         if (QuestKillCommitOutput is not null)
@@ -1957,27 +2085,59 @@ public static partial class Game
             return;
         }
         // In an area's frames the next Stats phase builds and publishes them, once for all the changes of a frame.
-        if (PublishByFrame(player, why)) return;
+        if (PublishByFrame(player, why, renewedAura)) return;
         await PublishCharacterStats(player, why);
     }
 
     // The character panel, the skills and the Energy Shield as they are now.
-    internal static async Task PublishCharacterStats(Player player, PlayerStatChange why)
+    internal static async Task PublishCharacterStats(Player player, PlayerStatChange why, bool renewedAura = false)
     {
         player.PlayerSkillsCache = null;
         ActiveSkillSets.Remove(player);
         await SendPlayerStatSnapshot(player,
             () => PublishPlayerStats(player), $"0x01b3 player stats ({why})");
-        await SendSkills(player);
+        await SendSkills(player, renewedAura);
         await SendPlayerEnergyShield(player);
+    }
+
+    /// <summary>BuffDefinitions ancestral_slam_big_hit_counter (invisible): the client's Fist of War charge for one
+    /// skill.</summary>
+    internal const ushort FistOfWarCounterBuffRow = 1553;
+
+    /// <summary>The counter buff of skill <paramref name="skillId"/>, while it carries Fist of War: one charge, its
+    /// interval the gem level's. Re-stated only when it changes (a new area or level), as the client keeps the charge
+    /// and its countdown itself; a new buff starts full on the client, so the server's interval starts over too.</summary>
+    static void FistOfWarCounter(Player player, ushort skillId, int effect, int maxCount, int intervalMs)
+    {
+        var buffs = player.Area.Buffs;
+        if (maxCount <= 0 || intervalMs <= 0)
+        {
+            if (buffs.Has(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId))
+                buffs.Clear(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId);
+            return;
+        }
+        ushort action = SkillsFor(player).ActionHash(effect) is ushort h ? h : (ushort)0;
+        (ushort, ushort)? activeSkill = action != 0 ? (skillId, action) : null;
+        var old = buffs.Get(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId);
+        if (old?.List is [var ms, var max] && ms == (uint)intervalMs && max == (uint)maxCount
+            && old.ActiveSkill == activeSkill) return;
+        player.FistOfWarAt.Remove(skillId);
+        buffs.Set(player.Id, new(FistOfWarCounterBuffRow, player.Id, SourceSkill: skillId,
+            ActiveSkill: activeSkill, Stacks: (ushort)maxCount,
+            List: [(uint)intervalMs, (uint)maxCount], Tag: skillId));
     }
 
     // The player's skills again, and the removal of the ones the client still has whose gems left the equipment, in one
     // Actor 0x20 update (PlayerSkillsChange): the 0x40 list neither removes skills nor tells the character panel.
-    public static async Task SendSkills(Player player)
+    public static Task SendSkills(Player player) => SendSkills(player, renewedAura: false);
+
+    static async Task SendSkills(Player player, bool renewedAura)
     {
         if (!CurrentGameRules) return;
         ReconcileBeastCompanionsLocked(player);
+        // A support can change while the active gem keeps its skill id and source lease.
+        if (player.RighteousFire is not null)
+            using (ProjectileMutation(player, advance: false)) RefreshRighteousFireProfileLocked(player);
         RefreshVaalSouls(player);
         // Named, because it is a large block (auras, pools, cooldowns) that runs on every skill refresh, and a waiter that
         // found the combat lock busy here had no name to show for it.
@@ -2069,9 +2229,10 @@ public static partial class Game
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
             // Only stat values changed and nothing else needs the list: the changed skills as 0x1b4 (SkillStatDeltas), the
-            // Vaal soul budgets (not stats) behind them as one small 0x2bc record. Anything else, an unchanged list
-            // included (SendSkills is also how callers resync the client), is the whole list below.
-            if (gone.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { Length: > 0 } deltas)
+            // Vaal soul budgets (not stats) behind them as one small 0x2bc record. An unchanged renewal has
+            // nothing to resend; an explicit refresh still resyncs the whole list.
+            if (gone.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas
+                && (deltas.Length > 0 || renewedAura))
             {
                 var souls = VaalSoulRecordAtGate(player);
                 RecordSkillDeltas(player, skills, detonate);
@@ -2119,7 +2280,8 @@ public static partial class Game
             || barChanged
             || (gone.Count > 0 || added.Count > 0)
                 && added.All(id => resolvedBar is not null && Array.IndexOf(resolvedBar, id) >= 0
-                    || SkillEffectId(player, id) is { } effect && saved.Contains(effect)))
+                    || SkillEffectId(player, id) is { } effect
+                        && (effect == BuiltInDetonateMinesEffect || saved.Contains(effect))))
             // A skill really joining or leaving (or a weapon set swap) can empty/swap bound slots: force 0x0053.
             await RestoreSkillBarAfterActorUpdate(player, force: weaponSetChanged || gone.Count > 0 || added.Count > 0);
         // The same recalculation may have changed which worn weapons qualify.
@@ -2209,6 +2371,12 @@ public static partial class Game
         }
         ClearCooldownTriggersLocked(player, gone);
         ClearInstantBuffSkillsLocked(player, gone);
+        foreach (ushort goneId in gone)
+        {
+            player.FistOfWarAt.Remove(goneId);
+            if (player.Area.Buffs.Has(player.Id, FistOfWarCounterBuffRow, player.Id, tag: goneId))
+                player.Area.Buffs.Clear(player.Id, FistOfWarCounterBuffRow, player.Id, tag: goneId);
+        }
         if (CurrentEnergyBlade(player) is { } blade && gone.Contains(blade.Skill) && ClearEnergyBlade(player))
         {
             EnergyBladeChanged(player);
@@ -2238,7 +2406,7 @@ public static partial class Game
             bool detonation = CanDetonateMines(player);
             player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removedPlaced, detonation),
                 "placed skill source removed from roster", WorldId: player.Id));
-            player.Placed.DetonationPublished = detonation;
+            RecordDetonationPublished(player, detonation);
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {
