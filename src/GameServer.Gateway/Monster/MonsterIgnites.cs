@@ -178,7 +178,9 @@ public sealed class MonsterIgnites
     {
         int selfMinus = MonsterElementalAilments.DurationReduction(target, Stat.BaseSelfIgniteDurationMinusPct);
         double code = Math.Max(0, 1 - selfMinus / 100.0);
-        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_self_duration_multiplier", code, SelfMinusInputs, [selfMinus]);
+        if (Quantities.HasOverrides)
+            code = Quantities.OfDouble("ignite_self_duration_multiplier", code, SelfMinusInputs, [selfMinus]);
+        return code * Math.Max(0, 1 + target(Stat.SelfIgniteDurationPlusPctFinal) / 100d);
     }
 
     /// <summary>Sadism's "Supported Skills have 70% less Duration" on their damaging ailments
