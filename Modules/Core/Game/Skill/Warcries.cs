@@ -494,6 +494,9 @@ public static partial class Game
                     if (!ReferenceEquals(owner, player) && Dist(owner.Walk.Position(now), at) <= radius
                         && KillOnslaughtOf(owner).Gain(now, nearbyOnslaught) && Marked(owner, PlayerStatStep.Onslaught))
                         (onslaught ??= []).Add(owner);
+                    if (owner.Companion is { IsPermanent: true } companion && CompanionAliveInArea(owner, companion)
+                        && Dist(companion.Monster.Walk.Position(now), at) <= radius)
+                        companion.WarcryOnslaughtUntil = Math.Max(companion.WarcryOnslaughtUntil, now + nearbyOnslaught);
                     foreach (var fighter in owner.Summons.Fighters.Values)
                         if (!fighter.Monster.Hostile && !fighter.Monster.Dead && fighter.Monster.Life > 0
                             && Dist(fighter.Monster.Walk.Position(now), at) <= radius && GolemCurrent(owner, fighter))

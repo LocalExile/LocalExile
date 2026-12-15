@@ -1036,6 +1036,9 @@ public sealed partial class MercenaryModule
                 speedMore *= Math.Max(0.2, 1.0 + Get(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100.0);
             }
         }
+        if (!isTrapOrMine && !catalog.IsWarcry(effect) && player.Companion is { } companion
+            && now < companion.WarcryOnslaughtUntil && Get(Stat.CurrentlyHasOnslaught) == 0)
+            speedInc += 20;
         double scaledSeconds = Math.Clamp(baseSec / Math.Max(0.2, 1.0 + speedInc / 100.0) / Math.Max(0.2, speedMore), 0.15, 4.0);
 
         // 6. Area, Projectiles, Penetration, Crit, & Special Support Modifiers
