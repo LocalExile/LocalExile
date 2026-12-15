@@ -16,8 +16,12 @@ public static partial class Game
         internal bool CriticalStrike { get; init; }
         internal bool ShatterFrozen { get; init; }
         internal bool Proxy { get; init; }
+        internal bool OnlyKillsFrozen { get; init; }
         internal bool GrantPowerChargeOnCull { get; init; }
         internal GolemState.Golem? MinionRecipient { get; init; }
+
+        internal bool PreventsKill(SpawnedMonster target, double now) =>
+            CannotKill || OnlyKillsFrozen && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) <= 0;
 
         internal Cull WithAllyCull(Cull ally) => this with { Threshold = Math.Max(Threshold, ally.Threshold), Proxy = true };
 
@@ -58,11 +62,14 @@ public static partial class Game
             // "Kill Normal or Magic Enemies that have X% Life or lower when Hit by Supported Skills" (Cull the Weak).
             int normalMagic = Math.Clamp(Get(Stat.KillNormalOrMagicEnemyOnHitIfUnderXPctLife), 0, 100);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            return threshold == 0 && normalMagic == 0 && !cannotKill && !critical ? default
+            // Southbound: "Your Hits can only Kill Frozen Enemies". The target's state is read when the hit lands.
+            bool onlyKillsFrozen = Get(Stat.HitsCanOnlyKillFrozenEnemies) > 0;
+            return threshold == 0 && normalMagic == 0 && !cannotKill && !onlyKillsFrozen && !critical ? default
                 : new Cull(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill)
                 {
                     CriticalStrike = critical && weaponHit,
                     GrantPowerChargeOnCull = skill?.GetValueOrDefault(Stat.PowerSiphonFireAtAllTargets) > 0,
+                    OnlyKillsFrozen = onlyKillsFrozen,
                 };
         }
     }
@@ -80,6 +87,8 @@ public static partial class Game
             && m.Effects[Stat.BaseCannotBeDamaged] == 0)
             ContagionSpreadOnHitLocked(player, m, ProjectileWorldTime(player));
         m.LastHitBy = player;
+        if (cull.PreventsKill(m, ProjectileWorldTime(player)))
+            cull = cull with { CannotKill = true };
         // The culling context is the attack's cached offensive snapshot and is passed for every victim of an area
         // skill. `player` is Rampage's freshness-scoped source: only the first target gets a rebuilt snapshot, so it
         // must stay separate from the stats the cull reads.

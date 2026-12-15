@@ -367,10 +367,12 @@ public static partial class Game
                     additionalElementalTakenPct: witheredElemental);
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
                 uint lifeBefore = m.Life;
-                var cull = thunder || tempest ? Cull.Of(playerStats, skill.Stats, critical, spell) : default;
+                var cull = thunder || tempest ? Cull.Of(playerStats, skill.Stats, critical, spell)
+                    : new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+                    { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
                 if (blockedPct > 0)
                 {
-                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, cannotKill: cull.CannotKill, skillStats: skill.Stats);
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, cannotKill: cull.PreventsKill(m, now), skillStats: skill.Stats);
                     continue;
                 }
                 var counterLeech = thunder ? thunderLeech : tempest ? leech : null;

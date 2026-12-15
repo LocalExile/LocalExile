@@ -37,6 +37,17 @@ public static partial class Game
         LoadSmokeMineData();
     }
 
+    /// <summary>Deerstalker: increased Movement Speed for a time on throwing a trap. Its old version states only the time and means 30%.</summary>
+    static void GainTrapThrowSpeedLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        int milliseconds = playerStats.GetValueOrDefault(Stat.MovementSpeedBonusWhenThrowingTrapMs);
+        if (milliseconds <= 0) return;
+        int speed = playerStats.GetValueOrDefault(Stat.MovementSpeedPlusPctOnThrowingTrap);
+        var buff = BuffsByValues.GetOrAdd(("movement_speed_buff", (speed == 0 ? 30 : speed).ToString()),
+            static key => BuffWithValues(key.Item1, [int.Parse(key.Item2)]));
+        GainTimedBuffLocked(player, buff, milliseconds / 1000.0, 1, now);
+    }
+
     static IReadOnlyDictionary<int, string> TrapVisuals = default!;
     static IReadOnlyDictionary<(int Kind, int Art), string> MineVisuals = default!;
     static IReadOnlyDictionary<int, int> MineKinds = default!;
@@ -802,6 +813,7 @@ public static partial class Game
                 }
                 if (!committed) return null;
                 player.RecentEvents.Record(StatConditions.PlacedTrapOrMine, now);
+                if (!admission.Mine && !triggered) GainTrapThrowSpeedLocked(player, playerStats, now);
                 PhaseRunOnSkillUse(player, admission.Skill);
                 WitheringStepOnSkillUse(player, admission.Skill);
                 RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
@@ -2151,10 +2163,12 @@ public static partial class Game
                 if (chill >= 5) damage = (int)Math.Floor(damage * (1 + Math.Floor(chill / 5d) * perChill / 100d));
             }
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
+            var cull = (fireTrap ? Cull.Of(null, placed.Own, critical, spell) with { RecoverLifePct = 0 } : default)
+                with { OnlyKillsFrozen = owner.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
             if (blockedPct > 0)
             {
                 ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: centre,
-                    cannotKill: fireTrap && Cull.Of(null, placed.Own, critical, spell).CannotKill, byMinion: true, skillStats: placed.Own);
+                    cannotKill: cull.PreventsKill(m, now), byMinion: true, skillStats: placed.Own);
                 continue;
             }
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
@@ -2170,7 +2184,6 @@ public static partial class Game
             uint lifeBefore = m.Life;
             double igniteMore = fireTrap && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0
                 ? Math.Max(0, 1 + placed.Own.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) / 100d) : 1;
-            var cull = fireTrap ? Cull.Of(null, placed.Own, critical, spell) with { RecoverLifePct = 0 } : default;
             double flameSurgeGroundDps = flameSurgeExistingIgnite > 0
                 ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: centre, cull: cull,

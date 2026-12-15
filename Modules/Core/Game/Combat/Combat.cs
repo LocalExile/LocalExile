@@ -940,7 +940,7 @@ public static partial class Game
                     if (MonsterBlockedDamagePct(m) is > 0 and var blockedPct)
                         ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
                             MonsterHitChaosDamage(m, mitigated, false, at, damage, takenRules), at,
-                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false).WithWeapon(weapon.LocalSources).CannotKill,
+                            cannotKill: Cull.Of(playerStats, ownPenetration, critical, false).WithWeapon(weapon.LocalSources).PreventsKill(m, at),
                             meleeKill: weapon.Melee, partyScaled: true);
                 }
                 else
@@ -949,9 +949,12 @@ public static partial class Game
                 var defaultTaken = MonsterTakenComponents(m, mitigated, spell: false, at, takenRules);
                 int directDamage = damage;
                 LeechOnHitTargetLocked(player, m, defaultTaken, damage,
-                    MasteryMechanics.WithClawHandGain(
-                        HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
-                        playerStats, weapon, hand == AttackHand.Off),
+                    Game.WithExertedAttackLeech(
+                        MasteryMechanics.WithClawHandGain(
+                            HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
+                            playerStats, weapon, hand == AttackHand.Off),
+                        defaultTotalWarcries, playerStats, ownPenetration,
+                        ambush: criticalRoll.AmbushExerted),
                     targetId, critical);
                 bool impaledBeforeBowHit = weapon.Bow && m.Impale.LiveStacks(at) > 0;
                 var ailmentsBeforeHit = (Bleeding: m.Bleeds.Burning || m.Bleeds.IgnitedAt(at), Frozen: m.Ailments.FrozenAtDeath(at));

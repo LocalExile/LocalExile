@@ -28,6 +28,8 @@ public static partial class Game
                 CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats), twice));
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
+            cull: new Cull(0, 0, CannotKill: stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+            { OnlyKillsFrozen = stats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 },
             critical: critical, breakdown: resisted);
         if (hit is { Life: > 0 })
             CoverInAshOnHitLocked(target, ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
@@ -460,6 +462,8 @@ public static partial class Game
                             trapOrMine: false, spell: false);
                         int chaos = MonsterHitChaosDamage(monster, resistedHit, false, now, amount, rules);
                         if (ApplyTypedMonsterHitLocked(player, monster, amount, chaos, playerStats: playerStats,
+                            cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+                            { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 },
                             critical: false, breakdown: resistedHit) is not { } secondary) continue;
                         if (secondary.Life > 0)
                             CoverInAshOnHitLocked(monster, ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
