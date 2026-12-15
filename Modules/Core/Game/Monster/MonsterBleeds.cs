@@ -341,7 +341,6 @@ public static partial class Game
     static bool BleedCountsAsMoving(SpawnedMonster monster, double now)
     {
         if (monster.Walk.Moving(now)) return true;
-        if (!monster.Hostile || !BleedAreas.TryGetValue(monster, out var presence)) return false;
         var ailments = monster.Ailments;
         if (!monster.Ignites.IgnitedAt(now)
             && ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0
@@ -349,6 +348,8 @@ public static partial class Game
             && ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) <= 0
             && !HasAlternateElementalAilment(monster.RuleAilments, now)) return false;
 
+        if (monster.Effects[Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments] != 0) return true;
+        if (!monster.Hostile || !BleedAreas.TryGetValue(monster, out var presence)) return false;
         var at = monster.Walk.Position(now);
         if (presence.Origin.TryGetTarget(out var origin) && WearsBootsHere(origin)) return true;
         if (presence.Instance is { } instance)

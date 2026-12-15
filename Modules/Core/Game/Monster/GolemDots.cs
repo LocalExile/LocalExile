@@ -154,7 +154,7 @@ public static partial class Game
         if (bleedTakenAsFire > 0)
         {
             bool moving = m.Bleeds.Stacks == 1 && m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
-                && (m.Walk.Moving(to) || IsEnsnared(m, to));
+                && (BleedCountsAsMoving(m, to) || IsEnsnared(m, to));
             double shiftedFire = fireFactor * supportReduction * m.Ruptures.More(to);
             bleedFactor = bleedFactor * (1 - bleedTakenAsFire)
                 + bleedTakenAsFire * shiftedFire * (moving ? MovingBleedMultiplier : 1);
