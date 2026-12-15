@@ -548,6 +548,13 @@ public static partial class Game
         if (comp.IsPermanent && source.Hostile && finalDamage > 0)
         {
             var at = m.Walk.Position(now);
+            if (RejuvenationTotemAt(player, at) is { } protection)
+            {
+                (nonChaosDamage, chaosDamage) = RedirectTotemHitLocked(protection.Owner, protection.Totem,
+                    nonChaosDamage, chaosDamage, RejuvenationRedirectPct(protection.Owner, protection.Totem.Aura!),
+                    AreaTime(protection.Owner), PlayerStatValues(protection.Owner));
+                finalDamage = nonChaosDamage + chaosDamage;
+            }
             if (finalDamage > 0)
             {
                 int remaining = AbsorbFrostShield(player, at, source.Walk.Position(now), finalDamage, now);
