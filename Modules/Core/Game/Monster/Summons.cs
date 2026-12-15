@@ -814,8 +814,20 @@ public static partial class Game
                 var owner = CharacterPlayerStats(player);
                 if (PermanentSkeletonWarriors(definition, owner))
                     count = 1;
-                else if (GolemStat(owner, Stat.SummonSkeletonsNumAdditionalWarriorSkeletons) is int extra and not 0)
-                    count = Math.Min(Math.Max(1, ActorScale.Add(Stat.NumberOfMeleeSkeletonsToSummon, count, extra)), SummonLimit(player, definition, gem));
+                else
+                {
+                    int extra = GolemStat(owner, Stat.SummonSkeletonsNumAdditionalWarriorSkeletons);
+                    long pctChance = Math.Max(0L, GolemStat(gem.Stats, Stat.SummonSkeletonsAdditionalWarriorSkeletonPctChance))
+                        + Math.Clamp(GolemStat(gem.Stats, Stat.SummonSkeletonsAdditionalWarriorSkeletonOneTwentiethChance), 0, 5) * 20L;
+                    if (pctChance > 0)
+                    {
+                        extra = ActorScale.Saturate(extra + pctChance / 100);
+                        if (RandomRolls.Chance((int)(pctChance % 100), 100, AreaRng(player)))
+                            extra = ActorScale.Saturate((long)extra + 1);
+                    }
+                    if (extra != 0)
+                        count = Math.Min(Math.Max(1, ActorScale.Add(Stat.NumberOfMeleeSkeletonsToSummon, count, extra)), SummonLimit(player, definition, gem));
+                }
             }
             bool released = false;
             for (int i = 0; i < count && current(); i++)

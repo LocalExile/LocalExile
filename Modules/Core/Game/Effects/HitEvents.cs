@@ -24,6 +24,8 @@ public sealed record HitLanded(bool Critical, bool Spell, bool Killed, IReadOnly
     public uint MonsterId { get; init; }
     /// <summary>Whether the target monster was at full life when this hit was evaluated (before hit damage applied).</summary>
     public bool EnemyWasFullLife { get; init; }
+    /// <summary>Whether the target monster was NOT already chilled when this hit was evaluated (before hit chill applied).</summary>
+    public bool WasNotChilledBefore { get; init; }
 }
 
 public static partial class Game
@@ -80,13 +82,19 @@ public static partial class Game
     public static void HitLandedLocked(Player player, SpawnedMonster m, bool critical, bool spell,
         IReadOnlyDictionary<uint, int>? skill, string who, ushort sourceSkill = 0, double? at = null,
         GameServer.Core.World.DamagePacket? damage = null, IReadOnlyDictionary<uint, int>? playerStats = null, uint monsterId = 0,
-        bool? enemyWasFullLife = null)
+        bool? enemyWasFullLife = null, bool? wasNotChilledBefore = null)
     {
         bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Hit);
         if (!rules && !GameEvents.Combat.Any) return;
-        bool wasFullLife = enemyWasFullLife ?? WasFullLifeAtHitLocked(m, at ?? ProjectileWorldTime(player));
+        double hitAt = at ?? ProjectileWorldTime(player);
+        bool wasFullLife = enemyWasFullLife ?? WasFullLifeAtHitLocked(m, hitAt);
+        bool notChilledBefore = wasNotChilledBefore ?? (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, hitAt) <= 0);
         var hit = new HitLanded(critical, spell, m.Dead || m.Life == 0, skill)
-        { Monster = m, Who = who, Depth = TriggerDepth, Skill = sourceSkill, At = at, Damage = damage, PlayerStats = playerStats, MonsterId = monsterId, EnemyWasFullLife = wasFullLife };
+        {
+            Monster = m, Who = who, Depth = TriggerDepth, Skill = sourceSkill, At = at, Damage = damage,
+            PlayerStats = playerStats, MonsterId = monsterId, EnemyWasFullLife = wasFullLife,
+            WasNotChilledBefore = notChilledBefore,
+        };
         if (rules) EffectRules.Run(player, hit);
         GameEvents.RaiseCombat(player, hit);
     }

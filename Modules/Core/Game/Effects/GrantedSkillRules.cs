@@ -244,6 +244,7 @@ public static partial class Game
             }
         }
         all = AppendExtraRuleSources(player, skills, all);
+        all = EffectRules.AppendRegisteredSources(player, skills, all);
         return all ?? skills;
     }
 

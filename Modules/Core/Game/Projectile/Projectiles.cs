@@ -1753,6 +1753,12 @@ public static partial class Game
                 if (!shot.FromTotem)
                     MasteryMechanics.OnHitChargeBuffsLocked(Player, player, shot.SkillStats, target, shot.Spell, !shot.Spell, at,
                         contact.Projectile.ReactionRandomSource, personalBuffs: ownHit);
+                if (ownHit && !shot.Spell && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage
+                    && shot.SkillStats?.GetValueOrDefault(Stat.FortifyOnHitCloseRange) is not (null or 0)
+                    && InCloseRange(Player, target, at)
+                    && FortificationOnHitLocked(Player, target, damage, melee: false, player, shot.SkillStats,
+                        contact.Projectile.ReactionRandomSource, movement: false, extraFortifyMs: 0, forceFortify: true))
+                    AfterFortificationGainLocked(Player, player);
                 if (ownHit && !shot.Spell && shot.CriticalRoll?.CorruptingCryExerts is not null)
                     ApplyCorruptingCryExertionLocked(Player, shot.CriticalRoll, contact.Target.Id, target, at);
                 if (critical && shot.DirectAttackContact && ownHit)
