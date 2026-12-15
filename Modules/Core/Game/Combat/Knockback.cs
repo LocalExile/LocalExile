@@ -167,7 +167,7 @@ static partial class Game
         u3e = unchecked((ushort)kb.DistanceMod);
     }
 
-    internal static void ConsumeNativeKnockbackLocked(SpawnedMonster m, ref ushort flags, ref byte kind,
+    public static void ConsumeNativeKnockbackLocked(SpawnedMonster m, ref ushort flags, ref byte kind,
         ref byte angle, out ushort u3c, out ushort u3e) =>
         ApplyNativeKnockback(TakeNativeKnockbackLocked(m), ref flags, ref kind, ref angle, out u3c, out u3e);
 
@@ -198,7 +198,7 @@ static partial class Game
     /// computes an inner-radius argument (hit radius minus knockback distance) whose default callback is empty
     /// (11-skills.md §9a), so the server applies the forced knockback to the whole landing hit area instead of guessing
     /// a callback; the separate landing occupancy displacement remains in LeapSlamDisplaceOccupants.</summary>
-    internal static bool KnockbackOnHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+    public static bool KnockbackOnHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skill, double now, Random random, (int X, int Y)? origin = null,
         int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, bool guaranteed = false,
         bool area = false, bool spell = false, int extraChance = 0, bool presentNativeHit = true)

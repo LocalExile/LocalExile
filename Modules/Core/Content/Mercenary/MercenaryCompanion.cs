@@ -3286,10 +3286,19 @@ public sealed partial class MercenaryModule
         {
             var at = m.Walk.Position(now);
             var to = target.Walk.Position(now);
+            ushort flags = MonsterHitFlags(blocked: false, critical: false);
+            byte kind = 0x03, angle = HitAngle(to.X - at.X, to.Y - at.Y);
+            ushort speed = 0, distance = 0;
+            if (isProjectile && attackDamageDealt && target.Life > 0 && comp.Computed.Weapons.MainHand?.IsBow == true
+                && (m.Effects[Stat.UniqueChinSolCloseRangeKnockback] != 0
+                    || offence.WeaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
+                && TargetAccuracy.InCloseRange(Dist(at, to))
+                && KnockbackOnHitLocked(player, target, m.Effects.Stats, null, now, rng,
+                    origin: at, attackerSize: LivingCollision.Size(m), guaranteed: true))
+                ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out speed, out distance);
             player.Minions.OutputQueue.Add(new(
                 InstanceProtocol.ActionHit(comp.EntityId, sequence, targetId,
-                    flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03, code: code,
-                    angle: HitAngle(to.X - at.X, to.Y - at.Y)),
+                    flags: flags, kind: kind, code: code, angle: angle, u3c: speed, u3e: distance),
                 null, targetId, target, WorldId: comp.EntityId));
 
             // Apply support/skill on-hit debuffs (Withered, Covered in Ash, Crushed, skill Debuffs)
