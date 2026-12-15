@@ -2461,6 +2461,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     void EnsureMerchantStock(Player player, SanctumRun run, Random rng)
     {
+        // Reprice unsold stock against current merchant-cost modifiers (e.g. buying Silver Tongue immediately
+        // discounts the remaining items in the same merchant window).
+        foreach (var existing in run.CurrentMerchantStock)
+            if (!existing.Purchased && existing.BaseCost > 0)
+                PriceMerchantItem(run, existing, existing.BaseCost);
+
         // Shop reroll (BoonCanRerollMerchantShop): once per Merchant, a sold-out or unaffordable shop is restocked.
         if (run.CurrentMerchantStock.Count > 0 && !run.MerchantRerolled && run.HasEffect("BoonCanRerollMerchantShop")
             && !run.HasEffect("BoonNextMerchantItemFree")

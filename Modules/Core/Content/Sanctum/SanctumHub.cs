@@ -284,7 +284,19 @@ public sealed class SanctumHub
 
         if (catalog.ByHash(held.Item.TypeHash)?.Class != "Relic") return true;
         if (place.X > int.MaxValue || place.Y > int.MaxValue) return true;
-        return !SanctumRelicSlots.IsAltarRectUnlocked(player, (int)place.X, (int)place.Y, shape.Width, shape.Height);
+        int px = (int)place.X, py = (int)place.Y;
+        if (held.Item.Rarity == ItemRarity.Unique)
+        {
+            foreach (var existing in ItemsOf(player).Items(SanctumRelics.RelicAltarInventoryId))
+            {
+                if (existing.Item.Rarity != ItemRarity.Unique) continue;
+                var es = ShapeOf(existing.Item) ?? new(1, 1, "");
+                bool overlaps = px < existing.X + es.Width && px + shape.Width > existing.X
+                    && py < existing.Y + es.Height && py + shape.Height > existing.Y;
+                if (!overlaps) return true;
+            }
+        }
+        return !SanctumRelicSlots.IsAltarRectUnlocked(player, px, py, shape.Width, shape.Height);
     }
 
     // Native C→S 0x0106 selectors (FUN_140311390 / FUN_1403113c0 / FUN_140311590):
@@ -391,6 +403,9 @@ public sealed class SanctumHub
                     else
                     {
                         to = SanctumRelics.RelicAltarInventoryId;
+                        if (live.Item.Rarity == ItemRarity.Unique
+                            && inv.Items(to).Any(i => i.Item.Rarity == ItemRarity.Unique))
+                            return;
                         cell = SanctumRelicSlots.FindFreeUnlockedAltarCell(player, inv, shape, ShapeOf);
                     }
                     break;
