@@ -38,7 +38,7 @@ public static partial class Game
     }
 
     static int RejuvenationRedirectPct(Player owner, TotemState.Aura aura) =>
-        Math.Clamp((int)TotemAuraStat(owner, aura.HitRedirectPercent), 0, 100);
+        Math.Clamp((int)TotemAuraStat(owner, aura, aura.HitRedirectPercent), 0, 100);
 
     static void SyncRejuvenationAllyZones(Player owner, double now, bool leaving = false)
     {
@@ -118,15 +118,16 @@ public static partial class Game
         SyncRejuvenationAllyZones(owner, AreaTime(owner), leaving: true);
     }
 
-    static double TotemAuraStat(Player source, int value) =>
-        Math.Round(value * Math.Max(0d, 100d + source.Pools.AuraEffectPct) / 100d, MidpointRounding.AwayFromZero);
+    static double TotemAuraStat(Player source, TotemState.Aura aura, int value) =>
+        Math.Round(value * Math.Max(0d, 100d + source.Pools.AuraEffectPct + aura.SkillAuraEffectPct) / 100d,
+            MidpointRounding.AwayFromZero);
 
     static double LifeRegenerationRate(Player owner, TotemState.Aura aura)
     {
         var stats = aura.Stats;
         for (int i = 0; i < stats.Count; i++)
             if (stats[i].Stat == Stat.BaseLifeRegenerationRatePerMinute)
-                return TotemAuraStat(owner, stats[i].Value);
+                return TotemAuraStat(owner, aura, stats[i].Value);
         return 0;
     }
 

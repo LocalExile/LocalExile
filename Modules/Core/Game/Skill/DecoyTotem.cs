@@ -445,7 +445,9 @@ public static partial class Game
         var variety = Monsters.Find(totem.VarietyId);
         if (sigil != 1) rolled = rolled.Scale(sigil);
         bool elementalHit = !rolled[DamageType.Fire].IsZero || !rolled[DamageType.Cold].IsZero || !rolled[DamageType.Lightning].IsZero;
-        int eleResBonus = elementalHit ? TotemElementalResistanceBonus(CharacterPlayerStats(player)) : 0;
+        int eleResBonus = elementalHit
+            ? ActorScale.Saturate((long)TotemElementalResistanceBonus(CharacterPlayerStats(player)) + totem.SkillElementalResistancePct)
+            : 0;
         var resisted = rolled.Select((type, range) =>
         {
             if (range.IsZero) return range;

@@ -584,6 +584,7 @@ public static partial class Game
                 [.. buffStats.Where(own.ContainsKey).Select(s => (s, own[s])).Where(s => s.Item2 != 0)])
             {
                 HitRedirectPercent = own.GetValueOrDefault(Stat.VaalRejuvenationTotemPctDamageTakenAppliedToTotemInstead),
+                SkillAuraEffectPct = own.GetValueOrDefault(Stat.AuraEffectPlusPct),
             };
         }
         int bodySize = Math.Clamp(variety.ObjectSize - 1, -1, 127);
@@ -689,6 +690,8 @@ public static partial class Game
                 row: variety.Row, varietyId: variety.Id, level: level, effectRow: effect)
             { Effect = spellTotem ? effect : -1, SourceGem = sourceGem,
                 PhysicalDamageReductionPct = Get(Stat.TotemAdditionalPhysicalDamageReductionPct),
+                SkillElementalResistancePct = TotemElementalResistanceBonus(own),
+                SkillFireBurstPct = own.GetValueOrDefault(Stat.TotemPctMaximumLifeInflictedAsAoeFireDamageWhenHit),
                 SourceHost = SupportedSkill(player, skillId).Host, SourceItem = SupportedSkill(player, skillId).SourceGem,
                 DecoyRadius = decoy && grantedId != 0 ? TotemTargetRange(player, skillId) : 0, BodySize = Math.Max(0, bodySize),
                 PlacementGroup = placementGroup,
@@ -1026,7 +1029,7 @@ public static partial class Game
         if (source.Owner != player) StatsChangeIn(Math.Max(0, source.Totem.Until - AreaTime(source.Owner)));
         foreach (var (key, value) in aura.Stats)
             stats[key] = (int)Math.Clamp(stats.GetValueOrDefault(key)
-                + TotemAuraStat(source.Owner, value), int.MinValue, int.MaxValue);
+                + TotemAuraStat(source.Owner, aura, value), int.MinValue, int.MaxValue);
     }
 
     // The totems as the client should see them, from the totems' timer and after a placement: expired ones die, their Life
