@@ -430,13 +430,15 @@ public static partial class Game
 
     static readonly RuleTable<ActiveCompanion, Queue<(double At, int Fire)>> CompanionFireHits = new();
 
-    /// <summary>Applies an enemy melee, area, or projectile hit to the player's active companion, delegating final
-    /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
-    static double CompanionArmour(MonsterModEffects effects) =>
+    public static double CompanionArmour(MonsterModEffects effects, bool emptyShield) =>
         Math.Max(0L, (long)effects[Stat.BasePhysicalDamageReductionRating])
-        * Math.Max(0, 1 + effects[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)
+        * Math.Max(0, 1 + ((long)effects[Stat.PhysicalDamageReductionRatingPlusPct]
+            + effects[Stat.CombinedArmourAndEvasionRatingPlusPct]
+            + (emptyShield ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
         * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0);
 
+    /// <summary>Applies an enemy melee, area, or projectile hit to the player's active companion, delegating final
+    /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true)
     {
@@ -445,6 +447,7 @@ public static partial class Game
             return false;
         var m = comp.Monster;
         var random = player.IncomingHitRandom;
+        double armourAtImpact = CompanionArmour(m.Effects, comp.CurrentEnergyShield?.Invoke() == 0);
         if (!attack.Spell && !attack.Secondary)
         {
             int evasion = m.Effects.Evasion(Monsters.BaseEvasion(m.Level) ?? 0);
@@ -497,7 +500,7 @@ public static partial class Game
             {
                 int fromArmour = m.Effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
                 double recovery = m.Effects[Stat.EnergyShieldGainedOnBlock]
-                    + (fromArmour > 0 ? CompanionArmour(m.Effects) * fromArmour / 100 : 0);
+                    + (fromArmour > 0 ? armourAtImpact * fromArmour / 100 : 0);
                 if (recovery >= 1) recoverShield(player, (uint)Math.Min(recovery, uint.MaxValue));
             }
             if (!glancing) return false;
@@ -542,8 +545,7 @@ public static partial class Game
             int value = (int)Math.Round(DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
             if (type == DamageType.Physical)
             {
-                double armour = CompanionArmour(m.Effects);
-                double reduction = Math.Min(0.9, armour / Math.Max(1, armour + 5 * value)
+                double reduction = Math.Min(0.9, armourAtImpact / Math.Max(1, armourAtImpact + 5 * value)
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
             }

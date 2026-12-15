@@ -345,6 +345,7 @@ public sealed partial class MercenaryModule
         var activeHandle = new ActiveCompanion(id, monster, merc.IsPermanent)
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
+            CurrentEnergyShield = () => runtime.ShieldPool.Current,
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
             ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),

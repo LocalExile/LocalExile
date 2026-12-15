@@ -1212,6 +1212,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// combat frame; returns actual life damage taken.</summary>
     public Func<Player, int, bool, double, int>? ApplyTypedDamageLocked { get; init; }
     public WardState Ward { get; } = new();
+    public Func<uint>? CurrentEnergyShield { get; init; }
 
     /// <summary>Asynchronous damage handler for out-of-frame callers; returns actual life damage taken.</summary>
     public Func<Player, int, double, Task<int>>? ApplyDamageAsync { get; init; }
