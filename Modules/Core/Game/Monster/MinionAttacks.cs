@@ -389,9 +389,10 @@ public static partial class Game
                 FeedingFrenzyOnHitLocked(player, beast, now);
             if (!t.Dead)
             {
-                if (damage > 0 && (long)effects[KnockbackChanceStat] + GolemStat(supported.Stats, KnockbackChanceStat) > 0)
+                int attackKnockback = a.Spell || a.Secondary ? 0 : GolemStat(beast.Player, Stat.MinionAttackHitsKnockbackChancePct);
+                if (damage > 0 && (long)effects[KnockbackChanceStat] + GolemStat(supported.Stats, KnockbackChanceStat) + attackKnockback > 0)
                     knockedBack = KnockbackOnHitLocked(player, t, effects.Stats, supported.Stats, now, random,
-                        origin: at, attackerSize: LivingCollision.Size(m));
+                        origin: at, attackerSize: LivingCollision.Size(m), extraChance: attackKnockback);
                 int Raw(uint stat) => effects[stat] + GolemStat(supported.Stats, stat);
                 int Get(uint stat) => PanelStats.Of(stat, Raw);
                 if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
