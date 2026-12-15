@@ -971,7 +971,20 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             if (terrainNormal is { } normal) p.Position += normal * .001;
             p.Phase = 1; p.Contacts.Clear();
             if (p.Profile.ExcludeTurnaroundTarget) p.TurnaroundTarget = victim;
+            if (p.Profile.CoincidentReturnOffset is { } offset && SameCell(p.Position, destination))
+            {
+                destination = new(Math.Round(p.Position.X), Math.Round(p.Position.Y));
+                p.Position = destination;
+                destination += SameCell(p.Position, p.Use.Origin) && p.EnemiesPierced == 0
+                    && p.CompletedChains == 0 && !p.ContinuesFlight
+                    ? new ProjectileVector(Math.Round(-60 * p.Direction.X), Math.Round(-60 * p.Direction.Y))
+                    : offset(p);
+            }
+            p.ReturnAim = destination;
             var delta = destination - p.Position;
+
+            static bool SameCell(ProjectileVector a, ProjectileVector b) =>
+                Math.Round(a.X) == Math.Round(b.X) && Math.Round(a.Y) == Math.Round(b.Y);
             p.SegmentOrigin = p.Position;
             p.Direction = delta.Unit; p.Remaining = Math.Max(.001, delta.Length + p.Profile.ReturnOvershoot);
             p.Speed *= p.Profile.ReturnSpeedMultiplier;

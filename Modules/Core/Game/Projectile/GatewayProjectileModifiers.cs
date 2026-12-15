@@ -4,6 +4,14 @@ using GameServer.Core.Projectiles;
 /// <summary>Binds resolved stats to source-neutral projectile profiles and their child stages.</summary>
 public static class GatewayProjectileModifiers
 {
+    static ProjectileVector NativeCoincidentReturnOffset(ProjectileEntity source)
+    {
+        var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(2 + source.ContinuationIndex),
+            (uint)source.CompletedChains, source.Use.RepeatsLeft, source.Use.Owner.Id]);
+        float angle = random.Range(0, MathF.Tau);
+        return new((int)(60 * MathF.Sin(angle)), (int)(60 * MathF.Cos(angle)));
+    }
+
     public static ProjectileProfile Resolve(ProjectileProfile profile, Func<uint, int> get, bool attack,
         bool arrows = false, bool chainInputConsumed = false, bool intrinsicSplitCount = false,
         int skillExtraProjectiles = 0, int skillPierce = 0)
@@ -123,6 +131,7 @@ public static class GatewayProjectileModifiers
             SplitRange = target.SplitRange ?? target.ChainRange,
             ChainRange = target.ChainRange * chainRangeFactor,
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
+            CoincidentReturnOffset = NativeCoincidentReturnOffset,
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
             Pierce = target.CannotPierce ? 0 : target.Pierce,
             PierceAllAfterFork = !target.CannotPierce && (target.PierceAllAfterFork

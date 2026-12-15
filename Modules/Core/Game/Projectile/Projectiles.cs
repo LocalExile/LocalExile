@@ -1983,7 +1983,7 @@ public static partial class Game
             else if (value.Kind == ProjectileEventKind.Redirect && flightRays.TryGetValue(p.Id, out var prevRay))
             {
                 double currentSteps = prevRay.StepsAt(p.Position);
-                if (p.Phase > 0 && p.Use.ReturnPosition(this, value.At) is { } destination)
+                if (p.Phase > 0 && p.ReturnAim is { } destination)
                     flightRays[p.Id] = ProjectileAimHeight.Return(p.Position, destination, currentSteps, gridHeight)
                         ?? prevRay.WithLeg(p.Position, p.Direction);
                 else

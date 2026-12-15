@@ -254,6 +254,7 @@ public sealed record ProjectileProfile(string Id)
     /// <summary>"X% chance for an additional Projectile when Forking" (Greater Fork): the extra child flies straight
     /// ahead between the fork's two.</summary>
     public int ForkExtraProjectileChancePercent { get; init; }
+    public Func<ProjectileEntity, ProjectileVector>? CoincidentReturnOffset { get; init; }
     public int Chain { get; init; }
     public int Split { get; init; }
     public double ChainRange { get; init; } = 60;
@@ -424,6 +425,7 @@ public sealed class ProjectileEntity
     internal ProjectileVector SegmentOrigin { get; set; }
     public ProjectileVector Position { get; internal set; }
     public ProjectileVector Direction { get; internal set; }
+    public ProjectileVector? ReturnAim { get; internal set; }
     public long CreatedAt { get; }
     /// <summary>Per-use emitter slot for terminal projectile randomness.</summary>
     public int ContinuationIndex { get; internal init; }
