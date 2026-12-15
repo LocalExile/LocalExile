@@ -175,6 +175,7 @@ public static partial class Game
         }
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
+        Add(Stat.BaseItemFoundRarityPlusPct, fortAlly.KingmakerIir);
         uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, minion, at, auraTime);
         if (actionFloorSource is not null)
             values[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
