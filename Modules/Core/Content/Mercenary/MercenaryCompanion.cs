@@ -3279,7 +3279,10 @@ public sealed partial class MercenaryModule
                 Get(stat) - (skillStats?.GetValueOrDefault(stat) ?? 0),
             _ => Get(stat),
         };
-        var profile = GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
+        var profile = catalog.EffectId(effect) == "KineticBlastAltMercenary"
+            ? GatewayProjectileSkillProfiles.Resolve("KineticBlastAltX", scaledProj.Metadata, Get, speed, attack: true)
+                with { Radius = baseProfile.Radius, Range = baseProfile.Range, SkipDeniedContacts = true }
+            : GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
         double spread = off.ProjectilesNova ? Math.Tau
             : count > 1 && profile.SpreadRadians <= 0 ? 0.45 : profile.SpreadRadians;
