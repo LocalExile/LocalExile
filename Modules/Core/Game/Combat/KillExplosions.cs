@@ -437,6 +437,7 @@ public static partial class Game
         [KillExplosionAo] = 2000,
         [LightningExplosionAo] = 2000,
         [ChaosExplosionAo] = 2000,
+        [ColdExplosionAo] = 1500, // a 1000 ms clip; Frost Bomb also keeps it a second and a half
         [HinekoraExplosionAo] = 4300, // Art/Models/Effects/detonate_dead_v2/rig.amd
         [HinekoraShockwaveAo] = 1000, // the ring, a 500 ms clip; Detonate Dead also keeps it for a second
     };
@@ -453,6 +454,9 @@ public static partial class Game
     public const string HinekoraExplosionAo = "Metadata/Effects/Spells/detonate_dead_v2/blast.ao";
     /// <summary>The blast's fire ring, drawn at the explosion's radius: DetonateDead2BlastScalable (MiscAnimated 1761).</summary>
     public const string HinekoraShockwaveAo = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
+    /// <summary>The cold explosion: FrostBombExplosion (MiscAnimated 675), Frost Bomb's blast with its own ring and sound.
+    /// The client has no on-kill cold art of its own as it has for lightning (MonsterExplodeOnDeathLightning).</summary>
+    public const string ColdExplosionAo = "Metadata/Effects/Spells/frost_bomb/ice_discharge.ao";
     /// <summary>Hinekora, Death's Fury's damage as a percentage of the exploding enemy's maximum life (stat_descriptions).</summary>
     public const int HinekoraFirePercent = 250;
 
@@ -616,6 +620,7 @@ public static partial class Game
             // Inpulsa's Broken Heart: shocked enemies you kill explode for X% of their maximum Life as Lightning Damage (cannot shock).
             bool shocked = corpse.ShockedAtDeath ?? corpse.Ailments.ShockedAtDeath(now);
             inpulsaPercent = shocked ? Get(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) : 0;
+            // Foulborn Berek's Respite: ignited enemies you kill explode for X% of their Life as Fire Damage (cannot ignite).
             if (corpse.Ignites.DiedBurning || corpse.Ignites.BurningAt(now))
                 totalFirePercent += Math.Max(0, Get(Stat.IgnitedEnemiesExplodeForPctLifeAsFireDamage));
             int fireOnHit = corpse.HitFireExplosionPercent;
@@ -765,18 +770,21 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} kill explosion{(bleeding ? " (bleeding)" : "")} 0x{corpseId:x} for {amount} {type.ToString().ToLowerInvariant()} within {radius} cells:" +
                 $" {hits.Count} hit, {hits.Count(h => h.Hit.Life == 0)} killed" +
                 (showArt ? "" : ", no art (burst budget)"));
-        string art = hinekoraProc ? HinekoraExplosionAo
-            : chaosPercent > 0 ? ChaosExplosionAo
-            : inpulsaPercent > 0 && percent <= 0 && totalFirePercent <= 0 ? LightningExplosionAo
-            : KillExplosionAo;
+        bool Deals(DamageType kind, long fixedPercent) => fixedPercent > 0 || element == kind || annihilationElement == kind;
         var effects = new List<(uint Id, string Art, byte[] Create)>();
         void AddEffect(uint effectId, string ao, float scale) => effects.Add((effectId, ao, InstanceEntities.CreateObject(effectId,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(at.X, at.Y, ao) { Scale = scale }.Blob())));
         if (showArt)
         {
-            // The blast keeps its size against the radius: full size at the other explosions' one.
-            AddEffect(effect, art, hinekoraProc ? (float)HinekoraExplosionRadius / KillExplosionRadius : 1);
-            if (hinekoraProc) AddEffect(player.TakeObjectId(), HinekoraShockwaveAo, AreaArtScale(radius, HinekoraShockwaveAo));
+            bool first = true;
+            foreach (var (ao, scale) in KillExplosionArt(
+                fire: hinekoraProc || Deals(DamageType.Fire, totalFirePercent), fireRadius: radius,
+                cold: Deals(DamageType.Cold, 0), lightning: Deals(DamageType.Lightning, inpulsaPercent),
+                chaos: chaosPercent > 0, physical: percent > 0))
+            {
+                AddEffect(first ? effect : player.TakeObjectId(), ao, scale);
+                first = false;
+            }
         }
         var area = player.Area;
         var instance = player.Instance;
@@ -807,6 +815,24 @@ public static partial class Game
             }
         }
         return removeCorpse;
+    }
+
+    /// <summary>The art of one corpse's explosions, one blast per damage type that went off: fire is Detonate Dead's blast
+    /// with its ring (Hinekora, Death's Fury's, full size at the other explosions' radius), lightning the client's own
+    /// on-kill art (Inpulsa's Broken Heart), cold Frost Bomb's blast, chaos and physical their own.</summary>
+    internal static IEnumerable<(string Art, float Scale)> KillExplosionArt(bool fire, int fireRadius, bool cold, bool lightning,
+        bool chaos, bool physical)
+    {
+        if (fire)
+        {
+            // The blast keeps its size against the radius: full size at the other explosions' one.
+            yield return (HinekoraExplosionAo, (float)fireRadius / KillExplosionRadius);
+            yield return (HinekoraShockwaveAo, AreaArtScale(fireRadius, HinekoraShockwaveAo));
+        }
+        if (cold) yield return (ColdExplosionAo, AreaArtScale(KillExplosionRadius, ColdExplosionAo));
+        if (lightning) yield return (LightningExplosionAo, 1);
+        if (chaos) yield return (ChaosExplosionAo, 1);
+        if (physical) yield return (KillExplosionAo, 1);
     }
 
     static void QueueExplosionEffect(Player player, (int X, int Y) at, string ao, string log)
