@@ -417,8 +417,10 @@ public static partial class Game
         }
         if (isCurse && holder is null && defence is not null)
         {
-            seconds *= Math.Max(0, 1 + defence.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
-            if (seconds <= 0) return;
+            // Scale once on the final recipient, including redirected and reflected hexes.
+            int duration = defence.GetValueOrDefault(Stat.SelfCurseDurationPlusPct);
+            if (duration <= -100) return;
+            seconds *= 1 + duration / 100d;
         }
         // Curses on the player (both hexes and marks) take the player's own CurseEffectOnSelfPlusPct (+Final), additive
         // with any caster curse effect (e.g. Shackles of the Wretched reflection). Boolean curse flag stats stay intact so

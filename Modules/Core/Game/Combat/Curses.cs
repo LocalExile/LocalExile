@@ -374,18 +374,15 @@ public static partial class Game
             uint source = monster.ObjectId;
             int epoch = player.IncomingHitEpoch;
             var area = player.Area;
-            var recipient = PlayerStatValues(player);
             var reflectedStats = PlayerHexStats(effect, curseStats, 1);
             double effectiveMore = casterMore * effectMultiplier * (hexMaster ? .8 : 1)
                 * Math.Max(0, 1 + curseStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
-            double reflectedDuration = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
-            if (reflectedDuration > 0)
-                _ = AreaFrames.Start(() => ReferenceEquals(player.Area, area) && player.IncomingHitEpoch == epoch
-                    && area.Monsters.GetValueOrDefault(source) == monster
-                    ? ApplyPlayerDebuff(player, definition.Buff, source, reflectedStats,
-                        hexMaster ? double.PositiveInfinity : seconds * reflectedDuration,
-                        holder: null, casterIncreased: casterIncreased, casterMore: effectiveMore, canReflect: false)
-                    : Task.CompletedTask);
+            _ = AreaFrames.Start(() => ReferenceEquals(player.Area, area) && player.IncomingHitEpoch == epoch
+                && area.Monsters.GetValueOrDefault(source) == monster
+                ? ApplyPlayerDebuff(player, definition.Buff, source, reflectedStats,
+                    hexMaster ? double.PositiveInfinity : seconds,
+                    holder: null, casterIncreased: casterIncreased, casterMore: effectiveMore, canReflect: false)
+                : Task.CompletedTask);
         }
         if (curse.Mark)
         {
@@ -483,15 +480,12 @@ public static partial class Game
         if (times.TryGetValue(row, out var applied) && ReferenceEquals(applied.Area, area) && applied.At == now) return;
         times[row] = (area, now);
 
-        var recipient = PlayerStatValues(player);
         var stats = PlayerHexStats(effect, curseStats, 1);
         double effectiveMore = casterMore * Math.Max(0, 1 + curseStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
-        double duration = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
-        if (duration == 0) return;
 
         var lifetime = CombatLifetime;
         _ = player.Frames.Run(() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && ReferenceEquals(area, player.Area)
-            ? AddPlayerDebuff(player, row, player.Id, stats, seconds * duration, endsOnDeath: true,
+            ? AddPlayerDebuff(player, row, player.Id, stats, seconds, endsOnDeath: true,
                 casterIncreased: casterIncreased, casterMore: effectiveMore)
             : Task.CompletedTask);
     }

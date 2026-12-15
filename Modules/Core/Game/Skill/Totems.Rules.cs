@@ -977,7 +977,7 @@ public static partial class Game
         if (player.PlayerLife == 0) return;
         int hexLevel = stats.GetValueOrDefault(Stat.RandomlyCursedWhenTotemsDieCurseLevel);
         for (int i = 0; hexLevel > 0 && i < count; i++)
-            InflictTotemDeathHexLocked(player, hexLevel, stats);
+            InflictTotemDeathHexLocked(player, hexLevel);
         if (UniqueInPresenceLocked(player, now))
             TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
     }
