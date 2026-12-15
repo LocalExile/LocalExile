@@ -128,7 +128,8 @@ public static class GatewayProjectileModifiers
             PierceAllAfterFork = !target.CannotPierce && (target.PierceAllAfterFork
                 || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterForking) != 0),
             PierceAllAfterChain = !target.CannotPierce && (target.PierceAllAfterChain
-                || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterChaining) != 0),
+                || arrowSkill && (get(Stat.ArrowsAlwaysPierceAfterChaining) != 0
+                    || get(Stat.ArrowsAlwaysPierceAfterForking) != 0)),
             PierceAllNearbyDistance = Math.Max(target.PierceAllNearbyDistance, get(Stat.ProjectilesPierceAllNearbyTargets) != 0 ? 35 : 0),
             SplitOnTerrain = target.SplitOnTerrain || splitOnTerrain,
             SplitAtEndOfRange = target.SplitAtEndOfRange || splitAtEndOfRange,
