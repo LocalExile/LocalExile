@@ -555,6 +555,7 @@ public static partial class Game
             if (IsMonsterRunner(player))
             {
                 TickBootGroundsLocked(player, now);
+                TickNearbyBootScorchLocked(player, now);
                 TickPlayerShockedGroundsLocked(player, now);
             }
             SpiderAspectTickLocked(player, now);
