@@ -1644,6 +1644,8 @@ public static partial class Game
             if (!CurrentGameWork || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { Hostile: true } victim) return ProjectileHitResult.Miss;
             double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
+            if (!a.Attack.Spell && mods[Stat.PlayerFarShot] != 0)
+                more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
                 fireOnlySplash: false, out bool blocked,
                 projectileDistance: contact.IsArea ? null : contact.Projectile.Distance,
