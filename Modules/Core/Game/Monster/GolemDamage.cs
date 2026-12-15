@@ -226,6 +226,14 @@ public static partial class Game
                 source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
         }
+        bool spellHit = attack.Spell && !attack.Secondary;
+        bool acrobatics = effects[Stat.KeystoneAcrobatics] != 0;
+        long suppressionChance = spellHit ? effects[Stat.BaseSpellSuppressionChancePct] : 0;
+        if (spellHit && Player(Stat.MinionsGainYourSpellSuppressionChance) != 0)
+            suppressionChance += SpellDefences(player, currentPlayer, now).Suppression;
+        if (spellHit && acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed
+            && RandomRolls.Chance((int)Math.Clamp(suppressionChance / 2, 0, DamageModel.SpellDodgeChanceCap), 100, random))
+            return false;
         if (projectileContact && MonsterAvoidsProjectile(m, random)) return false;
         var link = ActiveMinionLink(player, g, now);
         bool protective = link?.EffectId == "ProtectiveLink";
@@ -316,7 +324,6 @@ public static partial class Game
         bool chaosNoBypass = Player(Stat.MinionChaosDamageDoesNotBypassEnergyShield) != 0
             || effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
             || effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] != 0 && !MonsterOnLowLife(m);
-        bool spellHit = attack.Spell && !attack.Secondary;
         if (reflectedPhysical && (effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
             || effects[Stat.VirtualCannotTakeReflectedPhysicalDamage] != 0))
             return false;
@@ -340,12 +347,9 @@ public static partial class Game
         double physicalTaken = physicalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + physicalIncrease);
         int prevented = 0;
         bool suppressed = false;
-        if (spellHit)
+        if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed && (!blocked || partialBlock))
         {
-            long chance = effects[Stat.BaseSpellSuppressionChancePct];
-            if (Player(Stat.MinionsGainYourSpellSuppressionChance) != 0)
-                chance += SpellDefences(player, currentPlayer, now).Suppression;
-            suppressed = chance > 0 && RandomRolls.Chance((int)Math.Min(chance, 100), 100, random);
+            suppressed = suppressionChance > 0 && RandomRolls.Chance((int)Math.Min(suppressionChance, 100), 100, random);
             if (suppressed)
                 prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
         }
