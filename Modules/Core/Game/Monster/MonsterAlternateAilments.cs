@@ -106,9 +106,15 @@ public static partial class Game
             + (a.Element == DamageType.Cold ? target(Stat.ColdAilmentEffectOnSelfPlusPct)
                 : a.Element == DamageType.Lightning ? target(Stat.LightningAilmentEffectOnSelfPlusPct) : 0)) / 100.0);
 
-    // The attacker's duration modifiers (the panel's virtual_X_duration_+%: elemental, all and the element's ailments').
-    static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker) =>
-        AlternateBaseSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0);
+    static double AlternateSelfDuration(Func<uint, int> get)
+    {
+        int reduction = ActorScale.Saturate((long)get(Stat.SelfElementalStatusDurationMinusPct)
+            - get(Stat.BaseAllAilmentDurationOnSelfPlusPct));
+        return PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
+    }
+
+    static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker, Func<uint, int> target) =>
+        AlternateBaseSeconds * Math.Max(0, 1 + attacker(a.VirtualDuration) / 100.0) * AlternateSelfDuration(target);
 
     // Elemental Focus's cannot_inflict_status_ailments and the never_X stats.
     static bool CannotInflictAlternate(AlternateAilment a, Func<uint, int> attacker) =>
@@ -228,7 +234,7 @@ public static partial class Game
             double scaled = threshold * (a.Threshold is uint stat ? Math.Max(0, 1 + target(stat) / 100.0) : 1);
             int magnitude = AlternateMagnitude(a, inflicting * asThough, scaled, AlternateEffectModifier(a, attacker, target));
             bool extraScorch = scorch && attacker(Stat.CanApplyAdditionalScorch) != 0;
-            if (store.Add((int)a.Kind, now, AlternateSeconds(a, attacker), magnitude, extraScorch, source) is { } instance)
+            if (store.Add((int)a.Kind, now, AlternateSeconds(a, attacker, target), magnitude, extraScorch, source) is { } instance)
                 added.Add((a, instance));
         }
         return added;
@@ -253,7 +259,7 @@ public static partial class Game
         var a = AlternateAilmentOf(kind);
         if (CannotInflictAlternate(a, attacker) || AlternateImmune(a, target)) return null;
         int magnitude = (int)Math.Min(a.Cap, Math.Floor(a.WithoutHit * AlternateEffectModifier(a, attacker, target)));
-        return store.Add((int)kind, now, AlternateSeconds(a, attacker), magnitude,
+        return store.Add((int)kind, now, AlternateSeconds(a, attacker, target), magnitude,
             kind == AlternateKind.Scorch && attacker(Stat.CanApplyAdditionalScorch) != 0, source);
     }
 
@@ -358,9 +364,7 @@ public static partial class Game
             || !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, get, now)
             || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
             return;
-        int reduction = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        double seconds = AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get)
-            * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
+        double seconds = AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get) * AlternateSelfDuration(get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }
