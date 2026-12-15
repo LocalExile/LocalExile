@@ -359,6 +359,7 @@ public sealed partial class MercenaryModule
             OnHitEnemy = (p, target) => OnCompanionHitEnemyLocked(p, runtime, target, AreaTime(p)),
         };
 
+        activeHandle.Ward.SetMaximum(computed.MaxWard);
         if (resume is not null)
         {
             // Publish any remapped/added/removed skills, equipment or stat deltas against the retained origin before resuming AI.

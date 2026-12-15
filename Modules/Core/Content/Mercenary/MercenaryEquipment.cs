@@ -53,6 +53,7 @@ public static class MercenaryEquipment
     {
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
+        public uint MaxWard { get; init; }
     }
 
     static readonly HashSet<string> TwoHandClasses = new(
@@ -593,6 +594,7 @@ public static class MercenaryEquipment
 
         // Local armour / evasion / energy shield from equipped Armour items, and local weapon/quiver/shield stats
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
+        long gearWard = 0;
         int shieldArmour = 0, shieldEvasion = 0, shieldEs = 0;
         WeaponHand? mainHand = null, offHand = null;
         bool hasShield = false, hasQuiver = false, hasActionSpeedFloorAura = false;
@@ -639,6 +641,7 @@ public static class MercenaryEquipment
 
             if (!bt.Components.Contains("Armour")) continue;
             var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
+                if (Program.Items.Defences(bt) is { } defs) gearWard += ItemDefences.Ward(item, defs, Program.Items.Mods);
             gearArmour += itemArm;
             gearEvasion += itemEva;
             gearEs += itemEs;
@@ -787,7 +790,12 @@ public static class MercenaryEquipment
 
         int baseEs = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield);
         int incEs = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct);
-        uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + incEs / 100.0)));
+        int globalDefences = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.GlobalDefencesPlusPct)
+            + stats.GetValueOrDefault(Stat.CombinedGlobalDefencesPlusPct));
+        bool faithguard = stats.GetValueOrDefault(Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard) != 0;
+        int incWard = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.WardPlusPct) + (faithguard ? incEs : globalDefences));
+        uint maxWard = WardState.Max(gearWard + stats.GetValueOrDefault(Stat.BaseWard), incWard);
+        uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + (faithguard ? 0 : incEs) / 100.0)));
 
         int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
         int incArmour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct)
@@ -919,6 +927,7 @@ public static class MercenaryEquipment
         clientStats[Stat.MaximumLife] = (int)Math.Min(int.MaxValue, maxLife);
         clientStats[Stat.MaximumMana] = maxMana;
         clientStats[Stat.MaximumEnergyShield] = (int)Math.Min(int.MaxValue, maxEs);
+        if (maxWard > 0) clientStats[Stat.Ward] = (int)maxWard;
         clientStats[Stat.PhysicalDamageReductionRating] = finalArmour;
         clientStats[Stat.EvasionRating] = finalEvasion;
         clientStats[Stat.FireDamageResistancePct] = cappedFire;
@@ -934,6 +943,7 @@ public static class MercenaryEquipment
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
             Weapons = weapons,
+            MaxWard = maxWard,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,
         };
     }
