@@ -476,6 +476,7 @@ public static partial class Game
 
     static double OverexertionDamageMore(IReadOnlyDictionary<uint, int>? skill, int warcries)
     {
+        if (warcries <= 0) return 1;
         int perWarcry = skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalPerWarcryExertingAction) ?? 0;
         int ifExerted = skill?.GetValueOrDefault(Stat.SupportOverexertionDamagePlusPctFinalIfExerted) ?? 0;
         return Math.Max(0, 1 + perWarcry / 100d * warcries) * Math.Max(0, 1 + ifExerted / 100d);

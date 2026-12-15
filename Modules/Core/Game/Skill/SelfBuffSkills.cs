@@ -348,12 +348,15 @@ public static partial class Game
     static double BloodRageDegen(Player player) =>
         SelfBuffs.TryGetValue(player, out var buffs) && buffs.BloodRage is { } rage ? player.Degens[rage] : 0;
 
-    // The player's Blood Rage degeneration is physical damage over time. The recovery loop already applies
-    // degen_effect_+% and the final over-time taken multipliers to all degeneration; the remaining damage-taken and
-    // physical damage-over-time-taken modifiers (including while moving) apply to the Blood Rage share here.
-    internal static double BloodRageTakenFactor(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    // The player's Blood Rage degeneration is physical damage over time. All % increased/reduced damage taken
+    // modifiers sum in one additive bucket (including generic BaseDamageTakenPlusPct and DegenEffectPlusPct) before
+    // applying physical DoT final taken; caller multiplies by final over-time taken multipliers only once.
+    internal static double BloodRageTakenFactor(Player player, IReadOnlyDictionary<uint, int> stats, double now,
+        Func<uint, int>? incomingStat = null)
     {
-        long increased = (long)stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct)
+        int Get(uint key) => incomingStat is not null ? incomingStat(key) : stats.GetValueOrDefault(key);
+        long increased = (long)Get(Stat.BaseDamageTakenPlusPct)
+            + Get(Stat.DegenEffectPlusPct)
             + stats.GetValueOrDefault(Stat.PhysicalDamageTakenPlusPct)
             + stats.GetValueOrDefault(Stat.BasePhysicalDamageOverTimeTakenPlusPct)
             + stats.GetValueOrDefault(Stat.PhysicalDamageOverTimeTakenPlusPct)
