@@ -381,11 +381,17 @@ public static partial class Game
     /// <summary>Mirrored: the alternate ailments a hit added act on the player as well, the effect they landed with
     /// through the player's effect on self, up to the cap. Under the Monsters lock.</summary>
     static void ReflectAlternateAilmentsLocked(Player player, List<(AlternateAilment A, RuleAilments.Instance Instance)> added,
-        double now, Func<uint, int> playerStats, Random random)
+        double now, Func<uint, int> playerStats, Random random, bool individualOnly = false)
     {
         if (player.PlayerLife == 0) return;
         foreach (var (a, instance) in added)
         {
+            if (individualOnly && playerStats(a.Kind switch
+                {
+                    AlternateKind.Scorch => Stat.ScorchReflectedToSelf,
+                    AlternateKind.Brittle => Stat.FrostburnReflectedToSelf,
+                    _ => Stat.SapReflectedToSelf,
+                }) == 0) continue;
             double mods = AlternateEffectOnSelf(a, playerStats);
             double mag = Math.Min(a.Cap, Math.Floor(instance.Magnitude * mods));
             if (Quantities.HasOverrides)
