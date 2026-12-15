@@ -296,6 +296,12 @@ public static partial class Game
                 && (Supports.Of(effect)?.Types.Contains(32) == true || supports.Any(s => s.Effect.Added.Contains(32))))
                 duration += trap;
             Add(SkillDurationModifiers.IncreasedDuration, duration);
+            if (Read(Stat.LinkSkillCostLifeInsteadOfMana) != 0 && skills.HasType(effect, "Link"))
+                own[Stat.SkillCostLifeInsteadOfMana] = 1;
+            if (Read(Stat.TriggeredSpellSpellDamagePlusPct) is long triggered and not 0 && skills.IsSpell(effect)
+                && (own.GetValueOrDefault(Stat.SkillIsTriggered) != 0 || Supports.Of(effect)?.Types.Contains(36) == true
+                    || supports.Any(s => s.Effect.Added.Contains(36))))
+                Add(Stat.SpellDamagePlusPct, triggered);
             if (skills.IsMovement(effect))
             {
                 if (Read(Stat.MovementSkillsDealNoPhysicalDamage) != 0) own[Stat.BaseDealNoPhysicalDamage] = 1;
