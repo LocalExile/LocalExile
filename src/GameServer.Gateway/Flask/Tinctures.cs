@@ -452,7 +452,21 @@ public static class Tinctures
             }
         }
 
-        public (IReadOnlyList<(uint Stat, int Value)> Stats, int Stacks, bool Active, bool Lingering) EffectiveSnapshot()
+        public bool EffectiveAt(double now)
+        {
+            if (_anyActive) return true;
+            if (!_hasLingering) return false;
+            lock (_lock)
+            {
+                foreach (var l in _lingering) if (l.Ends > now) return true;
+                return _active.Count > 0;
+            }
+        }
+
+        public (IReadOnlyList<(uint Stat, int Value)> Stats, int Stacks, bool Active, bool Lingering) EffectiveSnapshot() =>
+            EffectiveSnapshot(double.NegativeInfinity);
+
+        public (IReadOnlyList<(uint Stat, int Value)> Stats, int Stacks, bool Active, bool Lingering) EffectiveSnapshot(double now)
         {
             if (!_anyEffective) return ([], 0, false, false);
             lock (_lock)
@@ -460,8 +474,14 @@ public static class Tinctures
                 if (_active.Count == 0 && _lingering.Count == 0) return ([], 0, false, false);
                 var stats = new List<(uint Stat, int Value)>();
                 foreach (var a in _active) stats.AddRange(a.ScaledStats);
-                foreach (var l in _lingering) stats.AddRange(l.ScaledStats);
-                return (stats, BurnStacks, _active.Count > 0, _lingering.Count > 0);
+                bool lingering = false;
+                foreach (var l in _lingering)
+                {
+                    if (l.Ends <= now) continue;
+                    lingering = true;
+                    stats.AddRange(l.ScaledStats);
+                }
+                return (stats, BurnStacks, _active.Count > 0, lingering);
             }
         }
 

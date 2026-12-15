@@ -36,7 +36,7 @@ public static partial class Game
 
     public static TinctureKillBonus? TinctureKillBonusFor(Player player, IReadOnlyDictionary<uint, int> playerStats, AttackHand hand)
     {
-        if (!player.TinctureEffects.AnyEffective) return null;
+        if (!player.TinctureEffects.EffectiveAt(AreaTime(player))) return null;
         int Get(string stat) => TinctureStat(playerStats, stat);
         if (!(hand != AttackHand.Off && Get("tincture_applied_to_main_hand") != 0
             || hand != AttackHand.Main && Get("tincture_applied_to_off_hand") != 0)) return null;
@@ -62,7 +62,7 @@ public static partial class Game
     static double TinctureLingerSeconds(IReadOnlyDictionary<uint, int> character, int stacks)
     {
         int msPerStack = TinctureStat(character, "tincture_effects_linger_for_ms_per_toxicity_up_to_6_seconds");
-        return msPerStack > 0 && stacks > 0 ? Math.Min(6.0, stacks * msPerStack / 1000.0) : 0;
+        return msPerStack > 0 && stacks > 0 ? Math.Min(6.0, (double)stacks * msPerStack / 1000.0) : 0;
     }
 
     // C→S 0x70 on a tincture belt slot: toggles the tincture on or off, enforcing level requirements, shared cooldown,
@@ -271,13 +271,15 @@ public static partial class Game
     }
 
     static void DeactivateAllTincturesLocked(Player player, double now, IReadOnlyDictionary<uint, int> character,
-        string why, bool allowLinger, List<uint>? deactivatedIds)
+        string why, bool allowLinger, List<uint>? deactivatedIds, double? observedAt = null)
     {
         var effects = player.TinctureEffects;
         if (!effects.AnyActive) return;
         var state = Automation(player);
         int stacksBefore = effects.BurnStacks;
         double lingerSeconds = allowLinger ? TinctureLingerSeconds(character, stacksBefore) : 0;
+        double remaining = now + lingerSeconds - (observedAt ?? now);
+        if (remaining <= 0) lingerSeconds = 0;
         var (removed, lingering) = effects.DeactivateAll(now, lingerSeconds,
             a => lingerSeconds > 0 && a.BuffRow != 0 ? player.NextBuff++ : (ushort)0);
         if (removed.Count == 0) return;
@@ -291,8 +293,8 @@ public static partial class Game
         }
         foreach (var l in lingering)
             if (l.Buff != 0 && l.BuffRow != 0)
-                state.Packets.Add(new(TinctureBuffPacket(player.Id, l.Buff, l.BuffRow, l.Slot, lingerSeconds),
-                    $"0x01c1 player buff: {l.Name} lingers for {lingerSeconds:0.##} s", WorldId: player.Id));
+                state.Packets.Add(new(TinctureBuffPacket(player.Id, l.Buff, l.BuffRow, l.Slot, remaining),
+                    $"0x01c1 player buff: {l.Name} lingers for {remaining:0.##} s", WorldId: player.Id));
         ClearTinctureBurnAndParentBuffsLocked(player, why);
     }
 
@@ -425,7 +427,7 @@ public static partial class Game
             uint maximum = lifeBurn ? player.PlayerMaxLife : player.Pools.Mana;
             double drainFrom = now - seconds, drain = 0;
             double Rate() => Tinctures.BurnPerSecond(effects.BurnStacks, maximum, ignored);
-            PriorityQueue<(Tinctures.Active Active, int Steps), (double At, byte Slot)>? due = null;
+            PriorityQueue<Tinctures.Active, (double At, byte Slot)>? due = null;
             if (deactivateAt > 0 && stacksBefore >= deactivateAt)
             {
                 deactivatedIds ??= [];
@@ -437,23 +439,29 @@ public static partial class Game
             {
                 foreach (var active in effects.ActiveSnapshot())
                     if (active.NextBurnAt <= now)
-                        (due ??= new()).Enqueue((active, 0), (active.NextBurnAt, active.Slot));
+                        (due ??= new()).Enqueue(active, (active.NextBurnAt, active.Slot));
             }
-            while (due is not null && due.TryDequeue(out var entry, out var time))
+            while (due is not null && due.TryDequeue(out var active, out var time))
             {
-                var active = entry.Active;
                 double burnAt = Math.Max(drainFrom, time.At);
                 drain += Rate() * (burnAt - drainFrom);
                 drainFrom = burnAt;
-                active.NextBurnAt += active.DebuffInterval;
-                if (entry.Steps < 99 && active.NextBurnAt <= now)
-                    due.Enqueue((active, entry.Steps + 1), (active.NextBurnAt, active.Slot));
+                // Keep each clock on its original phase even when a delayed tick spans many intervals.
+                double interval = Math.Max(0.05, active.DebuffInterval);
+                active.NextBurnAt += interval;
+                if (active.NextBurnAt <= now)
+                {
+                    if (avoidChance == 100 || effects.BurnStacks == ushort.MaxValue)
+                        active.NextBurnAt += (1 + Math.Floor((now - active.NextBurnAt) / interval)) * interval;
+                    else if (active.NextBurnAt > time.At)
+                        due.Enqueue(active, (active.NextBurnAt, active.Slot));
+                }
                 if (avoidChance > 0 && AreaRng(player).Next(100) < avoidChance) continue;
                 int stacks = effects.AddBurnStacks(1);
                 if (deactivateAt <= 0 || stacks < deactivateAt) continue;
                 deactivatedIds ??= [];
-                DeactivateAllTincturesLocked(player, now, recoveryStats,
-                    $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds);
+                DeactivateAllTincturesLocked(player, burnAt, recoveryStats,
+                    $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds, observedAt: now);
                 statsChanged = true;
                 break;
             }
@@ -531,7 +539,7 @@ public static partial class Game
     public static Dictionary<uint, int> WithTinctures(Player player, Dictionary<uint, int> sources)
     {
         if (!player.TinctureEffects.AnyEffective) return sources;
-        var (scaledStats, stacks, active, lingering) = player.TinctureEffects.EffectiveSnapshot();
+        var (scaledStats, stacks, active, lingering) = player.TinctureEffects.EffectiveSnapshot(AreaTime(player));
         if (!active && !lingering) return sources;
 
         void Set(string name, int value)
@@ -659,13 +667,13 @@ public static partial class Game
         SpawnedMonster target, uint targetLifeBefore, double now, Random? random, bool meleeWeapon)
     {
         var effects = player.TinctureEffects;
-        if (!effects.AnyEffective) return;
+        if (!effects.EffectiveAt(now)) return;
         if (TinctureStat(playerStats, "tincture_applied") == 0) return;
         int Get(string name) => TinctureStat(playerStats, name);
         random ??= AreaRng(player);
 
         // Grasping Nightshade & Wildfire Phloem apply while active or lingering on living hostile targets.
-        if (target.Hostile && !target.Dead && target.Life > 0)
+        if (target.Hostile && !target.Dead && !target.Invulnerable && target.Life > 0)
         {
             int witherStacks = Get("apply_X_wither_stacks_for_2_seconds_with_tinctured_weapons");
             if (witherStacks > 0)
@@ -674,7 +682,7 @@ public static partial class Game
             int refreshChance = Get("refresh_ignite_duration_on_tinctured_weapon_hit_%_chance");
             if (refreshChance > 0 && target.Ignites.IgnitedAt(now) && RandomRolls.Chance(refreshChance, 100, random))
                 RefreshMonsterIgnitesLocked(target, now);
-            if (targetLifeBefore == target.MaxLife && !target.Invulnerable)
+            if (targetLifeBefore == target.MaxLife)
             {
                 int ash = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInAshOnHitForXSecondsVsFullLifeEnemies);
                 int frost = playerStats.GetValueOrDefault(Stat.TincturedWeaponCoverInFrostOnHitForXSecondsVsFullLifeEnemies);
@@ -683,7 +691,7 @@ public static partial class Game
                 if (ash > 0 || frost > 0) target.PresentationChanged?.Invoke();
             }
             int vines = Get("chance_to_apply_grasping_vines_on_tinctured_weapon_hit_%");
-            if (vines > 0 && !target.Invulnerable && RandomRolls.Chance(vines, 100, random))
+            if (vines > 0 && RandomRolls.Chance(vines, 100, random))
                 AddMonsterGraspingVineLocked(target, now);
         }
 
