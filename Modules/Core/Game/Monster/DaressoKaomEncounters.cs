@@ -14,6 +14,11 @@ public static class DaressoKaomEncounters
     public const string KaomsStronghold = "1_4_4_3";
     public const string DaressosDream = "1_4_5_1";
     public const string GrandArena = "1_4_5_2";
+    internal const string Colosseum = "MapWorldsColosseum";
+    internal const string AtlasColosseum = "MapAtlasColosseum";
+    const string MapDaresso = "Metadata/Monsters/Daresso/DaressoMapBoss";
+    const string Part2 = "Metadata/Monsters/Daresso/Daresso_Part2.ao";
+    const string Part3 = "Metadata/Monsters/Daresso/Daresso_Part3.ao";
 
     public const string KaomBoss = "Metadata/Monsters/Kaom/KaomBoss";
     public const string KaomSkull = "Metadata/Monsters/SummonedSkull/SummonedSkullKaom";
@@ -74,6 +79,34 @@ public static class DaressoKaomEncounters
     static readonly RuleTable<InstanceState, DreamPits> Pits = new();
     static readonly RuleTable<InstanceState, GrandArenaFight> ArenaFights = new();
     static readonly RuleTable<Player, ArenaHazards.Exposure> GroundExposures = new();
+
+    // daresso_mapboss.ot preloads both models. The swap order is known, the life thirds are provisional.
+    // Keep the latest model in the shared create so a returning viewer sees it without replaying earlier swaps.
+    internal static async Task TickColosseum(Player player)
+    {
+        if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused
+            || !IsMonsterRunner(player)) return;
+        var origins = player.Instance.World.MonsterOrigins;
+        List<(uint Id, string Model)>? swaps = null;
+        foreach (var (id, boss) in player.Area.Monsters)
+        {
+            if (boss.Variety?.Id != MapDaresso || boss.Dead || boss.Asleep || boss.Life == 0
+                || !origins.TryGetValue(id, out var origin)) continue;
+            ulong life = 3UL * boss.Life;
+            string? model = origin.Object.AnimatedObject switch
+            {
+                Part3 => null,
+                Part2 => life <= boss.MaxLife ? Part3 : null,
+                _ => life <= boss.MaxLife ? Part3 : life <= 2UL * boss.MaxLife ? Part2 : null,
+            };
+            if (model is null) continue;
+            origins[id] = origin with { Object = origin.Object with { AnimatedObject = model } };
+            (swaps ??= []).Add((id, model));
+        }
+        if (swaps is null) return;
+        foreach (var (id, model) in swaps)
+            await SendWorldRecord(player, id, InstanceProtocol.AnimatedSwapPath(id, model), null);
+    }
 
     public static async Task Tick(Player player)
     {

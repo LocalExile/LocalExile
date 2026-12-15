@@ -63,6 +63,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMonsterAurasOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
+        global::HunterCitadel.CleanupOnUnload();
+        global::MavenArena.CleanupOnUnload();
         global::TowerPair.CleanupOnUnload();
         global::DistantMemory.CleanupOnUnload();
         Rules.RemoveHostileGroundsOnUnload();
@@ -298,6 +300,11 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapAmbushes.Leaving(player));
         module.Lifetime.Own(MapAmbushes.CleanupOnUnload());
         module.Lifetime.Own(MapEnemyAuras.CleanupOnUnload());
+        GameEvents.AreaRuleset.Add(module.Manifest.Id, HunterCitadel.Header);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, HunterCitadel.Enter);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, HunterCitadel.Leaving);
+        GameEvents.AreaTick.Add(module.Manifest.Id, HunterCitadel.ForArea);
+        GameEvents.Kill.Add(module.Manifest.Id, HunterCitadel.Kill);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
@@ -521,6 +528,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.KaomsStronghold, global::DaressoKaomEncounters.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.DaressosDream, global::DaressoKaomEncounters.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.GrandArena, global::DaressoKaomEncounters.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.Colosseum, global::DaressoKaomEncounters.TickColosseum));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.AtlasColosseum, global::DaressoKaomEncounters.TickColosseum));
         module.Lifetime.Own(global::DaressoKaomEncounters.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DaressoKaomEncounters.Leaving(player));
         foreach (string earlyArea in global::EarlyActBossPolish.Areas)
