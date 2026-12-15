@@ -89,7 +89,7 @@ public static class GameData
             Volatile.Write(ref _hasFxOverlays, 0);
         }
         StatConditions.ResetOverlays();
-        ChargeEffects.LoadTable([]);
+        ChargeEffects.ResetOverlays();
         AuraCatalog.LoadEffectTable([]);
         RecentEvents.ClearExtraWindows();
         ModRangeProvider.Default.Replace(Empty.ModRanges);
@@ -377,12 +377,99 @@ public static class GameData
         {
             _fxOverlays.Add(entry);
             Volatile.Write(ref _globalMerged, null);
+            _leagueMerged.Clear();
             Interlocked.Increment(ref _overlayRevision);
             Volatile.Write(ref _hasFxOverlays, 1);
         }
         var handle = new FxOverlayHandle(entry);
         if (ownHandle && !string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
         return handle;
+    }
+
+    /// <summary>Registers mod-provided <c>fx_modifiers</c> rows (self conditional/alias, <c>per</c>, <c>enemies_area</c>,
+    /// and <c>players_area</c>), scoped to <paramref name="owner"/> when provided; disposing removes them cleanly.</summary>
+    public static IDisposable AddFxModifiers(IReadOnlyList<GameDataStore.FxModifierEntry> modifiers) =>
+        AddFxModifiers(null, modifiers, ownHandle: true);
+
+    /// <summary>Registers mod-provided <c>fx_modifiers</c> rows with explicit lifetime ownership control.</summary>
+    public static IDisposable AddFxModifiers(string? owner, IReadOnlyList<GameDataStore.FxModifierEntry> modifiers, bool ownHandle = true)
+    {
+        if (modifiers.Count == 0) return EmptyDisposable.Instance;
+        var selfRows = new List<GameDataStore.FxModifierRow>();
+        var perRows = new List<GameDataStore.FxPerRow>();
+        var areaMonsterRows = new List<GameDataStore.FxAreaStatRow>();
+        var areaPlayerRows = new List<GameDataStore.FxAreaStatRow>();
+        foreach (var row in modifiers)
+        {
+            if (string.IsNullOrWhiteSpace(row.Stat))
+                throw new ArgumentException("fx_modifiers stat must be non-empty", nameof(modifiers));
+            if (row.Ord < 0)
+                throw new ArgumentException($"fx_modifiers {row.Stat}: ord must be >= 0", nameof(modifiers));
+            if (!double.IsFinite(row.Scale))
+                throw new ArgumentException($"fx_modifiers {row.Stat}: non-finite scale", nameof(modifiers));
+            if (row.How is not ("flat" or "increased" or "more" or "override" or "minimum" or "maximum" or "flag"))
+                throw new ArgumentException($"fx_modifiers {row.Stat}: invalid how '{row.How}'", nameof(modifiers));
+
+            string target = string.IsNullOrWhiteSpace(row.Target) ? "self" : row.Target;
+            string? areaOrPerTarget = !string.IsNullOrWhiteSpace(row.Quantity) ? row.Quantity
+                : !string.IsNullOrWhiteSpace(row.CountsAs) ? row.CountsAs : null;
+            switch (target)
+            {
+                case "enemies_area":
+                    if (row.Per is not null)
+                        throw new ArgumentException($"fx_modifiers {row.Stat}: enemies_area rows cannot set per", nameof(modifiers));
+                    if (areaOrPerTarget is null)
+                        throw new ArgumentException($"fx_modifiers {row.Stat}: enemies_area row needs quantity or counts_as", nameof(modifiers));
+                    areaMonsterRows.Add(new(row.Stat, areaOrPerTarget, row.Scale));
+                    break;
+                case "players_area":
+                    if (row.Per is not null)
+                        throw new ArgumentException($"fx_modifiers {row.Stat}: players_area rows cannot set per", nameof(modifiers));
+                    if (areaOrPerTarget is null)
+                        throw new ArgumentException($"fx_modifiers {row.Stat}: players_area row needs quantity or counts_as", nameof(modifiers));
+                    areaPlayerRows.Add(new(row.Stat, areaOrPerTarget, row.Scale));
+                    break;
+                case "self":
+                    if (row.Per is not null)
+                    {
+                        if (areaOrPerTarget is null)
+                            throw new ArgumentException($"fx_modifiers {row.Stat}: per row needs quantity or counts_as", nameof(modifiers));
+                        perRows.Add(new(row.Stat, row.Ord, areaOrPerTarget, row.Scale, row.Per));
+                    }
+                    else
+                    {
+                        string cond = string.IsNullOrWhiteSpace(row.Conditions) ? "[]" : row.Conditions;
+                        string? countsAs = string.IsNullOrWhiteSpace(row.CountsAs) ? null : row.CountsAs;
+                        if (countsAs is not null || cond != "[]")
+                            selfRows.Add(new(row.Stat, row.Ord, row.Scale, cond, countsAs));
+                    }
+                    break;
+                default:
+                    throw new ArgumentException($"fx_modifiers {row.Stat}: unsupported target '{target}'", nameof(modifiers));
+            }
+        }
+        if (selfRows.Count == 0 && perRows.Count == 0 && areaMonsterRows.Count == 0 && areaPlayerRows.Count == 0)
+            return EmptyDisposable.Instance;
+
+        var handles = new List<IDisposable>(3);
+        try
+        {
+            if (selfRows.Count > 0)
+                handles.Add(StatConditions.AddOverlay(owner ?? "", selfRows, ownHandle: false));
+            if (perRows.Count > 0)
+                handles.Add(ChargeEffects.AddOverlay(owner, perRows, ownHandle: false));
+            if (areaMonsterRows.Count > 0 || areaPlayerRows.Count > 0)
+                handles.Add(AddFxTableOverlay(owner, aliases: null, perAttribute: null, itemLocal: null, auraEffects: null,
+                    areaMonsterStats: areaMonsterRows, areaPlayerStats: areaPlayerRows, skillStats: null, ownHandle: false));
+        }
+        catch
+        {
+            for (int i = handles.Count - 1; i >= 0; i--) handles[i].Dispose();
+            throw;
+        }
+        IDisposable result = handles.Count == 1 ? handles[0] : new CompositeFxDisposable(handles);
+        if (ownHandle && !string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, result);
+        return result;
     }
 
     sealed class EmptyDisposable : IDisposable
@@ -402,10 +489,21 @@ public static class GameData
                 if (_fxOverlays.Remove(entry))
                 {
                     Volatile.Write(ref _globalMerged, null);
+                    _leagueMerged.Clear();
                     Interlocked.Increment(ref _overlayRevision);
                     Volatile.Write(ref _hasFxOverlays, _fxOverlays.Count > 0 ? 1 : 0);
                 }
             }
+        }
+    }
+
+    sealed class CompositeFxDisposable(IReadOnlyList<IDisposable> items) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            for (int i = items.Count - 1; i >= 0; i--) items[i].Dispose();
         }
     }
 

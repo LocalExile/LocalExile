@@ -20,6 +20,8 @@
 /// standard effects stop, the special per-charge stats (<see cref="Rule.Special"/>) and <see cref="DamageMore"/>'s
 /// ailment multiplier take the count, and the special rows show it.
 /// </summary>
+using System.Runtime.CompilerServices;
+
 public static class ChargeEffects
 {
     /// <summary>Metadata/Characters/Character.ot's per-charge stats (the Brine charge ones belong to another charge
@@ -172,15 +174,73 @@ public static class ChargeEffects
 
     internal sealed record Table(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> Rows,
         Rule[] PerCharge, Condition[] Conditional, HashSet<uint> AllStats);
+    sealed record OverlayEntry(string? Owner, IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> Rows);
+    sealed record CachedTable(long Revision, Table? Table);
+
+    static readonly object TableGate = new();
+    static IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> _baseRows = [];
     static Table? _table;
+    static readonly List<OverlayEntry> _overlays = [];
+    static int _hasOverlays;
+    static long _tableRevision;
+    static CachedTable? _globalMerged;
+    static readonly ConditionalWeakTable<LeagueRuntime, CachedTable> _leagueTables = new();
+
+    /// <summary>Whether any mod-provided per-charge overlays are registered.</summary>
+    public static bool HasOverlays => Volatile.Read(ref _hasOverlays) != 0;
+
+    /// <summary>Monotonically incremented whenever the base per-charge table or overlays change.</summary>
+    public static long TableRevision => Volatile.Read(ref _tableRevision);
+
+    static Table? ActiveTable()
+    {
+        if (Volatile.Read(ref _hasOverlays) == 0) return Volatile.Read(ref _table);
+        var league = GameEvents.CurrentLeague();
+        long rev = Volatile.Read(ref _tableRevision);
+        if (league is null)
+        {
+            var cached = Volatile.Read(ref _globalMerged);
+            if (cached is not null && cached.Revision == rev) return cached.Table;
+        }
+        else if (_leagueTables.TryGetValue(league, out var cached) && cached.Revision == rev)
+        {
+            return cached.Table;
+        }
+        lock (TableGate)
+        {
+            rev = _tableRevision;
+            if (_overlays.Count == 0) return _table;
+            bool statsReady = Program.Stats is not null && Program.Stats.Names.Count > 0;
+            if (league is null)
+            {
+                if (_globalMerged is { } existing && existing.Revision == rev) return existing.Table;
+                var built = statsReady ? ValidateAndCompileLayers(MatchingLayersLocked(null), null, strict: false).Table : null;
+                if (statsReady) Volatile.Write(ref _globalMerged, new(rev, built));
+                return built;
+            }
+            if (_leagueTables.TryGetValue(league, out var lExisting) && lExisting.Revision == rev)
+                return lExisting.Table;
+            var lBuilt = statsReady ? ValidateAndCompileLayers(MatchingLayersLocked(league), null, strict: false).Table : null;
+            if (statsReady) _leagueTables.AddOrUpdate(league, new(rev, lBuilt));
+            return lBuilt;
+        }
+    }
+
+    static IEnumerable<IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow>> MatchingLayersLocked(LeagueRuntime? league)
+    {
+        if (_baseRows.Count > 0) yield return _baseRows;
+        foreach (var entry in _overlays)
+            if (string.IsNullOrEmpty(entry.Owner) || GameData.AppliesToOwner(entry.Owner, league))
+                yield return entry.Rows;
+    }
 
     /// <summary>The active per-charge rules (base <see cref="PerCharge"/> overlaid with loaded <c>fx_modifiers</c> rows).</summary>
-    public static IReadOnlyList<Rule> ActivePerCharge => Volatile.Read(ref _table) is { } table ? table.PerCharge : PerCharge;
+    public static IReadOnlyList<Rule> ActivePerCharge => ActiveTable() is { } table ? table.PerCharge : PerCharge;
 
     /// <summary>The active conditional charge rules (base <see cref="Conditional"/> overlaid with loaded <c>fx_modifiers</c> rows).</summary>
-    public static IReadOnlyList<Condition> ActiveConditional => Volatile.Read(ref _table) is { } table ? table.Conditional : Conditional;
+    public static IReadOnlyList<Condition> ActiveConditional => ActiveTable() is { } table ? table.Conditional : Conditional;
 
-    internal sealed record CompiledTable(Table? Table, int LoadedRules, int LoadedConditions);
+    internal sealed record CompiledTable(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> BaseRows, Table? Table, int LoadedRules, int LoadedConditions);
 
     /// <summary>Loads the per-charge rows from <c>fx_modifiers</c>, merging on top of built-in rules.</summary>
     public static void LoadTable(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows)
@@ -190,81 +250,166 @@ public static class ChargeEffects
         ApplyCompiledTable(ValidateAndCompile(rows, strict: false));
     }
 
-    internal static CompiledTable ValidateAndCompile(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows, bool strict = true)
+    internal static CompiledTable ValidateAndCompile(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows, bool strict = true) =>
+        ValidateAndCompileLayers(rows.Count == 0 ? [] : [rows], rows, strict);
+
+    static CompiledTable ValidateAndCompileLayers(IEnumerable<IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow>> layers,
+        IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow>? baseRows, bool strict)
     {
-        if (rows.Count == 0 || Program.Stats is null || Program.Stats.Names.Count == 0)
-            return new(null, 0, 0);
+        if (Program.Stats is null || Program.Stats.Names.Count == 0)
+            return new(baseRows ?? [], null, 0, 0);
         var ruleMap = PerCharge.ToDictionary(r => r.Stat);
         var condMap = Conditional.ToDictionary(c => c.Stat);
         var ruleOrder = PerCharge.Select(r => r.Stat).ToList();
         var condOrder = Conditional.Select(c => c.Stat).ToList();
         int loadedRules = 0, loadedConditions = 0;
-        foreach (var group in rows.GroupBy(r => r.Stat, StringComparer.Ordinal))
+        foreach (var layer in layers)
         {
-            try
+            if (layer.Count == 0) continue;
+            foreach (var group in layer.GroupBy(r => r.Stat, StringComparer.Ordinal))
             {
-                uint stat = Program.Stats.Key(group.Key) ?? throw new FormatException($"fx_modifiers {group.Key}: unknown stat");
-                var first = group.First();
-                var targetList = new List<uint>();
-                foreach (var row in group)
+                try
                 {
-                    if (!double.IsFinite(row.Scale))
-                        throw new FormatException($"fx_modifiers {group.Key}: non-finite scale");
-                    if (row.Scale != first.Scale)
-                        throw new FormatException($"fx_modifiers {group.Key}: inconsistent scale across ord rows");
-                    if (!string.Equals(row.Per, first.Per, StringComparison.Ordinal))
-                        throw new FormatException($"fx_modifiers {group.Key}: inconsistent \"per\" across ord rows");
-                    targetList.Add(Program.Stats.Key(row.Target) ?? throw new FormatException($"fx_modifiers {group.Key}: unknown stat \"{row.Target}\""));
-                }
-                uint[] targets = [.. targetList];
-                using var document = System.Text.Json.JsonDocument.Parse(first.Per);
-                var per = document.RootElement;
-                string of = per.GetProperty("of").GetString() ?? "";
-                ChargeType? type = of switch
-                {
-                    "endurance_charge" => ChargeType.Endurance, "frenzy_charge" => ChargeType.Frenzy, "power_charge" => ChargeType.Power,
-                    "charge" => null, _ => throw new FormatException($"fx_modifiers {group.Key}: \"per\" of \"{of}\" has no code yet"),
-                };
-                bool Flag(string name) => per.TryGetProperty(name, out var flag) && flag.GetBoolean();
-                if (per.TryGetProperty("when", out var when))
-                {
-                    if (type is not { } counted) throw new FormatException($"fx_modifiers {group.Key}: \"when\" needs one charge type");
-                    bool none = when.GetString() switch { "none" => true, "any" => false, var other => throw new FormatException($"fx_modifiers {group.Key}: unknown \"when\": {other}") };
-                    if (!condMap.ContainsKey(stat)) condOrder.Add(stat);
-                    condMap[stat] = new(stat, counted, none, targets);
-                    loadedConditions++;
-                }
-                else
-                {
-                    if (!ruleMap.ContainsKey(stat)) ruleOrder.Add(stat);
-                    ruleMap[stat] = new(stat, type, targets, per.TryGetProperty("cap", out var cap) ? cap.GetInt32() : null, Flag("special"), Flag("maximum"))
+                    uint stat = Program.Stats.Key(group.Key) ?? throw new FormatException($"fx_modifiers {group.Key}: unknown stat");
+                    var first = group.First();
+                    var targetList = new List<uint>();
+                    foreach (var row in group)
                     {
-                        Scale = first.Scale,
+                        if (!double.IsFinite(row.Scale))
+                            throw new FormatException($"fx_modifiers {group.Key}: non-finite scale");
+                        if (row.Scale != first.Scale)
+                            throw new FormatException($"fx_modifiers {group.Key}: inconsistent scale across ord rows");
+                        if (!string.Equals(row.Per, first.Per, StringComparison.Ordinal))
+                            throw new FormatException($"fx_modifiers {group.Key}: inconsistent \"per\" across ord rows");
+                        targetList.Add(Program.Stats.Key(row.Target) ?? throw new FormatException($"fx_modifiers {group.Key}: unknown stat \"{row.Target}\""));
+                    }
+                    uint[] targets = [.. targetList];
+                    using var document = System.Text.Json.JsonDocument.Parse(first.Per);
+                    var per = document.RootElement;
+                    string of = per.GetProperty("of").GetString() ?? "";
+                    ChargeType? type = of switch
+                    {
+                        "endurance_charge" => ChargeType.Endurance, "frenzy_charge" => ChargeType.Frenzy, "power_charge" => ChargeType.Power,
+                        "charge" => null, _ => throw new FormatException($"fx_modifiers {group.Key}: \"per\" of \"{of}\" has no code yet"),
                     };
-                    loadedRules++;
+                    bool Flag(string name) => per.TryGetProperty(name, out var flag) && flag.GetBoolean();
+                    if (per.TryGetProperty("when", out var when))
+                    {
+                        if (type is not { } counted) throw new FormatException($"fx_modifiers {group.Key}: \"when\" needs one charge type");
+                        bool none = when.GetString() switch { "none" => true, "any" => false, var other => throw new FormatException($"fx_modifiers {group.Key}: unknown \"when\": {other}") };
+                        if (!condMap.ContainsKey(stat)) condOrder.Add(stat);
+                        condMap[stat] = new(stat, counted, none, targets);
+                        loadedConditions++;
+                    }
+                    else
+                    {
+                        if (!ruleMap.ContainsKey(stat)) ruleOrder.Add(stat);
+                        ruleMap[stat] = new(stat, type, targets, per.TryGetProperty("cap", out var cap) ? cap.GetInt32() : null, Flag("special"), Flag("maximum"))
+                        {
+                            Scale = first.Scale,
+                        };
+                        loadedRules++;
+                    }
                 }
-            }
-            catch (Exception e) when (!strict && e is FormatException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
-            {
-                Console.WriteLine($"[rules] fx_modifiers {group.Key}: {e.Message}; its \"per\" is left out");
+                catch (Exception e) when (!strict && e is FormatException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
+                {
+                    Console.WriteLine($"[rules] fx_modifiers {group.Key}: {e.Message}; its \"per\" is left out");
+                }
             }
         }
+        if (loadedRules + loadedConditions == 0)
+            return new(baseRows ?? [], null, 0, 0);
         var mergedRules = ruleOrder.Select(s => ruleMap[s]).ToArray();
         var mergedConds = condOrder.Select(s => condMap[s]).ToArray();
         var allStats = new HashSet<uint>(mergedRules.Select(r => r.Stat).Concat(mergedConds.Select(c => c.Stat)));
-        return new(loadedRules + loadedConditions == 0 ? null : new(rows, mergedRules, mergedConds, allStats), loadedRules, loadedConditions);
+        return new(baseRows ?? [], new(baseRows ?? [], mergedRules, mergedConds, allStats), loadedRules, loadedConditions);
     }
 
     internal static void ApplyCompiledTable(CompiledTable compiled)
     {
-        Volatile.Write(ref _table, compiled.Table);
+        lock (TableGate)
+        {
+            _baseRows = compiled.BaseRows.Count == 0 ? [] : compiled.BaseRows.ToArray();
+            Volatile.Write(ref _table, compiled.Table);
+            Volatile.Write(ref _globalMerged, null);
+            _leagueTables.Clear();
+            Interlocked.Increment(ref _tableRevision);
+        }
         if (compiled.LoadedRules + compiled.LoadedConditions > 0)
             Console.WriteLine($"[rules] {compiled.LoadedRules} per-charge stat(s) and {compiled.LoadedConditions} charge condition(s) from the fx tables");
     }
 
+    /// <summary>Adds mod-provided <c>fx_modifiers</c> per-charge rows scoped to <paramref name="owner"/> via <see cref="GameEventOwners.Own"/>.</summary>
+    public static IDisposable AddOverlay(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows) =>
+        AddOverlay(null, rows, ownHandle: true);
+
+    /// <summary>Adds mod-provided <c>fx_modifiers</c> per-charge rows scoped to <paramref name="owner"/> via <see cref="GameEventOwners.Own"/>.</summary>
+    public static IDisposable AddOverlay(string? owner, IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows) =>
+        AddOverlay(owner, rows, ownHandle: true);
+
+    /// <summary>Adds mod-provided <c>fx_modifiers</c> per-charge rows with explicit lifetime ownership control.</summary>
+    public static IDisposable AddOverlay(string? owner, IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows, bool ownHandle)
+    {
+        if (rows.Count == 0) return EmptyDisposable.Instance;
+        var snapshot = rows.ToArray();
+        if (Program.Stats is not null && Program.Stats.Names.Count > 0)
+            _ = ValidateAndCompileLayers([snapshot], null, strict: true);
+        var entry = new OverlayEntry(string.IsNullOrWhiteSpace(owner) ? null : owner, snapshot);
+        lock (TableGate)
+        {
+            _overlays.Add(entry);
+            Volatile.Write(ref _globalMerged, null);
+            _leagueTables.Clear();
+            Interlocked.Increment(ref _tableRevision);
+            Volatile.Write(ref _hasOverlays, 1);
+        }
+        var handle = new OverlayHandle(entry);
+        if (ownHandle && !string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
+        return handle;
+    }
+
+    internal static void ResetOverlays()
+    {
+        lock (TableGate)
+        {
+            _baseRows = [];
+            _overlays.Clear();
+            Volatile.Write(ref _table, null);
+            Volatile.Write(ref _globalMerged, null);
+            _leagueTables.Clear();
+            Volatile.Write(ref _hasOverlays, 0);
+            Interlocked.Increment(ref _tableRevision);
+        }
+    }
+
+    sealed class EmptyDisposable : IDisposable
+    {
+        public static readonly EmptyDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    sealed class OverlayHandle(OverlayEntry entry) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (TableGate)
+            {
+                if (_overlays.Remove(entry))
+                {
+                    Volatile.Write(ref _globalMerged, null);
+                    _leagueTables.Clear();
+                    Interlocked.Increment(ref _tableRevision);
+                    Volatile.Write(ref _hasOverlays, _overlays.Count > 0 ? 1 : 0);
+                }
+            }
+        }
+    }
+
     /// <summary>Whether a per-charge stat is one <see cref="Expand"/> turns into a stat the server calculates with (so a
     /// consumer gating on unsupported stats must not refuse it: PlayerHitRecovery's stun threshold and recovery).</summary>
-    public static bool Expands(uint stat) => Expanded.Contains(stat) || (Volatile.Read(ref _table) is { } table && table.AllStats.Contains(stat));
+    public static bool Expands(uint stat) => Expanded.Contains(stat) || (ActiveTable() is { } table && table.AllStats.Contains(stat));
 
     /// <summary>Stats that apply while the character has none of a type, or at least one.</summary>
     public sealed record Condition(uint Stat, ChargeType Type, bool WhenNone, uint[] Targets);
@@ -284,7 +429,16 @@ public static class ChargeEffects
     /// <summary>True if <paramref name="stats"/> contains any expandable per-charge or conditional charge stat.</summary>
     public static bool HasAny(IReadOnlyDictionary<uint, int> stats, IReadOnlySet<uint>? extra = null)
     {
-        var tableStats = Volatile.Read(ref _table)?.AllStats;
+        if (stats.Count == 0) return false;
+        var tableStats = ActiveTable()?.AllStats;
+        if (stats is Dictionary<uint, int> dict)
+        {
+            foreach (uint key in dict.Keys)
+                if (Expanded.Contains(key) || ConditionalStats.Contains(key)
+                    || (tableStats?.Contains(key) ?? false) || (extra?.Contains(key) ?? false))
+                    return true;
+            return false;
+        }
         foreach (uint key in stats.Keys)
             if (Expanded.Contains(key) || ConditionalStats.Contains(key)
                 || (tableStats?.Contains(key) ?? false) || (extra?.Contains(key) ?? false))
@@ -323,7 +477,9 @@ public static class ChargeEffects
                 : (converted?.Invoke(type) == true ? 0 : held(type));
         int Special(ChargeType type) => converted?.Invoke(type) == true ? held(type) : 0;
         int total = Charges.Types.Sum(Standard);
-        var active = ActivePerCharge;
+        var activeTable = ActiveTable();
+        var active = activeTable is not null ? (IReadOnlyList<Rule>)activeTable.PerCharge : PerCharge;
+        var activeCond = activeTable is not null ? (IReadOnlyList<Condition>)activeTable.Conditional : Conditional;
         foreach (var rule in rules is null ? active : active.Concat(rules))
         {
             int perCharge = get(rule.Stat);
@@ -336,7 +492,7 @@ public static class ChargeEffects
             if (rule.Cap is int cap) value = Math.Min(value, cap);
             foreach (uint target in rule.Targets) Add(target, value);
         }
-        foreach (var c in ActiveConditional)
+        foreach (var c in activeCond)
             if (get(c.Stat) is int value and not 0 && (Standard(c.Type) == 0) == c.WhenNone)
                 foreach (uint target in c.Targets) Add(target, value);
         if (includePhysicalReduction && get(Stat.NoPhysicalDamageReduction) == 0)

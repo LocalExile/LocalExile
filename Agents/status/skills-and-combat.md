@@ -248,10 +248,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   `cbrt`, IEEE-754 double division, and bounded parser depth (574 live formulas across Core, Player, Combat, Content,
   Monsters, Items, Flasks, Skills, and Game modules).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`,
-  `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
-  effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
-  bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
-  guard), and 183 active built effect rules, including Energy Shield recovery from Evasion on block.
+  `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` (`"modifiers"` incl. `counts_as` and `per`) overlays
+  drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats, slot-gated item local stats,
+  skill-specific stats, area modifiers, projected bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` /
+  `Grants` / `AreaGrants` with `include_rules` guard), and 183 active built effect rules, including Energy Shield
+  recovery from Evasion on block.
 - Map stats now cover monster ailments and conversion, player fire conversion and four-second Onslaught on kill.
 - Skill modifiers extend Frost Bomb debuffs and Viper Strike poisons and scale Lightning Trap shock and sap.
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.

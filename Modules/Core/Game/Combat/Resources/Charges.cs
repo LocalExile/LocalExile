@@ -332,14 +332,18 @@ public static partial class Game
         int[] heldNow = [.. Charges.Types.Select(t => held[t])];
         bool[] convertedNow = [.. Charges.Types.Select(t => converted[t])];
         var slot = ChargeExpansions.GetValue(player, _ => new());
+        long chargeRev = ChargeEffects.TableRevision;
+        var league = ChargeEffects.HasOverlays ? LeagueFor(player) : null;
         Dictionary<uint, int> added;
-        if (slot.Last is { } last && last.Held.AsSpan().SequenceEqual(heldNow) && last.Converted.AsSpan().SequenceEqual(convertedNow)
+        if (slot.Last is { } last && last.ChargeTableRevision == chargeRev
+            && (!ChargeEffects.HasOverlays || ReferenceEquals(last.League, league))
+            && last.Held.AsSpan().SequenceEqual(heldNow) && last.Converted.AsSpan().SequenceEqual(convertedNow)
             && last.CountsAsMaxMask == countsAsMaxMask && SameInOrder(last.Stats, stats))
             added = VerifyStatSnapshotTail ? Verified(last.Added) : last.Added;
         else
         {
             added = Expand();
-            slot.Last = new(new(stats), heldNow, convertedNow, countsAsMaxMask, added);
+            slot.Last = new(chargeRev, league, new(stats), heldNow, convertedNow, countsAsMaxMask, added);
         }
         Dictionary<uint, int> Expand() => ChargeEffects.Expand(Coefficient, t => held[t], t => converted[t],
             ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
@@ -389,7 +393,8 @@ public static partial class Game
     }
 
     // One per connection: the last charge expansion and what it was expanded from. Never changed after it is published.
-    sealed record ChargeExpansion(Dictionary<uint, int> Stats, int[] Held, bool[] Converted,
+    sealed record ChargeExpansion(long ChargeTableRevision, LeagueRuntime? League,
+        Dictionary<uint, int> Stats, int[] Held, bool[] Converted,
         int CountsAsMaxMask, Dictionary<uint, int> Added);
     sealed class ChargeExpansionSlot { public volatile ChargeExpansion? Last; }
     static readonly Store<Player, ChargeExpansionSlot> ChargeExpansions = new();
