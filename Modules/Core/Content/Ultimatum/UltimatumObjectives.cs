@@ -31,9 +31,13 @@ public sealed partial class UltimatumModule
 
     static readonly string[] UltimatumSurvivalSecondsInputs = ["time_inc_pct"];
 
-    static double ComputeUltimatumSurvivalSeconds(int timeIncPct)
+    static double ComputeUltimatumSurvivalSeconds(int timeIncPct, int completedRounds = 0)
     {
-        double code = Math.Clamp(15d * (1d + timeIncPct / 100d), 1d, 3600d);
+        // 3.29 trial wave survival durations rise by round: 10.5, 11.2, 11.9, 12.6, 14.0, 15.4, 16.8 s
+        // (0.7 x 15,16,17,18,20,22,24), then +1.4 s per further wave; the map time stat scales the total.
+        int round = Math.Max(0, completedRounds);
+        double baseSeconds = 0.7 * (15 + Math.Min(round, 3) + 2 * Math.Max(0, round - 3));
+        double code = Math.Clamp(baseSeconds * (1d + timeIncPct / 100d), 1d, 3600d);
         if (!Quantities.HasOverrides) return code;
         var value = Quantities.OfDouble("wave18_ultimatum_survival_live", code, UltimatumSurvivalSecondsInputs,
             [timeIncPct]);
@@ -70,7 +74,8 @@ public sealed partial class UltimatumModule
     {
         // Duration, capture count and altar life are server calibration, not values exported by the retail server.
         if (kind == UltimatumObjective.Kind.Survival)
-            return new(kind, ComputeUltimatumSurvivalSeconds(S(p, "map_ultimatum_survival_encounter_time_+%")));
+            return new(kind, ComputeUltimatumSurvivalSeconds(S(p, "map_ultimatum_survival_encounter_time_+%"),
+                live.Run.Completed));
         if (kind == UltimatumObjective.Kind.Defense)
         {
             int baseMonsterLife = Monsters.BaseLife(UltimatumTables.Monsters[0], live.Level) ?? 100;
@@ -271,13 +276,34 @@ public sealed partial class UltimatumModule
     {
         if (live.Total == 0) return;
         var channel = PlayerOf(p);
+        var view = views.GetValue(p, _ => new());
         var objective = live.Run.Current == UltimatumRun.Stage.Fighting && Active(p, live) && !live.Run.BossRound
             ? live.Run.Objective : null;
         // The 0x0164 dispatcher receives instance +8 (0x142150b72). Kind 3 writes
         // +0xd7cc there (0x142156ce0), the fraction the HUD reads at instance +0xd7d4.
         await channel.Send(InstanceHeist.HudGauge(BitConverter.SingleToUInt32Bits(objective?.Progress ?? 0), 3));
-        await channel.Send(InstanceUltimatum.RuneArrows(objective?.State is { Kind: UltimatumObjective.Kind.Conquer } s
-            ? [.. s.Circles.Where(c => c.Seconds < s.Target).Select(c => ((uint)c.X, (uint)c.Y))] : []));
+        if (objective?.State is { Kind: UltimatumObjective.Kind.Conquer } state)
+        {
+            (uint X, uint Y)[] cells = [.. state.Circles.Where(c => c.Seconds < state.Target).Select(c => ((uint)c.X, (uint)c.Y))];
+            if (!view.RuneArrows.SequenceEqual(cells))
+            {
+                view.RuneArrows = cells;
+                await channel.Send(InstanceUltimatum.RuneArrows(cells), $"0x02c9 UltimatumRules rune arrows ({cells.Length})");
+            }
+        }
+        else if (view.RuneArrows.Length > 0)
+        {
+            view.RuneArrows = [];
+            await channel.Send(InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared");
+        }
+    }
+
+    async Task ClearRuneArrows(Player p, View view)
+    {
+        if (view.RuneArrowsExitCleared) return;
+        view.RuneArrowsExitCleared = true;
+        view.RuneArrows = [];
+        await PlayerOf(p).Send(InstanceUltimatum.RuneArrows([]), "0x02c9 UltimatumRules rune arrows cleared");
     }
 
     async Task PublishProgress(Player p, Live live)
