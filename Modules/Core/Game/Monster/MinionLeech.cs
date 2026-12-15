@@ -98,7 +98,9 @@ public static partial class Game
         double maximumPerSecond = maximum * (LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d);
         if (minion.Monster.Effects[Stat.KeystoneGhostReaver] != 0) maximumPerSecond *= 2;
         leech.Configure(now, new(1, maximumPerSecond, 1));
-        leech.Grant(now, amount, maximum, maximum * LeechLimits.BaseInstancePercent / 100d);
+        int instancePercent = LeechLimits.BaseInstancePercent;
+        if (minion.Monster.Effects[Stat.MaximumEnergyShieldLeechAmountPerLeechIsDoubled] != 0) instancePercent *= 2;
+        leech.Grant(now, amount, maximum, maximum * (instancePercent / 100d), attack: attack);
     }
 
     static void RecoverMinionShieldLeech(GolemState.Golem minion, double now)
