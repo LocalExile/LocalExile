@@ -147,10 +147,11 @@ public static partial class Game
         int? playerLevel = null)
     {
         bool utilityDisabled = character(Stat.DisableUtilityFlasks) != 0;
+        double now = AreaTime(player);
         var running = (utilityDisabled
                 ? Enumerable.Empty<UtilityFlasks.Source>()
-                : player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource)
-                    .Concat(DynamicUniqueFlaskSources(player, AreaTime(player))))
+                : player.UtilityFlaskEffects.Sources(now, CharacterUtilitySource)
+                    .Concat(DynamicUniqueFlaskSources(player, now)))
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
             .Concat(DancingDervishOnslaughtSources(player, character))

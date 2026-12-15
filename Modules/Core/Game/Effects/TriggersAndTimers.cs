@@ -238,9 +238,8 @@ public static partial class Game
         return LowLife.Is(player.PlayerLife, player.Pools.Life, threshold, counts);
     }
 
-    /// <summary><c>full_life</c>: the player's life is at maximum (and above zero).</summary>
-    public static bool PlayerIsFullLife(Player player) =>
-        player.Pools.Life > 0 && player.PlayerLife >= player.Pools.Life;
+    public static bool PlayerIsFullLife(Player player) => player.PlayerLife > 0
+        && CountsAsFullLife(player.PlayerLife, player.Pools.Life, CharacterPlayerStats(player));
 
     /// <summary><c>area_is</c>: <c>map</c>, <c>town</c>, <c>hideout</c>, or <c>league_area</c>.</summary>
     public static bool AreaMatchesKind(Player player, CombatEvent e, string kind)
@@ -365,10 +364,10 @@ public static partial class Game
         switch (key.ToLowerInvariant())
         {
             case "onslaught":
-                if (KillOnslaughtOf(player).Until > now || player.UtilityFlaskEffects.HasOnslaughtAt(now)) return true;
+                if (HasOnslaught(player)) return true;
                 break;
             case "phasing":
-                if (player.Phasing || now < player.PhasingUntil || player.Reservations.CatPhasing) return true;
+                if (player.IsPhasing) return true;
                 break;
             case "arcane_surge":
                 if (player.SupportGems.ArcaneSurgeActiveAt(now)) return true;
@@ -980,7 +979,7 @@ public static partial class Game
                 return w.Mace || w.Staff;
             }
             case "unencumbered": return IsUnencumberedSlots(player);
-            case "tincture_active": return alive && player.TinctureEffects.AnyEffective;
+            case "tincture_active": return alive && player.TinctureEffects.AnyActive;
             case "at_max_rage":
             {
                 if (!alive || player.RageRetired) return false;
