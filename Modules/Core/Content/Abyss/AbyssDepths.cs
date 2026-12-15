@@ -143,8 +143,19 @@ public sealed partial class AbyssEncounter
         if (player.PlayerLife == 0 || !Current(player)
             || !TryBeginObjectWalk(player, requestedAt, at.X, at.Y, DepthGateReach, out var walk, centreRange: true, tolerance: 0)) return true;
         if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
-        if (!PlayerActionCurrent(player, walk.Action)) return true;
-        if (Distance(walk.Stop, at) > DepthGateReach)
+        // Movement speed changes (e.g. a flask expiring mid-walk) can extend ArrivesAt without cancelling walk.Action.
+        while (PlayerActionCurrent(player, walk.Action))
+        {
+            double now = AreaTime(player);
+            double remaining = player.Walk.ArrivesAt - now;
+            if (remaining <= 1e-6) break;
+            await AreaDelay(player, remaining);
+            if (AreaTime(player) <= now) break;
+        }
+        if (!PlayerActionCurrent(player, walk.Action) || player.PlayerLife == 0 || !Current(player)) return true;
+        bool InDepthGateReach() =>
+            player.Walk.InReachOf(player.Walk.Position(AreaTime(player)), at, DepthGateReach, tolerance: 0);
+        if (!InDepthGateReach())
         {
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
                 still: () => PlayerActionCurrent(player, walk.Action));
@@ -165,17 +176,24 @@ public sealed partial class AbyssEncounter
             await state.Gate.WaitAsync();
             try
             {
-            var origin = player.Instance;
-            var pits = AllOf(player);
-            var area = new MapDevice.MapArea(AreaTransitionCatalog.HashOf(state.DepthArea)!.Value, state.DepthArea, "Abyssal Depths", 0) { Level = state.Level };
-            var run = new MapDevice.Run(MapOwnerOf(player) ?? CharacterName(player), area, MapMods.None,
-                ReturnTo: new(player.Layout.Hash, player.InstanceNumber, at.X, at.Y)) { Atlas = false };
-            await ChangeArea(player, new PendingTransfer(area.Hash16, state.DepthInstance, state.DepthInstance == 0, AtSpawn: true)
-            {
-                TransitionType = InstanceTransfer.TransitionMapPortal,
-                Map = run,
-                Done = response => { if (response.Ok) { state.DepthInstance = response.Instance; SaveSnapshot(origin, pits, state); } },
-            }, "Abyssal Depths entrance");
+                if (!PlayerActionCurrent(player, walk.Action) || player.PlayerLife == 0 || !Current(player)) return true;
+                if (!InDepthGateReach())
+                {
+                    await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                        still: () => PlayerActionCurrent(player, walk.Action));
+                    return true;
+                }
+                var origin = player.Instance;
+                var pits = AllOf(player);
+                var area = new MapDevice.MapArea(AreaTransitionCatalog.HashOf(state.DepthArea)!.Value, state.DepthArea, "Abyssal Depths", 0) { Level = state.Level };
+                var run = new MapDevice.Run(MapOwnerOf(player) ?? CharacterName(player), area, MapMods.None,
+                    ReturnTo: new(player.Layout.Hash, player.InstanceNumber, at.X, at.Y)) { Atlas = false };
+                await ChangeArea(player, new PendingTransfer(area.Hash16, state.DepthInstance, state.DepthInstance == 0, AtSpawn: true)
+                {
+                    TransitionType = InstanceTransfer.TransitionMapPortal,
+                    Map = run,
+                    Done = response => { if (response.Ok) { state.DepthInstance = response.Instance; SaveSnapshot(origin, pits, state); } },
+                }, "Abyssal Depths entrance");
             }
             finally { state.Gate.Release(); }
         }
