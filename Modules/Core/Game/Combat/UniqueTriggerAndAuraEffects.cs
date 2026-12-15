@@ -16,17 +16,21 @@ public static partial class Game
 
     static UniqueTriggerPlayerState UniqueTriggerStateOf(Player player) => UniqueTriggerStates.GetValue(player, static _ => new());
 
-    /// <summary>Manastorm: sacrifices all current Mana on spell cast to grant Added Maximum Lightning Damage for 4 seconds.</summary>
+    /// <summary>Direct spell casts can start life regeneration and sacrifice mana for Manastorm.</summary>
     static void OnManualSpellCastLocked(Player player, ushort skillId, int effect,
         IReadOnlyDictionary<uint, int> raw, double now)
     {
-        if (raw.GetValueOrDefault(Stat.OnCastLoseAllManaGainPctAsMaximumLightningDamageFor4Seconds) is int manastormPct and > 0
-            && player.PlayerMana > 0)
+        int regenerate = raw.GetValueOrDefault(Stat.RegenerateXLifeOver1SecondOnCast);
+        int manastormPct = raw.GetValueOrDefault(Stat.OnCastLoseAllManaGainPctAsMaximumLightningDamageFor4Seconds);
+        if (regenerate > 0 || manastormPct > 0 && player.PlayerMana > 0)
         {
             var skills = SkillsFor(player);
             if (!skills.IsSpell(effect) || skills.IsAttack(effect) || IsTotemSkill(player, skillId)
                 || skills.HasType(effect, "Triggered") || skills.HasType(effect, "InbuiltTrigger")
                 || PlacedKind(SupportedSkill(player, skillId)) != (false, false)) return;
+            if (regenerate > 0)
+                BeginOneSecondRegeneration(player.CastRegenRecovery ??= new(), now, regenerate, raw.GetValueOrDefault);
+            if (manastormPct <= 0 || player.PlayerMana == 0) return;
             uint sacrificed = player.PlayerMana;
             player.PlayerMana = 0;
             var st = UniqueTriggerStateOf(player);
@@ -68,12 +72,18 @@ public static partial class Game
         }
     }
 
-    /// <summary>Notable: Regenerate #% of Energy Shield over 1 second when Stunned.</summary>
+    /// <summary>Start recharge and apply the separate one-second regeneration effect on stun.</summary>
     internal static void RecordUniqueTriggerStunnedLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
         if (stats.GetValueOrDefault(Stat.SpellDamagePlusPctFinalIfYouHaveBeenStunnedWhileCastingRecently) != 0
             && InSpellCast(player, now))
             RecordUniqueHitPlayerStunnedWhileCastingLocked(player, now);
+        if (stats.GetValueOrDefault(Stat.EnergyShieldRechargeStartWhenStunned) != 0)
+        {
+            if (stats.GetValueOrDefault(Stat.KeystoneEternalYouth) != 0)
+                StartLifeRechargeLocked(player, now, stats.GetValueOrDefault);
+            else player.EnergyShield.StartRecharge(now, stats.GetValueOrDefault);
+        }
         int pct = stats.GetValueOrDefault(Stat.RegeneratePctEnergyShieldOver1SecondWhenStunned);
         if (pct <= 0 || player.EnergyShield.Maximum == 0) return;
         var st = UniqueTriggerStateOf(player);

@@ -175,7 +175,7 @@ public static partial class Game
             FreezingBowTrigger = !wand && hand == AttackHand.Main ? CaptureFreezingBowTrigger(player,
                 SkillCatalog.FirstSkillId, Get(Stat.MainHandTriggerSocketedSpellOnFreezingHit)) : null,
             TinctureKill = TinctureKillBonusFor(player, character, hand),
-            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(character),
+            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(character, weaponLocal: sourceWeapon.LocalSources),
             TargetCritical = TargetCriticalBonuses.From(character, null),
             DistanceDamage = distanceDamage,
             DamageIncreasePerChain = damagePerChain,

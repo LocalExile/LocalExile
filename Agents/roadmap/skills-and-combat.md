@@ -12,6 +12,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Compare parallel volley firing points and extra Rain of Arrows waves in a rendered client. Check Devouring Totem
+  with two corpses when only one resource is missing.
+
 - Check life-paid links and reserved mana after gear swaps, then compare live minion bonuses before and after
   resummoning.
 - Verify shared cooldown recovery after gear swaps and compare ailment damage and leech before and after a freeze ends.

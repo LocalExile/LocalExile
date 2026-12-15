@@ -130,6 +130,20 @@ public static partial class Game
     public static byte[] CreateEffectObject(uint id, EffectObject effect) =>
         InstanceEntities.CreateInWakeZone(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
 
+    static DamagePacket ProjectileChainChaos(DamagePacket hit, IReadOnlyDictionary<uint, int> stats, int chains)
+    {
+        if (chains <= 0) return hit;
+        long share = stats.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained)
+            + (long)chains * stats.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctPerChain);
+        return hit.WithPendingChaosShare(ActorScale.Saturate(share));
+    }
+
+    static int ArrowContactCriticalMultiplier(ProjectileDamage contact, bool arrow,
+        IReadOnlyDictionary<uint, int> stats, int multiplier) =>
+        arrow && !contact.IsArea && contact.PiercesTarget
+            ? ActorScale.Saturate((long)multiplier + stats.GetValueOrDefault(Stat.CriticalStrikeMultiplierForArrowsThatPiercePlus))
+            : multiplier;
+
     /// <summary>One gameplay pump and one presentation consumer per connection, regardless of projectile count.</summary>
     public sealed partial class ProjectileSession : IOrderedProjectileWorld, IProjectileRuntime
     {
@@ -1426,9 +1440,7 @@ public static partial class Game
             // The Reliquarian's Gloomfang: "Projectiles that have Chained gain {0}% of Non-Chaos Damage as extra Chaos
             // Damage": that share of the chaos a 100% gain adds, which PlayerHitDamage.Resolve put on the packet at
             // release with chaos modifiers and prohibitions applied (DamagePacket.PendingChaosGain).
-            if (contact.Projectile.CompletedChains > 0
-                && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is > 0 and var chainedChaosPct)
-                baseHit = baseHit.WithPendingChaosShare(chainedChaosPct);
+            baseHit = ProjectileChainChaos(baseHit, player, contact.Projectile.CompletedChains);
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
             var hitRolls = HitRollsFor(player);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
@@ -1468,18 +1480,18 @@ public static partial class Game
             else
                 chance = CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
+            bool arrowContact = shot.WeaponAttack && shot.WeaponClass == "Bow" && !contact.IsArea;
+            long forkingArrowCrit = arrowContact && contact.ForksAtTarget
+                ? player.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctForForkingArrows) : 0;
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
-                at: at, targetId: contact.Target.Id, melee: false);
-            bool PiercesThisTarget() => !contact.IsArea && !contact.Projectile.Profile.CannotPierce
-                && !contact.Projectile.Profile.StopOnEnemy
-                && (contact.Projectile.PiercesRemaining != 0
-                    || contact.Projectile.Phase > 0 && contact.Projectile.Profile.PierceAllOnReturn
-                    || contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true
-                    || contact.Projectile.Profile.PierceAllNearbyDistance > 0
-                        && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance);
+                at: at, targetId: contact.Target.Id, melee: false, extraIncreased: forkingArrowCrit);
+            bool PiercesThisTarget() => !contact.IsArea && contact.PiercesTarget;
             if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
                 && PiercesThisTarget())
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
+            int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
+                ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;
+            criticalMultiplier = ArrowContactCriticalMultiplier(contact, arrowContact, player, criticalMultiplier);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool twiceCritical = false;
@@ -1489,8 +1501,6 @@ public static partial class Game
                     forced: false, random: null, shot.FinalSpellRepeat)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage, lightningLuck);
-            int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
-                ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;
             int sourceMultiplier = CriticalMultiplierWithWeapon(criticalMultiplier, target, weaponLocal);
             int multiplier = CriticalMultiplierOn(target, sourceMultiplier, shot.TargetCritical, at, shot.NoExtraCriticalDamage, Player);
             bool canBenefitResonance = !shot.FromTrapOrMine && (shot.ActualCaster is null || shot.Mirage);
@@ -1670,7 +1680,7 @@ public static partial class Game
             if (!immune && hit.Value.Life == 0 && !shot.Spell && shot.ActualCaster is null
                 && !shot.FromTrapOrMine && !shot.FromTotem && !shot.Mirage
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
-                CaptureAttackKillExplosionLocked(target, player, wand: shot.WeaponClass == "Wand");
+                CaptureAttackKillEffectsLocked(target, player, wand: shot.WeaponClass == "Wand");
             if (ownHit && !immune && target.Hostile)
             {
                 bool secondary = (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary) ?? shot.Secondary;

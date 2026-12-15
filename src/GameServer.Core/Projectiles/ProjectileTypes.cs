@@ -151,6 +151,23 @@ public sealed record ProjectileNativeVolley
 /// <summary>Initial launch points on either side of the emitter, measured in cells.</summary>
 public sealed record ProjectileParallelOrigins(int PointsPerSide, double Lateral, double Forward)
 {
+    public bool PierceFirst { get; init; }
+    public bool ForkSecond { get; init; }
+    public bool ReturnThird { get; init; }
+    public int ChainFourth { get; init; }
+
+    internal ProjectileProfile AtPoint(ProjectileProfile profile, int point) => Math.Abs(point) switch
+    {
+        1 when PierceFirst && !profile.CannotPierce => profile with { Pierce = -1 },
+        2 when ForkSecond && !profile.CannotFork && profile.Fork == 0 => profile with { Fork = 1 },
+        3 when ReturnThird && !profile.CannotReturn => profile with { Returns = true },
+        4 when ChainFourth != 0 && !profile.CannotChain => profile with
+        {
+            Chain = (int)Math.Clamp((long)profile.Chain + ChainFourth, 0, int.MaxValue)
+        },
+        _ => profile,
+    };
+
     internal (int Point, int Index, int Count)[] Distribution(int count)
     {
         int points = Math.Clamp(PointsPerSide, 0, count);
@@ -484,6 +501,9 @@ public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileAct
     public bool IsArea { get; init; }
     /// <summary>The flight collided with this actor, even when splash damage replaces its direct damage.</summary>
     public bool IsDirectContact { get; init; }
+    /// <summary>Continuation selected for a successful direct hit, before spending its flight budget.</summary>
+    public bool PiercesTarget { get; init; }
+    public bool ForksAtTarget { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,

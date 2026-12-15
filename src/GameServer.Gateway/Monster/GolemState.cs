@@ -22,6 +22,7 @@ public sealed class GolemState
         public double SummonedAt, NextMove, LastStep, ReviveAt = double.PositiveInfinity;
         public bool RestoredInArea;
         public double FreshMeatUntil;
+        public double RaisedAdrenalineUntil;
         public double OnslaughtUntil;
         public double UnholyMightUntil;
         public double Regeneration;

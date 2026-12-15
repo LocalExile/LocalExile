@@ -703,7 +703,9 @@ public static partial class Game
             var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
             int Attacker(uint stat) => stat switch
             {
+                Stat.NeverChill when settings.NeverChill => 1,
                 Stat.NeverFreeze when settings.NeverFreeze => 1,
+                Stat.NeverShock when settings.NeverShock => 1,
                 Stat.ChanceToFreezePct => ActorScale.Saturate((long)sourceEffects[stat] + settings.FreezeChance),
                 Stat.ChanceToShockPct => ActorScale.Saturate((long)sourceEffects[stat] + settings.ShockChance),
                 Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,

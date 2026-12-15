@@ -903,7 +903,7 @@ public static partial class Game
                 double at = ProjectileWorldTime(player);
                 int sourceCriticalMultiplier = CriticalMultiplierWithWeapon(
                     CriticalHitMultiplier(weaponMultiplier, playerStats, ownPenetration), m, weapon.LocalSources);
-                int criticalMultiplier = CriticalMultiplierOn(m, sourceCriticalMultiplier, at, playerStats, ownPenetration, player);
+                int criticalMultiplier = CriticalMultiplierOn(m, sourceCriticalMultiplier, at, playerStats, ownPenetration, player, weapon.LocalSources);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
                 int overwhelmPhys = TargetStateModifiers.OverwhelmPhysicalPct(playerStats, ownPenetration, weapon.LocalSources, attack: true);
                 bool cannotSuppress = TargetStateModifiers.CannotSuppressSpell(m, at, player.Id, playerStats, ownPenetration);
@@ -1012,7 +1012,7 @@ public static partial class Game
                 }
                 CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: true, playerStats);
                 CaptureEquippedHitExplosionLocked(m, playerStats);
-                CaptureAttackKillExplosionLocked(m, playerStats, wand: weapon.ItemClass == "Wand");
+                CaptureAttackKillEffectsLocked(m, playerStats, wand: weapon.ItemClass == "Wand");
                 if (stageStarts)
                 {
                     CommitBossStage(player, targetId, m, ProjectileWorldTime(player));
@@ -4424,6 +4424,7 @@ public static partial class Game
                 + (weaponLocal?.GetValueOrDefault(Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) ?? 0)))
         {
             IgnoreCold = Has(Stat.VirtualHitsIgnoreEnemyColdResistance),
+            InvertChaosOnAttack = weaponLocal?.GetValueOrDefault(Stat.LocalTreatTreatEnemyChaosResistancesAsNegatedOnHit) > 0,
             ElementalUsesLowestResistance = Has(Stat.ElementalDamageResistedByLowestElementalResistance),
             ChaosSelection = Has(Stat.ChaosDamageResistedByHighestResistance) ? HitResistances.ResistanceSelection.Highest
                 : Has(Stat.ChaosDamageResistedByLowestResistance) ? HitResistances.ResistanceSelection.Lowest
@@ -4903,6 +4904,13 @@ public static partial class Game
         VaalCycloneHolds(player, now) || CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true }
         || PaidChannelHasSkillStat(player, Stat.SkillCannotBeKnockedBack);
 
+    static int ChannelInterruptionAvoidance(Player player, int global)
+    {
+        if (player.PaidChannel is not { } channel || !PaidChannelCurrent(player, channel)) return global;
+        var skill = SupportedSkill(player, channel.Skill);
+        return (int)Math.Clamp((long)global + skill.Stats.GetValueOrDefault(Stat.AvoidInterruptionWhileCastingPct), 0, 100);
+    }
+
     static bool InSpellCast(Player player, double now) =>
         player.PaidChannel is { } channel && CastingSpell(player, channel.Effect) && PaidChannelCurrent(player, channel)
         || SpellWindups.TryGetValue(player, out var windup)
@@ -4954,7 +4962,7 @@ public static partial class Game
         };
         double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
-        int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
+        int ignoreWhileCasting = ChannelInterruptionAvoidance(player, Get(Stat.AvoidInterruptionWhileCastingPct));
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
         float seconds = PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee, stunDurationIncrease);
@@ -5493,7 +5501,7 @@ public static partial class Game
             if (MapDeathMarkDuration(player, m) is > 0 and var markMs)
                 await ApplyMapDeathMarkOnKill(player, markMs);
             await GameEvents.RunMonsterKilled(new(player, monster));
-            if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
+            if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath, m)) await SendKillOnslaught(player);
             GainChaoticMightOnKill(player, AreaTime(player));
             double killNow = AreaTime(player);
             if (m.TauntedAtDeath) RecordTauntedKillLocked(player, killNow);

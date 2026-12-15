@@ -584,6 +584,8 @@ public static partial class Game
         var measured = player.RecentEvents.Amounts(conditionNow);
         measured.TryAdd(StatConditions.KilledEnemy, 0);
         measured.TryAdd(StatConditions.SpentMana, 0);
+        measured.TryAdd(StatConditions.SpentLife, 0);
+        measured.TryAdd(OpenedChest, 0);
         measured.TryAdd(StatConditions.UsedWarcry, 0);
         measured[StatConditions.ActiveNonVaalSkillMinionCount] =
             ActiveNonVaalSkillMinionCountLocked(player, conditionNow);
@@ -1448,6 +1450,8 @@ public static partial class Game
         flagReads.MarkRead("_while_you_have_avatar_of_fire");
         flagReads.MarkRead("_while_affected_by_elusive");
         flagReads.MarkRead("source_onslaught");
+        if (phaseInputs.GetValueOrDefault(Stat.GainOnslaughtDuringSoulGainPrevention) != 0)
+            flagReads.MarkRead(DuringSoulGainPrevention);
         flagReads.MarkRead("_if_changed_stance_recently");
         flagReads.MarkRead("_while_no_life_is_reserved");
         flagReads.MarkRead("_while_no_mana_reserved");
@@ -1628,6 +1632,30 @@ public static partial class Game
             && !inactive.Contains(lootArmour.Id) && active.Contains(lootArmour.Item)
             && ItemModStats.LocalValue(lootArmour.Item, catalog.Mods, Stat.MagicItemsDropIdentified) != 0)
             sources[Stat.MagicItemsDropIdentified] = 1;
+        // The mod grants an unqualified final stat. Keep the two active hands separate until multiplication.
+        if (sources.ContainsKey(Stat.WeaponTreeDamagePlusPctFinal)
+            || sources.ContainsKey(Stat.WeaponTreeCastSpeedPlusPctFinal)
+            || sources.ContainsKey(Stat.WeaponTreeMaximumManaPlusPctFinal)
+            || sources.ContainsKey(Stat.SpectralThrowAnSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinal))
+        {
+            foreach (var (row, equipped) in equipment)
+            {
+                if (row is not (PlayerInventories.Weapon1 or PlayerInventories.Offhand1)
+                    || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
+                var held = PlainItemSum(equipped.Item, catalog.Mods);
+                void Assign(uint raw, uint main, uint off)
+                {
+                    if (held.GetValueOrDefault(raw) is int value and not 0)
+                        sources[row == PlayerInventories.Weapon1 ? main : off] = value;
+                }
+                Assign(Stat.WeaponTreeDamagePlusPctFinal, Stat.WeaponTreeDamagePlusPctFinalInMainHand, Stat.WeaponTreeDamagePlusPctFinalInOffHand);
+                Assign(Stat.WeaponTreeCastSpeedPlusPctFinal, Stat.WeaponTreeCastSpeedPlusPctFinalInMainHand, Stat.WeaponTreeCastSpeedPlusPctFinalInOffHand);
+                Assign(Stat.WeaponTreeMaximumManaPlusPctFinal, Stat.WeaponTreeMaximumManaPlusPctFinalInMainHand, Stat.WeaponTreeMaximumManaPlusPctFinalInOffHand);
+                Assign(Stat.SpectralThrowAnSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinal,
+                    Stat.SpectralThrowAndSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinalFromMainHand,
+                    Stat.SpectralThrowAndSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand);
+            }
+        }
         // Ring-slot stats apply only from the ring in their slot. Stats.dat marks some global (their unqualified sum
         // reached the sources) and the others local (they never did): replace both with the valid slot's values.
         bool globalRingSlotStats = false;
@@ -1801,6 +1829,11 @@ public static partial class Game
                     && catalog.ByHash(equipped.Item.TypeHash)?.Class is "Dagger" or "Rune Dagger")
                     sources[Stat.BaseSpellSuppressionChancePct] = ActorScale.Saturate(
                         (long)sources.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct) + perDagger);
+        ApplyRecentItemBonuses(sources, recentAmounts);
+        if (sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingDuringSoulGainPrevention) is int preventionArmour and not 0
+            && conditionFlags.GetValueOrDefault(DuringSoulGainPrevention))
+            sources[Stat.BasePhysicalDamageReductionRating] = ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + preventionArmour);
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
@@ -1850,6 +1883,33 @@ public static partial class Game
     // These limits apply once to the combined coefficient, before adding other sources of the plain stat.
     internal static bool CappedManaCoefficient(string name) => name is "spell_damage_+%_per_200_mana_spent_recently"
         or "arcane_surge_effect_+%_per_200_mana_spent_recently_up_to_50%";
+
+    const string OpenedChest = "opened_chest";
+
+    internal static void RecordOpenedChest(Player player) =>
+        player.RecentEvents.RecordAmount(OpenedChest, AreaTime(player));
+
+    static void ApplyRecentItemBonuses(Dictionary<uint, int> sources, IReadOnlyDictionary<string, long> amounts)
+    {
+        int Get(uint key) => sources.GetValueOrDefault(key);
+        void Add(uint target, int coefficient, long groups)
+        {
+            if (groups != 0)
+                sources[target] = ActorScale.Saturate(Get(target) + coefficient * (long)ActorScale.Saturate(groups));
+        }
+        if (Get(Stat.BlockChancePlusPctPer100LifeSpentRecently) is int block and not 0)
+            Add(Stat.BlockChancePlusPct, block, amounts.GetValueOrDefault(StatConditions.SpentLife) / 100);
+        if (Get(Stat.MovementSpeedPlusPctPerChestOpenedRecently) is int speed and not 0)
+            Add(Stat.BaseMovementVelocityPlusPct, speed, amounts.GetValueOrDefault(OpenedChest));
+        if (Get(Stat.ItemFoundQuantityPlusPctPerChestOpenedRecently) is int quantity and not 0)
+            Add(Stat.BaseItemFoundQuantityPlusPct, quantity, amounts.GetValueOrDefault(OpenedChest));
+
+        // Only unconditional player modifiers count here, before kill, monster and map loot bonuses.
+        if (Get(Stat.MaximumLifePer2PctIncreasedItemFoundRarity) is int life and not 0)
+            Add(Stat.BaseMaximumLife, life, Math.Max(0L, (long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)) / 2);
+        if (Get(Stat.DamagePlusPctPer1PctIncreasedItemFoundQuantity) is int damage and not 0)
+            Add(Stat.DamagePlusPct, damage, (long)Get(Stat.BaseItemFoundQuantityPlusPct) + Get(Stat.ItemFoundQuantityPlusPct));
+    }
 
     internal static void ApplyCappedManaStats(Dictionary<uint, int> sources, IReadOnlyDictionary<string, long> amounts)
     {
@@ -2398,6 +2458,8 @@ public static partial class Game
             EvasionPerTenMaximumLife = EquipmentStat(Stat.EvasionRatingPlusPer10PlayerLife),
             ArmourStrengthDivisor = ActiveHandStat(Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand, ActiveOffHand),
             ManaStrengthDivisor = ActiveHandStat(Stat.MaximumManaPlus1PctPerXStrengthWhenInMainHandFromFoulbornDoonCuebiyari, ActiveMainHand),
+            ManaMoreFactor = Math.Max(0m, 1 + EquipmentStat(Stat.WeaponTreeMaximumManaPlusPctFinalInMainHand) / 100m)
+                * Math.Max(0m, 1 + EquipmentStat(Stat.WeaponTreeMaximumManaPlusPctFinalInOffHand) / 100m),
             EnergyShieldStrengthDivisor = ActiveHandStat(Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, ActiveOffHand),
         };
         bool Gemless(byte row) => ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
@@ -2589,7 +2651,6 @@ public static partial class Game
         {
             long flaskFire = utilityStats.Where(row => row.Stat == Stat.BaseFireDamageResistancePct).Sum(row => (long)row.Value);
             long fireOnly = (long)resistanceSources.GetValueOrDefault(Stat.BaseFireDamageResistancePct)
-                + resistanceSources.GetValueOrDefault(Stat.FireDamageResistancePlusPct)
                 + resistanceSources.GetValueOrDefault(Stat.FireAndChaosDamageResistancePct)
                 + flaskFire;
             // Dual-element modifiers already apply to their second element; share each only to the missing element.
@@ -2632,6 +2693,14 @@ public static partial class Game
             int efficiency = ActorScale.Saturate(bonus.ManaReservationEfficiencyPct + attributes / 250 * tribunalReservation);
             bonus = bonus with { ManaReservationEfficiencyPct = efficiency };
             pools = pools with { ManaReservationEfficiencyPct = efficiency };
+        }
+        if (EquipmentInput(Stat.MaximumManaPlusPctPer2PctSpellBlockChance) is int manaPerBlock and not 0)
+        {
+            // Resolve capped spell block before mana contributes to reservation, armour and Energy Shield.
+            ApplyBlock();
+            long increase = (long)(pools.SpellBlockChance / 2) * manaPerBlock;
+            bonus = bonus with { ManaPct = ActorScale.Saturate(bonus.ManaPct + increase) };
+            pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
         }
         // Life-derived defences use the completed maximum Life. Their flat grants cannot feed back into it.
         int itemReservationPercent = EquipmentStat(LifeReservation.ItemPercentStat);
@@ -2698,83 +2767,87 @@ public static partial class Game
                 DamageModel.BaseSpellCriticalStrikeChancePerMyriad, RawCritical,
                 playerIncrease: pools.SpellCriticalStrikeChancePct), RawCritical)
         };
-        // Only the active usable shield contributes. The alternate set and unmet requirements cannot grant block.
-        int localShieldBlock = 0, shieldBlock = 0;
-        if (EquipmentInput(Stat.MinionsGetShieldStatsInsteadOfYou) == 0
-            && ActiveOffHand(player) is { Type.Class: "Shield" } shield)
+        ApplyBlock();
+        void ApplyBlock()
         {
-            localShieldBlock = ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type);
-            shieldBlock = EquipmentInput(Stat.BlockChanceFromEquippedShieldIsPct) is > 0 and var replacement
-                ? replacement : localShieldBlock;
-        }
-        // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
-        int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
-        int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
-        conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
-        int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
-        int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
-        int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
-            + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
-        double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
-        double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
-        if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
-            blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
-        int tribunalBlock = 0;
-        if (player.ReceivedAuras.Count > 0)
-            foreach (var received in player.ReceivedAuras.Values)
-                if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
-                    foreach (var (key, value) in stats)
-                        if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
-        rawAttack += tribunalBlock;
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
-        int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
-        pools = pools with
-        {
-            BlockChanceBase = shieldBlock,
-            BlockChanceUncapped = Math.Max(0, totalAttack),
-            AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
-            AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
-            SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
-            BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
-                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax),
-            SpellBlockChanceUncapped = Math.Max(0, totalSpell),
-            SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
-        };
-        if (sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0)
-        {
-            int linkedBlock = sources.GetValueOrDefault(Stat.OverrideAttackBlockPctFromBulwarkLink);
+            // Only the active usable shield contributes. The alternate set and unmet requirements cannot grant block.
+            int localShieldBlock = 0, shieldBlock = 0;
+            if (EquipmentInput(Stat.MinionsGetShieldStatsInsteadOfYou) == 0
+                && ActiveOffHand(player) is { Type.Class: "Shield" } shield)
+            {
+                localShieldBlock = ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type);
+                shieldBlock = EquipmentInput(Stat.BlockChanceFromEquippedShieldIsPct) is > 0 and var replacement
+                    ? replacement : localShieldBlock;
+            }
+            // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
+            int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
+            int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
+            conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
+            int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
+            int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
+            int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
+                + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
+            double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
+            double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
+            if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
+                blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
+            int tribunalBlock = 0;
+            if (player.ReceivedAuras.Count > 0)
+                foreach (var received in player.ReceivedAuras.Values)
+                    if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
+                        foreach (var (key, value) in stats)
+                            if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
+            rawAttack += tribunalBlock;
+            int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
+            int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
             pools = pools with
             {
-                BlockChance = linkedBlock,
-                BlockChanceUncapped = linkedBlock,
-                AttackBlockBeforeMultipliers = null,
-                BlockChanceMax = sources.GetValueOrDefault(Stat.OverrideMaximumAttackBlockPctFromBulwarkLink),
-                AttackBlockAtMaximum = false,
+                BlockChanceBase = shieldBlock,
+                BlockChanceUncapped = Math.Max(0, totalAttack),
+                AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
+                AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
+                SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
+                BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
+                    ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax),
+                SpellBlockChanceUncapped = Math.Max(0, totalSpell),
+                SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
             };
-        }
-        // "+1% Chance to Block Spell Damage per 5% Chance to Block Attack Damage": the attack value is the final capped
-        // chance, including the shield's base. The effect stacks additively and is capped by the spell block maximum.
-        if (pools.SpellBlockPer5AttackBlock != 0 && pools.BlockChance > 0)
-            pools = pools with
+            if (sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0)
             {
-                SpellBlockChance = Math.Min(pools.SpellBlockChance + pools.BlockChance / 5 * pools.SpellBlockPer5AttackBlock,
-                    pools.SpellBlockChanceMax)
-            };
-        // Versatile Combatant: +2% spell block for each 1% of attack block above its (keystone-reduced) maximum.
-        if (pools.VersatileCombatant)
-        {
-            int overcap = Math.Max(0, pools.BlockChanceUncapped - pools.BlockChanceMax);
-            if (overcap > 0)
+                int linkedBlock = sources.GetValueOrDefault(Stat.OverrideAttackBlockPctFromBulwarkLink);
                 pools = pools with
                 {
-                    SpellBlockChance = Math.Min(pools.SpellBlockChance + 2 * overcap, pools.SpellBlockChanceMax)
+                    BlockChance = linkedBlock,
+                    BlockChanceUncapped = linkedBlock,
+                    AttackBlockBeforeMultipliers = null,
+                    BlockChanceMax = sources.GetValueOrDefault(Stat.OverrideMaximumAttackBlockPctFromBulwarkLink),
+                    AttackBlockAtMaximum = false,
                 };
+            }
+            // "+1% Chance to Block Spell Damage per 5% Chance to Block Attack Damage": the attack value is the final capped
+            // chance, including the shield's base. The effect stacks additively and is capped by the spell block maximum.
+            if (pools.SpellBlockPer5AttackBlock != 0 && pools.BlockChance > 0)
+                pools = pools with
+                {
+                    SpellBlockChance = Math.Min(pools.SpellBlockChance + pools.BlockChance / 5 * pools.SpellBlockPer5AttackBlock,
+                        pools.SpellBlockChanceMax)
+                };
+            // Versatile Combatant: +2% spell block for each 1% of attack block above its (keystone-reduced) maximum.
+            if (pools.VersatileCombatant)
+            {
+                int overcap = Math.Max(0, pools.BlockChanceUncapped - pools.BlockChanceMax);
+                if (overcap > 0)
+                    pools = pools with
+                    {
+                        SpellBlockChance = Math.Min(pools.SpellBlockChance + 2 * overcap, pools.SpellBlockChanceMax)
+                    };
+            }
+            // The source's condition has already been evaluated from the captured blocked history. The Replica's
+            // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
+            if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };
+            if (EquipmentInput(Stat.NeverBlock) != 0)
+                pools = pools with { BlockChance = 0, SpellBlockChance = 0 };
         }
-        // The source's condition has already been evaluated from the captured blocked history. The Replica's
-        // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
-        if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };
-        if (EquipmentInput(Stat.NeverBlock) != 0)
-            pools = pools with { BlockChance = 0, SpellBlockChance = 0 };
         if (EquipmentInput(Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int perBlock and not 0)
         {
             long multiplier = (long)perBlock * pools.BlockChance;
@@ -2926,6 +2999,7 @@ public static partial class Game
                 ResistanceOvercap.Fixed(sources, Stat.LightningDamageResistanceIsPct)),
             ZeroElementalResistance = EquipmentInput(Stat.ZeroElementalResistance) != 0,
             ZeroChaosResistance = EquipmentInput(Stat.ZeroChaosResistance) != 0,
+            ResistanceModifiers = ResistanceOvercap.Modifiers(resistanceSources),
             IgnoreLightningResistance = EquipmentInput(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
             ImmuneToAllyBuffAuras = EquipmentInput(Stat.ImmuneToAllyBuffAuras) != 0,
             BuffAurasDoNotReachAllies = EquipmentInput(Stat.BuffAurasDontAffectAllies) != 0,
@@ -2986,7 +3060,6 @@ public static partial class Game
         int shieldElementalRes = weapons.Shield ? Get(Stat.ResistAllElementsPlusPctWhileHoldingShield) : 0;
         // The item tables also spell resistances without the base_ prefix (The Annihilating Light's -70% elemental,
         // the Cowl uniques' reduced single resistances); both spellings are the same character stat.
-        int elementalRes = Get(Stat.ElementalDamageResistancePlusPct);
         // The game's block stats are conditional on the equipped weapons:
         // - dual_wield_or_shield_block_%: dual wielding or a shield;
         // - block_while_dual_wielding_% / _claws: dual wielding (the latter with two claws);
@@ -3167,12 +3240,12 @@ public static partial class Game
             DoubleBodyArmour: Get(Stat.DamageReductionRatingFromBodyArmourDoubled) != 0,
             NoBodyArmour: Get(Stat.GainNoArmourFromBodyArmour) != 0,
             MeleePhysicalDamagePct: Get(Stat.MeleePhysicalDamagePlusPct),
-            FireResistance: allRes + shieldElementalRes + Get(Stat.BaseFireDamageResistancePct) + Get(Stat.FireDamageResistancePlusPct) + elementalRes
+            FireResistance: allRes + shieldElementalRes + Get(Stat.BaseFireDamageResistancePct)
                 + fireColdRes + fireLightningRes + fireChaosRes,
-            ColdResistance: allRes + shieldElementalRes + Get(Stat.BaseColdDamageResistancePct) + Get(Stat.ColdDamageResistancePlusPct) + elementalRes
+            ColdResistance: allRes + shieldElementalRes + Get(Stat.BaseColdDamageResistancePct)
                 + pairRes + fireColdRes + coldChaosRes,
-            LightningResistance: allRes + shieldElementalRes + Get(Stat.BaseLightningDamageResistancePct) + Get(Stat.LightningDamageResistancePlusPct)
-                + elementalRes + pairRes + fireLightningRes + lightningChaosRes,
+            LightningResistance: allRes + shieldElementalRes + Get(Stat.BaseLightningDamageResistancePct)
+                + pairRes + fireLightningRes + lightningChaosRes,
             ChaosResistance: Get(Stat.BaseChaosDamageResistancePct) + fireChaosRes + coldChaosRes + lightningChaosRes,
             FireMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumFireDamageResistancePct),
             ColdMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumColdDamageResistancePct),
