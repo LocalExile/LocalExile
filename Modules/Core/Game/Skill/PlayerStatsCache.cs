@@ -456,7 +456,7 @@ public static partial class Game
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
-        if (built || skillHooksChanged || quantitiesChanged)
+        if (built || skillHooksChanged || quantitiesChanged || fxChanged)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
             if (built) player.Frames.Area?.Life.Changed(player);
@@ -483,7 +483,7 @@ public static partial class Game
         bool renewedAura;
         lock (frame)
         {
-            if (built || skillHooksChanged || quantitiesChanged) frame.PublishValues = true;
+            if (built || skillHooksChanged || quantitiesChanged || fxChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
             renewedAura = frame.RenewedAura && frame.Publish is null;
             why = renewedAura ? PlayerStatChange.Auras : frame.Publish;

@@ -210,7 +210,8 @@ public static class ChargeEffects
         {
             rev = _tableRevision;
             if (_overlays.Count == 0) return _table;
-            bool statsReady = Program.Stats is not null && Program.Stats.Names.Count > 0;
+            var stats = Program.Stats;
+            bool statsReady = stats is not null && stats.Names.Count > 0;
             if (league is null)
             {
                 if (_globalMerged is { } existing && existing.Revision == rev) return existing.Table;
@@ -256,7 +257,8 @@ public static class ChargeEffects
     static CompiledTable ValidateAndCompileLayers(IEnumerable<IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow>> layers,
         IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow>? baseRows, bool strict)
     {
-        if (Program.Stats is null || Program.Stats.Names.Count == 0)
+        var stats = Program.Stats;
+        if (stats is null || stats.Names.Count == 0)
             return new(baseRows ?? [], null, 0, 0);
         var ruleMap = PerCharge.ToDictionary(r => r.Stat);
         var condMap = Conditional.ToDictionary(c => c.Stat);
@@ -270,7 +272,7 @@ public static class ChargeEffects
             {
                 try
                 {
-                    uint stat = Program.Stats.Key(group.Key) ?? throw new FormatException($"fx_modifiers {group.Key}: unknown stat");
+                    uint stat = stats.Key(group.Key) ?? throw new FormatException($"fx_modifiers {group.Key}: unknown stat");
                     var first = group.First();
                     var targetList = new List<uint>();
                     foreach (var row in group)
@@ -281,7 +283,7 @@ public static class ChargeEffects
                             throw new FormatException($"fx_modifiers {group.Key}: inconsistent scale across ord rows");
                         if (!string.Equals(row.Per, first.Per, StringComparison.Ordinal))
                             throw new FormatException($"fx_modifiers {group.Key}: inconsistent \"per\" across ord rows");
-                        targetList.Add(Program.Stats.Key(row.Target) ?? throw new FormatException($"fx_modifiers {group.Key}: unknown stat \"{row.Target}\""));
+                        targetList.Add(stats.Key(row.Target) ?? throw new FormatException($"fx_modifiers {group.Key}: unknown stat \"{row.Target}\""));
                     }
                     uint[] targets = [.. targetList];
                     using var document = System.Text.Json.JsonDocument.Parse(first.Per);
@@ -297,14 +299,18 @@ public static class ChargeEffects
                     {
                         if (type is not { } counted) throw new FormatException($"fx_modifiers {group.Key}: \"when\" needs one charge type");
                         bool none = when.GetString() switch { "none" => true, "any" => false, var other => throw new FormatException($"fx_modifiers {group.Key}: unknown \"when\": {other}") };
+                        if (ruleMap.Remove(stat)) ruleOrder.Remove(stat);
                         if (!condMap.ContainsKey(stat)) condOrder.Add(stat);
-                        condMap[stat] = new(stat, counted, none, targets);
+                        condMap[stat] = new(stat, counted, none, targets) { Scale = first.Scale };
                         loadedConditions++;
                     }
                     else
                     {
+                        if (condMap.Remove(stat)) condOrder.Remove(stat);
                         if (!ruleMap.ContainsKey(stat)) ruleOrder.Add(stat);
-                        ruleMap[stat] = new(stat, type, targets, per.TryGetProperty("cap", out var cap) ? cap.GetInt32() : null, Flag("special"), Flag("maximum"))
+                        int? capVal = per.TryGetProperty("cap", out var cap) && cap.ValueKind != System.Text.Json.JsonValueKind.Null
+                            ? cap.GetInt32() : null;
+                        ruleMap[stat] = new(stat, type, targets, capVal, Flag("special"), Flag("maximum"))
                         {
                             Scale = first.Scale,
                         };
@@ -412,7 +418,10 @@ public static class ChargeEffects
     public static bool Expands(uint stat) => Expanded.Contains(stat) || (ActiveTable() is { } table && table.AllStats.Contains(stat));
 
     /// <summary>Stats that apply while the character has none of a type, or at least one.</summary>
-    public sealed record Condition(uint Stat, ChargeType Type, bool WhenNone, uint[] Targets);
+    public sealed record Condition(uint Stat, ChargeType Type, bool WhenNone, uint[] Targets)
+    {
+        public double Scale { get; init; } = 1.0;
+    }
 
     /// <summary>The "with no … charges" / "while you have any … charges" stats whose effect the server models.</summary>
     public static readonly IReadOnlyList<Condition> Conditional =
@@ -494,7 +503,10 @@ public static class ChargeEffects
         }
         foreach (var c in activeCond)
             if (get(c.Stat) is int value and not 0 && (Standard(c.Type) == 0) == c.WhenNone)
-                foreach (uint target in c.Targets) Add(target, value);
+            {
+                long scaled = c.Scale == 1 ? value : (long)Math.Round(value * c.Scale, MidpointRounding.AwayFromZero);
+                foreach (uint target in c.Targets) Add(target, scaled);
+            }
         if (includePhysicalReduction && get(Stat.NoPhysicalDamageReduction) == 0)
             Add(AdditionalPhysicalReduction, (long)get(PhysicalReduction) + added.GetValueOrDefault(PhysicalReduction));
         return added;

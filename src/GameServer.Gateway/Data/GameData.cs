@@ -366,10 +366,18 @@ public static class GameData
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_skill_stats {r.Stat}: non-finite scale", nameof(skillStats));
         if (areaMonsterCopy is not null)
             foreach (var r in areaMonsterCopy)
+            {
+                if (string.IsNullOrWhiteSpace(r.Stat) || string.IsNullOrWhiteSpace(r.TargetStat))
+                    throw new ArgumentException("fx_modifiers area stat and target must be non-empty", nameof(areaMonsterStats));
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_modifiers {r.Stat}: non-finite scale", nameof(areaMonsterStats));
+            }
         if (areaPlayerCopy is not null)
             foreach (var r in areaPlayerCopy)
+            {
+                if (string.IsNullOrWhiteSpace(r.Stat) || string.IsNullOrWhiteSpace(r.TargetStat))
+                    throw new ArgumentException("fx_modifiers area stat and target must be non-empty", nameof(areaPlayerStats));
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_modifiers {r.Stat}: non-finite scale", nameof(areaPlayerStats));
+            }
 
         var entry = new FxOverlayEntry(string.IsNullOrWhiteSpace(owner) ? null : owner,
             aliasesCopy, perAttrCopy, itemLocalCopy, auraEffectsCopy, areaMonsterCopy, areaPlayerCopy, skillStatsCopy);
@@ -401,6 +409,8 @@ public static class GameData
         var areaPlayerRows = new List<GameDataStore.FxAreaStatRow>();
         foreach (var row in modifiers)
         {
+            if (row is null)
+                throw new ArgumentException("fx_modifiers entry must not be null", nameof(modifiers));
             if (string.IsNullOrWhiteSpace(row.Stat))
                 throw new ArgumentException("fx_modifiers stat must be non-empty", nameof(modifiers));
             if (row.Ord < 0)
@@ -410,37 +420,53 @@ public static class GameData
             if (row.How is not ("flat" or "increased" or "more" or "override" or "minimum" or "maximum" or "flag"))
                 throw new ArgumentException($"fx_modifiers {row.Stat}: invalid how '{row.How}'", nameof(modifiers));
 
+            string cond = "[]";
+            bool hasConditions = false;
+            if (!string.IsNullOrWhiteSpace(row.Conditions))
+            {
+                using var condDoc = System.Text.Json.JsonDocument.Parse(row.Conditions);
+                if (condDoc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array)
+                    throw new ArgumentException($"fx_modifiers {row.Stat}: conditions must be a JSON array", nameof(modifiers));
+                hasConditions = condDoc.RootElement.GetArrayLength() > 0;
+                if (hasConditions) cond = row.Conditions;
+            }
+            string? per = string.IsNullOrWhiteSpace(row.Per) ? null : row.Per;
             string target = string.IsNullOrWhiteSpace(row.Target) ? "self" : row.Target;
             string? areaOrPerTarget = !string.IsNullOrWhiteSpace(row.Quantity) ? row.Quantity
                 : !string.IsNullOrWhiteSpace(row.CountsAs) ? row.CountsAs : null;
             switch (target)
             {
                 case "enemies_area":
-                    if (row.Per is not null)
+                    if (per is not null)
                         throw new ArgumentException($"fx_modifiers {row.Stat}: enemies_area rows cannot set per", nameof(modifiers));
+                    if (hasConditions)
+                        throw new ArgumentException($"fx_modifiers {row.Stat}: enemies_area rows cannot set conditions", nameof(modifiers));
                     if (areaOrPerTarget is null)
                         throw new ArgumentException($"fx_modifiers {row.Stat}: enemies_area row needs quantity or counts_as", nameof(modifiers));
                     areaMonsterRows.Add(new(row.Stat, areaOrPerTarget, row.Scale));
                     break;
                 case "players_area":
-                    if (row.Per is not null)
+                    if (per is not null)
                         throw new ArgumentException($"fx_modifiers {row.Stat}: players_area rows cannot set per", nameof(modifiers));
+                    if (hasConditions)
+                        throw new ArgumentException($"fx_modifiers {row.Stat}: players_area rows cannot set conditions", nameof(modifiers));
                     if (areaOrPerTarget is null)
                         throw new ArgumentException($"fx_modifiers {row.Stat}: players_area row needs quantity or counts_as", nameof(modifiers));
                     areaPlayerRows.Add(new(row.Stat, areaOrPerTarget, row.Scale));
                     break;
                 case "self":
-                    if (row.Per is not null)
+                    if (per is not null)
                     {
+                        if (hasConditions)
+                            throw new ArgumentException($"fx_modifiers {row.Stat}: per rows cannot set conditions", nameof(modifiers));
                         if (areaOrPerTarget is null)
                             throw new ArgumentException($"fx_modifiers {row.Stat}: per row needs quantity or counts_as", nameof(modifiers));
-                        perRows.Add(new(row.Stat, row.Ord, areaOrPerTarget, row.Scale, row.Per));
+                        perRows.Add(new(row.Stat, row.Ord, areaOrPerTarget, row.Scale, per));
                     }
                     else
                     {
-                        string cond = string.IsNullOrWhiteSpace(row.Conditions) ? "[]" : row.Conditions;
                         string? countsAs = string.IsNullOrWhiteSpace(row.CountsAs) ? null : row.CountsAs;
-                        if (countsAs is not null || cond != "[]")
+                        if (countsAs is not null || hasConditions)
                             selfRows.Add(new(row.Stat, row.Ord, row.Scale, cond, countsAs));
                     }
                     break;

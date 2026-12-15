@@ -149,7 +149,9 @@ public static partial class Game
     static Dictionary<uint, int>? ExpandSkillChargeStats(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> skillStats)
     {
-        if (skillStats.Count == 0 || !ChargeEffects.HasAny(skillStats, ChargeScaling.RuleStats)) return null;
+        if (skillStats.Count == 0) return null;
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
+        if (!ChargeEffects.HasAny(skillStats, ChargeScaling.RuleStats)) return null;
         var session = ChargesOf(player);
         int PlayerStat(uint k) => playerStats.GetValueOrDefault(k);
         int MaxOf(ChargeType type) => ChargeMaxima.Of(type, PlayerStat);
@@ -345,8 +347,12 @@ public static partial class Game
             added = Expand();
             slot.Last = new(chargeRev, league, new(stats), heldNow, convertedNow, countsAsMaxMask, added);
         }
-        Dictionary<uint, int> Expand() => ChargeEffects.Expand(Coefficient, t => held[t], t => converted[t],
-            ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
+        Dictionary<uint, int> Expand()
+        {
+            using var leagueScope = new GameEvents.ItemLeagueScope(player);
+            return ChargeEffects.Expand(Coefficient, t => held[t], t => converted[t],
+                ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
+        }
         int StandardCount(ChargeType t) => CountsAsMax(t) ? limits[t].Maximum : (converted[t] ? 0 : held[t]);
         var finalAdded = new Dictionary<uint, int>(added);
         int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
