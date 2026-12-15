@@ -15,7 +15,14 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public new SpawnedMonster this[uint id]
     {
         get => base[id];
-        set { area.AssertOwner(); base[id] = value; Join(id, value); area.MonstersVersion++; }
+        set
+        {
+            area.AssertOwner();
+            if (TryGetValue(id, out var previous) && !ReferenceEquals(previous, value)) Leave(previous);
+            base[id] = value;
+            Join(id, value);
+            area.MonstersVersion++;
+        }
     }
 
     public new void Add(uint id, SpawnedMonster monster) { area.AssertOwner(); base.Add(id, monster); Join(id, monster); area.MonstersVersion++; }
@@ -33,7 +40,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     {
         area.AssertOwner();
         if (!TryGetValue(id, out monster!) || !base.Remove(id)) return false;
-        marked.TryRemove(monster, out _);
+        Leave(monster);
         area.Grid.Remove(new(id));
         area.MonstersVersion++;
         return true;
@@ -42,10 +49,25 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public new void Clear()
     {
         area.AssertOwner();
-        foreach (var id in Keys) area.Grid.Remove(new(id));
+        foreach (var (id, monster) in this)
+        {
+            Leave(monster);
+            area.Grid.Remove(new(id));
+        }
         base.Clear();
         marked.Clear();
         area.MonstersVersion++;
+    }
+
+    void Leave(SpawnedMonster monster)
+    {
+        marked.TryRemove(monster, out _);
+        // A transfer can attach the body to the next area before the old table lets go.
+        if (!ReferenceEquals(monster.StatsMarked, marked)) return;
+        monster.StatsMarked = null;
+        monster.ActiveArea = null;
+        monster.LifeChanged = null;
+        monster.LifeReservedChanged = null;
     }
 
     // Its marks come here from now on, a monster new to the table is stepped once (its first build), and it is in the
@@ -53,6 +75,8 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     void Join(uint id, SpawnedMonster monster)
     {
         if (!monster.Dead) area.Grid.Set(new(id), monster.Walk.Position(area.Time), monster.StopRange);
+        else area.Grid.Remove(new(id));
+        monster.ActiveArea = area;
         monster.StatsMarked = marked;
         monster.LifeChanged = () =>
         {
