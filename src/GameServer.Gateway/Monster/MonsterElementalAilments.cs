@@ -413,7 +413,13 @@ public sealed class MonsterElementalAilments
     static bool Immune(Kind kind, Func<uint, int> get)
     {
         var stats = Stats[(int)kind];
-        return get(stats.Immune.Value) != 0 || get(stats.Cannot.Value) != 0 || get(stats.BaseCannot.Value) != 0;
+        uint baseImmunity = kind switch
+        {
+            Kind.Chill => Stat.BaseImmuneToChill,
+            Kind.Freeze => Stat.BaseImmuneToFreeze,
+            _ => Stat.BaseImmuneToShock,
+        };
+        return get(baseImmunity) != 0 || get(stats.Immune.Value) != 0 || get(stats.Cannot.Value) != 0 || get(stats.BaseCannot.Value) != 0;
     }
 
     /// <summary>
