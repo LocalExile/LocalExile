@@ -10,8 +10,6 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     const double MonsterEsBaseRechargeDelaySeconds = 4.0;
-    // Monster.ot: energy_shield_recharge_rate_per_minute_% = 2000 (33.333...%/s).
-    const double MonsterEsBaseRechargeRatePerSecond = 20.0 / 60.0;
 
     sealed class MonsterEsState
     {
@@ -179,7 +177,10 @@ public static partial class Game
         var effects = m.Effects;
         double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
         double from = now - seconds;
-        double rechargeStart = Math.Max(from, state.LastHitAt + delay);
+        // Monster.ot has a four-second base delay, but shares the 2000% per minute recharge rate.
+        int Get(uint key) => key is Stat.MapPlayersNoRegenerationIncludingEs or Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal
+            or Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap or Stat.LifeRecoverySpeedPlusPctFinalFromMap ? 0 : effects[key];
+        double rechargeStart = EnergyShield.NotDelayed(Get) ? from : Math.Max(from, state.LastHitAt + delay);
         if (m.HasCurses)
             foreach (var curse in m.Curses.All.Values)
                 if (curse.PreventsEnergyShieldRecharge && curse.Applied < now && curse.Until > rechargeStart)
@@ -187,21 +188,20 @@ public static partial class Game
         // ElderNoEnergyShieldRecharge (including the Omnitect) leaves deliberate refills and regeneration intact.
         double rechargeSeconds = rechargeStart < now && effects[Stat.CannotRechargeEnergyShield] == 0
             ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
-        double rechargeRate = state.Max * MonsterEsBaseRechargeRatePerSecond
-            * Math.Max(0, 1 + effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);
+        double rechargeRate = rechargeSeconds > 0 && effects[Stat.CannotRecoverEnergyShield] == 0
+            && effects[Stat.NoEnergyShieldRecovery] == 0 ? EnergyShield.RechargePerMinute(state.Max, Get) / 60d : 0;
         double recharge = state.RechargeCarry + rechargeRate * rechargeSeconds;
-        double regeneration = 0;
-        int Get(uint key) => effects[key];
-        if (PanelStats.ZealotsOath(Get))
-        {
-            double perMinute = PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
-            if (perMinute > 0)
-                regeneration = state.RegenerationCarry + perMinute * (seconds - EnervationOverlap(m, from, now)) / 60d;
-        }
+        double perMinute = EnergyShield.RegenPerMinute(state.Max, Get);
+        if (PanelStats.ZealotsOath(Get) || effects[Stat.XPctLifeRegenerationAppliesToEnergyShield] > 0
+            || PanelStats.PiousPathActive(Get))
+            perMinute += PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
+        double regeneration = state.RegenerationCarry;
+        if (perMinute > 0)
+            regeneration += perMinute * Math.Max(0, seconds - EnervationOverlap(m, from, now)) / 60d;
 
-        double rechargeWhole = Math.Truncate(recharge), regenerationWhole = Math.Truncate(regeneration);
-        state.RechargeCarry = recharge - rechargeWhole;
-        state.RegenerationCarry = regeneration - regenerationWhole;
+        double rechargeWhole = Math.Floor(recharge + 1e-9), regenerationWhole = Math.Floor(regeneration + 1e-9);
+        state.RechargeCarry = Math.Max(0, recharge - rechargeWhole);
+        state.RegenerationCarry = Math.Max(0, regeneration - regenerationWhole);
         uint whole = (uint)Math.Min(ceiling - state.Current, rechargeWhole + regenerationWhole);
         if (whole == 0) return;
         state.Current += whole;
