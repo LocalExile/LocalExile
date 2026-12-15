@@ -1248,6 +1248,13 @@ public static partial class Game
         int ContactStat(uint name)
         {
             int value = Player(name) + Skill(name);
+            if (!spell && name == Stat.MaimOnHitPct)
+            {
+                const uint againstBlind = Stat.AttackChanceToMaimOnHitPctVsBlindedEnemies;
+                long bonus = (long)Player(againstBlind) + Skill(againstBlind);
+                if (bonus != 0 && MonsterBlindValue(player, targetId, m, now).Less > 0)
+                    value = ActorScale.Saturate(value + bonus);
+            }
             return name == Stat.CoverInAshOnHitPct && owned && !m.Invulnerable
                 ? ActorScale.Saturate((long)value + BurningAshChance(player, playerStats, now)) : value;
         }

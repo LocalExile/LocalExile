@@ -1170,7 +1170,7 @@ public static partial class Game
                 if (!state.RageGranted)
                     state.RageGranted = RageOnHitWithWeaponLocked(player, attack: !state.Spell,
                         melee: snap.IsMeleeSkill, critical, snap.SweepWeaponClass, skillStats, playerStats: playerStats,
-                        secondWeaponClass: snap.SecondSweepWeaponClass, target: m, retaliation: state.Retaliation);
+                        secondWeaponClass: snap.SecondSweepWeaponClass, target: m, retaliation: state.Retaliation, skillEffect: state.EffectId);
                 if (snap.IsMeleeSkill)
                 {
                     if ((state.CriticalRoll.CorruptingCryExerts is not null || state.WarcryTriggers is not null) && !isSplashVictim)

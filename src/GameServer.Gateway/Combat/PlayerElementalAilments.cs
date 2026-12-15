@@ -19,6 +19,7 @@ public sealed class PlayerElementalAilments
         public bool AllDamageCanFreeze { get; init; }
         public bool AllDamageCanChill { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
+        public double ColdThreshold { get; init; }
         public bool AllDamageCanShock { get; init; }
         public int IgniteDamageIncreasedPct { get; init; }
         public int IgniteDurationPlusPct { get; init; }
@@ -422,13 +423,14 @@ public sealed class PlayerElementalAilments
                         * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.IgniteDurationPlusPct) ?? 0) + (long)settings.IgniteDurationPlusPct) / 100d));
             }
             if (maxLife == 0) return;
-            double cold = taken[DamageType.Cold].Min / maxLife;
-            double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / maxLife : cold;
+            double coldThreshold = settings.ColdThreshold > 0 ? settings.ColdThreshold : maxLife;
+            double cold = taken[DamageType.Cold].Min / coldThreshold;
+            double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / coldThreshold : cold;
             double lightning = (settings.AllDamageCanShock ? taken.MinTotal : taken[DamageType.Lightning].Min) / maxLife;
             // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
             double chilling = settings.AllDamageCanChill || get(Stat.AllDamageTakenCanChill) != 0
-                ? taken.MinTotal / maxLife
-                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / maxLife : 0);
+                ? taken.MinTotal / coldThreshold
+                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / coldThreshold : 0);
             int chillSelfPct = EffectOnSelfPct(Kind.Chill, get);
             double chillMod = Math.Max(0, 1 + chillSelfPct / 100.0)
                 * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0);
