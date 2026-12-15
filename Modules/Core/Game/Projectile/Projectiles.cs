@@ -138,18 +138,11 @@ public static partial class Game
         return hit.WithPendingChaosShare(ActorScale.Saturate(share));
     }
 
-    static (int Chance, int Multiplier) ArrowContactCritical(ProjectileDamage contact, bool arrow,
-        IReadOnlyDictionary<uint, int> stats, int chance, int multiplier)
-    {
-        if (arrow && !contact.IsArea)
-        {
-            if (contact.PiercesTarget)
-                multiplier = ActorScale.Saturate((long)multiplier + stats.GetValueOrDefault(Stat.CriticalStrikeMultiplierForArrowsThatPiercePlus));
-            if (contact.ForksAtTarget && stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctForForkingArrows) is int inc and not 0)
-                chance = (int)Math.Clamp(Math.Round(chance * (1 + inc / 100d)), 0, 10000);
-        }
-        return (chance, multiplier);
-    }
+    static int ArrowContactCriticalMultiplier(ProjectileDamage contact, bool arrow,
+        IReadOnlyDictionary<uint, int> stats, int multiplier) =>
+        arrow && !contact.IsArea && contact.PiercesTarget
+            ? ActorScale.Saturate((long)multiplier + stats.GetValueOrDefault(Stat.CriticalStrikeMultiplierForArrowsThatPiercePlus))
+            : multiplier;
 
     /// <summary>One gameplay pump and one presentation consumer per connection, regardless of projectile count.</summary>
     public sealed partial class ProjectileSession : IOrderedProjectileWorld, IProjectileRuntime
@@ -1487,16 +1480,18 @@ public static partial class Game
             else
                 chance = CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
+            bool arrowContact = shot.WeaponAttack && shot.WeaponClass == "Bow" && !contact.IsArea;
+            long forkingArrowCrit = arrowContact && contact.ForksAtTarget
+                ? player.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctForForkingArrows) : 0;
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
-                at: at, targetId: contact.Target.Id, melee: false);
+                at: at, targetId: contact.Target.Id, melee: false, extraIncreased: forkingArrowCrit);
             bool PiercesThisTarget() => !contact.IsArea && contact.PiercesTarget;
             if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
                 && PiercesThisTarget())
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
                 ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;
-            (chance, criticalMultiplier) = ArrowContactCritical(contact, shot.WeaponAttack && shot.WeaponClass == "Bow",
-                player, chance, criticalMultiplier);
+            criticalMultiplier = ArrowContactCriticalMultiplier(contact, arrowContact, player, criticalMultiplier);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool twiceCritical = false;

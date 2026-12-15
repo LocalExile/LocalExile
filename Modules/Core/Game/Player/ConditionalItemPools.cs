@@ -600,6 +600,9 @@ public static partial class Game
                     || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0
                     || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringSoulGainPrevention) != 0
                     || current.Sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingDuringSoulGainPrevention) != 0
+                    || current.Sources.GetValueOrDefault(Stat.BlockChancePlusPctPer100LifeSpentRecently) != 0
+                    || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerChestOpenedRecently) != 0
+                    || current.Sources.GetValueOrDefault(Stat.ItemFoundQuantityPlusPctPerChestOpenedRecently) != 0
                     || (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0;
             }
             else if (HasAnyBeastCompanionState(player))
