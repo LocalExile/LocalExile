@@ -482,6 +482,8 @@ public static partial class Game
         int Own(uint k) => own.GetValueOrDefault(k);
         int Get(uint key) => Player(key) + Own(key);
         use = use with { Profile = ClientDrawnProfile(player, use.Profile, Get, sequence, use.Aim - use.Origin, repeatsLeft, use.Emitter.Id) };
+        if (initialOffense.GroundBlade is not null)
+            use = use with { Profile = use.Profile with { ReturnOvershoot = 0 } };
         if (CastingBeidatSpell(player, skillId) is { Projectiles: > 0 } && use.Profile.NativeVolley?.Angles is null)
             use = use with { Profile = use.Profile with { NativeVolley = new() { Nova = true } } };
         else if (GatewayProjectileSkillProfiles.IsBlazingSalvo(effect)

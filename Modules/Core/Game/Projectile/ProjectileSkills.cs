@@ -286,7 +286,11 @@ public static partial class Game
                     double duration = SkillDurationModifiers.Seconds(context.Own(Stat.BaseSkillEffectDuration),
                         context.PlayerStat, context.Own);
                     if (every > 0 && duration > 0)
-                        return use with { Payload = shot with { GroundBlade = new(every, maximum, ProjectileRuntime.Time(duration)) } };
+                        return use with
+                        {
+                            Profile = use.Profile with { ReturnOvershoot = 0 },
+                            Payload = shot with { GroundBlade = new(every, maximum, ProjectileRuntime.Time(duration)) },
+                        };
                 }
                 if (!GatewayProjectileSkillProfiles.IsFireball(metadata)) return use;
                 string ao = Art.AnimatedInPlaceOf(DefaultProjectileImpactAo, context.Variation);
