@@ -2216,7 +2216,8 @@ public static partial class Game
             if (AuraCatalog.RegisteredManaExemption(effectId) is uint legacy && Get(legacy) != 0)
                 manaFlat = manaPercent = 0;
         }
-        if (CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
+        if (curse && convertedMineReservation is null
+            && CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
             manaFlat = manaPercent = 0;
         decimal factor = gem.Supports.Aggregate(1m, (v, support) => v * support.CostMultiplier / 100m);
         if (!lifeInstead && (manaFlat != 0 || manaPercent != 0) && HasFixedManaReservation(effectId, Get))
