@@ -38,7 +38,12 @@ public static partial class Game
         int slow = 0;
         lock (state.Zones)
             foreach (var (zone, until) in state.Zones)
-                if (now < until) slow = Math.Max(slow, zone.SlowPct);
+            {
+                if (now >= until) continue;
+                double remainingFraction = Math.Clamp((zone.EndsAt - now) / (zone.EndsAt - zone.StartsAt), 0, 1);
+                int zoneSlow = (int)Math.Round(zone.SlowPct * remainingFraction, MidpointRounding.AwayFromZero);
+                slow = Math.Max(slow, zoneSlow);
+            }
         return slow;
     }
 
