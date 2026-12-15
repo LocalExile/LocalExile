@@ -235,7 +235,7 @@ public static partial class Game
         GrantEnemiesKillBuffsLocked(player, monster, now);
         if (monster.Rarity == MonsterRarity.Rare && player.PlayerLife > 0)
         {
-            int duration = Math.Max(StatSourceValues(player).GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
+            int duration = Math.Max(PlayerStatValues(player).GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
                 MapModsOf(player)?.Get(Stat.MapPlayersGainSoulEaterOnRareKillMs) ?? 0);
             if (duration > 0) player.SoulEater.GrantNearbyUntil(now + duration / 1000d);
         }

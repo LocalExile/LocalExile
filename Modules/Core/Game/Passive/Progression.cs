@@ -1895,7 +1895,7 @@ public static partial class Game
         double now = AreaTime(player);
         player.RecentEvents.RecordAmount(OpenedChest, now);
         if (!strongbox || player.PlayerLife == 0) return;
-        int ms = Math.Max(StatSourceValues(player).GetValueOrDefault(Stat.GainOnslaughtAfterOpeningAStrongboxMs),
+        int ms = Math.Max(PlayerStatValues(player).GetValueOrDefault(Stat.GainOnslaughtAfterOpeningAStrongboxMs),
             MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtAfterOpeningAStrongboxMs) ?? 0);
         if (ms > 0 && KillOnslaughtOf(player).Gain(now, ms / 1000d) && Marked(player, PlayerStatStep.Onslaught))
             PresentStats(player);

@@ -168,9 +168,9 @@ public sealed class AreaObjectRecords(GameArea area)
             {
                 // Initial area setup can send the same create directly to several peers. Each already
                 // has it, and a repeated send must not erase the component updates for future joiners.
-                if (directRecipients.TryGetValue(entity, out var sent) && objects.TryGetValue(entity, out var existing)
-                    && existing[0].Bytes.AsSpan().SequenceEqual(copy))
+                if (objects.TryGetValue(entity, out var existing) && existing[0].Bytes.AsSpan().SequenceEqual(copy))
                 {
+                    if (!directRecipients.TryGetValue(entity, out var sent)) directRecipients[entity] = sent = [];
                     sent.Add(recipient);
                     return;
                 }

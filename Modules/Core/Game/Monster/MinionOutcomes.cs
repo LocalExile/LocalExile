@@ -59,7 +59,7 @@ public static partial class Game
         if (fighter.Definition.Kind == "AnimatedGuardian" && fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
             GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
         if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
-            && CharacterPlayerStats(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
+            && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
             && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")
             RefreshSummonDuration(player, fighter, spirit, now);
         MinionOnslaughtOnKillLocked(player, fighter, now);

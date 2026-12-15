@@ -964,7 +964,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         {
             value = ClampToUnreservedLife(value);
             if (life == value) return;
-            if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(!Dead && value != 0);
+            if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
             life = value;
             LifeChanged?.Invoke();
         }
@@ -994,17 +994,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double FlinchUntil = double.NegativeInfinity;
     // A boss cannot be stunned again until then (HitReaction). Owned by the area's frame.
     public double StunImmuneUntil = double.NegativeInfinity;
-    public bool Aggro;
-    public bool Dead
-    {
-        get;
-        set
-        {
-            if (field == value) return;
-            field = value;
-            ActiveArea?.MonsterLifeStateChanged(!value && Life != 0);
-        }
-    }
+    public bool Aggro, Dead;
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when spawned standalone).</summary>
     public int PackId { get; init; }
     public bool DropsAreaCard { get; init; }
