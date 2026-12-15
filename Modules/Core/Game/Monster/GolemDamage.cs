@@ -251,6 +251,13 @@ public static partial class Game
         if (blocked)
         {
             g.BlockedAt = now;
+            if (effects[Stat.LoseAllPowerChargesOnBlock] != 0 && !g.ChargesFollowOwner
+                && g.CombatCharges is { } charges && charges.Held(ChargeType.Power) is > 0 and var held)
+            {
+                var limits = Charges.LimitsOf(ChargeType.Power, key => effects[key], held);
+                var (_, remaining) = charges.Lose(ChargeType.Power, int.MaxValue, limits);
+                PublishMinionChargeLocked(player, g, ChargeType.Power, remaining, charges.ExpiresAt(ChargeType.Power), now);
+            }
             if (effects[Stat.PermanentlyIntimidateEnemyOnBlock] != 0
                 && source is { Hostile: true, Dead: false, Life: > 0 }
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
