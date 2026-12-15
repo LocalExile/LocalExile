@@ -2348,7 +2348,11 @@ public static partial class Game
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
         if (rageSpeed != 0 || rageArmour != 0)
         {
+            // These sources are without auras, flasks and buffs, so the mana regeneration read from them is too low: the
+            // bar keeps the rate of its last full read while mana-based Rage regeneration is still present.
             var rageInputs = RageStats.Inputs(player, key => sources.GetValueOrDefault(key));
+            if (sources.GetValueOrDefault(Stat.Regenerate1RagePerXManaRegeneration) > 0)
+                rageInputs = rageInputs with { NonDelayingRegenerationPerMinute = player.Rage.NonDelayingRegenerationPerMinute };
             int effectiveRage = player.Rage.Read(ProjectileWorldTime(player), rageInputs).Effective;
             if (rageSpeed != 0)
                 bonus = bonus with { MovementVelocityPct = ActorScale.Saturate(
