@@ -62,25 +62,34 @@ public sealed class RampageSession
         return Current;
     }
 
-    public bool MeleeHit(double now, bool enabled, bool alive, bool active, bool melee, bool hostile)
+    public bool MeleeHit(double now, bool enabled, bool alive, bool active, bool melee, bool hostile) =>
+        MeleeHit(now, enabled, alive, active, melee, hostile, 0);
+
+    public bool MeleeHit(double now, bool enabled, bool alive, bool active, bool melee, bool hostile, int durationIncreasePct)
     {
         Observe(now, enabled, alive, active);
         if (!enabled || !alive || !active || !melee || !hostile) return false;
-        return Gain(now);
+        return Gain(now, 1, durationIncreasePct);
     }
 
-    public bool Kill(double now, object monster, bool enabled, bool alive, bool active, bool hostile)
+    public bool Kill(double now, object monster, bool enabled, bool alive, bool active, bool hostile) =>
+        Kill(now, monster, enabled, alive, active, hostile, 0, 0, null);
+
+    public bool Kill(double now, object monster, bool enabled, bool alive, bool active, bool hostile,
+        int durationIncreasePct, int doubleChance, Random? random)
     {
         Observe(now, enabled, alive, active);
-        if (!enabled || !alive || !active || !hostile || creditedKills.TryGetValue(monster, out _) || !Gain(now)) return false;
+        if (!enabled || !alive || !active || !hostile || creditedKills.TryGetValue(monster, out _)) return false;
+        int count = doubleChance >= 100 || doubleChance > 0 && random?.Next(100) < doubleChance ? 2 : 1;
+        if (!Gain(now, count, durationIncreasePct)) return false;
         creditedKills.Add(monster, this);
-        KillsInStreak++;
+        KillsInStreak += count;
         return true;
     }
 
-    bool Gain(double now)
+    bool Gain(double now, int count, int durationIncreasePct)
     {
-        var change = state.GainQualified(now);
+        var change = state.GainQualified(now, count, durationIncreasePct);
         if (!change.Accepted) return false;
         Changed?.Invoke();
         foreach (int tier in change.CrossedThresholds) { pendingTiers.Enqueue(tier); pendingThresholds.Enqueue(tier); }

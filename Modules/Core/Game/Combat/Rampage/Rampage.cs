@@ -106,7 +106,7 @@ public static partial class Game
         double now = ProjectileWorldTime(player);
         ReconcileRampage(player, enabled, now, playerStats);
         int movement = player.Rampage.Current.MovementPercent;
-        player.Rampage.MeleeHit(now, enabled, true, true, meleeGrants, true);
+        player.Rampage.MeleeHit(now, enabled, true, true, meleeGrants, true, MapModsOf(player)?.Get(Stat.MapRampageTimePlusPct) ?? 0);
         RampageThresholdEffects(player);
         if (movement != player.Rampage.Current.MovementPercent) player.ApplyMovementSpeedAt(now);
         return enabled;
@@ -120,9 +120,16 @@ public static partial class Game
         double now = ProjectileWorldTime(player);
         ReconcileRampage(player, enabled, now, playerStats);
         int movement = player.Rampage.Current.MovementPercent;
-        if (player.Rampage.Kill(now, target, enabled, true, true, true)
-            && player.Rampage.KillsInStreak % 50 == 0
-            && (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.AddFrenzyChargeEvery50RampageStacks) != 0)
+        if (!enabled) return;
+        var map = MapModsOf(player);
+        var stats = playerStats ?? StatSourceValues(player);
+        int twice = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.KillsCountTwiceForRampagePct)
+            + (map?.Get(Stat.KillsCountTwiceForRampagePct) ?? 0));
+        int previous = player.Rampage.KillsInStreak;
+        if (player.Rampage.Kill(now, target, enabled, true, true, true, map?.Get(Stat.MapRampageTimePlusPct) ?? 0,
+                twice, twice > 0 ? AreaRng(player) : null)
+            && player.Rampage.KillsInStreak / 50 > previous / 50
+            && stats.GetValueOrDefault(Stat.AddFrenzyChargeEvery50RampageStacks) != 0)
             ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Rampage kill"));
         RampageThresholdEffects(player);
         if (movement != player.Rampage.Current.MovementPercent) player.ApplyMovementSpeedAt(now);
