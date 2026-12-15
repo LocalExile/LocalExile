@@ -2391,6 +2391,14 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (SkillsFor(player).EffectId(effect) == "FrostShieldMercenary"
+            && player.Companion is { } active && active.EntityId == comp.EntityId)
+        {
+            var native = GolemData.Skill(SkillsFor(player), effect, comp.Mercenary.Level).Stats;
+            CreateCompanionFrostShieldLocked(player, active, comp.ShieldPool, attack.SkillId, effect, native, now);
+            return false;
+        }
+
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
