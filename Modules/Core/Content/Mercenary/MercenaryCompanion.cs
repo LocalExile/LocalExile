@@ -864,6 +864,12 @@ public sealed partial class MercenaryModule
                 long maxAdd = Get(Stat.Of($"global_maximum_added_{slug}_damage"));
                 if (isAttack)
                 {
+                    if (type == DamageType.Chaos)
+                    {
+                        int strengthSteps = computed.StatValues.GetValueOrDefault(Stat.Strength) / 80;
+                        minAdd += (long)strengthSteps * Get(Stat.MinimumAddedChaosDamageToAttacksPer50Strength);
+                        maxAdd += (long)strengthSteps * Get(Stat.MaximumAddedChaosDamageToAttacksPer50Strength);
+                    }
                     minAdd += Get(Stat.Of($"attack_minimum_added_{slug}_damage"));
                     maxAdd += Get(Stat.Of($"attack_maximum_added_{slug}_damage"));
                     if (hand is not null)
