@@ -193,7 +193,7 @@ public static partial class Game
                         Quality(p.Socket, p.Gem), p.Socket));
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
-        AddImbuedSupport(selected.Place.Gem, selected.Place.Socket, candidates);
+        AddImbuedSupport(player, selected.Place.Gem, selected.Place.Socket, candidates);
         AddBodyArmourAscendancySupports(player, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
@@ -607,11 +607,17 @@ public static partial class Game
 
     /// <summary>A skill gem's imbued support (<see cref="Item.SupportGemIndex"/>, an IndexableSupportGems index; the client
     /// draws it on the gem). It supports only the gem it is imbued into, as if linked to it, at
-    /// <see cref="ImbuedSupportLevel"/>. Imbuing ended with its league, but an imbued gem keeps its support.</summary>
-    static void AddImbuedSupport(Item gem, int socket, List<GemSupports.Candidate> candidates)
+    /// <see cref="ImbuedSupportLevel"/>. Imbuing ended with its league, but an imbued gem keeps its support. A row can name
+    /// two support effects (Hextouch, the Cast on/while triggers, Guardian's Blessing); both apply. Only an active skill gem
+    /// is supported, and only by effects its league allows.</summary>
+    static void AddImbuedSupport(Player player, Item gem, int socket, List<GemSupports.Candidate> candidates)
     {
-        if (gem.SupportGemIndex > 0 && Supports.RandomSupportEffect(gem.SupportGemIndex) is int effect)
-            candidates.Add(new(effect, ImbuedSupportLevel, 0, ImbuedSocketBase + socket));
+        if (gem.SupportGemIndex == 0 || ItemsFor(player).ByHash(gem.TypeHash) is not { } type
+            || ItemsFor(player).Gem(type) is not { IsSupport: false }) return;
+        foreach (int effect in Supports.RandomSupportEffects(gem.SupportGemIndex))
+            if (Supports.Of(effect) is { Support: true }
+                && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
+                candidates.Add(new(effect, ImbuedSupportLevel, 0, ImbuedSocketBase + socket));
     }
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, ushort), string> PearlSupportLog = new();
     static readonly (uint Slot, uint Index, uint Level)[] PearlRolls =

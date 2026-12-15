@@ -721,6 +721,15 @@ public sealed partial class PlayerInventories
             why = "this item can only socket corrupted gems";
             return false;
         }
+        // ClientStrings SocketErrorAlreadyContainsGemWithBuiltInSupport: one gem with an imbued support per item. Swapping
+        // the gem in that very socket is allowed.
+        if (held.Item.SupportGemIndex > 0)
+            for (int i = 0; i < sockets.Count; i++)
+                if (i != socket && sockets[i].Gem is { SupportGemIndex: > 0 })
+                {
+                    why = "only a single Skill Gem with an Imbued Support effect can be socketed into an item at one time";
+                    return false;
+                }
         old = sockets[socket].Gem;
         splitStack = incoming is null && colour == SocketColour.Delve && held.Item.StackSize > 1;
         sockets[socket] = sockets[socket] with { Gem = splitStack ? held.Item with { StackSize = 1 } : held.Item };

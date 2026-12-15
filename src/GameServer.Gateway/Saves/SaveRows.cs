@@ -673,7 +673,7 @@ public static class SaveRows
                     Note = v.Text("note"),
                     ContentData = v.Json<Dictionary<string, string>>("content_data"),
                     MapKey = v.Json<MapKeyData>("map_key"),
-                    SupportGemIndex = (ushort)(v.Long("support_gem_index") ?? 0),
+                    SupportGemIndex = (ushort)Math.Clamp(v.Long("support_gem_index") ?? 0, 0, ushort.MaxValue),
                     SkillBarGemId = v.Text("skill_bar_gem_id") is { } gemId
                         && Guid.TryParseExact(gemId, "N", out var parsedGemId) ? parsedGemId : null };
         }
