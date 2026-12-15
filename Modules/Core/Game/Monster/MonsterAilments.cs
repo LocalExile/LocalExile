@@ -960,7 +960,7 @@ public static partial class Game
         if (playerHit && spell) ArcaneSurgeOnSpellHitLocked(player, playerStats, now, random);
         // "on Critical Strike against Marked Unique Enemy" (Loyalty Tattoo of Rakiata).
         if (playerHit && critical) LoyaltyCritVsMarkedUniqueLocked(player, m, playerStats);
-        if (playerHit && !spell && !secondaryHit && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
+        if (playerHit && !spell && !secondaryHit && (sourceEffect < 0 || SkillsFor(player).IsAttack(sourceEffect)) && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
             HolyRelicsOnHitLocked(player, targetId, m, now);
         if (playerHit && !spell && m.Hostile && skill?.GetValueOrDefault(Stat.GainVaalSoulOnHitCooldownMs) is int soulInterval and > 0
             && skill.GetValueOrDefault(Stat.PreventVaalSoulsOnHit) == 0)
