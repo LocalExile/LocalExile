@@ -78,7 +78,8 @@ public static partial class Game
             * Math.Max(0, 1 + effects[Stat.EnergyShieldPlusPctFinalForMinion] / 100.0);
         double gained = rawBaseLife * Math.Max(0, effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield]
             + conversion) / 100d * joint * lifeMore * energyShieldMore;
-        double flat = effects[Stat.BaseMaximumEnergyShield]
+        long shieldFromStrength = (long)(Math.Max(0, effects[Stat.Strength]) / 5) * effects[Stat.MaximumEnergyShieldPlusPer5Strength];
+        double flat = (effects[Stat.BaseMaximumEnergyShield] + shieldFromStrength)
             * Math.Max(0, 1 + (energyShieldIncreased + defencesIncreased) / 100d)
             * energyShieldMore;
         bool noEnergyShield = effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0;
