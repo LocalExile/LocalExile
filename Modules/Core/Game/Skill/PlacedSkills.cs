@@ -805,6 +805,7 @@ public static partial class Game
                 PhaseRunOnSkillUse(player, admission.Skill);
                 WitheringStepOnSkillUse(player, admission.Skill);
                 RecordAcceptedGemUse(player, gem.Effect, clamped, triggered: triggered, manaCost: manaCost);
+                TryTriggerShadeFormOnChestSkillUse(player, admission.Skill, now);
                 player.Placed.Dirty = true;
                 player.Minions.StatRevision++;
                 ClampReservedResources(player);
@@ -1374,6 +1375,10 @@ public static partial class Game
         {
             var ownerAt = player.Walk.Position(now);
             if (locusAim) aim = ownerAt;
+            else if (placed.Mine && effect != ScourgeMenaceEffect
+                && GolemStat(placed.Own, Stat.ProjectilesRain) != 0) aim = placed.At;
+            else if (!placed.Mine && effect is ("TornadoShot" or "TornadoShotAltX" or "TornadoShotAltY"))
+                aim = PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value?.Walk.Position(now) ?? placed.At;
             else if (LightningTrapEffect(effect) && triggeringEnemy.Value is { } enemy)
                 aim = PlacedProjectileAim(placed.At, ownerAt, [enemy.Walk.Position(now)], AreaRng(player));
             else
@@ -1384,6 +1389,7 @@ public static partial class Game
         {
             aim = locusAim
                 ? player.Walk.Position(now)
+                : placed.Mine && effect == "RainOfArrows" ? placed.At
                 : player.Area.MonstersNear(placed.At, 60)
                     .Where(m => m.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, WorldHidden: false }
                         && !MonsterAsleep(player, m.Key))
@@ -1889,6 +1895,8 @@ public static partial class Game
                 var use = CaptureGemProjectile(player, session, placed.Skill, payload, shot, critical, trapHand, (ushort)placed.Id,
                     from: at, capturedSkill: captured, placedMine: placed.Mine);
                 if (spectralTrap) use = use with { ReturnAnchor = null, ReturnPoint = use.Origin };
+                if (!placed.Mine && effect == "SoulrendAltY")
+                    use = use with { Profile = use.Profile with { SkipFollowUpLaunchContacts = true } };
                 if (placed.Mine && placed.Chain > 0)
                 {
                     int group = GolemStat(placed.Own, Stat.DisplayAdditionalProjectilePer2MinesInDetonationSequence) != 0 ? 2
@@ -2003,6 +2011,8 @@ public static partial class Game
         }
         bool hexblast = hexblastTarget.HasValue;
         bool shockConduit = ConsumesConduitShock(effect);
+        int perChill = GolemStat(placed.Own, Stat.FrostblinkDamagePlusPctFinalPer5PctChillEffectOnTarget);
+        bool removeChillOnHit = GolemStat(placed.Own, Stat.RemoveChillOnEnemyWhenYouHit) != 0;
         bool reap = IsReap(effect);
         var bloodDebuff = spell && IsBloodSpell(effect)
             ? CaptureBloodSpell(player, placed.Skill, reap, playerStats, placed.Own,
@@ -2135,6 +2145,11 @@ public static partial class Game
             int hitMultiplier = critical ? CriticalMultiplierOn(m, sourceMultiplier, now, owner, placed.Own) : 100;
             int criticalDamageMultiplier = BifurcatedCriticalMultiplier(hitMultiplier, twiceCritical);
             if (critical) damage = DamageModel.CriticalDamage(damage, criticalDamageMultiplier);
+            if (perChill > 0)
+            {
+                double chill = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
+                if (chill >= 5) damage = (int)Math.Floor(damage * (1 + Math.Floor(chill / 5d) * perChill / 100d));
+            }
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
             if (blockedPct > 0)
             {
@@ -2188,6 +2203,8 @@ public static partial class Game
                 extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None,
                 decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap),
                 who: placed.Mine ? CombatActors.Mine : CombatActors.Trap);
+            if (removeChillOnHit && m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now))
+                EndGlacialCageChills(m, now);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             if (!m.Dead && profile.Ignite.Max > 0)
             {
@@ -2224,6 +2241,8 @@ public static partial class Game
                 spell, critical, playerStats, placed.Own, lifeBefore, localStunReduction: 0) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, hit, damage, now, arcSplit is null ? "trap/mine" : "placed Arc", playerKill: false,
                 skill: placed.Own, stun: stun);
+            if (hit.Life == 0 && m.Hostile)
+                ReleasePlacedAnnihilationLocked(player, id, m, placed, playerStats, now);
             if (bearTarget is not null)
                 BearTrapOnHitLocked(m, damage, now, n => GolemStat(playerStats, n), n => GolemStat(placed.Own, n));
         }

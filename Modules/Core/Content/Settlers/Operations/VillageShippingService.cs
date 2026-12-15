@@ -367,7 +367,8 @@ public sealed class VillageShippingService(IOperationsHost host)
         return true;
     }
 
-    /// <summary>C→S <c>0x02ca</c> subtag <c>0x0b</c>: RerollPortQuota (<c>QuotaRerollCost = 15,000</c> gold; rejected if ship en route).</summary>
+    /// <summary>C→S <c>0x02ca</c> subtag <c>0x0b</c>: RerollPortQuota (15,000 gold; blocked by active shipments
+    /// to this port or unclaimed rewards from it).</summary>
     public async Task<bool> HandleRerollPortQuotaAsync(Player player, InstanceVillage.RerollPortQuotaCommand cmd)
     {
         OperationsData.EnsureLoaded();
@@ -380,12 +381,21 @@ public sealed class VillageShippingService(IOperationsHost host)
 
         host.WithTownTransaction(account, league, () =>
         {
-            bool shipEnRoute = host.ReadSnapshot(account, league)?.Ships
-                .Any(s => s.State == ShipStateSailing && s.PortId == cmd.PortRow) ?? false;
-            if (shipEnRoute)
+            var snapshot = host.ReadSnapshot(account, league);
+            if (snapshot is not null)
             {
-                refusal = "Cannot reroll port quotas while a ship is en route to that port.";
-                return;
+                if (snapshot.Ships.Any(s => s.PortId == cmd.PortRow && s.State == ShipStateSailing))
+                {
+                    refusal = "Cannot reroll port quotas while a ship is en route to that port.";
+                    return;
+                }
+                if (snapshot.Ships.Any(s => s.PortId == cmd.PortRow && s.State == ShipStateReturned
+                    && snapshot.RewardItems.Any(r => r.SourceKind == VillageRewardsService.SourceShipping
+                        && r.SourceIndex == s.ShipIndex)))
+                {
+                    refusal = "Cannot reroll Favoured Resources while you have unclaimed rewards from this port.";
+                    return;
+                }
             }
 
             if (!host.TrySpendPlayerOrTreasuryGoldInTransaction(player, OperationsData.QuotaRerollCost, out playerGoldAfter))
@@ -946,16 +956,25 @@ public sealed class VillageShippingService(IOperationsHost host)
         double valueScale = Math.Log10(Math.Max(10_000.0, effectiveValue)) - 3.5;
         int totalRolls = Math.Clamp((int)Math.Round(valueScale * 9.5 * (hadQuotaBonus ? 1.15 : 1.0)), 3, 48);
 
-        if (OperationsData.ActiveRunegrafts.Length > 0)
+        int tattooSet = port.Id switch
         {
-            double runegraftBudget = (effectiveValue / 250_000.0) * (isKarui ? 0.85 : 1.35);
-            int runegraftCount = Math.Clamp((int)Math.Floor(runegraftBudget) + (rng.NextDouble() < (runegraftBudget % 1.0) ? 1 : 0),
-                effectiveValue >= 100_000 ? 1 : 0, 8);
-            for (int i = 0; i < runegraftCount; i++)
+            "NgakanuIsland" => 0,
+            "TeOnui" => 1,
+            "MotiAro" => 2,
+            _ => -1,
+        };
+        var tattoos = TattooCatalogue.ShipmentPool(tattooSet);
+        var runegrafts = OperationsData.ActiveRunegrafts;
+        if ((isKarui ? tattoos.Count : runegrafts.Length) > 0)
+        {
+            double specialtyBudget = (effectiveValue / 250_000.0) * (isKarui ? 0.85 : 1.35);
+            int specialtyCount = Math.Clamp((int)Math.Floor(specialtyBudget)
+                + (rng.NextDouble() < (specialtyBudget % 1.0) ? 1 : 0), effectiveValue >= 100_000 ? 1 : 0, 8);
+            for (int i = 0; i < specialtyCount; i++)
             {
-                var rg = OperationsData.ActiveRunegrafts[rng.Next(OperationsData.ActiveRunegrafts.Length)];
-                if (catalog.ByHash(rg.Hash) is { } bt && bt.Supported)
-                    results.Add(ItemCatalog.Create(bt));
+                var type = isKarui ? catalog.Find(tattoos[rng.Next(tattoos.Count)].Id)
+                    : catalog.ByHash(runegrafts[rng.Next(runegrafts.Length)].Hash);
+                if (type is { Supported: true }) results.Add(ItemCatalog.Create(type));
             }
         }
 
