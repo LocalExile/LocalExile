@@ -28,6 +28,17 @@ public static class MaximumPoolItemSources
         Per500(Stat.AttackDamagePlusPctPer500MaximumMana, Stat.AttackDamagePlusPct, maximumMana);
         Per500(Stat.SpellDamagePlusPctPer500MaximumMana, Stat.SpellDamagePlusPct, maximumMana);
         Per500(Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield, Stat.LifeRegenerationRatePerMinutePct, maximumEnergyShield);
+        // Flat regeneration thresholds are independent modifiers, each applied once.
+        if (maximumEnergyShield >= 500)
+        {
+            long flat = sources.GetValueOrDefault(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast500MaximumEnergyShield);
+            if (maximumEnergyShield >= 1000)
+                flat += sources.GetValueOrDefault(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1000MaximumEnergyShield);
+            if (maximumEnergyShield >= 1500)
+                flat += sources.GetValueOrDefault(Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1500MaximumEnergyShield);
+            if (flat != 0)
+                sources[Stat.BaseLifeRegenerationRatePerMinute] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.BaseLifeRegenerationRatePerMinute) + flat);
+        }
 
         void Per500(uint input, uint output, uint maximum)
         {

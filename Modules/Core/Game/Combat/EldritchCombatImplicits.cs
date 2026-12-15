@@ -144,6 +144,10 @@ public static partial class Game
 
         if (clampedStr >= 500 && sources.TryGetValue(Stat.AreaOfEffectPlusPctWith500OrMoreStrength, out int aoe500Str) && aoe500Str != 0)
             AddSaturatedEldritch(sources, Stat.BaseSkillAreaOfEffectPlusPct, aoe500Str);
+        if (clampedStr >= 500 && sources.TryGetValue(Stat.StunThresholdReductionPlusPctWith500OrMoreStrength, out int stun500Str))
+            AddSaturatedEldritch(sources, Stat.BaseStunThresholdReductionPlusPct, stun500Str);
+        if (clampedStr >= 400 && sources.TryGetValue(Stat.LifeRegenerationRatePerMinutePctWith400OrMoreStrength, out int regen400Str))
+            AddSaturatedEldritch(sources, Stat.LifeRegenerationRatePerMinutePct, regen400Str);
 
         if (sources.TryGetValue(Stat.ArmourAndEvasionRatingPlusWhileFortified, out int fortDef) && fortDef != 0
             && conditionFlags.GetValueOrDefault("_while_fortified"))
