@@ -305,7 +305,7 @@ public static partial class Game
         StatConditions.BeenFrozen,
         StatConditions.FrozeEnemy, StatConditions.ChilledEnemy, StatConditions.ShockedEnemy, StatConditions.IgnitedEnemy,
         StatConditions.PlacedTrapOrMine,
-        StatConditions.ShatteredEnemy, StatConditions.UsedWarcry, StatConditions.ConsumedCorpse,
+        StatConditions.ShatteredEnemy, StatConditions.UsedWarcry, StatConditions.ConsumedCorpse, StatConditions.TauntedEnemy,
         // Accepted-use, mana, flask, stance and charge recorders.
         StatConditions.SpentMana, StatConditions.UsedSkill, StatConditions.UsedAttack, StatConditions.CastSpell, StatConditions.LinkedTarget,
         StatConditions.UsedMovementSkill, StatConditions.UsedDash,

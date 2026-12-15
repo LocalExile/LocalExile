@@ -1552,13 +1552,11 @@ public static partial class Game
         bool sacrifice = sources.GetValueOrDefault(Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
         int perMagic = sources.GetValueOrDefault(Stat.DamagePlusPctPerEquippedMagicItem);
         int corruptedSouls = sources.GetValueOrDefault(Stat.GainSoulEaterWithEquippedCorruptedItemsOnVaalSkillUseMs);
-        bool elderCleanse = sources.GetValueOrDefault(Stat.RemoveRandomAilmentOnFlaskUseIfAllEquippedItemsAreElder) != 0;
-        if (corruptedThreshold > 0 || corruptedSouls > 0 || shepherd || everlasting || sacrifice || perMagic != 0 || elderCleanse)
+        if (corruptedThreshold > 0 || corruptedSouls > 0 || shepherd || everlasting || sacrifice || perMagic != 0)
         {
             // Hidden Potential and corruption thresholds count physical slots by id, excluding passive
             // jewels, reflected modifiers, module-supplied items and a disabled third ring.
             int corruptedWorn = 0, magicWorn = 0;
-            bool anyWorn = false, allElder = true;
             var slots = wornEquipment ?? items.EquipmentSnapshot();
             for (int i = 0; i < slots.Count; i++)
             {
@@ -1573,13 +1571,9 @@ public static partial class Game
                     if (j == equipment.Count) continue;
                     effective = equipment[j].Item.Item;
                 }
-                anyWorn = true;
-                if ((equipped.Item.Influences & ItemInfluence.Elder) == 0) allElder = false;
                 if (equipped.Item.Corrupted) corruptedWorn++;
                 if (effective.Rarity == ItemRarity.Magic) magicWorn++;
             }
-            if (elderCleanse && (!anyWorn || !allElder))
-                sources.Remove(Stat.RemoveRandomAilmentOnFlaskUseIfAllEquippedItemsAreElder);
             if (perMagic != 0 && magicWorn > 0)
                 sources[Stat.DamagePlusPct] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)magicWorn * perMagic);
             if (shepherd && corruptedWorn >= 4) sources[Stat.KeystoneShepherdOfSouls] = 1;

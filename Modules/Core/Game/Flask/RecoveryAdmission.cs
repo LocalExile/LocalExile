@@ -150,7 +150,8 @@ public static partial class Game
         bool startedDuring = during is { Count: > 0 } && effects.Count > 0;
         if (startedDuring) player.RecoveryFlaskStats.Start(effects, during!);
         bool carrierChanged = (!hadRecoveryFlask && player.FlaskEffects.Any || !hadLifeFlask && player.FlaskEffects.AnyLife)
-            && EffectRules.HasCarrierRules(player, ItemCarrier);
+                && EffectRules.HasCarrierRules(player, ItemCarrier)
+            || effects.Count > 0 && EffectRules.HasDuringFlaskWornRules(player);
         if (carrierChanged) MarkPlayerStats(player, PlayerStatStep.Sources);
         bool grantedArcaneSurge = character(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && effects.Any(e => e.RestoresMana);
         if (startedDuring || uniqueStatChanged || grantedArcaneSurge || carrierChanged || !hadRecoveryFlask && player.FlaskEffects.Any
@@ -248,8 +249,8 @@ public static partial class Game
     static void ApplyEquipmentFlaskUseEffectsLocked(Player player, double now)
     {
         bool cleanse = player.IncomingAilments.Bleeding(now) || player.IncomingAilments.PoisonStacks(now) > 0
-            || player.ElementalAilments.HasEffects
-            || !player.RuleAilments.Idle || FlameTouchedOf(player)?.Source is not null;
+            || player.ElementalAilments.HasEffects || !player.RuleAilments.Idle
+            || FlameTouchedOf(player)?.Source is not null;
         bool hasSouls = player.SoulEater.Stacks(now) > 0;
         if (!cleanse && !hasSouls) return;
         // Read equipment at the paid use, after the flask's own suffix has had a chance to grant immunity.
@@ -277,59 +278,80 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.RemoveChillAndFreezeOnFlaskUse) != 0)
             RemoveFlaskChillFreezeLocked(player, now, 0);
         ApplyCombatFlaskUseCleansesLocked(player, stats.GetValueOrDefault, now);
-        if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.RemoveRandomAilmentOnFlaskUseIfAllEquippedItemsAreElder) != 0)
-            CleanseRandomAilment(player, now);
+        if (!EffectRules.Enabled
+            && stats.GetValueOrDefault(Stat.RemoveRandomAilmentOnFlaskUseIfAllEquippedItemsAreElder) != 0
+            && AllEquippedItemsAreElder(player))
+            RemoveRandomAilmentLocked(player, now);
     }
 
-    static void ApplyFlaskMasteryAilmentCleanseLocked(Player player, Flasks.Flask use,
-        Func<uint, int> character, double now)
+    internal static bool AllEquippedItemsAreElder(Player player)
     {
-        if (use.ManaPerUse > 0 && character(Stat.RemoveRandomElementalAilmentOnManaFlaskUse) != 0)
+        bool any = false;
+        foreach (var (_, entry) in EquipmentForStats(player))
         {
-            Span<int> candidates = stackalloc int[7];
-            int count = 0;
+            if (entry.Item.MercenaryLocked || IsInactive(player, entry.Id)) continue;
+            any = true;
+            if ((entry.Item.Influences & ItemInfluence.Elder) == 0) return false;
+        }
+        return any;
+    }
+
+    internal static bool RemoveRandomAilmentLocked(Player player, double now,
+        bool elementalOnly = false, bool nonElementalOnly = false)
+    {
+        Span<int> candidates = stackalloc int[9];
+        int count = 0;
+        if (!nonElementalOnly)
+        {
             for (int k = 0; k <= (int)PlayerElementalAilments.Kind.Shock; k++)
                 if (player.ElementalAilments.Magnitude((PlayerElementalAilments.Kind)k, now) > 0)
                     candidates[count++] = k;
             for (int a = 0; a < AlternateAilments.Length; a++)
                 if (player.RuleAilments.Magnitude((int)AlternateAilments[a].Kind, now) > 0)
                     candidates[count++] = 100 + (int)AlternateAilments[a].Kind;
-            if (count > 0)
-            {
-                int picked = candidates[count == 1 ? 0 : AreaRng(player).Next(count)];
-                if (picked < 100)
-                {
-                    var kind = (PlayerElementalAilments.Kind)picked;
-                    var before = player.ElementalAilments.Snapshot(now);
-                    if (player.ElementalAilments.Remove(now, kind))
-                    {
-                        if (kind == PlayerElementalAilments.Kind.Freeze)
-                            player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
-                        if (kind is PlayerElementalAilments.Kind.Chill or PlayerElementalAilments.Kind.Freeze)
-                            player.ApplyMovementSpeedAt(now);
-                        PlayerAilmentBuffs(player, before, player.ElementalAilments.Snapshot(now));
-                    }
-                }
-                else
-                {
-                    var altKind = (AlternateKind)(picked - 100);
-                    if (player.RuleAilments.RemoveActive((int)altKind, now))
-                        MarkPlayerAlternateAilmentStats(player, altKind);
-                }
-            }
         }
-        if (use.LifePerUse > 0 && character(Stat.RemoveRandomNonElementalAilmentOnLifeFlaskUse) != 0)
+        if (!elementalOnly)
         {
-            bool bleeding = player.IncomingAilments.Bleeding(now);
-            bool poisoned = player.IncomingAilments.PoisonStacks(now) > 0;
-            if (bleeding && poisoned)
-            {
-                if (AreaRng(player).Next(2) == 0) player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
-                else player.IncomingAilments.RemoveOrProtectPoison(now, 0);
-            }
-            else if (bleeding) player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
-            else if (poisoned) player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+            if (player.IncomingAilments.Bleeding(now)) candidates[count++] = 200;
+            if (player.IncomingAilments.PoisonStacks(now) > 0) candidates[count++] = 201;
         }
+        if (count == 0) return false;
+        int picked = candidates[count == 1 ? 0 : AreaRng(player).Next(count)];
+        if (picked == 200)
+        {
+            player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+            return true;
+        }
+        if (picked == 201)
+        {
+            player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+            return true;
+        }
+        if (picked < 100)
+        {
+            var kind = (PlayerElementalAilments.Kind)picked;
+            var before = player.ElementalAilments.Snapshot(now);
+            if (!player.ElementalAilments.Remove(now, kind)) return false;
+            if (kind == PlayerElementalAilments.Kind.Freeze)
+                player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
+            if (kind is PlayerElementalAilments.Kind.Chill or PlayerElementalAilments.Kind.Freeze)
+                player.ApplyMovementSpeedAt(now);
+            PlayerAilmentBuffs(player, before, player.ElementalAilments.Snapshot(now));
+            return true;
+        }
+        var altKind = (AlternateKind)(picked - 100);
+        if (!player.RuleAilments.RemoveActive((int)altKind, now)) return false;
+        MarkPlayerAlternateAilmentStats(player, altKind);
+        return true;
+    }
+
+    static void ApplyFlaskMasteryAilmentCleanseLocked(Player player, Flasks.Flask use,
+        Func<uint, int> character, double now)
+    {
+        if (use.ManaPerUse > 0 && character(Stat.RemoveRandomElementalAilmentOnManaFlaskUse) != 0)
+            RemoveRandomAilmentLocked(player, now, elementalOnly: true);
+        if (use.LifePerUse > 0 && character(Stat.RemoveRandomNonElementalAilmentOnLifeFlaskUse) != 0)
+            RemoveRandomAilmentLocked(player, now, nonElementalOnly: true);
     }
 
     static bool RemoveFlaskChillFreezeLocked(Player player, double now, int protectSeconds)
