@@ -221,6 +221,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Ordered pool changes, delayed hits and proxy finishers await [client checks](../docs/protocol/11-skills.md).
+
 - Minion damage per five Dexterity uses final Dexterity before the owner receives the 100% or 150% share.
 
 - Recent Mana payments scale damage, costs, Surge and curses. Indigon caps its spell bonus at 2000%.
