@@ -355,7 +355,7 @@ public static partial class Game
         {
             long dealt = Math.Max(0, (long)lifeBefore - t.Life)
                 + Math.Max(0, (long)shieldBefore - MonsterEnergyShieldOf(t).Current);
-            LeechFromMonsterHit(m, now, Math.Min(damage, dealt));
+            LeechFromMonsterHit(m, now, Math.Min(damage, dealt), resistance: t.Effects[Stat.ResistLifeLeechPct]);
         }
         if (!t.Dead && t.Life > 0 && effects[Stat.MaledictionOnHit] > 0)
         {

@@ -382,6 +382,7 @@ public static partial class Game
         if (critical && sources.NoLifeLeechOnCritical || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0)
             amounts.Life = 0;
         if (target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0) amounts.EnergyShield = 0;
+        ScaleTargetLeech(target.Effects, false, ref amounts.Life, ref amounts.EnergyShield);
         if (amounts.Life <= 0 && amounts.EnergyShield <= 0) return;
 
         var vitality = TotemVitality.GetOrCreateValue(totem);

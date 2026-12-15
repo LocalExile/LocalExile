@@ -201,6 +201,8 @@ public static partial class Game
         if (target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) amounts = default;
         else
         {
+            ScaleTargetLeech(target.Effects, session.ConvertsLifeToEnergyShield, ref amounts.Life, ref amounts.EnergyShield);
+            if (amounts.Mana > 0) amounts.Mana *= LeechFactor(target.Effects[Stat.ResistManaLeechPct]);
             if (target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0) amounts.Life = 0;
             if (target.Effects[Stat.CannotHaveManaLeechedFrom] != 0) amounts.Mana = 0;
             if (target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0)
@@ -322,6 +324,18 @@ public static partial class Game
         LeechFromOwnedDamageLocked(player, target, life, now, shield: shield);
     }
 
+    static double LeechFactor(int resistance) => Math.Max(0, 100d - resistance) / 100;
+
+    static void ScaleTargetLeech(MonsterModEffects effects, bool converted, ref double life, ref double shield)
+    {
+        if (life > 0) life *= LeechFactor(effects[Stat.ResistLifeLeechPct]);
+        // Converted Life also respects the target's ES restriction, as for full immunity.
+        if (shield <= 0 && !(converted && life > 0)) return;
+        double factor = LeechFactor(effects[Stat.ResistEnergyShieldLeechPct]);
+        shield *= factor;
+        if (converted) life *= factor;
+    }
+
     static void LeechFromOwnedDamageLocked(Player player, SpawnedMonster target, double life, double now, double shield = 0)
     {
         if (life <= 0 && shield <= 0) return;
@@ -331,6 +345,7 @@ public static partial class Game
             shield = 0;
             if (session.ConvertsLifeToEnergyShield) life = 0;
         }
+        ScaleTargetLeech(target.Effects, session.ConvertsLifeToEnergyShield, ref life, ref shield);
         if (life > 0 || shield > 0) ApplyOwnedLeechLocked(player, session, Math.Max(0, life), 0, now, Math.Max(0, shield));
     }
 

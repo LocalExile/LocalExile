@@ -68,6 +68,8 @@ public static partial class Game
             || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
         double amount = MinionLeechAmount(coefficients, mitigated, damage) + damage * (extraPermyriad / 10_000d);
         if (amount <= 0) return;
+        amount *= LeechFactor(target.Effects[Stat.ResistLifeLeechPct]);
+        if (amount <= 0) return;
         var leech = MinionLifeLeeches.GetOrCreateValue(minion);
         leech.Timed.Configure(now, new(MinionLeechSpeed(monster), MinionLifeLeechCap(player, minion, now), 1));
         leech.Timed.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
@@ -95,6 +97,8 @@ public static partial class Game
             || minion.ShieldPool.Full && !(attack && KeepsMinionAttackShieldLeech(minion))
             || target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
         double amount = MinionLeechAmount(coefficients, mitigated, damage);
+        if (amount <= 0) return;
+        amount *= LeechFactor(target.Effects[Stat.ResistEnergyShieldLeechPct]);
         if (amount <= 0) return;
         var leech = MinionShieldLeeches.GetOrCreateValue(minion);
         uint maximum = minion.MaximumShield;
