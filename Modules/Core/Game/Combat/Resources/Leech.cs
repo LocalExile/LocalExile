@@ -149,11 +149,14 @@ public static partial class Game
         int onTaunt = Math.Max(0, Get(Stat.ManaGainedOnHittingTauntedEnemy));
         int vitality = Math.Max(0, Get(Stat.LifeGainPerTargetHitWhileAffectedByVitality));
         int discipline = Math.Max(0, Get(Stat.EnergyShieldGainPerTargetHitWhileAffectedByDiscipline));
-        return onBleed == 0 && onTaunt == 0 && vitality == 0 && discipline == 0
+        int elemental = Math.Max(0, Get(Stat.LifeLeechPermyriadFromElementalDamageAgainstEnemiesWithElementalStatusAilments));
+        int fireHit = Math.Max(0, Get(Stat.EnergyShieldLeechIfHitIsAtLeast25PctFireDamagePermyriad));
+        return elemental == 0 && fireHit == 0 && onBleed == 0 && onTaunt == 0 && vitality == 0 && discipline == 0
             && life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 && vsShocked == 0 && vsCursed == 0 && vsFrozen == 0
             && frozenLife == 0 && frozenMana == 0 && criticalLife == 0
             ? null : new(life, mana, shield)
             {
+                ElementalLifeLeechVsAilments = elemental, ShieldLeechOnFireHit = fireHit,
                 LifeOnBleedingHit = onBleed, ManaOnTauntedHit = onTaunt, GainOnHit = (vitality, 0, discipline),
                 NoLifeLeechOnCritical = Get(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
                 OverkillLifePct = overkill, LifeLeechVsShocked = vsShocked,
@@ -185,7 +188,7 @@ public static partial class Game
             gain.Life += curses[Stat.LifeGrantedWhenHitByAttacks];
             gain.Mana += curses[Stat.ManaGrantedWhenHitByAttacks];
         }
-        var amounts = sources.Amounts(taken, directDamage, extraLife, extraMana, extraEs);
+        var amounts = sources.TargetAmounts(target, now, taken, directDamage, extraLife, extraMana, extraEs);
         if (directDamage > 0 && taken.MinTotal > 0)
         {
             if (critical && sources.LifeLeechOnAttackCritical > 0)
