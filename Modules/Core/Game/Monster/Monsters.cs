@@ -5486,7 +5486,10 @@ public static partial class Game
             && (m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224)
             ? NativeMonsterSkillStats(SkillsFor(player), pushEffect, m.Level) : null;
         bool guaranteedPush = NativeMonsterStat(pushStats, Stat.GlobalKnockback) != 0;
-        if (!blocked && life > 0 && (direction is not null && pushStats is not null || guaranteedPush) && StatOf(Stat.CannotBeKnockedBack) <= 0)
+        if (!blocked && life > 0 && (direction is not null && pushStats is not null || guaranteedPush)
+            && m.Effects[Stat.CannotKnockback] == 0 && NativeMonsterStat(pushStats, Stat.CannotKnockback) == 0
+            && StatOf(Stat.CannotBeKnockedBack) <= 0 && !ActiveSkillCannotBeKnockedBack(player, now)
+            && !GameServer.Core.World.RandomRolls.Chance(StatOf(Stat.AvoidKnockbackPct), 100, player.IncomingHitRandom))
         {
             var pushFrom = direction is { } vector
                 ? (here.X - (int)Math.Round(vector.Item1 * 100), here.Y - (int)Math.Round(vector.Item2 * 100))
