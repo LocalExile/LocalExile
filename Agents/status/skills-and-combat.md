@@ -223,6 +223,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Server tests cover skill-specific reservation and costs, projectile ailments, recovery, and equipment changes on
+  existing summons. Converted Reap and Exsanguinate debuffs now use fire modifiers and target fire resistance.
+
 - Server checks cover shared cooldowns, skill modifiers, target conditions and leech (see the combat roadmap).
 
 - Minion damage per five Dexterity uses final Dexterity before the owner receives the 100% or 150% share.
