@@ -118,6 +118,8 @@ static class UniqueBeltsFeature
         public double ExplodingCrystalsUntil;
         public double GraspingVinesUntil;
         public double CorruptedBloodUntil;
+        public CorruptedBloodOnHit? CorruptingHit;
+        public CorruptedBloodOnHit? CorruptingRetaliation;
 
         // Track last published expiration so buffs refresh on re-steal and clear on expiry without spamming 0x1c1.
         public double ShownSpeedAuraUntil;
@@ -159,6 +161,7 @@ static class UniqueBeltsFeature
             EnragingUntil = ChargedUntil = RecoveryUntil = ConsecratedUntil = HinderUntil = TemporalUntil = ManaSiphonUntil = 0;
             SoulEaterUntil = ShroudWalkerUntil = ExecutionerUntil = DroughtUntil = MagmaBarrierUntil = ArcaneBufferUntil = BenevolentUntil = CyclingUntil = ChilledTrailUntil = 0;
             LightningMirageUntil = InfernoBoltUntil = SnowBoltUntil = ExplodingCrystalsUntil = GraspingVinesUntil = CorruptedBloodUntil = 0;
+            CorruptingHit = CorruptingRetaliation = null;
         }
     }
     static readonly RuleTable<Player, StolenSpecialState> Specials = new();
@@ -321,7 +324,14 @@ static class UniqueBeltsFeature
                     break;
                 case "MonsterModCorruptedBlood":
                     state ??= Specials.GetValue(player, _ => new());
-                    state.CorruptedBloodUntil = Math.Max(state.CorruptedBloodUntil, until);
+                    if (until < state.CorruptedBloodUntil) break;
+                    var bloodStats = row.Stats.Zip(affix.Values).ToDictionary(stat => stat.First.Id, stat => stat.Second);
+                    state.CorruptingHit = CorruptedBloodOnHit.From(stat => bloodStats.GetValueOrDefault(stat));
+                    state.CorruptingRetaliation = state.CorruptingHit is { } hit ? hit with
+                    {
+                        AverageHitPercentPerMinute = bloodStats.GetValueOrDefault(Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack),
+                    } : null;
+                    state.CorruptedBloodUntil = until;
                     break;
             }
         }
@@ -929,10 +939,7 @@ static class UniqueBeltsFeature
         if (state.GraspingVinesUntil > now)
             global::Game.AddMonsterGraspingVineLocked(m, now);
         if (state.CorruptedBloodUntil > now)
-        {
-            int dmg = Math.Max(1, (int)Math.Round((Monsters.BaseDamage(player.Pools.Level) ?? 10) * 1.2));
-            _ = AreaFrames.Start(() => HitMonster(player, targetId, m, dmg, "Stolen Corrupted Blood", log: false));
-        }
+            global::Game.ApplyStolenCorruptedBloodLocked(player, targetId, m, state.CorruptingHit);
     }
 
     /// <summary>Stolen when-hit retaliation mods triggered when an enemy hits the player (Lightning Mirage, Inferno Bolt,
@@ -974,10 +981,7 @@ static class UniqueBeltsFeature
             _ = AreaFrames.Start(() => StolenRetaliationBurst(player, at, 22, DamageType.Fire, baseDmg * 1.25, "Stolen Magma Barrier", MagmaBarrierExplodeAo));
         }
         if (state.CorruptedBloodUntil > now)
-        {
-            int dmg = Math.Max(1, (int)Math.Round((Monsters.BaseDamage(player.Pools.Level) ?? 10) * 0.6));
-            _ = AreaFrames.Start(() => HitMonster(player, attackerId, attacker, dmg, "Stolen Corrupted Blood retaliation", log: false));
-        }
+            global::Game.ApplyStolenCorruptedBloodLocked(player, attackerId, attacker, state.CorruptingRetaliation);
     }
 
     static async Task StolenRetaliationBurst(Player player, (int X, int Y) center, double radius, DamageType type, double rawDamage, string label, string? effectAo = null)
