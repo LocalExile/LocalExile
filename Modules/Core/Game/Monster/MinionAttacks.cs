@@ -186,9 +186,12 @@ public static partial class Game
         var targetAt = t.Walk.Position(now);
         if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
         if (checkReach && Dist(at, targetAt) > MinionReach(a, t) + 2) return null;
-        if (m.TemporarilyAllied && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
+        bool activeBeast = player.Beasts.Active is { } companion && companion.Id == id && ReferenceEquals(companion.Monster, m);
+        if ((m.TemporarilyAllied || activeBeast) && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
         {
-            int hitAccuracy = accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
+            bool usesOwnerAccuracy = activeBeast && PlayerStat(player, Stat.MinionsAccuracyIsEqualToYours) != 0;
+            int hitAccuracy = usesOwnerAccuracy ? player.Pools.Accuracy
+                : accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
             int evasion = UnderBlind(player, targetId, EnemyEvasionAt(t, t.Effects, Monsters.BaseEvasion(t.Variety, t.Level) ?? 0, now));
             if (!DamageModel.Hits(MonsterAdditionalEvasion(t, DamageModel.AccuracyHitChance(evasion, hitAccuracy)), random.Next(100))) return null;
         }
