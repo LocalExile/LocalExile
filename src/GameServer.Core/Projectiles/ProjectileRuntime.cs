@@ -893,7 +893,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         bool allowHistory = false, ProjectileActorKey? exclude = null) => actors
         .Where(a => a.Team != p.Use.Team && (allowHistory || !p.Contacts.Contains(a.Key)) && a.Key != exclude
             && a.Key != p.Use.Owner && a.Key != p.TurnaroundTarget
-            && (a.Position(Now) - p.Position).Length <= (range ?? p.Profile.ChainRange))
+            && (a.Position(Now) - p.Position).Length <= (range ?? p.Profile.ChainRange) + Math.Max(0, a.Size))
         .OrderBy(a => allowHistory && p.Contacts.Contains(a.Key))
         .ThenBy(a => (a.Position(Now) - p.Position).Length).ThenBy(a => a.Key.Id).ThenBy(a => a.Key.Generation);
 
