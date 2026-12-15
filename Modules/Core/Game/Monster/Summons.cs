@@ -560,6 +560,14 @@ public static partial class Game
     public static int SummonLimit(Player player, SummonCatalog.Definition definition, SupportedGem gem)
         => SummonLimit(definition, gem.Stats, CharacterPlayerStats(player));
 
+    static int AnimatedWeaponCopies(Player player, int limit, int guaranteed, int chance)
+    {
+        int maximum = Math.Max(1, limit) - 1;
+        int copies = Math.Clamp(guaranteed, 0, maximum);
+        return copies < maximum && chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(player))
+            ? copies + 1 : copies;
+    }
+
     static int SummonLimit(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> skillStats,
         IReadOnlyDictionary<uint, int> playerStats)
     {
@@ -846,8 +854,9 @@ public static partial class Game
                     if (definition.Family == "AnimatedWeapon" && current()
                         && player.Summons.Fighters.TryGetValue(summoned, out var original) && original.Equipment.Count > 0)
                     {
-                        int copies = Math.Min(Math.Max(0, SummonLimit(player, definition, gem) - 1), Math.Max(0,
-                            PlayerStat(player, Stat.AnimateWeaponNumberOfAdditionalCopies)));
+                        int copies = AnimatedWeaponCopies(player, SummonLimit(player, definition, gem),
+                            PlayerStat(player, Stat.AnimateWeaponNumberOfAdditionalCopies),
+                            PlayerStat(player, Stat.AnimateWeaponChanceToCreateAdditionalCopyPct));
                         if (copies == 0) continue;
                         var copiedWeapon = new AnimatedSource(0, null, new(original.Equipment));
                         for (int copy = 0; copy < copies && current(); copy++)

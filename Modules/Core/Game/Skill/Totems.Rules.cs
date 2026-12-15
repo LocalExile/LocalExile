@@ -569,7 +569,7 @@ public static partial class Game
                 + area.GetValueOrDefault(name);
             var buffStats = TotemBuffStats.GetValueOrDefault(source.Buff) ?? [];
             aura = new(source.Buff, SkillArea.Radius(source.Radius, Area, spell: true),
-                [.. buffStats.Where(own.ContainsKey).Select(s => (s, own[s])).Where(s => s.Item2 != 0)])
+                RejuvenationAuraStats(buffStats, own, Get(Stat.RejuvenationTotemPctLifeRegenerationAddedAsManaRegeneration)))
             {
                 HitRedirectPercent = own.GetValueOrDefault(Stat.VaalRejuvenationTotemPctDamageTakenAppliedToTotemInstead),
                 SkillAuraEffectPct = own.GetValueOrDefault(Stat.AuraEffectPlusPct),

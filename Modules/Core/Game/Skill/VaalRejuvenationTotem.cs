@@ -118,6 +118,24 @@ public static partial class Game
         SyncRejuvenationAllyZones(owner, AreaTime(owner), leaving: true);
     }
 
+    static (uint Stat, int Value)[] RejuvenationAuraStats(uint[] keys, IReadOnlyDictionary<uint, int> own, int manaPct)
+    {
+        var result = new List<(uint Stat, int Value)>();
+        foreach (uint key in keys)
+        {
+            int value = own.GetValueOrDefault(key);
+            if (value == 0) continue;
+            result.Add((key, value));
+            // Both rates are per minute. Recipients apply the owner's aura effect once to each.
+            if (key == Stat.BaseLifeRegenerationRatePerMinute && manaPct > 0)
+            {
+                int mana = ActorScale.Saturate((long)value * manaPct / 100);
+                if (mana > 0) result.Add((Stat.BaseManaRegenerationRatePerMinute, mana));
+            }
+        }
+        return [.. result];
+    }
+
     static double TotemAuraStat(Player source, TotemState.Aura aura, int value) =>
         Math.Round(value * Math.Max(0d, 100d + source.Pools.AuraEffectPct + aura.SkillAuraEffectPct) / 100d,
             MidpointRounding.AwayFromZero);
