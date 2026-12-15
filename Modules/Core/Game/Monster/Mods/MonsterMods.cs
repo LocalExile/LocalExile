@@ -997,14 +997,18 @@ public static partial class Game
     static void GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount)
     {
         var effects = monster.Effects;
-        if (effects[Stat.CannotLeechLife] != 0 || effects[Stat.BaseCannotLeechLife] != 0
-            || effects[Stat.BaseCannotLeech] != 0 || effects[Stat.CannotRecoverLife] != 0) return;
+        var rules = MonsterLeechFor(monster);
+        if (rules.Life.CannotLeech || effects[Stat.CannotRecoverLife] != 0) return;
         var leech = MonsterLifeLeeches.GetOrCreateValue(monster);
-        double speed = Math.Max(0, 1 + effects[Stat.LifeLeechSpeedPlusPct] / 100d);
-        double rate = monster.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d;
-        double recovery = Math.Max(0, 1 + effects[Stat.LifeRecoveryRatePlusPct] / 100d);
-        leech.Configure(now, new(speed, rate, recovery));
-        leech.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
+        ConfigureMonsterLifeLeech(leech, rules, now);
+        leech.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance);
+    }
+
+    static void ConfigureMonsterLifeLeech(LeechRecoveryState leech, MonsterLeechRules rules, double now)
+    {
+        double recovery = rules.Effects[Stat.KeystoneStrengthOfBlood] != 0 ? 0
+            : Math.Max(0, 1 + rules.Effects[Stat.LifeRecoveryRatePlusPct] / 100d);
+        leech.Configure(now, new(rules.LifeSpeed, rules.Life.MaximumPerSecond, recovery));
     }
 
     static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct,
@@ -1041,7 +1045,10 @@ public static partial class Game
             }
             else leechRecovery = leech.TakeRecovery(now);
             if (effects[Stat.CannotRecoverLife] != 0) leechRecovery = 0;
-            if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
+            var rules = MonsterLeechFor(m);
+            if (rules.Life.CannotLeech) { leechRecovery = 0; MonsterLifeLeeches.Remove(m); }
+            else if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
+            else ConfigureMonsterLifeLeech(leech, rules, now);
         }
         long perMinute = 0;
         long flatPerMinute = 0;
