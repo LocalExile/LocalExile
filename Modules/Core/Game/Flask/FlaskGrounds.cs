@@ -138,7 +138,7 @@ public static partial class Game
 
     /// <summary>The strongest value of a stat the running utility flasks grant (their "during effect" mods).</summary>
     public static int UtilityFlaskStat(Player player, uint stat) =>
-        player.UtilityFlaskEffects.MaximumStat(stat);
+        player.UtilityFlaskEffects.MaximumStat(stat, AreaTime(player));
 
     public static Task MaybeCreateProfaneGround(Player player, (int X, int Y) at)
     {

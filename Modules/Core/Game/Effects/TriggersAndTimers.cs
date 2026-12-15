@@ -323,7 +323,7 @@ public static partial class Game
             if (utilityDisabled && source.Thing is Item uItem
                 && ItemsFor(player).ByHash(uItem.TypeHash)?.Class is "UtilityFlask" or "UtilityFlaskCritical")
                 return false;
-            bool utilityOn = !utilityDisabled && (player.UtilityFlaskEffects.Of(source.ItemId) is not null
+            bool utilityOn = !utilityDisabled && (player.UtilityFlaskEffects.ActiveAt(source.ItemId, now)
                 || player.MagebloodBuffs.ContainsKey(source.ItemId));
             return utilityOn || player.FlaskEffects.IsActive(source.ItemId, now);
         }
@@ -334,7 +334,7 @@ public static partial class Game
             var bt = catalog.ByHash(flask.Item.TypeHash);
             string? cls = bt?.Class;
             if (utilityDisabled && cls is "UtilityFlask" or "UtilityFlaskCritical") continue;
-            bool utilityActive = !utilityDisabled && (player.UtilityFlaskEffects.Of(flask.Id) is not null
+            bool utilityActive = !utilityDisabled && (player.UtilityFlaskEffects.ActiveAt(flask.Id, now)
                 || player.MagebloodBuffs.ContainsKey(flask.Id));
             bool recoveryActive = player.FlaskEffects.IsActive(flask.Id, now);
             if (!utilityActive && !recoveryActive) continue;
@@ -365,7 +365,7 @@ public static partial class Game
         switch (key.ToLowerInvariant())
         {
             case "onslaught":
-                if (KillOnslaughtOf(player).Until > now || player.UtilityFlaskEffects.ShowsOnslaught) return true;
+                if (KillOnslaughtOf(player).Until > now || player.UtilityFlaskEffects.HasOnslaughtAt(now)) return true;
                 break;
             case "phasing":
                 if (player.Phasing || now < player.PhasingUntil || player.Reservations.CatPhasing) return true;

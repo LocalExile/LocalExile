@@ -646,7 +646,7 @@ public static class UtilityFlasks
                 rate = Math.Max(.25, rate);
                 foreach (var effect in _active)
                 {
-                    effect.Ends = RecipientEffectTime.RetimedDeadline(effect.Ends, now, expiryRate, rate);
+                    effect.Ends = RecipientEffectTime.RetimedDeadline(effect.Ends, Math.Max(effect.Started, now), expiryRate, rate);
                     effect.ExpiryRate = rate;
                 }
                 expiryRate = rate;
@@ -683,6 +683,22 @@ public static class UtilityFlasks
         public Active? Of(uint itemId)
         {
             lock (_lock) return _active.FirstOrDefault(a => a.ItemId == itemId);
+        }
+
+        public bool ActiveAt(uint item, double now)
+        {
+            lock (_lock)
+                foreach (var effect in _active)
+                    if (effect.ItemId == item && effect.Started <= now && now < effect.Ends) return true;
+            return false;
+        }
+
+        public bool HasOnslaughtAt(double now)
+        {
+            lock (_lock)
+                foreach (var effect in _active)
+                    if (effect.ExtraBuff is not null && effect.Started <= now && now < effect.Ends) return true;
+            return false;
         }
 
         public Active? FirstWithLocalStat(uint stat, Func<Active, bool> eligible)
@@ -765,7 +781,7 @@ public static class UtilityFlasks
             lock (_lock)
             {
                 effect.Activation = ++_activation;
-                double ends = effect.Started + (effect.Ends - effect.Started) / expiryRate;
+                double ends = expiryRate == 1 ? effect.Ends : effect.Started + (effect.Ends - effect.Started) / expiryRate;
                 if (Quantities.HasOverrides)
                     ends = Quantities.OfDouble("utility_flask_expiry_seconds", ends, s_utilityFlaskExpirySecondsInputs,
                         [effect.Started, effect.Ends, expiryRate]);
@@ -848,14 +864,19 @@ public static class UtilityFlasks
         }
 
         /// <summary>The strongest positive value of one stat without allocating a source snapshot.</summary>
-        public int MaximumStat(uint stat)
+        public int MaximumStat(uint stat) => MaximumStat(stat, null);
+
+        public int MaximumStat(uint stat, double? at)
         {
             lock (_lock)
             {
                 int value = 0;
                 foreach (var effect in _active)
+                {
+                    if (at is double now && (now < effect.Started || now >= effect.Ends)) continue;
                     foreach (var source in effect.Stats)
                         if (source.Stat == stat) value = Math.Max(value, source.Value);
+                }
                 return value;
             }
         }

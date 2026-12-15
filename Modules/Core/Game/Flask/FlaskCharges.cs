@@ -488,7 +488,7 @@ public static partial class Game
             if (catalog.ByHash(f.Item.TypeHash) is not { } type) return 0;
             double gain = FlaskCharges.PerThreeSeconds(Get, life: catalog.FlaskOf(type)?.LifePerUse > 0,
                 mana: catalog.FlaskOf(type)?.ManaPerUse > 0, utility: catalog.UtilityFlaskOf(type) is not null, lowLife);
-            if (inactiveGain > 0 && (player.UtilityFlaskEffects.Of(f.Id) is not { } active || active.Ends <= now)
+            if (inactiveGain > 0 && !player.UtilityFlaskEffects.ActiveAt(f.Id, now)
                 && !player.FlaskEffects.IsActive(f.Id, now) && !permanent.Any(flask => flask.Id == f.Id))
                 gain += inactiveGain;
             return gain;

@@ -174,7 +174,7 @@ public static partial class Game
 
     public static bool HasIndependentOnslaught(Player player)
     {
-        return player.UtilityFlaskEffects.ShowsOnslaught
+        return player.UtilityFlaskEffects.HasOnslaughtAt(AreaTime(player))
             || HasMagebloodExtraBuff(player)
             || player.UtilityFlaskEffects.HasActiveLocalStat(Stat.GainOnslaughtDuringFlaskEffect, AreaTime(player))
             || KillOnslaughtActiveLocked(player)

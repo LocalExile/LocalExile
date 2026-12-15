@@ -218,7 +218,7 @@ public static partial class Game
                 var item = flask.Item;
                 var lines = OwnLines.GetValue(item, i => OwnLinesOf(i, mods));
                 if (lines.Count == 0) continue;
-                bool isUtilityActive = player.UtilityFlaskEffects.Of(flask.Id) is not null || player.MagebloodBuffs.ContainsKey(flask.Id);
+                bool isUtilityActive = player.UtilityFlaskEffects.ActiveAt(flask.Id, now) || player.MagebloodBuffs.ContainsKey(flask.Id);
                 bool active = isUtilityActive || player.FlaskEffects.IsActive(flask.Id, now);
                 double scale = 1;
                 if (active && playerStats is not null)
