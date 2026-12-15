@@ -9,10 +9,12 @@ public static partial class Game
     internal sealed class TemporaryAuraState
     {
         public readonly Dictionary<ushort, TemporaryAura> Active = [];
+        public readonly HashSet<(ushort Row, ushort Tag)> PendingRenewals = [];
         public bool StatsPending;
     }
     internal static readonly RuleTable<Player, TemporaryAuraState> TemporaryAuraStates = new();
     const string GluttonyOfElementsEffect = "GluttonyOfElements";
+    internal const ushort SmiteBuffRow = 1171;
     static readonly Dictionary<string, ushort> TimedVaalAuraBuffRows = new(StringComparer.Ordinal)
     {
         [GluttonyOfElementsEffect] = 404,
@@ -24,6 +26,37 @@ public static partial class Game
         ["VaalImpurityOfIce"] = 972,
         ["VaalImpurityOfLightning"] = 973,
     };
+
+    static readonly HashSet<ushort> TemporaryAuraBuffRows = [SmiteBuffRow, .. TimedVaalAuraBuffRows.Values];
+
+    static bool IsTemporaryAuraEffect(string effect) => effect == "Smite" || TimedVaalAuraBuffRows.ContainsKey(effect);
+    static bool IsTemporaryAuraBuffRow(ushort row) => TemporaryAuraBuffRows.Contains(row);
+    static IReadOnlyList<(uint Key, int Value)> TemporaryAuraEffectStats(AuraCatalog.Aura aura) =>
+        aura.SkillStats ?? Skills.EffectStats(aura.Effect, aura.Level, aura.Quality);
+
+    // Flags granted by a temporary/Vaal aura, read from its data-driven SkillStats (not scaled by aura effect).
+    // This is the single table used for the player, allies, minions and enemy recipients, so a received Vaal Grace
+    // supplies the suppressed-hit unlucky flag everywhere and not only on the caster's own Auras dictionary.
+    static readonly (uint Source, uint Target)[] TemporaryAuraFlagStats =
+    [
+        (Stat.DamageTakenFromSuppressedHitsIsUnlucky, Stat.DamageTakenFromSuppressedHitsIsUnlucky),
+        (Stat.BaseElementalDamageHeals, Stat.BaseElementalDamageHeals),
+        (Stat.CannotGainSouls, Stat.CannotGainSouls),
+        (Stat.ImmuneToCurses, Stat.ImmuneToCurses),
+        (Stat.NoManaCost, Stat.NoManaCost),
+        (Stat.EnergyShieldRechargeNotDelayedByDamage, Stat.EnergyShieldRechargeNotDelayedByDamage),
+        (Stat.BaseImmuneToIgnite, Stat.BaseImmuneToIgnite),
+        (Stat.BaseImmuneToIgnite, Stat.ImmuneToIgnite),
+        (Stat.BaseImmuneToFreeze, Stat.BaseImmuneToFreeze),
+        (Stat.BaseImmuneToFreeze, Stat.ImmuneToFreeze),
+        (Stat.BaseImmuneToChill, Stat.BaseImmuneToChill),
+        (Stat.BaseImmuneToChill, Stat.ImmuneToChill),
+        (Stat.BaseImmuneToShock, Stat.BaseImmuneToShock),
+        (Stat.BaseImmuneToShock, Stat.ImmuneToShock),
+    ];
+
+    static readonly Dictionary<uint, uint[]> TemporaryAuraFlagTargets =
+        TemporaryAuraFlagStats.GroupBy(p => p.Source).ToDictionary(g => g.Key, g => g.Select(p => p.Target).ToArray());
 
     internal static bool IsBlessing(SupportedGem skill) => IsBlessingSkill(skill)
         && GolemStat(skill.Stats, Stat.SupportAuraDurationBaseBuffDuration) > 0;
@@ -82,6 +115,7 @@ public static partial class Game
     {
         var source = SupportedSkill(player, id);
         var state = TemporaryAuraStates.GetOrCreateValue(player);
+        bool renewingSameRow = state.Active.Values.Any(entry => entry.Aura.BuffRow == row);
         if (blessing) EndOtherBlessingsLocked(player);
         foreach (var (other, entry) in state.Active.ToArray())
             if (other == id || blessing && entry.Blessing || entry.Aura.EffectId == family)
@@ -93,8 +127,6 @@ public static partial class Game
         {
             sourceVisual ??= 329; // BuffDefinitions 160 uses BuffVisuals 329.
             buffVisual ??= 329;
-            // Recasting starts a new HUD countdown even when the row and source are unchanged.
-            player.Area.Buffs.Clear(player.Id, row, player.Id, tag: (ushort)BuffTag.VaalAura);
         }
         var aura = new AuraCatalog.Aura(id, source.Effect, family, family,
             player.NextBuff++, row, 0, 0, source.Level, source.Quality, SourceBuff: player.NextBuff++,
@@ -102,11 +134,24 @@ public static partial class Game
             SupportEffectPct: support.EffectPct, AffectsSelf: support.AffectsSelf,
             ArtVariation: artVariation, HideVisual: hideVisual, SourceVisual: sourceVisual, BuffVisual: buffVisual);
         aura = WithCasterAuraStamps(player, aura, CharacterStatSources(player).Stats);
+        // A recast/renewal of the same row must send a fresh 0x1c1 (replace=true) so the client restarts the
+        // countdown; AreaBuffs.Replace/Keep ignore duration-only changes for a running buff. Defer the Clear until
+        // WithOwnAuraRecords runs synchronously before Replace so no frame boundary emits a remove-only flicker.
+        if (renewingSameRow)
+            state.PendingRenewals.Add((row, OwnAuraBuffTag(aura)));
         state.Active[id] = new(aura, AreaTime(player) + seconds, source, blessing);
         state.StatsPending = false; // The activation publishes its new character snapshot itself.
         player.Auras[id] = aura;
         player.AuraStatsDirty = true;
         return aura;
+    }
+
+    internal static void FlushTemporaryAuraRenewalsLocked(Player player)
+    {
+        if (!TemporaryAuraStates.TryGetValue(player, out var state) || state.PendingRenewals.Count == 0) return;
+        foreach (var (row, tag) in state.PendingRenewals)
+            player.Area.Buffs.Clear(player.Id, row, player.Id, auraSource: false, tag);
+        state.PendingRenewals.Clear();
     }
 
     static async Task SendTemporaryAuraExpiry(Player player)
@@ -173,8 +218,7 @@ public static partial class Game
 
     static int TemporaryAuraValue(AuraCatalog.Aura aura, uint stat, int effect)
     {
-        int value = (aura.SkillStats ?? Skills.EffectStats(aura.Effect, aura.Level, aura.Quality))
-            .FirstOrDefault(s => s.Item1 == stat).Item2;
+        int value = TemporaryAuraEffectStats(aura).FirstOrDefault(s => s.Item1 == stat).Item2;
         return (int)Math.Clamp(decimal.Truncate(value * (100m + Math.Max(-100,
             (aura.ExternalEffectPct ?? effect + aura.SupportEffectPct) + aura.PerAuraEffectPct)) / 100m), int.MinValue, int.MaxValue);
     }
@@ -215,54 +259,52 @@ public static partial class Game
 
     static void WithTemporaryAuraStats(Player player, IDictionary<uint, int> stats)
     {
-        static bool Temporary(AuraCatalog.Aura aura) => aura.EffectId == "Smite" || TimedVaalAuraBuffRows.ContainsKey(aura.EffectId);
+        static bool Temporary(AuraCatalog.Aura aura) => IsTemporaryAuraEffect(aura.EffectId);
         if (!player.Auras.Values.Any(Temporary) && !player.ReceivedAuras.Values.Any(Temporary)) return;
         WithTemporaryAuraStats(AffectingAuras(player), player.Pools.AuraEffectPct, stats);
-        if (player.Auras.Values.Any(a => a.AffectsSelf && a.EffectId == "VaalGrace"))
-            stats[Stat.DamageTakenFromSuppressedHitsIsUnlucky] = 1;
     }
 
     static void WithTemporaryAuraStats(IEnumerable<AuraCatalog.Aura> auras, int effect, IDictionary<uint, int> stats)
     {
-        void Add(uint key, IEnumerable<AuraCatalog.Aura> group, uint from)
-        {
-            int value = group.Select(a => TemporaryAuraValue(a, from, effect)).DefaultIfEmpty().Max();
-            if (value != 0) stats[key] = (stats.TryGetValue(key, out int cur) ? cur : 0) + value;
-        }
-        var smite = auras.Where(a => a.AffectsSelf && a.EffectId == "Smite").ToArray();
-        Add(Stat.AttackMinimumAddedLightningDamage, smite, Stat.MinimumAddedLightningDamageFromSkill);
-        Add(Stat.AttackMaximumAddedLightningDamage, smite, Stat.MaximumAddedLightningDamageFromSkill);
-        Add(Stat.SpellMinimumAddedLightningDamage, smite, Stat.MinimumAddedLightningDamageFromSkill);
-        Add(Stat.SpellMaximumAddedLightningDamage, smite, Stat.MaximumAddedLightningDamageFromSkill);
-        Add(Stat.BaseChanceToShockPct, smite, Stat.BaseChanceToShockPctFromSkill);
-        // This is a count supplied by the Vaal buff, not a scalable damage stat.
-        int extra = smite.Select(a =>
-                Skills.EffectStats(a.Effect, a.Level, a.Quality).FirstOrDefault(p =>
-                    p.Item1 == Stat.BuffGrantsSmiteAdditionalLightningTargets).Item2).DefaultIfEmpty().Max();
-        if (extra != 0)
-            stats[Stat.BaseSmiteNumberOfTargets] = (stats.TryGetValue(Stat.BaseSmiteNumberOfTargets, out int curExtra) ? curExtra : 0) + extra;
-        Add(Stat.CastSpeedPlusPct, auras.Where(a => a.AffectsSelf && a.EffectId == "VaalHaste"), Stat.CastSpeedPlusPctGrantedFromSkill);
-        Add(Stat.ChanceToEvadeAttacksPct, auras.Where(a => a.AffectsSelf && a.EffectId == "VaalGrace"), Stat.ChanceToEvadeAttacksPct);
+        int minLight = 0, maxLight = 0, shock = 0, extra = 0, castSpeed = 0, evade = 0;
+        bool any = false;
         foreach (var aura in auras)
         {
-            if (!aura.AffectsSelf) continue;
+            if (!aura.AffectsSelf || !IsTemporaryAuraEffect(aura.EffectId)) continue;
+            any = true;
             switch (aura.EffectId)
             {
-                case GluttonyOfElementsEffect:
-                    stats[Stat.BaseElementalDamageHeals] = 1;
-                    stats[Stat.CannotGainSouls] = 1;
-                    stats[Stat.ImmuneToCurses] = 1;
+                case "Smite":
+                    minLight = Math.Max(minLight, TemporaryAuraValue(aura, Stat.MinimumAddedLightningDamageFromSkill, effect));
+                    maxLight = Math.Max(maxLight, TemporaryAuraValue(aura, Stat.MaximumAddedLightningDamageFromSkill, effect));
+                    shock = Math.Max(shock, TemporaryAuraValue(aura, Stat.BaseChanceToShockPctFromSkill, effect));
+                    extra = Math.Max(extra, TemporaryAuraEffectStats(aura).FirstOrDefault(p =>
+                        p.Item1 == Stat.BuffGrantsSmiteAdditionalLightningTargets).Item2);
                     break;
-                case "VaalClarity": stats[Stat.NoManaCost] = 1; break;
-                case "VaalDiscipline": stats[Stat.EnergyShieldRechargeNotDelayedByDamage] = 1; break;
-                case "VaalImpurityOfFire": stats[Stat.BaseImmuneToIgnite] = stats[Stat.ImmuneToIgnite] = 1; break;
-                case "VaalImpurityOfIce":
-                    stats[Stat.BaseImmuneToFreeze] = stats[Stat.ImmuneToFreeze] = 1;
-                    stats[Stat.BaseImmuneToChill] = stats[Stat.ImmuneToChill] = 1;
+                case "VaalHaste":
+                    castSpeed = Math.Max(castSpeed, TemporaryAuraValue(aura, Stat.CastSpeedPlusPctGrantedFromSkill, effect));
                     break;
-                case "VaalImpurityOfLightning": stats[Stat.BaseImmuneToShock] = stats[Stat.ImmuneToShock] = 1; break;
+                case "VaalGrace":
+                    evade = Math.Max(evade, TemporaryAuraValue(aura, Stat.ChanceToEvadeAttacksPct, effect));
+                    break;
             }
+            foreach (var (stat, value) in TemporaryAuraEffectStats(aura))
+                if (value != 0 && TemporaryAuraFlagTargets.TryGetValue(stat, out var targets))
+                    foreach (uint target in targets) stats[target] = 1;
         }
+        if (!any) return;
+        static void AddStat(IDictionary<uint, int> dst, uint key, int value)
+        {
+            if (value != 0) dst[key] = (dst.TryGetValue(key, out int cur) ? cur : 0) + value;
+        }
+        AddStat(stats, Stat.AttackMinimumAddedLightningDamage, minLight);
+        AddStat(stats, Stat.AttackMaximumAddedLightningDamage, maxLight);
+        AddStat(stats, Stat.SpellMinimumAddedLightningDamage, minLight);
+        AddStat(stats, Stat.SpellMaximumAddedLightningDamage, maxLight);
+        AddStat(stats, Stat.BaseChanceToShockPct, shock);
+        AddStat(stats, Stat.BaseSmiteNumberOfTargets, extra);
+        AddStat(stats, Stat.CastSpeedPlusPct, castSpeed);
+        AddStat(stats, Stat.ChanceToEvadeAttacksPct, evade);
     }
 
     sealed class TemporaryAuraCleanup : IDisposable

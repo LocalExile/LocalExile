@@ -82,7 +82,10 @@ public static partial class Game
             * Math.Max(0, 1 + (energyShieldIncreased + defencesIncreased) / 100d)
             * energyShieldMore;
         bool noEnergyShield = effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0;
-        double maximumEnergyShield = fatal || noEnergyShield ? 0 : Math.Max(0, gained + flat);
+        int shieldFromLife = effects[Stat.MaximumEnergyShieldIsXPctOfMaximumLife];
+        double maximumEnergyShield = fatal || noEnergyShield ? 0
+            : shieldFromLife > 0 ? Math.Min(int.MaxValue, (long)maximumLife * shieldFromLife / 100)
+            : Math.Max(0, gained + flat);
 
         return new(rawBaseLife, lifeIncreased, lifeMore, energyShieldIncreased, defencesIncreased,
             energyShieldMore, conversion, maximumEnergyShield, maximumLife, fatal, chaosResistance);

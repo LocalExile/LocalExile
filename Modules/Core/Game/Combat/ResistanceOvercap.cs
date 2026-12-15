@@ -108,6 +108,7 @@ public static class ResistanceOvercap
         return bonus with
         {
             ManaPct = ActorScale.Saturate((long)bonus.ManaPct + manaIncrease),
+            LightningOvercapManaPct = manaIncrease,
             EnergyShieldPct = ActorScale.Saturate((long)bonus.EnergyShieldPct + chaosIncrease),
             ColdResistance = coldRaw - CharacterStats.BaseResistance,
             LightningResistance = lightningRaw - CharacterStats.BaseResistance,

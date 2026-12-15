@@ -27,6 +27,8 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<int, double> Cooldowns = [];
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
+        public PlayerMinions.Aura? SmiteAura;
+        public double SmiteAuraUntil;
         public List<BlasphemyAura> BlasphemyAuras { get; set; } = [];
         public readonly Dictionary<string, HashSet<SpawnedMonster>> BlasphemyRecipients = new(StringComparer.Ordinal);
         public readonly HashSet<SpawnedMonster> BlasphemyInRangeScratch = [];
@@ -206,6 +208,10 @@ public sealed partial class MercenaryModule
         bool IgnoreEvasion,
         bool IgnorePhysicalReduction,
         bool CannotInflictAilments,
+        MonsterIgnites.Settings Ignite,
+        MonsterIgnites.Settings Bleed,
+        MonsterPoisons.Settings Poison,
+        IReadOnlyDictionary<uint, int>? WeaponLocal,
         int WitherChancePct,
         int CoverInAshChancePct,
         int CrushChancePct,
@@ -340,6 +346,13 @@ public sealed partial class MercenaryModule
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
             ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
+            RecoverEnergyShieldLocked = (p, amount) =>
+            {
+                runtime.ShieldPool.Recover(amount);
+                if (runtime.LastSentEs == runtime.ShieldPool.Current) return;
+                runtime.LastSentEs = runtime.ShieldPool.Current;
+                p.Area.Life.Set(runtime.EntityId, AreaLife.EnergyShieldPool, runtime.LastSentEs);
+            },
             OnHitEnemy = (p, target) => OnCompanionHitEnemyLocked(p, runtime, target, AreaTime(p)),
         };
 
@@ -712,7 +725,7 @@ public sealed partial class MercenaryModule
         comp.BlasphemyAuras = built.BlasphemyAuras;
 
         if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
-            SyncCompanionSharedAuras(player, ac, comp.SharedAuras, AreaTime(player), scaleByLuminary: true);
+            PublishCompanionAuras(player, comp, ac, AreaTime(player));
 
         var actorSkills = BuildCompanionActorSkills(player, variety, comp.Mercenary, built.ScaledKit);
         var nextIds = actorSkills.Select(s => s.Id).ToHashSet();
@@ -823,6 +836,9 @@ public sealed partial class MercenaryModule
         }
 
         // 2. Flat Added Damage from gear, quivers, rings, amulets, gloves, supports, skill stats, Battlemage, and Flame Link
+        var ignite = MonsterIgnites.Settings.None;
+        var bleed = MonsterIgnites.Settings.None;
+        var poison = MonsterPoisons.Settings.None;
         if (!damage.IsZero)
         {
             foreach (var type in DamageTypes.ConversionOrder)
@@ -911,6 +927,29 @@ public sealed partial class MercenaryModule
                     .AddGain(DamageType.Lightning, DamageType.Chaos, eleAsChaos);
             }
 
+            if (target is not null)
+            {
+                string ailmentHand = isSpell ? "spell" : useOffHand ? "off_hand" : "main_hand";
+                var context = new AilmentPanelStats.Context(ailmentHand, isSpell, isMelee)
+                    { WeaponStats = effect == 1087 ? hand?.LocalStats : null };
+                int AilmentStat(uint key) => key == Stat.CriticalAilmentDotMultiplierPlus
+                    ? ActorScale.Saturate((long)Get(key) + 50) : Get(key);
+                var rows = AilmentPanelStats.Compute(context, damage, conversion, AilmentStat);
+                if (Get(Stat.DealNoElementalDamage) == 0 && Get(Stat.ApplyScorchInsteadOfIgnite) == 0)
+                    ignite = MonsterIgnites.Settings.From(rows, ailmentHand, AilmentStat);
+                if (isAttack && !baseAttack.Secondary)
+                    bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
+                if (effect == 1087 && isAttack && !baseAttack.Secondary)
+                {
+                    poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, hand?.LocalStats);
+                    poison = poison with
+                    {
+                        Seconds = poison.Seconds * Get(Stat.BaseSkillEffectDuration) / (1000 * Ailments.PoisonDurationSeconds),
+                        Chance = ActorScale.Saturate((long)Get(Stat.BaseChanceToPoisonOnHitPct)
+                            + Get(Stat.ChanceToPoisonOnHitWithAttacksPct)),
+                    };
+                }
+            }
             damage = damage.Convert(conversion);
 
             int nonChaosAsChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);
@@ -1106,6 +1145,9 @@ public sealed partial class MercenaryModule
                 speedMore *= Math.Max(0.2, 1.0 + Get(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100.0);
             }
         }
+        if (!isTrapOrMine && !catalog.IsWarcry(effect) && player.Companion is { } companion
+            && now < companion.WarcryOnslaughtUntil && Get(Stat.CurrentlyHasOnslaught) == 0)
+            speedInc += 20;
         double scaledSeconds = Math.Clamp(baseSec / Math.Max(0.2, 1.0 + speedInc / 100.0) / Math.Max(0.2, speedMore), 0.15, 4.0);
 
         // 6. Area, Projectiles, Penetration, Crit, & Special Support Modifiers
@@ -1206,6 +1248,10 @@ public sealed partial class MercenaryModule
             IgnoreEvasion: rt,
             IgnorePhysicalReduction: ignorePhys,
             CannotInflictAilments: Get(Stat.CannotInflictStatusAilments) != 0,
+            Ignite: ignite,
+            Bleed: bleed,
+            Poison: poison,
+            WeaponLocal: isAttack && !baseAttack.Secondary ? hand?.LocalStats : null,
             WitherChancePct: Get(Stat.WitheredOnHitChancePct),
             CoverInAshChancePct: Get(Stat.CoverInAshOnHitPct),
             CrushChancePct: Get(Stat.ChanceToCrushOnHitPct),
@@ -1258,7 +1304,7 @@ public sealed partial class MercenaryModule
             ExpireCompanionAllyBuffsLocked(player, comp, now, ref allyStatRefresh);
 
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
-            bool lifeChanged = StepCompanionResourcesLocked(comp, now, elapsed);
+            bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             if (comp.ShieldPool.Current != comp.LastSentEs)
@@ -1275,11 +1321,14 @@ public sealed partial class MercenaryModule
             }
 
             // 3. Non-curse aura sharing (scaled by Bestowed Knighthood) + Blasphemy curse auras
-            if (comp.SharedAuras.Length > 0 && player.Companion is { } ac && ac.EntityId == comp.EntityId)
-                SyncCompanionSharedAuras(player, ac, comp.SharedAuras, now, scaleByLuminary: true);
+            if ((comp.SharedAuras.Length > 0 || comp.SmiteAura is not null)
+                && player.Companion is { } ac && ac.EntityId == comp.EntityId)
+                PublishCompanionAuras(player, comp, ac, now);
             if (now - comp.LastAuraSync >= 0.25)
             {
                 comp.LastAuraSync = now;
+                if (player.Companion is { } currentCompanion && currentCompanion.EntityId == comp.EntityId)
+                    global::Game.ExpireCompanionChargesLocked(player.Area, currentCompanion, now);
                 if (SyncReceivedAurasLocked(player, comp)) auraRefreshKey = comp.Mercenary.Key;
             }
             bool grace = InGracePeriod(player);
@@ -1714,7 +1763,7 @@ public sealed partial class MercenaryModule
         return launchedProjectile;
     }
 
-    static bool StepCompanionResourcesLocked(CompanionRuntime comp, double now, double elapsed)
+    static bool StepCompanionResourcesLocked(Player player, CompanionRuntime comp, double now, double elapsed)
     {
         if (elapsed <= 0) return false;
         var m = comp.Monster;
@@ -1724,6 +1773,8 @@ public sealed partial class MercenaryModule
         double regenPctPerMin = m.Effects[Stat.LifeRegenerationRatePerMinutePct];
         double regenFlatPerMin = m.Effects[Stat.BaseLifeRegenerationRatePerMinute];
         healing += elapsed * (m.MaxLife * regenPctPerMin / 6000.0 + regenFlatPerMin / 60.0);
+        if (comp.Mercenary.IsPermanent && m.Life < m.MaxLife && m.Effects[Stat.NoLifeRegeneration] == 0)
+            healing += elapsed * global::Game.CompanionLifeRegeneration(player, m, now);
 
         // Out-of-combat mercenary regeneration (4s without taking damage)
         if (m.Life < m.MaxLife && now - comp.LastDamagedAt >= OutOfCombatDelaySeconds)
@@ -2727,23 +2778,33 @@ public sealed partial class MercenaryModule
         if (catalog.IsWarcry(effect))
         {
             var here = m.Walk.Position(now);
-            int enemyCount = 0;
+            int power = 0;
             if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
             {
                 foreach (var (_, enemy) in player.Area.MonstersNear(here, 45))
                 {
-                    if (!MinionMayTarget(enemy)) continue;
-                    enemyCount++;
+                    if (!MinionMayTarget(enemy) || Dist(here, enemy.Walk.Position(now)) > 45) continue;
+                    power += WarcryPower(enemy.Rarity);
                     TryApplyCompanionTauntLocked(player, ac, enemy, now, extraChancePct: 100);
                 }
             }
-            if (enemyCount > 0 && catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
-                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Endurance, now, Math.Min(3, enemyCount));
+            if (effect == 4836)
+                GrantInspiringCryLocked(player, comp.EntityId, use.Stats, here, 45, now, duration);
+            if (catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                int additional = use.Stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges);
+                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Endurance, now, power / 5 + additional,
+                    allowFriendly: true);
+            }
         }
 
         // Rally charge skills (MassFrenzy / MassPower)
-        if (use.RallyCharge is ChargeType rally)
-            GrantMonsterChargeLocked(player.Area, comp.EntityId, m, rally, now, Math.Max(1, use.RallyCount));
+        if (use.RallyCharge is ChargeType rally && use.RallyCount > 0)
+        {
+            GrantMonsterChargeLocked(player.Area, comp.EntityId, m, rally, now, use.RallyCount, allowFriendly: true);
+            GrantNearbyChargesLocked(player, m.Walk.Position(now), now, 45,
+                new(rally, use.RallyCount, catalog.EffectId(effect) ?? "mercenary rally"), includeOwner: true);
+        }
     }
 
     void ExecuteCompanionCurseLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
@@ -3156,11 +3217,12 @@ public sealed partial class MercenaryModule
                 projectile: isProjectile,
                 baseCritPermyriad: offence.BaseCritPermyriad,
                 penetration: offence.Penetration,
-                hitCode: out byte hitCode,
+                hitCode: out byte hitCode, blocked: out _,
                 cannotCrit: offence.CannotCrit,
                 ignoreEvasion: offence.IgnoreEvasion,
                 ignorePhysicalReduction: offence.IgnorePhysicalReduction,
-                cannotInflictAilments: offence.CannotInflictAilments);
+                cannotInflictAilments: offence.CannotInflictAilments, ignite: offence.Ignite,
+                weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison);
             code = hitCode;
         }
         finally
@@ -3192,11 +3254,43 @@ public sealed partial class MercenaryModule
                         player.Area.Buffs.Set(targetId, global::BuffRows.Spec(debuff.Row, comp.EntityId, debuff.Stats, debuff.Seconds));
             }
 
+            if (offence.Attack.Effect is int effect && SkillsFor(player).EffectId(effect) == "SmiteMercenary"
+                && player.Companion is { IsPermanent: true } ownerCompanion && ownerCompanion.EntityId == comp.EntityId)
+                StartCompanionSmiteAura(player, comp, ownerCompanion, effect, now);
             OnCompanionHitEnemyLocked(player, comp, target, now);
             if (player.Companion is { } activeComp && activeComp.EntityId == comp.EntityId)
                 ReleaseCompanionIntuitiveLinkLocked(player, activeComp, to, now);
         }
         return hit;
+    }
+
+    static void StartCompanionSmiteAura(Player player, CompanionRuntime comp, ActiveCompanion companion, int effect, double now)
+    {
+        var (_, stats, _, _) = GolemData.Skill(SkillsFor(player), effect, comp.Monster.Level);
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+            comp.Computed.StatValues.GetValueOrDefault, Get, SkillDurationModifiers.Kinds.Buff);
+        if (seconds <= 0) return;
+        int min = Get(Stat.MinimumAddedLightningDamageFromSkill), max = Get(Stat.MaximumAddedLightningDamageFromSkill);
+        int shock = Get(Stat.BaseChanceToShockPctFromSkill);
+        comp.SmiteAura = new("Smite", 1171, AuraCatalog.BaseRadius,
+            [(Stat.AttackMinimumAddedLightningDamage, min), (Stat.AttackMaximumAddedLightningDamage, max),
+             (Stat.SpellMinimumAddedLightningDamage, min), (Stat.SpellMaximumAddedLightningDamage, max),
+             (Stat.BaseChanceToShockPct, shock)])
+        {
+            BuffValues = [0, (uint)shock, (uint)min, (uint)max, 0, 0, 0, 0, 0, 0],
+            OwnAuraEffectPct = comp.Computed.StatValues.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPct)
+                + comp.Computed.StatValues.GetValueOrDefault(Stat.AuraEffectPlusPct),
+        };
+        comp.SmiteAuraUntil = now + seconds;
+        PublishCompanionAuras(player, comp, companion, now);
+    }
+
+    static void PublishCompanionAuras(Player player, CompanionRuntime comp, ActiveCompanion companion, double now)
+    {
+        if (now >= comp.SmiteAuraUntil) comp.SmiteAura = null;
+        SyncCompanionSharedAuras(player, companion,
+            comp.SmiteAura is { } smite ? [.. comp.SharedAuras, smite] : comp.SharedAuras, now);
     }
 
     static void OnCompanionHitEnemyLocked(Player player, CompanionRuntime comp, SpawnedMonster target, double now)

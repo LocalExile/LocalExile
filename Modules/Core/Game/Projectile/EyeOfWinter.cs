@@ -53,14 +53,23 @@ public static partial class Game
             CannotChain = true,
             CannotSplit = true,
             CannotFork = true,
-            CannotReturn = true,
+            CannotReturn = effect != "EyeOfWinter" || child.CannotReturn,
+            Returns = child.Returns,
+            ReturnChancePercent = child.ReturnChancePercent,
+            ReturnSpeedMultiplier = child.ReturnSpeedMultiplier,
+            Range = Math.Min(SystemSettings.Default.ProjectileMaximumRangeCells,
+                get(Stat.ProjectileMaximumRangeOverride) is > 0 and var range ? range : int.MaxValue),
+            ReturnOvershoot = 0,
             Lifetime = travelOnly ? interval * count + 1 : ProjectileRuntime.Time(2),
             TravelEmission = finalOnly ? null : new(child, Radial: true, Interval: interval)
                 { TravelGroups = travelOnly ? count : null },
             EndEmission = travelOnly ? null : new(child, Radial: true)
             {
                 EndReasons = new HashSet<ProjectileEndReason>
-                    { ProjectileEndReason.Distance, ProjectileEndReason.Lifetime, ProjectileEndReason.Terrain },
+                    {
+                        ProjectileEndReason.Distance, ProjectileEndReason.Lifetime,
+                        ProjectileEndReason.Terrain, ProjectileEndReason.Returned,
+                    },
                 Waves = [.. Enumerable.Range(0, count).Select(i => (i * fast, 1))],
             },
         };

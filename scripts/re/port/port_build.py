@@ -21,6 +21,7 @@ import collections
 import os
 import re
 import shutil
+from pathlib import Path
 import sqlite3
 import struct
 import sys
@@ -217,7 +218,7 @@ def port_index(src, dst, dm, unresolved, build_note):
         m = re.search(r"rip ([+-]) (0x[0-9a-f]+)", ins[3]) if ins else None
         return dm._rip_target(ins[0], ins[1], ins[3]) if m else None
 
-    src_refs = dict(((r, (f, t)) for r, f, t in sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    src_refs = dict(((r, (f, t)) for r, f, t in sqlite3.connect(Path(src).resolve().as_uri() + "?mode=ro", uri=True)
                      .execute("select rowid, from_addr, to_addr from datarefs")))
     fixes = []
     for r, (f, t) in src_refs.items():
@@ -233,7 +234,7 @@ def port_index(src, dst, dm, unresolved, build_note):
     log(f"index datarefs: {len(fixes)} targets read from the new build's own instructions")
     # A string's text can change at the same place: the build number, and the per-compile hash in anonymous-namespace
     # names (?A0x...). Where the old text is exactly the old build's bytes, the new build's bytes there replace it.
-    old_rows = dict(((r, (a, ty, v)) for r, a, ty, v in sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    old_rows = dict(((r, (a, ty, v)) for r, a, ty, v in sqlite3.connect(Path(src).resolve().as_uri() + "?mode=ro", uri=True)
                      .execute("select rowid, addr, type, value from strings")))
     texts = []
     for r, a, ty, v in c.execute("select rowid, addr, type, value from strings").fetchall():
@@ -272,7 +273,7 @@ def main():
         print("different code layout: this build needs a port (tooling.md section 11), not port_build.py")
         return 1
     os.makedirs(dst, exist_ok=True)
-    idx = sqlite3.connect(f"file:{os.path.join(src, 'index.sqlite')}?mode=ro", uri=True)
+    idx = sqlite3.connect(Path(src, "index.sqlite").resolve().as_uri() + "?mode=ro", uri=True)
     functions = [(int(a, 16), int(s or 0)) for a, s in idx.execute("select addr,size from functions") if int(s or 0) > 0]
     idx.close()
     log(f"mapping data from {len(functions)} functions")

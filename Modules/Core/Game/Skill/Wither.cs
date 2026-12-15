@@ -43,7 +43,7 @@ static partial class Game
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.WorldHidden || monster.Invulnerable
                 || ArenaHazards.Untargetable(player, monster)
                 || Dist(centre, monster.Walk.Position(now)) > radius) continue;
-            ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, totem ? null : player.Id, null, applyResistances: true);
+            ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, totem ? null : player.Id, null, applyResistances: true, reflectTo: totem ? null : player);
             if (hinderSeconds <= 0 || slow == 0 || monster.Effects[Stat.ImmuneToHinder] != 0
                 || monster.Effects[Stat.YouCannotBeHindered] != 0) continue;
             int pct = (int)Math.Clamp(Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
@@ -53,6 +53,7 @@ static partial class Game
             int same = hinders.FindIndex(h => h.Pct == pct);
             if (same < 0) hinders.Add((until, pct));
             else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
+            RecordHinderRegeneration(monster, now, until, Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct));
             RecordHinderChaosTakenLocked(monster, now, hinderSeconds, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
             monster.PresentationChanged?.Invoke();
         }

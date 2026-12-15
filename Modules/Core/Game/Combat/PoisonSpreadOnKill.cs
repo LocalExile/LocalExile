@@ -103,14 +103,16 @@ public static partial class Game
     /// poison (<see cref="SpreadPoisonSeconds"/>) to the living enemies around it. Bino's Kitchen Knife reaches every
     /// enemy within 3 metres of it and the player and living allies within 3 metres regenerate Life for that time;
     /// Master Toxicist (while any flask effect runs) reaches the enemies within 1.5 metres of their own body. One spread
-    /// per kill: the knife's wider one covers the passive's. A spread poison can spread again from its own kill.</summary>
+    /// per kill, in the union of the active sources' reach. A spread poison can spread again from its own kill.</summary>
     public static void SpreadPoisonOnKill(KillContext kill)
     {
         var player = kill.Player;
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !kill.PlayerKill) return;
         var sources = StatSourceValues(player);
         bool bino = sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesOnKill) > 0;
-        if (!bino && !(sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesDuringFlaskEffect) > 0 && AnyFlaskEffect(player))) return;
+        bool masterToxicist = sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesDuringFlaskEffect) > 0
+            && AnyFlaskEffect(player);
+        if (!bino && !masterToxicist) return;
         bool regenerates = bino && sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyAlliesAs200LifeRegenerationPerSecondOnKill) > 0;
         var dead = kill.Monster;
         int spread = 0;
@@ -123,8 +125,9 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? chillPlayerStats = null;
         foreach (var (mid, m) in player.Area.Monsters)
         {
-            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile
-                || Dist(m.Walk.Position(now), kill.At) > (bino ? PoisonSpreadRadius : DuringFlaskSpreadReach(m))) continue;
+            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile) continue;
+            int reach = Math.Max(bino ? PoisonSpreadRadius : 0, masterToxicist ? DuringFlaskSpreadReach(m) : 0);
+            if (Dist(m.Walk.Position(now), kill.At) > reach) continue;
             if (m.Effects[Stat.CannotBePoisoned] != 0) continue;
             int avoid = m.Effects[Stat.AvoidPoisonPct];
             if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) continue;

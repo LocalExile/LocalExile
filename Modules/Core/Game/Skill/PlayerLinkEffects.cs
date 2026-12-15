@@ -9,7 +9,7 @@ public static partial class Game
         int RecoverOnBlock = 0, int StunThreshold = 0, int SoulTaken = 0, int Intercept = 0, int FullLifeDamage = 0,
         bool RedirectCurses = false, int? LifeLeechRate = null);
 
-    sealed record LinkedPeerFlask(Player Caster, GameArea Area, ushort Buff, ushort? Extra, double Until,
+    sealed record LinkedPeerFlask(Player Caster, GameArea Area, ushort Buff, ushort? Extra, double Started, double Until,
         IReadOnlyList<UtilityFlasks.Source> Stats, ushort Row, ushort ExtraRow);
 
     static readonly RuleTable<Player, List<LinkedPeerFlask>> LinkedPeerFlasks = new();
@@ -178,15 +178,26 @@ public static partial class Game
                 list.RemoveAt(i);
                 (replaced ??= []).Add(old);
             }
-            list.Add(new(caster, area, buff, extra, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
+            list.Add(new(caster, area, buff, extra, now, now + seconds, stats, utility.BuffRow, utility.Extra?.BuffRow ?? 0));
         }
         if (replaced is not null)
+        {
+            var progress = peer.UtilityFlaskEffects.SelfDamage;
+            double through = progress.Through;
+            if (!double.IsNaN(through) && peer.PlayerLife > 0
+                && PlayerStat(peer, Stat.ChaosDamagePerMinuteWhileAffectedByFlask) > 0)
+            {
+                foreach (var old in replaced)
+                    if (ReferenceEquals(old.Area, peer.Area))
+                        progress.CoverFlaskInterval(Math.Max(through, old.Started), Math.Min(now, old.Until));
+            }
             foreach (var old in replaced)
             {
                 old.Area.Buffs.Clear(peer.Id, old.Row, old.Caster.Id, tag: old.Buff);
                 if (old.Extra is ushort oldExtra)
                     old.Area.Buffs.Clear(peer.Id, old.ExtraRow, old.Caster.Id, tag: oldExtra);
             }
+        }
         area.Buffs.Set(peer.Id, new(utility.BuffRow, caster.Id, U68: duration, Tag: buff));
         if (utility.Extra is { } x && extra is ushort e)
             area.Buffs.Set(peer.Id, new(x.BuffRow, caster.Id, U68: duration, Tag: e));
@@ -196,6 +207,7 @@ public static partial class Game
     static void ExpireLinkedPeerFlasksLocked(Player peer, double now)
     {
         if (!LinkedPeerFlasks.TryGetValue(peer, out var list)) return;
+        AccrueUtilityFlaskDamage(peer, now);
         List<LinkedPeerFlask>? expired = null;
         bool empty;
         lock (list)
@@ -237,6 +249,22 @@ public static partial class Game
                 flask.Area.Buffs.Clear(peer.Id, flask.ExtraRow, flask.Caster.Id, tag: extra);
         }
         if (snapshot.Length > 0) PlayerStatBuffsChanged(peer);
+    }
+
+    static bool HasLinkedPeerFlasks(Player peer) => LinkedPeerFlasks.TryGetValue(peer, out _);
+
+    static void CoverLinkedPeerFlasks(Player peer, double from, double now, UtilityFlasks.Effects.DamageProgress progress)
+    {
+        if (peer.PlayerLife == 0 || !LinkedPeerFlasks.TryGetValue(peer, out var list)) return;
+        lock (list)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                var flask = list[i];
+                if (ReferenceEquals(flask.Area, peer.Area))
+                    progress.CoverFlaskInterval(Math.Max(from, flask.Started), Math.Min(now, flask.Until));
+            }
+        }
     }
 
     static IEnumerable<UtilityFlasks.Source> LinkedPeerFlaskSources(Player peer)

@@ -8,14 +8,15 @@ public static class EvasionKeystones
 {
     public static int Rating(int evasion, bool projectile, bool melee, IReadOnlyDictionary<uint, int> stats) =>
         stats.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 ? 0
-        : stats.GetValueOrDefault(Stat.KeystoneProjectileEvasion) == 0 ? evasion
+        : stats.GetValueOrDefault(Stat.KeystoneProjectileEvasion) == 0
+            || stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) != 0 ? evasion
         : projectile ? evasion * 2
         : melee ? (int)(evasion * 0.75)
         : evasion;
 
     public static int Rating(int evasion, bool projectile, bool melee, Func<uint, int> get) =>
         get(Stat.KeystoneUnwaveringStance) != 0 ? 0
-        : get(Stat.KeystoneProjectileEvasion) == 0 ? evasion
+        : get(Stat.KeystoneProjectileEvasion) == 0 || get(Stat.KeystoneVoranasAdaption) != 0 ? evasion
         : projectile ? evasion * 2
         : melee ? (int)(evasion * 0.75)
         : evasion;

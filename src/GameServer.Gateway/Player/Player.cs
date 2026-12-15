@@ -29,6 +29,29 @@ public sealed record PendingTransfer(ushort Area, ulong Instance, bool New, bool
 
     /// <summary>How the player leaves, sent in 0x27 (<c>InstanceTransfer.Transition*</c>): an exit (0) unless set.</summary>
     public byte TransitionType { get; init; }
+
+    /// <summary>The loading screen 0x2b4 shows (1-based <c>LoadingScreenOverrides</c> row, 0 = the area's own).</summary>
+    public ushort LoadingScreen { get; init; }
+
+    /// <summary>With <see cref="New"/>: the new instance plays the level of another instance of the same area
+    /// (<see cref="InstanceCopy"/>).</summary>
+    public InstanceCopy? CopyOf { get; init; }
+
+    /// <summary>With <see cref="New"/>: the new instance holds the one the player leaves (<see cref="InstanceState.Holds"/>),
+    /// which then stays at least as long, so the player can come back to it from the new one.</summary>
+    public bool HoldsPrevious { get; init; }
+}
+
+/// <summary>A new instance that copies <paramref name="Source"/>'s level: its area stats, display stats, league category
+/// and terrain plugin states are taken from the source instead of being composed again, and with the source's 0x1d
+/// <paramref name="Seed"/> (<c>Player.Seed</c> of a player in it) as the transfer's seed it generates the same layout.
+/// The transfer is to the source's area; without its own <see cref="PendingTransfer.Map"/> it keeps the source's map run,
+/// whose level is part of the layout. It fails when Auth does not give a new instance at that seed.
+/// <see cref="ExtraStats"/> are added to (summed with) the copy's area stats, 0x1d's first list, but not to its level
+/// generation, so they must be stats the level generator does not read.</summary>
+public sealed record InstanceCopy(InstanceState Source, uint Seed)
+{
+    public IReadOnlyDictionary<uint, int>? ExtraStats { get; init; }
 }
 
 // A monster this connection spawned: label for /mobs, the server's estimate of its walk, and its AI state.
@@ -402,6 +425,8 @@ public sealed class NpcSale(SpawnedNpc npc, uint mine, uint theirs)
 public sealed class OpenShop(SpawnedNpc npc, Dictionary<uint, (uint Tab, InventoryItem Item)> items)
 {
     public string? StockKey { get; init; }
+    public Func<Player, uint, bool>? PayResource { get; init; }
+    public Func<Player, Task>? RefreshBalance { get; init; }
     public Dictionary<uint, Guid> Finite { get; init; } = [];
     public SpawnedNpc Npc { get; } = npc;
 
@@ -536,6 +561,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// them": your modifiers do not apply), so it carries no <c>is_player_minion</c> stat, takes no minion modifier, is
     /// not in <see cref="PlayerMinions"/> and counts towards no minion limit.</summary>
     public bool AlliedFighter;
+    /// <summary>Optional target boundary for an allied fighter stationed at an encounter object.</summary>
+    public ((int X, int Y) At, double Radius)? AlliedCombatAnchor;
     /// <summary>An allied companion bound to a player (distinct from summoned minions and shrine allies).</summary>
     public bool IsAlliedCompanion;
     /// <summary>True when this allied companion is a permanent follower (eligible for permanent-companion passives and links).</summary>
@@ -1011,7 +1038,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A Devour-supported killing blow recovered its life/mana: the kill consumes the corpse and removes its object.
     // Set by the hit, read by the kill.
     public bool DevourCorpse;
-    public int DevourSoulChancePerPower;
+    public int DevourSoulChancePerPower, DevourLife, DevourMana;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
     public double NextLifeThresholdSoulAt = double.NegativeInfinity;
@@ -1168,6 +1195,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public uint EntityId { get; } = entityId;
     public SpawnedMonster Monster { get; } = monster;
     public bool IsPermanent { get; } = isPermanent;
+    public double WarcryOnslaughtUntil { get; set; } = double.NegativeInfinity;
 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }
@@ -1178,6 +1206,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <summary>Synchronous hit/diversion damage handler invoked inside a locked combat frame; returns actual life
     /// damage taken by the companion.</summary>
     public Func<Player, int, double, int>? ApplyDamageLocked { get; init; }
+    public Action<Player, uint>? RecoverEnergyShieldLocked { get; init; }
 
     /// <summary>Optional typed damage handler taking <c>bypassEnergyShield</c> (e.g. Chaos damage) inside a locked
     /// combat frame; returns actual life damage taken.</summary>
@@ -2058,6 +2087,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public ((int X, int Y) Aim, double At)? LastLockstepChannelAim;
     /// <summary>The instance this connection is in (its number), for a portal back to it.</summary>
     public ulong InstanceNumber { get; init; }
+    /// <summary>When Auth created that instance (Unix ms). A reused number has another time.</summary>
+    public long InstanceCreated { get; init; }
     /// <summary>Arrive at this cell instead of the spawn (back through a town portal).</summary>
     public (int X, int Y)? ArriveAt;
     /// <summary>Where ReturnPortal leads: 0 the hideout (a map's own portal, or a Portal Scroll's in a map), else a town's
