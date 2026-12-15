@@ -286,6 +286,11 @@ public static partial class Game
         }
         if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } guardian && MonsterOnLowLife(guardian))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
+        if (golem.Monster is { Life: > 0 } fighter && fighter.Life == fighter.MaxLife)
+        {
+            AddStat(Stat.BaseEvasionRating, GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife));
+            AddStat(Stat.BaseMovementVelocityPlusPct, GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife));
+        }
         if (HearsWhispers(golem, now))
         {
             AddStat(Stat.IsCrazy, 1);
@@ -1236,6 +1241,9 @@ public static partial class Game
                 || (Stats.Name(p.Key) ?? "").Contains("golem", StringComparison.Ordinal)
                 || (Stats.Name(p.Key) ?? "").Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
+        if (GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife) != 0
+            || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0)
+            hash.Add(golem.Monster is { Life: > 0 } full && full.Life == full.MaxLife);
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0)
