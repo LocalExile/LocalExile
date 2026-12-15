@@ -46,16 +46,26 @@ public static partial class Game
     internal static void ItemCursesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> hitStats,
         double now, bool mayTriggerMark = true, Random? random = null)
     {
-        if ((!target.HasCurses || !target.Curses.HasActive(now))
-            && hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies) is > 0 and var enfeebleChance
-            && GameServer.Core.World.RandomRolls.Chance(enfeebleChance, 100, random ?? AreaRng(player)))
-            ApplyItemCurseLocked(player, target, "Enfeeble", 1, now, hitStats);
+        TryItemEnfeebleOnHitLocked(player, target, hitStats, now, random ?? AreaRng(player));
         ItemHexesOnHitLocked(player, target, hitStats, now);
         ApplyUniqueCurseOnHitPctLocked(player, target, hitStats, now, random);
         if (mayTriggerMark && !ItemEffectRules.Enabled)
             TryTriggeredAssassinsMarkLocked(player, target, hitStats.GetValueOrDefault(Stat.CurseOnHitLevelAssassinsMark),
                 now, hitStats, "AssassinsMarkTriggered");
     }
+
+    static void TryItemEnfeebleOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> hitStats,
+        double now, Random random, uint? casterId = null)
+    {
+        if (target.HasCurses && target.Curses.HasActive(now)) return;
+        int chance = hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies);
+        if (!GameServer.Core.World.RandomRolls.Chance(chance, 100, random)) return;
+        const string effect = "Enfeeble";
+        var stats = ItemCurseStats(SkillsFor(player), effect, 1);
+        if (stats.Count != 0)
+            ApplyCurseDataLocked(player, target, 0, effect, stats, now, false, hitStats, casterId: casterId);
+    }
+
 
     static void ItemCursesOnBlockLocked(Player player, SpawnedMonster attacker, double now,
         IReadOnlyDictionary<uint, int> stats, bool spell, bool projectile, bool melee)

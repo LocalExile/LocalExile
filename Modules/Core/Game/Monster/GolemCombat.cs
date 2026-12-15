@@ -1291,7 +1291,11 @@ public static partial class Game
                 StealMonsterChargesOnHitLocked(player, target, now, Golem(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random, g);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
                 Golem(Stat.CurseOnHitPctTemporalChains), random, g.Id);
-            if (g.Definition.Kind == "AnimatedGuardian") ItemHexesOnHitLocked(player, target, effects.Stats, now, g.Id);
+            if (g.Definition.Kind == "AnimatedGuardian")
+            {
+                TryItemEnfeebleOnHitLocked(player, target, effects.Stats, now, random, g.Id);
+                ItemHexesOnHitLocked(player, target, effects.Stats, now, g.Id);
+            }
             WitherOnHitLocked(target, Golem, now, random);
             if (g.Definition.Kind == VoidSpawnFamily
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
