@@ -9,8 +9,8 @@ namespace GameServer.Modules.Sanctum;
 ///   <c>0x44</c> Relic Altar (<c>RelicAtlar</c>), <c>0x45</c> Sanctum Map (<c>SanctumMapWindow</c>),
 ///   <c>0x46</c> Relic Locker (<c>RelicStorage</c>), <c>0x48</c> Relic Crafting Altar (<c>RelicCraftingAtlar</c>).
 /// - <c>S->C 0x02c9</c> ruleset data for <c>SanctumRules</c> (133), <c>SanctumAirlockRules</c> (134), and <c>SanctumHubRules</c> (142):
-///   Aureus, Resolve/MaxResolve/Inspiration, 17-byte PersistentEffects bitmask, DeferredRewards list, RoomCleared, Defeat,
-///   and the full 8-stage branching Floor Map (<c>ReadSanctumFloorFull</c> at <c>0x141fd0dc0</c>).
+///   Aureus, Resolve/MaxResolve/Inspiration, 17-byte PersistentEffects bitmask, DeferredRewards list, RoomCleared,
+///   RunEndedSummary, and the full 8-stage branching Floor Map (<c>ReadSanctumFloorFull</c> at <c>0x141fd0dc0</c>).
 /// - <c>C->S 0x02ca</c> ruleset actions: <c>StartFloor</c>, <c>MakeRoomChoice(roomRow)</c>, <c>LeaveSanctum</c>,
 ///   <c>AbandonSanctum</c>, <c>ExitAfterDefeat</c>, <c>MakeSelection</c>.
 /// </summary>
@@ -19,6 +19,11 @@ public static class SanctumWire
     // S->C 0x007b OpenUi kinds (screen table 0x142fd89f0 f2 field).
     public const byte UiRelicAltar = 0x44;
     public const byte UiSanctumMap = 0x45;
+
+    /// <summary>C-&gt;S 0x0106 (3.30 0x010d): Ctrl+click quick-move of a Forbidden Tome or Relic into/out of the Relic Altar.</summary>
+    public const ushort RelicAltarQuickMoveId = 0x0106;
+    /// <summary>Owner token recorded in <c>Player.ModuleWindow</c> while the Relic Altar UI is open.</summary>
+    public const string RelicAltarWindow = "sanctum-relic-altar";
 
     // C->S 0x02ca opcodes (decoded from ClientSanctumHub / ClientSanctumAirlock / ClientSanctum lambdas).
     public const byte OpHubStartFloor = 0x00;
@@ -36,9 +41,40 @@ public static class SanctumWire
         Send(player, InstanceWaypoints.OpenUi(UiRelicAltar, objectId), "0x007b open RelicAltar (0x44)");
 
     /// <summary>
+    /// Mode 0 on <c>SanctumHubRules</c> (handler <c>0x141759740</c>): <c>u8 0</c>, then the target airlock area's
+    /// <c>WorldAreas.HASH16</c> (<c>u16 LE</c>, e.g. <c>0xd663</c> SanctumFoyer_1_1). Retail sends this on starting or
+    /// continuing a run at the hub; the client resolves <c>SanctumAirlocks.dat</c> from it.
+    /// </summary>
+    public static Task SendHubAirlock(Player player, ushort airlockAreaHash)
+    {
+        if (SanctumTables.SanctumHubRulesRow is not { } row) return Task.CompletedTask;
+        var w = new BlobWriter().U8(0).U16(airlockAreaHash);
+        return Send(player, InstanceRulesets.Data(row, w.ToArray()),
+            $"0x02c9 SanctumHub mode 0 target airlock 0x{airlockAreaHash:x4}");
+    }
+
+    /// <summary>The airlock the hub hands off to for <paramref name="run"/>: the current floor and its door count
+    /// (the next floor's first room choices once the floor boss is cleared).</summary>
+    public static ushort? TargetAirlockHash(SanctumRun run)
+    {
+        int floor = Math.Clamp(run.CurrentFloor, 0, SanctumRun.FloorCount - 1);
+        var choices = run.NextRoomChoices();
+        if (choices.Count == 0 && run.CurrentRoomCleared && floor + 1 < SanctumRun.FloorCount)
+        {
+            floor++;
+            choices = run.Floors.Count > floor && run.Floors[floor].Stages.Count > 0
+                ? run.Floors[floor].Stages[0]
+                : [];
+        }
+        int doors = Math.Clamp(choices.Count, 1, 3);
+        return SanctumTables.AirlockAreaHash(floor, doors) ?? SanctumTables.AirlockAreaHash(floor);
+    }
+
+    /// <summary>
     /// Mode 1 (handler <c>0x141758b10</c>): u16 → ruleset <c>+0x158</c>, then u16 → <c>+0x15c</c>. The HUD gold counter
-    /// under the Resolve bar (<c>0x14062e160</c>) prints <c>[+0x158] "(+" [+0x15c] ")"</c>: the FIRST field is the total
-    /// Aureus and the second is the "(+N)" gain (here: Aureus collected in the current room).
+    /// under the Resolve bar (<c>0x14062e160</c>) prints <c>[+0x158] "(+" [+0x15c] ")"</c>: the FIRST field is the
+    /// banked/spendable Aureus and the second is the pending Aureus collected in the current room (settled once on room
+    /// clear).
     /// </summary>
     public static Task SendAureus(Player player, byte rulesetRow, int aureus, int roomAureus = 0)
     {
@@ -81,6 +117,24 @@ public static class SanctumWire
             $"0x02c9 Sanctum mode 4 ({rows.Count} deferred rewards)");
     }
 
+    /// <summary>Mode 7 (<c>0x141758b10</c>): adds one <c>SanctumDeferredRewards</c> row and plays its native toast.</summary>
+    public static Task SendAddDeferredReward(Player player, byte rulesetRow, int row)
+    {
+        if (row < 0 || row > byte.MaxValue) return Task.CompletedTask;
+        var w = new BlobWriter().U8(7).U8((byte)row);
+        return Send(player, InstanceRulesets.Data(rulesetRow, w.ToArray()),
+            $"0x02c9 Sanctum mode 7 add deferred reward {row}");
+    }
+
+    /// <summary>Mode 8 (<c>0x141758b10</c>): removes one deferred reward row from the client's active list.</summary>
+    public static Task SendRemoveDeferredReward(Player player, byte rulesetRow, int row)
+    {
+        if (row < 0 || row > byte.MaxValue) return Task.CompletedTask;
+        var w = new BlobWriter().U8(8).U8((byte)row);
+        return Send(player, InstanceRulesets.Data(rulesetRow, w.ToArray()),
+            $"0x02c9 Sanctum mode 8 remove deferred reward {row}");
+    }
+
     /// <summary>Mode 5: notifies the client of a newly gained Boon or Affliction (shows the native toast popup when <paramref name="showToast"/> is true).</summary>
     public static Task SendAddEffect(Player player, byte rulesetRow, int effectRow, bool showToast = true)
     {
@@ -114,56 +168,88 @@ public static class SanctumWire
     }
 
     /// <summary>
-    /// Mode 12 (handler <c>0x14175a360</c>): u8 → ruleset <c>+0x290</c>, u8 → <c>+0x294</c>, sets <c>+0x298</c> = 1 and a
-    /// 2 s timer. The "Sanctum Run Failed" death panel (<c>0x14063ee10</c>) prints its "In Room {N} of …" line only while
-    /// <c>+0x298</c> is set: floor = <c>+0x294 &gt;&gt; 3</c> (SanctumFloors.Summary), room = <c>(+0x294 &amp; 7) + 1</c>.
-    /// The first byte replaces the handler's default 2, which is kept.
+    /// Mode 12 (handler <c>0x14175a360</c>): u8 reason → ruleset <c>+0x290</c>, u8 where → <c>+0x294</c>, sets
+    /// <c>+0x298</c> = 1 and a 2 s timer. The "Sanctum Run Failed" death panel (<c>0x14063ee10</c>) prints its
+    /// "In Room {N} of …" line only while <c>+0x298</c> is set: floor = <c>+0x294 &gt;&gt; 3</c>
+    /// (SanctumFloors.Summary), room = <c>(+0x294 &amp; 7) + 1</c>. Retail sends reason <c>0</c> on 0-Resolve defeat
+    /// and does not emit mode 10 alongside it.
     /// </summary>
-    public static Task SendRunEndedSummary(Player player, SanctumRun run)
+    public static Task SendRunEndedSummary(Player player, SanctumRun run) =>
+        SendRunEndedSummary(player, run, reason: 0);
+
+    public static Task SendRunEndedSummary(Player player, SanctumRun run, byte reason)
     {
         if (SanctumTables.SanctumRulesRow is not { } row) return Task.CompletedTask;
         int floor = Math.Clamp(run.CurrentFloor, 0, SanctumRun.FloorCount - 1);
         int stage = Math.Clamp(run.CurrentStage, 0, SanctumRun.StagesPerFloor - 1);
         byte where = (byte)(floor * SanctumRun.StagesPerFloor + stage);
-        return Send(player, InstanceRulesets.Data(row, [12, 2, where]),
-            $"0x02c9 Sanctum mode 12 run ended (floor {floor + 1}, room {stage + 1})");
+        return Send(player, InstanceRulesets.Data(row, [12, reason, where]),
+            $"0x02c9 Sanctum mode 12 run ended (reason {reason}, floor {floor + 1}, room {stage + 1})");
     }
 
     public const byte OpMakeSelection = 0x02;
     public const byte SelectionMerchant = 0, SelectionPact = 1, SelectionOffer = 2;
 
-    /// <summary>One choice of a selection window: its Aureus price and the rows it shows.</summary>
-    public sealed record SelectionEntry(int Price, IReadOnlyList<int> DeferredRewardRows, IReadOnlyList<int> EffectRows,
-        IReadOnlyList<int>? SecondEffectRows = null, int DisplayOverride = -1);
+    /// <summary>One Mod record shown by a selection entry (<c>0x142436e50</c>): Mods.dat HASH16 then compact values.</summary>
+    public sealed record SelectionRecord(ushort ModHash, IReadOnlyList<int> Values);
+
+    /// <summary>One choice of a selection window: its Aureus price, display fields, and the rows it shows.</summary>
+    public sealed record SelectionEntry(
+        int Price,
+        IReadOnlyList<int> DeferredRewardRows,
+        IReadOnlyList<int> EffectRows,
+        IReadOnlyList<int>? SecondEffectRows = null,
+        int DisplayOverride = -1)
+    {
+        public int PricePct { get; init; }
+        public int ResolveHeal { get; init; }
+        public int InspirationHeal { get; init; }
+        public IReadOnlyList<SelectionRecord>? Records { get; init; }
+    }
 
     /// <summary>
     /// Mode 13 (handler <c>0x14175a360</c> → reader <c>0x141fcffd0</c>): opens the HUD's Sanctum vendor frame
     /// (HUD +0x948, <c>Open</c> <c>0x140648540</c>) on the choices it carries. Wire:
     /// <c>u32 key (non-zero), u8 flag, u8 kind (0 Merchant, 1 Pact, 2 Offer), u32 picks (0 none, else n + 1), u8 count,
-    /// count × entry</c>. Entry (<c>0x141fcf500</c>): u32 price (+0), u32 price % (+8), five u32, u8[4], u8[4], u8 n +
-    /// n × SanctumDeferredRewards row, u8 n + n × SanctumPersistentEffects row (the shown Boon), u8 n + n × effect row,
-    /// u8 n + n × record (none sent), u8 SanctumSelectionDisplayOverride row + 1 (0 none). The Merchant slot prints
-    /// <c>price × (100 + %) / 100</c>. With picks = 1 the frame closes after a confirm. The confirm (Merchant Purchase /
-    /// Offer Confirm / Pact Accept) sends C→S 0x2ca <c>02, u32 key, u8 slot index</c>.
+    /// count × entry</c>. The flag is <c>1</c> on Boss Room Treasure offers. Entry
+    /// (<c>0x141fcf500</c>): u32 price (+0), u32 price % (+8), two u32, u32 Resolve heal (+16), u32 Inspiration heal
+    /// (+20), u32, u8[4], u8[4], u8 n + n × SanctumDeferredRewards row, u8 n + n × SanctumPersistentEffects row (the
+    /// shown Boon), u8 n + n × effect row, u8 n + n × Mod record (Mods.dat HASH16 + compact stat values), u8
+    /// SanctumSelectionDisplayOverride row + 1 (0 none). The Merchant slot prints <c>price × (100 + %) / 100</c>.
+    /// With picks = 1 the frame closes after a confirm. The confirm (Merchant Purchase / Offer Confirm / Pact Accept)
+    /// sends C→S 0x2ca <c>02, u32 key, u8 slot index</c>.
     /// </summary>
-    public static Task SendSelection(Player player, uint key, byte kind, int? picks, IReadOnlyList<SelectionEntry> entries)
+    public static Task SendSelection(Player player, uint key, byte kind, int? picks, IReadOnlyList<SelectionEntry> entries) =>
+        SendSelection(player, key, kind, picks, entries, flag: 0);
+
+    public static Task SendSelection(Player player, uint key, byte kind, int? picks, IReadOnlyList<SelectionEntry> entries,
+        byte flag)
     {
         if (SanctumTables.SanctumRulesRow is not { } row || key == 0) return Task.CompletedTask;
-        var w = new BlobWriter().U8(13).U32(key).U8(0).U8(kind)
+        var w = new BlobWriter().U8(13).U32(key).U8(flag).U8(kind)
             .U32(picks is int p ? (uint)(p + 1) : 0u)
             .U8((byte)Math.Min(entries.Count, byte.MaxValue));
         foreach (var e in entries.Take(byte.MaxValue))
         {
-            w.U32((uint)Math.Max(0, e.Price)).U32(0).U32(0).U32(0).U32(0).U32(0).U32(0);
+            w.U32((uint)Math.Max(0, e.Price)).U32((uint)e.PricePct)
+                .U32(0).U32(0)
+                .U32((uint)Math.Max(0, e.ResolveHeal)).U32((uint)Math.Max(0, e.InspirationHeal))
+                .U32(0);
             w.U8(0).U8(0).U8(0).U8(0).U8(0).U8(0).U8(0).U8(0);
             WriteRows(w, e.DeferredRewardRows);
             WriteRows(w, e.EffectRows);
             WriteRows(w, e.SecondEffectRows ?? []);
-            w.U8(0); // records
+            var records = e.Records ?? [];
+            w.U8((byte)Math.Min(records.Count, byte.MaxValue));
+            foreach (var rec in records.Take(byte.MaxValue))
+            {
+                w.U16(rec.ModHash);
+                foreach (int value in rec.Values) w.CompactI(value);
+            }
             w.U8((byte)(e.DisplayOverride + 1)); // SanctumSelectionDisplayOverride row + 1 (0 none)
         }
         return Send(player, InstanceRulesets.Data(row, w.ToArray()),
-            $"0x02c9 Sanctum mode 13 selection (key 0x{key:x}, kind {kind}, {entries.Count} choice(s))");
+            $"0x02c9 Sanctum mode 13 selection (key 0x{key:x}, kind {kind}, flag {flag}, {entries.Count} choice(s))");
     }
 
     static void WriteRows(BlobWriter w, IReadOnlyList<int> rows)
@@ -209,7 +295,6 @@ public static class SanctumWire
             return;
         }
 
-        bool inFoyer = SanctumTables.IsSanctumFoyerArea(player.Layout.Hash);
         byte? airlockOrRunRow = SanctumTables.UsesAirlockRules(player.Layout.Hash) ? SanctumTables.SanctumAirlockRulesRow : SanctumTables.SanctumRulesRow;
 
         if (airlockOrRunRow is { } row)
@@ -221,24 +306,20 @@ public static class SanctumWire
             await Send(player, InstanceRulesets.Data(row, w.ToArray()),
                 $"0x02c9 Sanctum mode 14 floor map (ruleset {row}, floor={run.CurrentFloor + 1}, stage={run.CurrentStage}, choose=True)");
         }
-
-        if (inFoyer && SanctumTables.SanctumHubRulesRow is { } hubRow)
-        {
-            var hw = new BlobWriter().U8(1);
-            WriteFloorFull(hw, run);
-            await Send(player, InstanceRulesets.Data(hubRow, hw.ToArray()),
-                $"0x02c9 SanctumHub mode 1 floor map (floor={run.CurrentFloor + 1})");
-        }
     }
 
     /// <summary>Pushes all native HUD values (Aureus, Resolve/MaxResolve/Inspiration, Boons/Afflictions bitmask, Deferred Rewards) to the client.</summary>
     public static async Task SyncCombatHud(Player player, SanctumRun run, bool includeFloorMap = false, bool canChooseNextRoom = false)
     {
-        bool airlockRules = SanctumTables.UsesAirlockRules(player.Layout.Hash);
-        byte? row = airlockRules ? SanctumTables.SanctumAirlockRulesRow : SanctumTables.SanctumRulesRow;
-        if (row is not { } r) return;
+        // The Foyer and floor airlocks run ClientSanctumAirlock (ruleset 134): never send combat modes 0-4 there.
+        if (SanctumTables.UsesAirlockRules(player.Layout.Hash))
+        {
+            if (includeFloorMap) await SyncFloorMap(player, run, canChooseNextRoom);
+            return;
+        }
+        if (SanctumTables.SanctumRulesRow is not { } r) return;
 
-        await SendAureus(player, r, run.Aureus, airlockRules ? 0 : run.RoomAureus);
+        await SendAureus(player, r, run.Aureus, run.RoomAureus);
         await SendResolve(player, r, run.Resolve, run.MaxResolve, run.Inspiration);
         await SendEffectsBitmask(player, r, run.ActiveEffectRows);
         await SendDeferredRewards(player, r, run);
@@ -253,7 +334,8 @@ public static class SanctumWire
         w.U16((ushort)Math.Clamp(run.Resolve, 0, ushort.MaxValue));
         w.U16((ushort)Math.Clamp(run.MaxResolve, 0, ushort.MaxValue));
         w.U16((ushort)Math.Clamp(run.Inspiration, 0, ushort.MaxValue));
-        w.U32(0); // optional uint32 (+0x48): 0 = nullopt
+        // ReadSanctumFloorFull reads the optional Aureus as (value - 1); 0 is nullopt. Capture sends live banked Aureus + 1.
+        w.U32((uint)Math.Max(0, run.Aureus) + 1);
         WriteEffectsBitmask(w, run.ActiveEffectRows);
         WriteDeferredRewardRows(w, CollectDeferredRewardRows(run));
     }
@@ -305,61 +387,100 @@ public static class SanctumWire
 
         // Room details list (ReadSanctumRoomsList 0x141fd0b60): u8 blindFlags, u8 count, then (stage, row, ReadSanctumRoom).
         // blindFlags = 0: client reads all fields directly (0 = hidden/none, row + 1 = 1-based DAT row).
-        w.U8(0);
-        int totalRooms = 0;
-        foreach (var col in floor.Stages) totalRooms += col.Count;
-        w.U8((byte)Math.Clamp(totalRooms, 0, byte.MaxValue));
-
+        // Retail sends only the sparse visible set: visited rooms (state 1), the current next-room choices (state 0) and
+        // the floor boss (state 0); unrevealed future rooms stay in the graph but have no detail record.
         bool hideAll = run.HasEffect("AfflictionHideRoomAll") || run.HasHideRoomAll;
         bool hideEnc = run.HasEffect("AfflictionHideRoomEncounter");
         bool hideRew = run.HasEffect("AfflictionHideRoomReward");
         bool hideAff = run.HasEffect("AfflictionHideRoomAffliction");
-        // At floor start (stage -1) the first stage plus the view range shows, matching the generator's initial reveal.
-        int visibleStage = floorIdx == run.CurrentFloor
-            ? (run.CurrentStage < 0 ? 0 : run.CurrentStage) + SanctumCombat.RoomsAheadVisible(run)
-            : int.MaxValue;
+        int ahead = hideAll ? 0 : SanctumCombat.RoomsAheadVisible(run);
 
-        int written = 0;
-        for (int s = 0; s < floor.Stages.Count && written < 255; s++)
+        var visible = new HashSet<(int Stage, int Row)>();
+        void AddVisible(int s, int r)
         {
-            var col = floor.Stages[s];
-            for (int r = 0; r < col.Count && written < 255; r++)
+            if (s >= 0 && s < floor.Stages.Count && r >= 0 && r < floor.Stages[s].Count)
+                visible.Add((s, r));
+        }
+        for (int s = 0; s < floor.Stages.Count; s++)
+            for (int r = 0; r < floor.Stages[s].Count; r++)
+                if (floor.Stages[s][r].Visited) AddVisible(s, r);
+
+        if (ahead > 0 && floorIdx == Math.Clamp(run.CurrentFloor, 0, Math.Max(0, run.Floors.Count - 1)))
+        {
+            var frontier = new List<(int Stage, int Row)>();
+            if (run.CurrentStage < 0)
             {
-                var node = col[r];
-                w.U8((byte)s);
-                w.U8((byte)r);
-                w.U8(0); // [r15+0x31] room state flag (0 when blindFlags == 0)
-
-                // Visited rooms always show; others follow the view range and the "unknown on the Sanctum Map" Afflictions.
-                bool showRoom = node.Visited || (node.Revealed && !hideAll && s <= visibleStage);
-                bool showEnc = showRoom && (node.Visited || !hideEnc);
-                bool showRew = showRoom && (node.Visited || !hideRew);
-                bool showAff = showRoom && (node.Visited || !hideAff);
-                byte enc1 = showEnc && node.EncounterRoomRow >= 0 && node.EncounterRoomRow < 254
-                    ? (byte)(node.EncounterRoomRow + 1)
-                    : (byte)0;
-                byte rew1 = showRew && node.RewardRoomRow >= 0 && node.RewardRoomRow < 254
-                    ? (byte)(node.RewardRoomRow + 1)
-                    : (byte)0;
-                w.U8(enc1);
-                w.U8(rew1);
-
-                // 3 Deferred Reward Category slots (Now, End of Floor, End of Sanctum) — 1-based into SanctumDeferredRewardCategories.dat.
-                for (int d = 0; d < 3; d++)
-                {
-                    int catRow = showRew && node.DeferredCategoryRows is not null && d < node.DeferredCategoryRows.Length
-                        ? node.DeferredCategoryRows[d]
-                        : -1;
-                    w.U8(catRow >= 0 && catRow < 254 ? (byte)(catRow + 1) : (byte)0);
-                }
-
-                // Room Affliction (u16 LE, 1-based into SanctumPersistentEffects.dat, 0 = none).
-                ushort aff1 = showAff && node.AfflictionRow is { } ar && ar >= 0
-                    ? (ushort)(ar + 1)
-                    : (ushort)0;
-                w.U16(aff1);
-                written++;
+                if (floor.Stages.Count > 0)
+                    for (int r = 0; r < floor.Stages[0].Count; r++)
+                    {
+                        frontier.Add((0, r));
+                        AddVisible(0, r);
+                    }
             }
+            else if (run.CurrentNode() is { } cur)
+            {
+                frontier.Add((run.CurrentStage, run.CurrentRow));
+            }
+            for (int layer = 0; layer < ahead && frontier.Count > 0; layer++)
+            {
+                var next = new List<(int Stage, int Row)>();
+                foreach (var (s, r) in frontier)
+                {
+                    if (s < 0 || s >= floor.Stages.Count || r < 0 || r >= floor.Stages[s].Count) continue;
+                    int ns = s + 1;
+                    if (ns >= floor.Stages.Count) continue;
+                    foreach (int nr in floor.Stages[s][r].NextRowIndices)
+                        if (nr >= 0 && nr < floor.Stages[ns].Count && visible.Add((ns, nr)))
+                            next.Add((ns, nr));
+                }
+                frontier = next;
+            }
+        }
+        // The floor boss stays visible on every floor map.
+        if (floor.Stages.Count > 0)
+            for (int r = 0; r < floor.Stages[^1].Count; r++)
+                visible.Add((floor.Stages.Count - 1, r));
+
+        var details = new List<(int Stage, int Row, SanctumRun.RoomNode Node)>();
+        for (int s = 0; s < floor.Stages.Count; s++)
+            for (int r = 0; r < floor.Stages[s].Count; r++)
+                if (visible.Contains((s, r)) && details.Count < byte.MaxValue)
+                    details.Add((s, r, floor.Stages[s][r]));
+
+        w.U8(0);
+        w.U8((byte)details.Count);
+        foreach (var (s, r, node) in details)
+        {
+            w.U8((byte)s);
+            w.U8((byte)r);
+            w.U8(node.Visited ? (byte)1 : (byte)0); // [r15+0x31] room state flag: 1 on visited rooms
+
+            bool showEnc = node.Visited || !hideEnc;
+            bool showRew = node.Visited || !hideRew;
+            bool showAff = node.Visited || !hideAff;
+            byte enc1 = showEnc && node.EncounterRoomRow >= 0 && node.EncounterRoomRow < 254
+                ? (byte)(node.EncounterRoomRow + 1)
+                : (byte)0;
+            byte rew1 = showRew && node.RewardRoomRow >= 0 && node.RewardRoomRow < 254
+                ? (byte)(node.RewardRoomRow + 1)
+                : (byte)0;
+            w.U8(enc1);
+            w.U8(rew1);
+
+            // 3 Deferred Reward Category slots (Now, End of Floor, End of Sanctum) — 1-based into SanctumDeferredRewardCategories.dat.
+            for (int d = 0; d < 3; d++)
+            {
+                int catRow = showRew && node.DeferredCategoryRows is not null && d < node.DeferredCategoryRows.Length
+                    ? node.DeferredCategoryRows[d]
+                    : -1;
+                w.U8(catRow >= 0 && catRow < 254 ? (byte)(catRow + 1) : (byte)0);
+            }
+
+            // Room Affliction (u16 LE, 1-based into SanctumPersistentEffects.dat, 0 = none).
+            ushort aff1 = showAff && node.AfflictionRow is { } ar && ar >= 0
+                ? (ushort)(ar + 1)
+                : (ushort)0;
+            w.U16(aff1);
         }
     }
 

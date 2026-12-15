@@ -312,7 +312,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Empty arenas and stranded survivors no longer hold the next altar locked (offline checks, live retest pending).
   Ritual excludes managed Harbinger actors from capture and revival.
   Docs: [league encounters](../docs/game/league-encounters.md).
-- Forbidden Sanctum: Foyer (Relic Altar and Locker, slot unlocks by league flag), 4 floors with airlocks and the
+- Forbidden Sanctum: Foyer (Relic Altar Ctrl+click, Locker, slot unlocks), 4 floors with airlocks/hub handoff and the
   Sanctum Map, Lycia (two halves, transformation) and Beyond, the final reward room (Gilded Font), Resolve/Inspiration/
   Aegis, fountains, Merchant, Offer (now/floor/Sanctum)/Pact windows, every Boon/Affliction/Pact
   (`SanctumPersistentEffects`), and room hazards (server-run approximations of the `.arm` hazards). Unique Relic rules

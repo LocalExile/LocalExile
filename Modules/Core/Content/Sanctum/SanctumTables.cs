@@ -196,6 +196,10 @@ public static class SanctumTables
     /// e.g. CurrencyRegalOrb4), which the Offer window shows as "Receive {Count}x {currency} right now".</summary>
     public sealed record NowRewardInfo(int Row, string Id, int RewardCategoryRow, int StackCount);
     public static IReadOnlyList<NowRewardInfo> NowRewards { get; private set; } = [];
+    /// <summary>Merchant Relic offer display overrides: <c>BaseItemTypes.Id</c> → <c>SanctumSelectionDisplayOverride</c> row.</summary>
+    public static IReadOnlyDictionary<string, int> RelicPurchaseOverrides { get; private set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Relic Altar 5×4 grid slots (<c>RelicInventoryLayout</c>): (x, y) → required LeagueQuestFlag id.</summary>
+    public static IReadOnlyDictionary<(int X, int Y), int> RelicAltarCellFlags { get; private set; } = new Dictionary<(int X, int Y), int>();
 
     public static ushort? TerrainPluginId { get; private set; }
     public static byte? SanctumRulesRow { get; private set; }
@@ -526,17 +530,35 @@ public static class SanctumTables
         }
         DeferredRewards = rewards;
 
-        // Retail's "right now" pool: the display overrides that name a currency (an item, a count and its category).
+        // Retail's "right now" pool: the display overrides that name a currency (an item, a count and its category),
+        // and the Merchant Relic purchase overrides (PurchaseRelic* rows with Item pointing to SanctumRelic*).
         var now = new List<NowRewardInfo>();
+        var relicOverrides = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var overrides = ClientTables.TableOrEmpty("SanctumSelectionDisplayOverride");
         for (int r = 0; r < overrides.Count; r++)
         {
             var row = overrides[r];
+            if (row.IntOrNull("Item") is int itemRow && baseByRow.TryGetValue(itemRow, out var itemBaseId)
+                && itemBaseId.StartsWith("Metadata/Items/Relics/SanctumRelic", StringComparison.OrdinalIgnoreCase))
+            {
+                relicOverrides.TryAdd(itemBaseId, r);
+            }
             if (row.IntOrNull("RewardCategory") is not int category || row.IntOrNull("Count") is not int count || count <= 0) continue;
             if (!cats.ContainsKey(category)) continue;
             now.Add(new NowRewardInfo(r, row.TextOrNull("Id") ?? "", category, count));
         }
         NowRewards = now;
+        RelicPurchaseOverrides = relicOverrides;
+
+        var cellFlags = new Dictionary<(int X, int Y), int>();
+        var layout = ClientTables.TableOrEmpty("RelicInventoryLayout");
+        for (int r = 0; r < layout.Count; r++)
+        {
+            var row = layout[r];
+            if (row.IntOrNull("__col0") is int x && row.IntOrNull("__col1") is int y && row.IntOrNull("__col2") is int flag)
+                cellFlags[(x, y)] = flag;
+        }
+        RelicAltarCellFlags = cellFlags;
     }
 
     static void LoadLifeScaling()

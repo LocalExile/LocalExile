@@ -762,3 +762,11 @@ Common damage/experience stay at the exported zero values. The client's dynamic 
 runtime values, so these non-toughness coefficients are not presented as exported retail values. Opening logs say so.
 Primal rewards use the existing level-aware currency pool and its weights. Colour speed and native more area/critical
 chance enter existing monster-kit inputs once; ordinary drop, co-op and retained-monster paths own the results.
+
+## Forbidden Sanctum
+
+The Foyer hands off to the floor airlock with `SanctumHubRules` mode 0 (`u16 LE` target airlock hash), and airlocks
+receive the floor map as mode 14 (presence flag 1) rather than combat modes. Combat floor maps list only visited rooms
+(state flag 1), current next choices and the boss. Room Aureus stays pending until one settlement on room clear;
+selection windows carry price percent, heal amounts and records and refresh after each pick; 0-Resolve defeat ends with
+mode 12 reason 0 without mode 10.
