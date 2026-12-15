@@ -530,8 +530,8 @@ public static partial class Game
         double ailmentTakenFactor = Math.Max(0, 1 + ((effects[Stat.UnaffectedByShock] == 0
             ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
             + m.Ailments.ChillDamageTakenPct(now)) / 100d);
-        if (attack.Spell && !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
-            && RandomRolls.Chance(suppression, 100, random))
+        if (!blocked && suppression > 0 && attack.Spell && !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
+            && DamageModel.Suppresses(suppression, random, lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0))
         {
             int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
             suppressionFactor -= prevented / 100d;
