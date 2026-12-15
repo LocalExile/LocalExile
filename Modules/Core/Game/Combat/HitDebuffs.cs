@@ -756,7 +756,8 @@ public static partial class Game
             : NearbyExposureOn(m, type);
         foreach (var ((t, magnitude), until) in m.Exposures)
             if (t == type && until > now) strongest = Math.Min(strongest, magnitude);
-        return strongest != 0 && m.Effects[Stat.ImmuneToExposure] != 0 ? 0 : strongest;
+        if (strongest == 0 || m.Effects[Stat.ImmuneToExposure] != 0) return 0;
+        return ActorScale.Saturate((long)strongest * (100L + SunscaldEffect(m, now)) / 100);
     }
 
     // Its Exposure of this type ended (EnemyDebuffsTick: it ran out, or it or the player died).

@@ -1651,6 +1651,7 @@ public static partial class Game
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
             AdvanceUtilityFlasks(player, updates);
+            await AdvanceMonsterFlaskDrain(player, updates.Schedule.Now(player));
             await PublishFlaskChanges(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;
             if (ConsumePendingFlaskVaalSouls(player))
@@ -1816,7 +1817,8 @@ public static partial class Game
                 bool trackManaWaiver = player.BladefallTrarthus is { Ended: false, PaysLife: false };
                 var manaRestrictions = player.UtilityFlaskEffects;
                 (life, mana, ended) = AdvanceFlaskRecovery(player, last, now, trackManaWaiver, out double waivedManaSeconds,
-                    RecoveryStat, manaRestrictions.TracksManaRecoveryRestrictions ? manaRestrictions : null);
+                    RecoveryStat, manaRestrictions.TracksManaRecoveryRestrictions ? manaRestrictions : null,
+                    RecoveryStat(Stat.ChaosDamagePerMinuteWhileAffectedByFlask));
                 last = now;
                 lifeBefore = player.PlayerLife; lifeMarkedBefore = player.Frames.Area?.Life.LifeChanged(player) ?? true;
                 manaBefore = player.PlayerMana;
@@ -1831,6 +1833,7 @@ public static partial class Game
                     DissolutionOfTheFlesh.Reset(player);
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out _, out _, ref deactivatedTinctures);
                     ClearPlayerDecay(player);
+                    ClearUtilityFlaskDamage(player, now);
                     ClearCorruptedBlood(player);
                     ClearEssenceAuraExposure(player);
                     ResetDotRounding(player);

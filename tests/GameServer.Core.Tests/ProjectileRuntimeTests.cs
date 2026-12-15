@@ -101,4 +101,33 @@ public class ProjectileRuntimeTests
         var keptEnd = Assert.Single(world.Events, e => e.Kind == ProjectileEventKind.End);
         Assert.Equal(20, keptEnd.Position.X, 4);
     }
+
+    [Fact]
+    public void Bounded_deceleration_arrives_at_range_and_rejects_stall_or_return()
+    {
+        var world = new Arena();
+        var runtime = new ProjectileRuntime(world);
+        double speed = 180, distance = 45;
+        var profile = new ProjectileProfile("voidshot")
+        {
+            Speed = speed,
+            Acceleration = -0.9 * speed * speed / (2 * distance),
+            Range = distance,
+            EndsAtAim = true,
+            DirectDamage = false,
+            CannotReturn = true,
+        };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => runtime.Release(Use(profile with { Acceleration = -speed * speed / (2 * distance) })));
+        Assert.Throws<ArgumentOutOfRangeException>(() => runtime.Release(Use(profile with { CannotReturn = false, Returns = true })));
+
+        runtime.Release(Use(profile, new(0, 0), new(distance, 0)));
+        double expectedSeconds = 2 * distance / (speed * (1 + Math.Sqrt(0.1)));
+        runtime.AdvanceTo(ProjectileRuntime.Time(expectedSeconds + 0.05));
+
+        var end = Assert.Single(world.Events, e => e.Kind == ProjectileEventKind.End);
+        Assert.Equal(ProjectileEndReason.Distance, end.Reason);
+        Assert.Equal(distance, end.Position.X, 3);
+        Assert.InRange(end.At / (double)ProjectileRuntime.QuantaPerSecond, expectedSeconds - 0.002, expectedSeconds + 0.002);
+    }
 }

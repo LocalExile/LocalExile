@@ -78,6 +78,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal Game.ElectrocutionSpec? Electrocution { get; init; }
     internal Game.VenomGyreCapture? VenomGyre { get; init; }
     internal Game.FusilladeCast? Fusillade { get; init; }
+    internal Action<(int X, int Y), double>? VoidShotArrival { get; init; }
     // Only the base settings can differ on a critical hit. Keep the two optional values and their
     // shared mastery percentages inline so copying a shot never allocates a separate Impale profile.
     readonly ImpaleStats.Settings impaleSettings, criticalImpaleSettings;

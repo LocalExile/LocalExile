@@ -12,8 +12,9 @@ static partial class QuestobjectsRules
     static readonly RuleTable<Player, BeaconView> BeaconViews = new();
     static readonly RuleTable<InstanceState, BeaconRun> BeaconRuns = new();
 
-    internal sealed class BeaconCart(GlyphQuest.Placement start, RailEscort walk)
+    internal sealed class BeaconCart(GlyphQuest.Placement start, RailEscort walk, double lastUpdate = 0)
     {
+        public double LastUpdate = lastUpdate;
         public readonly GlyphQuest.Placement Start = start;
         public readonly RailEscort Walk = walk;
         public bool Moving { get; private set; }

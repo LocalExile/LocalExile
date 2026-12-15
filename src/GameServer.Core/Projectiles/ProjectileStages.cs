@@ -138,25 +138,24 @@ public sealed partial class ProjectileRuntime
                 Aim = parent.Position + direction * child.Range };
             long delay = recipe.LaunchWindow > 0 ? i * recipe.LaunchWindow / child.Count : 0;
             if (delay > 0)
-                ScheduleChild(Now + delay, use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded, sharedChainTargets);
+                ScheduleChild(Now + delay, use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded, sharedChainTargets, i);
             else
-                EmitChild(use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded, sharedChainTargets);
+                EmitChild(use, parent.UseId, parent.ChildEmission, parent.Id, direction, parent.Distance, excluded, sharedChainTargets, i);
         }
         parent.EmissionNumber++;
     }
 
     // Keep the emission id, origin and distance from the launch. The parent may already be gone.
     void ScheduleChild(long at, ProjectileUse use, long useId, long emission, long parentId,
-        ProjectileVector direction, double distance, ProjectileActorKey? excluded, ProjectileChainTargets? sharedChainTargets) =>
-        Schedule(at, () => EmitChild(use, useId, emission, parentId, direction, distance, excluded, sharedChainTargets));
+        ProjectileVector direction, double distance, ProjectileActorKey? excluded, ProjectileChainTargets? sharedChainTargets, int index) =>
+        Schedule(at, () => EmitChild(use, useId, emission, parentId, direction, distance, excluded, sharedChainTargets, index));
 
     void EmitChild(ProjectileUse use, long useId, long emission, long parentId, ProjectileVector direction,
-        double distance, ProjectileActorKey? excluded, ProjectileChainTargets? sharedChainTargets)
+        double distance, ProjectileActorKey? excluded, ProjectileChainTargets? sharedChainTargets, int index)
     {
         var spawned = Spawn(use, useId, emission, parentId, use.Origin, direction,
-            sharedChainTargets: sharedChainTargets);
+            index: index, sharedChainTargets: sharedChainTargets, initialDistance: distance);
         if (excluded is { } target) spawned.TurnaroundTarget = target;
-        spawned.Distance = distance;
     }
 
     void TargetedHits(ProjectileEntity p, ProjectileActor primary, ProjectileTargetedRecipe recipe)

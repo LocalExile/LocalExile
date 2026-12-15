@@ -41,6 +41,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         internal (uint Mana, double Remaining) ReplicaKalisa { get; init; }
         internal (uint Mana, double Remaining) FoulbornKalisa { get; init; }
         public (uint Amount, double Remaining)[] DelayedHitLifeLoss { get; init; } = [];
+        internal WornGrantedSkills.Grant[] CraftedAspects { get; init; } = [];
         internal VaalTemptationState.Snapshot? Temptation { get; init; }
         internal int TawhanukuPaidSpells { get; init; }
     }
@@ -68,6 +69,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         Kalisa = Kalisa.Capture(at),
         ReplicaKalisa = ReplicaKalisa.Capture(at),
         FoulbornKalisa = FoulbornKalisa.Capture(at),
+        CraftedAspects = player is null ? [] : Game.CaptureCraftedAspects(player),
         Temptation = Temptation?.Capture(at),
         TawhanukuPaidSpells = TawhanukuPaidSpells,
     };
@@ -104,6 +106,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         if (TransferCheckpoint is { } snapshot)
         {
             TawhanukuPaidSpells = snapshot.TawhanukuPaidSpells;
+            if (player is not null) Game.RestoreCraftedAspects(player, snapshot.CraftedAspects);
             RestoreDelayedHitLifeLoss(snapshot, at);
             RestoreKalisa(snapshot, at);
         }
@@ -122,6 +125,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         if (player is not null && value.ChargeDegeneration is { } degeneration) Game.RestoreChargeDegeneration(player, degeneration, at);
         if (player is not null) Game.RestoreRecentHitLifeLoss(player, value.RecentHitLifeLoss, at);
         if (player is not null) Game.RestoreCatCycle(player, value.Cat);
+        if (player is not null) Game.RestoreCraftedAspects(player, value.CraftedAspects);
         RestoreDelayedHitLifeLoss(value, at);
         RestoreKalisa(value, at);
         RestoreTemptation(value.Temptation, at);

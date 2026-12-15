@@ -106,7 +106,10 @@ public static partial class Game
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
             bool prey = stats is not null && IsPrey(player, stats, targetId, t, now);
-            if (!prey && (d >= nearestPick || d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange)) continue;
+            if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) continue;
+            bool outside = m.AlliedCombatAnchor is null
+                && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);
+            if (!prey && (d >= nearestPick || outside)) continue;
             nearestPick = d;
             nearest = Dist(to, at);
             best = new(targetId, t, to, false, default);
@@ -176,7 +179,9 @@ public static partial class Game
             || !ReferenceEquals(self, m) || t.Dead || t.Life == 0 || !t.Hostile
             || !player.Area.Monsters.TryGetValue(targetId, out var current) || !ReferenceEquals(current, t)) return null;
         var at = m.Walk.Position(now);
-        if (checkReach && Dist(at, t.Walk.Position(now)) > MinionReach(a, t) + 2) return null;
+        var targetAt = t.Walk.Position(now);
+        if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
+        if (checkReach && Dist(at, targetAt) > MinionReach(a, t) + 2) return null;
         if (m.TemporarilyAllied && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
         {
             int hitAccuracy = accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
@@ -199,6 +204,8 @@ public static partial class Game
         if (supported is not null) MinionHitProfiles.TryGetValue(supported, out profile);
         int chieftainIncrease = player.Minions.OwnsSpiritChieftain(id, m)
             ? CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDamagePlusPct) : 0;
+        if (supported is not null && beast is not null)
+            addedFire = ImmolateAddedFire(player, beast.Own, t, now).Add(addedFire);
         DamagePacket offense = supported is not null
             ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(m, a, t, now, addedFire, chieftainIncrease);
         if (t.Rarity == MonsterRarity.Unique && m.Variety?.Id == "Metadata/Monsters/Masters/Einhar")
