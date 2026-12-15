@@ -93,7 +93,7 @@ public sealed class MonsterElementalAilments
         rate = Math.Max(.25, rate);
         for (int i = 0; i < effects.Count; i++)
             if (!effects[i].FixedGroundExpiry)
-                effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
+                effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, Math.Max(now, effects[i].From), expiryRate, rate) };
         expiryRate = rate;
     }
     // The strongest of each kind another enemy's proliferation puts on this one, set again on every AI tick.

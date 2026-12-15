@@ -22,12 +22,12 @@ public sealed class MonsterPoisons
         if (Quantities.HasOverrides)
             clamped = Math.Max(.25, Quantities.OfDouble("poison_set_expiry_rate", clamped, RateInputs, [rate]));
         for (int i = 0; i < active.Count; i++)
-            active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, now, expiryRate, clamped) };
+            active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, Math.Max(now, active[i].From), expiryRate, clamped) };
         // Each qualifying stack keeps its own deadline even after damage has advanced past it.
         if (lifeRegenerationBlocks is { } blocks)
             for (int i = 0; i < blocks.Count; i++)
                 if (blocks[i].Until > now)
-                    blocks[i] = (blocks[i].From, RecipientEffectTime.RetimedDeadline(blocks[i].Until, now, expiryRate, clamped));
+                    blocks[i] = (blocks[i].From, RecipientEffectTime.RetimedDeadline(blocks[i].Until, Math.Max(now, blocks[i].From), expiryRate, clamped));
         expiryRate = clamped;
     }
     /// <param name="WeaponChance">The attacking weapon's own local_poison_on_hit_% ("X% chance to Poison on Hit" on
