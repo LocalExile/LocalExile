@@ -13,6 +13,7 @@ public sealed class PlacedSkills
         // sacrificed life). Kept as a delegate so the Game module owns the hit/ailment calculation.
         public Func<long, DamageProfile>? NormalWithBaseChaos { get; init; }
         public Func<long, DamageProfile>? BlindedWithBaseChaos { get; init; }
+        public Func<bool, long, long, DamageProfile>? RecomputeProfile { get; init; }
     }
 
     public sealed record Placed(uint Id, ushort Skill, int Effect, (int X, int Y) At, bool Mine,

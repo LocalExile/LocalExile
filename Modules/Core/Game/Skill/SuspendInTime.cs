@@ -177,13 +177,15 @@ public static partial class Game
         void ReplayDelayedMirageHit((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SuspendedAreaSpell saved, (int X, int Y) at, int radius, SkillCriticalRoll critical, Func<bool> current,
             double damageMore, double hitAndAilmentMore, double hitMore = 1, double ailmentMore = 1,
-            Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onDirectHit = null)
+            Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onDirectHit = null,
+            int extraCriticalMultiplier = 0)
         {
             var contact = AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true,
                 sequence: 0xffff, radiusOverride: radius, damageMore: damageMore, criticalRoll: critical,
                 triggeredCurrent: current, scheduledSession: this, hitAndAilmentMore: hitAndAilmentMore,
                 hitMore: hitMore, ailmentMore: ailmentMore, suspendedSpell: saved,
-                targetFilter: targetFilter, onDirectHit: onDirectHit);
+                targetFilter: targetFilter, onDirectHit: onDirectHit,
+                extraCriticalMultiplier: extraCriticalMultiplier);
             if (!contact.IsCompleted) throw new InvalidOperationException("Scheduled suspended spell hit must not yield.");
             contact.GetAwaiter().GetResult();
         }

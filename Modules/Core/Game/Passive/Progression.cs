@@ -604,7 +604,7 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
+            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
@@ -2034,10 +2034,11 @@ public static partial class Game
         int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
     {
         internal int QuantityRevision { get; init; }
+        internal long ChargeEffectsRevision { get; init; }
         internal bool WeaponsDisabled { get; init; }
         internal (uint Main, uint Off) HandIds { get; init; }
         public bool Matches(StatSourcesKey o) =>
-            WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision &&
+            WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision && ChargeEffectsRevision == o.ChargeEffectsRevision &&
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
             && StatConditionsRevision == o.StatConditionsRevision
@@ -2068,6 +2069,7 @@ public static partial class Game
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
             : QuantityRevision != o.QuantityRevision ? "fx quantities"
+            : ChargeEffectsRevision != o.ChargeEffectsRevision ? "charge effects"
             : FxOverlayRevision != o.FxOverlayRevision ? "fx overlays"
             : StatConditionsRevision != o.StatConditionsRevision ? "stat conditions"
             : !ReferenceEquals(Catalog, o.Catalog) ? "item catalogue"

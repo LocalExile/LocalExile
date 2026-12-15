@@ -236,7 +236,9 @@ public static partial class Game
         player.Area.ActiveBleedMonsters.Add(id);
         if (playerOwned)
         {
-            InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate);
+            bool notChilledBefore = PreHitNotChilledLocked(target, now);
+            InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate,
+                countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
             if (target.Hostile)
                 player.RecentEvents.Record(StatConditions.BledEnemy, now);
             if (player.Pools.ChillsUnchilledEnemiesOnBleed
@@ -246,7 +248,7 @@ public static partial class Game
                 if (!MonsterElementalAilments.CannotInflict("chill", stats.GetValueOrDefault))
                     InflictedLocked(player, target, target.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 2, now,
                         stats.GetValueOrDefault, stat => target.Effects[stat]),
-                        countAsInflicted: true, playerStats: stats, recoverOnNewChill: ownHit ?? playerOwned);
+                        countAsInflicted: true, playerStats: stats, recoverOnNewChill: ownHit ?? playerOwned, wasNotChilledBefore: true);
             }
         }
         if (impaleToken != 0 && target.Hostile)

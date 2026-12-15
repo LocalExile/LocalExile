@@ -307,7 +307,9 @@ public static class GatewayProjectileSkillProfiles
                 => get(Stat.SparkNumOfAdditionalProjectiles),
             _ => 0
         };
-        int pierce = IsIceShot(effect) ? get(Stat.IceShotPiercePlus) : 0;
+        int pierce = IsIceShot(effect) ? get(Stat.IceShotPiercePlus)
+            : effect is "LancingSteel" or "LancingSteelAltX" ? get(Stat.PrimaryProjectileBaseTargetsToPiercePlus)
+            : 0;
         bool nova = effect switch
         {
             "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark" => get(Stat.SparkProjectilesNova) != 0,

@@ -66,6 +66,7 @@ public static partial class Game
                 + ConsecratedEnemyDamageTaken(player, target.ObjectId))
         };
         target.PresentationChanged?.Invoke();
+        player.RecentEvents.Record(StatConditions.TauntedEnemy, now);
         var stats = StatSourceValues(player);
         int life = stats.GetValueOrDefault(Stat.LifeGainedOnTauntingEnemy);
         if (life > 0 && !LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault))

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Collections.Concurrent;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -58,6 +59,10 @@ public sealed class RitualEncounter
         public readonly List<(string Path, MonsterRarity Rarity)> Credit = [];
         public readonly List<uint> Pools = [];
         public readonly List<(uint Pool, double At)> Faded = [];
+        /// <summary>Loot of this altar's run monsters, held until its run ends (<see cref="OnDrops"/>).</summary>
+        public readonly List<ItemDrops.Drop> HeldLoot = [];
+        /// <summary>True once <see cref="ReleaseHeldLoot"/> has drained <see cref="HeldLoot"/>, so late drops fall directly.</summary>
+        public bool LootReleased;
     }
 
     public sealed class Revived
@@ -156,14 +161,17 @@ public sealed class RitualEncounter
         public List<Revived> Revived = [];
         public readonly Dictionary<uint, (int Altar, string Path, MonsterRarity Rarity)> Tie = [];
         public readonly HashSet<uint> Mine = [];
+        /// <summary>Every monster spawned by an active altar run, mapped to that altar's index for loot holding.</summary>
+        public readonly ConcurrentDictionary<uint, int> MonsterAltar = new();
         public bool Done;
         public readonly SemaphoreSlim Gate = new(1, 1);
         public GameArea? Area;
     }
 
     readonly ConditionalWeakTable<InstanceState, State> _states = new();
+    volatile bool _unloaded;
 
-    public void Clear() => _states.Clear();
+    public void Clear() { _unloaded = true; _states.Clear(); }
 
     public bool IsActivePause(Player player) =>
         player.Instance is { } instance && _states.TryGetValue(instance, out var state) && Volatile.Read(ref state.Run) is not null;
@@ -1030,6 +1038,7 @@ public sealed class RitualEncounter
         var (x, y) = player.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? player.Layout.Near(at) : at;
         var ground = new WorldItemObject(x, y, item);
         uint id = player.Instance.Ground.Add(ground, player, shared: false);
+        if (id == 0) return;
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
             $"0x02bb Blood-filled Vessel 0x{id:x} from {source} at ({x}, {y})", wake: true, awaitBirth: false);
     }
@@ -1143,7 +1152,7 @@ public sealed class RitualEncounter
                 int row = daemon.Varieties[run.Rng.Next(daemon.Varieties.Count)];
                 if (row >= 0 && row < Monsters.All.Count && Monsters.All[row] is { Supported: true } variety
                     && RitualTables.IsMonsterType(variety)
-                    && await Spawn(player, state, row, MonsterRarity.Normal, c, mine: true, rune: altar.Rune) is uint monster and not 0)
+                    && await Spawn(player, state, row, MonsterRarity.Normal, c, mine: true, rune: altar.Rune, altar: run.Altar) is uint monster and not 0)
                 {
                     run.Alive[monster] = new Revived { Path = variety.Id, Rarity = MonsterRarity.Normal, N = 1 };
                     if (player.Area.Monsters.TryGetValue(monster, out var spawned)) run.AliveEntities[monster] = spawned;
@@ -1179,7 +1188,7 @@ public sealed class RitualEncounter
                     cell = Snap(layout, RitualTables.LocatorCell(altar.Cell, altar.Rotation, run.Order[(run.Next + i) % run.Order.Count]), run.Arena);
                 if (cell is not { } at || Monsters.Find(m.Path) is not { Supported: true } variety
                     || !variety.Id.Equals(m.Path, StringComparison.Ordinal)) continue;
-                uint id = await Spawn(player, state, variety.Row, m.Rarity, at, mine: true, rune: altar.Rune);
+                uint id = await Spawn(player, state, variety.Row, m.Rarity, at, mine: true, rune: altar.Rune, altar: run.Altar);
                 if (id == 0) continue;
                 wave.Ids.Add(id);
                 run.Alive[id] = m;
@@ -1358,6 +1367,7 @@ public sealed class RitualEncounter
         await SendWorldRemoval(player, altar.Light, $"0x2bd Ritual light 0x{altar.Light:x}");
         foreach (uint pool in altar.Pools.Concat(altar.Faded.Select(f => f.Pool)))
             await SendWorldRemoval(player, pool, $"0x2bd Ritual BloodPool 0x{pool:x}");
+        await ReleaseHeldLoot(player, altar);
         altar.Pools.Clear();
         altar.Faded.Clear();
         altar.Light = 0;
@@ -1395,7 +1405,58 @@ public sealed class RitualEncounter
 
     // ---- Monsters & Daemons --------------------------------------------------------------------------------------------
 
-    async Task<uint> Spawn(Player player, State state, int row, MonsterRarity rarity, (int X, int Y) cell, bool mine, RitualTables.Rune rune)
+    /// <summary>GameEvents.Drops: holds the loot of every monster spawned during an active Ritual run (revived wave
+    /// monsters, daemons and their summons) until that altar's run ends, when it drops stacked (<see cref="ReleaseHeldLoot"/>).
+    /// Pre-activation guards drop normally on kill so skipped altars never lose loot.</summary>
+    public void OnDrops(DropRoll drop)
+    {
+        var player = drop.Player;
+        if (_unloaded || Of(player) is not { } state) return;
+        if (!global::Game.TryGetMonsterOwner(player, drop.Monster, state.MonsterAltar, out int altar)) return;
+        if (altar < 0 || altar >= state.Altars.Count) return;
+        var target = state.Altars[altar];
+        if (target.State != Running || target.LootReleased) return;
+        drop.AddPlacing(drops =>
+        {
+            lock (target.HeldLoot)
+            {
+                if (_unloaded || target.LootReleased || target.State != Running) return;
+                target.HeldLoot.AddRange(drops);
+            }
+            drops.Clear();
+        });
+    }
+
+    async Task ReleaseHeldLoot(Player player, Altar altar)
+    {
+        List<ItemDrops.Drop> held;
+        lock (altar.HeldLoot)
+        {
+            altar.LootReleased = true;
+            held = [.. altar.HeldLoot];
+            altar.HeldLoot.Clear();
+        }
+        if (held.Count == 0 || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        var viewer = InstanceClients(player).FirstOrDefault(GameEvents.AllowsLoot) ?? player;
+        if (viewer.Instance is not { } instance) return;
+        var stacked = ItemDrops.Stacked(held);
+        int i = 0;
+        foreach (var drop in stacked)
+        {
+            double angle = i * 2.399963229728653, radius = 4 + Math.Sqrt(i) * 1.5;
+            (int X, int Y) near = ((int)Math.Round(altar.Cell.X + Math.Cos(angle) * radius),
+                (int)Math.Round(altar.Cell.Y + Math.Sin(angle) * radius));
+            var at = viewer.Layout.Validated(near);
+            var ground = new WorldItemObject(at.X, at.Y, drop.Item);
+            uint id = instance.Ground.Add(ground, viewer);
+            if (id != 0) await SendGroundItem(viewer, id, ground, "Ritual monster loot", justDropped: true);
+            i++;
+        }
+        Console.WriteLine($"[ritual] {held.Count} held item(s) dropped as {stacked.Count} stack(s) at ({altar.Cell.X}, {altar.Cell.Y})");
+    }
+
+    async Task<uint> Spawn(Player player, State state, int row, MonsterRarity rarity, (int X, int Y) cell, bool mine, RitualTables.Rune rune,
+        int altar = -1)
     {
         var all = Monsters.All;
         if (row < 0 || row >= all.Count || all[row] is not { Supported: true } variety)
@@ -1406,7 +1467,11 @@ public sealed class RitualEncounter
         if (!InMap(player.Layout, cell)) return 0;
         uint id = await SpawnMonster(player, variety, (byte)Math.Clamp(state.Level, 1, 100), rarity, cell.X, cell.Y, log: false,
             extraStats: rune.BuffStats is { Count: > 0 } stats ? stats : null, extraMods: state.ModSet);
-        if (id != 0 && mine) state.Mine.Add(id);
+        if (id != 0 && mine)
+        {
+            state.Mine.Add(id);
+            state.MonsterAltar[id] = altar >= 0 ? altar : state.Run?.Altar ?? 0;
+        }
         return id;
     }
 

@@ -812,6 +812,7 @@ public sealed class InstanceGround
         if (justDropped && !item.PlayerDropped && by is Player player)
         {
             item.Prepare(contents => preparedItems.GetValue(contents, original => GameEvents.PrepareGroundItem(player, original)));
+            if (GameEvents.ClaimGroundItem(player, item)) return 0;
             if (shared) allocation = GameEvents.AllocateGroundItem(player, item); // an owner-only drop is never held for another
         }
         lock (_items)

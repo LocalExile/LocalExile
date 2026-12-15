@@ -873,9 +873,10 @@ public static partial class Game
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
         (Dictionary<uint, int>? Stats, List<ushort>? Rows) auras = default;
+        long pilferedStolen = 0;
         if (!friendly)
         {
-            (mods, auras, _) = PrepareHostileMods(player, variety, level, rarity, mods, ref extraMods, packId, x, y, revivedFrom, freshMods);
+            (mods, auras, _) = PrepareHostileMods(player, variety, level, rarity, mods, ref extraMods, packId, x, y, revivedFrom, freshMods, out pilferedStolen);
         }
         else if (extraMods is not null)
         {
@@ -1378,6 +1379,8 @@ public static partial class Game
                 if (!friendly) ApplyPackLeaderMinionModsLocked(player.Area, added);
                 register?.Invoke(id);
             }
+            if (!friendly && rarity == MonsterRarity.Unique)
+                MapPilfering.TrackBoss(player, id, made, pilferedStolen);
             if (friendly && !instanceOwned) player.MinionOrigins[id] = new(type, monster, (ushort)variety.Row, level, rarity);
             else
             {
@@ -1402,8 +1405,9 @@ public static partial class Game
     static (MonsterModSet Mods, (Dictionary<uint, int>? Stats, List<ushort>? Rows) Auras, IReadOnlyList<ushort>? NewShrineRows)
         PrepareHostileMods(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
             MonsterModSet mods, ref MonsterModSet? extraMods, int packId, int x, int y,
-            MonsterModSet? revivedFrom, bool freshMods)
+            MonsterModSet? revivedFrom, bool freshMods, out long pilferedStolen)
     {
+        pilferedStolen = 0;
         if (MonsterSpeciesModsEnabled && !mods.SpeciesApplied)
         {
             bool isMap = MapDevices.IsMapArea(player.Layout.Hash);
@@ -1522,6 +1526,17 @@ public static partial class Game
             if (addDamage != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenDamageStat, addDamage);
             mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
         }
+        if (mapBoss)
+        {
+            if (HasAppliedSource(mods.AppliedSources, MapPilfering.AppliedSource))
+                pilferedStolen = -1;
+            else if (MapPilfering.SpawnEffects(player, variety, out pilferedStolen) is { Count: > 0 } pilferEffects)
+                mods = mods with
+                {
+                    Effects = mods.Effects.Combine(pilferEffects),
+                    AppliedSources = [.. mods.AppliedSources, MapPilfering.AppliedSource],
+                };
+        }
         return (mods, auras, newShrineRows);
     }
 
@@ -1539,7 +1554,7 @@ public static partial class Game
         var at = body.Walk.Position(now);
         MonsterModSet? extra = null;
         var (mods, auras, newShrineRows) = PrepareHostileMods(player, variety, body.Level, body.Rarity,
-            body.Mods, ref extra, body.PackId, at.X, at.Y, revivedFrom: null, freshMods: true);
+            body.Mods, ref extra, body.PackId, at.X, at.Y, revivedFrom: null, freshMods: true, out long pilferedStolen);
         mods = MonsterModEffects.WithHostileInnateAilmentPenalties(mods);
 
         int baseLife = Monsters.BaseLife(variety, body.Level) ?? 100;
@@ -1587,6 +1602,8 @@ public static partial class Game
             ApplyPackLeaderMinionModsLocked(player.Area, body);
             if (mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
                 MapWisps.Show(player, id, body);
+            if (body.Rarity == MonsterRarity.Unique)
+                MapPilfering.TrackBoss(player, id, body, pilferedStolen);
         }
 
         if (newShrineRows is { Count: > 0 })
