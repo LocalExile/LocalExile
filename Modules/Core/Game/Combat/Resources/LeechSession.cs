@@ -204,6 +204,20 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         return (int)Math.Clamp(2 * decimal.Truncate(limits.Resources[0].RatePermyriadPerMinute / 18_000), 0, int.MaxValue);
     }
 
+    // Only the next grant in this session uses a source-specific recovery rate. Consume it
+    // before any full-pool callbacks or reporting can create another grant under the same lock.
+    int nextGrantIncrease;
+
+    internal (double Life, double Mana, double EnergyShield) OwnedLeech(double now,
+        (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
+        int increasedPerSecond)
+    {
+        if (increasedPerSecond == 0) return Hit(now, amounts, lifeFull, manaFull, shieldFull);
+        nextGrantIncrease = increasedPerSecond;
+        try { return Hit(now, amounts, lifeFull, manaFull, shieldFull); }
+        finally { nextGrantIncrease = 0; }
+    }
+
     public (double Life, double Mana, double EnergyShield) Hit(double now,
         (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
         bool attack = false, bool melee = false) =>
@@ -211,12 +225,12 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
 
     internal (double Life, double Mana, double EnergyShield) HitWithWeapon(double now,
         (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
-        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent, int increasedPerSecond = 0)
+        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent)
     {
         var before = Active(now);
         int count = Count;
         bool routeChanged = immortalAmbition && (fullLife != lifeFull || fullShield != shieldFull) && Life.Count > 0;
-        var instant = HitCore(now, amounts, lifeFull, manaFull, shieldFull, attack, melee, weaponLifeInstant, weaponInstantPercent, increasedPerSecond);
+        var instant = HitCore(now, amounts, lifeFull, manaFull, shieldFull, attack, melee, weaponLifeInstant, weaponInstantPercent);
         Report(now, before, count, routeChanged);
         return instant;
     }
@@ -243,9 +257,11 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
 
     (double Life, double Mana, double EnergyShield) HitCore(double now,
         (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
-        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent, int increasedPerSecond)
+        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent)
     {
         if (limits is null) return default;
+        int increasedPerSecond = nextGrantIncrease;
+        nextGrantIncrease = 0;
         ClearFullCore(now, lifeFull, manaFull, shieldFull);
         double Grant(int index, double amount, bool full, bool keep, double instant, bool recover)
         {

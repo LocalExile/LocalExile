@@ -333,10 +333,9 @@ public static partial class Game
     {
         uint manaCap = (uint)UnreservedMana(player);
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
-        var instant = session.HitWithWeapon(now, (life, mana, shield),
+        var instant = session.OwnedLeech(now, (life, mana, shield),
             player.PlayerLife >= LifeCap(player), player.PlayerMana >= manaCap,
-            player.EnergyShield.Current >= player.EnergyShield.Maximum,
-            attack: false, melee: false, weaponLifeInstant: false, weaponInstantPercent: 0, increasedPerSecond: increasedPerSecond);
+            player.EnergyShield.Current >= player.EnergyShield.Maximum, increasedPerSecond);
         if (instant.Life > 0 && !RecoverVampiricRecipients(player, instant.Life, now))
         {
             uint before = player.PlayerLife;
