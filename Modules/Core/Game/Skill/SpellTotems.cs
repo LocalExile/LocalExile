@@ -610,8 +610,8 @@ public static partial class Game
                 aim = SpellCentre(player, gem.Effect, totem.At, target.Pos);
             if (!nova && summon is null && golem is null) aim = NonZeroTotemAim(totem.At, aim);
             // Targetless casts need a real state: Desecrate creates corpses anywhere; Detonate Dead and corpse
-            // Cremation need a usable corpse; Cremation of the Volcano is corpse-free; Affliction needs an eligible
-            // allied minion in the cast area. Dark Bargain and Firestorm fall back to the ordinary enemy-target guard
+            // Cremation need a usable corpse; Affliction needs an eligible allied minion in the cast area.
+            // Cremation of the Volcano, Dark Bargain and Firestorm fall back to the ordinary enemy-target guard
             // so a totem never drains itself or casts into empty air out of combat.
             bool volcano = effect == "CremationAltY";
             bool afflictionState = affliction
@@ -620,7 +620,7 @@ public static partial class Game
                 || cremation && !volcano && PlacedCremationCorpseNearLocked(player, totem.At, now);
             bool stateReady = (!affliction || afflictionState) && (!(detonateDead || cremation) || volcano || corpseState);
             bool targetless = desecrate || affliction && afflictionState
-                || cremation && volcano || (detonateDead || cremation) && corpseState;
+                || (detonateDead || cremation) && corpseState;
             if (!stateReady
                 || (formation is null && target.Monster is null && summon is null && golem is null && !zone && !targetless)
                 || TotemCastSeconds(player, totem, now) is not double seconds)

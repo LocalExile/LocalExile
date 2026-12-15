@@ -101,8 +101,7 @@ public static partial class Game
     public static bool ProjectilePathAvailable(Player player, ushort skillId, int effect)
     {
         if (!TotemPathAvailable(player, skillId, effect)) return false;
-        if (CremationEffect(SkillsFor(player).EffectId(effect)))
-            return PlacedKind(SupportedSkill(player, skillId)) is (false, false);
+        if (CremationEffect(SkillsFor(player).EffectId(effect))) return true;
         if (!UsesProjectileRuntime(effect)) return true;
         try
         {
