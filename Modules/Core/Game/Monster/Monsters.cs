@@ -774,8 +774,14 @@ public static partial class Game
 
     static bool IsMapBossVariety(Player player, MonsterCatalog.Variety variety)
     {
-        if (variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety))
-            return true;
+        return variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety)
+            || IsAuthoredMapBoss(player, variety);
+    }
+
+    /// <summary>The area's own boss (its packs' bosses) or the map's boss fight witnesses: not a scarab's, Beyond's or
+    /// another unique with a boss health bar.</summary>
+    static bool IsAuthoredMapBoss(Player player, MonsterCatalog.Variety variety)
+    {
         if (Packs.For(player.Layout.Id)?.Bosses is { Count: > 0 } areaBosses)
         {
             for (int i = 0; i < areaBosses.Count; i++)
@@ -1314,6 +1320,7 @@ public static partial class Game
         if (admitAtCreate && MonsterRarityBuffs.Row(rarity) is ushort ownedGlow) player.Area.Buffs.Set(id, new(ownedGlow));
         if (mods.ShrineBuffRows is { } shrineRows)
             foreach (ushort row in shrineRows) player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
+        ShowAstralTouched(player, id, mods);
         if (auras.Rows is { Count: > 0 }) await MonsterSkills.ShowAuras(player, id, auras.Rows, log);
         if (log && mods.Affixes.Any()) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} mods: {MonsterModRolls.Describe(mods)}" +
             (mods.NameWords.Count > 0 ? $", named {MonsterModRolls.NameOf(mods.NameWords)}" : ""));
@@ -1528,6 +1535,7 @@ public static partial class Game
                 || MapRunOf(player) is { DirectEntry: true, Area.TierStats: true, ReturnTo: { } parent }
                     && MapDevices.IsMapArea(parent.Area))
             && IsMapBossVariety(player, variety);
+        if (mapBoss) mods = MapAstralTouched(player, variety, mods);
         if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
         {
             var bossEffects = mods.Effects;
@@ -1625,6 +1633,7 @@ public static partial class Game
         if (newShrineRows is { Count: > 0 })
             foreach (ushort row in newShrineRows)
                 player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
+        ShowAstralTouched(player, id, mods);
         if (auras.Rows is { Count: > 0 })
             await MonsterSkills.ShowAuras(player, id, auras.Rows, log: false);
 

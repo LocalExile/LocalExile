@@ -39,6 +39,8 @@ public static partial class MapStrongboxes
         "ChestSummonNormalMonsters", "ChestSummonMagicMonsters", "ChestSummonRareMonsters", "ChestSummonRareMonstersUniqueChest2",
         "ChestSummonRareMonstersUniqueChest3", "ChestSummonRareMonstersUniqueChest4", "ChestSummonFireWarband",
         "ChestSummonColdWarband", "ChestSummonLightningWarband", "ChestSummonChaosWarband", "ChestSummonAdditionalPack",
+        // The Afarud packs (MapStrongboxes.AfarudPacks).
+        "ChestSummonFaridunMonsters",
         // Hazards, not guards (StrongboxDaemonSpells.cs).
         "ChestSummonSandstormDaemon",
     };

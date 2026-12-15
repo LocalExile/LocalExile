@@ -193,16 +193,25 @@ public static partial class MapStrongboxes
             (jumbled > 0 ? $", Jumbled Abundance +{jumbled}" : ""));
     }
 
-    /// <summary>A box type: an Operative's Strongbox by <c>map_strongboxes_chance_to_be_operatives_%</c> (its weight is 0,
-    /// so only this places one), else <see cref="StrongboxCatalog.Roll"/>.</summary>
+    /// <summary>A box type: an Operative's Strongbox by <c>map_strongboxes_chance_to_be_operatives_%</c>, an Opalescent
+    /// Strongbox by <c>map_strongboxes_chance_to_be_opalescent_%</c> (the weights of both are 0, so only these place one),
+    /// else <see cref="StrongboxCatalog.Roll"/>.</summary>
     static StrongboxCatalog.Definition? Pick(int level, bool hardMode, MapMods mods, Random random)
     {
         if (mods.Get(Stat.MapStrongboxesChanceToBeOperativesPct) is int operatives and > 0 && random.Next(100) < operatives
             && StrongboxCatalog.All.FirstOrDefault(t => t.Kind == StrongboxCatalog.Contents.Scarab
                 && t.Id.EndsWith("HardMode", StringComparison.Ordinal) == hardMode && level >= t.MinLevel && level <= t.MaxLevel) is { } operative)
             return operative;
+        if (mods.Get(Stat.MapStrongboxesChanceToBeOpalescentPct) is int opalescent and > 0 && random.Next(100) < opalescent
+            && StrongboxCatalog.Find(hardMode ? OpalescentHardMode : Opalescent) is { } jewels
+            && level >= jewels.MinLevel && level <= jewels.MaxLevel)
+            return jewels;
         return StrongboxCatalog.Roll(level, hardMode, mods, random);
     }
+
+    /// <summary>Chests 288 "Opalescent Strongbox" (Strongboxes row 30, weight 0) and its hard-mode row 2454.</summary>
+    const string Opalescent = "Metadata/Chests/StrongBoxes/StrongboxJewels";
+    const string OpalescentHardMode = "Metadata/Chests/StrongBoxes/StrongboxJewelsHardMode";
 
     // Both kept with their earlier signatures for compiled mods.
     public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count) =>
@@ -1123,7 +1132,13 @@ public static partial class MapStrongboxes
             foreach (var p in pool) if ((roll -= p.Weight) < 0) return p.Pack;
             return pool[^1].Pack;
         }
-        int total = groups.Sum(g => g.Packs + g.Monsters), spot = 0;
+        // map_strongboxes_contain_x_faridun_packs: "Guarded by N packs of Afarud Monsters" (ChestSummonFaridun, which a
+        // magic or rare box shows): that many packs of the Afarud (the Faridun overworld packs) besides the box's other
+        // guards, on every box of the area. Rolled after the others, so a box without them keeps its rolls.
+        int faridun = StrongboxMods.AfarudPackCount(ItemsFor(player).Mods, mods);
+        var afarud = faridun > 0 ? AfarudPacks() : [];
+        if (afarud.Count == 0) faridun = 0;
+        int total = groups.Sum(g => g.Packs + g.Monsters) + faridun, spot = 0;
         (int X, int Y) Around(int radius)
         {
             double angle = spot++ * Math.Tau / Math.Max(1, total);
@@ -1146,6 +1161,11 @@ public static partial class MapStrongboxes
                 singles.Add(new(pack.PickVariety(random), x, y, rarity, pack.Id));
             }
         }
+        for (int i = 0; i < faridun; i++)
+        {
+            var (x, y) = Around(10);
+            plans.Add((afarud[random.Next(afarud.Count)], x, y, MonsterRarity.Normal));
+        }
         double now = AreaTime(player);
         var occupied = player.Area.Monsters.Values.Where(m => !m.Dead).Select(m => m.Walk.Position(now)).Append((box.X, box.Y));
         var spawns = AreaPopulation.AtPacks(plans,
@@ -1155,6 +1175,21 @@ public static partial class MapStrongboxes
         spawns.AddRange(warband);
         return spawns;
     }
+
+    /// <summary>The Afarud's packs: MonsterPacks FaridunOverworld*Pack (rows 3138-3144; the Afarud Shrine's guards are the
+    /// first three), without the miniboss pack, where every monster spawns. The client's ChestSummonFaridun daemon
+    /// (ChestDaemonSummonFaridun) is not used: the server spawns the packs as it does the other guards.</summary>
+    static IReadOnlyList<PackCatalog.Pack> AfarudPacks() =>
+    [
+        .. new[]
+        {
+            "FaridunOverworldWarlockPack", "FaridunOverworldHulkPack", "FaridunOverworldZombieFodderPack",
+            "FaridunOverworldHumanShieldPack", "FaridunOverworldHumanDaggerPack", "FaridunOverworldBeetlesPack",
+            "FaridunOverworldBeetlesZombiesPack",
+        }
+        .Select(Packs.Find).OfType<PackCatalog.Pack>()
+        .Where(p => p.Entries.Count > 0 && p.Entries.All(e => Monsters.Find(e.Variety.ToString()) is { Supported: true })),
+    ];
 
     static readonly (string Stat, string Warband)[] Warbands =
     [
