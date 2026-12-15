@@ -33,7 +33,26 @@ public static partial class Game
     /// fixed 30-degree server spread, which could send an arrow past the point where the client's own arrow burst.</summary>
     public static ProjectileProfile NativeVolley(ProjectileProfile profile, Func<uint, int> get)
     {
-        if (get(Stat.SupportParallelProjectileNumberOfPointsPerSide) != 0) return profile;
+        int points = get(Stat.SupportParallelProjectileNumberOfPointsPerSide);
+        if (points > 0 && !profile.Lobbed && profile.NativeVolley?.Angles is null)
+        {
+            int gap = Math.Max(get(Stat.VirtualAdditionalProjectilesFireParallelXDist),
+                Math.Max(get(Stat.VolleyAdditionalProjectilesFireParallelXDist), get(Stat.GreaterVolleyAdditionalProjectilesFireParallelXDist)));
+            double lateral = gap * Math.Max(0, 1 + get(Stat.ParallelProjectileFiringPointXDistPlusPct) / 100d);
+            bool arrows = get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow && get(Stat.SkillCanFireArrows) != 0;
+            return profile with
+            {
+                NativeVolley = null,
+                ParallelOrigins = new(points, lateral / WorldUnits.PerCell, get(Stat.AdditionalProjectilesFireParallelYDist) / WorldUnits.PerCell)
+                {
+                    PierceFirst = arrows && get(Stat.ArrowsFromFirstFiringPointAlwaysPierce) != 0,
+                    ForkSecond = arrows && get(Stat.ArrowsFromSecondFiringPointFork) != 0,
+                    ReturnThird = arrows && get(Stat.ArrowsFromThirdFiringPointReturn) != 0,
+                    ChainFourth = arrows ? get(Stat.ArrowsFromFourthFiringPointAdditionalChains) : 0,
+                },
+            };
+        }
+        if (points > 0) return profile;
         return profile with
         {
             NativeVolley = new()
@@ -516,7 +535,6 @@ public static partial class Game
     // notable, else 150 cells; a return, 0x141bb5570, flies back to the caster's cell and that range on), its object
     // contact from the row's radii and the target's size instead of the server's 4-cell stand-in, its return rolls, and
     // its volley: 0x141bb3e30 picks parallel (0x141bbb460) and random directions (0x141bbbd10) before nova and fan.
-    // shortcut: parallel keeps the server's fan until it is ported.
     public static ProjectileProfile ClientDrawnProfile(Player player, ProjectileProfile profile, Func<uint, int> get,
         ushort sequence, ProjectileVector aim, uint repeatsLeft = 0, uint? emitter = null)
     {

@@ -113,6 +113,12 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             }
             if (unresolved.ReturnRolls is { } rolls)
                 projectileUse = projectileUse with { Profile = ResolveReturn(unresolved, rolls[i]) };
+            if (point != 0 && parallel is not null && projectileUse.Profile.Acceleration >= 0)
+            {
+                var adjusted = parallel.AtPoint(projectileUse.Profile, point);
+                if (!ReferenceEquals(adjusted, projectileUse.Profile))
+                    projectileUse = projectileUse with { Profile = adjusted };
+            }
             if (use.ProjectileTargets is { } destinations)
             {
                 var target = destinations[i];
