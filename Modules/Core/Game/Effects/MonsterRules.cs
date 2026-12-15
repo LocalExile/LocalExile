@@ -296,7 +296,17 @@ public static partial class Game
         return false;
     }
 
-    static bool PassesMonsterChecks(SpawnedMonster m, FxRules.MonsterCheck[] checks, bool spell, bool critical, bool blocked, bool melee)
+    static bool EvalMonsterCountCheck(SpawnedMonster m, FxRules.MonsterCheck check, int own, double now)
+    {
+        double val = check.CountCounter is { } counterName
+            ? RuleCounterValue(m, counterName, now)
+            : check.CountStatKey != 0 ? m.Effects[check.CountStatKey] : 0;
+        double low = check.CountMin is { } min ? min.Eval(own, key => m.Effects[key]) : double.NegativeInfinity;
+        double high = check.CountMax is { } max ? max.Eval(own, key => m.Effects[key]) : double.PositiveInfinity;
+        return val >= low && val <= high;
+    }
+
+    static bool PassesMonsterChecks(SpawnedMonster m, FxRules.MonsterCheck[] checks, bool spell, bool critical, bool blocked, bool melee, int own, double now)
     {
         if (checks.Length == 0) return true;
         int i = 0;
@@ -322,6 +332,14 @@ public static partial class Game
                     "rare_or_unique" => m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique,
                     "self_low_life" => (ulong)m.Life * 2 <= m.MaxLife,
                     "self_full_life" => m.Life >= m.MaxLife,
+                    "self_chilled" => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                    "self_frozen" => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
+                    "self_shocked" => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
+                    "self_ignited" => m.Ignites.IgnitedAt(now),
+                    "self_bleeding" => m.Bleeds.IgnitedAt(now),
+                    "self_poisoned" => m.Poisons.Stacks(now) > 0,
+                    "self_cursed" => m.HasCurses && m.Curses.HasActive(now),
+                    "count" => EvalMonsterCountCheck(m, check, own, now),
                     _ => false,
                 };
                 if (holds == check.Negate) all = false;
@@ -451,6 +469,11 @@ public static partial class Game
                     var pos = act.Word2 == "enemy" && opponent is not null ? opponent.Walk.Position(AreaTime(opponent)) : origin;
                     double patchRadius = radius > 0 ? radius : 12;
                     double patchSeconds = seconds > 0 ? seconds : 4;
+                    if (act.Word1 == "consecrated_ground")
+                    {
+                        SpawnMonsterConsecratedGroundLocked(area, opponent, pos, patchRadius, patchSeconds, now);
+                        break;
+                    }
                     var gKind = act.Word1 switch
                     {
                         "shocked_ground" => MonsterGroundEffectKind.Shocked,
@@ -528,7 +551,7 @@ public static partial class Game
             foreach (var rule in rules)
             {
                 if (!MatchesMonsterRule(m, rule, out int own)) continue;
-                if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked, melee)) continue;
+                if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked, melee, own, now)) continue;
                 if (!MonsterRuleReady(m, rule, own, now, rng)) continue;
                 ExecuteMonsterActionsLocked(player.Area, monsterId, m, player, rule, own, now, rng);
             }
@@ -559,7 +582,7 @@ public static partial class Game
             foreach (var rule in rules)
             {
                 if (!MatchesMonsterRule(m, rule, out int own)) continue;
-                if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked: false, melee)) continue;
+                if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked: false, melee, own, now)) continue;
                 if (!MonsterRuleReady(m, rule, own, now, rng)) continue;
                 ExecuteMonsterActionsLocked(player.Area, monsterId, m, player, rule, own, now, rng);
             }
@@ -595,7 +618,7 @@ public static partial class Game
             foreach (var rule in rules)
             {
                 if (!MatchesMonsterRule(dead, rule, out int own)) continue;
-                if (!PassesMonsterChecks(dead, rule.Checks, spell: false, critical: false, blocked: false, melee: false)) continue;
+                if (!PassesMonsterChecks(dead, rule.Checks, spell: false, critical: false, blocked: false, melee: false, own, now)) continue;
                 if (!MonsterRuleReady(dead, rule, own, now, rng)) continue;
                 ExecuteMonsterActionsLocked(area, monsterId, dead, killer, rule, own, now, rng);
             }
@@ -661,6 +684,7 @@ public static partial class Game
                     foreach (var rule in activeRules)
                     {
                         if (!MatchesMonsterRule(source, rule, out int own)) continue;
+                        if (!PassesMonsterChecks(source, rule.Checks, spell: false, critical: false, blocked: false, melee: false, own, now)) continue;
                         int Get(uint k) => source.Effects[k];
                         foreach (var act in rule.Do)
                         {

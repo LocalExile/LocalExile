@@ -223,34 +223,38 @@ public static class AuraCatalog
 
     static IReadOnlyDictionary<string, uint[]> _tableEffectStats = new Dictionary<string, uint[]>(StringComparer.Ordinal);
     static IReadOnlyList<(string Family, string Stat)>? _loadedEffectRows;
-    sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, IReadOnlyDictionary<string, uint[]> Table);
+    static StatCatalog? _loadedEffectStats;
+    sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, StatCatalog? Stats, IReadOnlyDictionary<string, uint[]> Table);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, AuraOverlayCache> _leagueAuraCache = new();
     static AuraOverlayCache? _globalAuraCache;
 
-    static IReadOnlyDictionary<string, uint[]> BuildEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
+    static IReadOnlyDictionary<string, uint[]> BuildEffectTable(IReadOnlyList<(string Family, string Stat)> rows, StatCatalog? stats)
     {
-        if (rows.Count == 0 || Program.Stats is null || Program.Stats.Names.Count == 0)
+        if (rows.Count == 0 || stats is null || stats.Names.Count == 0)
             return new Dictionary<string, uint[]>(StringComparer.Ordinal);
-        return rows.Where(r => Program.Stats.Key(r.Stat) is not null)
+        return rows.Where(r => stats.Key(r.Stat) is not null)
             .GroupBy(r => r.Family, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Select(r => Program.Stats.Key(r.Stat)!.Value).ToArray(), StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g => g.Select(r => stats.Key(r.Stat)!.Value).ToArray(), StringComparer.Ordinal);
     }
 
     static IReadOnlyDictionary<string, uint[]> AuraEffectTableFor(LeagueRuntime? league)
     {
         var rows = GameData.FxAuraEffectsFor(league);
+        var stats = Program.Stats;
         if (league is null)
         {
             var cached = Volatile.Read(ref _globalAuraCache);
-            if (cached is not null && ReferenceEquals(cached.Rows, rows)) return cached.Table;
-            var built = BuildEffectTable(rows);
-            Volatile.Write(ref _globalAuraCache, new(rows, built));
+            if (cached is not null && ReferenceEquals(cached.Rows, rows) && ReferenceEquals(cached.Stats, stats))
+                return cached.Table;
+            var built = BuildEffectTable(rows, stats);
+            Volatile.Write(ref _globalAuraCache, new(rows, stats, built));
             return built;
         }
-        if (_leagueAuraCache.TryGetValue(league, out var lCached) && ReferenceEquals(lCached.Rows, rows))
+        if (_leagueAuraCache.TryGetValue(league, out var lCached)
+            && ReferenceEquals(lCached.Rows, rows) && ReferenceEquals(lCached.Stats, stats))
             return lCached.Table;
-        var lBuilt = BuildEffectTable(rows);
-        _leagueAuraCache.AddOrUpdate(league, new(rows, lBuilt));
+        var lBuilt = BuildEffectTable(rows, stats);
+        _leagueAuraCache.AddOrUpdate(league, new(rows, stats, lBuilt));
         return lBuilt;
     }
 
@@ -258,11 +262,15 @@ public static class AuraCatalog
     /// stats that serve as its dedicated increased effect.</summary>
     public static void LoadEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
     {
-        if (rows.Count > 0 && ReferenceEquals(Volatile.Read(ref _loadedEffectRows), rows))
+        var stats = Program.Stats;
+        if (rows.Count > 0 && ReferenceEquals(Volatile.Read(ref _loadedEffectRows), rows)
+            && ReferenceEquals(Volatile.Read(ref _loadedEffectStats), stats))
             return;
-        var table = BuildEffectTable(rows);
+        var table = BuildEffectTable(rows, stats);
         Volatile.Write(ref _tableEffectStats, table);
-        Volatile.Write(ref _loadedEffectRows, rows.Count > 0 && Program.Stats is { Names.Count: > 0 } ? rows : null);
+        bool valid = rows.Count > 0 && stats is { Names.Count: > 0 };
+        Volatile.Write(ref _loadedEffectRows, valid ? rows : null);
+        Volatile.Write(ref _loadedEffectStats, valid ? stats : null);
         Volatile.Write(ref _globalAuraCache, null);
         _leagueAuraCache.Clear();
         if (table.Count > 0) Console.WriteLine($"[rules] {table.Count} aura(s) with an effect stat of their own from the fx tables");

@@ -246,6 +246,8 @@ public sealed class BreachEncounter
         /// <summary>Vruun (and his duplicate): a Breach with a boss is won in the frame he dies, whatever else still
         /// stands (3.30 capture: his bells and hand portals were alive).</summary>
         public List<uint> Bosses { get; set; } = [];
+        /// <summary>Other monsters spawned by the Breach (Vruun from a large Clasped Hand), for loot holding only.</summary>
+        public List<uint> ExtraMonsters { get; set; } = [];
         /// <summary>Whether Clawed Open's hold has been used.</summary>
         public bool HoldUsed { get; set; }
         public bool Stabilised { get; set; }
@@ -285,6 +287,8 @@ public sealed class BreachEncounter
         [JsonIgnore] internal Dictionary<byte, bool[]?> Reach { get; } = [];
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
+        /// <summary>Thread-safe map from every Breach-owned monster/initiator id to its Breach (kept through RemoveWave until Gone).</summary>
+        [JsonIgnore] internal ConcurrentDictionary<uint, Breach> OwnedMonsters { get; } = new();
     }
 
     readonly ConditionalWeakTable<InstanceState, Encounter> encounters = new();
@@ -331,7 +335,11 @@ public sealed class BreachEncounter
             var restored = JsonSerializer.Deserialize<Encounter>(text, serialization) ?? new();
             foreach (var b in restored.Breaches)
             {
-                foreach (uint id in b.Monsters) restored.AllMonsterIds.TryAdd(id, 0);
+                if (b.Initiator != 0) restored.OwnedMonsters[b.Initiator] = b;
+                foreach (uint id in b.Monsters) { restored.AllMonsterIds.TryAdd(id, 0); restored.OwnedMonsters[id] = b; }
+                foreach (uint id in b.FinalMonsters) restored.OwnedMonsters[id] = b;
+                foreach (uint id in b.Bosses) restored.OwnedMonsters[id] = b;
+                foreach (uint id in b.ExtraMonsters) restored.OwnedMonsters[id] = b;
                 FromMainSave(b);
                 if (b.SavedLoot is { } saved)
                 {
@@ -454,6 +462,7 @@ public sealed class BreachEncounter
             };
             PlanBreachObjects(layout, instance, breach, atlas, rng);
             encounter.Breaches.Add(breach);
+            encounter.OwnedMonsters[breach.Initiator] = breach;
         }
         if (encounter.Breaches.Count == 0) return "no open ground for a Breach";
         encounters.AddOrUpdate(instance, encounter);
@@ -727,8 +736,10 @@ public sealed class BreachEncounter
     public void OnDrops(DropRoll drop)
     {
         if (drop.Player.Instance is not { } instance || Of(instance) is not { } encounter) return;
-        if (!encounter.AllMonsterIds.ContainsKey(drop.Monster.ObjectId)) return;
-        var atlas = AtlasOf(drop.Player, encounter);
+        var player = drop.Player;
+        if (!global::Game.TryGetMonsterOwner(player, drop.Monster, encounter.OwnedMonsters, out var breach)
+            || breach.Gone || breach.State == Inactive) return;
+        var atlas = AtlasOf(player, encounter);
         if (atlas.BrequelMonsterRarityPct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.BrequelMonsterRarityPct / 100.0);
         if (atlas.MonsterUniqueItemDropChancePct != 0)
@@ -738,8 +749,6 @@ public sealed class BreachEncounter
         // A Breach's monsters drop nothing where they die: it is kept and, once the Breach has closed (collapsed or
         // won), falls around the player (3.27 wiki: "whether it was stabilized or not,
         // loot will drop in a spiral near the character's current location").
-        uint id = drop.Monster.ObjectId;
-        if (encounter.Breaches.FirstOrDefault(b => !b.Gone && b.State != Inactive && b.Monsters.Contains(id)) is not { } breach) return;
         // Only committed drops, after map suppression, corruption and identification have run.
         drop.AddPlacing(drops =>
         {
@@ -798,6 +807,7 @@ public sealed class BreachEncounter
                     : at;
                 ground = new WorldItemObject(spot.X, spot.Y, falling[i]);
                 id = player.Instance.Ground.Add(ground, player);
+                if (id == 0) { breach.FallTries = 0; continue; }
             }
             catch (Exception e)
             {
@@ -892,7 +902,11 @@ public sealed class BreachEncounter
                     && atlas.SpawnBossOnLargeChestPct > 0 && rng.Next(100) < atlas.SpawnBossOnLargeChestPct)
                 {
                     ownerBreach.BossSpawned = true;
-                    await BreachBosses.SpawnWildBoss(player, (chest.X, chest.Y), AreaLevel(player), atlas, rng);
+                    if (await BreachBosses.SpawnWildBoss(player, (chest.X, chest.Y), AreaLevel(player), atlas, rng) is var chestBoss and not 0)
+                    {
+                        ownerBreach.ExtraMonsters.Add(chestBoss);
+                        encounter.OwnedMonsters[chestBoss] = ownerBreach;
+                    }
                 }
                 Save(instance, encounter);
             }
@@ -1039,7 +1053,7 @@ public sealed class BreachEncounter
                         // Cleared first and never retried: a raise that threw may already have put him up, and a
                         // second Vruun is worse than a Breach won without him.
                         breach.BossDue = false;
-                        await SpawnBoss(runner, breach, atlas);
+                        await SpawnBoss(runner, encounter, breach, atlas);
                         changed = true;
                     }
                     if (now - breach.Since < EnragedSeconds || breach.BossDue) break;
@@ -1172,22 +1186,31 @@ public sealed class BreachEncounter
                 breach.Monsters.Add(id);
                 breach.FinalMonsters.Add(id);
                 encounter.AllMonsterIds.TryAdd(id, 0);
+                encounter.OwnedMonsters[id] = breach;
             }
         }
     }
 
     /// <summary>Wild Breach Boss: Vruun, Marshal of Xesht (rolled by <see cref="RollsBoss"/>), on the hand once the
     /// stabilise rares are dead.</summary>
-    static async Task SpawnBoss(Player runner, Breach breach, BreachAtlas atlas)
+    static async Task SpawnBoss(Player runner, Encounter encounter, Breach breach, BreachAtlas atlas)
     {
         byte level = AreaLevel(runner);
         var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x56525555u)));
         var bossAt = runner.Layout.Near((breach.X, breach.Y));
-        if (await BreachBosses.SpawnWildBoss(runner, bossAt, level, atlas, rng, bells: true) is var boss and not 0) breach.Bosses.Add(boss);
+        if (await BreachBosses.SpawnWildBoss(runner, bossAt, level, atlas, rng, bells: true) is var boss and not 0)
+        {
+            breach.Bosses.Add(boss);
+            encounter.OwnedMonsters[boss] = breach;
+        }
         if (atlas.EffectiveBossDuplicateChancePct > 0 && rng.Next(100) < atlas.EffectiveBossDuplicateChancePct)
         {
             var dupAt = runner.Layout.Near((breach.X - 8, breach.Y - 8));
-            if (await BreachBosses.SpawnWildBoss(runner, dupAt, level, atlas, rng) is var dup and not 0) breach.Bosses.Add(dup);
+            if (await BreachBosses.SpawnWildBoss(runner, dupAt, level, atlas, rng) is var dup and not 0)
+            {
+                breach.Bosses.Add(dup);
+                encounter.OwnedMonsters[dup] = breach;
+            }
         }
     }
 
@@ -1417,6 +1440,7 @@ public sealed class BreachEncounter
                     breach.Spawned++;
                     breach.Monsters.Add(id);
                     encounter.AllMonsterIds.TryAdd(id, 0);
+                    encounter.OwnedMonsters[id] = breach;
                     if (runner.Area.Monsters.TryGetValue(id, out var monster)) monster.SummonerId = breach.Initiator;
                 }
             }

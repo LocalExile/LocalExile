@@ -4,6 +4,7 @@ public static partial class Game
 {
     sealed record ItemLocalTable(
         object Rows,
+        StatCatalog? Stats,
         bool Any,
         Dictionary<uint, (uint Output, double Scale)[]> AnyByStat,
         Dictionary<uint, (uint Output, double Scale)[]> LeftRingByStat,
@@ -14,7 +15,7 @@ public static partial class Game
         public bool HasRightRing => RightRingByStat.Count > 0;
     }
 
-    static readonly ItemLocalTable EmptyItemLocal = new(new object(), false, [], [], []);
+    static readonly ItemLocalTable EmptyItemLocal = new(new object(), null, false, [], [], []);
     static ItemLocalTable _itemLocalTable = EmptyItemLocal;
     static readonly RuleTable<LeagueRuntime, ItemLocalTable> _leagueItemLocal = new();
 
@@ -28,10 +29,11 @@ public static partial class Game
     static ItemLocalTable ItemLocalFromTable(LeagueRuntime? league)
     {
         var rows = GameData.FxItemLocalFor(league);
-        if (rows.Count == 0 || Program.Stats is null || Program.Stats.Names.Count == 0) return EmptyItemLocal;
+        var stats = Program.Stats;
+        if (rows.Count == 0 || stats is null || stats.Names.Count == 0) return EmptyItemLocal;
         bool perLeague = GameData.HasFxOverlays && league is not null;
         var cached = perLeague && _leagueItemLocal.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref _itemLocalTable);
-        if (ReferenceEquals(cached.Rows, rows)) return cached;
+        if (ReferenceEquals(cached.Rows, rows) && ReferenceEquals(cached.Stats, stats)) return cached;
 
         var any = new Dictionary<uint, List<(uint Output, double Scale)>>();
         var left = new Dictionary<uint, List<(uint Output, double Scale)>>();
@@ -46,7 +48,7 @@ public static partial class Game
                 "right_ring" => (right, PlayerInventories.Ring2),
                 _ => ((Dictionary<uint, List<(uint Output, double Scale)>>?)null, (byte)0),
             };
-            if (bucket is not null && double.IsFinite(row.Scale) && Program.Stats.Key(row.Stat) is uint input && Program.Stats.Key(row.CountsAs) is uint output)
+            if (bucket is not null && double.IsFinite(row.Scale) && stats.Key(row.Stat) is uint input && stats.Key(row.CountsAs) is uint output)
             {
                 if (slotRow != 0 && IsHandledByRingSlotStats(slotRow, input)) continue;
                 if (!bucket.TryGetValue(input, out var list)) bucket[input] = list = [];
@@ -62,7 +64,7 @@ public static partial class Game
         static Dictionary<uint, (uint Output, double Scale)[]> Freeze(Dictionary<uint, List<(uint Output, double Scale)>> map) =>
             map.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
 
-        var built = new ItemLocalTable(rows, valid > 0, Freeze(any), Freeze(left), Freeze(right));
+        var built = new ItemLocalTable(rows, stats, valid > 0, Freeze(any), Freeze(left), Freeze(right));
         if (perLeague) _leagueItemLocal.AddOrUpdate(league!, built);
         else Volatile.Write(ref _itemLocalTable, built);
         return built;

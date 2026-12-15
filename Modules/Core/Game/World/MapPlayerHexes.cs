@@ -40,8 +40,9 @@ public static partial class Game
         if (Get(Stat.UnaffectedByCursesWhileAffectedByZealotry) != 0)
             unaffected |= HasAura("Zealotry");
 
-        double effect = unaffected ? 0 : Math.Max(0, 1 + (Get(Stat.CurseEffectOnSelfPlusPct) + (long)extraCurseEffect) / 100.0)
-            * Math.Max(0, 1 + Get(Stat.CurseEffectOnSelfPlusPctFinal) / 100.0);
+        double finalEffect = unaffected ? 0 : Math.Max(0, 1 + Get(Stat.CurseEffectOnSelfPlusPctFinal) / 100.0);
+        int selfCurseEffect = Get(Stat.CurseEffectOnSelfPlusPct);
+        int temporalCurseEffect = Get(Stat.TemporalChainsEffecivenessPlusPct);
         var catalog = SkillsFor(player);
         var rows = MapHexRows.GetValue(catalog, static _ => new());
         foreach (var (source, name, flag, buffRow) in MapHexes)
@@ -50,6 +51,9 @@ public static partial class Game
             if (level <= 0) continue;
             stats[flag] = 1;
             if (name == "Vulnerability") stats[Stat.CursedByVulnerability] = 1;
+            double effect = finalEffect == 0 ? 0
+                : Math.Max(0, 1 + (selfCurseEffect + (name == "TemporalChains" ? temporalCurseEffect : 0) + (long)extraCurseEffect) / 100.0)
+                    * finalEffect;
             if (effect == 0
                 || name == "Vulnerability" && (Get(Stat.VirtualUnaffectedByVulnerability) != 0
                     || Get(Stat.UnaffectedByVulnerabilityWhileAffectedByDetermination) != 0 && HasAura("Determination"))

@@ -71,6 +71,12 @@ public sealed class BreachBosses
     public static async Task<uint> SpawnWildBoss(Player runner, (int X, int Y) at, byte level, BreachAtlas atlas, Random rng, bool bells)
     {
         if (runner.Instance is not { } instance) return 0;
+        // Vruun belongs to Unstable Breaches only: never a Hive, a Hive Fortress or the Hive Colony. Beyond content in
+        // the map is unaffected. Check the spawn point against embedded Hives/Fortresses so a map carrying both a Hive
+        // and Scarab-added Unstable Breaches still lets Unstable Breaches spawn Vruun.
+        if (runner.Layout.Id is FortressAreaId or BossAreaId
+            || BreachWorldHost.Current is { } host
+                && (host.Fortresses.BlocksContentAt(runner, at) || host.Hives.BlocksContentAt(runner, at))) return 0;
         if (Monsters.Find(WildBossId) is not { Supported: true } variety)
         {
             Console.WriteLine($"[breach] Wild boss {WildBossId} unsupported in catalog");
@@ -138,7 +144,8 @@ public sealed class BreachBosses
                     double a = rng.NextDouble() * Math.Tau;
                     var spot = runner.Layout.Near(((int)Math.Round(pos.X + Math.Cos(a) * 14),
                         (int)Math.Round(pos.Y + Math.Sin(a) * 14)));
-                    uint aid = await SpawnMonster(runner, addVar, rec.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: false);
+                    uint aid = await SpawnMonster(runner, addVar, rec.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: false,
+                        owned: (_, m) => m.SummonerId = rec.BossId);
                     if (aid != 0) rec.Adds.Add(aid);
                 }
                 // His three bells right after he rises (retail 3.30); the bell-or-hand mechanic below after that.
