@@ -94,15 +94,14 @@ public static partial class Game
             }
         }
 
-        internal bool ConfirmLanding(ProjectileDamage contact, out byte index)
+        internal bool TryTakeLanding(ProjectileDamage contact, out QueuedActionHit? hit, out byte index)
         {
+            hit = null;
             index = 0;
             if (resolving is not { } landing || !ReferenceEquals(contact.Projectile.Use, landing.Use)
                 || !contact.IsArea) return false;
             index = landing.Index;
-            if (!landing.Targets.Remove(contact.Target, out var hit)) return false;
-            hit.Resolve(true);
-            return true;
+            return landing.Targets.Remove(contact.Target, out hit);
         }
 
         static void Discard(Landing landing)

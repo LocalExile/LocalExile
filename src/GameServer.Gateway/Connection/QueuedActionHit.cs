@@ -10,12 +10,18 @@ public sealed class QueuedActionHit(GameArea area, uint actor, ushort sequence, 
     internal WorldOrder Order => order;
     int state;
     volatile bool deferred;
+    ushort queuedFlags;
+    byte queuedCode;
+
+    public bool Matches(ushort flags, byte code) => queuedFlags == flags && queuedCode == code;
 
     public void Queue(ushort flags, byte code, byte angle)
     {
         if ((flags & (InstanceProtocol.ActionHitStun | InstanceProtocol.ActionHitKillingBlow)) != 0)
             throw new ArgumentException("A provisional hit cannot declare stun or death.", nameof(flags));
         if (Interlocked.CompareExchange(ref state, -1, 0) != 0) return;
+        queuedFlags = flags;
+        queuedCode = code;
         deferred = !area.Owned && area.Driven;
         Post(InstanceProtocol.ActionHit(actor, sequence, target, actionByte, index, flags, kind: 2,
             code: code, angle: angle, orderKey: order.Key, checkpoint: order.Checkpoint));
@@ -68,8 +74,14 @@ public sealed partial class Connection
         if (queuedHits is { Count: > 0 } && (record.Kind is AreaDelta.Kind.Hide or AreaDelta.Kind.Remove
             || record.Bytes.Length == 24 && BinaryPrimitives.ReadUInt16BigEndian(record.Bytes) == InstanceProtocol.LifeUpdateId && record.Bytes[20] == AreaLife.LifePool
                 && BinaryPrimitives.ReadUInt32BigEndian(record.Bytes.AsSpan(12)) == 0))
+        {
+            List<QueuedActionHit>? toCancel = null;
             foreach (var (key, pending) in queuedHits)
-                if (key.Actor == record.Entity || key.Target == record.Entity) Cancel(pending, packets);
+                if (key.Actor == record.Entity || key.Target == record.Entity)
+                    (toCancel ??= []).Add(pending);
+            if (toCancel is not null)
+                for (int i = 0; i < toCancel.Count; i++) Cancel(toCancel[i], packets);
+        }
         return true;
     }
 

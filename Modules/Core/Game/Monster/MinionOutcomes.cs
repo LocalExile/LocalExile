@@ -158,7 +158,7 @@ public static partial class Game
         playerKill |= creditedByGravebind;
         uint slayer = killerId != 0 ? killerId : playerKill ? player.Id : 0;
         if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, victimId, monster, player.Id, slayer,
-                KillOrder(player, player.Id), out var effects) is { } onKill)
+                KillOrder(player, slayer != 0 ? slayer : player.Id), out var effects) is { } onKill)
         {
             state.OutputQueue.Add(new(onKill, null, WorldId: player.Id));
             if (effects != null)

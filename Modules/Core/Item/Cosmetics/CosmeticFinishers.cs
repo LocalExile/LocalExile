@@ -37,6 +37,8 @@ public static class CosmeticFinishers
                 corpseSeconds = Math.Max(corpseSeconds, finisher.CorpseSeconds);
             }
         }
+        // Retail fires 0x0230 finishers on Legion flag-1 frozen breakouts (without claiming real death),
+        // but only a true corpse gets the ritual_corpse_sink fadeout buff.
         if (!kill.Breakout && corpseSeconds > 0 && CorpseFadeRow() is ushort row)
             ScheduleFade(player.Area, kill.Victim, row, corpseSeconds, lifetime, kill.Monster);
     }

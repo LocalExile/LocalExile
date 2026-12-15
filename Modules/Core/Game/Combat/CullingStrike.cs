@@ -111,6 +111,10 @@ public static partial class Game
             threshold = 0;
         }
         uint beforeHit = m.Life;
+        var hitOrder = HitOrder(player, player.Id);
+        var lifeOrder = new WorldOrder(hitOrder.Key, hitOrder.Life);
+        if (damage > 0 && m.ObjectId != 0)
+            player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
         bool shatter = cull.ShatterFrozen && !cull.CannotKill && m.Rarity != MonsterRarity.Unique
             && beforeHit * 3L < m.MaxLife
             && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, ProjectileWorldTime(player)) > 0;
@@ -121,7 +125,11 @@ public static partial class Game
         if (shatter && hit.Life > 0 && !hit.StageStarts && !m.StageRunning && !m.Invulnerable)
         {
             m.Overkill = 0;
+            if (hit.Life < m.Life && m.ObjectId != 0)
+                player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
             m.Life = hit.Life;
+            if (m.ObjectId != 0)
+                player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
             hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
             return Complete(hit);
         }
@@ -134,7 +142,11 @@ public static partial class Game
             cullLife = (long)Math.Clamp(Quantities.Of("culling_strike_life_threshold", cullLife,
                 CullingStrikeThresholdInputs, [m.MaxLife, threshold], LeagueFor(player)), 0, m.MaxLife);
         if (hit.Life > cullLife || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
+        if (hit.Life < m.Life && m.ObjectId != 0)
+            player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
         m.Life = hit.Life;
+        if (m.ObjectId != 0)
+            player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonCull, lifeOrder);
         hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
 
         if (hit.Life == 0 && m.Hostile)
@@ -200,7 +212,7 @@ public static partial class Game
                 GainFrenzyFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life, ProjectileWorldTime(player));
             if (result.Life < m.Life && m.ObjectId != 0)
                 player.Frames.Area?.Life.LosingLife(m, culled ? InstanceProtocol.LifeReasonCull : InstanceProtocol.LifeReasonHit,
-                    new(player.Id, HitLifeCheckpoint));
+                    lifeOrder);
             return result;
         }
     }

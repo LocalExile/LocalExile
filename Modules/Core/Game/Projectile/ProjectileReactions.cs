@@ -75,7 +75,7 @@ public static partial class Game
         }
         // The life update follows its hit message in the attacker's turn (HitOrder); one with no hit message stays.
         (uint Key, ushort Hit, ushort Life) order = default;
-        if (shot.HitPacket && !session.ConfirmLanding(contact, out byte landingIndex))
+        if (shot.HitPacket)
         {
             // S→C 0x1af before the life update, as the melee default attack sends it: an immediate package (kind 3) for the
             // shot's action with blood/weapon impact (0x0001 when physical damage is dealt, 0x0200/0x0100 main/off hand),
@@ -92,10 +92,28 @@ public static partial class Game
             // (HitOrder); a totem's stays at the frame's start, as monsters' and minions' hits do.
             uint attacker = contact.Projectile.Use.Emitter.Id;
             if (attacker == player.Id) order = HitOrder(player, player.Id);
-            byte derived = landingIndex != 0 ? landingIndex : shot.ActionSequence is not null && !shot.Spell ? (byte)2 : (byte)0;
-            session.World(attacker, InstanceProtocol.ActionHit(attacker, shot.ActionSequence ?? 0xffff, id, skillIndex: derived,
-                flags: flags, kind: kind, code: code, angle: angle, u3c: u3c, u3e: u3e,
-                orderKey: order.Key, checkpoint: order.Hit));
+            bool confirmedProvisional = false;
+            if (session.TryTakeLanding(contact, out var queuedHit, out byte landingIndex) && queuedHit is not null)
+            {
+                if (kind == 0x03 && queuedHit.Matches(flags, code))
+                {
+                    queuedHit.Resolve(true);
+                    confirmedProvisional = true;
+                }
+                else
+                {
+                    // Actual impact upgraded the hit (crit, killing-blow/size code, or native knockback): cancel the
+                    // stale provisional kind-2 package and emit the exact confirmed ActionHit package.
+                    queuedHit.Resolve(false);
+                }
+            }
+            if (!confirmedProvisional)
+            {
+                byte derived = landingIndex != 0 ? landingIndex : shot.ActionSequence is not null && !shot.Spell ? (byte)2 : (byte)0;
+                session.World(attacker, InstanceProtocol.ActionHit(attacker, shot.ActionSequence ?? 0xffff, id, skillIndex: derived,
+                    flags: flags, kind: kind, code: code, angle: angle, u3c: u3c, u3e: u3e,
+                    orderKey: order.Key, checkpoint: order.Hit));
+            }
         }
         if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
             Note($"projectile {shot.Label} {contact.Stage} t={now:0.000000} use={contact.Projectile.UseId} entity={contact.Projectile.Id}"

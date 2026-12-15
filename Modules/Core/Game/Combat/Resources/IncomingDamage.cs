@@ -378,7 +378,8 @@ public static partial class Game
         }
         static int Bypassing(int damage, int percent) => (int)((long)damage * percent / 100);
         player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
-        var order = new WorldOrder(attacker == 0 ? player.Id : attacker, HitLifeCheckpoint);
+        var hitOrder = HitOrder(player, attacker == 0 ? player.Id : attacker);
+        var order = new WorldOrder(hitOrder.Key, hitOrder.Life);
         if (player.EnergyShield.Current < shieldBefore)
             player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit, order);
         if (toMana > 0)
