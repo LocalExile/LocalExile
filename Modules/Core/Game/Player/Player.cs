@@ -827,6 +827,7 @@ public static partial class Game
             lifeCost = (uint)life;
             player.RecentEvents.Record(StatConditions.SpentLife, ProjectileWorldTime(player));
         }
+        if (lifeCost > 0) LifeSpentForArcaneSurge(player, lifeCost, playerStats, AreaTime(player));
         ManaSpentLocked(player, cost, playerStats);
         return true;
     }
@@ -2204,7 +2205,7 @@ public static partial class Game
                         bladefallPayment = Lifetap.PayOngoingLife(lifeAfter, blades.CostPerMinute * bladefallSeconds / 60,
                             ref blades.LifeCostCarry, out blades.OutOfLife);
                         player.PlayerLife = lifeAfter -= bladefallPayment;
-                        RecordBladefallLifeSpent(player, blades, bladefallPayment, now);
+                        RecordBladefallLifeSpent(player, blades, bladefallPayment, now, recoveryStats);
                     }
                     // Blood Rage and other life degeneration that unspent excess recovery above already covers at the
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting

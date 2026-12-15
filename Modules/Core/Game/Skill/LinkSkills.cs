@@ -457,6 +457,7 @@ public static partial class Game
             {
                 if (fromShield > 0) player.EnergyShield.Spend(fromShield);
                 (player.PlayerMana, links.ManaCarry, paid) = (player.PlayerMana - fromMana, due - whole, whole > 0);
+                ManaSpentLocked(player, fromMana, playerStats);
             }
         }
         foreach (var link in links.All) link.ManaPaidAt = now;
@@ -489,6 +490,7 @@ public static partial class Game
                 if (payment > 0) player.RecentEvents.Record(StatConditions.SpentLife, now);
                 lifePaid += payment;
                 link.LifePaidAt = now;
+                LifeSpentForArcaneSurge(player, payment, playerStats, now);
                 if (exhausted) why = "not enough life";
             }
             if (why is null && now >= end)

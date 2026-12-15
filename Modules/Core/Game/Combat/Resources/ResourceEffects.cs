@@ -253,6 +253,14 @@ public static partial class Game
         if (player.EnergyShield.Current != before) player.Frames.Area?.Life.Resend(player);
     }
 
+    static void LifeSpentForArcaneSurge(Player player, uint amount, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        if (amount == 0 || player.LeavingArea || player.PlayerLife == 0 || !CurrentGameRules) return;
+        var state = ResourceEffectsOf(player);
+        if (ResourceEffectsCurrent(player, state) && state.Mana.LifeForArcaneSurge(amount, stats.GetValueOrDefault(Stat.GainArcaneSurgeOn200LifeSpent)))
+            GainArcaneSurgeLocked(player, now);
+    }
+
     public static void ManaSpentLocked(Player player, uint amount, IReadOnlyDictionary<uint, int> playerStats)
     {
         if (amount == 0 || player.LeavingArea || player.PlayerLife == 0 || !CurrentGameRules) return;
@@ -269,6 +277,9 @@ public static partial class Game
         bool reducedCost = Get(Stat.BaseManaCostEfficiencyPlusPctFor2SecondsWhenYouSpend800Mana) != 0
             || Get(Stat.ManaCostPlusPctFor2SecondsWhenYouSpend800Mana) != 0;
         RecordKalisaMana(player, ref state.FoulbornKalisa, amount, reducedCost ? 1 : 0, 0);
+        if (state.Mana.ManaForOnslaught(amount, Get(Stat.GainOnslaughtOn200ManaSpent))
+            && KillOnslaughtOf(player).Gain(AreaTime(player), RecentlySeconds))
+            MarkPlayerStats(player, PlayerStatStep.Onslaught);
         long gain = state.Mana.Spent(amount, Get(ManaRecoveryRules.RagePer200));
         if (gain > 0) player.Rage.Gain(gain, ResourceEffectsTime(player), RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);
         var (frenzy, power) = state.Mana.SpentForCharges(amount, Get(Stat.GainXFrenzyChargesAfterSpending200Mana),
@@ -530,7 +541,10 @@ public static partial class Game
             uint whole = (uint)Math.Min(Math.Floor(paid), uint.MaxValue);
             blades.ManaNotificationCarry = paid - whole;
             if (whole > 0)
+            {
+                ManaSpentLocked(player, whole, stats);
                 SupportManaSpentLocked(player, blades.Skill, SupportedSkill(player, blades.Skill).Stats, whole, now);
+            }
         }
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
         player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
