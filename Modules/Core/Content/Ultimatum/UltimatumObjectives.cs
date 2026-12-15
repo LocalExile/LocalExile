@@ -298,7 +298,7 @@ public sealed partial class UltimatumModule
         if (!launched && (source.Dead || source.Life == 0 || source.FlinchUntil > now || MonsterActionFactor(source, now) <= 0)
             || source.Effects[Stat.CannotDamageUltimatumAltar] != 0
             || objective.State.Kind != UltimatumObjective.Kind.Defense) return 0;
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, rng).Roll(rng),
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, rng).Roll(rng),
             objective.State.AltarLife, objective.State.AltarMaximum, rng, out _, now: now);
         uint damage = (uint)Math.Clamp(rolled.MinTotal, 0, int.MaxValue);
         objective.Damage(damage);
