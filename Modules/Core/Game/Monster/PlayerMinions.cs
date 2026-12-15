@@ -123,12 +123,13 @@ public static partial class Game
             summons = keep ? player.Minions.PendingRelics : 0;
             if (!keep) player.Minions.PendingRelics = 0;
             RemoveMinionBodiesLocked(player, now);
-            // The relics; the Spirit chieftains end in SpiritChieftainMinion.
-            foreach (var minion in player.Minions.All.Where(m => IsRelicSkill(m.Skill)).ToArray())
+            // The relics and rule-summoned minions; Spirit chieftains end in SpiritChieftainMinion.
+            foreach (var minion in player.Minions.All.Where(m => m.RuleSummoned || IsRelicSkill(m.Skill)).ToArray())
             {
                 var m = minion.Monster;
+                bool isRelic = !minion.RuleSummoned && IsRelicSkill(minion.Skill);
                 bool current = player.Area.Monsters.TryGetValue(minion.Id, out var held) && ReferenceEquals(held, m);
-                if (current && keep && !m.Dead && m.Life > 0 && now < minion.Until) continue;
+                if (current && (!isRelic || keep) && !m.Dead && m.Life > 0 && now < minion.Until) continue;
                 player.Minions.Remove(minion.Id);
                 player.Minions.StatRevision++;
                 MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -141,7 +142,7 @@ public static partial class Game
                     aurasChanged = true;
                 }
                 if (!current) continue;
-                if (keep) ended.Add(minion);
+                if (isRelic && keep) ended.Add(minion);
                 else if (player.PlayerLife > 0 && player.Links.On(minion.Id) is { } link)
                 {
                     // A refund is not the minion expiring (the wiki's death rule): the link ends, the player lives.

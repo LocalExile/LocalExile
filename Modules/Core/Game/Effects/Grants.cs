@@ -120,6 +120,7 @@ public static partial class Game
     {
         public StandingGrant[] Standing = [];
         public readonly Dictionary<(SpawnedMonster Monster, string Key), (uint Id, double Until, ushort? Shows)> Timed = [];
+        public readonly Dictionary<string, double> TimedArea = new(StringComparer.Ordinal);
         public int Serial;
         public bool Stepping;
     }
@@ -160,6 +161,25 @@ public static partial class Game
         {
             GainStandingStats(player, [.. stats.Select(s => (s.Key, s.Value))], standing.On);
             Console.WriteLine($"[gateway] {player.Connection.Remote} has \"{bundle.Name}\" ({stats.Count} stat(s)) while its line is there");
+            return;
+        }
+        if (to == "item_self")
+        {
+            if (ResolveItem(standing.Source, null, to) is not { } itemTarget) return;
+            var itemSet = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (itemSet) key = $"fx:{player.Id}:{++itemSet.Serial}:{bundle.Name}";
+            SetItemRuleGrant(itemTarget.Item, key, stats, standing.On);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            return;
+        }
+        if (to == "area")
+        {
+            if (player.Area is null) return;
+            var areaSet = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (areaSet) key = $"fx:{player.Id}:{++areaSet.Serial}:area:{bundle.Name}";
+            SetAreaRuleGrant(player.Area, key, stats, () => standing.On() && !player.Closed && !player.LeavingArea);
             return;
         }
         if (to is not ("enemies_area" or "enemies_near" or "players_area" or "allies_near" or "minions")) return;
@@ -206,12 +226,37 @@ public static partial class Game
         StartGrantSteps(player, set);
     }
 
+    static void StandListedStats(Player player, EffectRules.Source? source, string to, (uint Key, int Value)[] scaled, Func<bool> on)
+    {
+        if (scaled.Length == 0) return;
+        var map = new Dictionary<uint, int>(scaled.Length);
+        foreach (var (statKey, statValue) in scaled)
+            map[statKey] = ActorScale.Saturate((long)map.GetValueOrDefault(statKey) + statValue);
+        if (to == "item_self")
+        {
+            if (ResolveItem(source, null, to) is not { } itemTarget) return;
+            var set = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (set) key = $"fx:{player.Id}:{++set.Serial}:stats";
+            SetItemRuleGrant(itemTarget.Item, key, map, on);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            return;
+        }
+        if (to == "area" && player.Area is not null)
+        {
+            var set = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (set) key = $"fx:{player.Id}:{++set.Serial}:area_stats";
+            SetAreaRuleGrant(player.Area, key, map, () => on() && !player.Closed && !player.LeavingArea);
+        }
+    }
+
     /// <summary>An event's grant: the bundle goes to the resolved target(s) for "seconds"; a later one restarts the time.</summary>
     static void GrantOnEvent(EffectRules.Fire fire)
     {
         string to = fire.Word("to") ?? "";
         double seconds = fire.Number("seconds");
-        if (seconds <= 0) return;
+        if (seconds <= 0 && to is not ("item_self" or "item_target")) return;
         var player = fire.Conn;
         var bundle = (StatBundle)fire.Data!;
         if (bundle.OfLine)
@@ -226,6 +271,31 @@ public static partial class Game
         var taken = fire.Event as ChargeEvent;
         double now = hit?.At ?? taken?.HitAt ?? ProjectileWorldTime(player);
         var league = LeagueFor(player);
+
+        if (to is "item_self" or "item_target")
+        {
+            if (ResolveItem(fire.Source, fire.Event, to) is not { } itemTarget) return;
+            var set = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (set) key = $"fx:{player.Id}:{++set.Serial}:item:{bundle.Name}";
+            double until = seconds > 0 ? now + seconds : double.PositiveInfinity;
+            SetItemRuleGrant(itemTarget.Item, key, stats, null, until);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            return;
+        }
+
+        if (to == "area")
+        {
+            if (player.Area is null) return;
+            var set = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (set) key = $"fx:{player.Id}:{++set.Serial}:area:{bundle.Name}";
+            double until = now + seconds;
+            SetAreaRuleGrant(player.Area, key, stats, null, until);
+            lock (set) set.TimedArea[key] = until;
+            StartGrantSteps(player, set);
+            return;
+        }
 
         if (to is "self" or "players_area" or "allies_near")
         {
@@ -294,7 +364,7 @@ public static partial class Game
         {
             lock (set)
             {
-                if (set.Standing.Length > 0 || set.Timed.Count > 0 || HasPendingRuleTimers(player)) return true;
+                if (set.Standing.Length > 0 || set.Timed.Count > 0 || set.TimedArea.Count > 0 || HasPendingRuleTimers(player)) return true;
                 set.Stepping = false;
                 return false;
             }
@@ -506,6 +576,15 @@ public static partial class Game
                     if (!key.Monster.Dead) ChangeGrantLocked(player, id, key.Monster, key.Key, null, shows);
                 }
             }
+            if (set.TimedArea.Count > 0)
+            {
+                foreach (var (areaKey, until) in set.TimedArea.ToArray())
+                {
+                    if (now < until) continue;
+                    set.TimedArea.Remove(areaKey);
+                    if (player.Area is not null) SetAreaRuleGrant(player.Area, areaKey, null);
+                }
+            }
         }
         StepRuleTimersLocked(player, timerNow ?? now);
     }
@@ -576,6 +655,7 @@ public static partial class Game
                     if (entry.Shows is ushort row) showsByKey[key.Key] = row;
                 set.Standing = [];
                 set.Timed.Clear();
+                set.TimedArea.Clear();
             }
             foreach (var grant in standing)
             {
@@ -607,6 +687,7 @@ public static partial class Game
         }
         if (player.Area is { } area)
         {
+            ClearAreaRuleGrantsByPrefix(area, prefix);
             Forget(area.Monsters, followLife: true);
             Forget(area.DormantMonsters, followLife: false);
         }

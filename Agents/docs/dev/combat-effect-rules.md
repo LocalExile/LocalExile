@@ -92,11 +92,19 @@ not claimed by `ItemEffectRules.ClaimedRuleIds` so both paths never double-fire 
 - **Widened sources & lookup tables:** `fx_rule_sources.kind` supports `stat`, `item`, `area`, `buff`, `skill`,
   `always`, `passive`, and `monster`. `fx_reads_as`, `effect_skills`, and `effect_buffs` configure monster stat
   projections and item-triggered skills/buffs without code edits.
-- **Data-only mod overlays (`ModFxData`):** Mods can ship `fx_rules.json` or `fx_rules/*.json` with `rules`,
-  `disable_rules`, `reads_as`, `effect_skills`, `effect_buffs`, `fx_quantities`, `fx_aliases`, `fx_item_local`,
-  `fx_aura_effects`, `fx_per_attribute`, and `fx_skill_stats`. Supporting table sections commit atomically through
-  `GameData.AddFxTableOverlay` (with full rollback on error), are scoped per league via `ModHost`, and invalidate
-  consumer `RuleTable<LeagueRuntime, T>` / `AuraCatalog` caches cleanly on unload or reload.
+- **Data-only mod overlays (`ModFxData`):** Mods can ship `fx_rules.json` or `fx_rules/*.json` with `rules`
+  (including `"always"` sources with optional `"key"`), `disable_rules`, `reads_as`, `effect_skills`, `effect_buffs`,
+  `fx_quantities`, `fx_aliases`, `fx_item_local`, `fx_aura_effects`, `fx_per_attribute`, and `fx_skill_stats`.
+  Supporting table sections commit atomically through `GameData.AddFxTableOverlay` (with full rollback on error),
+  are scoped per league via `ModHost`, and invalidate consumer `RuleTable<LeagueRuntime, T>` / `AuraCatalog` caches
+  cleanly on unload or reload.
+- **Effect actions & item/area targets (`Actions`, `Targets`, `Grants`):** Beyond charge/buff/curse/recovery actions,
+  the engine executes `summon` (`which`, `count`, `limit`, `seconds`, walkable placement via `player.Minions` +
+  `OutputQueue`), `projectile` (`aim`/`fan`/`nova`, `pattern`/`speed`/`range`, hits through `DamageAttackerLocked`,
+  tracked by live counter `rule_projectiles`), `item` (`item_self`/`item_target` socket/quality/corrupt/rarity/mod
+  changes through `ItemsOf(player)` while shielding mercenary and protected rows), and `area` (`add_stat`,
+  `change_drops`, `add_patches`, `add_packs`), plus `stats`/`quantity` and `grant` targeting `item_self`,
+  `item_target`, and `area` (cleaned up on retire, leave, and unload).
 - **Bundle rule projection (`Bundles.ResolveBundleRules`):** Stat/unique/mod bundles project matching enabled
   `fx_rules` (`stat`, `unique`, or `mod` sources) onto monster/minion recipients (`Grants` / `MonsterRules`) and
   `enemies_area` map grants (`RegisterAreaMapMods`) when `IncludeRules` is true (default, opt-out via

@@ -295,6 +295,7 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `GameEventOwners.Own(id, disposable)` | anything else the owner wants released when it unloads |
 | `GameEventOwners.RegisterLeagueModOverride(modId, pred)` / `RegisterLeagueModOverride(owner, modId, pred)` | conditionally activates a listed `LeagueModRank` mod outside its own league (`(league, player, request) => bool`); with `owner`, auto-released when `owner` unloads |
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
+| `ModFxData.LoadJson` / `EffectRules.Register` / `RuleActions` (`Game`) | data-only `fx_rules.json` overlays (supporting `"always"` sources with optional `"key"`), custom rule kinds, and live rule actions (`summon`, `projectile` via `DamageAttackerLocked` and counter `rule_projectiles`, mercenary-safe `item` mutations, `area` modifiers, and `item_self`/`item_target`/`area` `stats` & `grant` layers) | league-scoped overlays and area/item/projectile rule state clean up on retire, leave, and mod unload |
 
 A client mod (LocalExile-ClientExtender) can append rows to the client's tables. Its merge writes them to
 `Client/Mods/.merged-cache/` with `content-row-map.json`, which says where each one went: `ContentRowMap.Load()` reads

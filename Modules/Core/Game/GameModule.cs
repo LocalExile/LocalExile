@@ -209,6 +209,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MtxStatisticTracking.Register(module.Manifest.Id);
         module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
         module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
+        module.Lifetime.Own(Rules.CleanupRuleActionsOnUnload());
         module.Lifetime.Own(ArenaBarriers.CleanupOnUnload());
         module.Lifetime.Own(Rules.CleanupMonsterRulesOnUnload());
         module.Lifetime.Own(Rules.CleanupGrantedSkillAurasOnUnload());
@@ -232,8 +233,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.EncounterLeaving(player));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::MonsterAiTrace.Clear(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(module.Manifest.Id, global::MonsterAiTrace.Clear);
-        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetUniqueFlaskEffects(player); return Task.CompletedTask; });
-        GameEvents.TransientClosing.Add(module.Manifest.Id, global::Game.ForgetUniqueFlaskEffects);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { global::Game.ForgetUniqueFlaskEffects(player); global::Game.ClearRuleProjectiles(player); return Task.CompletedTask; });
+        GameEvents.TransientClosing.Add(module.Manifest.Id, player => { global::Game.ForgetUniqueFlaskEffects(player); global::Game.ClearRuleProjectiles(player); });
         global::Game.LoadStats(module);
         module.Lifetime.Own(Rules.CleanupTemporaryAuras());
         module.Lifetime.Own(Rules.CleanupEssenceAuras());

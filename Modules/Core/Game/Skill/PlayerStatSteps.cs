@@ -90,6 +90,14 @@ public static partial class Game
             outputs.Sources = sources;
             foreach (var (k, v) in sources)
                 stats[k] = v;
+            if (HasActiveItemRuleGrants)
+            {
+                double itemNow = AreaTime(player);
+                foreach (var (_, equipped) in EquipmentForStats(player))
+                    if (!IsInactive(player, equipped.Id))
+                        foreach (var (k, v) in ItemRuleStats(equipped.Item, itemNow))
+                            if (v != 0) AddTo(stats, k, v);
+            }
             var altQuality = EquippedAltQuality(player);
             if (altQuality.AnyGlobal)
             {

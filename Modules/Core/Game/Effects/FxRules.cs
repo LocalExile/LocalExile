@@ -1016,6 +1016,21 @@ public static class FxRules
                     if (Value(JsonNode.Parse(value)) is { } delta) effect["amount"] = delta;
                     if (Duration() is { } countDur) effect["seconds"] = countDur;
                     break;
+                case "summon":
+                    effect["kind"] = "summon";
+                    effect["which"] = with["which"]?.DeepClone() ?? throw new FormatException("the action \"summon\" needs \"which\"");
+                    if (Value(with["count"]) is { } sumCount) effect["count"] = sumCount;
+                    else if (Value(JsonNode.Parse(value)) is { } valCount) effect["count"] = valCount;
+                    if (Value(with["limit"]) is { } sumLimit) effect["limit"] = sumLimit;
+                    if (Duration() is { } sumDur) effect["seconds"] = sumDur;
+                    if (target == "ground") ApplyGroundArgs("at", "of", "spread");
+                    else if (target is "self" or "enemy")
+                    {
+                        effect["at"] = target;
+                        if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
+                    }
+                    else throw new FormatException($"the action \"summon\" targets ground, self or enemy, not \"{target}\"");
+                    break;
                 case "drop":
                     effect["kind"] = "drop";
                     effect["what"] = with["what"]?.DeepClone() ?? throw new FormatException("the action \"drop\" needs \"what\"");
@@ -1029,6 +1044,41 @@ public static class FxRules
                         if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
                     }
                     else throw new FormatException($"the action \"drop\" targets ground, self or enemy, not \"{target}\"");
+                    break;
+                case "projectile":
+                    if (target is not ("self" or "enemy" or "enemies_near" or "ground"))
+                        throw new FormatException($"the action \"projectile\" cannot target \"{target}\"");
+                    effect["kind"] = "projectile";
+                    if (with.ContainsKey("which")) effect["which"] = with["which"]!.DeepClone();
+                    if (with.ContainsKey("pattern")) effect["pattern"] = with["pattern"]!.DeepClone();
+                    if (with.ContainsKey("damage_type")) effect["damage_type"] = with["damage_type"]!.DeepClone();
+                    if (Value(with["count"]) is { } projCount) effect["count"] = projCount;
+                    if (Value(with["spread"]) is { } projSpread) effect["spread"] = projSpread;
+                    if (Value(with["speed"]) is { } projSpeed) effect["speed"] = projSpeed;
+                    if (Value(with["range"]) is { } projRange) effect["range"] = projRange;
+                    if (Value(with["damage"]) is { } projDamage) effect["damage"] = projDamage;
+                    else if (Value(JsonNode.Parse(value)) is { } valProjDmg) effect["damage"] = valProjDmg;
+                    break;
+                case "item":
+                    if (target is not ("item_self" or "item_target"))
+                        throw new FormatException($"the action \"item\" targets item_self or item_target, not \"{target}\"");
+                    if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
+                    effect["kind"] = "item";
+                    effect["to"] = target;
+                    effect["what"] = (with["what"]?.GetValue<string>() ?? throw new FormatException("the action \"item\" needs \"what\"")).Replace(' ', '_');
+                    if ((with["mod"] ?? with["rarity"] ?? with["param"]) is { } itemParam) effect["param"] = itemParam.DeepClone();
+                    if (Value(JsonNode.Parse(value)) is { } itemVal) effect["value"] = itemVal;
+                    break;
+                case "area":
+                    if (target != "area") throw new FormatException($"the action \"area\" targets \"area\", not \"{target}\"");
+                    if (targs.Count > 0) throw new FormatException("target \"area\" takes no target_args");
+                    effect["kind"] = "area";
+                    effect["what"] = (with["what"]?.GetValue<string>() ?? throw new FormatException("the action \"area\" needs \"what\"")).Replace(' ', '_');
+                    if ((with["stat"] ?? with["kind"] ?? with["variety"] ?? with["param"]) is { } areaParam) effect["param"] = areaParam.DeepClone();
+                    if (Value(with["count"]) is { } areaCount) effect["value"] = areaCount;
+                    else if (Value(JsonNode.Parse(value)) is { } areaVal) effect["value"] = areaVal;
+                    if (Value(with["radius"]) is { } areaRadius) effect["radius"] = areaRadius;
+                    if (Duration() is { } areaDur) effect["seconds"] = areaDur;
                     break;
                 case "raise":
                     if (target != "self") throw new FormatException("an event is recorded for the actor itself");
@@ -1071,8 +1121,8 @@ public static class FxRules
                     effect["seconds"] = Duration() ?? throw new FormatException("a buff needs a \"duration\" timer");
                     break;
                 case "quantity":
-                    if (target != "self" || !with.ContainsKey("stats"))
-                        throw new FormatException("the action \"quantity\" gives \"self\" \"stats\" while the rule is active so far");
+                    if (target is not ("self" or "item_self" or "area") || !with.ContainsKey("stats"))
+                        throw new FormatException("the action \"quantity\" gives \"self\", \"item_self\", or \"area\" \"stats\"");
                     effect["kind"] = "stats";
                     effect["to"] = target;
                     effect["stats"] = with["stats"]!.DeepClone();
@@ -1105,6 +1155,17 @@ public static class FxRules
                             ApplyAllyTarget(allowMinions: true, radiusOptional: hasTemplate);
                             if (when != "worn") effect["seconds"] = Duration() ?? throw new FormatException($"a grant to \"{target}\" from an event needs a \"duration\" timer");
                             else if (Duration() is { } wornAllyDur) effect["seconds"] = wornAllyDur;
+                            break;
+                        case "item_self" or "item_target":
+                            if (target == "item_target" && when == "worn") throw new FormatException("a grant to \"item_target\" is for an event: an active rule has no target item");
+                            if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
+                            effect["to"] = target;
+                            if (when != "worn" && Duration() is { } itemDur) effect["seconds"] = itemDur;
+                            break;
+                        case "area":
+                            if (targs.Count > 0) throw new FormatException("target \"area\" takes no target_args");
+                            effect["to"] = "area";
+                            if (when != "worn") effect["seconds"] = Duration() ?? throw new FormatException("a grant to \"area\" from an event needs a \"duration\" timer");
                             break;
                         default: throw new FormatException($"the action \"grant\" cannot target \"{target}\" yet");
                     }
