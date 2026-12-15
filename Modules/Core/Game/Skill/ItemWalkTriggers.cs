@@ -311,6 +311,7 @@ public static partial class Game
             player.Area?.Buffs.Clear(player.Id, ShatteredShieldBuffRow, player.Id);
             return;
         }
+        StatsChangeAt(state.ShatteredUntil, () => AreaTime(player));
         stats[Stat.CannotBlockAttacks] = 1;
         stats[Stat.CannotBlockSpells] = 1;
         stats[Stat.GainNoDefencesFromEquippedShield] = 1;
