@@ -344,23 +344,35 @@ public static class InstanceEntities
 
     public const ushort AddTaskId = 0x2c2, UpdateTaskId = 0x2c3, RemoveTaskId = 0x2c5;
 
+    /// <summary>World header order key retail puts on task adds/removes (3.30 capture: 0xfffffffe, checkpoint 0).</summary>
+    public const uint DefaultTaskOrderKey = 0xfffffffe;
+
     /// <summary>
     /// S→C 0x2c2 (world group, read 0x141fe6e90, world handler 0x14218ddf0): world header, u16 GameObjectTasks HASH16
     /// (big-endian here, unlike the creation blob's task list), blob16 the task's own data. Entity 0 adds a task to the
     /// world; an id the client has no factory for is fatal ("Unrecognised task serialised by server").
     /// </summary>
-    public static byte[] AddTask(uint entityId, ushort task, byte[] data) => TaskMessage(AddTaskId, entityId, task, data);
+    public static byte[] AddTask(uint entityId, ushort task, byte[] data) =>
+        AddTask(entityId, task, data, DefaultTaskOrderKey, 0);
+
+    /// <summary>S→C 0x2c2 with explicit header ordering fields (retail default: 0xfffffffe / 0).</summary>
+    public static byte[] AddTask(uint entityId, ushort task, byte[] data, uint orderKey, ushort checkpoint = 0) =>
+        TaskMessage(AddTaskId, entityId, task, data, orderKey, checkpoint);
 
     /// <summary>S→C 0x2c3: the same layout as 0x2c2; replaces a running task's data (an unknown one logs "Client task not
     /// found for server task update").</summary>
-    public static byte[] UpdateTask(uint entityId, ushort task, byte[] data) => TaskMessage(UpdateTaskId, entityId, task, data);
+    public static byte[] UpdateTask(uint entityId, ushort task, byte[] data) => TaskMessage(UpdateTaskId, entityId, task, data, 0, 0);
 
     /// <summary>S→C 0x2c5: world header and the u16 task id (the message holds nothing else; byte order as 0x2c2's, M).</summary>
     public static byte[] RemoveTask(uint entityId, ushort task) =>
-        new LoginWriter().U16(RemoveTaskId).U32(entityId).U32(0).U16(0).U16(task).ToArray();
+        RemoveTask(entityId, task, DefaultTaskOrderKey, 0);
 
-    static byte[] TaskMessage(ushort id, uint entityId, ushort task, byte[] data) =>
-        new LoginWriter().U16(id).U32(entityId).U32(0).U16(0).U16(task).Blob(data).ToArray();
+    /// <summary>S→C 0x2c5 with explicit header ordering fields (retail default: 0xfffffffe / 0).</summary>
+    public static byte[] RemoveTask(uint entityId, ushort task, uint orderKey, ushort checkpoint = 0) =>
+        new LoginWriter().U16(RemoveTaskId).U32(entityId).U32(orderKey).U16(checkpoint).U16(task).ToArray();
+
+    static byte[] TaskMessage(ushort id, uint entityId, ushort task, byte[] data, uint orderKey, ushort checkpoint) =>
+        new LoginWriter().U16(id).U32(entityId).U32(orderKey).U16(checkpoint).U16(task).Blob(data).ToArray();
 
     /// <summary>S→C 0x2bc to an object's StateMachine (reader 0x141e42a90): all its shared states and timers again
     /// (<see cref="StateMachineData.Write"/>); the client runs the events of every state whose value changed.</summary>

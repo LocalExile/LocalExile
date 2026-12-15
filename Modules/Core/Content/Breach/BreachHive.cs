@@ -52,6 +52,12 @@ public sealed class BreachHive
     /// burn reached past it (3.27.0c: "the flame aura that burns Breach Hive walls having a visual radius lower than the
     /// actual burn radius"), and in play it covered far more than that. ESTIMATED; the burn follows the drawn size.</summary>
     const float BurningAuraScale = 2.5f;
+    /// <summary>Native task GameObjectTasks row 127 BrequelDoodadBurningAura (HASH16 0x2eb4); the 4-byte LE32 body is
+    /// the radius parameter the 3.29 constructor 0x141636e70 divides by (150 * 0.092) for the visual scale
+    /// (35 ≈ BurningAuraScale 2.5; capture adds use 28 or 35). Strictly never 0x9ac7 SpawnWithEffectPack.</summary>
+    const ushort BurningAuraTaskId = 0x2eb4;
+    const int BurningAuraTaskRadius = 35;
+    static readonly byte[] BurningAuraTaskData = [BurningAuraTaskRadius, 0, 0, 0];
     /// <summary>How far out the spawners stand: past the walls, so their packs come in through the gaps the players
     /// burnt. ESTIMATED.</summary>
     const int SpawnerMinDistance = 50, SpawnerMaxDistance = 255;
@@ -80,7 +86,6 @@ public sealed class BreachHive
     /// <summary>A pack rises this far (square) from a player at most: inside the wake zone (SharedMonsters, 172).</summary>
     const int HiveWakeMargin = 160;
 
-    const string BurningAuraArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/DoodadBurner/AOs/BreachRighteousFire.ao";
     /// <summary>How long Ailith cannot lose another segment after losing one. ESTIMATED.</summary>
     public const double AilithImmuneSeconds = 1.5;
     /// <summary>How often a Hiveborn next to Ailith is looked for while she is not immune.</summary>
@@ -193,8 +198,9 @@ public sealed class BreachHive
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
-        /// <summary>The burning aura (BreachRighteousFire.ao) each player near the Hive carries before the defence.</summary>
-        [JsonIgnore] internal Dictionary<uint, uint> AuraByPlayer { get; } = [];
+        /// <summary>Players inside the Hive's burning-aura zone before the defence: the burn eligibility state, tracked
+        /// independently of the native BrequelDoodadBurningAura task presentation on their entity.</summary>
+        [JsonIgnore] internal HashSet<uint> AuraPlayers { get; } = [];
         [JsonIgnore] internal Dictionary<uint, double> NextBurnWaveAt { get; } = [];
         /// <summary>The players inside the Hive's zone before the defence, who have its environment.</summary>
         [JsonIgnore] internal HashSet<uint> EnvPlayers { get; } = [];
@@ -752,7 +758,7 @@ public sealed class BreachHive
             {
                 foreach (var m in members)
                 {
-                    if (m.PlayerLife == 0 || !hive.AuraByPlayer.ContainsKey(m.Id)) continue;
+                    if (m.PlayerLife == 0 || !hive.AuraPlayers.Contains(m.Id)) continue;
                     var (mx, my) = m.Walk.Position(now);
                     var burnt = hive.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - mx, w.Y - my) <= WallBurnRadius).ToList();
                     if (burnt.Count == 0) continue;
@@ -1389,7 +1395,8 @@ public sealed class BreachHive
     }
 
     /// <summary>The burning aura on every living player within reach of the Hive before its defence, and off again for
-    /// anyone who leaves, dies or once the defence starts (as mudflatsbreach.ot's ControlZone attaches and detaches it).</summary>
+    /// anyone who leaves, dies or once the defence starts. The native 0x2eb4 task drives the client's
+    /// <c>flare_brequel_aura</c> (0x14167e950) handler; burn eligibility is the independent AuraPlayers set.</summary>
     static async Task SyncBurningAuras(Player runner, List<Player> members, HiveState hive, double now)
     {
         double zone = WallRings[^1] + AuraZoneMargin;
@@ -1397,17 +1404,13 @@ public sealed class BreachHive
         {
             var (mx, my) = m.Walk.Position(now);
             bool inside = hive.Phase == PhaseIdle && m.PlayerLife > 0 && double.Hypot(hive.CentreX - mx, hive.CentreY - my) <= zone;
-            if (inside && !hive.AuraByPlayer.ContainsKey(m.Id))
-            {
-                uint id = runner.TakeObjectId();
-                var blob = new EffectObject(mx, my, BurningAuraArt) { Flags0 = EffectObject.FixedRotation, Parent = m.Id, Scale = BurningAuraScale }.Blob();
-                await global::Game.SendToAreaMembers(members, member => SendWorldCreate(member, id,
-                    () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-                    null, wake: true, awaitBirth: false));
-                hive.AuraByPlayer[m.Id] = id;
-            }
-            else if (!inside && hive.AuraByPlayer.Remove(m.Id, out uint aura))
-                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, aura, null));
+            if (inside && hive.AuraPlayers.Add(m.Id))
+                await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, m.Id,
+                    InstanceEntities.AddTask(m.Id, BurningAuraTaskId, BurningAuraTaskData),
+                    $"0x02c2 BrequelDoodadBurningAura task on player 0x{m.Id:x} (param {BurningAuraTaskRadius})"));
+            else if (!inside && hive.AuraPlayers.Remove(m.Id))
+                await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, m.Id,
+                    InstanceEntities.RemoveTask(m.Id, BurningAuraTaskId), $"0x02c5 BrequelDoodadBurningAura task removed from 0x{m.Id:x}"));
             // The Hive's environment (its ambient sound) for whoever walks into its zone before the defence.
             if (hive.Phase != PhaseIdle || HiveEnvRow is not { } env) continue;
             if (inside && hive.EnvPlayers.Add(m.Id))
@@ -1415,9 +1418,10 @@ public sealed class BreachHive
             else if (!inside && m.PlayerLife > 0 && hive.EnvPlayers.Remove(m.Id))
                 await Send(m, AreaEnvironments.BuildPacket(m), "0x00df Hive environment (left its zone)");
         }
-        foreach (uint gone in hive.AuraByPlayer.Keys.Where(id => members.All(m => m.Id != id)).ToList())
-            if (hive.AuraByPlayer.Remove(gone, out uint aura))
-                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, aura, null));
+        foreach (uint gone in hive.AuraPlayers.Where(id => members.All(m => m.Id != id)).ToList())
+            if (hive.AuraPlayers.Remove(gone))
+                await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, gone,
+                    InstanceEntities.RemoveTask(gone, BurningAuraTaskId), $"0x02c5 BrequelDoodadBurningAura task removed from 0x{gone:x}"));
         hive.EnvPlayers.RemoveWhere(id => members.All(m => m.Id != id));
         foreach (uint gone in hive.NextBurnWaveAt.Keys.Where(id => members.All(m => m.Id != id)).ToList())
             hive.NextBurnWaveAt.Remove(gone);
