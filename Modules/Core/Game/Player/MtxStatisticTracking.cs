@@ -41,7 +41,7 @@ public static class MtxStatisticTracking
         public readonly Dictionary<string, Dictionary<uint, ulong>> Leagues = new(StringComparer.OrdinalIgnoreCase);
         public bool Dirty;
         public long LastPersistMs;
-        public int Saving;
+        public readonly object PersistLock = new();
     }
 
     readonly record struct RunKey(Guid Run, ushort Area, ulong Instance)
@@ -259,13 +259,18 @@ public static class MtxStatisticTracking
 
     static void MaybePersist(Player player, AccountStats state, bool force = false)
     {
-        if (!Volatile.Read(ref state.Dirty)) return;
-        long now = Environment.TickCount64;
-        if (!force && now - Volatile.Read(ref state.LastPersistMs) < PersistIntervalMs) return;
-        if (Interlocked.CompareExchange(ref state.Saving, 1, 0) != 0) return;
+        if (!force && (!Volatile.Read(ref state.Dirty) || Environment.TickCount64 - Volatile.Read(ref state.LastPersistMs) < PersistIntervalMs))
+            return;
+        bool taken = false;
         try
         {
-            string? json;
+            if (force) Monitor.Enter(state.PersistLock, ref taken);
+            else Monitor.TryEnter(state.PersistLock, ref taken);
+            if (!taken) return;
+            if (!Volatile.Read(ref state.Dirty)) return;
+            long now = Environment.TickCount64;
+            if (!force && now - Volatile.Read(ref state.LastPersistMs) < PersistIntervalMs) return;
+            string json;
             lock (state.Lock)
             {
                 if (!state.Dirty) return;
@@ -277,7 +282,6 @@ public static class MtxStatisticTracking
                     Leagues = state.Leagues.Count == 0 ? null : state.Leagues.ToDictionary(p => p.Key, p => new Dictionary<uint, ulong>(p.Value)),
                 }, JsonOpts);
             }
-            if (json is null) return;
             if (!Saves.IsOpen)
             {
                 lock (state.Lock) state.Dirty = true;
@@ -294,7 +298,7 @@ public static class MtxStatisticTracking
         }
         finally
         {
-            Volatile.Write(ref state.Saving, 0);
+            if (taken) Monitor.Exit(state.PersistLock);
         }
     }
 
@@ -472,21 +476,24 @@ public static class MtxStatisticTracking
         {
             foreach (var state in Accounts.Values)
             {
-                if (!Volatile.Read(ref state.Dirty)) continue;
                 try
                 {
-                    string? json;
-                    lock (state.Lock)
+                    lock (state.PersistLock)
                     {
-                        if (!state.Dirty) continue;
-                        state.Dirty = false;
-                        json = JsonSerializer.Serialize(new SavedStats
+                        if (!Volatile.Read(ref state.Dirty)) continue;
+                        string? json;
+                        lock (state.Lock)
                         {
-                            Global = state.Global.Count == 0 ? null : new Dictionary<uint, ulong>(state.Global),
-                            Leagues = state.Leagues.Count == 0 ? null : state.Leagues.ToDictionary(p => p.Key, p => new Dictionary<uint, ulong>(p.Value)),
-                        }, JsonOpts);
+                            if (!state.Dirty) continue;
+                            state.Dirty = false;
+                            json = JsonSerializer.Serialize(new SavedStats
+                            {
+                                Global = state.Global.Count == 0 ? null : new Dictionary<uint, ulong>(state.Global),
+                                Leagues = state.Leagues.Count == 0 ? null : state.Leagues.ToDictionary(p => p.Key, p => new Dictionary<uint, ulong>(p.Value)),
+                            }, JsonOpts);
+                        }
+                        if (json is not null) AccountStash.For(state.Account, items).ChangeModuleData(SaveKey, _ => json);
                     }
-                    if (json is not null) AccountStash.For(state.Account, items).ChangeModuleData(SaveKey, _ => json);
                 }
                 catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException)
                 {
@@ -649,11 +656,15 @@ public static class MtxStatisticTracking
         }
         MarkSent(player);
         await Send(player, packet, $"0x0091 map device tracker after opening map: {entries.Count} row(s)");
-        if (player.Instance is { } instance)
+        if (player.Instance is { } instance
+            && !key.IsEmpty
+            && MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) is { } shared
+            && shared.Run == key.Run)
         {
             foreach (var peer in instance.Presence.PlayersExcept(player.Id))
             {
                 if (peer is not { Closed: false, LeavingArea: false, Connection.PlayerSent: true }) continue;
+                if (ActiveRunKey(peer) != key) continue;
                 var peerEntries = MapDeviceEntries(peer);
                 MarkSent(peer);
                 await Send(peer, InstanceEntities.MapDeviceStatsReply(peerEntries),

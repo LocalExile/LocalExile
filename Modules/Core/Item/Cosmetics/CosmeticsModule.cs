@@ -464,15 +464,51 @@ public static class CosmeticsFeature
             $"0x020c reclaim query empty for record {recordId}");
     }
 
+    internal static List<InstanceMicrotransactions.Record> TrackerRecordsForIds(Player player, IReadOnlyCollection<uint> catalogRecordIds)
+    {
+        var ids = new HashSet<uint>();
+        var hashes = new HashSet<uint>();
+        foreach (uint id in catalogRecordIds)
+        {
+            ids.Add(id);
+            uint hash = global::MtxStatisticTracking.TrackerHash(id);
+            if (hash != 0) hashes.Add(hash);
+        }
+        var seen = new HashSet<uint>();
+        var result = new List<InstanceMicrotransactions.Record>();
+        void Consider(InstanceMicrotransactions.Record record)
+        {
+            if (record.Id == 0) return;
+            if (!ids.Contains(record.Id) && (record.MtxTypeHash == 0 || !hashes.Contains(record.MtxTypeHash))) return;
+            if (seen.Add(record.Id)) result.Add(record);
+        }
+        if (GameEvents.OwnedCosmetics.Any)
+        {
+            foreach (var owned in LocalShopFeature.CombinedOwned(player)) Consider(owned);
+        }
+        else
+        {
+            foreach (uint id in ids)
+                if (Mtx.Find(id) is { } catalog) Consider(catalog);
+            foreach (var local in LocalShopFeature.LocalRecordsOf(player)) Consider(local);
+        }
+        foreach (var worn in global::Game.WornCosmetics(player))
+            if (worn.Id != 0 && hashes.Contains(worn.MtxTypeHash) && seen.Add(worn.Id))
+                result.Add(new InstanceMicrotransactions.Record(worn.MtxTypeHash, worn.Id, Qword: worn.Qword));
+        return result;
+    }
+
     internal static async Task ResetAllStats(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x020e reset all MTX stat counters");
-        foreach (uint recordId in global::MtxStatisticTracking.ResetAll(player))
+        var affected = global::MtxStatisticTracking.ResetAll(player);
+        var sentHashes = new HashSet<uint>();
+        foreach (var record in TrackerRecordsForIds(player, affected))
         {
-            if (LocalShopFeature.FindRecord(player, recordId) is not { } record) continue;
-            await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
-                $"0x0211 reset MTX stat display for record {record.Id} (hash 0x{record.MtxTypeHash:x8})");
+            if (record.MtxTypeHash != 0 && sentHashes.Add(record.MtxTypeHash))
+                await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
+                    $"0x0211 reset MTX stat display for record {record.Id} (hash 0x{record.MtxTypeHash:x8})");
             await SendTrackerRecordUpsert(player, record with { Qword = 0 }, "after stat reset");
         }
         await Send(player, InstanceEntities.MapDeviceStatsReply(global::MtxStatisticTracking.MapDeviceEntries(player)),
@@ -485,22 +521,26 @@ public static class CosmeticsFeature
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x020f reset MTX stat counter for record {recordId}");
         if (LocalShopFeature.FindRecord(player, recordId) is not { } record) return;
         var affected = global::MtxStatisticTracking.ResetRecord(player, recordId, record.MtxTypeHash);
+        await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
+            $"0x0211 reset MTX stat display for record {record.Id} (hash 0x{record.MtxTypeHash:x8})");
         if (affected.Count == 0)
         {
-            await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
-                $"0x0211 reset MTX stat display for record {record.Id} (hash 0x{record.MtxTypeHash:x8})");
             await SendTrackerRecordUpsert(player, record with { Qword = 0 }, "after stat reset");
             return;
         }
-        foreach (uint affectedId in affected)
+        var sentHashes = new HashSet<uint> { record.MtxTypeHash };
+        bool sentClicked = false;
+        foreach (var updated in TrackerRecordsForIds(player, affected))
         {
-            if (LocalShopFeature.FindRecord(player, affectedId) is not { } updated) continue;
-            if (affectedId == recordId)
-                await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
-                    $"0x0211 reset MTX stat display for record {record.Id} (hash 0x{record.MtxTypeHash:x8})");
-            await SendTrackerRecordUpsert(player, affectedId == recordId ? updated with { Qword = 0 } : updated,
-                "after stat reset");
+            if (updated.MtxTypeHash != 0 && sentHashes.Add(updated.MtxTypeHash))
+                await Send(player, InstanceMicrotransactions.RecordStatReset(updated.MtxTypeHash),
+                    $"0x0211 reset MTX stat display for record {updated.Id} (hash 0x{updated.MtxTypeHash:x8})");
+            bool isClicked = updated.Id == recordId;
+            if (isClicked) sentClicked = true;
+            await SendTrackerRecordUpsert(player, isClicked ? updated with { Qword = 0 } : updated, "after stat reset");
         }
+        if (!sentClicked)
+            await SendTrackerRecordUpsert(player, record with { Qword = 0 }, "after stat reset");
     }
 
     internal static Task SendTrackerRecordUpsert(Player player, InstanceMicrotransactions.Record record, string why)
