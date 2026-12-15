@@ -916,7 +916,7 @@ public static partial class Game
         // The type supplies the animated object; Game_MONSTER_AO=1 also sends the variety's first AOFiles path (Animated
         // bit0), which is not needed.
         string? ao = Environment.GetEnvironmentVariable("Game_MONSTER_AO") == "1" ? variety.AnimatedObject : null;
-        ushort team = friendly ? (ushort)0 : (ushort)1;
+        ushort team = friendly ? (ushort)0 : MapScarabPacks.IsTraitor(variety) ? (ushort)2 : (ushort)1;
         // Its attack: the variety's first granted effect (Hungry Corpse: Melee) at its level, with the variety's attack time,
         // reach and the level's damage as the skill's final stats (11-skills.md §7).
         // The mods' damage and speed: the rarity's more damage per hit and faster attacks with that much less damage, the
@@ -5039,6 +5039,7 @@ public static partial class Game
                 if (GameServer.Core.World.RandomRolls.Chance(m.Effects[Stat.RemoveFlaskEffectsOnHitPct], 100, player.IncomingHitRandom))
                     EndFlaskEffectsOnMonsterHitLocked(player, now);
                 QueueMonsterFlaskChargeLossLocked(player, m);
+                ApplyMonsterFlaskDrainLocked(player, m, now);
             }
         }
         if (spellHit && StatOf(Stat.SpellHitsAgainstYouInflictPoisonPct) is int spellPoison and not 0)

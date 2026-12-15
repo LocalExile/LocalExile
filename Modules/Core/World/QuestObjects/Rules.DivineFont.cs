@@ -96,7 +96,8 @@ static partial class QuestobjectsRules
             var session = new DivineFontSession
             {
                 // The Labyrinth of Opportunity (Gift to the Goddess) adds uses.
-                RemainingUses = (byte)Math.Clamp((tier >= 4 ? 2 : 1) + DivineFontExtraUses(player), 1, byte.MaxValue),
+                RemainingUses = (byte)Math.Clamp((tier >= 4 ? 2 : 1) + DivineFontExtraUses(player)
+                    + (DarkshrineActive(player, Stat.LabyrinthDarkshrineDivineFontGrantsOneAdditionalEnchantmentUseToPlayerX) ? 1 : 0), 1, byte.MaxValue),
                 Options = picked,
             };
             byChar[character] = session;

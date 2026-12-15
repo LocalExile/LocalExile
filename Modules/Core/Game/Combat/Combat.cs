@@ -4632,6 +4632,9 @@ public static partial class Game
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
         if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore, hitNow);
         uint before = m.Life;
+        if (!dot && hitContact && playerSource && !reflected && (ownHit ?? (allyAt is null)) && !m.Invulnerable
+            && LabyrinthDay.HasAnyTrinket(player.Character.Name) && GameEvents.ConsumeLethalTrinket(player, m))
+            lifeDamage = Math.Max(lifeDamage, (int)Math.Min(before, int.MaxValue));
         var hitStats = cullPlayer ?? playerStats;
         if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
