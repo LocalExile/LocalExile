@@ -160,7 +160,15 @@ public static partial class Game
         int leer = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPct);
         int dyingBreath = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPctAlliesOnly);
         state.EnemyCurseEffect = GolemStat(local, Stat.LocalDisplayAuraCurseEffectOnSelfPlusPct);
-        var auras = new List<PlayerMinions.Aura>(2);
+        var auras = new List<PlayerMinions.Aura>(3);
+        if (guardian.Equipment.GetValueOrDefault(PlayerInventories.Helmet) is { } helmet)
+        {
+            var damage = new Dictionary<uint, int>();
+            EmptySocketPools.ApplyItemSocketScaling([helmet], ItemsFor(player).Mods, damage);
+            if (damage.Count > 0)
+                auras.Add(new(AuraCatalog.TyrantCrownAlly, 0, UniqueHelmetAuraRadius,
+                    [.. damage.Select(stat => (stat.Key, stat.Value))]) { SharesWithAllies = true });
+        }
         if (leer > 0) auras.Add(NativeMinionAura("LeerCast", 221, GuardianItemAuraRadii.LeerCast, [(Stat.DamagePlusPct, leer)]));
         if (dyingBreath > 0)
             auras.Add(NativeMinionAura("DyingBreath", 292, GuardianItemAuraRadii.DyingBreath, [(Stat.DamagePlusPct, dyingBreath)]) with { AffectsSource = false });
