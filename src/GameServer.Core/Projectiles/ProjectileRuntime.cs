@@ -855,7 +855,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             return true;
         }
         if (!profile.CannotChain && p.Chain > 0
-            && SelectChainTarget(p, actors) is { } next)
+            && SelectChainTarget(p, actors, contact: target.Position(Now)) is { } next)
         {
             p.Chain--;
             p.CompletedChains++;
@@ -872,12 +872,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     }
 
     ProjectileActor? SelectChainTarget(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors,
-        ProjectileVector? terrainOrigin = null)
+        ProjectileVector? terrainOrigin = null, ProjectileVector? contact = null)
     {
         var shared = p.SharedChainTargets;
         ProjectileActor? best = null;
         int bestPriority = int.MaxValue;
-        foreach (var candidate in Nearby(p, actors))
+        var candidates = contact is { } centre
+            ? actors.Where(a => a.Team != p.Use.Team && a.CanBeChainTarget && !p.Contacts.Contains(a.Key)
+                && a.Key != p.Use.Owner && a.Key != p.TurnaroundTarget
+                && (a.Position(Now) - centre).Length <= p.Profile.ChainRange + Math.Max(0, a.Size))
+                .OrderBy(a => (a.Position(Now) - p.Use.Aim).Length)
+            : Nearby(p, actors);
+        foreach (var candidate in candidates)
         {
             if (!candidate.CanBeChainTarget || terrainOrigin is { } from
                 && world.TraceTerrain(from, candidate.Position(Now)) is not null) continue;
