@@ -530,7 +530,8 @@ public static partial class Game
 
     public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
-        GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire)
+        GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire,
+        DamageType? randomAddedElement = null)
     {
         if (golem.Definition.Id == MistyReflectionEffect) return [];
         var catalog = SkillsFor(player); var result = new List<GolemState.Ability>();
@@ -688,6 +689,8 @@ public static partial class Game
             {
                 conversion.AddGain(DamageType.Physical, DamageType.Fire, mods[Stat.AttackPhysicalDamagePctToAddAsFire]);
                 conversion.AddGain(DamageType.Physical, DamageType.Lightning, mods[Stat.AttackPhysicalDamagePctToAddAsLightning]);
+                conversion.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
+                if (randomAddedElement is { } element) conversion = conversion.WithRandomElement(element);
             }
             if (golem.Definition.Kind == "HolyArmament")
                 conversion.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
@@ -804,7 +807,8 @@ public static partial class Game
                     + Own(Stat.HolyRelicCooldownRecoveryPlusPct);
             double cd = catalog.CooldownMs(effect, skillLevel) / 1000.0 / Math.Max(.01, 1 + cooldownRecovery / 100.0);
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
-                Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit);
+                Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit)
+            { RandomAddedElement = !spell ? randomAddedElement : null };
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
                 && GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite) != 0;

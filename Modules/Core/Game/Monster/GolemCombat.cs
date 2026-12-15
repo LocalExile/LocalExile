@@ -379,6 +379,13 @@ public static partial class Game
         SpawnedMonster? victim, (int X, int Y) aim, double now)
     {
         var m = g.Monster;
+        if (!ability.Attack.Spell && g.Definition.Kind == "AnimatedGuardian"
+            && m.Effects[Stat.PhysicalDamagePctToAddAsRandomElement] > 0)
+        {
+            var element = (DamageType)(AreaRng(player).Next(3) + (int)DamageType.Lightning);
+            ability = GolemAbilities(player, m.Variety!, m.Level, g, g.Player, now, randomAddedElement: element)
+                .Single(a => a.Effect == ability.Effect);
+        }
         if (ability.Effect == ElementalHitCloneShot)
         {
             var last = g.LastPrismaticElement;
@@ -1004,6 +1011,9 @@ public static partial class Game
             current = GolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, currentPlayer, now,
                 prismatic: element).Single(ability => ability.Effect == a.Effect);
         }
+        if (a.RandomAddedElement is { } randomAddedElement)
+            current = GolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, currentPlayer, now,
+                randomAddedElement: randomAddedElement).Single(ability => ability.Effect == a.Effect);
         if (MinionHitProfiles.TryGetValue(current, out var baseProfile)
             && baseProfile.AgainstAbyssal is { } againstAbyssal && IsAbyssalMonster(target))
             current = againstAbyssal;
