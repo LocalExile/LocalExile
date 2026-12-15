@@ -2772,8 +2772,8 @@ public sealed partial class MercenaryModule
             int armourLimitPct = use.Stats.GetValueOrDefault(Stat.MoltenShellDamageAbsorbLimitPctOfArmour);
             int maxAbsorb = use.Stats.GetValueOrDefault(Stat.MoltenShellMaxDamageAbsorbed);
             int armour = m.Effects.Armour(0);
-            int pool = armourLimitPct > 0
-                ? Math.Min(maxAbsorb > 0 ? maxAbsorb : 5000, Math.Max(200, armour * armourLimitPct / 100))
+            int pool = use.Stats.ContainsKey(Stat.MoltenShellDamageAbsorbLimitPctOfArmour)
+                ? (int)Math.Min(Math.Max(0, maxAbsorb), (long)armour * Math.Max(0, armourLimitPct) / 100)
                 : Math.Max(300, (int)(m.MaxLife * 0.25));
             comp.GuardPoolRemaining = pool;
             comp.GuardAbsorbPct = absorbPct;
