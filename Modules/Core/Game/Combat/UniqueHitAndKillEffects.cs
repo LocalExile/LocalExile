@@ -134,7 +134,14 @@ public static partial class Game
             breakdown: resisted, singleType: singleType, damageOverTimeType: dotType) is not { } hit)
             return false;
         var session = ProjectilesFor(player);
-        var order = HitOrder(player, killerId == 0 ? player.Id : killerId);
+        uint actor = killerId == 0 ? player.Id : killerId;
+        var order = HitOrder(player, actor);
+        if (dotType is null)
+        {
+            var target = enemy.Walk.Position(now);
+            session.World(actor, SecondaryHitFeedback(actor, id, HitAngle(target.X - centre.X, target.Y - centre.Y),
+                hit.Life == 0, order.Key, order.Hit, HitCode(resisted)));
+        }
         if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
             $"{reason} on monster 0x{id:x} for {damage}");

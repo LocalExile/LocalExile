@@ -1158,7 +1158,7 @@ public static partial class Game
             var order = HitOrder(player, player.Id);
             byte hitAngle = HitAngle(target.X - stop.X, target.Y - stop.Y);
             ushort stunMs = RollActionHitRecoveryLocked(player, targetId, m, stun, AreaTime(player), AreaRng(player), log: true);
-            ushort hitFlags = (ushort)(0x4201 | (critical ? 0x0020 : 0)
+            ushort hitFlags = (ushort)(0x4200 | HitTypeFlag(hitCode) | (critical ? 0x0020 : 0)
                 | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
                 | (life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
             byte hitKind = 0x03, angle = hitAngle;
