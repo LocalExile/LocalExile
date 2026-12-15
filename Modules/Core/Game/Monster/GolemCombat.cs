@@ -1700,6 +1700,10 @@ public static partial class Game
             () => new(profile, owner, owner, 1, from, to)
             {
                 Payload = offense, ReturnAnchor = canReturn ? owner : null, ProjectileTargets = landings,
+                TargetPierce = !a.Attack.Spell && mods[Stat.AlwaysPierceBurningEnemies] != 0
+                    ? target => player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } burning
+                        && BurningTarget(player, burning, AreaTime(player))
+                    : null,
                 TargetSplit = (target, at) => player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } victim
                     ? ProjectileCurseStat(victim, Stat.ProjectilesHittingSelfSplitIntoX,
                         at / (double)ProjectileRuntime.QuantaPerSecond) : 0
