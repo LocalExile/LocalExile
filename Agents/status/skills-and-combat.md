@@ -243,6 +243,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
   Hexproof hexes use zero effect with shared curse slots; SkillDotMore, exposure, blockable reflect, and totems run.
+- Server checks cover incoming debuffs, timed effects, impale retention, equipment conversions and tagged skill bonuses.
+  Life costs include flat changes after conversion in both admission and skill updates. Live coverage is partial.
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
   defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
   `cbrt`, IEEE-754 double division, and bounded parser depth (574 live formulas across Core, Player, Combat, Content,

@@ -82,11 +82,13 @@ public static partial class Game
         || stats.GetValueOrDefault(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0
         || stats.GetValueOrDefault(Stat.KeystoneEldritchBattery) != 0;
 
-    static void RecordBladefallLifeSpent(Player player, BladefallTrarthusState state, uint payment, double now)
+    static void RecordBladefallLifeSpent(Player player, BladefallTrarthusState state, uint payment, double now,
+        IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (payment == 0) return;
         player.RecentEvents.RecordAmount(StatConditions.SpentLife, now, payment);
         CorruptingFeverOnLifeSpentLocked(player, payment, state.Skill, now);
+        LifeSpentForArcaneSurge(player, payment, stats ?? PlayerStatValues(player), now);
     }
 
     static bool PayBladefallPress(Player player, BladefallTrarthusState state, bool shieldFirst, out uint paidMana)
@@ -106,6 +108,7 @@ public static partial class Game
         // credit the excess against later intervals, so even a small paid press counts.
         paidMana = (uint)BladefallManaDue(player, state, due, shield, press: true);
         player.PlayerMana -= paidMana;
+        if (paidMana > 0) ManaSpentLocked(player, paidMana, PlayerStatValues(player));
         return true;
     }
 

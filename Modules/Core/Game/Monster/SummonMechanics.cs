@@ -8,7 +8,25 @@ public static partial class Game
         void Add(uint name, int value)
         {
             if (value == 0 || !(name is var key)) return;
-            result ??= new(sources); result[key] = result.GetValueOrDefault(key) + value;
+            result ??= new(sources);
+            result[key] = ActorScale.Saturate((long)result.GetValueOrDefault(key) + value);
+        }
+        int spellBlockPerMinion = sources.GetValueOrDefault(Stat.SpellBlockPctPerMinion);
+        int resistPerMinion = sources.GetValueOrDefault(Stat.ElementalResistancePctPerMinionUpTo30Pct);
+        int recoveryPerMinion = sources.GetValueOrDefault(Stat.LifeAndEnergyShieldRecoveryRatePlusPctPerMinionUpTo30Pct);
+        if (spellBlockPerMinion != 0 || resistPerMinion != 0 || recoveryPerMinion != 0)
+        {
+            var (minions, _, earliestExpiry) = ActiveMinionCounts(player, AreaTime(player));
+            if (minions > 0)
+            {
+                Add(Stat.AdditionalSpellBlockPct, ActorScale.Saturate((long)minions * spellBlockPerMinion));
+                Add(Stat.BaseResistAllElementsPct, ActorScale.Saturate(Math.Min(30L, (long)minions * resistPerMinion)));
+                // 3.29 stat_descriptions caps this recovery rate at 20% despite the older stat name.
+                int recovery = ActorScale.Saturate(Math.Min(20L, (long)minions * recoveryPerMinion));
+                Add(Stat.LifeRecoveryRatePlusPct, recovery);
+                Add(Stat.EnergyShieldRecoveryRatePlusPct, recovery);
+                if (double.IsFinite(earliestExpiry)) StatsChangeAt(earliestExpiry, () => AreaTime(player));
+            }
         }
         foreach (double until in new[] { player.Summons.HolyRegenerationUntil, player.Summons.FeedingFrenzyUntil })
             if (AreaTime(player) < until) StatsChangeAt(until, () => AreaTime(player));
