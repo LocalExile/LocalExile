@@ -1154,7 +1154,7 @@ public static partial class Game
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
-            fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
+            fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage, weaponLocal);
         var random = AreaRng(player);
         if (!blocked && projectile && MonsterAvoidsProjectile(target, random)) return false;
         if (!blocked && !a.Attack.Spell && !a.Attack.Secondary)
@@ -1509,10 +1509,10 @@ public static partial class Game
         GolemRollHit(damage, effects, spell, random, fullLife: false, tripleDamage: false);
 
     static DamagePacket GolemRollHit(DamagePacket damage, MonsterModEffects effects, bool spell, Random random,
-        bool fullLife, bool tripleDamage, int extraDoubleDamage = 0)
+        bool fullLife, bool tripleDamage, int extraDoubleDamage = 0, IReadOnlyDictionary<uint, int>? weaponLocal = null)
     {
         var modifiers = HitRollModifiers.From(name => effects[name]).ForSkill(name => name == Stat.ChanceToDealDoubleDamagePct
-            ? extraDoubleDamage + (fullLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0) : 0, spell);
+            ? extraDoubleDamage + (fullLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0) : 0, spell).ForWeapon(weaponLocal);
         if (tripleDamage) modifiers = modifiers with { TripleDamageChance = 100 };
         return modifiers.RollOutgoingHit(damage, random);
     }
