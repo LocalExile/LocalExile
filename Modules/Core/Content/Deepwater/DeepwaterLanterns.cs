@@ -39,10 +39,41 @@ internal static class DeepwaterLanterns
 
     const string TransferType = "Metadata/Terrain/Leagues/Deepwater/Objects/TransferLanternControlObject";
 
+    // A diver can drown again just reaching a handoff left in the dark. Prefer the
+    // first light (beside the return point) when the original spot is unsafe.
+    // The caller holds run.Gate so the lights and the single offer stay in sync.
+    static DeepwaterRun.LanternTransfer TransferAt(DeepwaterRun run, AreaLayout layout,
+        uint id, (int X, int Y) departure, double now)
+    {
+        var at = layout.Near(departure);
+        if (run.InLight(at, now)) return new(id, at.X, at.Y, null);
+        foreach (var light in run.Lanterns)
+        {
+            double radius = light.Radius(now);
+            if (radius <= 0) continue;
+            // Search rings around the light, including narrow diagonal openings.
+            for (int d = 8; d <= Math.Min(32, radius); d++)
+            for (int i = -d; i <= d; i++)
+            {
+                if (d * d + i * i > radius * radius) continue;
+                foreach (var (dx, dy) in new[] { (-d, i), (d, i), (i, -d), (i, d) })
+                {
+                    int x = light.X + dx, y = light.Y + dy;
+                    if (!layout.WalkableFor(x, y, 3)
+                        || run.Devices.Any(o => Math.Abs(o.X - x) < 10 && Math.Abs(o.Y - y) < 10)
+                        || run.Lanterns.Any(l => Math.Abs(l.X - x) < 6 && Math.Abs(l.Y - y) < 6)) continue;
+                    return new(id, x, y, light.Order);
+                }
+            }
+        }
+        return new(id, at.X, at.Y, null);
+    }
+
     // shortcut: offer remaining lanterns when the controller dies or leaves while companions can still explore,
     // until the native encounter's exact handoff triggers are confirmed.
     public static async Task<bool> ContinueAfterDeparture(Player player, DeepwaterRun run)
     {
+        DeepwaterRun.LanternTransfer offer;
         lock (run.Gate)
         {
             if (run.Phase == DeepwaterRun.RunPhase.Ended) return false;
@@ -50,8 +81,9 @@ internal static class DeepwaterLanterns
                 && member.PendingTransfer is null)) return false;
             if (!run.ControlsLanterns(CharacterName(player))) return true;
             if (run.Phase != DeepwaterRun.RunPhase.Exploring || run.Placed >= run.Total) return true;
-            var at = player.Layout.Near(player.Walk.Position(AreaTime(player)));
-            run.PendingLanternTransfer = new(player.TakeObjectId(), at.X, at.Y);
+            double now = AreaTime(player);
+            offer = TransferAt(run, player.Layout, player.TakeObjectId(), player.Walk.Position(now), now);
+            run.PendingLanternTransfer = offer;
             run.Controller = null;
         }
         if (!player.Closed && !player.LeavingArea)
@@ -59,6 +91,7 @@ internal static class DeepwaterLanterns
         var members = DeepwaterLoot.Members(player).ToArray();
         SetTransferBlockers(members, run);
         await global::Game.SendToAreaMembers(members, member => ShowTransfer(member, run));
+        await NotifyTransfer(members, run, offer);
         return true;
     }
 
@@ -68,7 +101,7 @@ internal static class DeepwaterLanterns
         var obj = new QuestObject(offer.X, offer.Y, info.Components, 0, null, info.Model);
         if (!await global::Game.SendWorldCreate(player, offer.Id,
             InstanceEntities.CreateObject(offer.Id, InstanceEntities.ObjectTypeHash(TransferType), obj.Blob()),
-            "0x02bb Allflame remaining lanterns", still: () => run.PendingLanternTransfer == offer)) return;
+            $"0x02bb Allflame remaining lanterns at ({offer.X}, {offer.Y})", still: () => run.PendingLanternTransfer == offer)) return;
         await global::Game.SendWorldRecord(player, offer.Id, InstanceProtocol.EnterWakeZone(offer.Id), null);
     }
 
@@ -108,10 +141,27 @@ internal static class DeepwaterLanterns
             {
                 await SetQuestFlags(player, [DeepwaterConstants.LanternController]);
                 await SendCount(player, run);
+                await PlayerOf(player).Tell("Allflame: You now control the lanterns. Place the next one at the edge of the light.");
             }
         }
         finally { await DeepwaterLoot.EndAction(player, action); }
         return true;
+    }
+
+    // World records may be shared by a frame. Chat goes to each connection separately.
+    static async Task NotifyTransfer(Player[] members, DeepwaterRun run, DeepwaterRun.LanternTransfer offer)
+    {
+        foreach (var member in members)
+        {
+            lock (run.Gate)
+                if (run.PendingLanternTransfer != offer || run.Phase != DeepwaterRun.RunPhase.Exploring) return;
+            if (member.Closed || member.LeavingArea || member.PendingTransfer is not null) continue;
+            try { await PlayerOf(member).Tell($"Allflame: {offer.Hint}"); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+            {
+                Console.WriteLine($"[deepwater] Lantern handoff notice failed for {member.Id}: {e.GetType().Name}");
+            }
+        }
     }
 
     static DeepwaterRun.LanternTransfer? TakeTransfer(DeepwaterRun run)

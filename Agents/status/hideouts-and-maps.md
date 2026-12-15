@@ -674,6 +674,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   entry capsule, the Bathysphere's staged descent, extraction to the deck's CollectionChest, Dredge) are in
   `Modules/Core/Content/Deepwater`, with its guesses marked G there ([03](../docs/protocol/03-area-and-world.md) §8,
   [12](../docs/protocol/12-quests.md) §5).
+  In co-op, a lantern dropped in darkness moves near a light when possible. Chat explains how to take control.
   Verified live (3.29.3d, 2026-11-19): a Chart's six lanterns, its collapse and ride up, a Voyage's Bathysphere called
   from a capsule and its three-stage descent, the haul on the deck and in the inventory on The Sovereign after a relog,
   the corpses without a GEAL error.

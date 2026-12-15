@@ -71,7 +71,15 @@ internal sealed class DeepwaterRun
     readonly DeepwaterBoard _board = null!;
     public required string Owner { get; init; }
     public required string? Controller { get; set; }
-    public sealed record LanternTransfer(uint Id, int X, int Y);
+    public sealed record LanternTransfer(uint Id, int X, int Y, int? Anchor)
+    {
+        public string Hint => Anchor switch
+        {
+            0 => "Pick up the remaining lanterns beside the first light at the entrance to take control.",
+            int n => $"Pick up the remaining lanterns beside placed lantern #{n} to take control.",
+            null => "Pick up the remaining lanterns where the last carrier fell or left to take control."
+        };
+    }
     public LanternTransfer? PendingLanternTransfer { get; set; }
 
     public bool ControlsLanterns(string character) => string.Equals(Controller, character, StringComparison.OrdinalIgnoreCase);
