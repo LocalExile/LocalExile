@@ -372,6 +372,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   path toward enemies before casting when the spell needs a closer or clear position.
 - Held summon casts each raise their minion: the next cast or a walk does not cancel a cast whose mana was paid.
 - Animated summons keep object targets, and Vaal sentinel skills accept valid owned targets.
+- Ground casts of Raise Spectre account for itemised corpse size. In Lockstep, a missing monster target no longer
+  redirects the cast to a corpse at the player's feet.
 - Lockstep corpse raises keep the selected corpse through the cast acknowledgement and held retargeting. Animated
   summons use unique and transferred item art. Smiting Guardians publish their impact and Lockstep action end.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling for Arcane Devotion.
