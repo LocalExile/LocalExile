@@ -136,6 +136,7 @@ public static partial class Game
 
     static void ResetConversionTarget(Player player, uint id, SpawnedMonster monster, double now)
     {
+        player.Area.Zones.Invalidate();
         monster.ActionGeneration++;
         Game.CancelMonsterAction(player.Area, monster);
         monster.Target = null;

@@ -34,7 +34,7 @@ public static partial class Game
         foreach (var (key, radius, at) in wanted)
         {
             keep.Add(key);
-            if (!zones.TryGetValue((owner, kind, key), out var kept))
+            if (!zones.TryGetValue((owner, kind, key), out var kept) || !area.Zones.Contains(kept.Zone))
             {
                 KeptZone? made = null;
                 var zone = new Zone
@@ -44,6 +44,12 @@ public static partial class Game
                 };
                 zones[(owner, kind, key)] = kept = made = new(zone);
                 area.Zones.Add(zone, CombatLifetime);
+            }
+            else
+            {
+                kept.Zone.Follows = rules.Follows;
+                kept.Zone.Reach = rules.Reach;
+                kept.Zone.Entered = kept.Zone.Left = rules.Changed;
             }
             kept.Radius = radius;
             kept.Zone.At = at;
