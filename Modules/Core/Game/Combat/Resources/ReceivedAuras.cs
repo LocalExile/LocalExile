@@ -214,6 +214,14 @@ public static partial class Game
                     icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
         var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
         AddMinionSigilLightning(player, at, auraTime, values);
+        if (player.Companion is { } companion && companion.EntityId == id && companion.IsPermanent)
+        {
+            var (armour, shield) = RadiantFaithForAlly(player, at, auraTime);
+            if (armour > 0) values[Stat.BasePhysicalDamageReductionRating] =
+                ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + armour);
+            if (shield > 0) values[Stat.BaseMaximumEnergyShield] =
+                ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + shield);
+        }
         uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, golem: null, at, auraTime, excludeEntityId: id);
         if (actionFloorSource is uint floorSource)
         {
