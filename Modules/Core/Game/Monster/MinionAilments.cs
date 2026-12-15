@@ -9,17 +9,17 @@ public static partial class Game
         DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null)
     {
         public GolemState.Ability? AgainstAbyssal { get; init; }
-        public Func<DamageRange, DamageRange, DamageRange, int, DamagePacket>? HitWithAddedDamage { get; init; }
+        public Func<DamageRange, DamageRange, DamageRange, int, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
     }
     static readonly RuleTable<GolemState.Ability, MinionHitProfile> MinionHitProfiles = new();
 
     static DamagePacket MinionHitAgainst(GolemState.Ability ability, MinionHitProfile? profile,
-        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default, DamageRange addedChaos = default, int hitIncrease = 0)
+        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default, DamageRange addedChaos = default, int hitIncrease = 0, DamageRange addedLightning = default)
     {
         if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
         var added = PoachersAddedPhysical(target, now).Add(addedPhysical);
-        if (added.IsZero && addedFire.IsZero && addedChaos.IsZero && hitIncrease == 0) return ability.Attack.Damage;
-        var hit = resolve(added, addedFire, addedChaos, hitIncrease);
+        if (added.IsZero && addedFire.IsZero && addedChaos.IsZero && addedLightning.IsZero && hitIncrease == 0) return ability.Attack.Damage;
+        var hit = resolve(added, addedFire, addedChaos, hitIncrease, addedLightning);
         return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
             ? hit.Scale(scaling.HitMore) : hit;
     }

@@ -1154,7 +1154,15 @@ public static partial class Game
         var addedChaos = weaponLocal is not null && target.Poisons.Stacks(now) >= 5
             ? new DamageRange(weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons),
                 weaponLocal.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons)) : default;
-        var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire, MasterOfMetalAddedPhysical(g.Auras, target), addedChaos, hinderedDamage);
+        DamageRange addedLightning = default;
+        if (!a.Attack.Spell && !a.Attack.Secondary && g.RecentShockedKills is { } kills)
+        {
+            while (kills.TryPeek(out double killedAt) && now - killedAt > RecentEvents.WindowSeconds) kills.Dequeue();
+            addedLightning = new DamageRange(effects[Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently],
+                effects[Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently]).Scale(kills.Count);
+        }
+        var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire, MasterOfMetalAddedPhysical(g.Auras, target),
+            addedChaos, hinderedDamage, addedLightning);
         int bloodlust = GolemStat(g.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);

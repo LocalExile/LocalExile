@@ -999,9 +999,10 @@ public static partial class Game
                     HitWithAddedDamage = canAddDamage ? WithAddedDamage : null,
                 };
 
-                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange chaos, int hitIncrease)
+                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange chaos, int hitIncrease, DamageRange lightning)
                 {
                     var additional = rawDamage;
+                    if (!lightning.IsZero) additional = additional.Add(DamageType.Lightning, lightning.Scale(addedDamageEffectiveness));
                     if (!chaos.IsZero) additional = additional.Add(DamageType.Chaos, chaos.Scale(addedDamageEffectiveness));
                     if (!physical.IsZero) additional = additional.Add(DamageType.Physical, physical.Scale(addedDamageEffectiveness));
                     if (!fire.IsZero) additional = additional.Add(DamageType.Fire, fire.Scale(addedDamageEffectiveness));

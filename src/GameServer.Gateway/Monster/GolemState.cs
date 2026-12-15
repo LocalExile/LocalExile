@@ -31,6 +31,7 @@ public sealed class GolemState
         public UtilityFlasks.Effects? UtilityFlasks;
         public StolenMods? LinkedModifiers;
         public Dictionary<int, Queue<double>>? RecentSkillIgnites;
+        public Queue<double>? RecentShockedKills;
         public readonly EnergyShield ShieldPool = new();
         public uint Shield => ShieldPool.Current;
         public uint MaximumShield => ShieldPool.Maximum;

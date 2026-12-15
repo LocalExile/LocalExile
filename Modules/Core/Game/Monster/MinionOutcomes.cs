@@ -67,6 +67,10 @@ public static partial class Game
         MinionUnholyMightOnKillLocked(player, fighter, now);
         MinionRecoversFromPoisonedKillLocked(player, fighter, victim, now);
         var effects = fighter.Monster.Effects;
+        if ((effects[Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently] != 0
+                || effects[Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently] != 0)
+            && victim.Ailments.ShockedAtDeath(now))
+            (fighter.RecentShockedKills ??= []).Enqueue(now);
         if (effects[Stat.EnemyShockOnKill] != 0 && !victim.Ailments.Shattered && !victim.CorpseConsumed)
         {
             int Get(uint stat) => effects[stat];
