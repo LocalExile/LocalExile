@@ -471,7 +471,8 @@ public static partial class Game
         }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
-            cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
+            cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
+            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
         var effects = m.Effects;
         int suppression = effects[Stat.BaseSpellSuppressionChancePct];
