@@ -750,6 +750,11 @@ public static partial class Game
                     string slug = type.ToString().ToLowerInvariant();
                     int min = mods[Stat.Of($"global_minimum_added_{slug}_damage")] + mods[Stat.Of($"{(spell ? "spell" : "attack")}_minimum_added_{slug}_damage")];
                     int max = mods[Stat.Of($"global_maximum_added_{slug}_damage")] + mods[Stat.Of($"{(spell ? "spell" : "attack")}_maximum_added_{slug}_damage")];
+                    if (!spell && type == DamageType.Fire && now - golem.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
+                    {
+                        min += mods[Stat.MinimumAddedFireDamageIfBlockedRecently];
+                        max += mods[Stat.MaximumAddedFireDamageIfBlockedRecently];
+                    }
                     var attribute = DamageStats.AttributeAdded(key => mods[key], type, spell);
                     if (max != 0 || !attribute.IsZero)
                         damage = damage.Add(type, new DamageRange(min, max).Add(attribute).Scale(addedDamageEffectiveness));
@@ -1140,6 +1145,8 @@ public static partial class Game
         hash.Add(DeathWishMinionSpeeds(player, golem.Id));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
         hash.Add(MinionHasOnslaught(golem, playerStats, now));
+        if (GolemStat(golem.Gear, Stat.MaximumAddedFireDamageIfBlockedRecently) != 0)
+            hash.Add(now - golem.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds);
         hash.Add(now < golem.UnholyMightUntil);
         hash.Add(HearsWhispers(golem, now));
         hash.Add(now - golem.LastDevouredCorpseAt < 4);
