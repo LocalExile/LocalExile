@@ -102,6 +102,14 @@ public static partial class Game
     public static double PlacedFlightSeconds(bool mine, Func<uint, int> get) =>
         get(Stat.TrapThrowArmTimeOverride) is > 0 and var armMs ? armMs / 1000d : mine ? .6 : .975;
     const double MineLandSeconds = .2;
+    const double PlacedMineTargetRange = 60;
+    static bool PlacedHostileNear(Player player, PlacedSkills.Placed placed, double radius, double now) =>
+        player.Area.MonstersNear(placed.At, radius).Any(m => ArcProxyTarget(player, m.Key, m.Value)
+            && Dist(m.Value.Walk.Position(now), placed.At) <= radius);
+
+    static bool SkitterPlacedHasTarget(Player player, PlacedSkills.Placed placed, double now) => now < placed.Until
+        && PlacedHostileNear(player, placed, placed.Mine ? PlacedMineTargetRange : placed.TriggerRadius, now);
+
     public const double PlacedArmSeconds = .5;
     const double TrapRearmSeconds = .4;
     public const double PlacedThrowMaxRange = 70;
@@ -2406,7 +2414,7 @@ public static partial class Game
                             .Where(g => g.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal)
                                 && !g.Monster.Dead && g.Monster.Life > 0 && now >= g.NextOrb)
                             .MinBy(g => Dist(g.Monster.Walk.Position(now), placed.At));
-                        if (bot is not null)
+                        if (bot is not null && SkitterPlacedHasTarget(player, placed, now))
                         {
                             if (Dist(bot.Monster.Walk.Position(now), placed.At) > 8)
                             {
@@ -2424,8 +2432,7 @@ public static partial class Game
                     var trigger = conversion ? ConversionTrapTarget(player, placed, now)
                         : targetedTrap ? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now) : default;
                     bool nearby = !placed.Mine && placed.EnemiesCanTrigger && (conversion || targetedTrap ? trigger.Value is not null
-                        : player.Area.MonstersNear(placed.At, placed.TriggerRadius).Any(m => ArcProxyTarget(player, m.Key, m.Value)
-                            && Dist(m.Value.Walk.Position(now), placed.At) <= placed.TriggerRadius));
+                        : PlacedHostileNear(player, placed, placed.TriggerRadius, now));
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
                     var releasePlaced = placed.Mine && !placed.Landed && now < placed.LandAt
                         ? WithPlacedDistiller(placed, placed with { At = PlacedPosition(placed, now) }) : placed;

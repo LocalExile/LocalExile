@@ -232,7 +232,7 @@ public static partial class Game
         foreach (var p in player.Placed.All.Values)
         {
             if (p.SkitterTriggered || double.IsFinite(p.DetonateAt) || now < p.Armed
-                || (!p.Landed && now < p.LandAt) || Dist(p.At, owner) > 100) continue;
+                || (!p.Landed && now < p.LandAt) || Dist(p.At, owner) > 100 || !SkitterPlacedHasTarget(player, p, now)) continue;
             GolemState.Golem? nearest = null;
             double nearestDist = double.MaxValue;
             foreach (var g in state.Fighters.Values)
