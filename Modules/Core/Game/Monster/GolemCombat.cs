@@ -1464,6 +1464,8 @@ public static partial class Game
         if (fighter.Definition.Kind == "AnimatedGuardian" && target.Hostile)
         {
             var effects = fighter.Monster.Effects;
+            if (effects[Stat.GainFrenzyChargeOnHitWhileBleeding] != 0 && fighter.Monster.Bleeds.BurningAt(now))
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Frenzy, 1, now);
             if (critical && effects[Stat.GainPowerChargePerEnemyYouCrit] != 0)
                 GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
             if (RandomRolls.Chance(effects[Stat.AddPowerChargeOnSkillHitPct], 100, random))
