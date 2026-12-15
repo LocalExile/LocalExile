@@ -87,6 +87,22 @@ public static partial class Game
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
                 BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);
+            if (poison.Seconds > 0
+                && (poison.AllDamageWithWeapon || source.Effects[Stat.AllDamageCanPoison] != 0
+                    || rolled[DamageType.Physical].Min + rolled[DamageType.Chaos].Min > 0)
+                && target.Effects[Stat.CannotBePoisoned] == 0
+                && RandomRolls.Chance(ActorScale.Saturate((long)poison.Chance + poison.WeaponChance
+                    + (critical ? poison.WeaponCriticalChance : 0)
+                    + (rolled[DamageType.Chaos].Min > 0 ? source.Effects[Stat.ChaosDamageChanceToPoisonPct] : 0)), 100, random)
+                && !RandomRolls.Chance(target.Effects[Stat.AvoidPoisonPct], 100, random))
+            {
+                var (min, max) = critical ? (poison.CriticalMin, poison.CriticalMax) : (poison.Min, poison.Max);
+                double dps = min + (Math.Max(min, max) - min) * random.NextDouble();
+                if (ApplyHitPoisonsLocked(target.Poisons, now, dps,
+                    poison.Seconds * MonsterPoisons.SelfDuration(name => target.Effects[name]),
+                    additional: 0, out _, additionalAlways: poison.AdditionalWithWeapon, owner: player))
+                    player.Area.ActivePoisonMonsters.Add(targetId);
+            }
             target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, name => MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
         }

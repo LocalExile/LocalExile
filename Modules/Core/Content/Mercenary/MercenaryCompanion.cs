@@ -867,6 +867,16 @@ public sealed partial class MercenaryModule
                     ignite = MonsterIgnites.Settings.From(rows, ailmentHand, AilmentStat);
                 if (isAttack && !baseAttack.Secondary)
                     bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
+                if (effect == 1087 && isAttack && !baseAttack.Secondary)
+                {
+                    poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, hand?.LocalStats);
+                    poison = poison with
+                    {
+                        Seconds = poison.Seconds * Get(Stat.BaseSkillEffectDuration) / (1000 * Ailments.PoisonDurationSeconds),
+                        Chance = ActorScale.Saturate((long)Get(Stat.BaseChanceToPoisonOnHitPct)
+                            + Get(Stat.ChanceToPoisonOnHitWithAttacksPct)),
+                    };
+                }
             }
             damage = damage.Convert(conversion);
 
