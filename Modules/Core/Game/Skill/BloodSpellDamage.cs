@@ -23,6 +23,12 @@ public static partial class Game
         internal List<Application>? ExpiredMarks;
         internal double? LastReapDamageEnd;
         internal bool Idle => Active.Count == 0;
+        internal bool HasBurningAt(double now)
+        {
+            foreach (var application in Active)
+                if (application.Cast.Type == DamageType.Fire && application.Ends > now) return true;
+            return false;
+        }
         double carry;
         uint shownSource;
         ushort shownSkill;
@@ -192,7 +198,11 @@ public static partial class Game
             * Factor(player.PlayerLife == 0 ? Own(Stat.CastOnDeathDamagePlusPctFinalWhileDead) : 0)
             * Factor(Own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal))
             * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal));
-        if (!fire)
+        if (fire)
+            more *= Factor(Own(Stat.SupportBurningDamagePlusPctFinal))
+                * Factor(Own(Stat.SupportGemElementalDamagePlusPctFinal))
+                * Factor(Own(Stat.SupportChanceToIgniteFireDamagePlusPctFinal));
+        else
             more *= Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal)) * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
         if (player.Lifetap.Until > now) more *= Factor(Own(Lifetap.DamageStat));
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(fire ? Stat.FireDotMultiplierPlus : Stat.PhysicalDotMultiplierPlus)
@@ -221,6 +231,10 @@ public static partial class Game
 
     static bool HasBloodSpellDamage(GameArea area) =>
         BloodSpellMonsters.TryGetValue(area, out var monsters) && monsters.Count != 0;
+
+    static bool BloodSpellBurning(SpawnedMonster monster, double now) =>
+        BloodSpellDebuffs.TryGetValue(monster, out var effects)
+        && (effects.Tendrils.HasBurningAt(now) || effects.Reap.HasBurningAt(now));
 
     static void RetimeBloodSpells(GameArea area, uint id, SpawnedMonster monster, double now, double from, double to)
     {

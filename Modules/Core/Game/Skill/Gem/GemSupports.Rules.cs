@@ -1530,7 +1530,8 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.ManaCost) is var manaCost && manaCost <= 0) return false;
         return Lifetap.ConvertsCostToLife(gem.Stats, stats)
             || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
-            || PetrifiedBlood.LifeCost(player, manaCost) > 0;
+            || (!NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost))
+                && PetrifiedBlood.LifeCost(player, manaCost) > 0);
     }
 
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
@@ -1900,7 +1901,8 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + (double)frenzyMore * Get(Stat.CurrentFrenzyCharges) / 100));
         // Manaforged Arrows: "Supported Skills deal 1% more Damage with Hits and Ailments per 1 Mana Cost".
         if (Get(Stat.SupportManaforgedArrowsDamagePlusPctFinalPerManaSpent) is int manaforgedPerMana and not 0
-            && !Lifetap.ConvertsCostToLife(gem.Stats, stats))
+            && !Lifetap.ConvertsCostToLife(gem.Stats, stats)
+            && !NoManaCostFor(player, Get(Stat.NoManaCost)))
         {
             int manaCost = Math.Max(0, Get(Stat.ManaCost));
             int split = Math.Clamp(Get(Stat.BaseSkillCostLifeInsteadOfManaPct)

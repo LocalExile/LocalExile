@@ -12,7 +12,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
-- Check life-paid links and reserved mana after gear swaps, then compare live minion bonuses before and after resummoning.
+- Check life-paid links and reserved mana after gear swaps, then compare live minion bonuses before and after
+  resummoning.
 - Verify shared cooldown recovery after gear swaps and compare ailment damage and leech before and after a freeze ends.
 - Check Bladefall of Trarthus prop breaks and co-op cleanup when the last volley spends the remaining mana.
   Predictive rain can outlast mana exhaustion.

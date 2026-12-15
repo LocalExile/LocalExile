@@ -1399,7 +1399,8 @@ public static partial class Game
             rolled = HitRollModifiers.ApplyStrikeDamage(rolled, crit, caster);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
-                hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player));
+                hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
+                cannotSuppress: TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, caster, skill.Stats));
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats, player) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));

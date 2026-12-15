@@ -285,7 +285,7 @@ public static class DynamicScalingStats
         return count;
     }
 
-    /// <summary>Applies Mantra of Flames per-active-buff added fire attack and spell damage in <c>TailOffence</c>.</summary>
+    /// <summary>Applies per-active-buff life regeneration and Mantra of Flames added fire damage in <c>Recovery</c>.</summary>
     public static void ApplyActiveBuffStats(Player player, StatMap stats, double now)
     {
         int atkMin = stats.GetValueOrDefault(Stat.MinimumAddedFireAttackDamagePerActiveBuff);

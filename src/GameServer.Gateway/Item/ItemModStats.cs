@@ -348,7 +348,7 @@ public static class ItemModStats
                 Stat.LocalMovementSpeedPlusPctIfItemCorrupted => Stat.BaseMovementVelocityPlusPct,
                 Stat.LocalAttackAndCastSpeedPlusPctIfItemCorrupted => Stat.AttackAndCastSpeedPlusPct,
                 Stat.LocalResistAllElementsPctIfItemCorrupted => Stat.BaseResistAllElementsPct,
-                Stat.LocalDamageTakenPlusPctIfItemCorrupted => Stat.DamageTakenPlusPct,
+                Stat.LocalDamageTakenPlusPctIfItemCorrupted => Stat.BaseDamageTakenPlusPct,
                 Stat.LocalMaximumLifePlusPctIfItemCorrupted => Stat.MaximumLifePlusPct,
                 Stat.LocalMaximumEnergyShieldPlusPctIfItemCorrupted => Stat.MaximumEnergyShieldPlusPct,
                 Stat.LocalDamagePlusPctIfItemCorrupted => Stat.DamagePlusPct,

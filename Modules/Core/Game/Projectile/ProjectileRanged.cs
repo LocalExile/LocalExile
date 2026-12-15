@@ -155,6 +155,13 @@ public static partial class Game
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
         int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
         var distanceDamage = ProjectileDistanceDamage.Capture(Get, !wand);
+        int projectileIgnite = character.GetValueOrDefault(Stat.ProjectileIgniteChancePct);
+        IReadOnlyDictionary<uint, int> spiderStats = projectileIgnite == 0 ? character
+            : new Dictionary<uint, int>(character)
+            {
+                [Stat.BaseChanceToIgnitePct] = ActorScale.Saturate(
+                    (long)character.GetValueOrDefault(Stat.BaseChanceToIgnitePct) + projectileIgnite),
+            };
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
@@ -174,7 +181,7 @@ public static partial class Game
             DamageIncreasePerChain = damagePerChain,
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
-            Spider = new(raw, conversion, character, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
+            Spider = new(raw, conversion, spiderStats, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
                 WieldingWand: sourceWeapon.WieldingWand, Volatile: false,
                 Local: sourceWeapon.LocalSources,
                 Bow: !wand, WeaponIncreased: SupportedAttackDamage.WeaponIncrease(sourceWeapon, Get),
