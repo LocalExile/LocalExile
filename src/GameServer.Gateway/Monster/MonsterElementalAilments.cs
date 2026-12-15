@@ -570,7 +570,7 @@ public sealed class MonsterElementalAilments
     /// "Your Elemental Damage can Shock". Each type counts once. "Your Cold Damage cannot Freeze" (Replica Tasalio's
     /// Sign) keeps a type out whatever lets it, as a cannot does. A critical strike also lets every type with "All Damage
     /// from Critical Strikes can Shock" (all_damage_from_critical_strikes_can_*: Stormblood during its effect).</summary>
-    static double Inflicting(Kind kind, DamageType own, DamagePacket damage, Func<uint, int> attacker,
+    internal static double Inflicting(Kind kind, DamageType own, DamagePacket damage, Func<uint, int> attacker,
         bool critical = false, DamagePacket? additionalEligible = null)
     {
         var stats = Stats[(int)kind];

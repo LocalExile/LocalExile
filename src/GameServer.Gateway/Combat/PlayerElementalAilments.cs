@@ -39,6 +39,14 @@ public sealed class PlayerElementalAilments
         public Func<uint, int>? SourceStats { get; init; }
         public MonsterModEffects? SourceEffects { get; init; }
 
+        public bool CanAilNonElementalHit(bool critical) =>
+            AllDamageCanIgnite || AllDamageCanFreeze || AllDamageCanChill || AllDamageCanShock || PhysicalDamageCanChill
+            || SourceStat(Stat.PhysicalDamageCanShock) != 0 || SourceStat(Stat.PhysicalDamageCanFreeze) != 0
+            || SourceStat(Stat.ChaosDamageCanShock) != 0 || SourceStat(Stat.ChaosDamageCanFreeze) != 0
+            || SourceStat(Stat.ChaosDamageCanChill) != 0
+            || critical && (SourceStat(Stat.AllDamageFromCriticalStrikesCanShock) != 0
+                || SourceStat(Stat.AllDamageFromCriticalStrikesCanFreeze) != 0 || SourceStat(Stat.AllDamageFromCriticalStrikesCanChill) != 0);
+
         // For stats without a pre-combined HitSettings field.
         public int SourceStat(uint stat) =>
             ActorScale.Saturate((long)(SourceStats?.Invoke(stat) ?? 0) + (SourceEffects?[stat] ?? 0));
@@ -449,13 +457,22 @@ public sealed class PlayerElementalAilments
             }
             if (maxLife == 0) return;
             double coldThreshold = settings.ColdThreshold > 0 ? settings.ColdThreshold : maxLife;
-            double cold = taken[DamageType.Cold].Min / coldThreshold;
-            double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / coldThreshold : cold;
-            double lightning = (settings.AllDamageCanShock ? taken.MinTotal : taken[DamageType.Lightning].Min) / maxLife;
-            // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
-            double chilling = settings.AllDamageCanChill || get(Stat.AllDamageTakenCanChill) != 0
-                ? taken.MinTotal / coldThreshold
-                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / coldThreshold : 0);
+            // Resolve type permissions and prohibitions against the mitigated packet, including
+            // target-side Changing Seasons and explicit overrides on skills without a stat reader.
+            bool allChill = settings.AllDamageCanChill || get(Stat.AllDamageTakenCanChill) != 0;
+            int Eligible(uint stat) => stat switch
+            {
+                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+                Stat.AllDamageCanChill when allChill => 1,
+                Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
+                _ => Source(stat),
+            };
+            double Basis(MonsterElementalAilments.Kind kind, DamageType type) =>
+                MonsterElementalAilments.Inflicting(kind, type, taken, Eligible, critical);
+            double freeze = Basis(MonsterElementalAilments.Kind.Freeze, DamageType.Cold) / coldThreshold;
+            double lightning = Basis(MonsterElementalAilments.Kind.Shock, DamageType.Lightning) / maxLife;
+            double chilling = Basis(MonsterElementalAilments.Kind.Chill, DamageType.Cold) / coldThreshold;
             double AsThough(MonsterElementalAilments.Kind kind) => MonsterElementalAilments.AsThough(kind, Source);
             long commonEffect = (long)Source(Stat.NonDamagingAilmentEffectPlusPct)
                 + (critical ? Source(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0);

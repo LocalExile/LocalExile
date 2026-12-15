@@ -92,8 +92,7 @@ public static partial class Game
                 && (BlockedByCursedEnemyAilmentImmunity(attacker, stats, now) || IsMonsterExtinguished(attacker, now)
                     || MonsterSuppressedByLinkBeamLocked(player, attacker, stats, now)))
             || !baseHit.Components.Concat(taken.Components).Any(c => DamageTypes.IsElemental(c.Type))
-                && !settings.AllDamageCanIgnite && !settings.AllDamageCanFreeze && !settings.AllDamageCanShock
-                && !settings.AllDamageCanChill && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
+                && !settings.CanAilNonElementalHit(critical) && Get(Stat.AllDamageTakenCanChill) == 0) return;
         // Ailment damage is a separate ordinary roll from the pre-hit range. Hit luck and the hit's critical
         // multiplier cannot alter its distribution; non-damaging ailments still use the actual mitigated hit.
         bool blocksIgniteFromSource = Get(Stat.CannotBeIgnitedByIgnitedEnemies) != 0
