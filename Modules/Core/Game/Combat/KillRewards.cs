@@ -242,8 +242,9 @@ public static partial class Game
     static IReadOnlyList<ItemDrops.Drop> RollKillLoot(Player player, SpawnedMonster m, (int X, int Y) at,
         Random rng, bool firstBossKill, bool award)
     {
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var mapMods = MapModsOf(player);
-        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || MonsterGivesNoItems(m)
+        if (MonsterGivesNoItems(m)
             // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
             || mapMods?.Get(Stat.MapMonsterNoDrops) > 0 || !GameEvents.AllowsLoot(player))
         {
