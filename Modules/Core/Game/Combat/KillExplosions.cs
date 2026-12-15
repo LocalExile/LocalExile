@@ -651,6 +651,7 @@ public static partial class Game
         var leech = SecondaryHitLeechSources(playerStats);
         var blind = BlindHitInput.CaptureSecondary(playerStats);
         bool canPoison = CanPoisonWithSecondaryExplosion(Get);
+        var cachedPoisons = canPoison ? new MonsterPoisons.Settings?[explosions.Count] : null;
         var penetration = Penetration.Of(playerStats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
         bool lowestResist = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
@@ -675,8 +676,9 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
             double distance = Dist(m.Walk.Position(now), at);
             if (distance > radius) continue;
-            foreach (var (packet, basis, reach) in explosions)
+            for (int i = 0; i < explosions.Count; i++)
             {
+                var (packet, basis, reach) = explosions[i];
                 if (distance > reach) continue;
                 var added = PoachersAddedPhysical(m, now);
                 DamagePacket contact;
@@ -708,8 +710,9 @@ public static partial class Game
                     {
                         if (canPoison)
                         {
-                            var poisonOnTarget = SecondaryExplosionPoison(player,
-                                added.IsZero ? basis : basis.Add(DamageType.Physical, added), conversion, Get);
+                            var poisonOnTarget = added.IsZero
+                                ? (cachedPoisons![i] ??= SecondaryExplosionPoison(player, basis, conversion, Get))
+                                : SecondaryExplosionPoison(player, basis.Add(DamageType.Physical, added), conversion, Get);
                             ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
                         }
                         InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);

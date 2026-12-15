@@ -1970,8 +1970,10 @@ public static partial class Game
                     double trapTakenFactor = takenFactor * unhingedFinal;
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
-                    double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now, RecoveryStat(Stat.BaseDamageTakenPlusPct)))
-                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
+                    int burnTakenPct = ActorScale.Saturate((long)RecoveryStat(Stat.BaseDamageTakenPlusPct)
+                        + RecoveryStat(Stat.DegenEffectPlusPct));
+                    double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now, burnTakenPct))
+                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * finalTakenFactor;
                     burnCarry += burnStep;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);

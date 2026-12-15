@@ -528,17 +528,6 @@ public static partial class Game
             session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
 
-        if (effectId == UnseenStrikeEffect)
-        {
-            ushort sequence = QueueItemAttackNovaAction(player, session, skillId, effectId, centre);
-            var skill = (skillId, gem.Effect, "Unseen Strike", gem.Level, gem.Quality, gem.SourceGem?.TypeHash ?? 0);
-            var critical = CaptureSkillCriticalRoll(player, skillId);
-            var use = CaptureGemProjectile(player, session, skillId, skill, (centre.X + 1, centre.Y), critical,
-                weaponHand: AttackHand.Main, sequence: sequence, from: centre, capturedSkill: gem);
-            session.ReleaseNow(use);
-            return true;
-        }
-
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
@@ -621,19 +610,11 @@ public static partial class Game
             }
         }
 
-        QueueItemAttackNovaAction(player, session, skillId, effectId, centre);
-        return true;
-    }
-
-    static ushort QueueItemAttackNovaAction(Player player, ProjectileSession session, ushort skillId, string effectId,
-        (int X, int Y) centre)
-    {
-        bool lockstep = player.Connection.LockstepClient;
-        ushort sequence = lockstep ? NextLockstepSequence(player) : (ushort)0xffff;
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
-            sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true);
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
-        return sequence;
+        return true;
     }
 
     static bool ExecuteTriggeredStarfallLocked(Player player,

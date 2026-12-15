@@ -121,7 +121,8 @@ public static partial class Game
     static void SpreadingRotLocked(SpawnedMonster target, Player caster, Func<uint, int> get, double now)
     {
         int ms = get(Stat.BlightTertiarySkillEffectDuration);
-        if (ms > 0) ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(ms / 1000d, get), get, now, caster.Id);
+        if (ms > 0) ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(ms / 1000d, get), get, now, caster.Id,
+            random: null, applyResistances: true, reflectTo: caster);
     }
 
     static void PulseBlight(Player player, AimedPulseChannel channel, int effect, int action, double elapsed, double pact)

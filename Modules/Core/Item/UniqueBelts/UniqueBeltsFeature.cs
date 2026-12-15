@@ -447,19 +447,40 @@ static class UniqueBeltsFeature
     /// <summary>Clears stolen aura visuals and monster temporary stats for every player on module unload.</summary>
     internal static void ClearAllStolenAuras()
     {
-        foreach (var (player, _) in Specials)
-            ClearStolenAuras(player);
+        var hasteByArea = StolenHasteRecipients.Select(kv =>
+        {
+            uint[] ids;
+            lock (kv.Value) ids = [.. kv.Value];
+            return (Area: kv.Key, Ids: ids);
+        }).ToArray();
+        var players = Specials.Select(kv => kv.Key).ToArray();
+
+        foreach (var player in players)
+        {
+            global::Game.ClearStolenMagmaBarrier(player);
+            ClearStolenAuras(player, unloading: true);
+        }
+        // RuleTable disposal clears StolenHasteRecipients on unload, so deferred per-player cleanup would see an
+        // empty table. Release ReceivedStolenHaste directly so peers never retain the buff or pin this assembly.
+        foreach (var (area, ids) in hasteByArea)
+            foreach (uint id in ids)
+                area.RemoveStatBuff(new EntityId(id), ReceivedStolenHaste);
     }
 
     /// <summary>Clears any player stolen aura buffs/visuals and monster temporary stats (on death, area leave, disconnect, or unload).</summary>
-    internal static void ClearStolenAuras(Player player)
+    internal static void ClearStolenAuras(Player player) => ClearStolenAuras(player, unloading: false);
+
+    static void ClearStolenAuras(Player player, bool unloading)
     {
         if (!Specials.TryGetValue(player, out var state)) return;
         if (player.Area is not { } area)
         {
             state.ClearAllTimers();
             foreach (var (monster, flags) in state.AffectedMonsters)
-                UpdateMonsterAuraStats(monster, flags, 0);
+            {
+                if (unloading) ForceClearMonsterAuraStats(monster, flags);
+                else UpdateMonsterAuraStats(monster, flags, 0);
+            }
             state.AffectedMonsters.Clear();
             state.SiphonCarry.Clear();
             state.BenevolentRecipients.Clear();
@@ -469,13 +490,13 @@ static class UniqueBeltsFeature
         }
         if (!area.Owned && player.Frames.Running)
         {
-            area.Defer(_ => ClearStolenAurasLocked(player, state));
+            area.Defer(_ => ClearStolenAurasLocked(player, state, unloading));
             return;
         }
-        ClearStolenAurasLocked(player, state);
+        ClearStolenAurasLocked(player, state, unloading);
     }
 
-    static void ClearStolenAurasLocked(Player player, StolenSpecialState state)
+    static void ClearStolenAurasLocked(Player player, StolenSpecialState state, bool unloading)
     {
         using (global::Game.ProjectileMutation(player, advance: false))
         {
@@ -488,19 +509,31 @@ static class UniqueBeltsFeature
             ClearBenevolentMinions(player, state);
             if (state.AffectedMonsters.Count == 0) return;
             foreach (var (monster, flags) in state.AffectedMonsters)
-                ClearMonsterAura(player, monster, flags);
+                ClearMonsterAura(player, monster, flags, unloading);
             state.AffectedMonsters.Clear();
         }
     }
 
-    static void ClearMonsterAura(Player player, SpawnedMonster monster, byte flags)
+    static void ClearMonsterAura(Player player, SpawnedMonster monster, byte flags, bool unloading = false)
     {
-        UpdateMonsterAuraStats(monster, flags, 0);
+        if (unloading) ForceClearMonsterAuraStats(monster, flags);
+        else UpdateMonsterAuraStats(monster, flags, 0);
         if (monster.ObjectId == 0) return;
         if ((flags & 1) != 0) player.Area.Buffs.Clear(monster.ObjectId, HinderDebuffRow, player.Id);
         if ((flags & 2) != 0) player.Area.Buffs.Clear(monster.ObjectId, TemporalBubbleBuffRow, player.Id);
         if ((flags & 4) != 0) player.Area.Buffs.Clear(monster.ObjectId, ManaDonutBuffRow, player.Id);
         if ((flags & 8) != 0) player.Area.Buffs.Clear(monster.ObjectId, ExecutionerDebuffRow, player.Id);
+    }
+
+    static void ForceClearMonsterAuraStats(SpawnedMonster monster, int flags)
+    {
+        EnemyAuras.Remove(monster);
+        if ((flags & 8) != 0) global::Game.SetMonsterExecutionerLimited(monster, false);
+        if ((flags & 3) != 0)
+        {
+            monster.RemoveTemporaryStats(StolenAuraStatsKey);
+            monster.RebuildStats();
+        }
     }
 
     static void UpdateMonsterAuraStats(SpawnedMonster monster, int previous, int current)
@@ -509,9 +542,9 @@ static class UniqueBeltsFeature
 
         var sources = EnemyAuras.GetOrCreateValue(monster);
         int before = sources.Flags;
-        if (((previous ^ current) & 1) != 0) sources.Hinder += (current & 1) != 0 ? 1 : -1;
-        if (((previous ^ current) & 2) != 0) sources.Temporal += (current & 2) != 0 ? 1 : -1;
-        if (((previous ^ current) & 8) != 0) sources.Executioner += (current & 8) != 0 ? 1 : -1;
+        if (((previous ^ current) & 1) != 0) sources.Hinder = Math.Max(0, sources.Hinder + ((current & 1) != 0 ? 1 : -1));
+        if (((previous ^ current) & 2) != 0) sources.Temporal = Math.Max(0, sources.Temporal + ((current & 2) != 0 ? 1 : -1));
+        if (((previous ^ current) & 8) != 0) sources.Executioner = Math.Max(0, sources.Executioner + ((current & 8) != 0 ? 1 : -1));
 
         int after = sources.Flags;
         if (((before ^ after) & 8) != 0) global::Game.SetMonsterExecutionerLimited(monster, (after & 8) != 0);
@@ -667,7 +700,7 @@ static class UniqueBeltsFeature
 
     static void SyncStolenHasteZone(Player source, bool active)
     {
-        var area = source.Area;
+        if (source.Area is not { } area) return;
         if (active && global::Game.InTown(source)) return;
         global::Game.SyncZones(source, source.Id, ZoneKind.StolenHaste,
             active ? [(SpeedAuraBuffRow, StolenHasteRadius, (0, 0))] : [],
@@ -696,11 +729,12 @@ static class UniqueBeltsFeature
                 && global::Game.InZone(source, p.Id, ZoneKind.StolenHaste, SpeedAuraBuffRow, id));
         var applied = StolenHasteRecipients.GetValue(area, _ => []);
         var entity = new EntityId(id);
-        if (receives)
-        {
-            if (applied.Add(id)) area.SetStatBuff(entity, ReceivedStolenHaste, StolenHasteStats);
-        }
-        else if (applied.Remove(id)) area.RemoveStatBuff(entity, ReceivedStolenHaste);
+        bool changed;
+        lock (applied)
+            changed = receives ? applied.Add(id) : applied.Remove(id);
+        if (!changed) return;
+        if (receives) area.SetStatBuff(entity, ReceivedStolenHaste, StolenHasteStats);
+        else area.RemoveStatBuff(entity, ReceivedStolenHaste);
     }
 
     // Every frame (GameEvents.AreaTick): Mageblood's flasks and the stolen modifiers of Headhunter, Replica

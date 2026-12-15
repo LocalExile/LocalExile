@@ -133,6 +133,13 @@ public static partial class Game
                     changed = true;
                     continue;
                 }
+                if (effectId == AspectOfLunarisEffect)
+                {
+                    var gem = SupportedSkill(player, slot.SkillId);
+                    slot.DurationSeconds = SkillDurationModifiers.Seconds(
+                        gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 3000),
+                        stats.GetValueOrDefault, gem.Stats.GetValueOrDefault, DurationKinds(player, slot.Effect));
+                }
                 var (life, efficiency) = ReservationContext(player, slot.SkillId, stats);
                 int percent = CraftedAspectReservationPercent(cost, life);
                 if (life == slot.ReservesLife && percent == slot.ReservationPercent && efficiency == slot.EfficiencyPct)
@@ -145,6 +152,7 @@ public static partial class Game
                 }
                 changed = true;
             }
+            if (changed) SyncSolarisRadiusLocked(bundle);
         }
         if (changed) player.AuraStatsDirty = true;
         return changed;

@@ -939,8 +939,8 @@ public static partial class Game
             && get(Stat.ImmuneToWither) == 0 && reflectedSeconds > 0)
         {
             var debuff = new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = (int)Math.Round(pct) };
-            for (int i = 0; i < Math.Min(stacks, WitheredMaxStacks); i++)
-                _ = AddPlayerDebuff(reflectTo, WitheredBuffRow, reflectTo.Id, debuff, reflectedSeconds, endsOnDeath: true);
+            _ = AddPlayerDebuffStacks(reflectTo, WitheredBuffRow, reflectTo.Id, debuff, reflectedSeconds,
+                Math.Min(stacks, WitheredMaxStacks), endsOnDeath: true);
         }
         if (timedResistances is not null && !timedResistances.Exists(static wither => wither.Percent < 0))
             TimedWitherResistances.Remove(m);

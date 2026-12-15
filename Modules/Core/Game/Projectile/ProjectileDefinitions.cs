@@ -85,19 +85,6 @@ public static partial class Game
     static partial void ConfigureCatalogProjectileParameters(int effect, string profileId,
         ref ProjectileSkillParameters parameters);
 
-    const string UnseenStrikeBlade = "Metadata/Projectiles/HiddenBlade";
-    static readonly ProjectileSkillDefinition UnseenStrikeProjectile = new(UnseenStrikeBlade,
-        new((get, speed, _) => GatewayProjectileModifiers.Resolve(
-            GatewayProjectileDefaults.Create(UnseenStrikeBlade, get, speed) with { Range = 55 }, get, attack: true)))
-    {
-        SpecializeRelease = (context, use) => use with
-        {
-            Profile = use.Profile with { ContactCells = SkillsFor(context.Player).ProjectileContactCells(use.Profile.Id) },
-            // The triggered player action already draws the initial blade.
-            Payload = ((ProjectileOffense)use.Payload!) with { ClientPredicted = true },
-        },
-    };
-
     static readonly (IReadOnlyDictionary<string, ProjectileSkillDefinition> Definitions, bool RequireExplicitProfiles) ProjectileDefinitions
         = BuildProjectileDefinitions();
 
@@ -144,7 +131,6 @@ public static partial class Game
             if (IsKineticRain(id) || id is KineticAnomalyEffect or GreaterKineticFluxEffect or KineticFluxEffect) return GroundWandRain;
             if (ScourgeProjectileDefinition(id) is { } scourge) return scourge;
             if (id == SomaticShellEffect) return SomaticShellProjectile;
-            if (id == UnseenStrikeEffect) return UnseenStrikeProjectile;
             if (IsWildStrike(id)) return WildStrikeProjectile;
             return ProjectileDefinition(id) ?? (ProjectileDefinitions.RequireExplicitProfiles ? null
                 : CatalogProjectileDefinition(row) ?? WeaponProjectileDefinition(row));
