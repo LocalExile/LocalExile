@@ -40,9 +40,12 @@ public static partial class Game
         using var defenceTime = FortificationOf(player).Capture(now);
         var shifted = PlayerDamageTaken.Shift(hit, Get);
         var immune = PlayerImmunities(player, stats);
-        bool usesArmour = shifted.Components.Any(c => !immune.Contains(c.Type)
-            && PlayerHitMitigation.ArmourPercent(player.Pools, c.Type, Get) > 0);
-        var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats);
+        bool ArmourRelevant(DamageType type, DamageRange range) =>
+            range.Min > 0 && !immune.Contains(type) && PlayerHitMitigation.ArmourPercent(player.Pools, type, Get) > 0;
+        bool nonPhysicalArmour = shifted.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));
+        bool usesArmour = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, shifted[DamageType.Physical]);
+        var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats,
+            nonPhysicalRelevant: nonPhysicalArmour);
         int reflectedTaken = reflectedPhysical ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
             + Get(Stat.PhysicalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
             + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct))
@@ -59,7 +62,7 @@ public static partial class Game
                     type == DamageType.Chaos && Get(Stat.ZeroChaosResistance) != 0 ? 0 : Resistance(player, type),
                     MaxResistance(player, type));
             int damage = immune.Contains(type) ? 0 : FortificationDamageTaken(player,
-                TakenAfterResistance(player, type, resisted, armour.EffectiveArmour, stats,
+                TakenAfterResistance(player, type, resisted, armour.ArmourFor(type), stats,
                     attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken,
                     hitMore: hitMore * ReservationTypedHitTakenFactor(player, type, now)));
 

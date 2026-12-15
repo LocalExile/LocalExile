@@ -4856,9 +4856,11 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(overwhelmChance, 100, player.IncomingHitRandom);
         int ArmourPercent(DamageType type) => type == DamageType.Physical && ignorePhysicalReduction ? 0
             : PlayerHitMitigation.ArmourPercent(player.Pools, type, StatOf);
-        bool armourRelevant = mitigated.Components.Any(c => !immune.Contains(c.Type)
-            && Math.Round(c.Range.Min) > 0 && ArmourPercent(c.Type) > 0);
-        var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats, projectile);
+        bool ArmourRelevant(DamageType type, GameServer.Core.World.DamageRange range) =>
+            !immune.Contains(type) && Math.Round(range.Min) > 0 && ArmourPercent(type) > 0;
+        bool nonPhysicalArmour = mitigated.Components.Any(c => c.Type != DamageType.Physical && ArmourRelevant(c.Type, c.Range));
+        bool armourRelevant = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, mitigated[DamageType.Physical]);
+        var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats, projectile, nonPhysicalArmour);
         if (attackHit && (a.Ranged || projectile))
             armour = armour with { EffectiveArmour = EffectiveArmourForIncomingHit(armour.EffectiveArmour, stats, ranged: true) };
         int rawDamage = (int)Math.Round(taken[DamageType.Physical].Min);
@@ -4899,7 +4901,7 @@ public static partial class Game
         {
             int value = immune.Contains(type) ? 0 : (int)Math.Round(range.Min);
             value = PlayerHitMitigation.AfterResistance(player.Pools, type, value,
-                ignorePhysicalReduction ? 0 : physReduction, reduction.Elemental, armour.EffectiveArmour,
+                ignorePhysicalReduction ? 0 : physReduction, reduction.Elemental, armour.ArmourFor(type),
                 ArmourPercent(type),
                 imbalancedGuard: StatOf(Stat.KeystoneSacredBastion) != 0);
             // Flat damage taken after resistance and armour, then the multipliers: the increased damage taken adds to the
