@@ -72,9 +72,11 @@ public sealed class BreachBosses
     {
         if (runner.Instance is not { } instance) return 0;
         // Vruun belongs to Unstable Breaches only: never a Hive, a Hive Fortress or the Hive Colony. Beyond content in
-        // the map is unaffected.
+        // the map is unaffected. Check the spawn point against embedded Hives/Fortresses so a map carrying both a Hive
+        // and Scarab-added Unstable Breaches still lets Unstable Breaches spawn Vruun.
         if (runner.Layout.Id is FortressAreaId or BossAreaId
-            || BreachWorldHost.Current is { } host && (host.Hives.Of(instance) is not null || host.Hives.HasHive(runner))) return 0;
+            || BreachWorldHost.Current is { } host
+                && (host.Fortresses.BlocksContentAt(runner, at) || host.Hives.BlocksContentAt(runner, at))) return 0;
         if (Monsters.Find(WildBossId) is not { Supported: true } variety)
         {
             Console.WriteLine($"[breach] Wild boss {WildBossId} unsupported in catalog");

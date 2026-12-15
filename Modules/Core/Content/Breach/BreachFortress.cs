@@ -176,6 +176,10 @@ public sealed class BreachFortress
         public List<BreachHive.FlameWall> FlameWalls { get; set; } = [];
         /// <summary>The loot its monsters dropped, held until the Fortress ends (<see cref="OnDrops"/>).</summary>
         [JsonIgnore] public List<ItemDrops.Drop> HeldLoot { get; } = [];
+        /// <summary>True once <see cref="ReleaseHeldLoot"/> has drained <see cref="HeldLoot"/>, so late drops fall directly.</summary>
+        [JsonIgnore] internal bool LootReleased;
+        /// <summary>Held loot preserved across a module hot-reload (<see cref="Clear"/>).</summary>
+        [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] internal List<Item>? SavedLoot { get; set; }
         /// <summary>The Fortress ended (escaped or failed) but its loot (and, escaped, its rewards) falls only once every
         /// player is back out on the map, not inside the Fortress.</summary>
         public bool PayoutPending { get; set; }
@@ -198,6 +202,8 @@ public sealed class BreachFortress
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
         [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
+        /// <summary>Escape chase pack monster ids (silenced along with their summons, never added to <see cref="AllMonsterIds"/>).</summary>
+        [JsonIgnore] internal ConcurrentDictionary<uint, byte> EscapeMonsterIds { get; } = new();
         [JsonIgnore] internal List<(uint Id, SpawnedMonster Monster)> PendingKills { get; } = [];
         [JsonIgnore] internal HashSet<uint> SpottedPlayers { get; } = [];
         [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
@@ -210,7 +216,28 @@ public sealed class BreachFortress
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     volatile bool _unloaded;
 
-    public void Clear() { _unloaded = true; _fortresses.Clear(); }
+    public void Clear()
+    {
+        _unloaded = true;
+        foreach (var (instance, state) in _fortresses)
+        {
+            bool taken = state.Gate.Wait(200);
+            try
+            {
+                lock (state.HeldLoot)
+                {
+                    if (state.LootReleased || (state.HeldLoot.Count == 0 && state.SavedLoot is null)) continue;
+                    var items = state.SavedLoot ?? [];
+                    items.AddRange(ItemDrops.Stacked(state.HeldLoot).Select(d => d.Item));
+                    state.HeldLoot.Clear();
+                    state.SavedLoot = items;
+                    instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+                }
+            }
+            finally { if (taken) state.Gate.Release(); }
+        }
+        _fortresses.Clear();
+    }
 
     public FortressState? Of(InstanceState instance)
     {
@@ -674,7 +701,7 @@ public sealed class BreachFortress
                     state.RewardsPending = false;
                     await PayCompletion(runner, members, state, atlas);
                 }
-                await ReleaseHeldLoot(members[0], state);
+                await ReleaseHeldLoot(members, state);
                 Save(instance, state);
                 return;
             }
@@ -896,7 +923,7 @@ public sealed class BreachFortress
                     {
                         await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
                         await PayCompletion(runner, members, state, atlas);
-                        if (members.Count > 0) await ReleaseHeldLoot(members[0], state);
+                        if (members.Count > 0) await ReleaseHeldLoot(members, state);
                     }
                     else
                     {
@@ -1005,7 +1032,7 @@ public sealed class BreachFortress
         }
         await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
         if (state.WholeArea && members.Count > 0)
-            await ReleaseHeldLoot(members[0], state);
+            await ReleaseHeldLoot(members, state);
         await SendFortressRulesetUpdate(members, state);
     }
 
@@ -1143,7 +1170,8 @@ public sealed class BreachFortress
                 if (id != 0)
                 {
                     state.Monsters.Add(id);
-                    if (!escape) state.AllMonsterIds.TryAdd(id, 0);
+                    if (escape) state.EscapeMonsterIds.TryAdd(id, 0);
+                    else state.AllMonsterIds.TryAdd(id, 0);
                     state.WaveSpawned++; made++;
                     if (runner.Area.Monsters.TryGetValue(id, out var mon)) mon.Aggro = true;
                 }
@@ -1295,33 +1323,69 @@ public sealed class BreachFortress
     public void OnDrops(DropRoll drop)
     {
         if (drop.Player.Instance is not { } instance || Of(instance) is not { } state) return;
-        // Nothing drops during the escape sequence: the chase packs are NoRewards and any lingering kill is silenced here.
-        if (state.Phase == PhaseEscaping)
+        // Escape chase packs and their summons drop nothing, even if they die as PhaseEscaping finishes.
+        bool isEscape = global::Game.MonsterOwnedBy(drop.Player, drop.Monster, id => state.EscapeMonsterIds.ContainsKey(id));
+        if (isEscape)
         {
             drop.Cancel = true;
             drop.AddPlacing(drops => drops.Clear());
             return;
         }
+        bool owned = global::Game.MonsterOwnedBy(drop.Player, drop.Monster,
+            id => state.AllMonsterIds.ContainsKey(id) || (state.BossId != 0 && id == state.BossId));
+        // Nothing drops inside the Fortress during the escape sequence; leave unrelated map monsters outside an embedded
+        // Fortress untouched (e.g. party members or DoTs killing monsters on the map).
+        if (state.Phase == PhaseEscaping)
+        {
+            if (owned || state.WholeArea || InSubArea(state, (drop.Monster.X, drop.Monster.Y)))
+            {
+                drop.Cancel = true;
+                drop.AddPlacing(drops => drops.Clear());
+            }
+            return;
+        }
         if (state.Phase is PhaseComplete or PhaseFailed && !state.PayoutPending) return;
-        if (!global::Game.MonsterOwnedBy(drop.Player, drop.Monster,
-                id => state.AllMonsterIds.ContainsKey(id) || state.BossId != 0 && id == state.BossId)) return;
+        if (!owned) return;
         drop.AddPlacing(drops =>
         {
-            lock (state.HeldLoot) state.HeldLoot.AddRange(drops);
+            lock (state.HeldLoot)
+            {
+                if (_unloaded || state.LootReleased || (state.Phase is PhaseComplete or PhaseFailed && !state.PayoutPending)) return;
+                state.HeldLoot.AddRange(drops);
+            }
             drops.Clear();
         });
     }
 
-    /// <summary>Drops the loot the Fortress's monsters left, around where <paramref name="player"/> stands.</summary>
-    static async Task ReleaseHeldLoot(Player player, FortressState state)
+    /// <summary>Drops the loot the Fortress's monsters left, around where an eligible player stands.</summary>
+    static async Task ReleaseHeldLoot(List<Player> members, FortressState state)
     {
         List<ItemDrops.Drop> held;
-        lock (state.HeldLoot) { held = [.. state.HeldLoot]; state.HeldLoot.Clear(); }
-        if (held.Count == 0) return;
+        List<Item>? saved;
+        lock (state.HeldLoot)
+        {
+            state.LootReleased = true;
+            held = [.. state.HeldLoot];
+            state.HeldLoot.Clear();
+            saved = state.SavedLoot;
+            state.SavedLoot = null;
+        }
+        if (members.Count == 0 || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        var player = members.FirstOrDefault(GameEvents.AllowsLoot) ?? members[0];
+        var extras = new List<Item>();
+        if (saved is { Count: > 0 })
+        {
+            var catalog = ItemsFor(player);
+            foreach (var item in saved)
+                if (catalog.ByHash(item.TypeHash) is { } type) held.Add(new ItemDrops.Drop(item, type));
+                else extras.Add(item);
+        }
+        if (held.Count == 0 && extras.Count == 0) return;
         var at = player.Walk.Position(AreaTime(player));
         var stacked = ItemDrops.Stacked(held);
         foreach (var drop in stacked) await DropGroundItem(player, at, drop.Item, "Hive Fortress monster loot");
-        Console.WriteLine($"[breach] Hive Fortress: {held.Count} held item(s) of its monsters dropped as {stacked.Count} stack(s) at ({at.X}, {at.Y})");
+        foreach (var item in extras) await DropGroundItem(player, at, item, "Hive Fortress monster loot");
+        Console.WriteLine($"[breach] Hive Fortress: {held.Count + extras.Count} held item(s) of its monsters dropped as {stacked.Count + extras.Count} stack(s) at ({at.X}, {at.Y})");
     }
 
     /// <summary>Raises the hands of every doorway but those of one way out: a random door of the core room, then the

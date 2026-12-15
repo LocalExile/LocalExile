@@ -534,6 +534,7 @@ public static class BreachTables
         var at = resolved ? near : player.Layout.Near(near);
         var ground = new WorldItemObject(at.X, at.Y, item);
         uint id = player.Instance.Ground.Add(ground, player);
+        if (id == 0) return;
         await SendGroundItem(player, id, ground, log, justDropped: true);
     }
 

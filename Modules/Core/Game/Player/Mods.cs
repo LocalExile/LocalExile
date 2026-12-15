@@ -17,7 +17,8 @@ public static partial class Game
         if (current is null) yield break;
         var area = player.Area;
         var seen = new HashSet<uint>();
-        for (int depth = 0; depth < 16 && current is uint id && seen.Add(id); depth++)
+        if (monster.ObjectId != 0) seen.Add(monster.ObjectId);
+        for (int depth = 0; depth < 16 && current is uint id && id != 0 && seen.Add(id); depth++)
         {
             yield return id;
             if (!area.Monsters.TryGetValue(id, out var source) && !area.DormantMonsters.TryGetValue(id, out source)) yield break;
@@ -28,8 +29,54 @@ public static partial class Game
     /// <summary>Whether <paramref name="monster"/> is one that <paramref name="owns"/> names, or a summon descended from one.</summary>
     public static bool MonsterOwnedBy(Player player, MonsterInfo monster, Func<uint, bool> owns)
     {
-        foreach (uint id in MonsterOwners(player, monster))
+        if (monster.ObjectId != 0 && owns(monster.ObjectId)) return true;
+        uint? current = monster.SummonerId;
+        if (current is not uint first || first == 0) return false;
+        if (first != monster.ObjectId && owns(first)) return true;
+        var area = player.Area;
+        if (!area.Monsters.TryGetValue(first, out var source) && !area.DormantMonsters.TryGetValue(first, out source))
+            return false;
+        current = source.SummonerId;
+        if (current is null) return false;
+        var seen = new HashSet<uint>();
+        if (monster.ObjectId != 0) seen.Add(monster.ObjectId);
+        seen.Add(first);
+        for (int depth = 1; depth < 16 && current is uint id && id != 0 && seen.Add(id); depth++)
+        {
             if (owns(id)) return true;
+            if (!area.Monsters.TryGetValue(id, out source) && !area.DormantMonsters.TryGetValue(id, out source)) break;
+            current = source.SummonerId;
+        }
+        return false;
+    }
+
+    /// <summary>Looks up the first matching owner in <paramref name="owners"/> along <see cref="MonsterOwners"/>,
+    /// avoiding iterator and set allocations on direct kills and single-hop summons.</summary>
+    public static bool TryGetMonsterOwner<T>(Player player, MonsterInfo monster,
+        System.Collections.Concurrent.ConcurrentDictionary<uint, T> owners, out T value)
+    {
+        if (monster.ObjectId != 0 && owners.TryGetValue(monster.ObjectId, out value!)) return true;
+        uint? current = monster.SummonerId;
+        if (current is not uint first || first == 0) { value = default!; return false; }
+        if (first != monster.ObjectId && owners.TryGetValue(first, out value!)) return true;
+        var area = player.Area;
+        if (!area.Monsters.TryGetValue(first, out var source) && !area.DormantMonsters.TryGetValue(first, out source))
+        {
+            value = default!;
+            return false;
+        }
+        current = source.SummonerId;
+        if (current is null) { value = default!; return false; }
+        var seen = new HashSet<uint>();
+        if (monster.ObjectId != 0) seen.Add(monster.ObjectId);
+        seen.Add(first);
+        for (int depth = 1; depth < 16 && current is uint id && id != 0 && seen.Add(id); depth++)
+        {
+            if (owners.TryGetValue(id, out value!)) return true;
+            if (!area.Monsters.TryGetValue(id, out source) && !area.DormantMonsters.TryGetValue(id, out source)) break;
+            current = source.SummonerId;
+        }
+        value = default!;
         return false;
     }
 
