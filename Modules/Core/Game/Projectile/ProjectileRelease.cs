@@ -1033,7 +1033,8 @@ public static partial class Game
         int extraSteelCost = ownerAttack && Get(Stat.ProjectilesAreNotFired) == 0
             ? Player(Stat.SteelAmmoConsumedPerUseWithAttacksThatFireProjectiles) : 0;
         int spent = SpendProjectileSteelShards(player, session, steelCost, extraSteelCost,
-            Player(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo));
+            Player(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo),
+            Get(Stat.SteelSkillPctChanceToNotConsumeAmmo));
         int singleArrowArea = firesArrows && profile.Count == 1
             && profile.CountConsumer == ProjectileCountConsumer.Primary && SkillsFor(player).EffectId(gem.Effect) != "GalvanicArrowAltX"
             ? Get(Stat.AreaOfEffectPlusPctFinalForBowAttacksFiringSingleProjectile) : 0;

@@ -119,10 +119,16 @@ public static partial class Game
     // Commit once per launched attack, including each Steel Ballista volley. The charged attack has
     // already read its projectile stats; a newly earned bonus is available to subsequent attacks and spells.
     static int SpendProjectileSteelShards(Player player, ProjectileSession session,
-        int skillCost, int additionalCost, int steelwormProjectiles)
+        int skillCost, int additionalCost, int steelwormProjectiles, int preserveChance = 0)
     {
         long cost = Math.Max(0, skillCost) + (long)Math.Max(0, additionalCost);
         if (cost == 0 || !SteelStates.TryGetValue(player, out var state) || state.Shards <= 0) return 0;
+        // A preserved use still receives the skill's shard bonus. Only actual spending
+        // interrupts refill, feeds Steelworm or restores energy shield.
+        int contribution = Math.Min(Math.Max(0, skillCost), state.Shards);
+        if (contribution > 0 && preserveChance > 0 && RandomRolls.Chance(preserveChance, 100, AreaRng(player)))
+            cost -= skillCost;
+        if (cost == 0) return contribution;
         int spent = (int)Math.Min(cost, state.Shards);
         state.Refill++;
         SetSteelShards(player, state, state.Shards - spent);
@@ -149,7 +155,7 @@ public static partial class Game
                 GrantSteelwormProjectiles(player, session, state, worm, steelwormProjectiles);
             }
         }
-        return Math.Min(Math.Max(0, skillCost), spent);
+        return contribution;
     }
 
     static void GrantSteelwormProjectiles(Player player, ProjectileSession session, SteelState state,

@@ -160,9 +160,12 @@ public static class GatewayProjectileModifiers
                 { Child = ContinuationControls(ProjectileParameters.Resolve(travelEmission.Child, modifiers)) } };
         int locusCount = get(Stat.ModifiersToProjectileCountDoNotApply) == 0
             ? get(Stat.NumberOfProjectilesPlusPctFinalFromLocusMineSupport) : 0;
-        if (locusCount != 0)
+        int skillCount = get(Stat.ModifiersToProjectileCountDoNotApply) == 0
+            ? get(Stat.NumberOfProjectilesPlusPctFinalFromSkill) : 0;
+        if (locusCount != 0 || skillCount != 0)
         {
-            int ScaleCount(int n) => (int)Math.Clamp(Math.Floor(n * (1 + locusCount / 100d)), 1, 256);
+            int ScaleCount(int n) => (int)Math.Clamp(Math.Floor(n * Math.Max(0, 100d + locusCount)
+                * Math.Max(0, 100d + skillCount) / 10000d), 1, 256);
             p = p.CountConsumer switch
             {
                 ProjectileCountConsumer.Primary when p.Count > 0 => p with { Count = ScaleCount(p.Count) },
