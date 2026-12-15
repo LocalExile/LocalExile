@@ -142,6 +142,7 @@ public sealed class RitualEncounter
         public readonly List<(string Path, MonsterRarity Rarity)> VesselMonsters = [];
 
         public List<RitualFavours.Offer> Offers = [];
+        public bool OwnerDeferredApplied;
         public readonly HashSet<uint> ShopSentTo = [];
         // Players the 0x0167 -> 0x0166 entry pair already went out to: via EnterMessages on re-entry /
         // join, via Placed on first entry, or via the Entered safety net on concurrent entry. The pair
@@ -412,8 +413,13 @@ public sealed class RitualEncounter
         }
 
         foreach (var cell in cells) state.Altars.Add(MakeAltar(cell, rune, level, rng));
-        RitualFavours.TickDeferredCooldowns(player);
-        RitualFavours.EnsureOffers(player, state);
+        bool isOwner = IsOwner(player, state);
+        if (isOwner)
+        {
+            RitualFavours.TickDeferredCooldowns(player);
+            state.OwnerDeferredApplied = true;
+        }
+        RitualFavours.EnsureOffers(player, state, includeDeferred: isOwner);
         _states.AddOrUpdate(instance, state);
         Console.WriteLine($"[ritual] {layout.Id}: {roll} gave {count}; level {level}, {state.Altars.Count} altar(s), rune {rune.Id}, offers {state.Offers.Count}"
             + (state.VesselCount > 0 ? $", {state.VesselCount} vessel(s) ({state.VesselMonsters.Count} captured monsters)" : ""));
@@ -486,6 +492,8 @@ public sealed class RitualEncounter
         try
         {
             await Sync(player, state);
+            if (IsOwner(player, state) && !state.OwnerDeferredApplied)
+                await RitualFavours.ApplyOwnerDeferredAsync(player, state, this);
             await RitualFavours.SyncSavedRewardsInventory(player);
             // Safety net only (e.g. concurrent co-op join before Populate published state): send the
             // entry pair (0x0167 -> 0x0166, without 0x00c0 stock) if this player got neither the pair
@@ -921,10 +929,13 @@ public sealed class RitualEncounter
             || items.Items(row).FirstOrDefault(i => i.Id == use.ItemId) is not { } stack
             || ItemsFor(player).ByHash(stack.Item.TypeHash) is not { Id: RitualTables.RitualVesselId })
             return false;
+        if (row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory))
+            return true;
 
         await state.Gate.WaitAsync();
         try
         {
+            if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
             if (state.OpenedWithBloodVessel)
             {
                 await Send(player, InstanceChat.ChatLine("Ritual Vessels cannot be used in a map opened with a Blood-filled Vessel"),
