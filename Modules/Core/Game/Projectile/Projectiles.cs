@@ -962,6 +962,14 @@ public static partial class Game
             return areaMaxMonsterRadius;
         }
 
+        public (int Y, int X, long Arrival) ContactScanOrder(ProjectileActor actor, long at)
+        {
+            var point = actor.Position(at);
+            var (y, x, arrival, _) = Player.Area.Grid.ClientTileScanOrder(new(actor.Key.Id),
+                ((int)Math.Round(point.X), (int)Math.Round(point.Y)));
+            return (y, x, arrival);
+        }
+
         public bool IsOpenAreaEndpoint(ProjectileVector at) =>
             Player.Layout.WalkableFor((int)Math.Round(at.X), (int)Math.Round(at.Y), 0);
 

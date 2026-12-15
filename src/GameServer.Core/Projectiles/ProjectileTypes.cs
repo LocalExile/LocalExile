@@ -529,6 +529,11 @@ public interface IProjectileAreaPreview : IDisposable
 /// Publish records presentation intents; it must not perform network IO or delay simulation.</summary>
 public interface IProjectileWorld
 {
+    (int Y, int X, long Arrival) ContactScanOrder(ProjectileActor actor, long at)
+    {
+        var point = actor.Position(at);
+        return ((int)Math.Round(point.Y) / 23, (int)Math.Round(point.X) / 23, 0);
+    }
     bool IsOpenAreaEndpoint(ProjectileVector at) => true;
     IReadOnlyList<ProjectileActor> Actors(long from, long until);
     /// <summary>Looks up a single actor by key (e.g. a returning projectile's anchor) without scanning the area.</summary>

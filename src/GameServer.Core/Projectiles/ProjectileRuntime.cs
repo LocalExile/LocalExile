@@ -607,7 +607,12 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             }
             if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
                 p.Phase, "direct", actor.Key, at, p.CreatedAt, directRule)) return;
-            if (hit is null || at < hit.Value.At) { hit = new(at, p, actor, null, default); met = index; }
+            if (hit is null || at < hit.Value.At || at == hit.Value.At && hit.Value.Target is { } previous
+                && world.ContactScanOrder(actor, at).CompareTo(world.ContactScanOrder(previous, at)) < 0)
+            {
+                hit = new(at, p, actor, null, default);
+                met = index;
+            }
         }
     }
 
@@ -885,6 +890,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 && a.Key != p.Use.Owner && a.Key != p.TurnaroundTarget
                 && (a.Position(Now) - centre).Length <= p.Profile.ChainRange + Math.Max(0, a.Size))
                 .OrderBy(a => (a.Position(Now) - p.Use.Aim).Length)
+                .ThenBy(a => world.ContactScanOrder(a, Now))
             : Nearby(p, actors);
         foreach (var candidate in candidates)
         {
