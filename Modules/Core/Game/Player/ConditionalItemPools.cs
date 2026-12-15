@@ -69,6 +69,8 @@ public static partial class Game
             ["_while_es_full"] = alive && player.EnergyShield.Full,
             ["_on_full_energy_shield"] = alive && player.EnergyShield.Full,
             ["_while_no_energy_shield"] = player.EnergyShield.Current == 0,
+            ["_when_currently_has_no_energy_shield"] = player.EnergyShield.Current == 0,
+            ["_while_dead"] = !alive,
             [HaveEnergyShieldCondition] = alive && player.EnergyShield.Current > 0,
             ["_while_moving"] = moving, ["_while_stationary"] = !moving, ["_while_not_moving"] = !moving,
             ["_while_phasing"] = player.IsPhasing,
@@ -303,7 +305,7 @@ public static partial class Game
         StatConditions.BeenFrozen,
         StatConditions.FrozeEnemy, StatConditions.ChilledEnemy, StatConditions.ShockedEnemy, StatConditions.IgnitedEnemy,
         StatConditions.PlacedTrapOrMine,
-        StatConditions.ShatteredEnemy, StatConditions.UsedWarcry, StatConditions.ConsumedCorpse,
+        StatConditions.ShatteredEnemy, StatConditions.UsedWarcry, StatConditions.ConsumedCorpse, StatConditions.TauntedEnemy,
         // Accepted-use, mana, flask, stance and charge recorders.
         StatConditions.SpentMana, StatConditions.UsedSkill, StatConditions.UsedAttack, StatConditions.CastSpell, StatConditions.LinkedTarget,
         StatConditions.UsedMovementSkill, StatConditions.UsedDash,

@@ -61,13 +61,16 @@ public static partial class Game
         bool vaal = SkillsFor(player).IsVaal(gem.Effect);
         double now = ProjectileWorldTime(player);
         int range = Math.Max(1, GolemStat(skill.Stats, Stat.SmiteLightningTargetRange));
-        int count = Math.Max(1, GolemStat(skill.Stats, Stat.BaseSmiteNumberOfTargets));
-        if (!vaal) count += GolemStat(CharacterPlayerStats(player), Stat.BaseSmiteNumberOfTargets);
+        var stats = CharacterPlayerStats(player);
+        long count = Math.Max(1, GolemStat(skill.Stats, Stat.BaseSmiteNumberOfTargets));
+        if (!vaal) count += GolemStat(stats, Stat.BaseSmiteNumberOfTargets);
+        int chance = GolemStat(skill.Stats, Stat.SmiteChanceForLightingToStrikeExtraTargetPct);
+        if (GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) count++;
         var centres = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
             .Select(p => (Id: p.Key, At: p.Value.Walk.Position(now)))
             .Where(p => Dist(from, p.At) <= range)
             .OrderBy(p => p.Id == target ? 0 : 1).ThenBy(p => Dist(p.At, aim)).ThenBy(p => p.Id)
-            .Take(Math.Clamp(count, 1, 100)).Select(p => p.At).ToList();
+            .Take((int)Math.Clamp(count, 1, 100)).Select(p => p.At).ToList();
         // A ground use still draws the strike; hitting empty ground grants no aura.
         if (centres.Count == 0)
         {

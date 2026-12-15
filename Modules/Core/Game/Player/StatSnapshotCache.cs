@@ -353,7 +353,7 @@ public static partial class Game
                     skill: null, meleeMore: criticalMainWeapon.Melee ? inputs.MeleeCriticalMore : 0);
                 if (CriticalProhibitedBy(stats, attack: true, own: null)) mainCritChance = 0;
                 else if (mainCritChance > 0 && Get(Stat.AlwaysCrit) != 0) mainCritChance = 10_000;
-                else if (LimitedCriticalChance(stats, own: null)) mainCritChance = Math.Min(mainCritChance, 5_000);
+                else mainCritChance = Math.Min(mainCritChance, CriticalChanceLimit(stats, own: null));
                 stats[Stat.MainHandCriticalStrikeChance] = mainCritChance;
             }
         }

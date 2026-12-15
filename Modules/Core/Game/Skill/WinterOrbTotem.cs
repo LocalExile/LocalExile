@@ -57,7 +57,7 @@ static partial class Game
             }
             else if (now >= orb.NextStageAt)
             {
-                int stages = Math.Min(orb.Stages + 1, WinterOrbMaxStages(own));
+                int stages = Math.Min(orb.Stages + 1, WinterOrbMaxStages(own, CharacterPlayerStats(player)));
                 changed = stages != orb.Stages;
                 orb.Stages = stages;
                 orb.NextStageAt = now + castSeconds;
@@ -67,7 +67,7 @@ static partial class Game
                 double interval = WinterOrbFireSeconds(own, castSeconds, orb.Stages, channelling: true);
                 do orb.NextFireAt += interval; while (orb.NextFireAt <= now);
                 var session = ProjectilesFor(player);
-                session.ReleaseWinterOrbTotemVolley(totem, supported, target.Pos, channel.Sequence);
+                session.ReleaseWinterOrbTotemVolley(totem, supported, target.Pos, channel.Sequence, orb.Stages);
             }
             totem.NextCast = Math.Min(orb.NextStageAt, orb.NextFireAt);
         }
@@ -110,15 +110,16 @@ static partial class Game
     public sealed partial class ProjectileSession
     {
         internal void ReleaseWinterOrbTotemVolley(TotemState.Totem totem, SupportedGem spell,
-            (int X, int Y) anchor, ushort sequence)
+            (int X, int Y) anchor, ushort sequence, int stages)
         {
             if (!Active) return;
             var caster = TotemCasterStats(CharacterPlayerStats(Player));
             var from = totem.At;
             var own = spell.Stats;
             float speed = WinterOrbProjectileSpeed(spell.Effect, caster, own);
-            int radius = SkillRadius(Player, SkillArea.BaseRadius(SkillsFor(Player).EffectId(spell.Effect),
-                own.GetValueOrDefault), own, spell: true, spell.Effect, caster);
+            int radius = WinterOrbVolleyRadius(Player, spell.Effect, own, caster, stages)
+                ?? SkillRadius(Player, SkillArea.BaseRadius(SkillsFor(Player).EffectId(spell.Effect),
+                    own.GetValueOrDefault), own, spell: true, spell.Effect, caster);
             var critical = CaptureSkillCriticalRoll(Player, totem.SkillId);
             foreach (var landing in WinterOrbVolleyLandings(from, anchor, caster, own))
             {

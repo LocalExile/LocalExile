@@ -130,12 +130,25 @@ static partial class Game
         return baseSeconds / (Math.Max(.01, 1 + increased) * more);
     }
 
-    /// <summary>The gem's 8 stages plus what quality adds, both from the data rather than from a constant.</summary>
-    static int WinterOrbMaxStages(IReadOnlyDictionary<uint, int> own)
+    // Quality adds stages on the gem and the helmet enchant adds them on the caster.
+    static int WinterOrbMaxStages(IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster)
     {
         int max = own.GetValueOrDefault(Stat.FrostFuryMaxNumberOfStages);
-        int extra = own.GetValueOrDefault(Stat.FrostFuryAdditionalMaxNumberOfStages);
-        return Math.Clamp((max > 0 ? max : 8) + Math.Max(0, extra), 1, 32);
+        long extra = (long)own.GetValueOrDefault(Stat.FrostFuryAdditionalMaxNumberOfStages)
+            + caster.GetValueOrDefault(Stat.FrostFuryAdditionalMaxNumberOfStages);
+        return (int)Math.Clamp((max > 0 ? max : 8) + Math.Max(0, extra), 1, 32);
+    }
+
+    // The whole volley leaves at the same stage. Keep the usual impact calculation when no stage bonus applies.
+    static int? WinterOrbVolleyRadius(Player player, int effect, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> caster, int stages)
+    {
+        long perStage = (long)own.GetValueOrDefault(Stat.AreaOfEffectPlusPctPerFrostFuryStage)
+            + own.GetValueOrDefault(Stat.FrostFuryAreaOfEffectPlusPctPerStage)
+            + caster.GetValueOrDefault(Stat.FrostFuryAreaOfEffectPlusPctPerStage);
+        if (perStage == 0 || stages <= 0) return null;
+        var area = WithIncreasedSkillArea(own, ActorScale.Saturate(perStage * stages));
+        return SkillRadius(player, area, spell: true, effect, caster);
     }
 
     /// <summary>The game's own stage row: BuffDefinitions 1216 <c>frost_fury_stage</c> (ShowCount, the skill's icon).</summary>
@@ -202,7 +215,7 @@ static partial class Game
         runtime.NextDecayAt = 0;
         // The first moment of channelling is the first stage; a fresh orb therefore never fires at zero. A count
         // carried from an earlier orb never exceeds this gem's maximum, which another gem or quality can lower.
-        runtime.Stages = Math.Clamp(runtime.Stages, 1, WinterOrbMaxStages(SupportedSkill(player, skillId).Stats));
+        runtime.Stages = Math.Clamp(runtime.Stages, 1, WinterOrbMaxStages(SupportedSkill(player, skillId).Stats, CharacterPlayerStats(player)));
         runtime.NextFireAt = now + WinterOrbFireSeconds(player, skillId, gem.Effect, runtime.Stages);
         // A held stage has no countdown: the release resends the icon with the duration its stages leave.
         runtime.PresentedStages = -1;
@@ -226,7 +239,7 @@ static partial class Game
     {
         var runtime = player.OrbRuntime;
         if (runtime is null) return 0;
-        int max = WinterOrbMaxStages(SupportedSkill(player, runtime.SkillId).Stats);
+        int max = WinterOrbMaxStages(SupportedSkill(player, runtime.SkillId).Stats, CharacterPlayerStats(player));
         if (runtime.Stages < max) runtime.Stages++;
         return runtime.Stages;
     }
@@ -472,6 +485,7 @@ static partial class Game
         // One SupportedSkill per volley: the count lambda used to call it once per key the general path queries.
         var playerStats = CharacterPlayerStats(player);
         var landings = WinterOrbVolleyLandings(from, aim, playerStats, source.Stats);
+        int? radius = WinterOrbVolleyRadius(player, gem.Effect, source.Stats, playerStats, runtime.Stages);
         // One stat sheet for the whole volley: its shots leave together, so its speed cannot change between them.
         float cellsPerSecond = WinterOrbProjectileSpeed(gem.Effect, playerStats, source.Stats);
         double damageMore = runtime.PactDamageMore * WinterOrbFocusedMore(runtime, source.Stats, AreaTime(player));
@@ -481,7 +495,7 @@ static partial class Game
             double seconds = WinterOrbFlightSeconds(cellsPerSecond, from, at);
             uint projectile = await WinterOrbProjectile(player, from, at, seconds);
             if (projectile == 0) continue;
-            _ = LandWinterOrbProjectile(player, skillId, sequence, gem, source, epoch, projectile, from, at, seconds, damageMore);
+            _ = LandWinterOrbProjectile(player, skillId, sequence, gem, source, epoch, projectile, from, at, seconds, damageMore, radius);
         }
     }
 
@@ -591,7 +605,7 @@ static partial class Game
     /// </summary>
     static async Task LandWinterOrbProjectile(Player player, ushort skillId, ushort sequence,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        int epoch, uint projectile, (int X, int Y) from, (int X, int Y) at, double seconds, double damageMore)
+        int epoch, uint projectile, (int X, int Y) from, (int X, int Y) at, double seconds, double damageMore, int? radius)
     {
         try
         {
@@ -602,7 +616,7 @@ static partial class Game
             if (!player.ProjectileActive(epoch) || !SameTriggerSource(source, SupportedSkill(player, skillId))) return;
             var session = ProjectilesFor(player);
             await AreaSkillHitForUse(null, player, skillId, gem, from, at, immediate: true, sequence: sequence,
-                hitAndAilmentMore: damageMore, projectileImpact: true,
+                hitAndAilmentMore: damageMore, projectileImpact: true, radiusOverride: radius,
                 targetFilter: (_, target) => WinterOrbTerrainClear(player, session, at, target));
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }

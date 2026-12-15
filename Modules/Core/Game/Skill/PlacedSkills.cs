@@ -572,6 +572,7 @@ public static partial class Game
             WeaponLocal = inputs.Attack ? inputs.WeaponStats : null,
             NormalWithBaseChaos = paid => Profile(0, paid),
             BlindedWithBaseChaos = paid => Profile(additionalIncreased, paid),
+            RecomputeProfile = (blinded, paid, extra) => Profile((blinded ? additionalIncreased : 0) + extra, paid),
         };
     }
 
@@ -827,6 +828,7 @@ public static partial class Game
                             VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
                             EnemiesCanTrigger = enemiesCanTrigger,
                             TrapRepeatChance = admission.Mine ? 0 : Get(Stat.TrapPctChanceToTriggerTwice),
+                            ExtraUses = admission.Mine ? Math.Max(0, Get(Stat.MineExtraUses)) : 0,
                             EffectDurationSeconds = GolemStat(payload, Stat.SkillEffectDuration) / 1000d,
                         };
                         if (admission.Mine) MineFlights.Add(placement, new(from, now));
@@ -1056,6 +1058,7 @@ public static partial class Game
         if (first is null) return;
         first.DetonateAt = now;
         first.Chain = 0;
+        first.Sequence = ++player.Placed.Sequences;
         player.Placed.Chain = 1;
         player.Placed.TriggeredInChain = 0;
         player.Placed.NextChain = now;
@@ -1076,6 +1079,8 @@ public static partial class Game
         foreach (var mine in player.Placed.All.Values)
         {
             if (!MineReadyForSequence(mine, now)) continue;
+            // Tremor Rod: a mine that this sequence set off and that has armed again waits for the next use of Detonate Mines.
+            if (mine.ExtraUsesTaken > 0 && mine.Sequence == source.Sequence) continue;
             long distance = MineDistanceSquared(PlacedPosition(mine, now), sourceAt);
             if (distance > nearest || distance > radiusSquared
                 || (distance == nearest && next is not null && !EarlierMine(mine, next))) continue;
@@ -1086,6 +1091,7 @@ public static partial class Game
         }
         if (next is null) return null;
         next.Chain = source.Chain + 1;
+        next.Sequence = source.Sequence;
         double delay = 0;
         if (GolemStat(next.Own, Stat.MineDetonatesInstantly) == 0)
         {
@@ -1148,9 +1154,9 @@ public static partial class Game
     static void LandPlacedRecordsLocked(Player player, PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes)
     {
         if (placed.Landed || now < placed.LandAt) return;
-        if (placed.SkitterTriggered || placed.TrapRearmAt > 0)
+        if (placed.Rearmed || placed.TrapRearmAt > 0)
         {
-            double starts = placed.SkitterTriggered ? placed.Armed - PlacedArmSeconds * .5
+            double starts = placed.Rearmed ? placed.Armed - PlacedArmSeconds * .5
                 : placed.TrapRearmAt - TrapRearmSeconds * .5;
             if (now < starts) return;
             placed.Landed = true;
@@ -1158,7 +1164,9 @@ public static partial class Game
                 PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, arm, 0xffff, player.MonsterOrderFlags);
             return;
         }
-        placed.Landed = true;
+        // A mine set off in the air arms again after it has landed: its landing is shown now, the arming when that starts.
+        if (placed.Mine && placed.ExtraUsesTaken > 0 && now < placed.Armed) placed.Rearmed = true;
+        else placed.Landed = true;
         PlacedLandRecords(placed.Id, placed.At, bytes);
         if (placed.Mine) HinderNearbyOnMineLandLocked(player, placed, now);
     }
@@ -2112,7 +2120,8 @@ public static partial class Game
         PlacedShockNova? shockNova = null, PlacedCascade? cascade = null, ProjectileSession? ruinSession = null,
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         bool spatialSpell = false, IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, double? ailmentDamageMore = null,
-        int extraCriticalIncrease = 0, bool spellImpale = false, bool includeTargetSize = false, long baseChaos = 0)
+        int extraCriticalIncrease = 0, bool spellImpale = false, bool includeTargetSize = false, long baseChaos = 0,
+        int extraCriticalMultiplier = 0, long extraDamageIncreased = 0)
     {
         using var statScope = new PlayerStatScope(player, fresh: selected is null);
         using var distillerScope = PlacedDistillers.TryGetValue(placed, out var distiller) ? new MasterDistillerScope(distiller) : null;
@@ -2155,7 +2164,7 @@ public static partial class Game
             SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0),
             SupportedCriticalChanceVsGround(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0));
         var normalCritical = currentSkill ? CriticalChances(extraCriticalIncrease) : default;
-        int multiplier = currentSkill ? SupportedCriticalMultiplier(player, placed.Skill) : 100;
+        int multiplier = currentSkill ? ActorScale.Saturate((long)SupportedCriticalMultiplier(player, placed.Skill) + extraCriticalMultiplier) : 100;
         var criticalRoll = currentSkill ? sharedCritical ?? new SkillCriticalRoll(CriticalExtraRollsFor(player, owner, placed.Own)) : null;
         bool Critical(uint id, SpawnedMonster monster, out bool twiceCritical)
         {
@@ -2203,7 +2212,13 @@ public static partial class Game
         bool hexblastSplash = false;
         PlacedSkills.DamageProfile? normalProfile = null, blindedProfile = null;
         var placedSpider = offenseSnapshot?.Spider is { } baseSpider
-            ? (baseChaos > 0 ? baseSpider with { Raw = baseSpider.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) } : baseSpider)
+            ? (baseChaos > 0 || extraDamageIncreased != 0
+                ? baseSpider with
+                {
+                    Raw = baseChaos > 0 ? baseSpider.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) : baseSpider.Raw,
+                    ExtraIncreased = baseSpider.ExtraIncreased + extraDamageIncreased,
+                }
+                : baseSpider)
             : null;
         var nearby = selected ?? player.Area.MonstersNear(centre, radius).ToArray();
         var victims = hexblastTarget is { } primary ? nearby.Where(p => p.Key != primary.Key).Prepend(primary) : nearby;
@@ -2229,10 +2244,14 @@ public static partial class Game
             bool blinded = Blinded(player, id, now);
             var profile = offenseSnapshot is { } captured
                 ? blinded
-                    ? (blindedProfile ??= baseChaos > 0 && captured.BlindedWithBaseChaos is { } blindedChaos
-                        ? blindedChaos(baseChaos) : captured.Blinded)
-                    : (normalProfile ??= baseChaos > 0 && captured.NormalWithBaseChaos is { } normalChaos
-                        ? normalChaos(baseChaos) : captured.Normal)
+                    ? (blindedProfile ??= extraDamageIncreased != 0 && captured.RecomputeProfile is { } recomputeBlinded
+                        ? recomputeBlinded(true, baseChaos, extraDamageIncreased)
+                        : baseChaos > 0 && captured.BlindedWithBaseChaos is { } blindedChaos
+                            ? blindedChaos(baseChaos) : captured.Blinded)
+                    : (normalProfile ??= extraDamageIncreased != 0 && captured.RecomputeProfile is { } recomputeNormal
+                        ? recomputeNormal(false, baseChaos, extraDamageIncreased)
+                        : baseChaos > 0 && captured.NormalWithBaseChaos is { } normalChaos
+                            ? normalChaos(baseChaos) : captured.Normal)
                 : new PlacedSkills.DamageProfile(placed.Damage, MonsterIgnites.Settings.None,
                     MonsterIgnites.Settings.None, MonsterPoisons.Settings.None);
             var addedPhysical = PoachersAddedPhysical(m, now);
@@ -2522,7 +2541,8 @@ public static partial class Game
                 for (int index = 0; index < pending.Length || chained is { Count: > 0 }; index++)
                 {
                     var placed = index < pending.Length ? pending[index] : chained!.Dequeue();
-                    if (!player.Placed.All.ContainsKey(placed.Id)) continue;
+                    // A mine re-armed in this tick keeps its id, but is another object.
+                    if (!player.Placed.All.TryGetValue(placed.Id, out var live) || !ReferenceEquals(live, placed)) continue;
                     if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(placed.Id).IsReady) continue;
                     // A trap goes off when its duration ends (seen on the official client 2026-11-19); a mine is removed.
                     // Conversion Trap and the original Bear Trap expire without triggering.
@@ -2636,7 +2656,9 @@ public static partial class Game
                     OnPlacedTriggerArcaneSurgeLocked(player, placed.Mine, placed.Mine ? enemyForCharges : triggeredByEnemy, now, ownerStats ?? PlayerStatValues(player));
                     // A repeated mine release keeps the original chain position and does not roll again.
                     // A Vaal proxy has one paid release. Do not award another detonation or rearm an empty device.
-                    if (chainDetonation && !releasePlaced.VaalPayloadUsed && RandomRolls.Chance(
+                    // A chance to detonate twice adds nothing to a mine that always detonates an additional time (poewiki, Tremor Rod:
+                    // Efficient Explosives' chance "has no effect with Tremor Rod").
+                    if (chainDetonation && placed.ExtraUses == 0 && !releasePlaced.VaalPayloadUsed && RandomRolls.Chance(
                         PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)))
                     {
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
@@ -2657,8 +2679,11 @@ public static partial class Game
                         if (triggeredByEnemy) MasteryMechanics.RecoverOnTrapTriggeredLocked(player, ownerStats);
                         TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }
-                    bool rearmMine = skitter && placed.Mine && !releasePlaced.VaalPayloadUsed
-                        && (warpDelay == 0 || now + warpDelay + PlacedArmSeconds < placed.Until)
+                    bool extraUse = chainDetonation && placed.ExtraUsesTaken < placed.ExtraUses;
+                    // Tremor Rod: the mine uses its skill to the end (its cast time) and only then arms again.
+                    double rearmSeconds = PlacedArmSeconds + warpDelay + (extraUse ? SpellTimingFor(player, placed.Effect, placed.Skill)?.DurationSeconds ?? 0 : 0);
+                    bool rearmMine = (skitter && placed.Mine || extraUse) && !releasePlaced.VaalPayloadUsed
+                        && (warpDelay == 0 || now + rearmSeconds < placed.Until)
                         && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
                     double armedAt = 0;
                     bool rearmTrap = placed.TrapRepeatChance > 0 && !releasePlaced.VaalPayloadUsed
@@ -2671,11 +2696,16 @@ public static partial class Game
                         RemoveEnemyMineAura(player.Area, placed.Id);
                         var rearming = WithPlacedDistiller(placed, placed with
                         {
-                            Armed = now + PlacedArmSeconds + warpDelay,
-                            SkitterTriggered = true,
+                            Armed = now + rearmSeconds,
+                            SkitterTriggered = placed.SkitterTriggered || skitter,
+                            Rearmed = placed.Landed,
+                            ExtraUsesTaken = placed.ExtraUsesTaken + (extraUse ? 1 : 0),
+                            Chain = 0,
                             DetonateAt = double.PositiveInfinity,
                             Landed = false,
                         });
+                        if (!placed.Landed && MineFlights.TryGetValue(placed, out var flight))
+                            MineFlights.AddOrUpdate(rearming, flight);
                         player.Placed.All[placed.Id] = rearming;
                         KeepEnemyMineAura(player, rearming, pyroclast: false);
                     }

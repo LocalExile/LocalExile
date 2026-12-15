@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -317,7 +318,8 @@ public static class BlightTowers
             "StunningTower2" => 0.35,
             "StunningTower3" => 0.25,
             "PetrificationTower" => empower switch { 1 => 2.50, 2 => 2.00, 3 => 1.50, _ => 3.00 },
-            "FlameTower1" or "FlameTower2" or "FlameTower3" => 1.00,
+            // EmptyActionBlightFireballTower casts for 3 s before its volley (GrantedEffects CastTime 3000).
+            "FlameTower1" or "FlameTower2" or "FlameTower3" => 3.00,
             "FlamethrowerTower" => 0.35,
             "MeteorTower" => 3.00,
             "MinionTower1" or "MinionTower2" or "MinionTower3" or "FlyingMinionTower" or "TankyMinionTower" => 3.00,
@@ -348,7 +350,65 @@ public static class BlightTowers
         _ => 0,
     };
 
-    /// <summary>Exact GrantedEffects BaseEffectiveness scalar per tower (calibrated to 3.29.3c MonsterVarieties / GrantedEffects).</summary>
+    /// <summary>The GrantedEffects row each damage tower deals its damage with. Its _buff1..3 rows for the Empowering
+    /// tiers have the same damage. A Fireball Tower's damage is its fireballs' explosion, and a Lightning Storm's
+    /// strikes are its triggered storm.</summary>
+    static readonly Dictionary<string, string> DamageSkills = new(StringComparer.Ordinal)
+    {
+        ["ChillingTower1"] = "BlightTowerChillingBeams",
+        ["ChillingTower2"] = "BlightTowerChillingBeams2",
+        ["ChillingTower3"] = "BlightTowerChillingBeams3",
+        ["FreezingTower"] = "BlightTowerFreezeProjectile",
+        ["ShockingTower1"] = "BlightTowerShockNova1",
+        ["ShockingTower2"] = "BlightTowerShockNova2",
+        ["ShockingTower3"] = "BlightTowerShockNova3",
+        ["LightningStormTower"] = "BlightTowerLightningStormTriggered",
+        ["ArcingTower"] = "BlightTowerArc",
+        ["StunningTower1"] = "BlightTowerStunning",
+        ["StunningTower2"] = "BlightTowerStunning2",
+        ["StunningTower3"] = "BlightTowerStunning3",
+        ["FlameTower1"] = "GeometrySpellBlightTowerFireballExplode",
+        ["FlameTower2"] = "GeometrySpellBlightTowerFireballExplode2",
+        ["FlameTower3"] = "GeometrySpellBlightTowerFireballExplode3",
+        ["FlamethrowerTower"] = "BlightTowerFlamethrowerLeftToRight",
+        ["MeteorTower"] = "BlightTowerMeteor",
+    };
+
+    /// <summary>A damage tower's skill damage at a level: the hit's range, and its damage over time per second (the
+    /// Chilling Tower's beams have only that; the Meteor's is its burning ground).</summary>
+    sealed record TowerSkillDamage(double Min, double Max, double OverTime)
+    {
+        public bool Hits => Max > 0;
+    }
+
+    static readonly ConditionalWeakTable<SkillCatalog, ConcurrentDictionary<(string Tower, int Level), TowerSkillDamage?>>
+        SkillDamages = new();
+
+    /// <summary>A damage tower's skill damage at the area level, scaled as a monster skill's is
+    /// (<c>GolemData.TrySkill</c>). Fireball Tower Mk III at level 68: 44,477 to 66,716 fire damage per explosion.
+    /// Null when the skill data is missing.</summary>
+    static TowerSkillDamage? SkillDamage(SkillCatalog skills, string towerId, int level) =>
+        DamageSkills.TryGetValue(towerId, out var skillId)
+            ? SkillDamages.GetOrCreateValue(skills).GetOrAdd((towerId, Math.Clamp(level, 1, 100)),
+                key => ComputeSkillDamage(skills, skillId, key.Level))
+            : null;
+
+    static TowerSkillDamage? ComputeSkillDamage(SkillCatalog skills, string skillId, int level)
+    {
+        int effect = skills.EffectRow(skillId);
+        if (effect < 0 || !GolemData.TrySkill(skills, effect, level, out var skill)) return null;
+        int Sum(params uint[] keys) => keys.Sum(key => skill.Stats.GetValueOrDefault(key));
+        int min = Sum(Stat.SpellMinimumBasePhysicalDamage, Stat.SpellMinimumBaseFireDamage,
+            Stat.SpellMinimumBaseColdDamage, Stat.SpellMinimumBaseLightningDamage, Stat.SpellMinimumBaseChaosDamage);
+        int max = Sum(Stat.SpellMaximumBasePhysicalDamage, Stat.SpellMaximumBaseFireDamage,
+            Stat.SpellMaximumBaseColdDamage, Stat.SpellMaximumBaseLightningDamage, Stat.SpellMaximumBaseChaosDamage);
+        int perMinute = Sum(Stat.BasePhysicalDamageToDealPerMinute, Stat.BaseFireDamageToDealPerMinute,
+            Stat.BaseColdDamageToDealPerMinute, Stat.BaseLightningDamageToDealPerMinute,
+            Stat.BaseChaosDamageToDealPerMinute);
+        return max > 0 || perMinute > 0 ? new(min, Math.Max(min, max), perMinute / 60.0) : null;
+    }
+
+    /// <summary>A scalar on the tower monster's attack damage, for a tower without skill data.</summary>
     static double TowerSkillEffectiveness(string towerId) => towerId switch
     {
         "ChillingTower1" => 0.70,
@@ -671,14 +731,31 @@ public static class BlightTowers
                 continue;
             }
 
-            // Damage towers (all 17 variants).
-            var variety = varietyOf(spot.Row);
-            int baseDmg = variety is not null && Monsters.BaseDamage(variety, d.Level) is { } dmg ? (dmg.Min + dmg.Max) / 2 : 0;
-            if (baseDmg <= 0) continue;
+            // Damage towers (all 17 variants): a hit in their skill's range, or its damage over time until the next
+            // pulse.
+            double baseDmg;
+            bool isHit;
+            if (SkillDamage(SkillsFor(player), tower.Id, d.Level) is { } skill)
+            {
+                isHit = skill.Hits;
+                baseDmg = isHit ? skill.Min + AreaRng(player).NextDouble() * (skill.Max - skill.Min)
+                    : skill.OverTime * interval;
+            }
+            else
+            {
+                isHit = true;
+                var variety = varietyOf(spot.Row);
+                int attack = variety is not null && Monsters.BaseDamage(variety, d.Level) is { } dmg
+                    ? (dmg.Min + dmg.Max) / 2 : 0;
+                if (attack <= 0) continue;
+                baseDmg = attack * TowerSkillEffectiveness(tower.Id);
+            }
             double incPct = EmpoweringDamagePct(empower, ringStats) + TowerDamageBonusPct(tower.Id, ringStats) + perTypeIncPct;
-            double scaled = baseDmg * TowerSkillEffectiveness(tower.Id) * Math.Max(0.1, 1.0 + incPct / 100.0)
-                * mapTowerMore * atlasTowerMore * sturdyTakeMore;
-            int doubleDmgChance = empower > 0 ? ringStats.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantPctChanceToDealDoubleDamage) : 0;
+            double damageScale = Math.Max(0.1, 1.0 + incPct / 100.0) * mapTowerMore * atlasTowerMore * sturdyTakeMore;
+            double scaled = baseDmg * damageScale;
+            // Double damage applies to hits only, never damage over time (Chilling Beams, Meteor Burning Ground).
+            int doubleDmgChance = isHit && empower > 0
+                ? ringStats.GetValueOrDefault(Stat.BlightEmpoweringTowerGrantPctChanceToDealDoubleDamage) : 0;
             if (doubleDmgChance > 0 && AreaRng(player).Next(100) < doubleDmgChance) scaled *= 2.0;
             int scaledDmg = Math.Max(1, (int)Math.Round(scaled));
 
@@ -702,8 +779,8 @@ public static class BlightTowers
                 StartLightningStorm(d, spot, aim, effectiveRadius, scaledDmg, empower, bypasses, ringStats, now);
                 continue;
             }
-            await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now,
-                effectiveRadius);
+            await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, damageScale, empower, bypasses,
+                ringStats, now, effectiveRadius);
         }
     }
 
@@ -738,8 +815,8 @@ public static class BlightTowers
     static async Task FireDamageTower(Player player, Defence d, Spot spot, BlightTables.Tower tower,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos, double Dist, bool Immune)> inRange,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> allLiving,
-        int damage, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats, double now,
-        double effectiveRadius)
+        int damage, double damageScale, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats,
+        double now, double effectiveRadius)
     {
         var rng = AreaRng(player);
         int EffectiveHit(int raw, bool immune) => immune ? Math.Max(1, raw / 100) : raw; // Exact -99% less vs matching lane.
@@ -762,7 +839,7 @@ public static class BlightTowers
                 {
                     var t = inRange[i];
                     await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name,
-                        onContact: t.Immune ? null : _ =>
+                        countsAsHit: false, onContact: t.Immune ? null : _ =>
                         {
                             if (chillPct > 0)
                                 t.M.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillDur, now,
@@ -952,7 +1029,11 @@ public static class BlightTowers
                     }
                     if (burningMs > 0)
                     {
-                        int dps = Math.Max(1, damage / 3);
+                        // The Meteor skill's own burning damage, scaled without hit-only roll variance or double damage.
+                        var meteor = SkillDamage(SkillsFor(player), tower.Id, d.Level);
+                        int dps = meteor is { OverTime: > 0 }
+                            ? Math.Max(1, (int)Math.Round(meteor.OverTime * damageScale))
+                            : Math.Max(1, damage / 3);
                         lock (d)
                             d.BurningGrounds.Add(new(impact.Pos.X, impact.Pos.Y, now + burningMs / 1000.0, dps, now + 0.5));
                     }

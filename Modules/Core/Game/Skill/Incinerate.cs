@@ -152,7 +152,8 @@ public static partial class Game
         return AreaSkillHitForUse(null, player, channel.Skill, gem, origin, origin, immediate: true,
             sequence: player.ChannelSkillSequence, actionToken: cast.Action, channelGeneration: channel.Generation,
             radiusOverride: length, hitAndAilmentMore: pact * IncinerateMore(own, stage, now - cast.Started), nearbyOnly: true,
-            targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, halfAngle, length));
+            targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, halfAngle, length),
+            extraDamageIncreased: (long)stage * own.GetValueOrDefault(Stat.IncinerateDamagePlusPctPerStage));
     }
 
     static (double X, double Y) NormalizedIncinerateDirection(AimedPulseChannel channel, (int X, int Y) origin)
@@ -201,7 +202,8 @@ public static partial class Game
                 triggeredCurrent: Current, radiusOverride: length, nearbyOnly: true,
                 hitAndAilmentMore: pact * IncinerateMore(cast.Source.Stats, stage, now - cast.Started), spellMore: release.HitMore,
                 targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, 90, length),
-                incinerateWave: release.Wave);
+                incinerateWave: release.Wave,
+                extraDamageIncreased: (long)stage * cast.Source.Stats.GetValueOrDefault(Stat.IncinerateDamagePlusPctPerStage));
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
@@ -255,7 +257,8 @@ public static partial class Game
             () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
             () => TotemNovaLocked(player, session, totem, origin, reach, sequence,
                 damageMore: more, ailmentDamageMore: more,
-                targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, halfAngle, reach)));
+                targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, halfAngle, reach),
+                extraDamageIncreased: (long)stage * own.GetValueOrDefault(Stat.IncinerateDamagePlusPctPerStage)));
         if (wave is not null && stage == maximum)
         {
             // Delay clearing the max-stage buff and ending the channel by 1 quantum so Area.Buffs.Publish()
@@ -299,7 +302,8 @@ public static partial class Game
                     if (player.Area.Monsters.GetValueOrDefault(enemy.Key) != enemy.Value) return;
                     TotemNovaLocked(player, activeSession, totem, origin, waveLength, releaseSequence, sharedCritical: critical,
                         damageMore: waveMore * release.HitMore, ailmentDamageMore: waveMore, incinerateWave: release.Wave,
-                        selected: [enemy], targetFilter: (id, position) => IncinerateContact(player, origin, facing, id, position, 90, waveLength));
+                        selected: [enemy], targetFilter: (id, position) => IncinerateContact(player, origin, facing, id, position, 90, waveLength),
+                        extraDamageIncreased: (long)pulses * own.GetValueOrDefault(Stat.IncinerateDamagePlusPctPerStage));
                 });
             }
         }

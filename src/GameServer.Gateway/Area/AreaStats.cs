@@ -37,7 +37,6 @@ public sealed class AreaStats(GameArea area)
     /// <summary>The last published (or creation-baseline) value of <paramref name="key"/> for <paramref name="id"/>, or 0.</summary>
     public int WrittenValue(uint id, uint key)
     {
-        if (written.TryGetValue(id, out var values)) return values.GetValueOrDefault(key);
         if (created.TryGetValue(id, out var initial))
         {
             int found = 0;
@@ -45,7 +44,7 @@ public sealed class AreaStats(GameArea area)
                 if (initial[i].Key == key) found = initial[i].Value;
             return found;
         }
-        return 0;
+        return written.TryGetValue(id, out var values) ? values.GetValueOrDefault(key) : 0;
     }
 
     /// <summary>The entity's whole list of stats now; what its last list had and this one has not goes to 0.</summary>
@@ -73,7 +72,8 @@ public sealed class AreaStats(GameArea area)
     {
         area.AssertOwner();
         foreach (var (id, values) in written)
-            if (values.Count > 0) area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. values.Select(v => (v.Key, v.Value))]), null, only: player);
+            if (values.Count > 0 && area.Delta.CanReplay(id, player))
+                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, [.. values.Select(v => (v.Key, v.Value))]), null, only: player);
     }
 
     public void Publish()
@@ -87,16 +87,6 @@ public sealed class AreaStats(GameArea area)
             listed[id] = [.. values.Keys];
         }
         var changes = new Dictionary<uint, List<(uint Key, int Value)>>();
-        foreach (var id in lists.Keys)
-        {
-            if (!lists.TryRemove(id, out var stats)) continue;
-            var keys = new HashSet<uint>(stats.Count);
-            foreach (var (key, value) in stats) { keys.Add(key); Change(changes, id, key, value); }
-            if (listed.TryGetValue(id, out var before))
-                foreach (var key in before)
-                    if (!keys.Contains(key)) Change(changes, id, key, 0);
-            listed[id] = keys;
-        }
         Dictionary<uint, Dictionary<uint, int>>? pendingSingle = null;
         lock (singleGate)
         {
@@ -105,6 +95,24 @@ public sealed class AreaStats(GameArea area)
                 pendingSingle = single;
                 single = [];
             }
+        }
+        foreach (var id in lists.Keys)
+        {
+            if (!lists.TryRemove(id, out var stats)) continue;
+            // A single-key override wins over the list, including an implicit removal. Compare only
+            // the last value for each key with the previous frame, so observers see no transient changes.
+            var overrides = pendingSingle?.GetValueOrDefault(id);
+            var keys = new HashSet<uint>(stats.Count);
+            for (int i = stats.Count - 1; i >= 0; i--)
+            {
+                var (key, value) = stats[i];
+                if (keys.Add(key) && overrides?.ContainsKey(key) != true) Change(changes, id, key, value);
+            }
+            if (changes.TryGetValue(id, out var ordered)) ordered.Reverse();
+            if (listed.TryGetValue(id, out var before))
+                foreach (var key in before)
+                    if (!keys.Contains(key) && overrides?.ContainsKey(key) != true) Change(changes, id, key, 0);
+            listed[id] = keys;
         }
         if (pendingSingle is not null)
         {

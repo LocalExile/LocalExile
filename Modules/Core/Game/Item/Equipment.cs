@@ -150,10 +150,6 @@ public static partial class Game
             foreach (var (name, value) in ItemModStats.Local(item, mods, subject, Stats.Has))
                 result[name] = value;
         }
-        int altCritPct = ItemWeaponStats.AltQuality(item, mods).CriticalStrikeChancePct;
-        if (altCritPct != 0)
-            result[Stat.LocalCriticalStrikeChancePlusPct] = ActorScale.Saturate(
-                (long)result.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) + altCritPct);
         return result;
     }
 
@@ -168,7 +164,7 @@ public static partial class Game
         var physical = local.Damage[GameServer.Core.World.DamageType.Physical];
         var sources = SupportedAttackDamage.WeaponSources(item, catalog.Mods);
         // "+# to Weapon Range" is in the same tenths of a metre as WeaponTypes' range.
-        range += sources.GetValueOrDefault(Stat.LocalWeaponRangePlus) + local.AltQuality.WeaponRange;
+        range += sources.GetValueOrDefault(Stat.LocalWeaponRangePlus);
         // The weapon's class decides Arcane Might's wand-only grant and the melee context of its own components.
         return new SkillCatalog.Unarmed(local.AttackMs, (int)physical.Min, (int)physical.Max, Math.Max(range, unarmed.Range))
         {
@@ -275,7 +271,6 @@ public static partial class Game
         var unarmed = main1 is null && main2 is null;
         var mainItem = (first ?? second)?.Item;
         var local = mainItem is null ? [] : ItemModStats.Local(mainItem, catalog.Mods);
-        var mainAlt = mainItem is null ? default : ItemWeaponStats.AltQuality(mainItem, catalog.Mods);
         return new WeaponProfile(
             Shield: activeSet ? off1?.Class == "Shield" : hasShield(),
             DualWield: dual,
@@ -298,9 +293,9 @@ public static partial class Game
             // is item metadata here; ItemWeaponStats already includes it in that hand's duration.
             Critical: (main1 ?? main2) is { } main ? AddedBaseCriticalStrike.LocalWeaponChance(catalog.WeaponCritical(main),
                 local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) + mainAlt.CriticalStrikeChancePct,
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
                 local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0) : 0,
-            LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct) + mainAlt.AttackSpeedPct,
+            LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct),
             LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating))
         {
             // The active set's hands, as the client names their animation stance (main hand, then off hand).

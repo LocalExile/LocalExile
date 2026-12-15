@@ -15,7 +15,12 @@ public sealed class MonsterContagion
         string? SpreadAo = null, Player? Caster = null)
     {
         public int SpreadOnHitChance { get; init; }
+        public IReadOnlyDictionary<uint, int>? ChillStats { get; init; }
+        public bool Proxy { get; init; }
         public KillLootSupport Loot { get; init; }
+        public int HinderSlowPct { get; init; }
+        public int HinderRegenPct { get; init; }
+        public int HinderChaosTakenPct { get; init; }
     }
 
     // Each application counts from Start (when it landed) to Until.

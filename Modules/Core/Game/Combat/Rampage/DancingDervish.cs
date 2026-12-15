@@ -239,7 +239,8 @@ public static partial class Game
                     && rareRampageChance > 0 && rng.Next(100) < rareRampageChance)
                 {
                     player.Rampage.MeleeHit(now, enabled: true, alive: player.PlayerLife > 0,
-                        active: RampageActive(player), melee: true, hostile: true);
+                        active: RampageActive(player), melee: true, hostile: true,
+                        durationIncreasePct: MapModsOf(player)?.Get(Stat.MapRampageTimePlusPct) ?? 0);
                 }
             }
         }

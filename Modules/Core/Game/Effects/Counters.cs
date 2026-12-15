@@ -28,6 +28,7 @@ public static partial class EffectRules
     static readonly ConcurrentDictionary<string, Counter> Counters = new(StringComparer.Ordinal);
     static readonly ConcurrentDictionary<string, Func<string, Counter?>> CounterFamilies = new(StringComparer.Ordinal);
 
+    /// <summary>Registers a global counter usable in rule expressions until disposed.</summary>
     public static IDisposable RegisterCounter(Counter counter)
     {
         lock (Gate)
@@ -46,6 +47,16 @@ public static partial class EffectRules
                 }
             }
         });
+    }
+
+    /// <summary>Registers a scoped counter owned by <paramref name="owner"/>; disposing or unloading
+    /// <paramref name="owner"/> removes it cleanly and bumps rule table revisions.</summary>
+    public static IDisposable RegisterCounter(string owner, Counter counter)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentNullException.ThrowIfNull(counter);
+        ArgumentException.ThrowIfNullOrWhiteSpace(counter.Name);
+        return Own(owner, ApplyOverlay(owner, [], [], v => v.Values[counter.Name] = counter));
     }
 
     /// <summary>Every name that starts with <paramref name="prefix"/> (its own ":" included) is asked of
@@ -68,6 +79,16 @@ public static partial class EffectRules
                 }
             }
         });
+    }
+
+    /// <summary>Registers a scoped counter family owned by <paramref name="owner"/>; disposing or unloading
+    /// <paramref name="owner"/> removes it cleanly and bumps rule table revisions.</summary>
+    public static IDisposable RegisterCounterFamily(string owner, string prefix, Func<string, Counter?> make)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        ArgumentNullException.ThrowIfNull(make);
+        return Own(owner, ApplyOverlay(owner, [], [], v => v.Families[prefix] = make));
     }
 
     sealed class CounterHandle(Action dispose) : IDisposable

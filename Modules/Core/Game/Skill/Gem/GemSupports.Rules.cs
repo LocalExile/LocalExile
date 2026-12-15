@@ -1207,6 +1207,8 @@ public static partial class Game
     {
         if (skill is null) return;
         int life = skill.GetValueOrDefault(Stat.KillingBlowConsumesCorpseRestoreXLife);
+        if (skill.GetValueOrDefault(Stat.KillingBlowConsumesCorpseRestorePctLife) is > 0 and var percent)
+            life = ActorScale.Saturate(life + (long)player.PlayerMaxLife * percent / 100);
         int mana = skill.GetValueOrDefault(Stat.KillingBlowConsumesCorpseRestoreXMana);
         if (life <= 0 && mana <= 0 || corpse.Ailments.Shattered || !IsCorpse(corpse)) return;
         corpse.DevourCorpse = true;

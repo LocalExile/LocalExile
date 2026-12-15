@@ -356,10 +356,14 @@ public static partial class Game
                 + 4 * endurance;
             values[Stat.AdditionalElementalDamageReductionPct] = values.GetValueOrDefault(Stat.AdditionalElementalDamageReductionPct)
                 + 4 * endurance;
-            if (golem.Own.Count > 0 && ChargeEffects.HasAny(golem.Own, ChargeScaling.RuleStats))
-                foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Own, key),
-                    t => charges.Held(t), _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
-                    AddStat(stat, value);
+            if (golem.Own.Count > 0)
+            {
+                using var leagueScope = new GameEvents.ItemLeagueScope(player);
+                if (ChargeEffects.HasAny(golem.Own, ChargeScaling.RuleStats))
+                    foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Own, key),
+                        t => charges.Held(t), _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
+                        AddStat(stat, value);
+            }
         }
         if (golem.Definition.Kind == "AnimatedGuardian")
         {
@@ -474,6 +478,8 @@ public static partial class Game
         if (!golem.Definition.IsGolem)
         {
             var summon = SummonFamilyStats(golem.Definition.Kind, playerStats);
+            if (golem.AnimatedLingeringBlade && golem.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon")
+                GolemAdd(values, Stat.AdditionalBaseCriticalStrikeChance, Get(Stat.AnimatedEtherealBladesHaveAdditionalCriticalStrikeChance));
             AddStat(Stat.DamagePlusPct, summon.Damage);
             AddStat(Stat.BaseResistAllElementsPct, summon.Resistance);
             AddStat(Stat.AttackAndCastSpeedPlusPct, summon.Speed);
@@ -1147,6 +1153,8 @@ public static partial class Game
         hash.Add(SharedMinionStrength(playerStats));
         hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
         if (!golem.Definition.IsGolem) hash.Add(SummonFamilyStats(golem.Definition.Kind, playerStats));
+        if (golem.AnimatedLingeringBlade)
+            hash.Add(GolemStat(playerStats, Stat.AnimatedEtherealBladesHaveAdditionalCriticalStrikeChance));
         if (golem.Definition.Kind == "HolyRelic")
         {
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));

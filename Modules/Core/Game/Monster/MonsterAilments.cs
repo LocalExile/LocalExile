@@ -50,7 +50,7 @@ public static partial class Game
     static double MonsterDamageTaken(SpawnedMonster m, bool spell, double now, bool elemental, bool hit,
         bool chaos, double increasedPct, bool overTime = false, int? maimTaken = null, int? mineAuraTaken = null) =>
         m.Effects.DamageTaken(spell, increasedPct + m.Ailments.Magnitude(Kind.Shock, now) + m.Ailments.ChillDamageTakenPct(now)
-            + m.Ailments.FrozenDamageTakenPct(now)
+            + m.Ailments.FrozenDamageTakenPct(now) + VoidSphereDamageTaken(m, now)
             + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct] : 0)
             + (overTime ? m.Effects[Stat.DegenEffectPlusPct] : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
@@ -269,6 +269,25 @@ public static partial class Game
 
     static readonly string[] InflictNames = ["ignite", "chill", "freeze", "shock", "bleed", "poison"];
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, double[]>> InflictRaised = new();
+
+    sealed class PreHitChillState
+    {
+        public double At = double.NaN;
+        public bool NotChilledBefore;
+    }
+    static readonly RuleTable<SpawnedMonster, PreHitChillState> PreHitChillStates = new();
+
+    static void RecordPreHitChillLocked(SpawnedMonster m, double now, bool notChilledBefore)
+    {
+        var state = PreHitChillStates.GetOrCreateValue(m);
+        state.At = now;
+        state.NotChilledBefore = notChilledBefore;
+    }
+
+    internal static bool PreHitNotChilledLocked(SpawnedMonster m, double now) =>
+        PreHitChillStates.TryGetValue(m, out var state) && state.At == now
+            ? state.NotChilledBefore
+            : m.Ailments.Magnitude(Kind.Chill, now) <= 0;
 
     static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
     {
@@ -838,7 +857,12 @@ public static partial class Game
         long lightningVsChilled = Effect(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies);
         int stormrider = owned && m.Hostile && player.PlayerLife > 0
             ? playerStats.GetValueOrDefault(Stat.ChanceToGrantPowerChargeOnShockingChilledEnemyPct) : 0;
-        bool chilledBeforeHit = (blindChilled > 0 || lightningVsChilled != 0 || stormrider > 0) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+        bool needInflictPreChill = (EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict))
+            || GameEvents.Combat.Any;
+        bool needPreChill = blindChilled > 0 || lightningVsChilled != 0 || stormrider > 0
+            || HitListened(player) || needInflictPreChill;
+        bool chilledBeforeHit = needPreChill && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+        if (needInflictPreChill) RecordPreHitChillLocked(m, now, !chilledBeforeHit);
         if (!chilledBeforeHit) lightningVsChilled = 0;
         long coldVsShocked = Effect(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies);
         if (coldVsShocked != 0 && m.Ailments.Magnitude(Kind.Shock, now) <= 0) coldVsShocked = 0;
@@ -849,7 +873,7 @@ public static partial class Game
             + Skill(Stat.WitheredOnHitChancePctVsCursedEnemies));
         bool preCursed = m.HasCurses && m.Curses.HasActive(now);
         HitLandedLocked(player, m, critical, spell, skill, who ?? (playerHit ? CombatActors.Self : CombatActors.Trap), sourceSkill, now,
-            mitigated, playerStats, targetId);
+            mitigated, playerStats, targetId, wasNotChilledBefore: !chilledBeforeHit);
         long sapChilling = (long)Player(Stat.ChanceToSapPctVsEnemiesInChillingAreas)
             + Skill(Stat.ChanceToSapPctVsEnemiesInChillingAreas);
         long coldSnapSap = (long)Player(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas)
@@ -923,10 +947,13 @@ public static partial class Game
             criticalProjectileKnockback = false;
         bool criticalKnockback = critical && (Player(Stat.GlobalKnockbackOnCrit) != 0 || Skill(Stat.GlobalKnockbackOnCrit) != 0
             || Player(Stat.VirtualGlobalKnockbackOnCrit) != 0 || Skill(Stat.VirtualGlobalKnockbackOnCrit) != 0);
-        if (!criticalKnockback && critical && !spell && !secondaryHit && owned
-            && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0
-                || Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0
-                || Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0))
+        bool KnockbackFlag(uint key) => Player(key) != 0 || Skill(key) != 0;
+        bool weaponKnockback = false;
+        if (!criticalKnockback && !spell && !secondaryHit && owned
+            && (KnockbackFlag(Stat.KnockbackWithBow) || KnockbackFlag(Stat.KnockbackWithStaff)
+                || KnockbackFlag(Stat.KnockbackWithWand)
+                || critical && (KnockbackFlag(Stat.KnockbackOnCritWithBow) || KnockbackFlag(Stat.KnockbackOnCritWithStaff)
+                    || KnockbackFlag(Stat.KnockbackOnCritWithWand))))
         {
             bool hasWeaponTypes = playerStats.TryGetValue(Stat.MainHandWeaponType, out int mainType);
             int offType = playerStats.GetValueOrDefault(Stat.OffHandWeaponType, WeaponTypeStats.EmptyHand);
@@ -935,9 +962,9 @@ public static partial class Game
             bool wand = hasWeaponTypes
                 ? WeaponTypeDamage.FamilyOf(mainType) == "wand" || WeaponTypeDamage.FamilyOf(offType) == "wand"
                 : WeaponProfileFor(player, activeSet: true).Wand;
-            criticalKnockback = bow && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0)
-                || staff && (Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0)
-                || wand && (Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0);
+            weaponKnockback = bow && (KnockbackFlag(Stat.KnockbackWithBow) || critical && KnockbackFlag(Stat.KnockbackOnCritWithBow))
+                || staff && (KnockbackFlag(Stat.KnockbackWithStaff) || critical && KnockbackFlag(Stat.KnockbackOnCritWithStaff))
+                || wand && (KnockbackFlag(Stat.KnockbackWithWand) || critical && KnockbackFlag(Stat.KnockbackOnCritWithWand));
         }
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
@@ -955,7 +982,7 @@ public static partial class Game
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
                 attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
-                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
+                guaranteed: criticalProjectileKnockback || criticalKnockback || weaponKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
                 area: areaHit, spell: spell);
         if (knockedBack && limitCascadeKnockback)
             CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
@@ -965,7 +992,7 @@ public static partial class Game
             if (inflictRules || GameEvents.Combat.Any)
             {
                 var knockbackEvent = new ChargeEvent.Inflict("knockback", Melee: !spell && !projectileDamage, Spell: spell)
-                { Monster = m, MonsterId = targetId, Depth = TriggerDepth };
+                { Monster = m, MonsterId = targetId, Depth = TriggerDepth, WasNotChilledBefore = !chilledBeforeHit };
                 if (inflictRules) EffectRules.Run(player, knockbackEvent);
                 GameEvents.RaiseCombat(player, knockbackEvent);
             }
@@ -1040,7 +1067,8 @@ public static partial class Game
             if (name == Stat.AlwaysShock && targetLowLifeBeforeHit
                 && (Player(Stat.AlwaysShockLowLifeEnemies) != 0 || Skill(Stat.AlwaysShockLowLifeEnemies) != 0))
                 return 1;
-            if (name == Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) return spell ? 0 : Skill(name);
+            if (name is Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal
+                or Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) return spell ? 0 : Skill(name);
             long effect = name switch
             {
                 Stat.VirtualShockEffectPlusPct => criticalEffect + shockVsCursed + lightningVsChilled,
@@ -1162,7 +1190,7 @@ public static partial class Game
         {
             froze |= effect.Kind == Kind.Freeze;
             if (playerAilmentOwned) InflictedLocked(player, m, effect, countAsInflicted: true, playerStats: playerStats,
-                recoverOnNewChill: owned);
+                recoverOnNewChill: owned, wasNotChilledBefore: !chilledBeforeHit);
             if ((ownHit ?? playerHit) && effect.Kind == Kind.Chill && Player(Stat.ChillsFromYourHitsCauseShattering) != 0)
                 m.MarkSource(player.Id, "shatter_from_hit_chill", effect.Until);
             if (playerHit && effect.Kind == Kind.Freeze)
@@ -1383,7 +1411,7 @@ public static partial class Game
         }
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
-                elementalSkillChance: elementalSkillPoison, ownHit: owned))
+                elementalSkillChance: elementalSkillPoison, ownHit: owned, wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")

@@ -41,7 +41,13 @@ public static class PlayerHitMitigation
     /// overrides only this calculation and never writes the permanent pools.</summary>
     public static int AfterResistance(CharacterStats.Pools pools, DamageType type, int damage,
         int physicalReduction = 0, int elementalReduction = 0, int? effectiveArmour = null, int? armourPercent = null,
-        bool imbalancedGuard = false)
+        bool imbalancedGuard = false) =>
+        AfterResistance(pools, type, damage, physicalReduction, elementalReduction, effectiveArmour, armourPercent,
+            imbalancedGuard, overwhelm: 0);
+
+    internal static int AfterResistance(CharacterStats.Pools pools, DamageType type, int damage,
+        int physicalReduction, int elementalReduction, int? effectiveArmour, int? armourPercent,
+        bool imbalancedGuard, int overwhelm)
     {
         int armour = effectiveArmour ?? pools.Armour;
         int cap = imbalancedGuard ? 50 : DamageModel.DamageReductionCap;
@@ -61,6 +67,8 @@ public static class PlayerHitMitigation
         int capped = (int)Math.Min(cap, (long)fromArmour + extra);
         if (Quantities.HasOverrides)
             capped = (int)Math.Clamp(Quantities.Of("player_hit_mitigation_capped_pct", capped, CappedPdrInputs, [cap, fromArmour, extra]), int.MinValue, cap);
+        // Overwhelm applies to the total reduction for this physical hit, including armour.
+        if (type == DamageType.Physical && overwhelm > 0) capped = Math.Max(0, capped - overwhelm);
         return DamageModel.Reduce(damage, capped);
     }
 }

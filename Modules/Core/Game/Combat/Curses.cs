@@ -198,7 +198,8 @@ public static partial class Game
         int chillingAreaEffect = Get(Stat.ChillingAreasAlsoGrantCurseEffectPlusPct);
         if (chillingAreaEffect != 0 && !InOwnedChillingArea(player, monster, now)) chillingAreaEffect = 0;
         int casterIncreased = CasterCurseEffect(effect, definition.Mark, playerStats, curseStats) + addedEffect + chillingAreaEffect;
-        int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct];
+        int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct]
+            + (effect == "TemporalChains" ? recipientEffects[Stat.TemporalChainsEffecivenessPlusPct] : 0);
         // Doedre's Skin supplies this modifier globally or through its legacy socketed Hex support.
         double casterMore = CurseSupportEffect(curseStats)
             * Math.Max(0, 1 + Get(Stat.CursePillarCurseEffectPlusPctFinal) / 100d);
@@ -374,18 +375,15 @@ public static partial class Game
             uint source = monster.ObjectId;
             int epoch = player.IncomingHitEpoch;
             var area = player.Area;
-            var recipient = PlayerStatValues(player);
             var reflectedStats = PlayerHexStats(effect, curseStats, 1);
             double effectiveMore = casterMore * effectMultiplier * (hexMaster ? .8 : 1)
                 * Math.Max(0, 1 + curseStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
-            double reflectedDuration = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
-            if (reflectedDuration > 0)
-                _ = AreaFrames.Start(() => ReferenceEquals(player.Area, area) && player.IncomingHitEpoch == epoch
-                    && area.Monsters.GetValueOrDefault(source) == monster
-                    ? ApplyPlayerDebuff(player, definition.Buff, source, reflectedStats,
-                        hexMaster ? double.PositiveInfinity : seconds * reflectedDuration,
-                        holder: null, casterIncreased: casterIncreased, casterMore: effectiveMore, canReflect: false)
-                    : Task.CompletedTask);
+            _ = AreaFrames.Start(() => ReferenceEquals(player.Area, area) && player.IncomingHitEpoch == epoch
+                && area.Monsters.GetValueOrDefault(source) == monster
+                ? ApplyPlayerDebuff(player, definition.Buff, source, reflectedStats,
+                    hexMaster ? double.PositiveInfinity : seconds,
+                    holder: null, casterIncreased: casterIncreased, casterMore: effectiveMore, canReflect: false)
+                : Task.CompletedTask);
         }
         if (curse.Mark)
         {
@@ -456,10 +454,11 @@ public static partial class Game
         Math.Max(0, 1 + curse.GetValueOrDefault(Stat.SupportBlasphemyCurseEffectPlusPctFinal) / 100d)
         * Math.Max(0, 1 + curse.GetValueOrDefault(Stat.SupportHextouchCurseEffectPlusPctFinal) / 100d);
 
-    static double PlayerHexMultiplier(IReadOnlyDictionary<uint, int> curse, IReadOnlyDictionary<uint, int> recipient,
+    static double PlayerHexMultiplier(string effect, IReadOnlyDictionary<uint, int> curse, IReadOnlyDictionary<uint, int> recipient,
         int casterIncreased, double casterMore) =>
         casterMore
-        * Math.Max(0, 1 + (casterIncreased + (long)recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct)) / 100d)
+        * Math.Max(0, 1 + (casterIncreased + (long)recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct)
+            + (effect == "TemporalChains" ? recipient.GetValueOrDefault(Stat.TemporalChainsEffecivenessPlusPct) : 0)) / 100d)
         * Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d)
         * Math.Max(0, 1 + curse.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
 
@@ -483,15 +482,12 @@ public static partial class Game
         if (times.TryGetValue(row, out var applied) && ReferenceEquals(applied.Area, area) && applied.At == now) return;
         times[row] = (area, now);
 
-        var recipient = PlayerStatValues(player);
         var stats = PlayerHexStats(effect, curseStats, 1);
         double effectiveMore = casterMore * Math.Max(0, 1 + curseStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
-        double duration = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
-        if (duration == 0) return;
 
         var lifetime = CombatLifetime;
         _ = player.Frames.Run(() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && ReferenceEquals(area, player.Area)
-            ? AddPlayerDebuff(player, row, player.Id, stats, seconds * duration, endsOnDeath: true,
+            ? AddPlayerDebuff(player, row, player.Id, stats, seconds, endsOnDeath: true,
                 casterIncreased: casterIncreased, casterMore: effectiveMore)
             : Task.CompletedTask);
     }
@@ -1050,7 +1046,7 @@ public static partial class Game
             int increased = CasterCurseEffect(effect, false, stats, curse) + aura.PerAuraEffectPct;
             double more = CurseSupportEffect(curse)
                 * (stats.GetValueOrDefault(Stat.KeystoneHexMaster) + curse.GetValueOrDefault(Stat.KeystoneHexMaster) != 0 ? .8 : 1);
-            double factor = PlayerHexMultiplier(curse, stats, increased, more);
+            double factor = PlayerHexMultiplier(effect, curse, stats, increased, more);
             int oldIndex = -1;
             SelfCurseAura? held = null;
             for (int i = 0; i < set.Active.Count; i++)

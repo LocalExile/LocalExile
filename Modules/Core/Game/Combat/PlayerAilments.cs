@@ -756,6 +756,10 @@ public static partial class Game
         double now = AreaTime(player);
         double extra = get(Stat.HasTailwind) == 0 ? 0 : Math.Floor(8 * Math.Max(0, 1 + get(Stat.TailwindEffectOnSelfPlusPct) / 100d)) - 8;
         extra += get(Stat.ActionSpeedPlusPctWhileAffectedByHaste);
+        int groundChill = get(Stat.ActionSpeedMinusPctFromChill);
+        if (get(Stat.ActionSpeedPlusPctWhileChilled) is int chilled and not 0
+            && (groundChill > 0 || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now) > 0))
+            extra += chilled;
         extra += ArcaneWakeActionSpeedPct(player, now);
         int mapSpeed = MapSkillActionSpeedPerUse(player);
         if (mapSpeed != 0) extra += (double)mapSpeed * player.RecentEvents.Amount(StatConditions.UsedSkill, now);
@@ -769,8 +773,7 @@ public static partial class Game
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Haste")
             || get(Stat.UnaffectedByCursesWhileAffectedByZealotry) != 0
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Zealotry");
-        double factor = player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra,
-            get(Stat.ActionSpeedMinusPctFromChill))
+        double factor = player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra, groundChill)
             * (unaffectedByTc ? 1 : TemporalChainsActionFactor(get(Stat.TemporalChainsActionSpeedPlusPctFinal)));
         if (get(Stat.ActionSpeedCannotBeReducedBelowBase) != 0) factor = Math.Max(1, factor);
         else if (get(Stat.ActionSpeedIsAtLeast90Pct) != 0) factor = Math.Max(0.9, factor);

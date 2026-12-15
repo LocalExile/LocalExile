@@ -463,6 +463,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the bar by experience and rarity. Killing the marked rares can summon Vruun and three Flesh Bells.
   The hand stays after the ring closes and stacked loot falls around the player. Ring, boss and payout timings
   are estimates for 3.29 based on 3.30 captures.
+  Unstable Breach, Hive and Fortress monster drops (bosses and summons too) are held to the end and stacked.
+  Fortress escape packs drop no loot, and Vruun never spawns in a Hive or Fortress; Hive Colony is unchanged.
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Campaign Hives from the Act 6 Mud Flats, found by their stabiliser, never beside an Unstable Breach (checked).

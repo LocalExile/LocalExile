@@ -699,9 +699,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> ownerStats, double now, Random random)
     {
         if (target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
-            || !player.Summons.Definitions.TryGetValue(minion.Id, out var definition)
-            || !player.Summons.Until.TryGetValue(minion.Id, out double previousExpiry)
-            || !double.IsFinite(previousExpiry) || previousExpiry <= now)
+            || !player.Summons.Definitions.TryGetValue(minion.Id, out var definition))
             return;
 
         int chance = definition.Family switch
@@ -710,8 +708,13 @@ public static partial class Game
             "Phantasm" => GolemStat(ownerStats, Stat.PhantasmRefreshDurationOnHitVsRareOrUniquePctChance),
             _ => 0,
         };
-        if (!RandomRolls.Chance(chance, 100, random)) return;
+        if (RandomRolls.Chance(chance, 100, random)) RefreshSummonDuration(player, minion, definition, now);
+    }
 
+    static void RefreshSummonDuration(Player player, GolemState.Golem minion, SummonCatalog.Definition definition, double now)
+    {
+        if (!player.Summons.Until.TryGetValue(minion.Id, out double previousExpiry)
+            || !double.IsFinite(previousExpiry) || previousExpiry <= now) return;
         var gem = SupportedSkill(player, minion.Source) with { Stats = minion.Own };
         double expiry = now + SummonDuration(player, definition, gem);
         if (!double.IsFinite(expiry) || expiry <= previousExpiry) return;
@@ -814,8 +817,20 @@ public static partial class Game
                 var owner = CharacterPlayerStats(player);
                 if (PermanentSkeletonWarriors(definition, owner))
                     count = 1;
-                else if (GolemStat(owner, Stat.SummonSkeletonsNumAdditionalWarriorSkeletons) is int extra and not 0)
-                    count = Math.Min(Math.Max(1, ActorScale.Add(Stat.NumberOfMeleeSkeletonsToSummon, count, extra)), SummonLimit(player, definition, gem));
+                else
+                {
+                    int extra = GolemStat(owner, Stat.SummonSkeletonsNumAdditionalWarriorSkeletons);
+                    long pctChance = Math.Max(0L, GolemStat(gem.Stats, Stat.SummonSkeletonsAdditionalWarriorSkeletonPctChance))
+                        + Math.Clamp(GolemStat(gem.Stats, Stat.SummonSkeletonsAdditionalWarriorSkeletonOneTwentiethChance), 0, 5) * 20L;
+                    if (pctChance > 0)
+                    {
+                        extra = ActorScale.Saturate(extra + pctChance / 100);
+                        if (RandomRolls.Chance((int)(pctChance % 100), 100, AreaRng(player)))
+                            extra = ActorScale.Saturate((long)extra + 1);
+                    }
+                    if (extra != 0)
+                        count = Math.Min(Math.Max(1, ActorScale.Add(Stat.NumberOfMeleeSkeletonsToSummon, count, extra)), SummonLimit(player, definition, gem));
+                }
             }
             bool released = false;
             for (int i = 0; i < count && current(); i++)
@@ -1042,6 +1057,7 @@ public static partial class Game
         if (animated is not null)
         {
             fighter.Equipment = animated.Equipment;
+            fighter.AnimatedLingeringBlade = animated.BladeSource is not null || replacement?.Old.AnimatedLingeringBlade == true;
             var catalog = ItemsFor(player);
             bool inheritGloves = definition.Family == "Clone"
                 && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver

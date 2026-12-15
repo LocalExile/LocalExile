@@ -13,6 +13,7 @@ public sealed class PlacedSkills
         // sacrificed life). Kept as a delegate so the Game module owns the hit/ailment calculation.
         public Func<long, DamageProfile>? NormalWithBaseChaos { get; init; }
         public Func<long, DamageProfile>? BlindedWithBaseChaos { get; init; }
+        public Func<bool, long, long, DamageProfile>? RecomputeProfile { get; init; }
     }
 
     public sealed record Placed(uint Id, ushort Skill, int Effect, (int X, int Y) At, bool Mine,
@@ -27,6 +28,11 @@ public sealed class PlacedSkills
         public double EffectDurationSeconds { get; init; }
         public double DetonateAt = double.PositiveInfinity;
         public bool SkitterTriggered;
+        // Tremor Rod: how often the mine re-arms after a detonation by its owner, and how often it has done so.
+        public int ExtraUses { get; init; }
+        public int ExtraUsesTaken;
+        // The mine has landed before and now arms again, so its next landing shows the arming only.
+        public bool Rearmed;
         public bool VaalPayloadUsed;
         public double VaalPreventionSeconds { get; init; }
         public int VaalTemptationPerMinute { get; init; }
@@ -34,6 +40,8 @@ public sealed class PlacedSkills
         // Nonzero from the first successful repeat roll until this trap is retired.
         public double TrapRearmAt;
         public int Chain;
+        // The detonation sequence that set the mine off last (PlacedSkills.Sequences numbers them); it stays when the mine arms again.
+        public int Sequence;
         public double LandAt;
         public bool Landed = true;
         // How near a hostile monster sets a trap off, in cells (the Game module's TrapTriggerRadius).
@@ -53,6 +61,7 @@ public sealed class PlacedSkills
     public double NextChain;
     public int Chain;
     public int TriggeredInChain;
+    public int Sequences;
     public bool Dirty;
     public bool DetonationPublished;
     public static int Reserved(CharacterStats.Pools pools, IEnumerable<Placed> all, bool life) =>

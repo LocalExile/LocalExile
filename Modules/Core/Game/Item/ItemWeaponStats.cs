@@ -5,17 +5,7 @@ using GameServer.Core.World;
 /// <summary>A weapon's local item damage and duration, before character, skill and support modifiers.</summary>
 public static class ItemWeaponStats
 {
-    public readonly record struct AltQualityBonus(int AttackSpeedPct, int CriticalStrikeChancePct, int WeaponRange,
-        int AccuracyPct, int ElementalDamagePct, int AreaOfEffectPct)
-    {
-        public bool Any => AttackSpeedPct != 0 || CriticalStrikeChancePct != 0 || WeaponRange != 0
-            || AccuracyPct != 0 || ElementalDamagePct != 0 || AreaOfEffectPct != 0;
-    }
-
-    public sealed record Result(DamagePacket Damage, int AttackMs)
-    {
-        public AltQualityBonus AltQuality { get; init; }
-    }
+    public sealed record Result(DamagePacket Damage, int AttackMs);
 
     static readonly string[] QualityInputs = ["item_quality", "bonus_quality"],
         BoundInputs = ["flat", "increased", "quality"],
@@ -26,32 +16,6 @@ public static class ItemWeaponStats
         long code = Math.Max(0L, (long)itemQuality + bonusQuality);
         return !Quantities.HasOverrides ? code
             : (long)Math.Clamp(Quantities.Of("item_weapon_effective_quality", code, QualityInputs, [itemQuality, bonusQuality]), 0, long.MaxValue);
-    }
-
-    internal static AltQualityBonus AltQuality(Func<uint, long> get, int itemQuality)
-    {
-        long q = EffectiveQuality(itemQuality, get(Stat.LocalItemQualityPlus));
-        if (q < 2) return default;
-        return new(
-            AttackSpeedPct: ActorScale.Saturate(get(Stat.LocalAttackSpeedPlusPctPer8PctQuality) * (q / 8)),
-            CriticalStrikeChancePct: ActorScale.Saturate(get(Stat.LocalCriticalStrikeChancePlusPctPer4PctQuality) * (q / 4)),
-            WeaponRange: ActorScale.Saturate(get(Stat.LocalWeaponRangePlusPer10PctQuality) * (q / 10)),
-            AccuracyPct: ActorScale.Saturate(get(Stat.LocalAccuracyRatingPlusPctPer2PctQuality) * (q / 2)),
-            ElementalDamagePct: ActorScale.Saturate(get(Stat.LocalElementalDamagePlusPctPer2PctQuality) * (q / 2)),
-            AreaOfEffectPct: ActorScale.Saturate(get(Stat.LocalAreaOfEffectPlusPctPer4PctQuality) * (q / 4)));
-    }
-
-    internal static AltQualityBonus AltQuality(Item item, ModCatalog mods)
-    {
-        long q = EffectiveQuality(item.Quality, ItemModStats.LocalValue(item, mods, Stat.LocalItemQualityPlus));
-        if (q < 2) return default;
-        return new(
-            AttackSpeedPct: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalAttackSpeedPlusPctPer8PctQuality) * (q / 8)),
-            CriticalStrikeChancePct: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalCriticalStrikeChancePlusPctPer4PctQuality) * (q / 4)),
-            WeaponRange: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalWeaponRangePlusPer10PctQuality) * (q / 10)),
-            AccuracyPct: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalAccuracyRatingPlusPctPer2PctQuality) * (q / 2)),
-            ElementalDamagePct: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalElementalDamagePlusPctPer2PctQuality) * (q / 2)),
-            AreaOfEffectPct: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalAreaOfEffectPlusPctPer4PctQuality) * (q / 4)));
     }
 
     /// <summary>PoB 3.29.x Item.lua: local physical increases and ordinary quality multiply, then round once.
@@ -89,7 +53,6 @@ public static class ItemWeaponStats
     {
         long effectiveQuality = EffectiveQuality(itemQuality, Get(Stat.LocalItemQualityPlus));
         long quality = Get(Stat.LocalQualityDoesNotIncreasePhysicalDamage) != 0 ? 0 : effectiveQuality;
-        var altQuality = AltQuality(Get, itemQuality);
 
         int Bound(long value, long increased, long quality = 0)
         {
@@ -130,11 +93,11 @@ public static class ItemWeaponStats
         // Local attack speed belongs to the item duration and must not be multiplied into the character's
         // increased-speed bucket again. Preserve the existing integer-ms convention and its one-ms floor.
         // The positive denominator guard is numeric protection, not a measured official minimum attack rate.
-        long localAttackSpeedPct = Get(Stat.LocalAttackSpeedPlusPct) + altQuality.AttackSpeedPct;
+        long localAttackSpeedPct = Get(Stat.LocalAttackSpeedPlusPct);
         decimal duration = Math.Max(1, basis.AttackMs) * 100m / Math.Max(1m, 100m + localAttackSpeedPct);
         int attackMs = (int)Math.Clamp(Math.Round(duration), 1, int.MaxValue);
         if (Quantities.HasOverrides)
             attackMs = (int)Math.Clamp(Quantities.Of("item_weapon_attack_ms", attackMs, AttackMsInputs, [basis.AttackMs, localAttackSpeedPct]), 1, int.MaxValue);
-        return new(hit, attackMs) { AltQuality = altQuality };
+        return new(hit, attackMs);
     }
 }

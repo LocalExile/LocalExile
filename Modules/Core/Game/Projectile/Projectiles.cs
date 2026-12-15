@@ -190,7 +190,9 @@ public static partial class Game
         readonly Dictionary<long, Visual> visuals = [];
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
         readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];
-        readonly Dictionary<SpawnedMonster, int> generations = new(ReferenceEqualityComparer.Instance);
+        // Sleeping bodies can return with the same key. Detached bodies with no other owner can be collected.
+        sealed record ActorGeneration(int Value);
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, ActorGeneration> generations = new();
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
         bool invalid;
@@ -838,8 +840,8 @@ public static partial class Game
 
         ProjectileActorKey Key(uint id, SpawnedMonster monster)
         {
-            if (!generations.TryGetValue(monster, out int value)) generations[monster] = value = ++generation;
-            return new(id, value);
+            if (!generations.TryGetValue(monster, out var value)) generations.Add(monster, value = new(++generation));
+            return new(id, value.Value);
         }
 
         /// <summary>The actor key a monster has in this session's world: a monster's own shot names it as owner, so its
@@ -914,7 +916,7 @@ public static partial class Game
             if (Player.Area.Monsters.TryGetValue(key.Id, out var monster)
                 && !monster.Dead && monster.Life > 0 && !monster.WorldHidden
                 && !ArenaHazards.Untargetable(Player, monster)
-                && generations.TryGetValue(monster, out int gen) && gen == key.Generation)
+                && generations.TryGetValue(monster, out var gen) && gen.Value == key.Generation)
                 return CachedMonsterActor(key.Id, monster);
             return null;
         }
@@ -938,9 +940,7 @@ public static partial class Game
                 if (monster.Dead || monster.Life == 0 || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
                 result.Add(CachedMonsterActor(id, monster, i));
             }
-            // A monster that died or left keeps its record and generation until here; in a long fight (a horde, a
-            // Simulacrum run) both tables would hold every monster the area ever had. Pruned now and then, not per step:
-            // records only for the living, generations only for the dead that left the list (a corpse keeps its key).
+            // Bound cached actor records in long fights without scanning the whole area on each step.
             if (actorOf.Count > 2 * result.Count + 64) PruneActors();
             // The monsters come in id order; the totems and the player go where that order puts them, so the runtime
             // finds the list already in its contact order (id, then generation) and does not sort it again at every step.
@@ -1014,6 +1014,8 @@ public static partial class Game
                     || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
                 result.Add(CachedMonsterActor(id, monster));
             }
+            // Near-only lookups also fill the cache. Use the area count, not the selected neighbourhood.
+            if (actorOf.Count > 2 * monsters.Count + 64) PruneActors();
             AddTotemsAndPlayer(result);
             AddHydrosphereActors(result, at);
             AddTornadoActors(result, at);
@@ -1063,10 +1065,6 @@ public static partial class Game
             var listed = new HashSet<SpawnedMonster>(Player.Area.Monsters.Values, ReferenceEqualityComparer.Instance);
             foreach (var monster in actorOf.Keys.Where(m => m.Dead || m.Life == 0 || !listed.Contains(m)).ToArray())
                 actorOf.Remove(monster);
-            // A living monster that left the list (asleep, held back) keeps its generation, so a flight that already hit
-            // it does not see a new actor when it returns.
-            foreach (var monster in generations.Keys.Where(m => (m.Dead || m.Life == 0) && !listed.Contains(m)).ToArray())
-                generations.Remove(monster);
         }
 
         // A trace visits many cells. Share only the delegates, so each cell still checks the current
@@ -1753,6 +1751,12 @@ public static partial class Game
                 if (!shot.FromTotem)
                     MasteryMechanics.OnHitChargeBuffsLocked(Player, player, shot.SkillStats, target, shot.Spell, !shot.Spell, at,
                         contact.Projectile.ReactionRandomSource, personalBuffs: ownHit);
+                if (ownHit && !shot.Spell && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage
+                    && shot.SkillStats?.GetValueOrDefault(Stat.FortifyOnHitCloseRange) is not (null or 0)
+                    && InCloseRange(Player, target, at)
+                    && FortificationOnHitLocked(Player, target, damage, melee: false, player, shot.SkillStats,
+                        contact.Projectile.ReactionRandomSource, movement: false, extraFortifyMs: 0, forceFortify: true))
+                    AfterFortificationGainLocked(Player, player);
                 if (ownHit && !shot.Spell && shot.CriticalRoll?.CorruptingCryExerts is not null)
                     ApplyCorruptingCryExertionLocked(Player, shot.CriticalRoll, contact.Target.Id, target, at);
                 if (critical && shot.DirectAttackContact && ownHit)

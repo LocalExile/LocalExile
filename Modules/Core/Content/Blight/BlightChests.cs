@@ -228,9 +228,23 @@ public static class BlightChests
         // each item is dropped by its killer while still here (ground allocation), else by whoever shows the burst, else
         // under the killer's name (the instance ground hands it to that character later, also when the shower's loot is
         // refused); a mod refusing loot to a present player keeps only that player's own items off the ground (a
-        // name-owned item is checked when its owner enters)
-        var items = banked.Select(b => (b.Item, By: BurstOwner(Live(b.Killer), actor, b.Killer, GameEvents.AllowsLoot)))
-            .Where(b => b.By is not Player p || GameEvents.AllowsLoot(p)).ToList();
+        // name-owned item is checked when its owner enters). Drops are stacked across the defence so a currency dropped
+        // one at a time by many monsters falls as its stacks.
+        var items = new List<(Item Item, object? By)>();
+        var catalog = ItemsFor(player);
+        foreach (var group in banked.GroupBy(b => b.Killer ?? "", StringComparer.OrdinalIgnoreCase))
+        {
+            string? killer = group.Key.Length == 0 ? null : group.Key;
+            var by = BurstOwner(Live(killer), actor, killer, GameEvents.AllowsLoot);
+            if (by is Player refused && !GameEvents.AllowsLoot(refused)) continue;
+            var drops = new List<ItemDrops.Drop>();
+            foreach (var b in group)
+            {
+                if (catalog.ByHash(b.Item.TypeHash) is { } type) drops.Add(new ItemDrops.Drop(b.Item, type));
+                else items.Add((b.Item, by));
+            }
+            foreach (var drop in ItemDrops.Stacked(drops)) items.Add((drop.Item, by));
+        }
         var placed = PlaceItemsAround(instance, layout, ItemsFor(player), d.Cell.X, d.Cell.Y, items, "Blight pump lootsplosion",
             actor is null ? Random.Shared : AreaRng(actor));
         var failed = new HashSet<Player>();
@@ -926,7 +940,13 @@ public static class BlightChests
         lock (d) { kills = d.KilledCount; uber = d.UberBlighted; }
         var items = RollChestItems(player, chest.RewardId, level, rng,
             lucky: chest.IsLucky, uberBlighted: uber, giga: chest.IsGiga, gigaKills: kills, salvagedRank: chest.SalvagedRank);
-        return PlaceItemsAround(player, chest.X, chest.Y, items, $"Blight chest 0x{chest.Id:x} ({chest.RewardId})", rng);
+        // A reward chest is a chest to GameEvents.ChestDrops, as other containers are: subscribers change its loot.
+        var catalog = ItemsFor(player);
+        var drops = items.Select(item => catalog.ByHash(item.TypeHash) is { } type ? new ItemDrops.Drop(item, type) : null)
+            .OfType<ItemDrops.Drop>().ToList();
+        GameEvents.RunChestDrops(player, "chest", chest.ChestType, drops);
+        return PlaceItemsAround(player, chest.X, chest.Y, [.. drops.Select(drop => drop.Item)],
+            $"Blight chest 0x{chest.Id:x} ({chest.RewardId})", rng);
     }
 
     static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(Player player, int x, int y,

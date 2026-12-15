@@ -86,6 +86,9 @@ public sealed class RageState
     public bool HasActiveDrain => pendingActiveDrain > 0 || previous.ActiveDrainFractionPerUnitPerSecond > 0;
     Inputs previous;
 
+    /// <summary>The Rage regeneration from mana and life regeneration that the last advance was given.</summary>
+    public double NonDelayingRegenerationPerMinute => previous.NonDelayingRegenerationPerMinute;
+
     /// <summary>A gain, payment, enemy hit or clear changed the bar or when it next changes (the stat steps that read it run again).</summary>
     public Action? Changed;
 
@@ -155,6 +158,24 @@ public sealed class RageState
         SpendAtMaximum(now, inputs);
         Changed?.Invoke();
         return true;
+    }
+
+    /// <summary>A part of a point regenerated since the last step. Like the rate in the inputs, it does not postpone the loss.</summary>
+    public void Regenerate(double amount, double now, Inputs inputs)
+    {
+        int before = current;
+        bool spent = false;
+        now = Advance(now, inputs);
+        if (double.IsFinite(amount) && amount > 0 && !inputs.CannotGain)
+        {
+            double gain = nonDelayingRegenProgress + amount;
+            double whole = Math.Floor(gain + 1e-9);
+            int added = (int)Math.Min(whole, Math.Max(0, inputs.Maximum - current));
+            current += added;
+            nonDelayingRegenProgress = current >= inputs.Maximum ? 0 : gain - whole;
+            if (added > 0) spent = SpendAtMaximum(now, inputs);
+        }
+        if (current != before || spent) Changed?.Invoke();
     }
 
     public bool Hit(double now, Inputs inputs, bool attack, bool melee, bool critical, int maximumChanceRoll,

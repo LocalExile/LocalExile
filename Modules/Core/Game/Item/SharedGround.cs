@@ -37,6 +37,7 @@ public static partial class Game
     public static Task SendGroundItem(Player player,
         uint id, WorldItemObject item, string? log, bool justDropped = false)
     {
+        if (!ReferenceEquals(player.Instance.Ground.Get(id), item)) return Task.CompletedTask;
         if (InAreaFrame(player) && player.Instance.Ground.Origin(id) is (var by, false))
         {
             if (by is Player owner && GroundItemPresentation(owner, id, justDropped, item, includeWake: false) is { } create)

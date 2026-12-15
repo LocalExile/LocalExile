@@ -90,21 +90,6 @@ public static partial class Game
             outputs.Sources = sources;
             foreach (var (k, v) in sources)
                 stats[k] = v;
-            var altQuality = EquippedAltQuality(player);
-            if (altQuality.AnyGlobal)
-            {
-                if (altQuality.Life != 0) AddTo(stats, Stat.BaseMaximumLife, altQuality.Life);
-                if (altQuality.Mana != 0) AddTo(stats, Stat.BaseMaximumMana, altQuality.Mana);
-                if (altQuality.Strength != 0) AddTo(stats, Stat.AdditionalStrength, altQuality.Strength);
-                if (altQuality.Dexterity != 0) AddTo(stats, Stat.AdditionalDexterity, altQuality.Dexterity);
-                if (altQuality.Intelligence != 0) AddTo(stats, Stat.AdditionalIntelligence, altQuality.Intelligence);
-                if (altQuality.FireResistance != 0) AddTo(stats, Stat.BaseFireDamageResistancePct, altQuality.FireResistance);
-                if (altQuality.ColdResistance != 0) AddTo(stats, Stat.BaseColdDamageResistancePct, altQuality.ColdResistance);
-                if (altQuality.LightningResistance != 0) AddTo(stats, Stat.BaseLightningDamageResistancePct, altQuality.LightningResistance);
-                if (altQuality.AccuracyPct != 0) AddTo(stats, Stat.AccuracyRatingPlusPct, altQuality.AccuracyPct);
-                if (altQuality.ElementalDamagePct != 0) AddTo(stats, Stat.ElementalDamagePlusPct, altQuality.ElementalDamagePct);
-                if (altQuality.AreaOfEffectPct != 0) AddTo(stats, Stat.BaseSkillAreaOfEffectPlusPct, altQuality.AreaOfEffectPct);
-            }
             if (GetIn(stats, Stat.ImmuneToStatusAilmentsWhileFocused) != 0 && GetIn(stats, Stat.HasFocus) != 0)
             {
                 stats[Stat.ImmuneToElementalAilments] = 1;
@@ -742,6 +727,15 @@ public static partial class Game
         {
             int Get(uint name) => GetIn(stats, name);
             double statsAt = AreaTime(player);
+            // The later Rampage step runs after the recovery baseline has been captured.
+            if (Get(Stat.LifeRegenerationRatePerMinutePctPer25RampageStacks) is int per25 and not 0
+                && CurrentRampageWork && player.PlayerLife > 0 && RampageSource(player, stats)
+                && player.Rampage.Current is { ExpiresAt: double rampageEnd, Stacks: >= 25 } streak
+                && ProjectileWorldTime(player) < rampageEnd)
+            {
+                AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, (long)(streak.Stacks / 25) * per25);
+                StatsChangeAt(rampageEnd, () => ProjectileWorldTime(player));
+            }
             // The recovery baseline and later offence rules both need the current buff count.
             DynamicScalingStats.ApplyActiveBuffStats(player, stats, statsAt);
             // Altar choices contribute their coefficient after charge sources have already been expanded.

@@ -81,7 +81,8 @@ public static class FlaskRecovery
         int lowLifePct = L(Stat.LocalFlaskAmountToRecoverPlusPctWhenOnLowLife);
         double lowLifeMore = lowLife ? 1 + lowLifePct / 100.0 : 1;
         if (Quantities.HasOverrides) lowLifeMore = Quantities.OfDouble("flask_low_life_more", lowLifeMore, LowLifeMoreInputs, [lowLife ? 1 : 0, lowLifePct]);
-        int baseInstant = Math.Min(100, L(Stat.LocalFlaskRecoveryAmountPctToRecoverInstantly)
+        int baseInstant = character(Stat.FlaskRecoveryIsInstant) != 0 ? 100
+            : Math.Min(100, L(Stat.LocalFlaskRecoveryAmountPctToRecoverInstantly)
             + (L(Stat.LocalFlaskRecoversInstantly) > 0 ? 100 : 0)
             + (lowLife && L(Stat.LocalFlaskRecoverInstantlyWhenOnLowLife) > 0 ? 100 : 0));
         int lifeInstant = Math.Min(100, baseInstant

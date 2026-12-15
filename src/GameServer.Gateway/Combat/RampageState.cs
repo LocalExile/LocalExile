@@ -10,7 +10,7 @@ public sealed class RampageState
     readonly int[] thresholds;
     int stacks;
     double? expiresAt;
-    double acceptedThrough;
+    double acceptedThrough, duration = DurationSeconds;
 
     public RampageState(IEnumerable<int> thresholds)
     {
@@ -49,11 +49,12 @@ public sealed class RampageState
                         int.MinValue, int.MaxValue);
             }
         }
+        public double Duration { get; init; } = DurationSeconds;
         public bool Active => Stacks > 0 && ExpiresAt is not null;
         public double RemainingSeconds(double now)
         {
             if (!(ExpiresAt is double until && double.IsFinite(until) && double.IsFinite(now) && now >= 0)) return 0;
-            double code = Math.Clamp(until - now, 0, DurationSeconds);
+            double code = Math.Clamp(until - now, 0, Duration);
             return !Quantities.HasOverrides ? code
                 : Quantities.OfDouble("rampage_remaining_seconds", code, s_rampageRemainingSecondsInputs, [until, now]);
         }
@@ -65,23 +66,29 @@ public sealed class RampageState
     }
 
     /// <summary>Last observed state. Advance the clock before using it for damage, movement or presentation.</summary>
-    public Value Current => new(stacks, expiresAt);
+    public Value Current => new(stacks, expiresAt) { Duration = duration };
     public readonly record struct Carried(int Stacks, double Remaining)
     {
+        public double Duration { get; init; } = DurationSeconds;
         public int KillsInStreak { get; init; }
     }
     public Carried Carry(double now)
     {
         Advance(now);
-        var result = new Carried(stacks, Current.RemainingSeconds(now));
+        // A transfer timestamp can trail the last projectile contact. Never rewind the streak.
+        var result = new Carried(stacks, Current.RemainingSeconds(acceptedThrough)) { Duration = duration };
         Clear();
         return result;
     }
-    public void Restore(Carried carried, double now)
+    public void Restore(Carried carried, double now) => TryRestore(carried, now);
+
+    internal bool TryRestore(Carried carried, double now)
     {
-        if (!AcceptTime(now)) return;
+        if (!AcceptTime(now)) return false;
         stacks = carried.Remaining > 0 ? Math.Clamp(carried.Stacks, 0, MaximumStacks) : 0;
-        expiresAt = stacks > 0 ? now + Math.Clamp(carried.Remaining, 0, DurationSeconds) : null;
+        duration = stacks > 0 && double.IsFinite(carried.Duration) && carried.Duration > 0 ? carried.Duration : DurationSeconds;
+        expiresAt = stacks > 0 ? now + Math.Clamp(carried.Remaining, 0, duration) : null;
+        return true;
     }
 
     /// <summary>
@@ -101,14 +108,18 @@ public sealed class RampageState
     /// Every crossed tier is returned once in ascending order during this streak. Expiry/Clear permits new crossings.
     /// A zero or out-of-range count is refused without advancing time or refreshing a streak.
     /// </summary>
-    public Change GainQualified(double now, int count = 1)
+    public Change GainQualified(double now, int count = 1) => GainQualified(now, count, 0);
+
+    internal Change GainQualified(double now, int count, int durationIncreasePct)
     {
         var before = Current;
-        if (count is < 1 or > MaximumStacks || !AcceptTime(now)) return new(false, before, before, []);
+        double seconds = DurationSeconds * (1 + durationIncreasePct / 100d);
+        if (count is < 1 or > MaximumStacks || seconds <= 0 || now + seconds <= now || !AcceptTime(now)) return new(false, before, before, []);
         Expire(now);
         int previous = stacks;
         stacks = Math.Min(MaximumStacks, stacks + count);
-        expiresAt = now + DurationSeconds;
+        duration = seconds;
+        expiresAt = now + duration;
         return new(true, before, Current, Array.AsReadOnly(thresholds.Where(t => previous < t && stacks >= t).ToArray()));
     }
 
@@ -120,6 +131,7 @@ public sealed class RampageState
     {
         bool changed = stacks != 0 || expiresAt is not null;
         stacks = 0;
+        duration = DurationSeconds;
         expiresAt = null;
         return changed;
     }
