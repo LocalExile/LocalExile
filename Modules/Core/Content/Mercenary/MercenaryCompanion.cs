@@ -1219,7 +1219,8 @@ public sealed partial class MercenaryModule
             Fire: Get(Stat.BaseReduceEnemyFireResistancePct) + Get(Stat.ReduceEnemyFireResistancePct) + elePen,
             Cold: Get(Stat.BaseReduceEnemyColdResistancePct) + Get(Stat.ReduceEnemyColdResistancePct) + elePen,
             Lightning: Get(Stat.BaseReduceEnemyLightningResistancePct) + Get(Stat.ReduceEnemyLightningResistancePct) + elePen,
-            Chaos: Get(Stat.ReduceEnemyChaosResistancePct));
+            Chaos: Get(Stat.ReduceEnemyChaosResistancePct),
+            ColdVsChilled: Get(Stat.ColdPenetrationPctVsChilledEnemies));
 
         bool ignorePhys = Get(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) is int ignPct and > 0
             && (target is null || AreaRng(player).Next(100) < ignPct);
