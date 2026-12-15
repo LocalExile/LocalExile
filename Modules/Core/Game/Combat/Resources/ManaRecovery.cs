@@ -201,6 +201,15 @@ public static class ManaRecoveryRules
         return (manaCost, lifeBasisMana, lifeCost);
     }
 
+    // Total Life cost is adjusted once, after native and converted costs have been combined.
+    internal static int AdjustTotalLifeCost(int life, Func<uint, int> get, bool channelled)
+    {
+        if (life <= 0) return 0;
+        long total = (long)life + get(Stat.SkillLifeCostPlus)
+            + get(channelled ? Stat.SkillLifeCostPlusWithChannellingSkills : Stat.SkillLifeCostPlusWithNonChannellingSkills);
+        return (int)Math.Clamp(total, 0, int.MaxValue);
+    }
+
     public static long FlatManaCost(Func<uint, int> player, bool? channelled)
     {
         long flat = player(Stat.SkillManaCostPlus);
