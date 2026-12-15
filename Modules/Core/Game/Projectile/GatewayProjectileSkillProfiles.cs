@@ -105,6 +105,7 @@ public static class GatewayProjectileSkillProfiles
                 ContactAreaOnForceWall = clustering,
                 ContactArea = new("kinetic-blast", 0, count, Multiplier: Math.Max(0, multiplier))
                     { SectorPlacement = true, RespectTerrain = true, ExcludeContactTarget = true,
+                        NativePlacementRandom = KineticBlastPlacementRandom,
                         Delay = ProjectileRuntime.Time(ClusterDelaySeconds),
                         Interval = ProjectileRuntime.Time(ClusterIntervalSeconds),
                         UpdateTimer = true, PlacementAttempts = ClusterPlacementAttempts,
@@ -496,6 +497,13 @@ public static class GatewayProjectileSkillProfiles
     static ProjectileVector TornadoShotBaseDirection(ProjectileEntity parent) =>
         TornadoShotBaseDirection(parent.Use.Sequence, (uint)(2 + parent.ContinuationIndex), parent.Use.Owner.Id,
             parent.Use.RepeatsLeft);
+
+    static Func<float> KineticBlastPlacementRandom(ProjectileEntity source, int index)
+    {
+        var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(index + 2),
+            source.Use.Owner.Id, source.Use.RepeatsLeft, 0, 0, 0, 0]);
+        return () => TornadoBounded(ref random, 2001) / 2000f;
+    }
 
     // The native bounded draw (0x1404d0990): reject the incomplete top bucket, then take the remainder.
     static uint TornadoBounded(ref AnimationVariantSelector.NativeRandom random, uint exclusiveMax)

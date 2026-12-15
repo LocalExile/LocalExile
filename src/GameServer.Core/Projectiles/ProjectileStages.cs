@@ -212,10 +212,12 @@ public sealed partial class ProjectileRuntime
     {
         var context = recipe.Delay > 0 || recipe.Interval > 0 ? p.AreaSnapshot() : p;
         int count = recipe.Count;
+        var native = recipe.NativePlacementRandom?.Invoke(p, p.Use.AllocateContinuationIndex?.Invoke() ?? p.ContinuationIndex + 1);
+        double Sample() => native is null ? p.Random.NextDouble() : native();
         // The client always samples the extra-area roll; the comparison is strict.
-        if (recipe.ExtraCountChancePercent is int chance && chance > (float)(p.Random.NextDouble() * 100)) count++;
-        double sector = Math.Tau / Math.Max(1, count);
-        double rotation = recipe.SectorPlacement ? p.Random.NextDouble() * Math.Tau : 0;
+        if (recipe.ExtraCountChancePercent is int chance && chance > (native is null ? (float)(Sample() * 100) : (float)Sample() * 100f)) count++;
+        double sector = native is null ? Math.Tau / Math.Max(1, count) : MathF.Tau / Math.Max(1, count);
+        double rotation = !recipe.SectorPlacement ? 0 : native is null ? Sample() * Math.Tau : (float)Sample() * MathF.Tau;
         List<(ProjectileVector Centre, long Id, double AxisRotation)>? timed = recipe.UpdateTimer ? [] : null;
         int areaIndex = 0;
         for (int i = 0; i < count; i++)
@@ -232,14 +234,18 @@ public sealed partial class ProjectileRuntime
                 for (int left = Math.Max(1, recipe.PlacementAttempts) + 1; ;)
                 {
                     // Sector i spans [phase + i*W - W/2, phase + i*W + W/2).
-                    double angle = recipe.SectorPlacement
-                        ? rotation + sector * i - sector * .5 + sector * p.Random.NextDouble()
-                        : p.Random.NextDouble() * Math.Tau;
+                    double sample = Sample();
+                    double angle = native is not null
+                        ? ((float)sector * i + (float)rotation) - (float)sector * .5f + (float)sector * (float)sample
+                        : recipe.SectorPlacement ? rotation + sector * i - sector * .5 + sector * sample : sample * Math.Tau;
                     if (--left == 0) break;
                     // A fixed placement radius takes no radial draw.
                     double distance = minimum < recipe.Offset
                         ? minimum + (recipe.Offset - minimum) * p.Random.NextDouble() : recipe.Offset;
-                    centre = p.Position + new ProjectileVector(1, 0).Rotate(angle) * distance;
+                    var offset = native is null ? new ProjectileVector(1, 0).Rotate(angle) * distance
+                        : new(MathF.Sin((float)angle) * (float)distance,
+                            -MathF.Cos((float)angle) * (float)distance);
+                    centre = p.Position + offset;
                     // A collision centre may be exactly on a wall. Test from the incident side of that surface.
                     if (!recipe.RespectTerrain || world.TraceTerrain(p.Position - p.Direction * .001, centre) is null)
                     {

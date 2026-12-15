@@ -61,6 +61,8 @@ public sealed record ProjectileAreaRecipe(string Stage, double Radius, int Count
     public double MinimumOffset { get; init; }
     /// <summary>Place one independently sampled centre in each angular sector.</summary>
     public bool SectorPlacement { get; init; }
+    /// <summary>Creates an independent placement stream from a fresh action-derived slot.</summary>
+    public Func<ProjectileEntity, int, Func<float>>? NativePlacementRandom { get; init; }
     /// <summary>Skip an offset centre whose path crosses blocked projectile terrain.</summary>
     public bool RespectTerrain { get; init; }
     /// <summary>Delay from the triggering contact to the first area, in simulation quanta.</summary>
