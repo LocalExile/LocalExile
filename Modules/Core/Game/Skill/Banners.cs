@@ -282,7 +282,7 @@ public static partial class Game
     static void ApplyBannerPlacementRecovery(Player player, Func<uint, int> get, double valour, double now)
     {
         int cleanseAt = get(Stat.BannerRemoveRandomAilmentWhenPlacedWithXResources);
-        if (cleanseAt > 0 && valour >= cleanseAt) CleanseBannerAilment(player, now);
+        if (cleanseAt > 0 && valour >= cleanseAt) CleanseRandomAilment(player, now);
 
         int recoveryPerFive = get(Stat.BannerRecoverXPctLifeWhenPlacedPer5Resources);
         if (recoveryPerFive <= 0 || valour < 5 || player.PlayerLife == 0 || LifeRecovery.NonLeechBlocked(get)) return;
@@ -293,7 +293,7 @@ public static partial class Game
         leech.InstantLifeChanged |= before != player.PlayerLife;
     }
 
-    static void CleanseBannerAilment(Player player, double now)
+    static void CleanseRandomAilment(Player player, double now)
     {
         List<Action> candidates = [];
         foreach (var kind in Enum.GetValues<PlayerElementalAilments.Kind>())

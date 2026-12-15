@@ -247,7 +247,8 @@ public static partial class Game
 
     static void ApplyEquipmentFlaskUseEffectsLocked(Player player, double now)
     {
-        bool cleanse = player.IncomingAilments.Bleeding(now) || player.ElementalAilments.HasEffects
+        bool cleanse = player.IncomingAilments.Bleeding(now) || player.IncomingAilments.PoisonStacks(now) > 0
+            || player.ElementalAilments.HasEffects
             || !player.RuleAilments.Idle || FlameTouchedOf(player)?.Source is not null;
         bool hasSouls = player.SoulEater.Stacks(now) > 0;
         if (!cleanse && !hasSouls) return;
@@ -276,6 +277,8 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.RemoveChillAndFreezeOnFlaskUse) != 0)
             RemoveFlaskChillFreezeLocked(player, now, 0);
         ApplyCombatFlaskUseCleansesLocked(player, stats.GetValueOrDefault, now);
+        if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.RemoveRandomAilmentOnFlaskUseIfAllEquippedItemsAreElder) != 0)
+            CleanseRandomAilment(player, now);
     }
 
     static void ApplyFlaskMasteryAilmentCleanseLocked(Player player, Flasks.Flask use,
