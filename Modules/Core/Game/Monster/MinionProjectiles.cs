@@ -109,6 +109,10 @@ public static partial class Game
         {
             Payload = new MinionProjectileOffense(id, m, m.Attack!, accuracy, $"{m.Label} {projectile.Metadata}")
                 { Presentation = presentation, TemporaryAllyUntil = attack.TemporaryAllyUntil },
+            TargetSplit = skill is null ? null : (target, at) =>
+                player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } victim
+                    ? ProjectileCurseStat(victim, Stat.ProjectilesHittingSelfSplitIntoX,
+                        at / (double)ProjectileRuntime.QuantaPerSecond) : 0,
         };
     }
 
