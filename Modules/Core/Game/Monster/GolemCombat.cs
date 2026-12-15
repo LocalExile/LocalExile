@@ -900,7 +900,7 @@ public static partial class Game
         }
         if (a.Effect == 4839)
         {
-            if (g.Abilities.FirstOrDefault(a => a.Effect == 5026) is { } nova) GolemLaunch(player, g, nova, at, now, nova: true);
+            if (g.Abilities.FirstOrDefault(a => a.Effect == 5026) is { } nova) GolemLaunch(player, g, nova, at, now, nova: true, releasedByShattering: SupportedSkill(player, g.Source));
             GolemDieLocked(player, g, now);
         }
         if (a.Effect == 10800) g.CorpseEmpowered = false;
@@ -987,25 +987,33 @@ public static partial class Game
         ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked, double? projectileDistance = null)
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked, double? projectileDistance = null,
+        SupportedGem? releasedByShattering = null)
     {
         blocked = false;
-        if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
+        if (InGracePeriod(player) || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || releasedByShattering is null && !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
             || target.WorldHidden || ArenaHazards.Untargetable(player, target)
             || player.Area.Monsters.GetValueOrDefault(id) != target
             || g.Monster.SummonerId is not null && !SpectreChildStillOwned(player, g)
             || g.Definition.Kind == "HolyArmament" && !IsHolyArmamentTarget(player, g, id, target)) return false;
         using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
-        ExpireMinionChargesLocked(player, g, now);
-        RefreshGolemLocked(player, g, currentPlayer, now);
-        if (!GolemCurrent(player, g) || player.PlayerLife == 0 || g.Monster.Dead || g.Monster.Life == 0) return false;
-        var source = CurrentPlayerSkillSourceLocked(player, g.Source);
-        var supported = SupportedSkill(player, g.Source);
-        if (source is null || !source.Active || source.Effect != g.Definition.Effect
-            || !supported.RequirementsMet || supported.Level <= 0 || supported.Quality < 0
+        var supported = releasedByShattering;
+        var current = a;
+        if (releasedByShattering is null)
+        {
+            ExpireMinionChargesLocked(player, g, now);
+            RefreshGolemLocked(player, g, currentPlayer, now);
+            if (!GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
+            var source = CurrentPlayerSkillSourceLocked(player, g.Source);
+            supported = SupportedSkill(player, g.Source);
+            if (source is null || !source.Active || source.Effect != g.Definition.Effect
+                || g.Abilities.FirstOrDefault(ability => ability.Effect == a.Effect) is not { } live) return false;
+            current = live;
+        }
+        if (supported is null || !supported.RequirementsMet || supported.Level <= 0 || supported.Quality < 0
             || supported.Effect != g.Definition.Effect) return false;
-        if (g.Abilities.FirstOrDefault(current => current.Effect == a.Effect) is not { } current) return false;
         if (a.Effect == ElementalHitCloneShot)
         {
             var element = new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning }
@@ -1022,7 +1030,7 @@ public static partial class Game
         if (MinionHitProfiles.TryGetValue(current, out baseProfile)
             && baseProfile.AgainstIgnited is { } againstIgnited && target.Ignites.IgnitedAt(now))
             current = againstIgnited;
-        a = CurrentMinionHit(a, current);
+        if (releasedByShattering is null) a = CurrentMinionHit(a, current);
         if (target.HasCurses)
         {
             target.Curses.Expire(now, rewardSouls: target is { Hostile: true, Dead: false, Life: > 0 });
@@ -1454,7 +1462,7 @@ public static partial class Game
             || roll < GolemCriticalChanceCore(ability, mods, additionalIncrease, additionalBaseChance) + additionalChance);
 
     static void GolemLaunch(Player player, GolemState.Golem g,
-        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false)
+        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, SupportedGem? releasedByShattering = null)
     {
         if (a.Projectile is not { } p) return;
         var session = ProjectilesFor(player); var from = ProjectileSession.Vector(g.Monster.Walk.Position(now));
@@ -1538,7 +1546,7 @@ public static partial class Game
             double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
             bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
                 fireOnlySplash: false, out bool blocked,
-                projectileDistance: contact.IsArea ? null : contact.Projectile.Distance);
+                projectileDistance: contact.IsArea ? null : contact.Projectile.Distance, releasedByShattering: releasedByShattering);
             if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));
             return hit || blocked ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }) { Quiet = true, Presentation = presentation };
