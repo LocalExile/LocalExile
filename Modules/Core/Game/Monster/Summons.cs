@@ -1005,7 +1005,11 @@ public static partial class Game
             inheritedMods = MonsterModRolls.Create(MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)),
                 [], MonsterRarity.Normal, level);
         var native = new GolemCatalog.Definition(gem.Effect, definition.Id, definition.Family, path, 0, [], false, false, false);
-        double freshMeat = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival
+        bool newlySummoned = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival;
+        int raisedAdrenaline = newlySummoned && reformingSpectre is null && spectreChild is null
+            && definition.Family is "Zombie" or "Spectre"
+            ? GolemStat(playerStats, Stat.SpectresAndZombiesGainAdrenalineForXSecondsWhenRaised) : 0;
+        double freshMeat = newlySummoned
             && GolemStat(gem.Stats, FreshMeatDurationPercent) > 0
             ? FreshMeatSeconds(gem.Stats, SummonDuration(player, definition, gem)) : 0;
         var fighter = new GolemState.Golem(0, null!, native, source,
@@ -1014,6 +1018,8 @@ public static partial class Game
             SummonedAt = replacement?.SummonedAt ?? reformingSpectre?.SummonedAt ?? AreaTime(player),
             RestoredInArea = replacement?.Old.RestoredInArea ?? reformingSpectre?.RestoredInArea ?? arrival,
             FreshMeatUntil = replacingOld?.FreshMeatUntil ?? (freshMeat > 0 ? AreaTime(player) + freshMeat : 0),
+            RaisedAdrenalineUntil = replacingOld?.RaisedAdrenalineUntil ?? reformingSpectre?.RaisedAdrenalineUntil
+                ?? (raisedAdrenaline > 0 ? AreaTime(player) + raisedAdrenaline : 0),
             InheritedMods = inheritedMods ?? MonsterModSet.None, RetainedSkillStats = retainedStats is null ? [] : new(retainedStats),
             SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
             BaseLifeOverride = definition.Family == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
@@ -1184,6 +1190,7 @@ public static partial class Game
                     MinionAliveCarry(reformingSpectre, fighter, committed);
                 }
                 if (freshMeat > 0) fighter.FreshMeatUntil = committed + freshMeat;
+                if (raisedAdrenaline > 0) fighter.RaisedAdrenalineUntil = committed + raisedAdrenaline;
                 fighter.LastStep = replacement?.LastStep ?? committed;
                 fighter.ShieldPool.SetMaximum(maximumEnergyShield,
                     refill: committedResources is null && resources is null && !legacyArrival);
