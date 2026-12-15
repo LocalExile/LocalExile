@@ -364,6 +364,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
   (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
   vaults stay empty.
+- Divination Scarab of Pilfering: default bosses steal cards, gain per card, heal, and return them stacked and doubled.
 - Named scarabs: Multitude adds Atlas packs and Evolution promotes normal packs during map population.
   Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
   Bestiary's additional red beasts/family lures/Shadowed Crow/capture copies and Sulphite's owner yield/Fumes.
@@ -542,7 +543,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
   chests, Cassia anointing, and Oil Extractor; HUD live check pending).
-  Towers resolve lane counters, timed control and shocked ground; Cassia's Pride distinguishes damage sources.
+  Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
+  Cassia's Pride distinguishes damage sources.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.

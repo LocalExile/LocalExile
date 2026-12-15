@@ -169,6 +169,8 @@ public static partial class Game
         Gain(Stat.MapMonstersAttackSpeedPlusPct, Stat.AttackSpeedPlusPct);
         Gain(Stat.MapMonstersCastSpeedPlusPct, Stat.BaseCastSpeedPlusPct);
         Gain(Stat.MapMonstersMovementSpeedPlusPct, Stat.BaseMovementVelocityPlusPct);
+        Gain(Stat.MapMonsterAttackCastAndMovementSpeedPlusPct, Stat.AttackAndCastSpeedPlusPct);
+        Gain(Stat.MapMonsterAttackCastAndMovementSpeedPlusPct, Stat.BaseMovementVelocityPlusPct);
         if (mods.Get(Stat.MapMonstersEnrageOnLowLife) != 0)
         {
             // The map row stores a flag only. Match the ordinary Enrage bonus until the Valdo value is available.
@@ -202,6 +204,11 @@ public static partial class Game
         Gain(Stat.MapMonstersMaximumLifePctToAddToMaximumEnergyShield, Stat.MaximumLifePctToAddAsMaximumEnergyShield);
         Gain(Stat.MapMonstersBaseBlockPct, Stat.MonsterBaseBlockPct);
         Gain(Stat.MapMonstersAdditionalElementalResistance, Stat.BaseResistAllElementsPct);
+        Gain(Stat.MapMonstersAdditionalFireResistance, Stat.BaseFireDamageResistancePct);
+        Gain(Stat.MapMonstersAdditionalColdResistance, Stat.BaseColdDamageResistancePct);
+        Gain(Stat.MapMonstersAdditionalLightningResistance, Stat.BaseLightningDamageResistancePct);
+        Gain(Stat.MapMonstersAlwaysHit, Stat.GlobalAlwaysHit);
+        Gain(Stat.MapMonstersEnemyPhysReductionPctPenaltyVsHit, Stat.EnemyPhysReductionPctPenaltyVsHit);
         Gain(Stat.MapMonstersAdditionalChaosResistance, Stat.BaseChaosDamageResistancePct);
         Gain(Stat.MapMonstersSpellSuppressionChancePct, Stat.BaseSpellSuppressionChancePct);
         if (mods.Get(Stat.MapMonstersAreHexproof) != 0)

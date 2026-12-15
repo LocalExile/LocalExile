@@ -172,6 +172,36 @@ public static partial class Game
         InventoryItem flask, Flasks.Flask charges, uint slot, Func<bool>? still = null, Action<InventoryItem>? accepted = null) =>
         CommitFlaskUse(player, flask, charges, slot, still, accepted is null ? null : (item, _) => accepted(item));
 
+    // The current use was priced and evaluated with the old roll. Save the next roll even on a free use.
+    // Spending charges for a concoction is not a flask use and never reaches this step.
+    static Item DecayFlaskEnchantment(Item used, ItemCatalog catalog)
+    {
+        for (int i = 0; i < used.Mods.Count; i++)
+        {
+            var mod = used.Mods[i];
+            if (mod.Section != ModSection.Enchant || mod.Values is not [var value, > 0] || value == 0
+                || catalog.Mods.ByHash(mod.Hash)?.Stats is not [var bonus, var decay]) continue;
+            bool capacity = (bonus.Id, decay.Id) is (Stat.LocalExtraMaxCharges, Stat.LocalFlaskConsumeExtraMaxChargesWhenUsed);
+            if (!capacity && (bonus.Id, decay.Id) is not (
+                (Stat.LocalFlaskDurationPlusPct, Stat.LocalFlaskConsumeFlaskDurationPlusPctWhenUsed)
+                or (Stat.LocalFlaskEffectPlusPct, Stat.LocalFlaskConsumeFlaskEffectPlusPctWhenUsed)
+                or (Stat.LocalChargesUsedPlusPct, Stat.LocalFlaskConsumeChargesUsedPlusPctWhenUsed))) continue;
+
+            var mods = used.Mods.ToList();
+            int next = value - Math.Sign(value);
+            if (next == 0) mods.RemoveAt(i);
+            else mods[i] = mod with { Values = [next, mod.Values[1]] };
+            var result = used with { Mods = mods };
+            if (capacity && catalog.ByHash(used.TypeHash) is { } type && catalog.FlaskChargesOf(type) is { } native)
+            {
+                int max = FlaskCharges.Of(native, ItemModStats.Local(result, catalog.Mods)).MaxCharges;
+                if (result.Charges > max) result = result with { Charges = max };
+            }
+            return result;
+        }
+        return used;
+    }
+
     static async Task<InventoryItem?> CommitFlaskUse(Player player, InventoryItem flask, Flasks.Flask charges,
         uint slot, Func<bool>? still, Action<InventoryItem, int>? accepted)
     {
@@ -192,7 +222,7 @@ public static partial class Game
                 bool consume = accepted is null || FlaskCharges.ShouldConsumeCharges(key => PlayerStat(player, key), AreaRng(player));
                 var after = Flasks.Spend(i, charges, consume) ?? i;
                 spentCharges = i.Charges - after.Charges;
-                return after;
+                return DecayFlaskEnchantment(after, ItemsFor(player));
             });
             if (!enough || done is null) return null;
             spent = done;

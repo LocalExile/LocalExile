@@ -43,6 +43,11 @@ public sealed class AreaDelta(GameArea area)
         lock (viewers) return viewers.TryGetValue(entity, out var those) && those.Contains(sender) ? sender : null;
     }
 
+    internal bool CanReplay(uint entity, Player player)
+    {
+        lock (viewers) return !viewers.TryGetValue(entity, out var those) || those.Contains(player);
+    }
+
     public int Count => records.Count;
 
     /// <summary>Whether this frame's undrained records already contain a create for <paramref name="entity"/>
@@ -73,9 +78,9 @@ public sealed class AreaDelta(GameArea area)
     /// subsequent updates behind an undeliverable create.</summary>
     public void RemoveViewer(Player player)
     {
+        List<uint>? empty = null;
         lock (viewers)
         {
-            List<uint>? empty = null;
             foreach (var (entity, list) in viewers)
             {
                 if (list.Remove(player) && list.Count == 0)
@@ -84,6 +89,9 @@ public sealed class AreaDelta(GameArea area)
             if (empty is not null)
                 foreach (uint entity in empty) viewers.Remove(entity);
         }
+        // A disconnect has no Remove record. Retire components when the last private view vanishes.
+        if (empty is not null)
+            foreach (uint entity in empty) RemoveComponents(entity);
         records.RemoveAll(r => ReferenceEquals(r.Only, player));
         held.RemoveAll(r => ReferenceEquals(r.Only, player));
         if (createdFor.Count > 0) createdFor.RemoveWhere(entry => ReferenceEquals(entry.Player, player));
@@ -98,6 +106,13 @@ public sealed class AreaDelta(GameArea area)
         held.Clear();
         created.Clear();
         createdFor.Clear();
+    }
+
+    void RemoveComponents(uint entity)
+    {
+        area.Buffs.Removed(entity);
+        area.Stats.Removed(entity);
+        area.Life.Removed(entity);
     }
 
     public void Add(Record record)
@@ -122,10 +137,12 @@ public sealed class AreaDelta(GameArea area)
             lock (viewers) snapshot = viewers.TryGetValue(record.Entity, out var all) ? all.ToArray() : null;
             if (snapshot is not null)
             {
-                foreach (var viewer in snapshot) Add(record with { Only = viewer, Except = null });
+                foreach (var viewer in snapshot)
+                    if (record.For(viewer)) Add(record with { Only = viewer, Except = null });
                 return;
             }
         }
+        bool stillViewed = false;
         if (record.Kind == Kind.Remove && record.Only is { } gone)
         {
             lock (viewers)
@@ -133,6 +150,7 @@ public sealed class AreaDelta(GameArea area)
                 {
                     left.Remove(gone);
                     if (left.Count == 0) viewers.Remove(record.Entity);
+                    else stillViewed = true;
                 }
         }
         area.Objects.Written(record);
@@ -144,7 +162,8 @@ public sealed class AreaDelta(GameArea area)
         // An object removed takes its components with it (its id may come back as another object).
         else if (record.Kind == Kind.Remove)
         {
-            area.Buffs.Removed(record.Entity); area.Stats.Removed(record.Entity); area.Life.Removed(record.Entity);
+            // Private quest views can share a fixed id. Only the last removal retires its components.
+            if (!stillViewed) RemoveComponents(record.Entity);
             // A removal in the same frame as the object's create waits for the next frame so it never precedes
             // or drops below any AfterBirth/World records held for that frame (matching WorldOutput).
             if (HoldForCreate(record)) return;

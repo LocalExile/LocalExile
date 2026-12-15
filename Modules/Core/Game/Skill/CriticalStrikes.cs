@@ -175,9 +175,17 @@ public static partial class Game
         RollCriticalStrikeCore(player, chance, out _, own: own, attack: false, spell: false, skillRoll: null,
             playerStats: stats, forced: false, random: null);
 
-    static bool LimitedCriticalChance(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? own) =>
-        stats.GetValueOrDefault(Stat.MaximumCriticalStrikeChanceIs50Pct) != 0
-        || own?.GetValueOrDefault(Stat.MaximumCriticalStrikeChanceIs50Pct) is not (null or 0);
+    // The numeric maximum is already in hundredths of a percent. An absent maximum imposes no cap.
+    static int CriticalChanceLimit(int maximum, bool half) =>
+        Math.Min(maximum > 0 ? maximum : int.MaxValue, half ? 5_000 : int.MaxValue);
+
+    static int CriticalChanceLimit(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? own)
+    {
+        int limit = CriticalChanceLimit(stats.GetValueOrDefault(Stat.MaximumCriticalStrikeChance),
+            stats.GetValueOrDefault(Stat.MaximumCriticalStrikeChanceIs50Pct) != 0);
+        return own is null ? limit : Math.Min(limit, CriticalChanceLimit(own.GetValueOrDefault(Stat.MaximumCriticalStrikeChance),
+            own.GetValueOrDefault(Stat.MaximumCriticalStrikeChanceIs50Pct) != 0));
+    }
 
     static bool RollCriticalStrikeCore(Player player, int chance, out bool twice, IReadOnlyDictionary<uint, int>? own,
         bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool forced,
@@ -202,7 +210,7 @@ public static partial class Game
         if (forced || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0))
             return true;
         if (chance <= 0) return false;
-        if (LimitedCriticalChance(playerStats, own)) chance = Math.Min(chance, 5_000);
+        chance = Math.Min(chance, CriticalChanceLimit(playerStats, own));
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
         bool first = skillRoll?.Check(chance, random) ?? CriticalStrikePolicy.Roll(chance, random, luck);
@@ -225,11 +233,9 @@ public static partial class Game
         bool always = forced || skillRoll?.Forced == true || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
-        if (LimitedCriticalChance(playerStats, own))
-        {
-            mainChance = Math.Min(mainChance, 5_000);
-            offChance = Math.Min(offChance, 5_000);
-        }
+        int limit = CriticalChanceLimit(playerStats, own);
+        mainChance = Math.Min(mainChance, limit);
+        offChance = Math.Min(offChance, limit);
         bool mainCrit = always || mainChance > 0
             && (skillRoll?.Check(mainChance, random) ?? CriticalStrikePolicy.Roll(mainChance, random, luck));
         confirmed.Main = mainCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(mainHitChance, player.AttackAccuracyRandom);
@@ -270,7 +276,8 @@ public static partial class Game
         get(Stat.GlobalCannotCrit) != 0 || get(Stat.VirtualGlobalCannotCrit) != 0
         || get(Stat.ResoluteTechnique) != 0 || get(Stat.KeystonePreciseTechnique) != 0
             ? 0 : chance > 0 && AlwaysCritical(player, get) ? 10_000
-                : get(Stat.MaximumCriticalStrikeChanceIs50Pct) != 0 ? Math.Min(chance, 5_000) : chance;
+                : Math.Min(chance, CriticalChanceLimit(get(Stat.MaximumCriticalStrikeChance),
+                    get(Stat.MaximumCriticalStrikeChanceIs50Pct) != 0));
 
     public static int AttackCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> playerStats,
         int effect = -1, IReadOnlyDictionary<uint, int>? own = null) =>

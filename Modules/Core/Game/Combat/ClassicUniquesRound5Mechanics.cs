@@ -33,8 +33,9 @@ public static partial class Game
         public bool KilledByCriticalStrike;
     }
 
-    sealed class BlockTarGroundPatch(uint objectId, uint ownerId, (int X, int Y) at, double radius, double until)
+    sealed class BlockTarGroundPatch(uint objectId, uint ownerId, (int X, int Y) at, double radius, double until, int slow)
     {
+        public int Slow { get; } = slow;
         public uint ObjectId { get; } = objectId;
         public uint OwnerId { get; } = ownerId;
         public (int X, int Y) At { get; } = at;
@@ -243,12 +244,25 @@ public static partial class Game
     /// <summary>Matua Tupuna (<c>ground_tar_on_block_base_area_of_effect_radius</c> /
     /// <c>ground_tar_on_block_duration_ms</c>): creates a Tarred Ground patch at the player's position when blocking.</summary>
     internal static bool CreateTarGroundOnBlockLocked(
-        Player player, IReadOnlyDictionary<uint, int> stats, double now)
+        Player player, IReadOnlyDictionary<uint, int> stats, double now) =>
+        PlaceTarGroundLocked(player, stats, now, stats.GetValueOrDefault(Stat.GroundTarOnBlockBaseAreaOfEffectRadius),
+            stats.GetValueOrDefault(Stat.GroundTarOnBlockDurationMs), BlockTarSlowMovementPct);
+
+    static void CreateTarGroundWhenHitLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool critical)
     {
-        if (!double.IsFinite(now)) return false;
-        int baseRadius = stats.GetValueOrDefault(Stat.GroundTarOnBlockBaseAreaOfEffectRadius);
-        int durationMs = stats.GetValueOrDefault(Stat.GroundTarOnBlockDurationMs);
-        if (baseRadius <= 0 || durationMs <= 0) return false;
+        // Both item triggers spread the same patch at the player's feet. A critical hit only needs one.
+        if (critical && stats.GetValueOrDefault(Stat.GroundTarOnTakeCritBaseAreaOfEffectRadius) is > 0 and var radius
+            && PlaceTarGroundLocked(player, stats, now, radius, stats.GetValueOrDefault(Stat.GroundTarOnTakeCritDurationMs),
+                -stats.GetValueOrDefault(Stat.GroundTarOnTakeCritMonvementSpeedPluspercent))) return;
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.GroundTarWhenHitPctChance), 100, player.IncomingHitRandom))
+            PlaceTarGroundLocked(player, stats, now, stats.GetValueOrDefault(Stat.GroundTarWhenHitBaseAreaOfEffectRadius),
+                stats.GetValueOrDefault(Stat.GroundTarWhenHitDurationMs), -stats.GetValueOrDefault(Stat.GroundTarWhenHitMovementSpeedPlusPct));
+    }
+
+    static bool PlaceTarGroundLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now,
+        int baseRadius, int durationMs, int slow)
+    {
+        if (!double.IsFinite(now) || baseRadius <= 0 || durationMs <= 0 || slow <= 0) return false;
         double seconds = durationMs / 1000.0;
         if (!double.IsFinite(seconds) || seconds <= 0) return false;
         double aoeFactor = Math.Sqrt(Math.Max(0.1, 1.0 + stats.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) / 100.0));
@@ -277,7 +291,7 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
                 WorldId: old.ObjectId, RemovesObject: true));
         }
-        list.Add(new(id, player.Id, at, radius, now + seconds));
+        list.Add(new(id, player.Id, at, radius, now + seconds, slow));
 
         if (GroundTypes is not null && GroundKindOf("Tar") is { Art.Length: > 0 } tar)
         {
@@ -295,20 +309,20 @@ public static partial class Game
         return true;
     }
 
-    /// <summary>Matua Tupuna: returns <see cref="BlockTarSlowMovementPct"/> (50) while a hostile monster stands on an
-    /// active block-created Tarred Ground patch in <paramref name="area"/>, or 0 otherwise.</summary>
+    /// <summary>Only the strongest active Tarred Ground slow applies to a hostile monster.</summary>
     internal static int BlockTarSlowPct(GameArea area, SpawnedMonster monster, double now)
     {
         if (!monster.Hostile || monster.Dead || monster.Life == 0 || !double.IsFinite(now)) return 0;
         if (!BlockTarGrounds.TryGetValue(area, out var list) || list.Count == 0) return 0;
         var pos = monster.Walk.Position(now);
+        int slow = 0;
         for (int i = 0; i < list.Count; i++)
         {
             var patch = list[i];
             if (now >= patch.Until) continue;
-            if (Dist(pos, patch.At) <= patch.Radius) return BlockTarSlowMovementPct;
+            if (Dist(pos, patch.At) <= patch.Radius) slow = Math.Max(slow, patch.Slow);
         }
-        return 0;
+        return slow;
     }
 
     /// <summary>Prunes expired block-created Tarred Ground patches in <paramref name="player"/>'s area and removes

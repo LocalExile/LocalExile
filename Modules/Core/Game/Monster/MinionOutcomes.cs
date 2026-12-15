@@ -58,6 +58,10 @@ public static partial class Game
         CurseCharges(player, victim, death: true, now, fighter);
         if (fighter.Definition.Kind == "AnimatedGuardian" && fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
             GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
+        if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
+            && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
+            && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")
+            RefreshSummonDuration(player, fighter, spirit, now);
         MinionOnslaughtOnKillLocked(player, fighter, now);
         MinionUnholyMightOnKillLocked(player, fighter, now);
         MinionRecoversFromPoisonedKillLocked(player, fighter, victim, now);
@@ -320,8 +324,9 @@ public static partial class Game
             var (x, y) = ScatterDropPosition(player, at, rng);
             var ground = new WorldItemObject(x, y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            state.OutputQueue.Add(new([], $"world item 0x{id:x} {drop.Type.Name} dropped by {monster.Label} at ({x}, {y})",
-                TargetId: id, Kind: PlayerMinions.OutputKind.GroundItem));
+            if (id != 0)
+                state.OutputQueue.Add(new([], $"world item 0x{id:x} {drop.Type.Name} dropped by {monster.Label} at ({x}, {y})",
+                    TargetId: id, Kind: PlayerMinions.OutputKind.GroundItem));
         }
     }
 

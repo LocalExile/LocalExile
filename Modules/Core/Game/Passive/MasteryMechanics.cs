@@ -282,6 +282,13 @@ public static partial class Game
                 if (value != 0) own[key] = ActorScale.Saturate(own.GetValueOrDefault(key) + value);
             }
 
+            var effectId = skills.EffectId(effect);
+            if (TargetStateModifiers.IsDoubleStrikeEffect(effectId) || IsDualStrike(effectId))
+                Add(Stat.GainSoulEaterFor20SecondsOnRareOrUniqueKillChancePct,
+                    Read(Stat.DoubleAndDualStrikeSoulEaterFor20SecondsOnRareOrUniqueKillChancePct));
+            if (IsSmite(effect) || IsStaticStrike(effect))
+                Add(Stat.KillingBlowConsumesCorpseRestorePctLife, Read(Stat.SmiteStaticStrikeKillingBlowConsumesCorpseRestorePctLife));
+
             long duration = 0;
             if (skills.HasType(effect, "Chaos"))
             {
