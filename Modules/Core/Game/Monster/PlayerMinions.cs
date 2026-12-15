@@ -154,7 +154,11 @@ public static partial class Game
             if (linksEnded) { LinksChangedLocked(player); aurasChanged = true; }
             if (bytes.Count > 0) player.Minions.OutputQueue.Add(new([.. bytes], "links to refunded minions end"));
             if (aurasChanged) player.Minions.StatRevision++;
-            foreach (var minion in ended) CommitMinionExplosionLocked(player, minion, now);
+            foreach (var minion in ended)
+            {
+                RecoverSurvivingMinionsOnDeathLocked(player, minion.Id, PlayerStatValues(player));
+                CommitMinionExplosionLocked(player, minion, now);
+            }
         }
         await PublishMinionOutcomesFor(player, rules);
         if (!Current()) return;
