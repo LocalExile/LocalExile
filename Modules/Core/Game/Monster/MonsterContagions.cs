@@ -97,6 +97,8 @@ static partial class Game
         return new(dps, seconds, radius, id == "ContagionAltX" ? 0.75 : 1, skillId, Caster: player)
         {
             Loot = KillLootSupport.Read(own),
+            ChillStats = Get(Stat.EnemiesChilledByBaneAndContagion) != 0 ? merged : null,
+            Proxy = fromPlacement || totem,
             SpreadOnHitChance = id == "ContagionAltY" ? Own(Stat.ContagionSpreadOnHitAffectedEnemyPct) : 0,
         };
     }
@@ -146,8 +148,14 @@ static partial class Game
     static void ApplyRecipientChaosDebuff(SpawnedMonster monster, MonsterContagion effect, double now, MonsterContagion.Cast cast)
     {
         var recipient = monster.Effects;
-        effect.SetExpiryRate(now, RecipientEffectTime.Rate(2, stat => recipient[stat]));
+        double rate = RecipientEffectTime.Rate(2, stat => recipient[stat]);
+        effect.SetExpiryRate(now, rate);
         effect.Apply(now, cast);
+        if (cast.ChillStats is not { } stats || cast.Caster is not { } caster || cast.Seconds <= 0 || cast.DamagePerSecond <= 0)
+            return;
+        monster.Ailments.SetExpiryRate(now, rate);
+        var chill = monster.Ailments.ChillFromDebuff(cast.Seconds, now, stats.GetValueOrDefault, key => recipient[key]);
+        if (chill is not null) InflictedLocked(caster, monster, chill, countAsInflicted: !cast.Proxy);
     }
 
     /// <summary>The art played where a Contagion spreads from: MiscAnimated <c>ContagionCast</c>, the cast's own circle,

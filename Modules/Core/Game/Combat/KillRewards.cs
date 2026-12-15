@@ -243,10 +243,16 @@ public static partial class Game
         Random rng, bool firstBossKill, bool award)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
-        if (MonsterGivesNoItems(m)) return [];
-        // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
-        if (MapModsOf(player)?.Get(Stat.MapMonsterNoDrops) > 0) return [];
-        if (!GameEvents.AllowsLoot(player)) return [];
+        var mapMods = MapModsOf(player);
+        if (MonsterGivesNoItems(m)
+            // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
+            || mapMods?.Get(Stat.MapMonsterNoDrops) > 0 || !GameEvents.AllowsLoot(player))
+        {
+            if (!award) return [];
+            List<ItemDrops.Drop> released = [];
+            MapPilfering.ReleaseOnKill(player, m, released);
+            return released.Count == 0 ? [] : ItemDrops.Stacked(released);
+        }
 
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
@@ -260,7 +266,6 @@ public static partial class Game
         iir += synthesised.Rarity;
         bool noMaps = m.Effects[Stat.MonsterNoMapDrops] > 0
             || m.Rarity != MonsterRarity.Rare && m.Effects[Stat.MonsterNoMapDropsIfNotRare] > 0;
-        var mapMods = MapModsOf(player);
         bool isBoss = m.Rarity == MonsterRarity.Unique && m.Variety is { } variety
             && (variety.BossHealthBar || BossMods.IsActBoss(variety) || BossMods.IsQuestBoss(variety)
                 || BossKits.IsCampaignBoss(variety) || FinalActBossVarieties.Contains(variety.Id));
@@ -428,6 +433,8 @@ public static partial class Game
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         ApplyMapDropTransforms(mapMods, player, drops, rng);
+        // Returned pilfered cards join the kill's drops before Stacked merges identical cards into stacks.
+        if (award) MapPilfering.ReleaseOnKill(player, m, drops);
         var stacked = ItemDrops.Stacked(mapMods?.Get(Stat.MapNonUniqueEquipmentDropsAsSellPrice) > 0
             ? EquipmentSellPriceDrops(player, drops)
             : drops);

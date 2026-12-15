@@ -14,13 +14,14 @@ public static partial class Game
         int MinimumPercent, int MaximumPercent, int MinimumFlat, int MaximumFlat, int TwoHandMore)
     {
         public uint PublishedShield;
+        public Item? PublishedHelmet;
         public volatile BladeEquipment? Equipment;
     }
 
-    sealed record BladeEquipment(IReadOnlyList<(byte Row, InventoryItem Item)> Original, uint Shield,
+    sealed record BladeEquipment(IReadOnlyList<(byte Row, InventoryItem Item)> Original, uint Shield, Item? Helmet,
         IReadOnlyList<(byte Row, InventoryItem Item)> Projected);
 
-    sealed record BladeProjection(Item Original, uint Shield, InventoryItem Item)
+    sealed record BladeProjection(Item Original, uint Shield, Item? Helmet, InventoryItem Item)
     {
         public readonly IReadOnlyList<InventoryItem> Row = [Item];
     }
@@ -98,6 +99,7 @@ public static partial class Game
         player.Area.Buffs.Set(player.Id, new(EnergyBladeBuffRow, player.Id, skill));
         EnergyBladeChanged(player);
         state.PublishedShield = player.Pools.EnergyShield;
+        state.PublishedHelmet = EnergyBladeHelmet(player);
         _ = PublishEnergyBlade(player);
         EveryFrameAsPlayer(player, () => ReferenceEquals(set.EnergyBlade, state), async _ =>
         {
@@ -106,9 +108,11 @@ public static partial class Game
                 if (!ReferenceEquals(set.EnergyBlade, state)) return;
                 if (ReconcileEnergyBlade(player)) EnergyBladeChanged(player);
                 state.PublishedShield = player.Pools.EnergyShield;
+                state.PublishedHelmet = EnergyBladeHelmet(player);
             }
             await PublishEnergyBlade(player);
-        }, needsWork: () => state.PublishedShield != player.Pools.EnergyShield || !EnergyBladeCurrent(player, state));
+        }, needsWork: () => state.PublishedShield != player.Pools.EnergyShield
+            || !ReferenceEquals(state.PublishedHelmet, EnergyBladeHelmet(player)) || !EnergyBladeCurrent(player, state));
     }
 
     static bool EnergyBladeCurrent(Player player, EnergyBladeState state)
@@ -178,26 +182,45 @@ public static partial class Game
     static InventoryItem EnergyBladeItem(Player player, byte row, InventoryItem original) =>
         ProjectEnergyBlade(player, row, original)?.Item ?? original;
 
+    // Read the equipped enchant directly: projecting these hands is itself part of building player stats.
+    static Item? EnergyBladeHelmet(Player player) =>
+        ItemsOf(player).Items(PlayerInventories.Helmet) is [var helmet, ..] && !IsInactive(player, helmet.Id)
+            ? helmet.Item : null;
+
     static BladeProjection? ProjectEnergyBlade(Player player, byte row, InventoryItem original)
     {
         if (row is not (PlayerInventories.Weapon1 or PlayerInventories.Offhand1)
             || CurrentEnergyBlade(player) is not { } state || TransformedHand(state, row) is not { } hand
             || !hand.Matches(original)) return null;
         uint shield = player.Pools.EnergyShield;
-        if (hand.Projection is { } cached && cached.Shield == shield && ReferenceEquals(cached.Original, original.Item)) return cached;
+        var helmet = EnergyBladeHelmet(player);
+        if (hand.Projection is { } cached && cached.Shield == shield && ReferenceEquals(cached.Helmet, helmet)
+            && ReferenceEquals(cached.Original, original.Item)) return cached;
         long more = hand.Type.Class == "Two Hand Sword" ? 100L + state.TwoHandMore : 100L;
         int Damage(int percent, int flat) =>
             (int)Math.Clamp(((long)shield * percent / 100 + flat) * more / 100, 0, int.MaxValue);
+        List<ItemMod> mods = [new(ModSection.Implicit, state.Implicit,
+            [Damage(state.MinimumPercent, state.MinimumFlat), Damage(state.MaximumPercent, state.MaximumFlat)])];
+        if (helmet is not null)
+        {
+            var catalog = ItemsFor(player).Mods;
+            void Enchant(uint key, string id)
+            {
+                int value = ItemModStats.ModifierStatValue(helmet, catalog, key);
+                if (value != 0 && catalog.ById(id) is { } mod) mods.Add(new(ModSection.Enchant, mod.Hash, [value]));
+            }
+            Enchant(Stat.StormBladeHasLocalAttackSpeedPlusPct, "StormBladeEnchantmentLocalIncreasedAttackSpeed");
+            Enchant(Stat.StormBladeHasLocalLightningPenetrationPct, "StormBladeEnchantmentLocalLightningPenetration");
+        }
         var blade = new Item(hand.Type.Hash, hand.Type.Components, hand.Type.VisualIdentity)
         {
             OriginalItem = original.Item,
             ItemLevel = original.Item.ItemLevel,
             Sockets = original.Item.Sockets,
             Links = original.Item.Links,
-            Mods = [new(ModSection.Implicit, state.Implicit,
-                [Damage(state.MinimumPercent, state.MinimumFlat), Damage(state.MaximumPercent, state.MaximumFlat)])],
+            Mods = mods,
         };
-        return hand.Projection = new(original.Item, shield, original with { Item = blade });
+        return hand.Projection = new(original.Item, shield, helmet, original with { Item = blade });
     }
 
     static IReadOnlyList<(byte Row, InventoryItem Item)> EnergyBladeEquipment(Player player,
@@ -205,7 +228,9 @@ public static partial class Game
     {
         if (CurrentEnergyBlade(player) is not { } state) return equipment;
         uint shield = player.Pools.EnergyShield;
-        if (state.Equipment is { } cache && cache.Shield == shield && ReferenceEquals(cache.Original, equipment))
+        var helmet = EnergyBladeHelmet(player);
+        if (state.Equipment is { } cache && cache.Shield == shield && ReferenceEquals(cache.Helmet, helmet)
+            && ReferenceEquals(cache.Original, equipment))
             return cache.Projected;
         // These are effective items for item stats and item-granted skills. The original inventory remains the gem host.
         var projected = new (byte Row, InventoryItem Item)[equipment.Count];
@@ -214,7 +239,7 @@ public static partial class Game
             var (row, item) = equipment[i];
             projected[i] = (row, EnergyBladeItem(player, row, item));
         }
-        state.Equipment = new(equipment, shield, projected);
+        state.Equipment = new(equipment, shield, helmet, projected);
         return projected;
     }
 

@@ -456,7 +456,8 @@ public static partial class Game
         return added.Count > 0;
     }
 
-    /// <summary>The Fulcrum (<c>elemental_ailments_reflected_to_self</c>): reflects an Ignite inflicted on a
+    /// <summary>The Fulcrum (<c>elemental_ailments_reflected_to_self</c>) and Skysunder
+    /// (<c>ignites_reflected_to_self</c>, Ignites only): reflects an Ignite inflicted on a
     /// hostile monster back onto the player, preserving base magnitude and duration through the player's own
     /// ailment immunity, avoidance, duration, and <c>UnaffectedBy</c> rules.</summary>
     public static void ReflectIgniteToSelfLocked(Player player, double dps, double seconds, double now,

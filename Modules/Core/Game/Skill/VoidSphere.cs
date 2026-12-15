@@ -9,7 +9,7 @@ public static partial class Game
         or GravitySphereTriggeredEffect;
 
     sealed record VoidSphere(ProjectileSession Source, uint Caster, uint Id, (int X, int Y) Centre,
-        int Radius, int Hinder, double Start, double End, Func<bool> Current)
+        int Radius, int Hinder, int DamageTaken, double Start, double End, Func<bool> Current)
     {
         public bool Active(double at) => at >= Start && at < End && Source.Active && Source.Player.PlayerLife > 0;
     }
@@ -27,6 +27,18 @@ public static partial class Game
             if (sphere.Active(now))
                 slow = Math.Max(slow, sphere.Hinder * (1 - Dist(at, sphere.Centre) / sphere.Radius));
         return (int)Math.Round(slow * Math.Max(0, 1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d));
+    }
+
+    // The enchantment follows distance like the slow, but does not require the target to be hindered.
+    static int VoidSphereDamageTaken(SpawnedMonster target, double now)
+    {
+        if (target.ActiveArea is not { } area || !VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
+            || target is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, OwnerId: null }) return 0;
+        double taken = 0;
+        foreach (var sphere in spheres.Values)
+            if (sphere.DamageTaken > 0 && sphere.Active(now) && sphere.Current())
+                taken = Math.Max(taken, sphere.DamageTaken * (1 - Dist(target.Walk.Position(now), sphere.Centre) / sphere.Radius));
+        return (int)Math.Round(taken);
     }
 
     // Run at death; a pre-existing corpse in the circle is not consumed.
@@ -59,7 +71,7 @@ public static partial class Game
         internal bool HasVoidSphere(uint caster) => VoidSpheres.TryGetValue(Player.Area, out var spheres)
             && spheres.ContainsKey(caster);
 
-        readonly record struct VoidSpherePattern(double Duration, long Interval, int Radius, int Hinder, bool Delayed);
+        readonly record struct VoidSpherePattern(double Duration, long Interval, int Radius, int Hinder, int DamageTaken, bool Delayed);
 
         VoidSpherePattern? CaptureVoidSphere(int effect, IReadOnlyDictionary<uint, int> own)
         {
@@ -75,6 +87,8 @@ public static partial class Game
                 + own.GetValueOrDefault(Stat.BlackholePulseFrequencyPlusPct)) / 100;
             long interval = ProjectileRuntime.Time(Math.Max(TickSeconds, milliseconds / (1000 * Math.Max(.01, rate))));
             return new(duration, interval, radius, Math.Max(0, -own.GetValueOrDefault(Stat.BlackholeHinderPct)),
+                ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BlackholeDamageTakenPlusPct)
+                    + own.GetValueOrDefault(Stat.BlackholeDamageTakenPlusPct)),
                 SkillsFor(Player).EffectId(effect) == "VoidSphereAltX");
         }
 
@@ -88,13 +102,13 @@ public static partial class Game
         long ReleaseVoidSphere(uint caster, VoidSpherePattern pattern, (int X, int Y) centre, Func<bool> current,
             Action<(int X, int Y), int, double> hit)
         {
-            var (duration, interval, radius, hinder, delayed) = pattern;
+            var (duration, interval, radius, hinder, damageTaken, delayed) = pattern;
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             uint id = Player.TakeObjectId();
             var area = Player.Area;
             if (!VoidSpheres.TryGetValue(area, out var spheres)) VoidSpheres.AddOrUpdate(area, spheres = []);
             if (spheres.TryGetValue(caster, out var previous)) previous.Source.RemoveVoidSphere(spheres, previous, retire: false);
-            var sphere = new VoidSphere(this, caster, id, centre, radius, hinder, ProjectileWorldTime(Player),
+            var sphere = new VoidSphere(this, caster, id, centre, radius, hinder, damageTaken, ProjectileWorldTime(Player),
                 end / (double)ProjectileRuntime.QuantaPerSecond, current);
             voidSphereArea = area;
             spheres.Add(caster, sphere);

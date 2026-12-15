@@ -8,13 +8,12 @@ public static partial class Game
         "Enfeeble", "Vulnerability", "Punishment", "Despair",
     ];
 
-    static void InflictTotemDeathHexLocked(Player player, int level, IReadOnlyDictionary<uint, int> recipient)
+    static void InflictTotemDeathHexLocked(Player player, int level)
     {
         string effect = TotemDeathHexes[AreaRng(player).Next(TotemDeathHexes.Length)];
         if (!CurseCatalog.All.TryGetValue(effect, out var definition)) return;
         var curse = ItemCurseStats(SkillsFor(player), effect, level);
-        double seconds = Math.Max(0, curse.GetValueOrDefault(Stat.BaseSkillEffectDuration)) / 1000d
-            * Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
+        double seconds = Math.Max(0, curse.GetValueOrDefault(Stat.BaseSkillEffectDuration)) / 1000d;
         if (seconds <= 0) return;
 
         var stats = PlayerHexStats(effect, curse, 1);

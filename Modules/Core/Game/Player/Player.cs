@@ -2095,7 +2095,7 @@ public static partial class Game
                     player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
                         + divineShieldEs + itemEsRegen + coruscatingEs, esCeiling);
                     double fortificationLife = fortification.TakeRecovery(fortificationTime, now);
-                    int expiredFortification = fortification.TakeExpiredStacks(fortificationTime);
+                    int expiredFortification = SettleFortificationLossLocked(player, fortification, fortificationTime, RecoveryStat);
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     var (wardBreakLifeRaw, stunEnergyShield) = player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
                     if (stunEnergyShield > 0)
@@ -2123,8 +2123,10 @@ public static partial class Game
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
                         ? ComputeFortifyExpireLifeRecovery(perLost, expiredFortification) : 0;
-                    double regeneration = suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
+                    double regenerated = lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
                         + (fortificationLife + wardBreakLife + preventedLife + timedRegenLife) * lifeRegenFactor;
+                    RageFromLifeRegenerationLocked(player, RecoveryStat, regenerated + siphon.Life);
+                    double regeneration = suppressLifeRegen ? 0 : regenerated;
                     if (regeneration > 0 && !vaalPact && !zealotsOath)
                         RegenerateBloodBarrier(player, regeneration, RecoveryStat);
                     double nonFlaskLife = regeneration + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + masteryRecovery;
@@ -2433,6 +2435,7 @@ public static partial class Game
         LeechOf(player).TakeRecovery(now);
         FortificationOf(player).TakeRecovery(now);
         FortificationOf(player).TakeExpiredStacks(now);
+        FortificationOf(player).State.TakeEnds();
         player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
         player.Unhinged.HitRecovery.Take(now);
         player.HitRegenRecovery.Take(now);

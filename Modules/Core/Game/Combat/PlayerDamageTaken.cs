@@ -115,6 +115,7 @@ public static class PlayerDamageTaken
 
     public static IEnumerable<uint> StatNames => Shifts.Select(s => s.Stat)
         .Concat(OverTimeShifts.Select(s => s.Stat))
+        .Append(Stat.FireDamageTakenPctCausesAdditionalPhysicalDamage)
         .Concat(DamageTypes.ConversionOrder.Select(TypedIncreased))
         .Concat(DamageTypes.ConversionOrder.Select(TypedManaBeforeLife).OfType<uint>())
         .Concat(DamageTypes.ConversionOrder.Select(TypedAvoid))
@@ -316,8 +317,12 @@ public static class PlayerDamageTaken
             percent ??= new int[5, 5]; // [from, to], by DamageType
             foreach (var source in from) percent[(int)source, (int)to] += value;
         }
-        if (percent is null) return damage;
-        var taken = DamagePacket.Empty;
+        // Extra physical damage copies the original fire component without consuming it.
+        // Neither this copy nor fire shifted from another type goes through the conversion table again.
+        int extra = get(Stat.FireDamageTakenPctCausesAdditionalPhysicalDamage);
+        bool copyFire = extra > 0 && damage[F].Max > 0;
+        if (percent is null) return copyFire ? damage.Add(P, damage[F].Scale(extra / 100d)) : damage;
+        var taken = copyFire ? DamagePacket.Empty.Add(P, damage[F].Scale(extra / 100d)) : DamagePacket.Empty;
         foreach (var (type, range) in damage.Components)
         {
             double moved = 0;

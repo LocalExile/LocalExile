@@ -2023,7 +2023,7 @@ public static partial class Game
         catch
         {
             if (originalId is uint id) player.Instance.Ground.Restore(id, ground, origin.By, origin.Shared, held);
-            else player.Instance.Ground.Add(ground, player);
+            else player.Instance.Ground.Add(ground, player, shared: true, justDropped: false);
             throw;
         }
     }

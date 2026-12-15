@@ -60,8 +60,10 @@ public static partial class Game
         bool life = ReservesLifeInstead(player, gem, curse, Get, ConvertedMineBaseReservation(skills, gem));
         string resource = life ? "life" : "mana";
         // Global efficiency is already in Pools. Add skill-local/support and family modifiers only.
-        int efficiency = Own(Stat.BaseReservationEfficiencyPlusPct) + Own(Stat.ReservationEfficiencyPlusPct)
-            + Own(Stat.Of($"base_{resource}_reservation_efficiency_+%")) + Own(Stat.Of($"{resource}_reservation_efficiency_+%"));
+        long efficiency = (long)Own(Stat.BaseReservationEfficiencyPlusPct) + Own(Stat.ReservationEfficiencyPlusPct)
+            + Own(Stat.Of($"base_{resource}_reservation_efficiency_+%")) + Own(Stat.Of($"{resource}_reservation_efficiency_+%"))
+            - 2L * Own(Stat.ReservationEfficiencyMinus2PctPer1);
+        if (!life) efficiency -= 2L * Own(Stat.ManaReservationEfficiencyMinus2PctPer1);
         string effect = AuraCatalog.Family(skills.EffectId(gem.Effect) ?? "");
         string name = ReservationStatName(effect);
         if (!life)
@@ -78,13 +80,14 @@ public static partial class Game
                     - 2 * Get(Stat.SpellslingerManaReservationEfficiencyMinus2PctPer1);
             if (curse) efficiency += Get(Stat.CurseAuraSkillsManaReservationEfficiencyPlusPct)
                 - 2 * Get(Stat.CurseAuraSkillsManaReservationEfficiencyMinus2PctPer1);
-            int mineEfficiency = Get(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines);
+            long mineEfficiency = (long)Get(Stat.ManaReservationEfficiencyPlusPctForSkillsThatThrowMines)
+                - 2L * Get(Stat.ManaReservationEfficiencyMinus2PctPer1ForSkillsThatThrowMines);
             if (mineEfficiency != 0 && PlacedKind(gem).Mine)
-                efficiency = ActorScale.Saturate((long)efficiency + mineEfficiency);
+                efficiency += mineEfficiency;
         }
         if (!life && AuraCatalog.IsStance(effect)) efficiency += Get(Stat.StanceSkillsManaReservationEfficiencyPlusPct);
         if (curse) efficiency += Get(Stat.CurseAuraSkillsReservationEfficiencyPlusPct);
-        return (life, efficiency);
+        return (life, ActorScale.Saturate(efficiency));
     }
 
     public static bool ReservationBudgetFits(Player player) => ReservationBudgetFits(player, player.Placed.All.Values);

@@ -810,7 +810,8 @@ public sealed class MonsterElementalAilments
         [Kind.Chill] = [Stat.ActiveSkillChillAsThoughDamagePlusPctFinal, Stat.UniqueQuiverChillAsThoughDamagePlusPctFinal,
             Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal],
         [Kind.Freeze] = [Stat.FreezeAsThoughDealtDamagePlusPct, Stat.HelmetModFreezeAsThoughDamagePlusPctFinal,
-            Stat.IceNovaFreezeAsThoughDamagePlusPctFinal, Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal],
+            Stat.IceNovaFreezeAsThoughDamagePlusPctFinal, Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal,
+            Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal],
         [Kind.Shock] = [Stat.SupportPureShockShockAsThoughDamagePlusPctFinal, Stat.ActiveSkillShockAsThoughDamagePlusPctFinal,
             Stat.HelmetModShockAsThoughDamagePlusPctFinal, Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal,
             Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal],
@@ -854,6 +855,7 @@ public sealed class MonsterElementalAilments
         long targetSelf = kind == Kind.Chill
             ? (long)target(Stat.ChillEffectivenessOnSelfPlusPct) + target(Stat.ColdAilmentEffectOnSelfPlusPct)
             : (long)target(Stat.ShockedEffectOnSelfPlusPct) + target(Stat.LightningAilmentEffectOnSelfPlusPct);
+        targetSelf += target(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
         double code = Math.Max(0, 1 + attVirt / 100.0) * Math.Max(0, 1 + rangerMore / 100.0) * Math.Max(0, 1 + targetSelf / 100.0);
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("ailment_effect_modifier", code, EffectModInputs, [attVirt, rangerMore, targetSelf]);
     }
@@ -872,18 +874,32 @@ public sealed class MonsterElementalAilments
 
     public bool Grace { get; set; }
 
-    Effect? Apply(Effect effect, Func<uint, int> attacker, Func<uint, int> target, HitRules rules = default)
+    // Monsters supply raw modifiers. Combine them with the same signs as the player duration stats.
+    internal static int DurationReduction(Func<uint, int> target, uint specific) =>
+        ActorScale.Saturate((long)target(specific) + target(Stat.SelfElementalStatusDurationMinusPct)
+            - target(Stat.BaseAllAilmentDurationOnSelfPlusPct));
+
+    // Bane and Contagion own this chill's duration. Both effects still follow the recipient's expiry rate.
+    public Effect? ChillFromDebuff(double seconds, double now, Func<uint, int> attacker, Func<uint, int> target) =>
+        CannotInflict("chill", attacker) ? null : Apply(
+            new(Kind.Chill, now, now + seconds, BaseWithoutDamage(Kind.Chill, attacker, target))
+            {
+                ColdTaken = attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
+            }, attacker, target, scaleDuration: false);
+
+    Effect? Apply(Effect effect, Func<uint, int> attacker, Func<uint, int> target, HitRules rules = default,
+        bool scaleDuration = true)
     {
         if (Grace) return null;
         var (kind, now) = (effect.Kind, effect.From);
         if (Prevented(kind, now)) return null;
         double seconds = effect.Until - now;
         int buildup = kind == Kind.Freeze && now < freezeBuildupUntil ? freezeBuildupStacks : 0;
-        if (!effect.FixedGroundExpiry && !double.IsPositiveInfinity(seconds))
+        if (scaleDuration && !effect.FixedGroundExpiry && !double.IsPositiveInfinity(seconds))
         {
             double baseSec = seconds;
             int attInc = attacker(Stats[(int)kind].Duration.Value);
-            int selfMinus = target(Stats[(int)kind].SelfDuration.Value);
+            int selfMinus = DurationReduction(target, Stats[(int)kind].SelfDuration.Value);
             seconds = baseSec * Math.Max(0, 1 + (attInc - (double)selfMinus + (double)freezeBuildupDurationIncrease * buildup) / 100);
             if (Quantities.HasOverrides)
                 seconds = Quantities.OfDouble("ailment_scaled_duration", seconds, ScaledDurationInputs, [baseSec, attInc, selfMinus, freezeBuildupDurationIncrease, buildup]);
@@ -909,7 +925,8 @@ public sealed class MonsterElementalAilments
             effect = effect with { FreezeDamageTakenPct = rules.Freeze.DamageTakenPct };
             if (rules.Freeze.ThawChillMagnitude > 0 && !CannotInflict("chill", attacker) && !Immune(Kind.Chill, target))
             {
-                int chillInc = attacker(Stat.VirtualChillDurationPlusPct), chillSelf = target(Stat.BaseSelfChillDurationMinusPct);
+                int chillInc = attacker(Stat.VirtualChillDurationPlusPct);
+                int chillSelf = DurationReduction(target, Stat.BaseSelfChillDurationMinusPct);
                 double thawSec = ChillBaseSeconds * Math.Max(0, 1 + (chillInc - (double)chillSelf) / 100);
                 if (Quantities.HasOverrides) thawSec = Quantities.OfDouble("ailment_thaw_chill_duration", thawSec, ThawChillInputs, [chillInc, chillSelf]);
                 effect = effect with

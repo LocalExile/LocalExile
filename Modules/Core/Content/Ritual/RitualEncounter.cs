@@ -1038,6 +1038,7 @@ public sealed class RitualEncounter
         var (x, y) = player.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? player.Layout.Near(at) : at;
         var ground = new WorldItemObject(x, y, item);
         uint id = player.Instance.Ground.Add(ground, player, shared: false);
+        if (id == 0) return;
         await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
             $"0x02bb Blood-filled Vessel 0x{id:x} from {source} at ({x}, {y})", wake: true, awaitBirth: false);
     }
