@@ -79,10 +79,15 @@ Leaving or dying during a started trial forfeits that challenger's rewards; surv
 
 The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
-uses 0xffffffff. In `0x016f`, a selection other than 0xff locks subsequent choices in this area. Only a forced
+uses 0xffffffff. Both inventories are created once and updated with `0x00bf` diffs as rounds change; teardown
+clears their items with diffs. In `0x016f`, a selection other than 0xff locks subsequent choices in this area. Only a forced
 choice should set it. Voluntary votes use `0x0170`.
 The objective bar reads the big-endian float sent in `0x0164` kind 3. The handler at `0x142156ce0`
 writes to instance +0xd7d4, read at `0x14069cd3b`. Clear it for spectators and after the fight.
+`UltimatumRules` (row 114) sub 3 carries one signed byte (`0x141760b30`); retail sends `[0x03, 0x00]` at entry
+and end, never a guessed nonzero value. Wave ends send `0x0163` type 9 with zero. Rune arrows are sent only when
+their cells change; exit sends one empty list. Survival base durations grow by round (10.5 s to 16.8 s over waves
+1-7) before the map time stat. Row 12 (`TimedSurvivalWavesGolems`) uses the elemental Golem population.
 Removing an inventory before its first create throws in the client's `0x141d65a40` path.
 Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
 The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
@@ -525,10 +530,15 @@ Only the owner can spend a charge at the corruption, gem or sacrifice altars.
 Jun's Investigation uses the game's board and choice windows. The 3.29.3d client reads a 187-byte block after
 `0x024a` and four bytes after `0x0248` (target, partner, action, division). The board places four six-byte divisions
 before 14 nine-byte members, three two-byte prisoners at offset 150 and two-bit relationships at offset 161.
+Each division packs its intelligence and leader before bytes +2..+5: Total u16 LE, Count u8, Highest u8; slots keep
+sorted row order across saves and replacements.
 The choice buttons reply with `0x0249` (target, first option, release). The client requests the board with `0x024c`
 and a safehouse with `0x024f` (BetrayalJobs row). The board also needs `0x0252` (five little-endian u32
-access results, including row zero, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
+access results, row zero the -1 sentinel, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
 disabled. `0x0253` returns the one-byte result of the request. Zero means success in both messages.
+Map entry sends `0x0252` automatically plus `0x024e` (u32 BE primary and count, little-endian vector), `0x0250`,
+`0x0251`, and the 40-byte five-record `0x024b` active state (read by `0x1421bad10`; distinct from the 44-byte
+`0x001d` terrain extension); opening the board resends `0x0252` and `0x024b`.
 The map owner's board supplies the roster and receives Atlas equipment upgrades even if a guest
 triggers the fight while the owner is in town. Only the owner decides. A member already imprisoned
 or replaced in another area leaves without another choice or reward.

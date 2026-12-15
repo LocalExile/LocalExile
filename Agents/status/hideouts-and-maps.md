@@ -181,6 +181,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Legion alert, Betrayal board and Ultimatum HUD state sync ([encounters](../docs/game/league-encounters.md)).
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
