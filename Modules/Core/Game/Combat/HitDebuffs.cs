@@ -339,11 +339,14 @@ public static partial class Game
         int offPhasing = (offHand ? weapon : otherWeapon)?.GetValueOrDefault(Stat.LocalChanceToGainPhasingOnHitPct) ?? 0;
         int witherPoisonMin = Math.Max(weapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0,
             otherWeapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0);
-        int alwaysAilments = weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) ?? 0;
+        int alwaysAilments = Math.Max(weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) ?? 0,
+            otherWeapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) ?? 0);
         int intimidate = ActorScale.Saturate((long)(weapon?.GetValueOrDefault(Stat.LocalChanceToIntimidateOnHitPct) ?? 0)
             + (otherWeapon?.GetValueOrDefault(Stat.LocalChanceToIntimidateOnHitPct) ?? 0));
-        int shockAsThough = weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) ?? 0;
-        int freezeAsThough = weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) ?? 0;
+        int shockAsThough = Math.Max(weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) ?? 0,
+            otherWeapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) ?? 0);
+        int freezeAsThough = Math.Max(weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) ?? 0,
+            otherWeapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) ?? 0);
         if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0 && witherPoisonMin <= 0
             && mainPhasing <= 0 && offPhasing <= 0 && alwaysAilments == 0 && shockAsThough == 0 && freezeAsThough == 0
             && intimidate == 0) return skill;
