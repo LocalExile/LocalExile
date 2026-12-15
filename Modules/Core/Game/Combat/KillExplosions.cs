@@ -5,7 +5,9 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
 using DamageConversion = GameServer.Core.World.DamageConversion;
+using DamageModel = GameServer.Core.World.DamageModel;
 using DamagePacket = GameServer.Core.World.DamagePacket;
+using DamageRange = GameServer.Core.World.DamageRange;
 using DamageType = GameServer.Core.World.DamageType;
 
 public static partial class Game
@@ -168,6 +170,88 @@ public static partial class Game
     internal static HitRollModifiers CorpseExplosionRolls(IReadOnlyDictionary<uint, int> stats) =>
         HitRollsFor(stats) with { AreaHit = true, EnfeebleDamageMorePct = 0 };
 
+    /// <summary>A secondary explosion's critical chance: the skill's own (non-weapon) chance for a skill explosion (0
+    /// for a non-skill one), plus flat added base chance and the global/skill increased and more chance modifiers, then
+    /// the target-state modifiers. Secondary damage is neither an attack nor a spell, so typed attack/spell additions
+    /// are left out.</summary>
+    internal static int SecondaryExplosionCriticalChance(Player player, uint targetId, int baseChancePermyriad,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)
+    {
+        int Player(uint key) => playerStats.GetValueOrDefault(key);
+        int Skill(uint key) => skillStats?.GetValueOrDefault(key) ?? 0;
+        long basis = (long)baseChancePermyriad + Player(Stat.AdditionalBaseCriticalStrikeChance)
+            + Skill(Stat.AdditionalBaseCriticalStrikeChance);
+        long increased = (long)Player(Stat.CriticalStrikeChancePlusPct) + Skill(Stat.CriticalStrikeChancePlusPct);
+        int chance = CriticalChanceFinal.Project(basis, increased, Player, Skill);
+        return CriticalChanceOn(player, targetId, chance, null);
+    }
+
+    internal static bool RollSecondaryExplosionCritical(Player player, uint targetId, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
+        int baseChancePermyriad, double now)
+    {
+        if (!CanCritTarget(target, playerStats, now) || CriticalProhibitedBy(playerStats, attack: false, own: skillStats))
+            return false;
+        return RollSecondaryCriticalStrike(player, SecondaryExplosionCriticalChance(player, targetId,
+            baseChancePermyriad, playerStats, skillStats), playerStats, skillStats);
+    }
+
+    /// <summary>The outgoing rolls for one secondary explosion target: damage multipliers, double/triple damage,
+    /// per-hit area chance, chaos gain and per-type luck, then strike-damage rules. The packet's ranges are rolled
+    /// once here; mitigation follows.</summary>
+    internal static DamagePacket RollSecondaryExplosionDamage(HitRollModifiers rolls, DamagePacket packet,
+        SpawnedMonster target, bool critical, double now, Random random,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)
+    {
+        var contact = rolls.Against(target, now).ForCriticalStrike(critical, playerStats, skillStats)
+            .RollOutgoingHit(packet, random);
+        return HitRollModifiers.ApplyStrikeDamage(contact, critical, playerStats);
+    }
+
+    /// <summary>The ignite a secondary explosion hit can inflict from its raw packet and conversion, using the same
+    /// ailment panel the shared explosions use.</summary>
+    internal static MonsterIgnites.Settings SecondaryExplosionIgniteSettings(Player player, DamagePacket raw,
+        DamageConversion conversion, Func<uint, int> get, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats = null)
+    {
+        var rows = AilmentPanelStats.Ignite(new("secondary", Spell: false), raw, conversion, get, 0);
+        return WithIgniteSpread(IgniteSettingsFrom(rows, "secondary", get, player),
+            playerStats, skillStats, spell: false, hand: "secondary");
+    }
+
+    /// <summary>Applies a secondary explosion hit's on-hit effects (elemental ailments, poison, blind, curses, marks,
+    /// exposure, wither, taunt and the other shared on-hit hooks) with the player/skill ownership flags.</summary>
+    internal static void ApplySecondaryExplosionOnHitLocked(Player player, uint targetId, SpawnedMonster target,
+        DamagePacket mitigated, bool critical, int criticalMultiplier,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
+        int sourceEffect, bool playerOwned, (int X, int Y) at, double now, Random random,
+        MonsterPoisons.Settings poison, BlindHitInput blind,
+        bool playerHit = true, bool playerAilmentOwned = true)
+    {
+        AilmentsOnHitLocked(player, targetId, target, mitigated, spell: false, critical, criticalMultiplier,
+            playerStats, skillStats, now, random, sourceEffect: sourceEffect, poison: poison, blind: blind,
+            hitOrigin: at, playerHit: playerHit && playerOwned, playerAilmentOwned: playerAilmentOwned && playerOwned,
+            areaHit: true, secondaryHit: true);
+    }
+
+    internal static void SecondaryExplosionIgnite(Player player, uint targetId, SpawnedMonster target,
+        MonsterIgnites.Settings settings, DamagePacket hitPacket, bool critical, double now,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats, bool playerOwned)
+    {
+        if (settings.Seconds <= 0 || !settings.CanIgnite(hitPacket)) return;
+        IgniteOnHitLocked(player, targetId, target, settings, critical, now, default(AttackAilmentGains), out _,
+            playerIgnite: playerOwned, ownIgnite: playerOwned, playerStats: playerStats, skillStats: skillStats);
+    }
+
+    internal static StunHit SecondaryExplosionStun(Player player, int sourceEffect, SpawnedMonster target,
+        int damage, DamagePacket mitigated, bool critical, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, uint lifeBefore, bool playerOwned)
+    {
+        var stun = OwnerStun(player, sourceEffect, target, damage, mitigated, melee: false, spell: false, critical,
+            playerStats, skillStats, lifeBefore, localStunReduction: 0, weaponClass: "");
+        return playerOwned ? stun : stun with { Owner = null };
+    }
+
     sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,
         IReadOnlyDictionary<uint, int> Skill, bool PlayerOwned, ushort? SkillId = null);
 
@@ -194,8 +278,9 @@ public static partial class Game
     static void ReleaseSkillCorpseExplosion(ProjectileSession session, uint corpseId, SpawnedMonster corpse,
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
-        Cull cull = default, LeechSources? leech = null,
-        MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true)
+        Cull? cull = null, LeechSources? leech = null,
+        MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true,
+        DamageConversion? conversion = null, int baseCriticalChance = 0, double ailmentMore = 1)
     {
         var player = session.Player;
         if (consumeCorpse && !corpse.CorpseConsumed)
@@ -206,61 +291,106 @@ public static partial class Game
                 $"{skill} consumes corpse", remove: true);
         }
         var packet = resolveHit(basis);
-        var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
+        var ownerStats = source?.Caster ?? playerStats;
+        int Get(uint key) => ActorScale.Add(key, ownerStats.GetValueOrDefault(key),
+            source?.Skill.GetValueOrDefault(key) ?? 0);
+        var rolls = CorpseExplosionRolls(ownerStats);
+        if (source is not null) rolls = rolls.ForSkill(source.Skill.GetValueOrDefault, spell: false);
+        var conversionUse = conversion ?? DamageStats.Conversion(ownerStats, Stats, attack: null);
+        var blind = BlindHitInput.CaptureSecondary(ownerStats, source?.Skill);
+        bool canPoison = CanPoisonWithSecondaryExplosion(Get);
         var rng = AreaRng(player);
-        var rolls = source is null ? default : HitRollsFor(source.Caster).ForSkill(source.Skill.GetValueOrDefault, spell: false);
-        var blind = source is null ? default : BlindHitInput.CaptureSecondary(source.Caster, source.Skill);
+        bool lowestElemental = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
+        int witherElementalPerStack = Get(Stat.EnemiesWitheredByYouTakePlusPctIncreasedElementalDamageFromYourHits);
+        bool hitOwned = source?.PlayerOwned ?? playerOwned;
+        MonsterPoisons.Settings? poisonBase = null;
+        MonsterIgnites.Settings? igniteBase = null;
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
             var added = PoachersAddedPhysical(enemy, now);
-            var contact = added.IsZero ? hitRolls.WithPerHitChances(packet, rng)
-                : hitRolls.RollWithExtraRolls(resolveHit(basis.Add(DamageType.Physical, added)), rng, 0);
-            bool invert = false;
+            var rawBasis = added.IsZero ? basis : basis.Add(DamageType.Physical, added.Normalized.NonNegative);
+            var contact = added.IsZero ? packet : resolveHit(rawBasis);
+            bool critical = RollSecondaryExplosionCritical(player, id, enemy, ownerStats, source?.Skill,
+                baseCriticalChance, now);
             if (source is not null)
             {
                 int hypothermia = source.Skill.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
                 if (hypothermia != 0 && enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
                     contact = contact.Scale(Math.Max(0, 1 + hypothermia / 100.0));
-                contact = rolls.Against(enemy, now).ApplyDamageMultiplier(contact, rng);
-                invert = rolls.InvertsResistance(rng, source.Skill.GetValueOrDefault(
-                    Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
             }
+            contact = RollSecondaryExplosionDamage(rolls, contact, enemy, critical, now, rng, ownerStats, source?.Skill);
+            bool invert = source is null ? rolls.InvertsResistance(rng)
+                : rolls.InvertsResistance(rng, source.Skill.GetValueOrDefault(
+                    Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance));
             var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration),
-                cannotPenetrate, invertElemental: invert);
-            int damage = MonsterTakesMitigated(enemy, resisted, false, now);
+                cannotPenetrate, lowestElemental, invertElemental: invert);
+            int witheredElemental = WitheredElementalHitTaken(enemy, player.Id, now, witherElementalPerStack);
+            uint lifeBefore = enemy.Life;
+            int damage = MonsterTakesMitigated(enemy, resisted, false, now, random: rng,
+                additionalElementalTakenPct: witheredElemental);
+            int criticalMultiplier = 100;
+            if (critical)
+            {
+                int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
+                    + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), ownerStats, source?.Skill);
+                criticalMultiplier = CriticalMultiplierOn(enemy, multiplier, now, ownerStats, source?.Skill);
+                damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
+            }
+            var taken = new HitTakenRules(0, witheredElemental, false);
+            int chaosDamage = MonsterHitChaosDamage(enemy, resisted, false, now, damage, taken);
             bool resonance = source is { PlayerOwned: true, SkillId: not null }
                 && (ElementalResonance.Supports(source.Skill) || UnholyResonance.Supports(source.Skill));
             uint shieldBefore = resonance ? MonsterEnergyShieldOf(enemy).Current : 0;
-            uint lifeBefore = enemy.Life;
             void LeechFromHit() => LeechOnHitTargetLocked(player, enemy,
-                MonsterTakenComponents(enemy, resisted, spell: false, now, default), damage, leech!, id);
-            if (ApplyTypedMonsterHitLocked(player, enemy, damage,
-                MonsterHitChaosDamage(enemy, resisted, spell: false, now, damage), allyAt: at, cull: cull,
-                onAccepted: leech is null ? null : LeechFromHit) is not { } hit)
+                MonsterTakenComponents(enemy, resisted, spell: false, now, taken), damage, leech!, id, critical: critical);
+            var targetCull = cull
+                ?? Cull.Of(hitOwned ? ownerStats : null, source?.Skill, critical, spell: false, weaponHit: false);
+            if (ApplyTypedMonsterHitLocked(player, enemy, damage, chaosDamage,
+                allyAt: at, cull: targetCull, critical: critical, onAccepted: leech is null ? null : LeechFromHit,
+                playerStats: hitOwned ? ownerStats : null, breakdown: resisted) is not { } hit)
                 continue;
-            if (source is not null && damage > 0)
+            ushort stunMs = 0;
+            MonsterIgnites.Settings targetIgnite = default;
+            if (damage > 0)
             {
-                if (resonance && (hit.Life < lifeBefore || MonsterEnergyShieldOf(enemy).Current < shieldBefore))
-                    RecordResonanceHitLocked(player, enemy, source.Skill, contact, now);
-                if (source.PlayerOwned && source.SkillId is { } skillId)
-                    CrueltyOnHitLocked(player, skillId, damage, lifeBefore, enemy.MaxLife, source.Skill, now);
-                var targetAt = enemy.Walk.Position(now);
-                ushort stunMs = 0;
+                if (source is not null)
+                {
+                    if (resonance && (hit.Life < lifeBefore || MonsterEnergyShieldOf(enemy).Current < shieldBefore))
+                        RecordResonanceHitLocked(player, enemy, source.Skill, contact, now);
+                    if (source.PlayerOwned && source.SkillId is { } skillId)
+                        CrueltyOnHitLocked(player, skillId, damage, lifeBefore, enemy.MaxLife, source.Skill, now);
+                }
                 if (hit.Life > 0)
                 {
-                    AilmentsOnHitLocked(player, id, enemy, resisted, spell: false, critical: false, 100,
-                        source.Caster, source.Skill, now, rng, sourceEffect: -1, blind: blind,
-                        hitOrigin: at, playerHit: source.PlayerOwned, playerAilmentOwned: source.PlayerOwned);
-                    var stun = OwnerStun(player, source.Effect, enemy, damage, resisted, melee: false, spell: false,
-                        critical: false, source.Caster, source.Skill, lifeBefore, localStunReduction: 0, weaponClass: "");
-                    if (!source.PlayerOwned) stun = stun with { Owner = null };
+                    var poison = default(MonsterPoisons.Settings);
+                    if (canPoison)
+                    {
+                        poison = added.IsZero
+                            ? poisonBase ??= SecondaryExplosionPoison(player, basis, conversionUse, Get)
+                            : SecondaryExplosionPoison(player, rawBasis, conversionUse, Get);
+                        if (ailmentMore != 1) poison = poison.ScaleDamage(ailmentMore);
+                    }
+                    targetIgnite = ignite.Seconds > 0 ? ignite
+                        : added.IsZero
+                            ? igniteBase ??= SecondaryExplosionIgniteSettings(player, basis, conversionUse, Get,
+                                ownerStats, source?.Skill)
+                            : SecondaryExplosionIgniteSettings(player, rawBasis, conversionUse, Get,
+                                ownerStats, source?.Skill);
+                    if (ignite.Seconds <= 0 && ailmentMore != 1 && targetIgnite.Seconds > 0)
+                        targetIgnite = targetIgnite.ScaleDamage(ailmentMore);
+                    ApplySecondaryExplosionOnHitLocked(player, id, enemy, resisted, critical, criticalMultiplier,
+                        ownerStats, source?.Skill, -1, hitOwned, at, now, rng, poison, blind,
+                        playerHit: hitOwned, playerAilmentOwned: hitOwned);
+                    var stun = SecondaryExplosionStun(player, source?.Effect ?? -1, enemy, damage, resisted, critical,
+                        ownerStats, source?.Skill, lifeBefore, hitOwned);
                     stunMs = RollActionHitRecoveryLocked(player, id, enemy, stun, now, rng);
                 }
                 if (enemy.NativeKnockbackPending is not null || stunMs > 0 || hit.Life == 0)
                 {
-                    ushort flags = (ushort)(MonsterHitFlags(blocked: false, critical: false)
+                    var targetAt = enemy.Walk.Position(now);
+                    ushort flags = (ushort)(MonsterHitFlags(blocked: false, critical: critical)
                         | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
                         | (hit.Life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
                     byte kind = 3, angle = HitAngle(targetAt.X - at.X, targetAt.Y - at.Y);
@@ -275,10 +405,10 @@ public static partial class Game
             if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
                 $"{skill} corpse explosion target=0x{id:x} damage={damage} life={hit.Life}/{enemy.MaxLife}");
-            if (!enemy.Dead && damage > 0 && ignite.Seconds > 0)
-                IgniteOnHitLocked(session, id, enemy, ignite, critical: false, now, default(AttackAilmentGains),
-                    playerIgnite: playerOwned, ownIgnite: playerOwned);
-            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: playerOwned);
+            if (hit.Life > 0 && damage > 0 && targetIgnite.Seconds > 0)
+                SecondaryExplosionIgnite(player, id, enemy, targetIgnite, contact, critical, now,
+                    ownerStats, source?.Skill, hitOwned);
+            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: hitOwned);
             if (enemy.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, enemy));
         }
     }
@@ -403,12 +533,12 @@ public static partial class Game
             {
                 double at = ProjectileWorldTime(player);
                 var conversion = DamageStats.Conversion(stats, Stats, attack: null);
-                DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, stats.GetValueOrDefault,
-                    conversion, spell: false, area: true, secondary: true);
-                ReleaseSkillCorpseExplosion(session, id, corpse, aim, at, radius, DamagePacket.Of(DamageType.Chaos, raw, raw),
-                    Resolve, stats, Penetration.Of(stats, Stats, attack: false), stats.GetValueOrDefault(Stat.CannotPenetrateOrIgnoreElementalResistances),
-                    "Explosive Toad", source: new(effect, stats, own, true), cull: Cull.Of(stats, own, critical: false, spell: false),
-                    leech: SecondaryHitLeechSources(stats, own), consumeCorpse: false);
+                var damage = new WarcryCorpseDamage(stats.GetValueOrDefault, conversion, null, reusePhysicalOrigin: false);
+                var basis = damage.Raw(DamageType.Chaos, new DamageRange(raw, raw));
+                ReleaseSkillCorpseExplosion(session, id, corpse, aim, at, radius, basis,
+                    damage.Resolve, stats, Penetration.Of(stats, Stats, attack: false), stats.GetValueOrDefault(Stat.CannotPenetrateOrIgnoreElementalResistances),
+                    "Explosive Toad", source: new(effect, stats, own, true),
+                    leech: SecondaryHitLeechSources(stats, own), consumeCorpse: false, conversion: conversion);
                 if (TakeExplosionArt(player, at))
                     QueueUtilityEffect(player, aim, ChaosExplosionAo, ArtMs(ChaosExplosionAo) / 1000d, "Explosive Toad",
                         scale: AreaArtScale(radius, ChaosExplosionAo));

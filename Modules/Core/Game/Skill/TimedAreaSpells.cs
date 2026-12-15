@@ -170,46 +170,13 @@ public static partial class Game
                     return;
                 }
 
-                bool scavenging = effect == "DetonateDeadAltX";
-                bool vaal = effect == "VaalDetonateDead";
-                bool chaining = effect == "DetonateDeadAltY";
-                int limit = vaal ? 22 : chaining ? DetonateDeadChainLimit : effect == "DetonateDead"
-                    ? DetonateDeadCorpseCount(source.Stats, CharacterPlayerStats(Player)) : 1;
-                int radius = SkillRadius(Player, source.Stats, spell: true, gem.Effect);
                 // An explicit target is tied to that corpse. A removed corpse cannot redirect a paid cast.
-                if (target != 0)
-                {
-                    if (Player.Area.Monsters.TryGetValue(target, out var direct) && DetonateDeadUsable(direct, effect))
-                        Detonate(new(target, direct), now, 0);
-                }
-                else
-                    DetonateNearest(now, 0);
-
-                void DetonateNearest(double at, int index)
-                {
-                    var next = PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, at).FirstOrDefault(entry => DetonateDeadUsable(entry.Value, effect));
-                    if (next.Value is not null) Detonate(next, at, index);
-                }
-
-                void Detonate(KeyValuePair<uint, SpawnedMonster> corpse, double at, int index)
-                {
-                    var pos = corpse.Value.Walk.Position(at);
-                    ConsumeSpellCorpse(corpse.Key, corpse.Value, at);
-                    Effect(pos.X, pos.Y, DetonateDeadArt, ProjectileRuntime.Time(.75), radius);
-                    if (!scavenging) Hit(pos, radius, at);
-                    ApplyCorpseExplosion(gem.Id, corpse.Value.MaxLife, pos, radius, at, more: more * beidatMore);
-                    if (index + 1 >= limit || !Current()) return;
-                    if (!vaal && !chaining)
-                    {
-                        DetonateNearest(at, index + 1);
-                        return;
-                    }
-                    double gap = vaal ? .16 + .055 * index : DetonateDeadChainGap(index);
-                    Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(gap), () =>
-                    {
-                        if (Current()) DetonateNearest(ProjectileWorldTime(Player), index + 1);
-                    });
-                }
+                ScheduleDetonateDeadSequence(gem.Id, source, effect, aim, now, CharacterPlayerStats(Player),
+                    playerConsumes: true, Current,
+                    (pos, radius, at) => Hit(pos, radius, at),
+                    (skill, corpse, pos, radius, at) =>
+                        ApplyCorpseExplosion(skill, corpse.MaxLife, pos, radius, at, more: more * beidatMore),
+                    firstTarget: target);
             });
 
             void Hit((int X, int Y) at, int radius, double atTime, double stageMore = 1, int extraCriticalIncrease = 0,

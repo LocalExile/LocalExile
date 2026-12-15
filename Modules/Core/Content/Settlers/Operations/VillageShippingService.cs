@@ -367,7 +367,8 @@ public sealed class VillageShippingService(IOperationsHost host)
         return true;
     }
 
-    /// <summary>C→S <c>0x02ca</c> subtag <c>0x0b</c>: RerollPortQuota (<c>QuotaRerollCost = 15,000</c> gold; rejected if ship en route).</summary>
+    /// <summary>C→S <c>0x02ca</c> subtag <c>0x0b</c>: RerollPortQuota (15,000 gold; blocked by active shipments
+    /// to this port or unclaimed rewards from it).</summary>
     public async Task<bool> HandleRerollPortQuotaAsync(Player player, InstanceVillage.RerollPortQuotaCommand cmd)
     {
         OperationsData.EnsureLoaded();
@@ -380,12 +381,21 @@ public sealed class VillageShippingService(IOperationsHost host)
 
         host.WithTownTransaction(account, league, () =>
         {
-            bool shipEnRoute = host.ReadSnapshot(account, league)?.Ships
-                .Any(s => s.State == ShipStateSailing && s.PortId == cmd.PortRow) ?? false;
-            if (shipEnRoute)
+            var snapshot = host.ReadSnapshot(account, league);
+            if (snapshot is not null)
             {
-                refusal = "Cannot reroll port quotas while a ship is en route to that port.";
-                return;
+                if (snapshot.Ships.Any(s => s.PortId == cmd.PortRow && s.State == ShipStateSailing))
+                {
+                    refusal = "Cannot reroll port quotas while a ship is en route to that port.";
+                    return;
+                }
+                if (snapshot.Ships.Any(s => s.PortId == cmd.PortRow && s.State == ShipStateReturned
+                    && snapshot.RewardItems.Any(r => r.SourceKind == VillageRewardsService.SourceShipping
+                        && r.SourceIndex == s.ShipIndex)))
+                {
+                    refusal = "Cannot reroll Favoured Resources while you have unclaimed rewards from this port.";
+                    return;
+                }
             }
 
             if (!host.TrySpendPlayerOrTreasuryGoldInTransaction(player, OperationsData.QuotaRerollCost, out playerGoldAfter))

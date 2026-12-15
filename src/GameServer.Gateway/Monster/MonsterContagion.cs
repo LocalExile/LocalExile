@@ -73,6 +73,9 @@ public sealed class MonsterContagion
 
     public bool Idle => instances.Count == 0 && Buff is null;
 
+    /// <summary>True after a lethal DoT tick captured the dying Contagion until death spread consumes it.</summary>
+    public bool HasPendingSpread => diedWith is not null;
+
     /// <summary>When the last application ends.</summary>
     public double Until => instances.Count == 0 ? 0 : instances.Max(i => i.Until);
 

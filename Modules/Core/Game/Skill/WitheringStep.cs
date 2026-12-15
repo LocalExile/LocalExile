@@ -40,11 +40,19 @@ public static partial class Game
         player.SkillReadyAt[cooldownKey] = now + state.RemainingSeconds;
     }
 
-    static bool WitheringStepLive(Player player, WitheringStepState state) =>
+    static bool WitheringStepLiveAt(Player player, WitheringStepState state, double now) =>
         state.Active && CurrentGameWork && state.Epoch == player.ProjectileEpoch && ReferenceEquals(state.Rules, CombatLifetime)
         && !player.Closed && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
         && GemSourceLifetimeCurrentLocked(player, state.Skill, state.Effect, state.Source)
-        && ElusiveOf(player).Effect(ResourceEffectsTime(player)) > 0;
+        && ElusiveOf(player).Effect(now) > 0;
+
+    static bool WitheringStepLive(Player player, WitheringStepState state) =>
+        WitheringStepLiveAt(player, state, ResourceEffectsTime(player));
+
+    // Read-only gate at an explicit time (prepare may run before the projectile runtime is advanced).
+    internal static bool CanUseWitheringStepAt(Player player, double now) =>
+        !(WitheringSteps.TryGetValue(player, out var state) && WitheringStepLiveAt(player, state, now))
+        && ElusiveOf(player).Effect(now) <= 0;
 
     internal static bool WitheringStepActiveLocked(Player player, double now)
     {

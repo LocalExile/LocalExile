@@ -107,6 +107,7 @@ public static partial class Game
             readonly MonsterAiCadence cadence;
             readonly double now;
             readonly bool runner;
+            readonly bool traitors;
             readonly bool protectedEntry;
             readonly bool hasRampageWeapons;
             readonly bool crowdedPack;
@@ -115,6 +116,7 @@ public static partial class Game
             double noticeFactor;
             public List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? Askers;
             public List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? DecoyChasers;
+            List<EntityId>? rivalNear;
 
             // The acting player's stealth-reduced notice range, one stat lookup for the whole pass (as before).
             public double NoticeFactor() =>
@@ -125,6 +127,7 @@ public static partial class Game
                 (int X, int Y) playerAt)
             {
                 this.player = player;
+                traitors = MapModsOf(player)?.Get(Stat.MapContainsXAdditionalPacksOnTheirOwnTeam) > 0;
                 this.plan = plan;
                 this.cadence = cadence;
                 this.now = now;
@@ -137,6 +140,55 @@ public static partial class Game
                 noticeFactor = double.NaN;
                 Askers = null;
                 DecoyChasers = null;
+                rivalNear = null;
+            }
+
+            bool AttackRival(uint id, SpawnedMonster m, (int X, int Y) at, double distance)
+            {
+                if (!m.Hostile || m.Attack is not { } attack || attack.Damage.IsZero || attack.Summon is not null) return false;
+                bool traitor = MapScarabPacks.IsTraitor(m.Variety);
+                double best = Math.Min(distance, Math.Max(4, attack.Range) + 2);
+                SpawnedMonster? rival = null;
+                uint target = 0;
+                var area = player.Area;
+                double atNow = now;
+                var sight = player.Layout.Sight;
+                if (area.Driven)
+                {
+                    rivalNear ??= [];
+                    rivalNear.Clear();
+                    area.Grid.Near(at, (int)Math.Ceiling(best) + GameArea.WalkSlack, rivalNear);
+                    for (int i = 0; i < rivalNear.Count; i++)
+                    {
+                        uint otherId = rivalNear[i].Value;
+                        if (otherId == id || !area.Monsters.TryGetValue(otherId, out var other)) continue;
+                        CheckCandidate(otherId, other);
+                    }
+                }
+                else
+                {
+                    foreach (var (otherId, other) in area.Monsters)
+                        if (otherId != id) CheckCandidate(otherId, other);
+                }
+
+                void CheckCandidate(uint otherId, SpawnedMonster other)
+                {
+                    if (other.WorldHidden || !MinionMayTarget(other) || traitor == MapScarabPacks.IsTraitor(other.Variety)) return;
+                    var cell = other.Walk.Position(atNow);
+                    double reach = Dist(at, cell);
+                    if (reach >= best || sight is not null && !GameServer.Core.World.ClientPathfinder.LineBelow(at, cell, sight, 1)) return;
+                    best = reach;
+                    rival = other;
+                    target = otherId;
+                }
+                if (rival is null) return false;
+                var aim = rival.Walk.Position(now);
+                m.BusyUntil = now + Math.Max(.1, attack.Seconds);
+                player.Minions.OutputQueue.Add(new(GameServer.Core.Protocol.Instance.InstanceProtocol.ActionStarted(
+                    id, at.X, at.Y, aim.X, aim.Y, attack.SkillId, m.NextSequence(), player.MonsterOrderFlags,
+                    targetObjectId: target), null, id, m, WorldId: id));
+                ScriptedAllyHitLocked(player, id, m, target, rival, attack, now, AreaRng(player), projectile: attack.Projectile is not null);
+                return true;
             }
 
             public void PlanOne(uint id, SpawnedMonster m)
@@ -185,6 +237,7 @@ public static partial class Game
                 // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),
                 // whatever its speed column says: the client would only hop it to each order's from cell.
                 bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
+                if (traitors && AttackRival(id, m, (mx, my), d)) return;
                 if (PlanMonsterMinionTarget(step, still)) return;
                 var decoyChasers = DecoyChasers;
                 if (PlanMonsterSpecialActions(step, d, action, decoy,

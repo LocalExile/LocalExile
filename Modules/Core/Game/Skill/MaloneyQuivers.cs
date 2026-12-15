@@ -10,16 +10,8 @@ public static partial class Game
 
     static GemSupports.Applied? MaloneySupport(SupportedGem gem) => gem.Supports.FirstOrDefault(IsMaloneySupport);
 
-    static bool MaloneyAttackExecutable(Player player, SupportedGem gem)
-    {
-        if (MaloneySupport(gem) is null) return false;
-        var skills = SkillsFor(player);
-        return skills.IsAttack(gem.Effect) && skills.HasType(gem.Effect, "RangedAttack") && !skills.IsChannelled(gem.Effect)
-            && PlacedKind(gem) is (false, false) && gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0
-            && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
-            && skills.VaalBudget(gem.Effect, gem.Level) is null
-            && TriggerPayloadAvailable(player, gem);
-    }
+    static bool MaloneyAttackExecutable(Player player, ushort skillId, SupportedGem gem) =>
+        TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.MaloneyAttack);
 
     static void QueueMaloneyBowAttack(Player player, (int X, int Y) aim) =>
         QueueMaloneyAttack(player, MaloneyBowAttackChance, aim);
@@ -42,7 +34,7 @@ public static partial class Game
         // The item's support applies to every socket, including gems outside a linked group.
         var attacks = CaptureStoredItemSkills(player, GemSkillEffects(player)
             .Select(s => new LinkedSpell(s.Id, SupportedSkill(player, s.Id)))
-            .Where(s => s.Gem.Host == quiver.Id && MaloneyAttackExecutable(player, s.Gem)));
+            .Where(s => s.Gem.Host == quiver.Id && MaloneyAttackExecutable(player, s.Skill, s.Gem)));
         if (attacks.Length == 0) return;
 
         int epoch = player.ProjectileEpoch;
@@ -52,7 +44,8 @@ public static partial class Game
             if (!CurrentGameWork || !ReferenceEquals(lifetime, CombatLifetime) || !player.ProjectileActive(epoch)
                 || ActiveMainHand(player)?.Type?.Class != "Bow"
                 || ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault()?.Id != quiver.Id) return;
-            ReleaseRotatingStoredItemSpell(player, ProjectilesFor(player), quiver.Id, attacks, "Maloney", aim);
+            ReleaseRotatingStoredItemSpell(player, ProjectilesFor(player), quiver.Id, attacks, "Maloney", aim,
+                sourceFamily: TriggerSourceFamily.MaloneyAttack);
         });
     }
 }

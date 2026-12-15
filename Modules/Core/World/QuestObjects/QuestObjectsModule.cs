@@ -100,6 +100,7 @@ public sealed class QuestObjectsModule : IModule
     public void Load(IModuleContext module)
     {
         QuestobjectsRules.LoadDivineFontData();
+        GameEvents.LethalTrinket.Add(module.Manifest.Id, QuestobjectsRules.LethalTrinket);
         QuestobjectsRules.RegisterCorruptionAltar(module.Manifest.Id);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) => npc.Id is
             "Metadata/NPC/Act2/HelenaTown" or "Metadata/NPC/Act7/Helena" or "Metadata/NPC/Missions/HelenaClaim"

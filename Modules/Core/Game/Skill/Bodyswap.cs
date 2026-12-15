@@ -174,6 +174,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         int radius = CorpseBodyswapRadius(player, device.Effect, device.Own, target.Corpse, device.Offense?.Caster);
         PlacedActionRecords(bytes, device.Id, from, to, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Id);
+        RelocatePlaced(player, device, to);
         bytes.World(device.Id, InstanceProtocol.Teleport(device.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ));
         if (target.Corpse) session.ConsumeSpellCorpse(target.Id, target.Monster, now, playerConsumes: false);
         placement.Apply(player, from, radius, now);

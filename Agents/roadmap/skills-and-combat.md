@@ -16,6 +16,17 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Predictive rain can outlast mana exhaustion.
 
 - Verify passive summon retirement on refund and competing spectral companion sources at the family limit.
+- **Skill synergy follow-ups:** live-verify trigger release paths (Hextouch, Mark on Hit, Vixen's Entrapment, Eternal
+  Apple, Snipe, announced/socketed Flame Dash 0x02c8 and Frostblink recovery), Vaal/movement proxy packets and
+  temporary-aura party propagation; add dedicated Vaal projectile special-shape proxy wrappers (Vaal Fireball,
+  Spark, Lightning Arrow, Power Siphon), Withering Step spell-totem Elusive/Phasing proxy state, Earthbreaker Vaal
+  slam recipes, and checks for proxy corpse/Cremation/Dark Bargain behavior; record Infernal Cry wave-delay policy.
+- **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,
+  supports, Vaal/movement proxies or refusal policies land; live-verify the new proxy/trigger packet recipes.
+- **Trigger cleanup:** route trap hexes, Lioneye's Paws and Triggered Starfall through the registry and deduplicate
+  capability lists across SkillExecutionContexts and PlacedSkills.
+- **Fidelity queue:** rank the 55 approximation/parity caveats by support/synergy impact, then player-facing
+  damage/geometry/timing, then art polish.
 
 - Verify minion and owner damage with both transfer rates while crossing a five-Dexterity boundary.
 
@@ -119,7 +130,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Passive enemy auras other than the implemented ones (the Occultist's) need consumers for their stats first (§10e).
 - **Start:** the auras' 3D effects (BuffVisuals EPKs of the `IsSkillBuff` rows do not render, unlike Righteous Fire's);
   enemy aura executors, the other Vaal auras and unsupported conditional effects.
-  Vaal auras: allies do not receive them.
+  Verify temporary Vaal aura sharing and flags, and the other Vaal auras.
   Verify the herald combat matrix, retail Virulence decay, trap and mine payloads beyond Frost Shield and
   Sigil of Power, and the skill-bar indicator's buff association (0x1c1 bit3) live.
 - **Done when:** the standard auras reserve correctly, their effects match PoB, and the character panel and HUD show

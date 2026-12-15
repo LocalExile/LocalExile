@@ -858,7 +858,7 @@ public static partial class Game
         if (state.RavenousCorpse is { } food)
             return CompleteSupportedUse(await RepeatSummonCast(player, skillId, state.RecoveryGeneration, state.TotemPlacementCurrent, triggered: false,
                 () => Task.FromResult(ReleaseRavenous(player, skillId, food, state.TotemPlacementCurrent))));
-        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == AfflictionEffect)
+        if (gem.Name is not null && !IsTotemSkill(player, skillId) && SkillsFor(player).EffectId(gem.Effect) == AfflictionEffect)
             return CompleteSupportedUse(await RepeatSummonCast(player, skillId, state.RecoveryGeneration, state.TotemPlacementCurrent, triggered: false,
                 () => Task.FromResult(ReleaseAffliction(player, SupportedSkill(player, skillId), state.To, state.TotemPlacementCurrent))));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ShaperMemoryEffect)
@@ -875,7 +875,7 @@ public static partial class Game
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && SummonData.Find(SkillsFor(player).EffectId(gem.Effect)) is { } summon)
             return await CastSummon(player, skillId, summon, state.To, state.TargetId, state.RecoveryGeneration, state.TotemPlacementCurrent,
                 plannedCorpse: state.PlannedCorpse);
-        if (gem.Name is not null && IsDesecrateEffect(SkillsFor(player).EffectId(gem.Effect)))
+        if (gem.Name is not null && !IsTotemSkill(player, skillId) && IsDesecrateEffect(SkillsFor(player).EffectId(gem.Effect)))
             return CompleteSupportedUse(await Desecrate(player, skillId, state.To, state.Current));
         if (gem.Name is not null && IsTotemSkill(player, skillId)
             && TotemVariety(player, gem.Effect, SupportedSkill(player, skillId).Stats) is { } totem)

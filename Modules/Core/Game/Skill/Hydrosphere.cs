@@ -30,7 +30,8 @@ public static partial class Game
             && SupportedSkill(player, skill) is { RequirementsMet: true } source && source.WornGrant == grant
             && SameTriggerSource(supported, source);
         if (aim == default) aim = player.Walk.Position(now);
-        TryReleaseAutomaticPayload(player, session, skill, supported, null, aim, Current, now, "Winter Orb Hydrosphere", out _);
+        TryReleaseAutomaticPayload(player, session, skill, supported, null, aim, Current, now, "Winter Orb Hydrosphere", out _,
+            family: TriggerSourceFamily.ItemGrant);
     }
 
     static SupportedGem HydroDamageSource(SupportedGem source, int cold, int lightning) => source with

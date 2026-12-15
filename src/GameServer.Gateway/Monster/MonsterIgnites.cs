@@ -36,6 +36,7 @@ public sealed class MonsterIgnites
         bool OnlyFromCrit = false)
     {
         public int AggravateOlderThanMs { get; init; }
+        public int RuptureTimePassedPercent { get; init; } = MonsterRuptures.DefaultTimePassedPercent;
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         /// <summary>Whether a hit of <paramref name="hit"/> (rolled, before mitigation) can ignite: its fire damage, or any
