@@ -312,10 +312,12 @@ public static partial class Game
             if (Reachable(pos)) { seenIds.Add(comp.EntityId); unlinked.Add(new(comp.EntityId, pos)); }
         }
 
-        if (playerStats.GetValueOrDefault(Stat.LinkSkillsCanTargetMinions) != 0)
+        bool allMinions = playerStats.GetValueOrDefault(Stat.LinkSkillsCanTargetMinions) != 0;
+        if (allMinions || playerStats.GetValueOrDefault(Stat.LinkSkillsCanTargetAnimateGuardian) != 0)
         {
             foreach (var m in player.Minions.All)
             {
+                if (!allMinions && m.Kind != "AnimatedGuardian") continue;
                 if (player.Links.On(m.Id) is not null || ContainsId(seenIds, m.Id)) continue;
                 if (!LinkTargetAliveLocked(player, m) || m.Monster.Invulnerable
                     || m.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
