@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -427,6 +428,8 @@ public static partial class Game
                 hit.Target.EntityId, orderedAim: aim));
     }
 
+    static readonly RuleTable<ActiveCompanion, Queue<(double At, int Fire)>> CompanionFireHits = new();
+
     /// <summary>Applies an enemy melee, area, or projectile hit to the player's active companion, delegating final
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     static double CompanionArmour(MonsterModEffects effects) =>
@@ -458,6 +461,15 @@ public static partial class Game
         {
             block = protBlock;
             maxBlock = protMax;
+        }
+        var fireHits = m.Effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently] != 0
+            ? CompanionFireHits.GetOrCreateValue(comp) : null;
+        if (fireHits is not null)
+        {
+            while (fireHits.TryPeek(out var prior) && prior.At <= now - 4) fireHits.Dequeue();
+            if (!attack.Spell)
+                block = ActorScale.Saturate((long)block + fireHits.Sum(hit => (long)hit.Fire) / 200
+                    * m.Effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently]);
         }
         if (!attack.Spell && m.Effects[Stat.CannotBlockAttacks] != 0) block = 0;
         long blockLuck = (long)m.Effects[Stat.BaseBlockLuck]
@@ -591,6 +603,11 @@ public static partial class Game
         }
         if (finalDamage > 0)
         {
+            if (fireHits is not null && source.Hostile && mitigated[DamageType.Fire].Min > 0)
+            {
+                int fire = (int)Math.Clamp(Math.Round(finalDamage * (mitigated[DamageType.Fire].Min / (nonChaosTotal + chaosTotal))), 0, finalDamage);
+                if (fire > 0) fireHits.Enqueue((now, fire));
+            }
             bool chaosBypasses = m.Effects[Stat.KeystoneChaosInoculation] == 0
                 && m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
                 && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
