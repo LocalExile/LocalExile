@@ -428,9 +428,6 @@ public static partial class Game
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         ApplyMapDropTransforms(mapMods, player, drops, rng);
-        if (award && modded is not { Cancel: true } && player.Layout.Id == KaruiFortressArea && m.Variety?.Id == KaruiTattooLeader
-            && KaruiTattooReward(player, rng) is { } tattoo)
-            drops.Add(tattoo);
         var stacked = ItemDrops.Stacked(mapMods?.Get(Stat.MapNonUniqueEquipmentDropsAsSellPrice) > 0
             ? EquipmentSellPriceDrops(player, drops)
             : drops);
@@ -462,25 +459,6 @@ public static partial class Game
                 if (catalog.ByHash(reward.TypeHash) is { Supported: true, Class: "StackableCurrency" } currency)
                     yield return new ItemDrops.Drop(reward, currency);
         }
-    }
-
-    const string KaruiFortressArea = "2_6_5";
-    const string KaruiTattooPack = "ancestral-standalone-tukohama-island";
-    const string KaruiTattooLeader = "Metadata/Monsters/LeagueAncestral/AncestralJadecasterStandaloneIsland";
-    const string KaruiTattooRewardKey = "campaign.karuiFortressTattoo";
-
-    static ItemDrops.Drop? KaruiTattooReward(Player player, Random rng)
-    {
-        if (CharacterSaves.ModuleData(CharacterName(player), KaruiTattooRewardKey) is not null) return null;
-        var items = ItemsFor(player);
-        var available = TattooCatalogue.All
-            .Where(e => !e.DropDisabled && !e.EventOnly && e.Name.StartsWith("Tattoo of the ", StringComparison.Ordinal))
-            .Select(e => items.Find(e.Id)).OfType<ItemCatalog.BaseType>().Where(b => b.Supported).ToArray();
-        if (available.Length == 0
-            || !CharacterSaves.ChangeModuleData(CharacterName(player), KaruiTattooRewardKey, old => old is null ? "1" : null))
-            return null;
-        var type = available[rng.Next(available.Length)];
-        return new(ItemCatalog.Create(type) with { StackSize = 1 }, type);
     }
 
     static void FullyLinkDrops(List<ItemDrops.Drop> drops)
