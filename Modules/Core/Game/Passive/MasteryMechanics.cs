@@ -301,6 +301,12 @@ public static partial class Game
                 Add(Stat.VirulentArrowAdditionalSporesAtMaxStages, raw.GetValueOrDefault(Stat.VirulentArrowAdditionalSporesAtMaxStages));
                 Add(Stat.VirulentArrowChanceToPoisonPctPerStage, raw.GetValueOrDefault(Stat.VirulentArrowChanceToPoisonPctPerStage));
             }
+            if (skills.RequiresShield(effect))
+            {
+                long perBlock = Read(Stat.DamagePlusPctWithShieldSkillsPer2PctAttackBlock);
+                int block = Math.Max(0, Math.Min(player.Pools.BlockChance, player.Pools.BlockChanceMax));
+                Add(Stat.DamagePlusPct, Read(Stat.DamagePlusPctWithShieldSkills) + perBlock * (block / 2));
+            }
             if (Read(Stat.ScorchOnCriticalStrikeWithFireSkills) != 0 && skills.HasType(effect, "Fire"))
                 own[Stat.ScorchOnCriticalStrike] = 1;
             if (Read(Stat.FrostburnOnCriticalStrikeWithColdSkills) != 0 && skills.HasType(effect, "Cold"))

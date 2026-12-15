@@ -906,6 +906,8 @@ public static partial class Game
         long speed = 0;
         foreach (var (type, stat) in SkillTypeSpeeds)
             if (Get(stat) is long value and not 0 && skills.HasType(effect, type)) speed += value;
+        if (Get(Stat.AttackAndCastSpeedPlusPctWithShieldSkills) is long shield and not 0 && skills.RequiresShield(effect))
+            speed += shield;
         if (Get(Stat.AttackAndCastSpeedPlusPctWithChannellingSkills) is long channel and not 0 && skills.IsChannelled(effect))
             speed += channel;
         if (Get(Stat.AttackAndCastSpeedPlusPctWithElementalSkills) is long elemental and not 0
