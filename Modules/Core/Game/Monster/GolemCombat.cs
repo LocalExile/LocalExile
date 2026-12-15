@@ -821,11 +821,14 @@ public static partial class Game
         }
         if (a.Effect == 5908)
         {
+            double duration = SkillDurationModifiers.Seconds(GolemStat(a.Stats, Stat.BaseSkillEffectDuration),
+                _ => 0, key => GolemStat(a.Stats, key) + GolemStat(g.Own, key), DurationKinds(player, a.Effect));
+            if (duration <= 0) return;
             uint obj = player.TakeObjectId();
             var orb = new EffectObject(action.Aim.X, action.Aim.Y, "Metadata/Effects/Spells/monsters_effects/lightning_elemental/orb/orb.ao");
             player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(obj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), orb.Blob()), "lightning golem orb", WorldId: obj, CreatesObject: true));
             player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(obj), null, WorldId: obj));
-            var discharge = new GolemState.Hazard(a.Effect, action.Aim, now + 8, 40, 0, DamageType.Lightning) { LastAt = now, Object = obj };
+            var discharge = new GolemState.Hazard(a.Effect, action.Aim, now + duration, 40, 0, DamageType.Lightning) { LastAt = now, Object = obj };
             if (a.RepeatCriticalRoll.HasValue) LightningOrbEchoes.Add(discharge, a);
             g.Hazards.Add(discharge);
             return;
