@@ -1532,6 +1532,15 @@ public static partial class Game
         if (gem.Stats.Count > 0 && ExpandSkillChargeStats(player, caster, gem.Stats) is { Count: > 0 } expanded)
             foreach (var (stat, bonus) in expanded)
                 stats[stat] = ActorScale.Saturate((long)stats.GetValueOrDefault(stat) + bonus);
+        if (gem.Stats.GetValueOrDefault(Stat.DamagePlusPctPer100msDuration) is int perStep and not 0)
+        {
+            double seconds = IsVoltaxicBurst(skills.EffectId(gem.Effect))
+                ? VoltaxicBurstDelaySeconds(player, gem.Effect, gem.Stats, caster)
+                : SkillDurationModifiers.Seconds(gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    caster.GetValueOrDefault, gem.Stats.GetValueOrDefault, DurationKinds(player, gem.Effect));
+            long steps = (long)Math.Floor(seconds * 10 + 1e-9);
+            stats[Stat.DamagePlusPct] = ActorScale.Saturate(stats.GetValueOrDefault(Stat.DamagePlusPct) + steps * perStep);
+        }
         if (manaPool >= 0)
         {
             AddManaPoolDamage(Stat.ArchmageGainLightningDamagePctOfMaxUnreservedMana,
@@ -1746,7 +1755,8 @@ public static partial class Game
                 coefficients.Base, coefficients.Added, melee: types.Contains(19) && !SkillsFor(player).RequiresShield(gem.Effect))
             : DamageStats.RawAdded(extraBase ? spellBase.Add(baseExtra!) : spellBase, Get, spell: true, addedDamageEffectiveness);
         int chaosPerManaCost = Get(Stat.AddedChaosDamagePctManaCostIfPayable);
-        if (chaosPerManaCost > 0 && !secondary
+        int coldPerManaCost = Get(Stat.AddedColdDamagePctManaCostIfPayable);
+        if ((chaosPerManaCost > 0 || coldPerManaCost > 0) && !secondary
             && SkillCostLocked(player, gem.Effect, ownCostStats, stats, out uint quotedManaCost,
                 out _, out uint shieldCost, out _, out _, quoteOnly: true))
         {
@@ -1756,8 +1766,16 @@ public static partial class Game
                 capacity += (uint)Math.Max(0L, (long)player.EnergyShield.Maximum - shieldCost);
             if (quotedManaCost > 0 && quotedManaCost <= capacity)
             {
-                double chaos = (long)quotedManaCost * chaosPerManaCost / 100d * addedDamageEffectiveness;
-                raw = raw.Add(DamageType.Chaos, new(chaos, chaos));
+                if (chaosPerManaCost > 0)
+                {
+                    double chaos = (long)quotedManaCost * chaosPerManaCost / 100d * addedDamageEffectiveness;
+                    raw = raw.Add(DamageType.Chaos, new(chaos, chaos));
+                }
+                if (coldPerManaCost > 0)
+                {
+                    double cold = (long)quotedManaCost * coldPerManaCost / 100d * addedDamageEffectiveness;
+                    raw = raw.Add(DamageType.Cold, new(cold, cold));
+                }
             }
         }
         if (attackWeapon is not null && !secondary
@@ -2076,6 +2094,8 @@ public static partial class Game
         if (!release && CriticalProhibitedBy(playerStats, isAttack, gem.Stats)) return 0;
         if (isAttack)
         {
+            if (Own(Stat.CriticalStrikeChancePlusPctPerEnduranceCharge) is int perEndurance and not 0)
+                extraIncrease += (long)perEndurance * Player(Stat.CurrentEnduranceCharges);
             if (weaponCritical is null && !skills.RequiresShield(gem.Effect) && Player(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0)
                 return DisplayedCriticalChance(player, Player(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink), Player);
             var weapon = WeaponProfileFor(player, activeSet: true);

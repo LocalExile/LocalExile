@@ -913,7 +913,7 @@ public static partial class Game
         }
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
-        bool meleeKnockback = ownMeleeHit && (Player(Stat.MeleeKnockback) != 0
+        bool meleeKnockback = ownMeleeHit && (Player(Stat.MeleeKnockback) != 0 || Skill(Stat.MeleeKnockback) != 0
             || (Player(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0 || Skill(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0)
                 && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsStrike(sourceEffect)));
         bool shockedCriticalKnockback = critical
