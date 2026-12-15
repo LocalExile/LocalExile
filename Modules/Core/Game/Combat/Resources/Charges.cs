@@ -89,9 +89,14 @@ public static partial class Game
                 return name => own.GetValueOrDefault(name);
             }, skills);
         }
-        if (skill is not null && (m.Dead || m.Life == 0))
-            KillingSkills.GetOrCreateValue(m).Stats = skill;
         double now = ProjectileWorldTime(player);
+        if (skill is not null && (m.Dead || m.Life == 0))
+        {
+            KillingSkills.GetOrCreateValue(m).Stats = skill;
+            if (player.PlayerLife > 0 && m.Hostile && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && RandomRolls.Chance(skill(Stat.GainSoulEaterFor20SecondsOnRareOrUniqueKillChancePct), 100, AreaRng(player)))
+                player.SoulEater.GrantNearbyUntil(now + 20);
+        }
         if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, now);
         var facts = ChargeHitFacts(player, m, now);
         RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
