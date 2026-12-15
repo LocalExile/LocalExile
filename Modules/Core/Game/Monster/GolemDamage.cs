@@ -250,7 +250,7 @@ public static partial class Game
             {
                 int fromArmour = effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
                 double recovery = effects[Stat.EnergyShieldGainedOnBlock]
-                    + (fromArmour > 0 ? GolemArmour(g) * fromArmour / 100 : 0);
+                    + (fromArmour > 0 ? GolemArmour(g, now) * fromArmour / 100 : 0);
                 if (recovery >= 1)
                 {
                     g.ShieldPool.Recover((uint)Math.Min(recovery, uint.MaxValue));
@@ -348,7 +348,7 @@ public static partial class Game
             int value = (int)Math.Round(DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
             if (type == DamageType.Physical)
             {
-                double armour = GolemArmour(g);
+                double armour = GolemArmour(g, now);
                 double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value)
                     + (effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
@@ -582,13 +582,14 @@ public static partial class Game
         };
     }
 
-    static double GolemArmour(GolemState.Golem minion)
+    static double GolemArmour(GolemState.Golem minion, double now)
     {
         var effects = minion.Monster.Effects;
         if (effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0) return 0;
         return Math.Max(0L, (long)GolemStat(minion.Player, Stat.MinionPhysicalDamageReductionRating)
             + (minion.Definition.IsGolem ? GolemStat(minion.Player, Stat.GolemPhysicalDamageReductionRating) : 0)
-            + effects[Stat.BasePhysicalDamageReductionRating])
+            + effects[Stat.BasePhysicalDamageReductionRating]
+            + (minion.Monster.Walk.Moving(now) ? 0 : effects[Stat.ArmourWhileStationary]))
             * Math.Max(0, 1 + effects[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)
             * Math.Max(0, 1 + effects[Stat.BasaltFlaskArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0)
