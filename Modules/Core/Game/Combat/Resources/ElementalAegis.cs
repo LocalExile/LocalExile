@@ -210,10 +210,11 @@ public static partial class Game
         int remaining;
         if (sum > 0)
         {
+            // Round cumulative shares so a missing element has zero width and the portions add up to the hit total.
             int fire = (int)Math.Round(elemental * (tf / sum));
-            int cold = (int)Math.Round(elemental * (tc / sum));
-            if (fire + cold > elemental) cold = Math.Max(0, elemental - fire);
-            int lightning = Math.Max(0, elemental - fire - cold);
+            int fireAndCold = (int)Math.Round(elemental * ((tf + tc) / sum));
+            int cold = fireAndCold - fire;
+            int lightning = elemental - fireAndCold;
 
             if (fire > 0 && fireSlot.Exists)
             {
