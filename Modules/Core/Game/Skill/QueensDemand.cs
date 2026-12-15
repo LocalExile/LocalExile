@@ -74,7 +74,8 @@ public static partial class Game
         if (delay <= 0) return;
         var critical = CaptureSkillCriticalRoll(player, child.Id);
         var gem = (child.Id, child.Effect, child.Name, child.Level, child.Quality, child.Gem);
-        var from = player.Walk.Position(now);
+        var origins = HasActiveTriggerbots(player) ? TriggerbotPositions(player, now) : [];
+        if (origins.Count == 0) origins = [player.Walk.Position(now)];
         ushort sequence = NextLockstepSequence(player);
         if (!player.Connection.LockstepClient) sequence &= 0x7fff;
         bool Current() => session.Active && CurrentGameWork && !player.Closed && !player.LeavingArea
@@ -85,17 +86,22 @@ public static partial class Game
         int radius = SkillRadius(player, storm ? StormMarkerRadius : FlameJudgementRadius(player, source, child.Id, delay),
             source.Stats, spell: true, child.Effect, stats);
         int spread = storm ? SkillRadius(player, StormMarkerSpread, source.Stats, spell: true, child.Effect, stats) : 0;
-        var points = storm ? StormJudgementPoints(player, source, aim, spread) : new[] { from, aim };
-        session.ScheduleJudgement(storm, points, aim, radius, now, delay, Current, centre =>
+        foreach (var origin in origins)
+        {
+            var points = storm ? StormJudgementPoints(player, source, aim, spread) : [origin, aim];
+            session.ScheduleJudgement(storm, points, aim, radius, now, delay, Current, Hit);
+            if (ServerTrace.Skills)
+                Console.WriteLine($"[gateway] Queen's Demand triggered {child.Name}, {points.Length} markers, radius {radius}, delay {delay:0.###}");
+        }
+
+        void Hit((int X, int Y) centre)
         {
             var hit = AreaSkillHitForUse(null, player, child.Id, gem, centre, centre, immediate: true, sequence: sequence,
                 melee: false, criticalRoll: critical, radiusOverride: radius, triggeredCurrent: Current,
                 nearbyOnly: true, triggeredSpellSource: source, scheduledSession: session, hitAndAilmentMore: more);
             if (!hit.IsCompleted) throw new InvalidOperationException("A Judgement marker contact must not yield.");
             hit.GetAwaiter().GetResult();
-        });
-        if (ServerTrace.Skills)
-            Console.WriteLine($"[gateway] Queen's Demand triggered {child.Name}, {points.Length} markers, radius {radius}, delay {delay:0.###}");
+        }
     }
 
     static int FlameJudgementRadius(Player player, SupportedGem source, ushort id, double duration)
