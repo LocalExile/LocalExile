@@ -43,7 +43,8 @@ public static partial class Game
         if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
         var m = minion.Monster;
-        double factor = MonsterDotTaken(m, type, now) * MinionLinkDamageTaken(player, minion, now);
+        double factor = MonsterDotTaken(m, type, now) * MinionLinkDamageTaken(player, minion, now)
+            * GolemMeatShieldDamageFactor(minion);
         if (type == DamageType.Physical) return factor * (100 - Math.Clamp(m.Effects.PhysicalReduction, 0, 90)) / 100d;
         var resistance = MonsterHitResistance(m, type, default, now);
         int additionalMaximum = m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")];
