@@ -95,7 +95,9 @@ public static partial class Game
         if (amount <= 0) return;
         var leech = MinionShieldLeeches.GetOrCreateValue(minion);
         uint maximum = minion.MaximumShield;
-        leech.Configure(now, new(1, maximum * LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d, 1));
+        double maximumPerSecond = maximum * (LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d);
+        if (minion.Monster.Effects[Stat.KeystoneGhostReaver] != 0) maximumPerSecond *= 2;
+        leech.Configure(now, new(1, maximumPerSecond, 1));
         leech.Grant(now, amount, maximum, maximum * LeechLimits.BaseInstancePercent / 100d);
     }
 
