@@ -462,6 +462,18 @@ public static class InstanceMicrotransactions
     public const ushort ReclaimQueryId = 0x20b;
     public const int ReclaimQueryLength = 6;
 
+    /// <summary>C→S 0x20d (7 bytes, write 0x141fa3350, senders 0x14091cff0/0x14091ce70/0x140933ce0): reset tracker statistics
+    /// for one owned MTX record for a <c>StatisticTrackingMicrotransactionCounterType</c> row (0 = Global, 1 = CurrentLeagueCategoryOnly, 0xff = All).</summary>
+    public const ushort ResetTrackerStatsId = 0x20d;
+    public const int ResetTrackerStatsLength = 7;
+
+    public static (uint RecordId, byte CounterTypeRow) ReadResetTrackerStats(ReadOnlySpan<byte> m)
+    {
+        if (m.Length < ResetTrackerStatsLength || BinaryPrimitives.ReadUInt16BigEndian(m) != ResetTrackerStatsId)
+            throw new InvalidDataException("invalid 0x020d reset tracker stats packet");
+        return (BinaryPrimitives.ReadUInt32BigEndian(m[2..]), m[6]);
+    }
+
     /// <summary>C→S 0x20e (2 bytes, sender 0x140933e00) and C→S 0x20f (6 bytes, sender 0x140933d70): global / per-record MTX stat counter reset.</summary>
     public const ushort ResetAllStatsId = 0x20e, ResetRecordStatsId = 0x20f;
     public const int ResetAllStatsLength = 2, ResetRecordStatsLength = 6;

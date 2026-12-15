@@ -90,6 +90,11 @@ public sealed class CosmeticsModule : IModule
             await CosmeticsFeature.QueryReclaim(player, InstanceMicrotransactions.ReadRecordIdU32(bytes, InstanceMicrotransactions.ReclaimQueryId));
             return true;
         });
+        GameEvents.Packet(InstanceMicrotransactions.ResetTrackerStatsId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            await CosmeticsFeature.ResetTrackerStats(player, InstanceMicrotransactions.ReadResetTrackerStats(bytes));
+            return true;
+        });
         GameEvents.Packet(InstanceMicrotransactions.ResetAllStatsId).Add(module.Manifest.Id, async (player, _) =>
         {
             await CosmeticsFeature.ResetAllStats(player);
@@ -496,6 +501,24 @@ public static class CosmeticsFeature
             if (worn.Id != 0 && hashes.Contains(worn.MtxTypeHash) && seen.Add(worn.Id))
                 result.Add(new InstanceMicrotransactions.Record(worn.MtxTypeHash, worn.Id, Qword: worn.Qword));
         return result;
+    }
+
+    internal static async Task ResetTrackerStats(Player player, (uint RecordId, byte CounterTypeRow) req)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x020d reset MTX tracker stats for record {req.RecordId} scope={req.CounterTypeRow}");
+        if (req.CounterTypeRow is not (global::MtxStatisticTracking.ScopeGlobal or global::MtxStatisticTracking.ScopeLeague or global::MtxStatisticTracking.ScopeAll))
+            return;
+        if (LocalShopFeature.FindRecord(player, req.RecordId) is not { } record) return;
+        var affected = global::MtxStatisticTracking.ResetRecord(player, req.RecordId, record.MtxTypeHash, req.CounterTypeRow);
+        bool sentClicked = false;
+        foreach (var updated in TrackerRecordsForIds(player, affected))
+        {
+            if (updated.Id == req.RecordId) sentClicked = true;
+            await SendTrackerRecordUpsert(player, updated, "after tracker stat reset");
+        }
+        if (!sentClicked)
+            await SendTrackerRecordUpsert(player, record, "after tracker stat reset");
     }
 
     internal static async Task ResetAllStats(Player player)

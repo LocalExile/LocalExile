@@ -578,24 +578,44 @@ public static class MtxStatisticTracking
 
     /// <summary>Clears every stat counter of one tracker record and returns the catalog record ids that share a counter.</summary>
     public static IReadOnlyList<uint> ResetRecord(Player player, uint recordId) =>
-        ResetRecord(player, recordId, 0);
+        ResetRecord(player, recordId, 0, ScopeAll);
 
     /// <summary>Clears every stat counter of one tracker record (matching catalog or locally granted records via
     /// <paramref name="mtxTypeHash"/>) and returns the catalog record ids that share a counter.</summary>
-    public static IReadOnlyList<uint> ResetRecord(Player player, uint recordId, uint mtxTypeHash)
+    public static IReadOnlyList<uint> ResetRecord(Player player, uint recordId, uint mtxTypeHash) =>
+        ResetRecord(player, recordId, mtxTypeHash, ScopeAll);
+
+    /// <summary>Counter scope row from <c>StatisticTrackingMicrotransactionCounterType.dat</c> (0 = Global,
+    /// 1 = CurrentLeagueCategoryOnly, 0xff = All scopes).</summary>
+    public const byte ScopeGlobal = 0, ScopeLeague = 1, ScopeAll = 0xff;
+
+    /// <summary>Clears stat counters of one tracker record for <paramref name="scope"/> (0 = Global only,
+    /// 1 = current league only, 0xff = both Global and all leagues) and returns the affected record ids.</summary>
+    public static IReadOnlyList<uint> ResetRecord(Player player, uint recordId, uint mtxTypeHash, byte scope)
     {
+        if (scope is not (ScopeGlobal or ScopeLeague or ScopeAll)) return [];
         var catalog = Definitions;
         if (FindTracker(catalog, recordId, mtxTypeHash) is not { } def) return [];
-        var counters = def.Slots.Select(s => s.CounterId).Distinct().ToArray();
+        var counters = (scope == ScopeAll ? def.Slots : def.Slots.Where(s => s.Scope == scope))
+            .Select(s => s.CounterId).Distinct().ToArray();
         var state = StateFor(player);
+        string league = LeagueOf(player);
         bool changed = false;
         lock (state.Lock)
         {
             foreach (uint counter in counters)
             {
-                if (state.Global.Remove(counter)) changed = true;
-                foreach (var map in state.Leagues.Values)
-                    if (map.Remove(counter)) changed = true;
+                if (scope is ScopeGlobal or ScopeAll && state.Global.Remove(counter)) changed = true;
+                if (scope == ScopeLeague)
+                {
+                    if (state.Leagues.TryGetValue(league, out var leagueMap) && leagueMap.Remove(counter))
+                        changed = true;
+                }
+                else if (scope == ScopeAll)
+                {
+                    foreach (var map in state.Leagues.Values)
+                        if (map.Remove(counter)) changed = true;
+                }
             }
             if (changed) state.Dirty = true;
         }
