@@ -107,7 +107,9 @@ public sealed partial class BetrayalEncounter
                 await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)index, body.States), "Betrayal damaged evidence");
             }
         }
-        if (lost > 0) await SyncResearchHud(player, run);
-        return lost == lab.Targets.Length;
+        bool allLost = lost == lab.Targets.Length;
+        // When all evidence is lost, Retreat clears the Research HUD once.
+        if (lost > 0 && !allLost) await SyncResearchHud(player, run);
+        return allLost;
     }
 }
