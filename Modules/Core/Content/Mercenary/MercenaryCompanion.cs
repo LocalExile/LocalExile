@@ -1191,7 +1191,7 @@ public sealed partial class MercenaryModule
             ExpireCompanionAllyBuffsLocked(player, comp, now, ref allyStatRefresh);
 
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
-            bool lifeChanged = StepCompanionResourcesLocked(comp, now, elapsed);
+            bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             if (comp.ShieldPool.Current != comp.LastSentEs)
@@ -1643,7 +1643,7 @@ public sealed partial class MercenaryModule
         return launchedProjectile;
     }
 
-    static bool StepCompanionResourcesLocked(CompanionRuntime comp, double now, double elapsed)
+    static bool StepCompanionResourcesLocked(Player player, CompanionRuntime comp, double now, double elapsed)
     {
         if (elapsed <= 0) return false;
         var m = comp.Monster;
@@ -1653,6 +1653,8 @@ public sealed partial class MercenaryModule
         double regenPctPerMin = m.Effects[Stat.LifeRegenerationRatePerMinutePct];
         double regenFlatPerMin = m.Effects[Stat.BaseLifeRegenerationRatePerMinute];
         healing += elapsed * (m.MaxLife * regenPctPerMin / 6000.0 + regenFlatPerMin / 60.0);
+        if (comp.Mercenary.IsPermanent && m.Life < m.MaxLife && m.Effects[Stat.NoLifeRegeneration] == 0)
+            healing += elapsed * global::Game.CompanionLifeRegeneration(player, m, now);
 
         // Out-of-combat mercenary regeneration (4s without taking damage)
         if (m.Life < m.MaxLife && now - comp.LastDamagedAt >= OutOfCombatDelaySeconds)
