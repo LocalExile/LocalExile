@@ -484,11 +484,13 @@ public static partial class Game
         }
         AdvanceWardLocked(player, now);
         AdvancePlayerAilmentsLocked(player, from, now, stats, lifeRecoveryCover);
+        uint lifeBeforeResourceDamage = player.PlayerLife;
         if (player.PlayerLife > 0) AdvanceSiphoningDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceHerEmbraceDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceFlameTouchedDamage(player, now, stats);
         if (player.PlayerLife > 0) AdvanceUtilityFlaskChaosDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceChargeDegenerationLocked(player, now, stats);
+        RecordRechargeLifeDamage(player, (long)lifeBeforeResourceDamage - player.PlayerLife, now, stats);
         if (player.PlayerLife > 0) AdvanceRageLifeLossLocked(player, stats, now);
         if (player.PlayerLife > 0) AdvanceVaalTemptationLocked(player, from, now, stats);
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
