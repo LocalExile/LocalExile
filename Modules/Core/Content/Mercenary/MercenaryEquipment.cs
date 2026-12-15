@@ -581,8 +581,9 @@ public static class MercenaryEquipment
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging)
     {
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
-        var equipped = items.Select(i => i.Item).ToArray();
-        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods);
+        var rings = ConditionalRings(equipment);
+        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods,
+            subject: new StatConditions.Subject(ItemValue: rings.Value));
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
