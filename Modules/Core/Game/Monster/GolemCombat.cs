@@ -1112,7 +1112,9 @@ public static partial class Game
                 + IcicleMineCriticalChance(target, now),
             additionalChance: BrittleCriticalChance(target, now),
             additionalBaseChance: target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
-        if (critical && !target.Effects.NoExtraCriticalDamage)
+        if (critical && !target.Effects.NoExtraCriticalDamage && effects[Stat.CriticalStrikeMultiplierIs300] != 0)
+            factor *= 3;
+        else if (critical && !target.Effects.NoExtraCriticalDamage)
         {
             double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
             if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
