@@ -30,6 +30,8 @@ public static partial class Game
         public bool StationaryCreated;
         public double NextKillGroundAt = double.NegativeInfinity;
         public readonly List<FungalPatch> Patches = [];
+        public readonly Dictionary<uint, FungalPatch> GuardianPatches = [];
+        public IEnumerable<FungalPatch> AllPatches => GuardianPatches.Count == 0 ? Patches : Patches.Concat(GuardianPatches.Values);
         public readonly List<uint> PendingRemovals = [];
         public volatile bool HasActive;
     }
@@ -77,11 +79,12 @@ public static partial class Game
                 retired = [.. state.PendingRemovals];
             if (state.Stationary is { } stationary && state.StationaryCreated)
                 (retired ??= []).Add(stationary.ObjectId);
-            foreach (var patch in state.Patches)
+            foreach (var patch in state.AllPatches)
                 if (patch.VisualCreated)
                     (retired ??= []).Add(patch.ObjectId);
         }
-        foreach (var patch in state.Patches) patch.Removed = true;
+        foreach (var patch in state.AllPatches) patch.Removed = true;
+        state.GuardianPatches.Clear();
         state.Area = nextArea;
         state.Stationary = null;
         state.StationaryCreated = false;
@@ -101,7 +104,7 @@ public static partial class Game
             if (patch.VisualCreated) state.PendingRemovals.Add(patch.ObjectId);
             state.Patches.RemoveAt(i);
         }
-        state.HasActive = state.Stationary is not null || state.Patches.Count > 0;
+        state.HasActive = state.Stationary is not null || state.Patches.Count > 0 || state.GuardianPatches.Count > 0;
     }
 
     /// <summary>O(1) fast-path check for whether <paramref name="player"/> has active Sporeguard Fungal Ground in this area.</summary>
@@ -110,7 +113,7 @@ public static partial class Game
         if (!Sporeguards.TryGetValue(player, out var state) || !state.HasActive) return false;
         lock (state.Gate)
             return ReferenceEquals(state.Area, player.Area)
-                && (state.Stationary is not null || state.Patches.Count > 0);
+                && (state.Stationary is not null || state.Patches.Count > 0 || state.GuardianPatches.Count > 0);
     }
 
     /// <summary>Appends active allied Fungal Ground circles owned by <paramref name="player"/> (Sporeguard stationary/kill
@@ -126,7 +129,7 @@ public static partial class Game
                 {
                     if (state.Stationary is { } stationary)
                         zones.Add((stationary.At.X, stationary.At.Y, stationary.Radius));
-                    foreach (var patch in state.Patches)
+                    foreach (var patch in state.AllPatches)
                         if (!patch.Removed && ReferenceEquals(patch.Area, player.Area) && now < patch.Until)
                             zones.Add((patch.At.X, patch.At.Y, patch.Radius));
                 }
@@ -152,7 +155,7 @@ public static partial class Game
                 {
                     if (state.Stationary is { } stationary && Dist(at, stationary.At) <= stationary.Radius)
                         return true;
-                    foreach (var patch in state.Patches)
+                    foreach (var patch in state.AllPatches)
                         if (!patch.Removed && ReferenceEquals(patch.Area, player.Area) && now < patch.Until
                             && Dist(at, patch.At) <= patch.Radius)
                             return true;
@@ -216,6 +219,24 @@ public static partial class Game
             session.EnqueueLater(() => FlushSporeguardVisuals(player, state));
     }
 
+    static (uint Owner, (int X, int Y) At, int Radius)[] GuardianFungalGrounds(Player player, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || InTown(player) || player.Summons.Fighters.Count == 0) return [];
+        List<(uint, (int, int), int)>? grounds = null;
+        lock (player.Area.Monsters)
+        {
+            foreach (var guardian in player.Summons.Fighters.Values)
+            {
+                if (guardian.Definition.Kind != "AnimatedGuardian" || guardian.Monster.Dead || guardian.Monster.Life == 0
+                    || guardian.Monster.Walk.Moving(now) || !GolemCurrent(player, guardian)) continue;
+                int radius = guardian.Gear.GetValueOrDefault(Stat.FungalGroundWhileStationaryRadius);
+                if (radius > 0) (grounds ??= []).Add((guardian.Id, guardian.Monster.Walk.Position(now), radius));
+            }
+        }
+        return grounds?.ToArray() ?? [];
+    }
+
     /// <summary>Maintains stationary Fungal Ground, expires timed kill patches, and synchronises Fungal Ground visuals.</summary>
     internal static Task TickSporeguardFungalGround(Player player, double now)
     {
@@ -223,9 +244,10 @@ public static partial class Game
             || player.Paused || InTown(player)
             ? 0
             : Math.Max(0, PlayerStatValues(player).GetValueOrDefault(Stat.FungalGroundWhileStationaryRadius));
+        var guardians = GuardianFungalGrounds(player, now);
         if (!Sporeguards.TryGetValue(player, out var existing))
         {
-            if (stationaryRadius <= 0) return Task.CompletedTask;
+            if (stationaryRadius <= 0 && guardians.Length == 0) return Task.CompletedTask;
             existing = Sporeguards.GetOrCreateValue(player);
         }
         (uint ObjectId, (int X, int Y) At, int Radius)? newStationary = null;
@@ -236,6 +258,16 @@ public static partial class Game
             if (!ReferenceEquals(existing.Area, player.Area))
                 ResetSporeguardStateLocked(existing, player.Area, out oldArea, out retired);
             PruneExpiredPatchesLocked(existing, now);
+            foreach (var (owner, patch) in existing.GuardianPatches)
+            {
+                if (guardians.Any(g => g.Owner == owner && g.At == patch.At && g.Radius == patch.Radius)) continue;
+                patch.Removed = true;
+                if (patch.VisualCreated) existing.PendingRemovals.Add(patch.ObjectId);
+                existing.GuardianPatches.Remove(owner);
+            }
+            foreach (var (owner, at, radius) in guardians)
+                if (!existing.GuardianPatches.ContainsKey(owner))
+                    existing.GuardianPatches.Add(owner, new(player.TakeObjectId(), at, radius, double.PositiveInfinity, player.Area));
             bool wantStationary = stationaryRadius > 0 && !player.Walk.Moving(now);
             var here = wantStationary ? player.Walk.Position(now) : default;
             if (!wantStationary)
@@ -258,7 +290,7 @@ public static partial class Game
                 newStationary = (id, here, stationaryRadius);
                 existing.Stationary = newStationary;
             }
-            existing.HasActive = existing.Stationary is not null || existing.Patches.Count > 0;
+            existing.HasActive = existing.Stationary is not null || existing.Patches.Count > 0 || existing.GuardianPatches.Count > 0;
         }
         PurgeSporeguardObjects(player, oldArea, retired);
         return FlushSporeguardVisuals(player, existing, newStationary);
@@ -290,7 +322,7 @@ public static partial class Game
                 removals = [.. state.PendingRemovals];
                 state.PendingRemovals.Clear();
             }
-            foreach (var patch in state.Patches)
+            foreach (var patch in state.AllPatches)
             {
                 if (!patch.VisualPending || patch.Removed || !ReferenceEquals(patch.Area, area)) continue;
                 patch.VisualPending = false;
