@@ -5331,8 +5331,9 @@ public static partial class Game
         GameEvents.RunMonsterHitPlayer(player, id, m, now);
         if (report.Taken is { } hitTaken)
             GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
-        if (suppressed && m.Hostile && !m.Dead && m.Life > 0
-            && StatOf(Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell) is > 0 and var debilitateMs)
+        int debilitateMs = StatOf(Stat.DebilitateWhenHitMs);
+        if (suppressed) debilitateMs = Math.Max(debilitateMs, StatOf(Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell));
+        if (debilitateMs > 0 && m.Hostile && !m.Dead && m.Life > 0)
             ApplyDebilitateLocked(player, id, m, now, debilitateMs / 1000d);
         if (suppressed) OnSuppressedEnemySpellLocked(player, m, stats, now);
         if (suppressed && player.PlayerLife > 0 && StatOf(Stat.EnergyShieldRechargesOnSuppressPct) is int rechargeChance and > 0
@@ -5475,6 +5476,21 @@ public static partial class Game
         if (!blocked && meleeHit)
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats, conditionalMaim) : null;
+        // Defender-side when-hit penalties still trigger on a block. Use normal debuff admission for immunities.
+        if (life > 0)
+        {
+            bool silence = GameServer.Core.World.RandomRolls.Chance(StatOf(Stat.CursedWithSilenceWhenHitPctChance), 100, player.IncomingHitRandom);
+            bool hinder = spellHit && GameServer.Core.World.RandomRolls.Chance(StatOf(Stat.ChanceToBeHinderedWhenHitBySpellsPct), 100, player.IncomingHitRandom);
+            if (silence || hinder)
+            {
+                List<MonsterDebuffSpec> combined = hitDebuffs is null ? [] : [.. hitDebuffs];
+                if (silence && !combined.Exists(x => x.Row == SilencePlayerBuffRow))
+                    combined.Add(new(SilencePlayerBuffRow, SilencePlayerDebuffStats, 3));
+                if (hinder && !combined.Exists(x => x.Row == HinderedBuffRow))
+                    combined.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
+                hitDebuffs = combined;
+            }
+        }
         if (!blocked && life > 0)
             TryQueueRandomMarkOnHitLocked(player, id, m, now, player.IncomingHitRandom);
         if (meleeHit && checkRange && !blocked && IsSandwornFrostBlades(m.Variety, a.Effect))
