@@ -223,9 +223,12 @@ public sealed class ExpeditionEncounter : IDisposable
     {
         var saved = JsonSerializer.Deserialize<Saved>(text, Json)!;
         byte areaLevel = AreaLevel(player);
+        var restoredPlan = saved.Plan is { Explosives: > byte.MaxValue } planWithOverflow
+            ? planWithOverflow with { Explosives = byte.MaxValue }
+            : saved.Plan;
         var state = new State
         {
-            Checked = true, Placed = true, Made = true, Owner = saved.Owner, Plan = saved.Plan,
+            Checked = true, Placed = true, Made = true, Owner = saved.Owner, Plan = restoredPlan,
             Stage = saved.Stage, Revealed = saved.Revealed, DetonatorId = saved.Detonator,
             Left = saved.Left, Clock = saved.Clock, Blasts = saved.Blasts,
             PendingBodies = saved.Bodies.Length > 0 ? saved.Bodies : null,

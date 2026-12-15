@@ -934,6 +934,10 @@ public static class MemoryTears
         finally { tear.Gate.Release(); }
     }
 
+    static bool IsMapOwnerForTear(Player player) =>
+        MapDevice.ForInstance(player) is not { } run || string.IsNullOrEmpty(run.Owner)
+        || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+
     static async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Instance is not { } instance) return false;
@@ -941,17 +945,27 @@ public static class MemoryTears
         // 1. Clicking BeginMemoryLineObject (Memory Tear rift)
         if (TearInstances.TryGetValue(instance, out var tear) && tear.TearObjectId != 0 && use.TargetId == tear.TearObjectId)
         {
-            if (tear.TearUsed) return true;
+            // Only the map owner has IsMapOwner (required by NPCTalk 3672 "Thread Coordinates") and owns the shared tear.
+            if (tear.TearUsed || !IsMapOwnerForTear(player))
+            {
+                await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
+                return true;
+            }
             if (!TryBeginObjectWalk(player, requestedAt, tear.TearX, tear.TearY, 4, out var walk)) return true;
-            var (action, now, _, _, arrive) = walk;
+            var (action, now, here, _, arrive) = walk;
+            if (!use.Started)
+                await global::Game.SendWorldRecord(player, player.Id,
+                    InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, tear.TearX, tear.TearY,
+                        use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
+                    null, still: () => PlayerActionCurrent(player, action));
             if (arrive > now) await AreaDelay(player, arrive - now);
             await tear.Gate.WaitAsync();
             try
             {
-                if (!PlayerActionCurrent(player, action) || tear.TearUsed || player.PlayerLife == 0) return true;
+                if (!PlayerActionCurrent(player, action) || tear.TearUsed || !IsMapOwnerForTear(player) || player.PlayerLife == 0) return true;
+                if (await ActivateMemoryTearChain(player, tear.Stage) is null) return true;
                 if (Speakers.TryGetValue(player, out var speaker))
                     await SetWildPhase(player, speaker, WildPhase.Siphoning);
-                if (await ActivateMemoryTearChain(player, tear.Stage) is null) return true;
                 tear.TearUsed = true;
                 if (QuestObjectTypes.Find(BeginMemoryLineObjectPath) is { } tearInfo)
                 {
@@ -968,7 +982,12 @@ public static class MemoryTears
                 if (speaker is not null)
                     await SetWildPhase(player, speaker, NeedsCoordinates(player, tear) ? WildPhase.Coordinates : WildPhase.Dismissed);
             }
-            finally { tear.Gate.Release(); }
+            finally
+            {
+                tear.Gate.Release();
+                await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                    still: () => PlayerActionCurrent(player, action));
+            }
             return true;
         }
 

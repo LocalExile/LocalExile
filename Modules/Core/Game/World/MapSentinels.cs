@@ -156,12 +156,18 @@ public static partial class Game
                 return true;
             }
             if (!TryBeginObjectWalk(player, requestedAt, encounter.X, encounter.Y, cache.Size, out var walk)) return true;
-            using var interaction = new ObjectInteraction(player, use.TargetId, walk.Action);
-            if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
+            var (action, now, here, _, arrive) = walk;
+            using var interaction = new ObjectInteraction(player, use.TargetId, action);
+            if (!use.Started)
+                await SendWorldRecord(player, player.Id,
+                    InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, encounter.X, encounter.Y,
+                        use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
+                    null, still: () => PlayerActionCurrent(player, action));
+            if (arrive > now) await AreaDelay(player, arrive - now);
             await encounter.Gate.WaitAsync();
             try
             {
-                if (!PlayerActionCurrent(player, walk.Action) || !CanAct(player) || encounter.Phase != Phase.Buried
+                if (!PlayerActionCurrent(player, action) || !CanAct(player) || encounter.Phase != Phase.Buried
                     || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (encounter.X, encounter.Y), cache.Size)) return true;
                 encounter.Phase = Phase.Ready;
                 encounter.Save(player);
@@ -178,7 +184,7 @@ public static partial class Game
             {
                 encounter.Gate.Release();
                 await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
-                    still: () => PlayerActionCurrent(player, walk.Action));
+                    still: () => PlayerActionCurrent(player, action));
             }
             return true;
         }
@@ -193,11 +199,29 @@ public static partial class Game
 
         async Task<bool> Deploy(Player player, ReadOnlyMemory<byte> payload)
         {
-            if (payload.Span is not [0] || !CanAct(player) || Find(player) is not { } encounter) return true;
+            if (payload.Span is not ([0] or [1]) || !CanAct(player) || Find(player) is not { } encounter) return true;
             await encounter.Gate.WaitAsync();
             try
             {
-                if (encounter.Phase != Phase.Ready || !CanAct(player) || MapRunOf(player) is not { } run) return true;
+                if (!CanAct(player)) return true;
+                if (payload.Span is [1])
+                {
+                    if (encounter.Phase == Phase.Deployed)
+                    {
+                        await Expire(player, encounter);
+                    }
+                    else if (encounter.Phase == Phase.Ready)
+                    {
+                        await Hud(player, [0, 1, 0]);
+                    }
+                    else
+                    {
+                        await Hud(player, [0, 0, 2]);
+                        await Hud(player, [3]);
+                    }
+                    return true;
+                }
+                if (encounter.Phase != Phase.Ready || MapRunOf(player) is not { } run) return true;
                 byte level = (byte)Math.Clamp((int)run.Area.Level, 1, 100);
                 await RegisterMonsterType(player, (ushort)drone.Row, level, "Sentinel drone type");
                 double now = AreaTime(player);
@@ -252,6 +276,7 @@ public static partial class Game
                                 || target.Effects[Stat.TaggedBySentinel] != 0
                                 || !ClientPathfinder.InReach(at, target.Walk.Position(now), 0, drone.AggroRange, 0, player.Layout.Sight, 1))
                                 continue;
+                            // Sentinel empowerment persists on tagged enemies until death even after the drone expires.
                             target.SetTemporaryStats(SaveKey, Tagged);
                             if (tagVisual != 0) player.Area.Buffs.Set(id, BuffRows.Spec(tagVisual, id, null));
                             if (--encounter.Tags == 0) break;

@@ -350,7 +350,7 @@ Permanent Delirium-map gameplay is a separate engine from this scarab's found-it
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
 clears InteractionAction on 3 and records one open attempt on HeistRewardDisplay at 7.
-`SentinelRandomEncounterRules` accepts deployment through C→S `0x02ca` mode 0. Its 3.29 reader (`0x14175b630`)
+`SentinelRandomEncounterRules` accepts deployment (mode 0) and dismissal (mode 1) through C→S `0x02ca`. Its 3.29 reader (`0x14175b630`)
 takes S→C `0x02c9` mode 0 with two bytes for availability and state, or mode 1 with a little-endian u32 drone ID.
 Modes 2 and 3 clear the ID and set state to spent and idle respectively.
 Drone2 has shared states `tags_remaining`, `drone_total_lifetime` and one `drone_lifetime` timer.
