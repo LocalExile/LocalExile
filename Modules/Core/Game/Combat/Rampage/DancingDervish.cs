@@ -178,6 +178,13 @@ public static partial class Game
             state.NextAttackAt = now + interval;
 
             var playerStats = CharacterPlayerStats(player);
+            int Get(uint key) => playerStats.GetValueOrDefault(key);
+            var conversion = new DamageConversion()
+                .AddGlobal(DamageType.Physical, DamageType.Fire, Get(Stat.MinionBasePhysicalDamagePctToConvertToFire))
+                .AddGlobal(DamageType.Physical, DamageType.Cold, Get(Stat.MinionBasePhysicalDamagePctToConvertToCold))
+                .AddGlobal(DamageType.Physical, DamageType.Lightning, Get(Stat.MinionBasePhysicalDamagePctToConvertToLightning))
+                .AddGlobal(DamageType.Physical, DamageType.Chaos, Get(Stat.MinionBasePhysicalDamagePctToConvertToChaos))
+                .AddGain(DamageType.Physical, DamageType.Cold, Get(Stat.MinionPhysicalDamagePctToAddAsCold));
             double minionMult = RampageMinionDamageFactor(playerStats) * Math.Max(0.1, 1 + damagePct / 100.0);
             var rng = AreaRng(player);
 
@@ -214,7 +221,7 @@ public static partial class Game
                     to.X, to.Y, actor.Attack?.SkillId ?? SkillCatalog.FirstSkillId, 0xffff, player.MonsterOrderFlags, target.Key)));
 
                 var baseDmg = actor.Variety is { } v ? Monsters.BaseDamage(v, actor.Level) ?? (20, 35) : (20, 35);
-                var packet = DamagePacket.Of(DamageType.Physical, baseDmg.Item1, baseDmg.Item2).Scale(minionMult);
+                var packet = conversion.Apply(DamagePacket.Of(DamageType.Physical, baseDmg.Item1, baseDmg.Item2)).Scale(minionMult);
                 var rolled = playerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0
                     ? DamagePacket.Empty : packet.Roll(rng);
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(target.Value, rolled,
