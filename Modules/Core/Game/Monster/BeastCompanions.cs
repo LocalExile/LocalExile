@@ -312,7 +312,8 @@ public static partial class Game
             || !ReferenceEquals(monster, active.Monster)) return attack;
         var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
-        int extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct);
+        int extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct)
+            + MinionOfferingStats(player, now).GetValueOrDefault(Stat.AttackSpeedPlusPct);
         if (extra == 0) return attack;
         double baseSpeed = 100d + monster.Effects[Stat.AttackSpeedPlusPct];
         return attack with { Seconds = Math.Max(.1, attack.Seconds * Math.Max(1, baseSpeed) / Math.Max(1, baseSpeed + extra)) };
