@@ -162,7 +162,8 @@ public sealed class MonsterIgnites
 
     static double Faster(Func<uint, int> get, bool attack)
     {
-        double faster = (double)get(Stat.FasterBurnPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
+        double faster = (double)get(Stat.FasterBurnPct) - get(Stat.IgniteSlowerBurnPct)
+            + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
             + (attack ? get(Stat.FasterBurnFromAttacksPct) : 0);
         double code = Math.Max(0, 1 + faster / 100.0);
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_faster_multiplier", code, FasterInputs, [faster]);
