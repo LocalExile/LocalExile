@@ -432,9 +432,13 @@ public static partial class Game
                         || ActorSkillOf(player, grant) is not var (actor, gem) || !gem.RequirementsMet
                         || GemSkillInstanceDisabled(player, gem.Effect, actor, triggered: true) is not null) return;
                     double now = AreaTime(player);
-                    aim = fire.Word("at") == "ground"
-                        ? GroundPointsLocked(player, fire.Event, fire.Word("ground_at") ?? "self", fire.Word("ground_of") ?? "self", 1, fire.Number("radius"), now)[0]
-                        : fire.Word("at") == "self" ? player.Walk.Position(now)
+                    if (fire.Word("at") == "ground")
+                    {
+                        var targets = GroundPointsLocked(player, fire.Event, fire.Word("ground_at") ?? "self", fire.Word("ground_of") ?? "self", 1, fire.Number("radius"), now);
+                        if (targets.Length == 0) return;
+                        aim = targets[0];
+                    }
+                    else aim = fire.Word("at") == "self" ? player.Walk.Position(now)
                         : fire.Event.Monster is { } monster ? monster.Walk.Position(now)
                         : fire.Event is ChargeEvent.SkillUse { At: { } spot } ? spot : player.Walk.Position(now);
                     if (!PayMana(player, actor, out mana, out life, 100, triggered: true)) return;
@@ -478,6 +482,7 @@ public static partial class Game
                         single = monster.Walk.Position(now);
                     points = [single];
                 }
+                if (points.Length == 0) return;
                 if (!PayMana(player, actor, out uint mana, out uint life, 100, triggered: true)) return;
                 var own = SupportedSkill(player, actor).Stats;
                 var playerStats = CharacterPlayerStats(player);
@@ -558,7 +563,11 @@ public static partial class Game
                     from = player.Walk.Position(now);
                     aim = from;
                     if (fire.Word("at") == "ground")
-                        aim = GroundPointsLocked(player, fire.Event, fire.Word("ground_at") ?? "self", fire.Word("ground_of") ?? "self", 1, fire.Number("radius"), now)[0];
+                    {
+                        var targets = GroundPointsLocked(player, fire.Event, fire.Word("ground_at") ?? "self", fire.Word("ground_of") ?? "self", 1, fire.Number("radius"), now);
+                        if (targets.Length == 0) return;
+                        aim = targets[0];
+                    }
                     else if (fire.Word("at") != "self" && fire.Event.Monster is { } monster)
                     {
                         aim = monster.Walk.Position(now);

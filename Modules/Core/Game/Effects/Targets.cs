@@ -79,8 +79,9 @@ public static partial class Game
     /// <summary>Resolves the monster id for a known <see cref="SpawnedMonster"/> in <paramref name="player"/>'s area.</summary>
     internal static uint MonsterIdOf(Player player, SpawnedMonster monster, uint hint = 0)
     {
-        if (hint != 0) return hint;
-        if (monster.ObjectId != 0) return monster.ObjectId;
+        var monsters = player.Area.Monsters;
+        if (hint != 0 && ReferenceEquals(monsters.GetValueOrDefault(hint), monster)) return hint;
+        if (monster.ObjectId != 0 && ReferenceEquals(monsters.GetValueOrDefault(monster.ObjectId), monster)) return monster.ObjectId;
         foreach (var (id, known) in player.Area.Monsters)
             if (ReferenceEquals(known, monster)) return id;
         return 0;
@@ -95,10 +96,10 @@ public static partial class Game
         if (to == "enemy")
         {
             if (e.Monster is { Dead: false, Life: > 0, Hostile: true } m
-                && !m.EntranceGrace && !BanditChoices.IsProtectedLeader(player, m))
+                && !m.Invulnerable && !BanditChoices.IsProtectedLeader(player, m))
             {
                 uint id = MonsterIdOf(player, m, (e as HitLanded)?.MonsterId ?? (e as ChargeEvent)?.MonsterId ?? 0);
-                result.Add(new(id, m));
+                if (id != 0) result.Add(new(id, m));
             }
             return result;
         }
@@ -206,7 +207,8 @@ public static partial class Game
             "random" when of == "enemy" => enemyPos,
             _ => selfPos,
         };
-        if (at is "self" or "enemy" && n == 1) return [centre];
+        bool centreOpen = Walkable(centre.X, centre.Y);
+        if (at is "self" or "enemy" && n == 1) return centreOpen ? [centre] : [];
 
         double spread = radius > 0 ? radius : 20;
         var rng = AreaRng(player);
@@ -215,7 +217,7 @@ public static partial class Game
             if (player.Layout.Walkable is { } floor && !floor(x, y)) return false;
             return !player.Barrier.Contains((x, y));
         }
-        (int X, int Y) RandomPoint()
+        (int X, int Y)? RandomPoint()
         {
             for (int tries = 0; tries < 16; tries++)
             {
@@ -223,15 +225,17 @@ public static partial class Game
                 double dist = Math.Sqrt(rng.NextDouble()) * spread;
                 int x = centre.X + (int)Math.Round(Math.Cos(angle) * dist);
                 int y = centre.Y + (int)Math.Round(Math.Sin(angle) * dist);
-                if (Walkable(x, y)) return (x, y);
+                if (Dist(centre, (x, y)) <= spread && Walkable(x, y)) return (x, y);
             }
-            return centre;
+            return centreOpen ? centre : null;
         }
         var points = new (int X, int Y)[n];
-        int start = 0;
-        if (at is "self" or "enemy") { points[0] = centre; start = 1; }
-        for (int i = start; i < n; i++) points[i] = RandomPoint();
-        return points;
+        int used = 0;
+        bool anchored = at is "self" or "enemy";
+        if (anchored && centreOpen) points[used++] = centre;
+        for (int i = anchored ? 1 : 0; i < n; i++)
+            if (RandomPoint() is { } point) points[used++] = point;
+        return used == n ? points : points[..used];
     }
 
     /// <summary>Recovers or drains a minion's life (or energy shield) from a rule's <c>recover</c> action.</summary>
