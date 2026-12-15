@@ -48,7 +48,7 @@ public static class HeistPlanning
                 || move.FromExpanded && !ExpandedInventoryGranted(p)
                 || items.Items(from).FirstOrDefault(i => i.Id == move.ItemId) is not { } source
                 || source.Item.Stolen || source.Item.Reservation is not null || ShapeOf(source.Item) is not { } shape
-                || !move.Into && Refusal(p, slot, source.Item) is not null)
+                || move.Into && Refusal(p, slot, source.Item) is not null)
                 return;
 
             // No swap or partial transfer. Reserve a real destination before removing the original id.

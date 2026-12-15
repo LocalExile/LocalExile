@@ -294,6 +294,7 @@ static partial class HeistWingGuards
     }
 
     static string CompanionSlot(HeistContractPlan plan, byte hired) => $"Heist.rogue.{plan.WingIndex}.{hired}";
+    static string CompanionReservedSlot(HeistContractPlan plan, byte hired) => $"Heist.rogue.reserved.{plan.WingIndex}.{hired}";
     const string DriverSlot = "Heist.driver";
     const string DriverType = "Metadata/Monsters/LeagueHeist/NPCAllies/HeistDriverWild";
 
@@ -311,6 +312,21 @@ static partial class HeistWingGuards
     public static uint CompanionId(Player p, HeistContractPlan plan, byte hired) =>
         p.Instance.ContentState.TryGetValue(CompanionSlot(plan, hired), out var value) && uint.TryParse(value, out uint id)
             ? id : 0;
+
+    /// <summary>Returns the live companion entity ID or atomically reserves its future ID so
+    /// HeistContractRules mode 0 (crew) can precede companion creates on area entry.</summary>
+    internal static uint ReserveCompanionId(Player p, HeistContractPlan plan, byte hired)
+    {
+        uint existing = CompanionId(p, plan, hired);
+        if (existing != 0)
+            return p.Area.Monsters.TryGetValue(existing, out var ally) && !ally.Dead ? existing : 0;
+        if (p.Instance.HasState(CompanionSlot(plan, hired))) return 0;
+        int row = ClientTables.Table("HeistNPCs")[hired].Int("MonsterVarietiesKey");
+        if (Monsters.Find(row.ToString()) is not { Supported: true }) return 0;
+        var reserved = p.Instance.ContentState.GetOrAdd(CompanionReservedSlot(plan, hired),
+            _ => p.Instance.World.NewMonsterId().ToString());
+        return uint.TryParse(reserved, out uint id) ? id : 0;
+    }
 
     internal static async Task EntranceCrew(Player p, HeistContractPlan plan)
     {
@@ -383,15 +399,17 @@ static partial class HeistWingGuards
             if (skills.FindByRow((ushort)(0x4000 + kit.Length), execute, skills.MonsterEffectLevel(execute, level)) is { } finish)
                 actor = [.. BossKits.SkillsOf(player, type, level, kit), finish];
         }
-        await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)), actor);
+        uint presetId = ReserveCompanionId(player, plan, hired);
+        await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)), actor, presetId);
     }
 
     static Task<uint> SpawnRogue(Player player, string slot, MonsterCatalog.Variety type, byte level,
-        Dictionary<uint, int> gear, MonsterKitSkill[] kit, (int X, int Y) site, IReadOnlyList<GrantedSkill>? actor = null)
+        Dictionary<uint, int> gear, MonsterKitSkill[] kit, (int X, int Y) site, IReadOnlyList<GrantedSkill>? actor = null,
+        uint presetId = 0)
     {
         var instance = player.Instance;
         var at = player.Layout.Near(site);
-        return SpawnMonster(player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
+        return SpawnMonster(presetId, player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
             instanceOwned: true, nonBlocking: true, ownedCurrent: () => ReferenceEquals(instance, player.Instance),
             ownedAdmission: () => instance.SetState(slot),
             owned: (id, m) =>

@@ -51,7 +51,7 @@ public sealed class HeistMissionController
         [System.Text.Json.Serialization.JsonIgnore] public readonly SemaphoreSlim Gate = new(1, 1);
 
         /// <summary>Advances alert level; returns true if this increase crossed <c>1.0</c> and triggered lockdown.</summary>
-        public bool AddAlert(float delta, float lockdownDuration)
+        public bool AddAlert(float delta, float lockdownDuration = 25f)
         {
             if (LockdownActive || LockdownFinished || !float.IsFinite(delta) || delta == 0f) return false;
             // Don't delay a threshold by a whole second through accumulation of 0.002f ticks.

@@ -153,6 +153,18 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         var instance = p.Instance;
         if (initial) await HeistProgress.SendState(p, reason: "entered Heist");
         var plan = HeistTrip.WingAt(p);
+
+        // Retail order: announce crew (mode 0), clear actor (mode 1 = 0), and send the 0x015f contract
+        // tracker before creating companions/chests/barriers, then bind the player actor after creates.
+        // A regular contract already has a crew at its entrance; a shared blueprint entrance clears the prior wing.
+        var roster = plan ?? (!run.Blueprint && run.Quest is null ? run : null);
+        var announcedCrew = roster is null ? [] : Crew(p, roster, reserve: true);
+        await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, announcedCrew), $"Heist crew ({announcedCrew.Length})");
+        await PlayerOf(p).Send(InstanceHeist.ContractActor(contractRules, 0), "Heist clear job controls");
+        if (initial && !run.Blueprint && run.Quest is null && HeistRewards.Objective(p, run) is { } target)
+            await PlayerOf(p).Send(HeistContractTracker.Packet(target.Row), "0x015f Heist contract tracker");
+        if (p.Closed || p.LeavingArea || p.Instance != instance) return;
+
         if (plan is not null)
         {
             if (plan.Quest is not null) await HeistQuest.Enter(p, plan);
@@ -161,14 +173,10 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         else if (!run.Blueprint && run.Quest is null) await HeistWingGuards.EntranceCrew(p, run);
         if (p.Closed || p.LeavingArea || p.Instance != instance) return;
 
-        // A regular contract already has a crew at its entrance. A shared blueprint
-        // entrance must instead forget the previous wing before enabling controls.
-        var roster = plan ?? (!run.Blueprint && run.Quest is null ? run : null);
-        var crew = roster is null ? [] : Crew(p, roster);
-        await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, crew), $"Heist crew ({crew.Length})");
-        await PlayerOf(p).Send(InstanceHeist.ContractActor(contractRules, 0), "Heist clear job controls");
-        if (initial && !run.Blueprint && run.Quest is null && HeistRewards.Objective(p, run) is { } target)
-            await PlayerOf(p).Send(HeistContractTracker.Packet(target.Row), "0x015f Heist contract tracker");
+        // If any pre-reserved companion failed admission, resync the live crew before binding controls.
+        var liveCrew = roster is null ? [] : Crew(p, roster, reserve: false);
+        if (liveCrew.Length != announcedCrew.Length || !liveCrew.Select(c => c.EntityId).SequenceEqual(announcedCrew.Select(c => c.EntityId)))
+            await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, liveCrew), $"Heist crew resync ({liveCrew.Length})");
         await HeistContractTracker.Refresh(p, run);
         if (p.Closed || p.LeavingArea || p.Instance != instance) return;
         await PlayerOf(p).Send(InstanceHeist.ContractActor(contractRules, p.Id), "Heist job controls");
@@ -178,13 +186,14 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             await PlayerOf(p).Tell("Make room in your inventory, then use the exit portal to collect your reward.");
     }
 
-    static InstanceHeist.Companion[] Crew(Player p, HeistContractPlan plan) =>
+    static InstanceHeist.Companion[] Crew(Player p, HeistContractPlan plan, bool reserve = false) =>
         // The hired NPC is one companion even when the blueprint assigns several jobs.
         plan.Wing.Jobs.Select((job, slot) => (job.Row, Npc: plan.Wing.Crew[slot]))
             .GroupBy(j => j.Npc)
-            .Select(g => new InstanceHeist.Companion(HeistWingGuards.CompanionId(p, plan, g.Key),
+            .Select(g => new InstanceHeist.Companion(
+                reserve ? HeistWingGuards.ReserveCompanionId(p, plan, g.Key) : HeistWingGuards.CompanionId(p, plan, g.Key),
                 g.Key, 1, g.Select(j => j.Row).Distinct().ToArray()))
-            .Where(c => c.EntityId != 0 && p.Area.Monsters.TryGetValue(c.EntityId, out var ally) && !ally.Dead).ToArray();
+            .Where(c => c.EntityId != 0 && (reserve || p.Area.Monsters.TryGetValue(c.EntityId, out var ally) && !ally.Dead)).ToArray();
 
     async Task Activate(Player p, HeistContractPlan plan)
     {
