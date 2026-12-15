@@ -56,6 +56,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   skill slots, `0x1f7`–`0x20f`), and mannequins (`0x5f`–`0x6f`) are built.
 - Tier stats (`TieredMicrotransactions` __col6-8: Night Lotus vines, petal blood, Elemancer variations) join
   `CosmeticStats` at the worn tier. Seen live 2026-12-10 (on 0.7.3-beta as a core patch).
+- Kill streak (`KillstreakPresentation`): `mtx_current_killstreak_stacks` and its buff (BuffDefinitions 2104) count the
+  kills while a worn cosmetic has a `..._track_killstreak(s)` stat. The 5 s window is Rampage's; no client table names
+  one. Sent, not seen on screen; the tiers gated on a kill streak stay locked.
 - Finishers (`OnKillEffect`): worn cosmetics emit native `S→C 0x0230` (`MicrotransactionOnKillEffect`, carrying
   `MicrotransactionOnKillEffects.HASH32` and the victim id) for `ObjectEffect1`/`ObjectEffect2`,
   `OnKillBeam`, effect packs and corpse scripts directly (live recheck pending).
