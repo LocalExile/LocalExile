@@ -22,6 +22,14 @@ public static partial class Game
 
     static uint PactCountdown(long ends, long now) => Buff.Seconds((ends - now) / (double)ProjectileRuntime.QuantaPerSecond);
 
+    // display_num_empowered_spells is an invisible buff: like the exerted attacks' counter (EmpoweredAttacksBuffRow), its
+    // count is shown on the skill the buff names, the Pact (Pact of Beidat verified live 2026-12-15).
+    static (ushort Id, ushort Action)? PactDisplaySkill(Player player, ushort skill)
+    {
+        int effect = SupportedSkill(player, skill).Effect;
+        return effect >= 0 && SkillsFor(player).ActionHash(effect) is ushort hash and not 0 ? (skill, hash) : null;
+    }
+
     internal static void LoadPactConditionData()
     {
         var afflictions = new List<PactCondition>();
@@ -67,20 +75,24 @@ public static partial class Game
             session.ScheduleContact(ProjectileRuntime.Time(contact),
                 () => current() && PlayerStateAllowsAction(player) && player.ActionInterruptionGeneration == recovery
                     && SameTriggerSource(source, SupportedSkill(player, skill)),
-                () =>
-                {
-                    var stats = CharacterPlayerStats(player);
-                    switch (SkillsFor(player).EffectId(source.Effect))
-                    {
-                        case PactOfBeidatEffect: StartPactOfBeidat(session, skill, source); break;
-                        case PactOfGhorrEffect: StartPactOfGhorr(session, skill, source, aim, stats); break;
-                        case PactOfKtashEffect: StartPactOfKtash(session, skill, source); break;
-                        case PactOfLyciaEffect: StartPactOfLycia(session, skill, source); break;
-                    }
-                    GrantPactCondition(session, skill, stats.GetValueOrDefault(Stat.GainBoonsInsteadOfAfflictionsWhenUsingAPactSkill) != 0);
-                });
+                () => StartPact(session, skill, source, aim));
         }
         return true;
+    }
+
+    // A Pact's effect at its contact point, or at once when a trigger (Trigger Socketed Spells craft) casts it.
+    static void StartPact(ProjectileSession session, ushort skill, SupportedGem source, (int X, int Y)? aim)
+    {
+        var player = session.Player;
+        var stats = CharacterPlayerStats(player);
+        switch (SkillsFor(player).EffectId(source.Effect))
+        {
+            case PactOfBeidatEffect: StartPactOfBeidat(session, skill, source); break;
+            case PactOfGhorrEffect: StartPactOfGhorr(session, skill, source, aim, stats); break;
+            case PactOfKtashEffect: StartPactOfKtash(session, skill, source); break;
+            case PactOfLyciaEffect: StartPactOfLycia(session, skill, source); break;
+        }
+        GrantPactCondition(session, skill, stats.GetValueOrDefault(Stat.GainBoonsInsteadOfAfflictionsWhenUsingAPactSkill) != 0);
     }
 
     static void GrantPactCondition(ProjectileSession session, ushort skill, bool boon)

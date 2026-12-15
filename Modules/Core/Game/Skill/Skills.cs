@@ -975,7 +975,11 @@ public static partial class Game
                 || supported.Supports.Any(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse"))
             {
                 stats[Stat.SpellUncastableIfTriggerable] = 1;
-                stats[OwnAuraRestriction.SkillDisabled] = 1;
+                // A Pact needs its client action when the wand triggers it (the action holds its empowering charges).
+                // skill_disabled_by_stat clears the skill's usable flag (+0xb0, FUN_141eee810), which the triggered
+                // 0x1ce lookup (0x141ef22b0) refuses too; skill_unusable sets only the not-by-hand flag (+0xb1).
+                if (IsPactSkill(player, effect)) stats[Stat.SkillUnusable] = 1;
+                else stats[OwnAuraRestriction.SkillDisabled] = 1;
             }
             // These companion skills have a native instant action, which checks the disabled flag too.
             else if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) == 0
@@ -1181,6 +1185,14 @@ public static partial class Game
                     Publish(Stat.SecondarySkillEffectDuration, (int)Math.Round(1000 * BrandDetachedDurationSeconds(playerStats, own)));
             }
             Publish(Stat.SkillIsInstant, GolemStat(own, Stat.BaseSkillIsInstant) != 0 ? 1 : 0);
+            // A Pact's charges: when its cast ends the client empowers the pact with
+            // virtual_skill_empowers_next_x_spells_cast (0x141b47030 → slot +0x4f0, 0x141d205a0):
+            // skill_empowers_next_x_spells_cast, plus pact_empowers_next_x_spells_cast when is_pact (0x1428ca5a0), which
+            // network stat snapshots don't calculate. Without it the pact gets no charges and draws no empowered spell
+            // (live 2026-12-15).
+            if (Get(Stat.SkillEmpowersNextXSpellsCast) + (Get(Stat.IsPact) != 0 ? Get(Stat.PactEmpowersNextXSpellsCast) : 0)
+                is int empowers and > 0)
+                Publish(Stat.VirtualSkillEmpowersNextXSpellsCast, empowers);
             if (CurseCatalog.Hex(SkillsFor(player).EffectId(effect) ?? ""))
             {
                 Publish(Stat.ActiveSkillBaseAreaOfEffectRadius, 22);

@@ -519,6 +519,18 @@ public static partial class Game
                 state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] =
                     now + SingleUseCooldown.EffectiveSeconds(cdMs, rate, uses: 1);
                 state.Rotation[key] = (null, (idx + 1) % candidates.Count);
+                // A Pact draws nothing of its own: the client gives it its charges when its action ends, so it needs the
+                // action (0x1ce) to empower the next spells it draws (Pact of Beidat's spiral). Triggered, so the client
+                // takes it although the skill is skill_unusable by hand (0x141ef22b0).
+                if (IsPactSkill(player, gem.Effect))
+                {
+                    bool lockstep = player.Connection.LockstepClient;
+                    ushort sequence = NextLockstepSequence(player);
+                    if (!lockstep) sequence &= 0x7fff;
+                    session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spellId, aim.X, aim.Y,
+                        sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
+                        $"0x01ce trigger wand triggers skill 0x{spellId:x4} at {aim}");
+                }
                 release();
                 if (cost > 0 || lifeCost > 0)
                     session.Enqueue(() => SendSkillCost(player, lifeCost, "trigger wand cost"));

@@ -173,6 +173,7 @@ public static partial class Game
 
     static void ShowGhorrEmpowerment(ProjectileSession session, GhorrEmpowerment empowerment, long now, bool keepInstance = true) =>
         session.Player.Area.Buffs.Set(session.Player.Id, new(EmpoweredSpellsRow, session.Player.Id, empowerment.Skill,
+            ActiveSkill: PactDisplaySkill(session.Player, empowerment.Skill),
             U68: PactCountdown(empowerment.Ends, now), Stacks: (ushort)empowerment.Charges, KeepInstance: keepInstance));
 
     static void ClearGhorrEmpowerment(ProjectileSession session)

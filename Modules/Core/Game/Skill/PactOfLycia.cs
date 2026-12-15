@@ -55,6 +55,7 @@ public static partial class Game
 
     static void ShowLyciaEmpowerment(ProjectileSession session, LyciaEmpowerment pact, long now, bool keepInstance) =>
         session.Player.Area.Buffs.Set(session.Player.Id, new(EmpoweredSpellsRow, session.Player.Id, pact.Skill,
+            ActiveSkill: PactDisplaySkill(session.Player, pact.Skill),
             U68: PactCountdown(pact.Ends, now), Stacks: (ushort)pact.Charges, Tag: LyciaEmpowermentTag, KeepInstance: keepInstance));
 
     static void ClearLyciaEmpowerment(ProjectileSession session)

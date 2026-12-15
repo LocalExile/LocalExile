@@ -65,6 +65,13 @@ public static partial class Game
             if (ctx.Current()) await StartBloodRage(ctx.Player, ctx.SkillId);
         });
 
+    // Pacts are Triggerable: a triggered one empowers and burdens as a cast one does, without its cast time.
+    static Action? PreparePactRoute(TriggerPayloadContext ctx) =>
+        ctx.AllowDead ? null : () =>
+        {
+            if (ctx.Current()) StartPact(ctx.Session, ctx.SkillId, ctx.Gem, ctx.Aim);
+        };
+
     static Action? PrepareWintryBlastRoute(TriggerPayloadContext ctx)
     {
         if (ctx.AllowDead || CharacterPlayerStats(ctx.Player).GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0)

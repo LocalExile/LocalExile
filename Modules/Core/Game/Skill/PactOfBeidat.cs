@@ -52,6 +52,7 @@ public static partial class Game
 
     static void ShowBeidatEmpowerment(ProjectileSession session, BeidatEmpowerment pact, long now, bool keepInstance) =>
         session.Player.Area.Buffs.Set(session.Player.Id, new(EmpoweredSpellsRow, session.Player.Id, pact.Skill,
+            ActiveSkill: PactDisplaySkill(session.Player, pact.Skill),
             U68: PactCountdown(pact.Ends, now), Stacks: (ushort)pact.Charges, Tag: BeidatEmpowermentTag, KeepInstance: keepInstance));
 
     static void ClearBeidatEmpowerment(ProjectileSession session)
