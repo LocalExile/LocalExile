@@ -315,6 +315,9 @@ public static partial class Game
             if (Read(Stat.CriticalStrikeMultiplierPlusWithHeraldSkills) is long herald and not 0
                 && skills.EffectId(effect) is { } heraldId && IsHeraldAura(heraldId))
                 Add(Stat.BaseCriticalStrikeMultiplierPlus, herald);
+            if (Read(Stat.NonProjectileChainingLightningSkillAdditionalChains) is long chains and not 0
+                && skills.HasType(effect, "Lightning") && skills.HasType(effect, "Chains") && !skills.IsProjectile(effect))
+                Add(Stat.NumberOfChains, chains);
             if (skills.RequiresShield(effect))
             {
                 long perBlock = Read(Stat.DamagePlusPctWithShieldSkillsPer2PctAttackBlock);

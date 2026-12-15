@@ -129,7 +129,9 @@ public static partial class Game
             if (skills.IsSpell(gem.Effect) && (skills.HasType(gem.Effect, "Damage")
                 || skills.HasType(gem.Effect, "DamageOverTime") || skills.HasType(gem.Effect, "Minion")))
                 (cache.HarvestRows ??= []).Add(definition.ActiveSkillsRow);
-            sources.Add((definition.ActiveSkillsRow, VaalSoulCost.Capacity(required, definition.StoredUses)));
+            int uses = ActorScale.Saturate((long)definition.StoredUses
+                + VaalSoulInput(player, playerStats, own, Stat.VaalSkillStoreUsesPlus));
+            sources.Add((definition.ActiveSkillsRow, VaalSoulCost.Capacity(required, Math.Max(0, uses))));
         }
         player.VaalSouls.Reconcile(sources);
         cache.Inputs = inputs;
