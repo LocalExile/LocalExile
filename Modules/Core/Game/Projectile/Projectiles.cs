@@ -1101,10 +1101,9 @@ public static partial class Game
                 && flightRays.TryGetValue(p.ParentId, out var motherRay))
             {
                 double motherHeight = motherRay.StepsAt(p.Position);
-                double slope = p.EmittedAfterReturn
-                    ? ProjectileAimHeight.Primary(p.Position, p.Use.Aim, LaunchStepsFor(p, PresentationFor(p)), gridHeight)?.SlopePerCell ?? 0
-                    : 0;
-                var secondary = new ProjectileAimHeight.Ray(p.Position, p.Direction, motherHeight, slope);
+                bool keepDestinationHeight = p.EmittedAfterReturn || p.CompletedChains > 0 || p.ContinuesFlight;
+                var secondary = ProjectileAimHeight.TornadoSecondary(p.Position, p.Use.Aim, p.Direction,
+                    motherHeight, keepDestinationHeight, gridHeight);
                 flightRays[p.Id] = secondary;
                 return secondary;
             }
