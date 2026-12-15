@@ -31,6 +31,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int EnergyShieldLeechFromSpellPerCurse { get; init; }
     public int LifeOnBleedingHit { get; init; }
     public int LifeOnIgnitedHit { get; init; }
+    public int ManaOnTauntedHit { get; init; }
     public int LifeOnElementalAilmentHit { get; init; }
     public (int Life, int Mana) GainOnCursedAttackHit { get; init; }
     // Life, Mana and Energy Shield gained per enemy hit, instantly: "Gain X Life per Enemy Hit with Attacks" and a
@@ -136,6 +137,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             EnergyShieldLeechFromSpellPerCurse = spell ? Math.Max(0, get(Stat.EnergyShieldLeechFromSpellDamagePermyriadPerCurseOnEnemy)) : 0,
             LifeOnBleedingHit = Math.Max(0, get(Stat.LifeGainedOnBleedingEnemyHit)),
             LifeOnIgnitedHit = attack ? Math.Max(0, get(Stat.LifeGainOnIgnitedEnemyHit)) : 0,
+            ManaOnTauntedHit = Math.Max(0, get(Stat.ManaGainedOnHittingTauntedEnemy)),
             LifeOnElementalAilmentHit = attack ? Positive(get(Stat.LifeGainedOnHitPerEnemyStatusAilment))
                 : spell ? Positive(get(Stat.LifeGainedOnSpellHitPerEnemyStatusAilment)) : 0,
             GainOnCursedAttackHit = attack ? (Positive(get(Stat.LifeGainedOnAttackHitVsCursedEnemies)),

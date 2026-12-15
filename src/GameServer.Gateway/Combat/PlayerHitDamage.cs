@@ -296,7 +296,10 @@ public static class PlayerHitDamage
         int painAttune = get(Stat.KeystonePainAttunement);
         int lowLife = painAttune != 0 || hasOverrides ? get(Stat.OnLowLife) : 0;
         int rageSpell = get(Stat.RageGrantsSpellDamageInstead);
+        bool halfRage = rageSpell == 0 && get(Stat.RageGrantsSpellDamageInsteadAt50PctValue) != 0;
+        if (halfRage) rageSpell = 1;
         int rageMore = rageSpell != 0 ? get(Stat.EffectiveRageForPerRageEffects) : 0;
+        if (halfRage) rageMore /= 2;
         bool isLightning = (history & DamageTypeHistory.Lightning) != 0;
         int wrathMore = isLightning ? get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) : 0;
         double code = Math.Max(0, 1 + auraMore / 100.0)
