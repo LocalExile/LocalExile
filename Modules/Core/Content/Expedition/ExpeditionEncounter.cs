@@ -774,7 +774,7 @@ public sealed class ExpeditionEncounter : IDisposable
         yield return ("0x2c9 Expedition 00 state", Rules(state.Stage switch
         {
             Stage.Hidden => ExpeditionWire.Detonator(0, plan.Detonator),
-            Stage.Placing => ExpeditionWire.Active(plan.Detonator, end, (ushort)state.Left),
+            Stage.Placing => ExpeditionWire.Active(plan.Detonator, end, (byte)plan.Explosives),
             _ => ExpeditionWire.Detonator(2, plan.Detonator),
         }));
         yield return ($"0x2c9 Expedition 04 dirt {plan.Dirt.Count}", Rules(ExpeditionWire.Dirt(plan.Dirt)));
@@ -838,8 +838,10 @@ public sealed class ExpeditionEncounter : IDisposable
 
     static void Schedule(State state, double at, string action, int index)
     {
-        state.Queue.Add((at, action, index));
-        state.Queue.Sort((a, b) => a.At.CompareTo(b.At));
+        // Equal deadlines retain insertion order, including when an effect is added during detonation.
+        int slot = state.Queue.Count;
+        while (slot > 0 && state.Queue[slot - 1].At > at) slot--;
+        state.Queue.Insert(slot, (at, action, index));
     }
 
     static async Task Drop(Player player, State state, uint id)
@@ -935,7 +937,7 @@ public sealed class ExpeditionEncounter : IDisposable
                 if (state.Revealed && state.Stage == Stage.Hidden && inStart)
                 {
                     state.Stage = Stage.Placing;
-                    await Broadcast(player, ExpeditionWire.Active(plan.Detonator, plan.Detonator, (ushort)state.Left), "0x2c9 Expedition 00 state 1");
+                    await Broadcast(player, ExpeditionWire.Active(plan.Detonator, plan.Detonator, (byte)plan.Explosives), "0x2c9 Expedition 00 state 1");
                     await UpdateDetonator(player, state);
                     await SyncTutorialFlagsForAll(player, state);
                     await SayLeader(player, state, v => v.Approach, "approach");
@@ -1240,11 +1242,11 @@ public sealed class ExpeditionEncounter : IDisposable
                 await ResyncRuleset(player, state);
                 return true;
             }
-            if (ExpeditionWire.ReadPlacement(payload) is { } cell)
+            if (ExpeditionWire.ReadPlacement(payload) is { } placement && placement.Remaining == state.Left)
             {
-                await Place(player, state, cell);
+                await Place(player, state, placement.Cell);
             }
-            else if (ExpeditionWire.IsUndo(payload))
+            else if (ExpeditionWire.ReadUndo(payload) == state.Left)
             {
                 await Undo(player, state);
             }
@@ -1434,21 +1436,22 @@ public sealed class ExpeditionEncounter : IDisposable
         {
             if (k < state.Chains.Count && state.Chains[k].Count > 0)
             {
-                foreach (uint linkId in state.Chains[k])
+                // Links alternate fuse, pole, fuse. Reaching a pole lights its outgoing fuse on the same frame.
+                var links = state.Chains[k];
+                for (int i = 0; i < links.Count; i++)
                 {
-                    state.Queue.Add((t, "burn", (int)linkId));
-                    t += stepSec;
+                    Schedule(state, t, "burn", (int)links[i]);
+                    if (i % 2 == 0) t += stepSec;
                 }
             }
             else
             {
                 t += stepSec;
             }
-            state.Queue.Add((t, "light", k));
+            Schedule(state, t, "light", k);
             t += (k == 0 ? ExpeditionTables.FirstBlastFrames : ExpeditionTables.BlastFrames) * burnScale / ExpeditionTables.FramesPerSecond;
-            state.Queue.Add((t, "blast", k));
+            Schedule(state, t, "blast", k);
         }
-        state.Queue.Sort((a, b) => a.At.CompareTo(b.At));
         state.Stage = Stage.Fight;
         await SyncTutorialFlagsForAll(player, state);
         await SayLeader(player, state, v => v.Detonate, "detonate");
@@ -2293,7 +2296,7 @@ public sealed class ExpeditionEncounter : IDisposable
         int S(uint stat) => mods?.Get(stat) ?? 0;
         bool extreme = S(Stat.AtlasKeystoneExtremeArchaeology) > 0;
         explosives = extreme || S(Stat.MapExpeditionOnlyOneExplosive) > 0
-            ? 1 : ScaleCount(explosives, S(Stat.MapExpeditionExplosivesPlusPct));
+            ? 1 : Math.Min(byte.MaxValue, ScaleCount(explosives, S(Stat.MapExpeditionExplosivesPlusPct)));
         int radius = ComputeExpeditionBlastRadius(ExpeditionTables.BlastRadius, extreme ? 1 : 0, S(Stat.MapExpeditionExplosionRadiusPlusPct));
         double placeRange = ComputeExpeditionPlaceRange(ExpeditionTables.PlaceRange, extreme ? 1 : 0, S(Stat.MapExpeditionMaximumPlacementDistancePlusPct));
         double fuseBurnScale = ComputeExpeditionFuseScale(S(Stat.MapExpeditionFuseBurnTimePlusPct));
