@@ -689,6 +689,9 @@ public sealed partial class MercenaryModule
                 && skills.EffectId(entry.Effect) is "KineticBlastAltMercenary" or "PowerSiphonMercenary")
                 baseKit[i] = entry with { Attack = entry.Attack with
                     { Projectile = new("Metadata/Projectiles/WandProjectile", 3260, false, 1) } };
+            if (skills.EffectId(entry.Effect) == "SmokeMineMercenary")
+                baseKit[i] = entry with { Attack = entry.Attack with
+                    { Use = null, Range = Math.Max(45, entry.Attack.Range), Trap = entry.Attack with { Use = null, Trap = null } } };
         // Scale each kit skill's Attack once using equipped weapon, build ExtraStats, gear, supports, and Luminary bonuses
         // so Actor.Skills wire records carry accurate attack/cast times, projectile counts, and damage.
         var scaledKit = new List<MonsterKitSkill>(baseKit.Count);
@@ -1400,7 +1403,7 @@ public sealed partial class MercenaryModule
 
             // 4. Tick companion-owned delayed strikes, traps, grounds, and totems/summons
             if (!grace)
-                launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals);
+                launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals, ref allyStatRefresh);
 
             // Keep NPC click coordinates synchronized with current walk position
             var here = m.Walk.Position(now);
@@ -1687,8 +1690,9 @@ public sealed partial class MercenaryModule
     }
 
     bool StepCompanionHazardsLocked(Player player, CompanionRuntime comp, double now,
-        ref List<(uint Id, byte[] Packet)>? trapDetonations, ref List<uint>? removals)
+        ref List<(uint Id, byte[] Packet)>? trapDetonations, ref List<uint>? removals, ref HashSet<Player>? allyStatRefresh)
     {
+        var m = comp.Monster;
         bool launchedProjectile = false;
 
         // 1. Delayed Strikes (e.g. Storm Call / Frost Bomb)
@@ -1722,6 +1726,39 @@ public sealed partial class MercenaryModule
                 continue;
             }
             if (now < trap.ArmedAt || trap.ExpiresToTrigger && !expired) continue;
+            if (smokeMine)
+            {
+                comp.ActiveTraps.RemoveAt(i);
+                var from = m.Walk.Position(now);
+                if (trap.HasVisual)
+                {
+                    (trapDetonations ??= []).Add((trap.Id, InstanceProtocol.ActionStarted(trap.Id,
+                        trap.At.X, trap.At.Y, from.X, from.Y, 0x4000, 0xffff, player.MonsterOrderFlags)));
+                    (removals ??= []).Add(trap.Id);
+                }
+                var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
+                if (TryCompanionSmokeMineTeleport(player, m, from, trap.At, now))
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(comp.EntityId, trap.At.X, trap.At.Y),
+                        null, comp.EntityId, m, WorldId: comp.EntityId));
+                int move = own.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
+                double buffSeconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    m.Effects.Stats.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Buff);
+                if (move != 0 && buffSeconds > 0)
+                    ExecuteCompanionSelfSkillLocked(player, comp, trap.Effect,
+                        new(MonsterSkillShape.Self, SmokeMineSpeedRow, buffSeconds,
+                            new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = move }), now, ref allyStatRefresh);
+                double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration),
+                    m.Effects.Stats.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Secondary);
+                if (seconds > 0)
+                {
+                    int radius = SkillArea.Radius(SmokeMineCloudRadius,
+                        key => own.GetValueOrDefault(key) + m.Effects[key], spell: true);
+                    int variation = own.GetValueOrDefault(Stat.GroundSmokeArtVariation);
+                    AddSmokeMineCloudLocked(player, from, radius, now + seconds, variation);
+                    if (trap.At != from) AddSmokeMineCloudLocked(player, trap.At, radius, now + seconds, variation);
+                }
+                continue;
+            }
 
             SpawnedMonster? trigger = null;
             uint triggerId = 0;
@@ -3067,6 +3104,10 @@ public sealed partial class MercenaryModule
         var catalog = SkillsFor(player);
         var native = GolemData.TrySkill(catalog, effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : new Dictionary<uint, int>();
         double lifetime = native.GetValueOrDefault(Stat.BaseTrapDuration) is > 0 and var ms ? ms / 1000.0 : 4.0;
+        bool smokeMine = catalog.EffectId(effect) == "SmokeMineMercenary";
+        bool expiresToTrigger = !smokeMine && comp.Monster.Effects[Stat.TrapsCannotBeTriggeredByEnemies] != 0;
+        if (smokeMine) lifetime = native.GetValueOrDefault(Stat.BaseMineDuration, 8000) / 1000d;
+        lifetime *= Math.Max(.01, 1 + comp.Monster.Effects[Stat.TrapDurationPlusPct] / 100d);
         double triggerRadius = Math.Max(10, 12 * off.AreaScaleFactor);
 
         while (comp.ActiveTraps.Count + count > limit && comp.ActiveTraps.Count > 0)
@@ -3077,7 +3118,7 @@ public sealed partial class MercenaryModule
         }
 
         var trapSkill = MonsterTrapSkill(player, comp.EntityId, pending.ScaledAttack, effect, comp.Mercenary.Level, native);
-        uint trapType = InstanceEntities.ObjectTypeHash(PlacedObjectPath(false, key => native.GetValueOrDefault(key)));
+        uint trapType = InstanceEntities.ObjectTypeHash(PlacedObjectPath(smokeMine, key => native.GetValueOrDefault(key)));
         var rng = AreaRng(player);
         for (int i = 0; i < count; i++)
         {
@@ -3088,7 +3129,7 @@ public sealed partial class MercenaryModule
             if (trapSkill is not null)
             {
                 byte[] create = InstanceEntities.CreateObject(trapId, trapType,
-                    new TrapMineObject(land.X, land.Y, false, [trapSkill], [], Team: 0).Blob());
+                    new TrapMineObject(land.X, land.Y, smokeMine, [trapSkill], [], Team: 0).Blob());
                 byte[] wake = InstanceProtocol.EnterWakeZone(trapId);
                 (spawns ??= []).Add((trapId, create, wake));
             }
