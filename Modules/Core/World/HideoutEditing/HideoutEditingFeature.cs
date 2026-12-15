@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Program;
@@ -175,6 +176,40 @@ static partial class HideoutEditingFeature
             if (inUseHashes.Count > 0)
                 await SendInUseDecorations(player, inUse: true, inUseHashes);
         }
+        await SyncHideoutRulesBinding(player);
+    }
+
+    // S→C 0x02c9 HideoutRules (row 17) mode 0: bind a leaderboard map device's HideoutDoodads row + entity id.
+    // 3.29 consumer 0x1406eb330 looks the row up in LeaderboardMapDevice.dat and resolves the entity for its UI.
+    static bool IsLeaderboardMapDevice(int row, HideoutCatalog.Doodad device)
+    {
+        if (ClientTables.TableOrNull("LeaderboardMapDevice") is { } table)
+            return table.Any(r => r.IntOrNull("Doodad") == row);
+        // 3.29 client.db predates this table; the 3.29 LeaderboardMapDevice.dat rows are Delirium/Ritual/Expedition.
+        string type = device.Type ?? "";
+        return type.Contains("/DeliriumMapDevice/", StringComparison.Ordinal)
+            || type.Contains("/RitualMapDevice/", StringComparison.Ordinal)
+            || type.Contains("/ExpeditionMapDevice/", StringComparison.Ordinal);
+    }
+
+    static async Task SyncHideoutRulesBinding(Player player)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        uint deviceId = 0;
+        HideoutCatalog.Doodad? device = null;
+        lock (player.HideoutDoodads)
+            foreach (var (id, doodad) in player.HideoutDoodads)
+                if (HideoutCatalog.IsPlaced(doodad))
+                {
+                    deviceId = id;
+                    device = doodad;
+                    break;
+                }
+        if (deviceId == 0 || device is null || HideoutCatalog.DoodadRow(device.Hash) is not int row
+            || row is < 0 or > ushort.MaxValue || !IsLeaderboardMapDevice(row, device))
+            return;
+        await Send(player, InstanceRulesets.HideoutRules((ushort)row, deviceId),
+            $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: doodad row {row}, entity 0x{deviceId:x}");
     }
 
     /// <summary>Spawns saved custom hideout decorations (placed via C→S 0x59/0x5a) when entering a hideout.</summary>

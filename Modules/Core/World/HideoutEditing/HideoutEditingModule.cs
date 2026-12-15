@@ -15,6 +15,11 @@ public sealed class HideoutEditingModule : IModule
             await SpawnDecorations(player);
             await SpawnMonsterStatues(player);
         });
+        // All hideout areas carry Rulesets row 17 (HideoutRules) in 0x001d's initial list; its mode 0 data binds the
+        // active leaderboard map device when one is placed.
+        GameEvents.AreaRuleset.Add(module.Manifest.Id, player =>
+            HideoutCatalog.ByArea(player.Layout.Hash) is null ? null
+                : (InstanceRulesets.HideoutRulesetRow, (byte?)null));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, SyncAreaDecorations);
         GameEvents.ObjectUse.Add(module.Manifest.Id, UseStationSkin);
         GameEvents.ObjectUse.Add(module.Manifest.Id, (player, use, at) =>

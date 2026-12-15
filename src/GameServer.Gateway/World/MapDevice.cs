@@ -519,6 +519,9 @@ public sealed class MapDevice
 
         /// <summary>Module metadata forwarded from the map device opening.</summary>
         public IReadOnlyDictionary<string, string>? ContentData { get; init; }
+
+        /// <summary>The run's initial portal capacity (S→C 0x008f +0x30 total_portal_uses).</summary>
+        public int MaxPortals { get; init; } = PortalCount;
     }
 
     public sealed record Origin(ushort Area, ulong Instance, int X, int Y)
@@ -608,10 +611,11 @@ public sealed class MapDevice
                 foreach (var other in Open.Where(p => (p.Value.Entrance ?? p.Value.ReturnTo) is { Personal: false } at
                     && at.Area == origin.Area && at.Instance == origin.Instance).ToArray())
                     Close(other.Key, other.Value.Run);
-            return Open[character] = new OpenMap(area, 0, [.. Enumerable.Range(0, Math.Clamp(portalCount, 1, PortalCount))],
+            int capacity = Math.Clamp(portalCount, 1, PortalCount);
+            return Open[character] = new OpenMap(area, 0, [.. Enumerable.Range(0, capacity)],
                 mods ?? MapMods.None, itemRow)
                 { Owner = character, ReturnTo = returnTo, Entrance = entrance, BossOption = bossOption, PantheonSoul = pantheonSoul,
-                    PortalVariation = portalVariation, ContentData = contentData };
+                    PortalVariation = portalVariation, ContentData = contentData, MaxPortals = capacity };
         }
     }
 

@@ -43,6 +43,20 @@ public static class InstanceRulesets
     /// <c>atlas_primordial_influence_hud_display</c> (<c>0x140da2910</c>) via S→C 0x2c9 sub-id 0 (<c>0x141750170</c>).</summary>
     public const byte PrimordialInfluenceRulesetRow = 99;
 
+    /// <summary><c>Rulesets.dat</c> row 17 (<c>HideoutRules</c>): mode 0 binds a leaderboard map device's
+    /// <c>HideoutDoodads</c> row to its entity id (reader <c>0x1416955b0</c>: <c>u8 0</c>, <c>u16 LE row</c>,
+    /// <c>u32 LE entityId</c>; the 3.29 consumer <c>0x1406eb330</c> looks the row up in
+    /// <c>LeaderboardMapDevice.dat</c>).</summary>
+    public const byte HideoutRulesetRow = 17;
+
+    public static byte[] HideoutRules(ushort doodadRow, uint entityId) =>
+        Data(HideoutRulesetRow,
+        [
+            0,
+            (byte)doodadRow, (byte)(doodadRow >> 8),
+            (byte)entityId, (byte)(entityId >> 8), (byte)(entityId >> 16), (byte)(entityId >> 24),
+        ]);
+
     /// <summary><c>Rulesets.dat</c> row 161 (<c>MercenaryEncounterRules</c>).</summary>
     public const byte MercenaryEncounterRulesetRow = InstanceMercenaries.EncounterRulesetRow;
 

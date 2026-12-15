@@ -184,6 +184,13 @@ public static class HideoutCatalog
     public static int? MapDeviceNextPortalMs(uint hash, int variation) =>
         Devices.TryGetValue((hash, variation), out var d) && d.OneAtATime ? d.NextPortalMs : null;
 
+    /// <summary>The device's <c>MapDevices.dat</c> row (S→C 0x008f's +0x2e kind, e.g. 56 for ChampionsPodiumMapDeviceSmall).</summary>
+    public static byte? MapDeviceKind(uint hash, int variation) =>
+        Devices.TryGetValue((hash, variation), out var d) && d.Kind is >= 0 and <= byte.MaxValue ? (byte)d.Kind : null;
+
+    /// <summary>The <c>HideoutDoodads.dat</c> row of a placed doodad's MtxTypeGameSpecific hash (S→C 0x02c9 HideoutRules).</summary>
+    public static int? DoodadRow(uint hash) => DoodadRows.TryGetValue(hash, out int row) ? row : null;
+
     /// <summary>The places a map device model sets for its portals (its on_game_object_set portal_spawn_locations, else its
     /// doodad type's .ot; grid cells from the device, unrotated) with their facings in degrees where it gives them; empty
     /// when neither sets them.
@@ -205,7 +212,7 @@ public static class HideoutCatalog
         return result;
     }
 
-    sealed record DeviceRow(string? Button, int Dx, int Dy, int Radius, bool OneAtATime, int NextPortalMs);
+    sealed record DeviceRow(string? Button, int Dx, int Dy, int Radius, bool OneAtATime, int NextPortalMs, int Kind);
 
     static Dictionary<(uint Hash, int Variation), DeviceRow> Devices = default!;
 
@@ -228,7 +235,7 @@ public static class HideoutCatalog
                 && offset.Length >= 2 ? type : null;
             if (!rowsOf.TryGetValue(doodad, out var rows)) rowsOf[doodad] = rows = [];
             rows.Add(new(button, button is null ? 0 : offset[0], button is null ? 0 : offset[1], r.IntOrNull("__col2") ?? 0,
-                r.BoolOrNull("__col10") == true, Math.Max(0, r.IntOrNull("__col11") ?? 0)));
+                r.BoolOrNull("__col10") == true, Math.Max(0, r.IntOrNull("__col11") ?? 0), r.Index));
         }
         var rowOfModel = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var r in ClientTables.TableOrEmpty("hideout_device_variations")) rowOfModel.TryAdd(r.Text("model")!, r.Int("variation"));
@@ -358,16 +365,21 @@ public static class HideoutCatalog
         return result;
     }
 
+    static Dictionary<uint, int> DoodadRows = new();
+
     // MtxTypeGameSpecific HASH32 → (HideoutDoodads InheritsFrom, Variation_AOFiles).
     static Dictionary<uint, (string? Type, string[]? Models)> DoodadTypes()
     {
         var result = new Dictionary<uint, (string?, string[]?)>();
+        DoodadRows = new();
         if (!ClientTables.Has("MtxTypeGameSpecific") || !ClientTables.Has("HideoutDoodads")) return result;
         var hashOfRow = ClientTables.Table("MtxTypeGameSpecific").Select(r => r.UInt("HASH32")).ToList();
         foreach (var r in ClientTables.Table("HideoutDoodads"))
         {
             if (r.IntOrNull("MtxTypeGameSpecific") is not (>= 0 and int row) || row >= hashOfRow.Count) continue;
-            result.TryAdd(hashOfRow[row], (r.Text("InheritsFrom"), r.Texts("Variation_AOFiles")));
+            uint hash = hashOfRow[row];
+            result.TryAdd(hash, (r.Text("InheritsFrom"), r.Texts("Variation_AOFiles")));
+            DoodadRows.TryAdd(hash, r.Index);
         }
         return result;
     }
