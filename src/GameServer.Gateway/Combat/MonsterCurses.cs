@@ -303,10 +303,13 @@ public sealed class MonsterCurses(Action? changed = null)
             (endedMarks ??= []).Add((curse.Caster, curse.Applied, until));
     }
 
+    int EffectiveReceived(Curse curse) =>
+        (int)Math.Clamp((long)ReceivedCurseEffect + curse.Gained, int.MinValue, int.MaxValue);
+
     public Curse WithReceivedEffect(Curse curse) => curse.EffectMagnitude is not { } magnitude ? curse : curse with
     {
-        Stats = magnitude.Scale(ReceivedCurseEffect + curse.Gained, curse.HasAmplified),
-        AmplifiedStats = magnitude.Amplify != 0 && !curse.HasAmplified ? magnitude.Scale(ReceivedCurseEffect + curse.Gained, true) : null,
+        Stats = magnitude.Scale(EffectiveReceived(curse), curse.HasAmplified),
+        AmplifiedStats = magnitude.Amplify != 0 && !curse.HasAmplified ? magnitude.Scale(EffectiveReceived(curse), true) : null,
     };
 
     public void SetReceivedCurseEffect(int value)
@@ -520,10 +523,20 @@ public sealed class MonsterCurses(Action? changed = null)
         if (!(now >= nextSoulAt) || !double.IsFinite(nextSoulAt)) return;
         foreach (var curse in Applications.Where(c => c.SoulAt <= now).ToArray())
         {
-            (soulRecipients ??= []).Add(curse.Caster);
+            if (!ReachedEndBefore(curse, curse.SoulAt))
+                (soulRecipients ??= []).Add(curse.Caster);
             Store(curse with { SoulAt = double.PositiveInfinity });
         }
         nextSoulAt = Applications.Min(c => c.SoulAt);
+    }
+
+    bool ReachedEndBefore(Curse curse, double at)
+    {
+        if (curse.EndsAtEffect <= 0 || curse.EffectMagnitude is not { } magnitude) return false;
+        long extra = curse.GainsAt <= at ? 20L * (1L + (long)Math.Floor(at - curse.GainsAt)) : 0;
+        int received = (int)Math.Clamp((long)ReceivedCurseEffect + curse.Gained + extra, int.MinValue, int.MaxValue);
+        bool amplified = curse.HasAmplified || curse.AmplifiesAt <= at;
+        return magnitude.Percent(received, amplified) >= curse.EndsAtEffect - 1e-6;
     }
 
     public List<uint>? DrainSoulRecipients()
@@ -534,7 +547,7 @@ public sealed class MonsterCurses(Action? changed = null)
     }
 
     bool ReachedEnd(Curse curse) => curse.EndsAtEffect > 0 && curse.EffectMagnitude is { } magnitude
-        && magnitude.Percent(ReceivedCurseEffect + curse.Gained, curse.HasAmplified) >= curse.EndsAtEffect - 1e-6;
+        && magnitude.Percent(EffectiveReceived(curse), curse.HasAmplified) >= curse.EndsAtEffect - 1e-6;
 
     public void Expire(double now) => Expire(now, rewardSouls: false);
 
@@ -554,8 +567,9 @@ public sealed class MonsterCurses(Action? changed = null)
                 next = c with { Stats = amplified, AmplifiesAt = double.PositiveInfinity, AmplifiedStats = null, HasAmplified = true };
             if (next.GainsAt <= now)
             {
-                int steps = 1 + (int)(now - next.GainsAt);
-                next = WithReceivedEffect(next with { Gained = next.Gained + 20 * steps, GainsAt = next.GainsAt + steps });
+                long steps = 1L + (long)Math.Floor(now - next.GainsAt);
+                int gained = (int)Math.Clamp((long)next.Gained + 20L * steps, int.MinValue, int.MaxValue);
+                next = WithReceivedEffect(next with { Gained = gained, GainsAt = next.GainsAt + steps });
             }
             bool ended = ReachedEnd(next);
             if (!ended && ReferenceEquals(next, c)) continue;
