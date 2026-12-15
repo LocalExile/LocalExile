@@ -2437,7 +2437,8 @@ public static partial class Game
                     PlacedChargesLocked(player, releasePlaced, enemyForCharges);
                     OnPlacedTriggerArcaneSurgeLocked(player, placed.Mine, placed.Mine ? enemyForCharges : triggeredByEnemy, now, ownerStats ?? PlayerStatValues(player));
                     // A repeated mine release keeps the original chain position and does not roll again.
-                    if (chainDetonation && RandomRolls.Chance(
+                    // A Vaal proxy has one paid release. Do not award another detonation or rearm an empty device.
+                    if (chainDetonation && !releasePlaced.VaalPayloadUsed && RandomRolls.Chance(
                         PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)))
                     {
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
@@ -2458,9 +2459,11 @@ public static partial class Game
                         if (triggeredByEnemy) MasteryMechanics.RecoverOnTrapTriggeredLocked(player, ownerStats);
                         TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }
-                    bool rearmMine = skitter && placed.Mine && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
+                    bool rearmMine = skitter && placed.Mine && !releasePlaced.VaalPayloadUsed
+                        && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
                     double armedAt = 0;
-                    bool rearmTrap = placed.TrapRepeatChance > 0 && placed.TrapRearmAt == 0 && !expired
+                    bool rearmTrap = placed.TrapRepeatChance > 0 && !releasePlaced.VaalPayloadUsed
+                        && placed.TrapRearmAt == 0 && !expired
                         && (armedAt = TrapRepeatReadyAt(placed, effect, now)) < placed.Until
                         && RandomRolls.Chance(placed.TrapRepeatChance, 100, AreaRng(player));
                     Console.WriteLine($"[gateway] placed skill 0x{placed.Id:x} {(skitter ? "Skitterbot" : nearby ? "proximity" : expired ? "duration" : "chain")} trigger; rearm={rearmMine || rearmTrap}");
