@@ -2078,7 +2078,7 @@ public static partial class Game
                         player.EnergyShield.Gain((fortificationLife + preventedLife + unhingedHitLife) * piousScaledFactor
                             + wardBreakLife * piousWardBreakFactor
                                 * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap), esCeiling);
-                    wardBreakLife *= wardBreakPoolFactor;
+                    wardBreakLife *= wardBreakPoolFactor * Math.Max(0, 1 + RecoveryStat(Stat.LifeRecoveryRatePlusPct) / 100d);
                     double recoupLife = player.LifeRecoup.Take(now) * mapRecovery
                         * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
                     AdvanceShieldRecoupLocked(player, now, RecoveryStat, mapRecovery, esCeiling);
