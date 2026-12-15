@@ -323,14 +323,14 @@ public static partial class Game
                 int? inheritedMaximum = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
                     ? ChargeMaxima.Of(ChargeType.Frenzy, Get) : null;
                 var limits = Charges.LimitsOf(ChargeType.Frenzy, key => GolemStat(values, key), frenzy, inheritedMaximum);
-                if (frenzy == limits.Maximum) AddStat(Stat.ChanceToPoisonOnHitWithAttacksPct, poisonChance);
+                if (limits.Maximum > 0 && frenzy >= limits.Maximum) AddStat(Stat.ChanceToPoisonOnHitWithAttacksPct, poisonChance);
             }
             if (endurance > 0 && GolemStat(golem.Gear, Stat.CannotBeShockedWhileAtMaximumEnduranceCharges) != 0)
             {
                 int? inheritedMaximum = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
                     ? ChargeMaxima.Of(ChargeType.Endurance, Get) : null;
                 var limits = Charges.LimitsOf(ChargeType.Endurance, key => GolemStat(values, key), endurance, inheritedMaximum);
-                if (endurance == limits.Maximum) AddStat(Stat.BaseImmuneToShock, 1);
+                if (limits.Maximum > 0 && endurance >= limits.Maximum) AddStat(Stat.BaseImmuneToShock, 1);
             }
             AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)frenzy
                 * GolemStat(golem.Gear, Stat.MovementVelocityPlusPctPerFrenzyCharge)));
