@@ -33,7 +33,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         session.PlaceBladestorm(gem, attack, at, aim, sand, limit, radius, sequence, now, interval, duration, ruthless,
             cryExerted, rallyingDamage, Own(Stat.BladestormMovementSpeedPlusPctWhileInSandstorm), sand ? BlindEffectLess(stats) : 0,
-            otherWarcries);
+            otherWarcries, Own(Stat.BladestormSandstormMovementSpeedPlusPct));
     }
 
     static (bool Blood, int MoveIncreased) BladestormBonuses(Player player) =>
@@ -104,14 +104,14 @@ public static partial class Game
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack attack,
             (int X, int Y) origin, (int X, int Y) aim, bool sand, int limit, int radius, ushort sequence, double now,
             double interval, double duration, RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage, int moveIncreased,
-            int blindLess, int otherWarcries = 0)
+            int blindLess, int otherWarcries = 0, int sandstormSpeedPct = 0)
         {
             bladestorms ??= [];
             while (bladestorms.Count >= limit) RemoveBladestorm(bladestorms[0]);
             // The Sand storm actors in MonsterVarieties move at 16 cells per second.
-            const double sandPace = 16;
+            double sandPace = 16 * Math.Max(0, 1 + sandstormSpeedPct / 100d);
             var destination = origin;
-            if (sand && aim != origin)
+            if (sand && aim != origin && sandPace > 0)
             {
                 var ray = (Vector(aim) - Vector(origin)).Unit * (duration * sandPace);
                 var end = (origin.X + (int)Math.Round(ray.X), origin.Y + (int)Math.Round(ray.Y));
@@ -126,7 +126,7 @@ public static partial class Game
             var visual = new Visual(Player.TakeObjectId(), default);
             long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
             long expires = start + ProjectileRuntime.Time(duration);
-            long travelTime = ProjectileRuntime.Time(Dist(origin, destination) / sandPace);
+            long travelTime = sandPace > 0 && destination != origin ? ProjectileRuntime.Time(Dist(origin, destination) / sandPace) : 0;
             var storm = new Bladestorm(visual, Vector(origin), Vector(destination), start, travelTime, expires,
                 radius, sand, moveIncreased, blindLess);
             bladestorms.Add(storm);

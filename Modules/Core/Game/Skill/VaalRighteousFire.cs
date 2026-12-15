@@ -22,12 +22,13 @@ public static partial class Game
         return new(shieldLost, lifeLost);
     }
 
-    sealed class VaalRighteousFireState(GameArea area, int epoch, double until, int spellMore)
+    sealed class VaalRighteousFireState(GameArea area, int epoch, double until, int spellMore, int spellIncreased = 0)
     {
         public readonly GameArea Area = area;
         public readonly int Epoch = epoch;
         public readonly double Until = until;
         public readonly int SpellMore = spellMore;
+        public readonly int SpellIncreased = spellIncreased;
         public DamageAura? Aura;
         public Action? RemoveRing;
     }
@@ -46,6 +47,9 @@ public static partial class Game
         StatsChangeIn(state.Until - now);
         uint key = Stat.VaalRighteousFireSpellDamagePlusPctFinal;
         stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + state.SpellMore);
+        if (state.SpellIncreased != 0)
+            stats[Stat.SpellDamagePlusPct] = ActorScale.Add(Stat.SpellDamagePlusPct,
+                stats.GetValueOrDefault(Stat.SpellDamagePlusPct), state.SpellIncreased);
     }
 
     static void StartVaalRighteousFire(Player player, VaalUseReservation paid)
@@ -64,7 +68,7 @@ public static partial class Game
 
         EndVaalRighteousFire(player);
         var state = new VaalRighteousFireState(player.Area, player.ProjectileEpoch, AreaTime(player) + seconds,
-            Own(Stat.VaalRighteousFireSpellDamagePlusPctFinal));
+            Own(Stat.VaalRighteousFireSpellDamagePlusPctFinal), Own(Stat.RighteousFireSpellDamagePlusPct));
         VaalRighteousFires.AddOrUpdate(player, state);
         state.Area.Buffs.Set(player.Id, new(VaalRighteousFireBuff, player.Id, paid.Skill,
             Values: [unchecked((uint)state.SpellMore)], U68: Buff.Seconds(seconds)));
