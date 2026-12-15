@@ -98,9 +98,9 @@ public static partial class Game
         if (player.Closed || player.LeavingArea) return Task.CompletedTask;
         double now = AreaTime(player);
         bool active = player.PlayerLife > 0 && player.IsPhasing;
-        if (player.PhasingUntil > now) PresentIn(player, player.PhasingUntil - now);
+        if (player.TimedPhasingUntil > now) PresentIn(player, player.TimedPhasingUntil - now);
         if (!active) player.Area.Buffs.Clear(player.Id, PhasingBuffRow, player.Id);
-        else if (player.PhasingUntil <= now) player.Area.Buffs.Set(player.Id, PhasingBuff(player, null));
+        else if (player.TimedPhasingUntil <= now) player.Area.Buffs.Set(player.Id, PhasingBuff(player, null));
         var stats = new List<(uint Key, int Value)>(3)
         {
             (Stat.VirtualPhaseThroughObjects, active ? 1 : 0),
