@@ -159,7 +159,7 @@ public static partial class Game
         int reservedLife = ReservedLife(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {name}: {(started ? "on" : "off")}, reserved life {reservedLife}/{player.Pools.Life}");
         await SendOwnAuraChanges(player);
-        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, (uint)reservedLife),
+        await SendWorldRecord(player, player.Id, PlayerLifeUpdate(player),
             $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life}, {reservedLife} reserved (Thirst for Blood {(started ? "on" : "off")})");
         await SendThirstForBlood(player);
         return true;

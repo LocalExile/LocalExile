@@ -346,7 +346,8 @@ public static partial class Game
             void LeechFromHit() => LeechOnHitTargetLocked(player, enemy,
                 MonsterTakenComponents(enemy, resisted, spell: false, now, taken), damage, leech!, id, critical: critical);
             var targetCull = cull
-                ?? Cull.Of(hitOwned ? ownerStats : null, source?.Skill, critical, spell: false, weaponHit: false);
+                ?? Cull.Of(hitOwned ? ownerStats : null, source?.Skill, critical, spell: false, weaponHit: false)
+                    with { OnlyKillsFrozen = ownerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
             if (ApplyTypedMonsterHitLocked(player, enemy, damage, chaosDamage,
                 allyAt: at, cull: targetCull, critical: critical, onAccepted: leech is null ? null : LeechFromHit,
                 playerStats: hitOwned ? ownerStats : null, breakdown: resisted) is not { } hit)

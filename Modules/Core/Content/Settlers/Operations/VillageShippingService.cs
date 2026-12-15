@@ -23,6 +23,9 @@ public sealed class VillageShippingService(IOperationsHost host)
     public const int ShipStateCommandeered = 3;
     const int ShipStateResolving = 4;
 
+    internal static byte[] IdleShipUpdate(byte index) =>
+        InstanceVillage.ShipUpdate(index, 0, InstanceVillage.NoneRow, []);
+
     static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -228,11 +231,16 @@ public sealed class VillageShippingService(IOperationsHost host)
         for (int i = 0; i < OperationsData.ShipCount; i++)
         {
             var ship = ships.FirstOrDefault(s => s.ShipIndex == i);
-            byte portRow = ship is { State: ShipStateSailing or ShipStateReturned or ShipStateCommandeered } && ship.PortId is >= 1 and <= OperationsData.PortCount
+            if (ship is null || ship.State == ShipStateIdle)
+            {
+                await Send(player, IdleShipUpdate((byte)i), $"0x02c9 village idle ship {i}");
+                continue;
+            }
+            byte portRow = ship.PortId is >= 1 and <= OperationsData.PortCount
                 ? (byte)ship.PortId
                 : InstanceVillage.NoneRow;
             byte failRow = ship is { EventId: > 0 } ? (byte)ship.EventId : InstanceVillage.NoneRow;
-            uint[] cargo = ship is not null ? ParseCargo(ship.CargoJson) : new uint[OperationsData.ExportCount];
+            uint[] cargo = ParseCargo(ship.CargoJson);
             await Send(player, InstanceVillage.ShipUpdate((byte)i, portRow, failRow, cargo),
                 $"0x02c9 village ShipUpdate(ship={i}, port={portRow}, fail={failRow})");
         }
@@ -361,7 +369,7 @@ public sealed class VillageShippingService(IOperationsHost host)
 
         if (!cancelled) return true;
 
-        await Send(player, InstanceVillage.ShipUpdate(cmd.ShipIndex, InstanceVillage.NoneRow, InstanceVillage.NoneRow, new uint[OperationsData.ExportCount]),
+        await Send(player, IdleShipUpdate(cmd.ShipIndex),
             $"0x02c9 village ShipUpdate(ship={cmd.ShipIndex}, cancelled)");
         await host.SyncFullVillageStateAsync(player);
         return true;
@@ -490,7 +498,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             return (snap with { Ships = ships }, true);
         }, persistNow: true);
 
-        await Send(player, InstanceVillage.ShipUpdate((byte)shipIdx, InstanceVillage.NoneRow, InstanceVillage.NoneRow, new uint[OperationsData.ExportCount]),
+        await Send(player, IdleShipUpdate((byte)shipIdx),
             $"0x02c9 village ShipUpdate(ship={shipIdx}, abandoned)");
         await host.SyncFullVillageStateAsync(player);
         return true;
@@ -811,7 +819,7 @@ public sealed class VillageShippingService(IOperationsHost host)
         uint[] wireCargo = hasRewards ? survivingCargo : new uint[OperationsData.ExportCount];
         byte wirePort = hasRewards && ship.PortId is >= 1 and <= OperationsData.PortCount
             ? (byte)ship.PortId
-            : InstanceVillage.NoneRow;
+            : (byte)0;
 
         host.MutateSnapshot(account, league, snap =>
         {
@@ -870,7 +878,7 @@ public sealed class VillageShippingService(IOperationsHost host)
 
         if (cleared && OperationsSubsystem.IsVillageArea(player))
         {
-            await Send(player, InstanceVillage.ShipUpdate((byte)shipIndex, InstanceVillage.NoneRow, InstanceVillage.NoneRow, new uint[OperationsData.ExportCount]),
+            await Send(player, IdleShipUpdate((byte)shipIndex),
                 $"0x02c9 village ShipUpdate(ship={shipIndex}, idle-after-claim)");
             await host.SyncFullVillageStateAsync(player);
         }

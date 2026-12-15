@@ -196,6 +196,11 @@ Nothing yet.
   Server-drawn gem projectiles (triggers, totems) play their impact clip, such as Fireball's explosion.
   Special execution mechanics remain incomplete; see [25](../docs/protocol/25-gem-supports.md).
 
+- **Imbued supports.** A skill gem's imbued support (`items.support_gem_index`) is saved with the gem, shown on it by
+  the client, and supports only that gem as if linked, at level 1 (ESTIMATED: Path of Building writes 3.28 imbues so),
+  both effects of a two-effect row (Hextouch, Cast on/while triggers). One imbued gem per item. 3.29 has no way to
+  imbue, so new imbues come only from imports or mods.
+
 - **Culling Strike.** Melee, area and projectile hits cull at 10% Life; the target-state conditions (burning, frozen,
   cursed, marked, poacher's-marked and under 10% Life) cull too, flat Life and Mana on cull are granted, Cull the Weak
   culls normal and magic enemies at its own share, and Pacifism's hits leave 1 Life

@@ -87,6 +87,13 @@ public static class InstanceAsyncTrade
             m[11]);
     }
 
+    /// <summary>S→C 0x008e for an offer already sent in a manager-1 inventory. The class key is one-based.</summary>
+    public static byte[] TargetHighlight(uint inventoryId, InventoryItem offer, int classRow)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(classRow);
+        return EncodeTargetHighlight(0, inventoryId, offer.Id, (uint)classRow + 1, offer.Item.Price);
+    }
+
     /// <summary>
     /// Encodes S→C 0x008e (async-trade target highlight/warning). Note that <paramref name="rawItemClass"/> is written
     /// in little-endian wire order (matching <c>0x141fa8f6f..0x141fa8f80</c>, which reads the u32 without byte-swap).

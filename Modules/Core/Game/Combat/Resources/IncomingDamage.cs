@@ -196,7 +196,7 @@ public static partial class Game
             if (player.PlayerMana < manaBefore)
                 player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonDegen);
             if (lifeLost > 0)
-                player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonDegen);
+                player.Frames.Area?.Life.LosingLife(player, InstanceProtocol.LifeReasonDegen);
             if (!protectsMana && lifeLost > 0) player.EnergyShield.Interrupt(now);
             return lifeLost;
         }
@@ -382,10 +382,12 @@ public static partial class Game
         }
         static int Bypassing(int damage, int percent) => (int)((long)damage * percent / 100);
         player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
+        var hitOrder = HitOrder(player, attacker == 0 ? player.Id : attacker);
+        var order = new WorldOrder(hitOrder.Key, hitOrder.Life);
         if (player.EnergyShield.Current < shieldBefore)
-            player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit);
+            player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonHit, order);
         if (toMana > 0)
-            player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonHit);
+            player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonHit, order);
         if (ResourceEffectsCurrent(player, state))
         {
             int warcryRecoup = Get(Stat.WarcryDamageTakenGoesToManaPct);
@@ -416,7 +418,7 @@ public static partial class Game
             report.LifeLeech = actual * (hitLeech / 10_000d);
         }
         if (lifeDamage > 0)
-            player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonHit);
+            player.Frames.Area?.Life.LosingLife(player, InstanceProtocol.LifeReasonHit, order);
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
         if (shieldBefore > 0 && player.EnergyShield.Current == 0 && lifeDamage < lifeBefore)
             GameEvents.RunPlayerHitEnergyShieldDepleted(player, at);
@@ -477,7 +479,7 @@ public static partial class Game
         if (player.PlayerMana < manaBefore)
             player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonDegen);
         if (lifeLost > 0)
-            player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonDegen);
+            player.Frames.Area?.Life.LosingLife(player, InstanceProtocol.LifeReasonDegen);
         if (!protectsMana && lifeLost > 0) player.EnergyShield.Interrupt(at);
         return lifeLost;
     }

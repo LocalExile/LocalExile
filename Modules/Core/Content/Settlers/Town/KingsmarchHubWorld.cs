@@ -892,13 +892,17 @@ public static class KingsmarchHubWorld
 
         string text = DecodeArmText(raw);
         var parsed = new List<ArmObject>(350);
+        var aoSetCache = new Dictionary<string, AoSet?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (string rawLine in text.Split('\n'))
         {
             string line = rawLine.Trim();
             if (line.Length == 0 || !line.Contains('"')) continue;
             if (TryParseArmLine(line) is { } obj && AllManagedTypes.Contains(obj.Type))
-                parsed.Add(obj);
+            {
+                string resolved = ResolveAoModel(obj.Model, obj.X, obj.Y, parsed.Count, aoSetCache);
+                parsed.Add(resolved == obj.Model ? obj : obj with { Model = resolved });
+            }
         }
 
         // Associate FarmingPlots -> nearest FarmingPlotInteractable (plot_index 0..5),
@@ -937,6 +941,48 @@ public static class KingsmarchHubWorld
         }
 
         return parsed;
+    }
+
+    // kingsmarch.arm references AOSet wrapper files (e.g. RandomFarmer.ao, RandomDisenchantingItem.ao) that contain
+    // no AnimationController; expand weighted AOSets recursively into concrete .ao models so GEAL never logs CRITs.
+    static string ResolveAoModel(string model, int x, int y, int ordinal, Dictionary<string, AoSet?> cache)
+    {
+        if (string.IsNullOrEmpty(model)) return model;
+        var rng = new Random(unchecked((x * 73856093) ^ (y * 19349663) ^ (ordinal * 83492791)));
+        string current = model;
+        for (int depth = 0; depth < 8; depth++)
+        {
+            if (!cache.TryGetValue(current, out var set))
+            {
+                set = null;
+                try
+                {
+                    if (GamePack.Default.TryRead(current.ToLowerInvariant()) is { Length: > 0 } raw)
+                    {
+                        string aoText = DecodeArmText(raw);
+                        if (aoText.Contains("AOSet", StringComparison.Ordinal))
+                            set = AoSet.Parse(aoText);
+                    }
+                }
+                catch { }
+                cache[current] = set;
+            }
+            if (set is null || set.HasFixed || set.Weighted.Count == 0) break;
+            int total = 0;
+            foreach (var (child, weight) in set.Weighted)
+                if (!string.IsNullOrEmpty(child) && weight > 0) total += weight;
+            if (total <= 0) break;
+            int roll = rng.Next(total);
+            string? picked = null;
+            foreach (var (child, weight) in set.Weighted)
+            {
+                if (string.IsNullOrEmpty(child) || weight <= 0) continue;
+                if ((roll -= weight) < 0) { picked = child; break; }
+            }
+            if (string.IsNullOrEmpty(picked)) break;
+            current = picked;
+        }
+        return current;
     }
 
     static long DistSq(int x1, int y1, int x2, int y2)

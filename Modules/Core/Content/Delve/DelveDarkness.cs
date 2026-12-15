@@ -249,7 +249,7 @@ public sealed partial class DelveModule
                                 state.DarknessClock = 0;
                                 state.DarknessCarry = 0;
                                 await global::Game.SendWorldRecord(player, player.Id,
-                                    InstanceProtocol.LifeUpdate(player.Id, 0, player.PlayerReservedLife),
+                                    PlayerLifeUpdate(player),
                                     "Delve darkness death");
                                 await PlayerDied(player, "succumbed to the Delve darkness");
                             }

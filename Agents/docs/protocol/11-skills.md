@@ -1473,10 +1473,17 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   guarantees, and that 0x0400 asks the client to stun the target itself, with its own avoidance roll, through the
   same interruption routine as 0x1d1; the player's recovery is already the authoritative 0x1d1 below.
   GGG's server does it differently (live capture 2026-10-29, §17).
-  A bow's arrow hits, both the default attack's and the attack gem's, carry the main-hand bit `0x0200` and skill
-  index 2, and the header after the attacker's id is a per-hit u32 and u16 1, not zeros. The arrow's packet carries
-  the main-hand bit since 2026-10-30; index 2 and the header stay zero until their meaning is known (the decode says
-  index 0 searches the current action).
+  Sequenced bow shots use the main-hand bit `0x0200` and derived index 2 for the first arrow.
+  Delayed rain landings and timed Kinetic Blast centres can queue kind 2 before admission.
+  Each viewer matches the attacker and all eight key bytes (sequence, action byte, derived index and target).
+  An admitted impact confirms once. A miss, replacement, hide, death or transfer discards the pending package.
+  The preview does no damage. Ordinary melee and the first immediate cluster impact still use kind 3.
+  Secondary hit flags include the damage type, e.g. `0x5001` for Impale and `0x5004` for a fire burst.
+
+  Life updates use self or causal order. A pool retains up to 16 transitions per frame, keeping the first 15 and
+  the final value on overflow. Recovery cannot sort ahead of the damage it follows.
+  Kill credit (`0x0261` header object) may differ from the slayer (body). A finisher (`0x0230`) shares all ten
+  header bytes. Legion flag 1 presents a breakout without touching the real death or fading a live actor.
   A Sand Spitter's hit on the player (live 2026-10-30) is kind 3, flags 0x4201 (0x4221 on a crit), code 0, skill
   index 2, with the sequence of the monster's own action (0x80c0…, from its 0x1ab), not 0xffff.
 
@@ -3304,6 +3311,12 @@ Missing matching events take the existing failure path.
 Original-instruction offline controls cover successful decoding/transfer and separate event comparisons;
 failed I/O, allocation limits, actual official values and every skill's successful emission remain unverified.
 
+The Hellscape screech uses clip 13 and key 39821 with each contact's own rig time and point (0.4–1.5 seconds).
+A present empty configuration still writes a zero mask.
+For Kirmes's CorpseErruption, `0x01d0` can clone a detached action and feeds slot `+0x2a0`
+(`0x141310a80`) the 21-byte little-endian cast state ending in the corpse cell.
+An existing geyser stops on a separate `0x02c8` with an empty payload (slot `+0x300`, `0x141310c30`).
+
 ## 11. The skill bar
 
 - **C→S 0x4e** (5 bytes, class `0x1435ca670`): `u8 slot, u16 skill id` (big-endian). Slot 2 is the right mouse button.
@@ -3836,9 +3849,10 @@ evidence and limits: [Paladin](../game/paladin.md#link-skills).
   `ManaReservationPercent` (permyriad: `5000` = 50%); `SkillCatalog.Reservation` reads them. Standard
   auras reserve 50%, Purity of Fire/Ice/Lightning and Discipline 35%, Heralds 25%; Clarity, Vitality and
   Precision reserve flat amounts at level 1 (34, 28 and 22). No separate table is needed.
-- **The server computes the reserved amount.** The client does not derive it: `PlayerObject` carries it in
-  the Life component's mana pool (`current, reserved`), and every S→C 0x1b1 mana update must send it too,
-  or the client clears it. The amount is PoB's `CalcPerform`: flat and percent reservations are divided by
+- **Reservation on the wire.** Both the initial Life component and every S→C 0x1b1 carry flat points and
+  basis points separately for Life and Mana. The client adds `ceil(max × bp / 10000)` to the flat field
+  (`0x1401f2340`). Sending the total in that field counts the percentage twice.
+  In PoB's `CalcPerform`, flat and percent reservations are divided by
   `1 + mana reservation efficiency / 100`, the percent is rounded to two decimals per skill, and the total
   is `ceil(maximum mana × total percent / 100) + flat`. The maximum mana is unchanged; current mana is
   capped at `maximum - reserved`.

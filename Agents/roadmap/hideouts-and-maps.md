@@ -100,6 +100,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
   Live checks remain for guests using moved station skins and for waypoint and bench resets during a visit.
   Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
+  Per-item disenchant costs and the Orichalcum pickup sound and crew timing still need live verification.
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   The seed 1 floor check covers 103 generated hideouts. Verify portal access on the three capture-only layouts when available.
   Device edits rebuild native walkability through 0x161 and replace the server footprint at the saved position.
@@ -110,6 +111,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   The dev `/statue` command creates a stone Monster Statue of any MonsterVarieties row at the player and
   saves it per character/template; C→S 0x0209 replaces a targeted hideout monster the same way. The
   statues play their idle and are recreated on entry. See [21](../docs/protocol/21-hideouts.md), Monster Statue.
+- Buried Sentinels still need retail timing for tag beams, empowerment scaling and reward rolls.
 - Check the reported permanent Trialmaster freeze with the original modifiers. Both stops ended in solo tests.
   Multiple active challengers still fight at the altar. Verify shared travel and settlement before moving parties.
 - Client clips establish Trialmaster contacts. The rotation, spear pulse interval and round prize

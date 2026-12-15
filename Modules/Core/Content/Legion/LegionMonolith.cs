@@ -129,6 +129,10 @@ static partial class LegionMonolith
         /// <summary>Timeless Conflict Atlas keystone: replaces countdown timer with Alert gauge ending in Schism.</summary>
         public bool AlertMode = saved.AlertMode;
         public int AlertGauge = saved.AlertGauge, AlertMax = saved.AlertMax;
+        /// <summary>Last alert gauge integer sent through 0x0164 kind 6 (not saved); -1 until the shatter sends 0.</summary>
+        public int AlertGaugeSent = -1;
+        /// <summary>Set on a breakout; Tick coalesces the HudGauge update for the frame.</summary>
+        public bool AlertGaugeDirty;
         /// <summary>Legion Scarab of Eternal Conflict: monsters can be broken out multiple times in stasis.</summary>
         public bool MultipleBreakout = saved.MultipleBreakout;
         /// <summary>Legion Scarab of Treasures: % chance for broken War Chests/Hoards to spread rewards onto freed soldiers.</summary>
@@ -379,8 +383,11 @@ static partial class LegionMonolith
         foreach (var e in all)
         {
             float baseSeconds = (float)(TimerMilliseconds(LegionData.Current, e.Level, durationPct) / 1000.0);
+            int alertCap = alertMode ? LegionArmy.AlertMax(LegionData.Current, e.Level) : 1000;
+            lock (e) (e.AlertMode, e.AlertMax) = (alertMode, alertCap);
             foreach (var member in Members(player))
-                await SendRules(member, LegionRules.Begin(e.X, e.Y, (uint)e.Level, e.Id, 0, baseSeconds, stage: 0, step: 0, angle: e.Rotation, alertMode: alertMode),
+                await SendRules(member, LegionRules.Begin(e.X, e.Y, (uint)e.Level, e.Id, 0, baseSeconds, stage: 0, step: 0, angle: e.Rotation,
+                    alertMode: alertMode, gauge: 0, alertGauge: 0, alertCap: alertCap),
                     $"0x02c9 LegionRules mode 0 (monolith 0x{e.Id:x})");
             module.Log($"{PlayerOf(player).Character}: monolith 0x{e.Id:x} placed at ({e.X}, {e.Y}) in {player.Layout.Id}");
             await Show(player, e);
@@ -391,7 +398,9 @@ static partial class LegionMonolith
     /// chests and armies as they are; each army's stasis, which the area does not keep, is sent to that player alone.</summary>
     static async Task Enter(IModuleContext module, Player player)
     {
-        foreach (var e in AllOf(module, player))
+        var all = AllOf(module, player);
+        Encounter? activeAlert = null;
+        foreach (var e in all)
         {
             lock (e)
             {
@@ -422,6 +431,9 @@ static partial class LegionMonolith
                 }
                 if (e.ReleasedIds is { } released) e.ReleasedIds = LegionStasis.RebindReleased(player, released);
                 e.GeneralId = e.Army?.FirstOrDefault(m => !m.Chest && m.Tier == 3)?.Id ?? e.GeneralId;
+                if (e.AlertMode && e.AlertMax > 0 && e.Phase is Phase.Charging or Phase.Running or Phase.Frozen
+                    && (activeAlert is null || e.Phase == Phase.Running))
+                    activeAlert = e;
                 Keep(player, e);
             }
             await Show(player, e);
@@ -430,6 +442,15 @@ static partial class LegionMonolith
             lock (e) army = e.Army is { } live ? [.. live] : null;   // MarkBroken/AddMember change e.Army in place
             await LegionStasis.Present(player, army, e.Plan);
             await ShowBoxes(player, e);
+        }
+        // Kind 6 (0x0164) is a single session-wide float (0x142150ae0): emit once for the running alert encounter
+        // after restoring all monoliths so idle monoliths never overwrite active progress.
+        if (activeAlert is not null)
+        {
+            int alertGauge, alertMax;
+            lock (activeAlert) (alertGauge, alertMax) = (activeAlert.AlertGauge, activeAlert.AlertMax);
+            await PlayerOf(player).Send(InstanceLegion.AlertGauge(Math.Clamp((float)alertGauge / alertMax, 0f, 1f)),
+                $"0x0164 Legion alert gauge {alertGauge}/{alertMax} (joiner)");
         }
     }
 
@@ -583,6 +604,8 @@ static partial class LegionMonolith
                 || stats.GetValueOrDefault(Stat.MapLegionUsesAlertInsteadOfTimer) > 0;
             e.AlertGauge = 0;
             e.AlertMax = LegionArmy.AlertMax(LegionData.Current, e.Level);
+            e.AlertGaugeSent = -1;
+            e.AlertGaugeDirty = false;
             e.MultipleBreakout = stats.GetValueOrDefault(Stat.MapLegionMultipleBreakout) > 0;
             e.ChestSpreadChancePct = stats.GetValueOrDefault(Stat.MapLegionPctChanceChestsBreakOutSpreadRewards);
             e.LifePerRewardPct = stats.GetValueOrDefault(Stat.MapLegionMonstersPlusPctLifePerRewardFinal);
@@ -612,7 +635,10 @@ static partial class LegionMonolith
         foreach (var member in Members(player))
         {
             await SendRules(member, LegionRules.Add(), "0x001f ruleset LegionRules");
-            await SendRules(member, LegionRules.Begin(e.X, e.Y, (uint)e.Level, e.Id, 0, (float)seconds, stage: 0, step: 0, angle: e.Rotation, alertMode: alertMode),
+            int alertMax;
+            lock (e) alertMax = e.AlertMax;
+            await SendRules(member, LegionRules.Begin(e.X, e.Y, (uint)e.Level, e.Id, 0, (float)seconds, stage: 0, step: 0, angle: e.Rotation,
+                alertMode: alertMode, gauge: 0, alertGauge: 0, alertCap: alertMax),
                 "0x02c9 LegionRules mode 0 (sync duration)");
         }
         foreach (var member in Members(player)) member.RemoveBlocker(e.Id);
@@ -628,87 +654,91 @@ static partial class LegionMonolith
         {
             int step = 0;
             uint pulse = 0, flashLight = 0;
-            bool battleOut = false, postOut = false;
+            bool battleOut = false, postOut = false, alertPending = false;
             lock (e)
             {
-                if (e.Phase is Phase.Idle or Phase.Finished) continue;
-                double now = global::Game.AreaTime(player);
-                if (e.Dirty && now - e.LastFlushAt >= DirtyFlushSeconds) Keep(player, e, flush: true);
-                if (e.Phase == Phase.Charging && now >= e.ChargeEnd)
+                if (e.AlertGaugeDirty) alertPending = true;
+                if (e.Phase is not (Phase.Idle or Phase.Finished))
                 {
-                    e.Phase = Phase.Running;
-                    e.StageAt = now;
-                    e.RuleActivated = true;
-                    e.RuleStage = 1;
-                    e.RuleStep = 2;
-                    e.Environments = LegionData.Current.EnvWorld != 0 ? [LegionData.Current.EnvWorld] : [];
-                    pulse = player.TakeObjectId();   // e.Pulse is set with its scale in RevealArmy
-                    flashLight = e.FlashLight;
-                    step = 1;
-                    Keep(player, e);
-                }
-                else if (e.Phase == Phase.Running && now >= e.EndsAt)
-                {
-                    e.Phase = Phase.Frozen;
-                    e.Releasing = true;
-                    e.StageAt = now;
-                    e.RuleStage = 1;
-                    e.RuleStep = 3;
-                    pulse = e.Pulse;
-                    step = 2;
-                    Keep(player, e);
-                }
-                else if (e.Phase == Phase.Frozen && !e.Releasing && now - e.StageAt >= BattleAfterFreezeSeconds)
-                {
-                    e.Phase = Phase.Battle;
-                    e.StageAt = now;
-                    e.RuleStage = 2;
-                    e.RuleStep = 4;
-                    step = 3;
-                    Keep(player, e);
-                }
-                else if (e.Phase == Phase.Battle)
-                {
-                    int alive = 0;
-                    if (e.ReleasedIds is { Length: > 0 } ids)
+                    double now = global::Game.AreaTime(player);
+                    if (e.Dirty && now - e.LastFlushAt >= DirtyFlushSeconds) Keep(player, e, flush: true);
+                    if (e.Phase == Phase.Charging && now >= e.ChargeEnd)
                     {
-                        foreach (uint rid in ids)
-                            if (player.Area.Monsters.TryGetValue(rid, out var rm) && !rm.Dead && rm.Life > 0) alive++;
-                    }
-                    if (alive == 0 && e.ClearedAt is null) { e.ClearedAt = now; Keep(player, e); }
-                    if ((e.ClearedAt is not null && now - e.ClearedAt >= EndDelaySeconds) || now - e.StageAt >= BattleMaxSeconds)
-                    {
-                        e.Phase = Phase.Ending;
+                        e.Phase = Phase.Running;
                         e.StageAt = now;
-                        e.BattleOutSent = false;
-                        e.RuleStage = 2;
-                        e.RuleStep = 5;
-                        var envs = new List<ushort>(2);
-                        if (LegionData.Current.EnvBattle != 0) envs.Add(LegionData.Current.EnvBattle);
-                        if (LegionData.Current.EnvPostBattle != 0) envs.Add(LegionData.Current.EnvPostBattle);
-                        e.Environments = [.. envs];
-                        step = 4;
+                        e.RuleActivated = true;
+                        e.RuleStage = 1;
+                        e.RuleStep = 2;
+                        e.Environments = LegionData.Current.EnvWorld != 0 ? [LegionData.Current.EnvWorld] : [];
+                        pulse = player.TakeObjectId();   // e.Pulse is set with its scale in RevealArmy
+                        flashLight = e.FlashLight;
+                        step = 1;
                         Keep(player, e);
                     }
-                }
-                else if (e.Phase == Phase.Ending)
-                {
-                    if (now - e.StageAt >= BattleEnvOutSeconds && !e.BattleOutSent)
+                    else if (e.Phase == Phase.Running && now >= e.EndsAt)
                     {
-                        e.BattleOutSent = true;
-                        e.Environments = LegionData.Current.EnvPostBattle != 0 ? [LegionData.Current.EnvPostBattle] : [];
-                        battleOut = true;
+                        e.Phase = Phase.Frozen;
+                        e.Releasing = true;
+                        e.StageAt = now;
+                        e.RuleStage = 1;
+                        e.RuleStep = 3;
+                        pulse = e.Pulse;
+                        step = 2;
+                        Keep(player, e);
                     }
-                    if (now - e.StageAt >= PostBattleEnvOutSeconds)
+                    else if (e.Phase == Phase.Frozen && !e.Releasing && now - e.StageAt >= BattleAfterFreezeSeconds)
                     {
-                        e.Phase = Phase.Finished;
-                        e.Environments = [];
-                        e.ReleasedIds = null;
-                        postOut = true;
+                        e.Phase = Phase.Battle;
+                        e.StageAt = now;
+                        e.RuleStage = 2;
+                        e.RuleStep = 4;
+                        step = 3;
+                        Keep(player, e);
                     }
-                    if (battleOut || postOut) { step = 5; Keep(player, e); }
+                    else if (e.Phase == Phase.Battle)
+                    {
+                        int alive = 0;
+                        if (e.ReleasedIds is { Length: > 0 } ids)
+                        {
+                            foreach (uint rid in ids)
+                                if (player.Area.Monsters.TryGetValue(rid, out var rm) && !rm.Dead && rm.Life > 0) alive++;
+                        }
+                        if (alive == 0 && e.ClearedAt is null) { e.ClearedAt = now; Keep(player, e); }
+                        if ((e.ClearedAt is not null && now - e.ClearedAt >= EndDelaySeconds) || now - e.StageAt >= BattleMaxSeconds)
+                        {
+                            e.Phase = Phase.Ending;
+                            e.StageAt = now;
+                            e.BattleOutSent = false;
+                            e.RuleStage = 2;
+                            e.RuleStep = 5;
+                            var envs = new List<ushort>(2);
+                            if (LegionData.Current.EnvBattle != 0) envs.Add(LegionData.Current.EnvBattle);
+                            if (LegionData.Current.EnvPostBattle != 0) envs.Add(LegionData.Current.EnvPostBattle);
+                            e.Environments = [.. envs];
+                            step = 4;
+                            Keep(player, e);
+                        }
+                    }
+                    else if (e.Phase == Phase.Ending)
+                    {
+                        if (now - e.StageAt >= BattleEnvOutSeconds && !e.BattleOutSent)
+                        {
+                            e.BattleOutSent = true;
+                            e.Environments = LegionData.Current.EnvPostBattle != 0 ? [LegionData.Current.EnvPostBattle] : [];
+                            battleOut = true;
+                        }
+                        if (now - e.StageAt >= PostBattleEnvOutSeconds)
+                        {
+                            e.Phase = Phase.Finished;
+                            e.Environments = [];
+                            e.ReleasedIds = null;
+                            postOut = true;
+                        }
+                        if (battleOut || postOut) { step = 5; Keep(player, e); }
+                    }
                 }
             }
+            if (alertPending) await SendAlertGauge(player, e);
             if (step == 1)
             {
                 if (LegionData.Current.EnvWorld != 0)
@@ -728,6 +758,7 @@ static partial class LegionMonolith
                     foreach (var member in Members(player))
                         await PlayerOf(member).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Legion, SecondsShown(left)), $"0x0163 mission timer Legion: {left:0.0} s (at the shatter)");
                 }
+                else await SendAlertGauge(player, e);
                 await RevealArmy(module, player, e, pulse);   // the pulse and the reveal start at the same instant
                 foreach (var member in Members(player))
                     await SendRules(member, LegionRules.State(e.Id, 1, 2), "0x02c9 LegionRules state (1,2)");
@@ -765,7 +796,10 @@ static partial class LegionMonolith
     {
         try
         {
-            if (!OtherInPhases(module, player, e, p => p == Phase.Running))
+            bool alertMode;
+            lock (e) alertMode = e.AlertMode;
+            if (alertMode) await SendAlertGauge(player, e);
+            if (!alertMode && !OtherInPhases(module, player, e, p => p == Phase.Running))
                 foreach (var member in Members(player))
                     await PlayerOf(member).Send(InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Legion), "0x0163 mission timer Legion: hidden");
             foreach (var member in Members(player))

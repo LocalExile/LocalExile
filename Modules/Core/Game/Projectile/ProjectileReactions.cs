@@ -85,19 +85,35 @@ public static partial class Game
             var direction = contact.Projectile.Direction;
             var hitPacket = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
             byte code = HitCode(hitPacket, damage, target.MaxLife, critical || hit.Life == 0);
-            bool hasPhysical = hitPacket[DamageType.Physical].Max > 0;
-            ushort handFlag = shot.Spell ? (ushort)0 : shot.OffHandWeapon ? (ushort)0x0100 : (ushort)0x0200;
-            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (hasPhysical ? 0x0001 : 0) | handFlag | (critical ? 0x0020 : 0));
-            byte kind = 0x03, angle = HitAngle((int)Math.Round(direction.X * 1000), (int)Math.Round(direction.Y * 1000));
+            ushort flags = ProjectileHitFlags(shot, hitPacket, code, critical);
+            byte kind = 0x03, angle = ProjectileAngle(direction);
             ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
             // The emitter is the attacker: the player, or his totem. Only the player's own hit goes into his turn of the frame
             // (HitOrder); a totem's stays at the frame's start, as monsters' and minions' hits do.
             uint attacker = contact.Projectile.Use.Emitter.Id;
             if (attacker == player.Id) order = HitOrder(player, player.Id);
-            byte derived = shot.ActionSequence is not null && !shot.Spell ? (byte)2 : (byte)0;
-            session.World(attacker, InstanceProtocol.ActionHit(attacker, shot.ActionSequence ?? 0xffff, id, skillIndex: derived,
-                flags: flags, kind: kind, code: code, angle: angle, u3c: u3c, u3e: u3e,
-                orderKey: order.Key, checkpoint: order.Hit));
+            bool confirmedProvisional = false;
+            if (session.TryTakeLanding(contact, out var queuedHit, out byte landingIndex) && queuedHit is not null)
+            {
+                if (kind == 0x03 && queuedHit.Matches(flags, code))
+                {
+                    queuedHit.Resolve(true);
+                    confirmedProvisional = true;
+                }
+                else
+                {
+                    // Actual impact upgraded the hit (crit, killing-blow/size code, or native knockback): cancel the
+                    // stale provisional kind-2 package and emit the exact confirmed ActionHit package.
+                    queuedHit.Resolve(false);
+                }
+            }
+            if (!confirmedProvisional)
+            {
+                byte derived = landingIndex != 0 ? landingIndex : shot.ActionSequence is not null && !shot.Spell ? (byte)2 : (byte)0;
+                session.World(attacker, InstanceProtocol.ActionHit(attacker, shot.ActionSequence ?? 0xffff, id, skillIndex: derived,
+                    flags: flags, kind: kind, code: code, angle: angle, u3c: u3c, u3e: u3e,
+                    orderKey: order.Key, checkpoint: order.Hit));
+            }
         }
         if (GameServer.Core.Diagnostics.ServerTrace.Projectiles)
             Note($"projectile {shot.Label} {contact.Stage} t={now:0.000000} use={contact.Projectile.UseId} entity={contact.Projectile.Id}"
@@ -112,7 +128,7 @@ public static partial class Game
         // A mirage kill qualifies for owner-aware effects without counting as a direct player hit.
         else if (hit.Life == 0 && shot.Mirage && shot.ActualCaster is not null) OwnedKillLocked(target, 0);
         else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
-        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats, meleeKill: false, killerId: contact.Projectile.Use.Emitter.Id);
+        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats, meleeKill: false, killerId: shot.KillerId ?? contact.Projectile.Use.Emitter.Id);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);
         // Charges affect the next chronological hit/use, rather than waiting for the presentation ticker.
         var charges = ChargesOf(player);
@@ -222,9 +238,14 @@ public static partial class Game
         QueueDeathBurst(player, id, monster, position);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
-        uint creditedId = playerKill ? player.Id : killerId;
-        if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, id, monster, creditedId) is { } onKill)
-            session.World(creditedId, onKill, $"0x0261 actor on kill killer=0x{creditedId:x} victim=0x{id:x}");
+        uint slayer = killerId != 0 ? killerId : playerKill ? player.Id : 0;
+        if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, id, monster, player.Id, slayer,
+                KillOrder(player, slayer), out var effects) is { } onKill)
+        {
+            session.World(player.Id, onKill);
+            if (effects != null)
+                foreach (var effect in effects) session.World(player.Id, effect);
+        }
         if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
         // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs).
         bool shattered = ShatterCorpseLocked(player, id, monster);

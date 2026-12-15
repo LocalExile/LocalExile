@@ -82,10 +82,12 @@ public static partial class Game
         foreach (var (point, step) in StormRainLandings(use, count, spread, Clear))
         {
             var landing = session.StormRainArrowNear(point) ? Separate(point, shift.Range(0, MathF.Tau)) : point;
-            session.Runtime.Schedule(landAt + step * spacing, () =>
+            long due = landAt + step * spacing;
+            var queued = session.PrepareLanding(use, landing, radius, step, due);
+            session.Runtime.Schedule(due, () =>
             {
+                session.Land(use, landing, new("Storm Rain landing", radius), queued);
                 if (!session.Active || player.PlayerLife == 0) return;
-                session.RainImpact(use, landing, new("Storm Rain landing", radius));
                 if (shot.Mirage || shot.FromTrapOrMine || shot.FromTotem)
                     session.RainArt(landing, Art.Animated("storm_rain_impact", 0), .75, radius);
                 session.PlantStormRain(landing, (float)facing, use, plan);

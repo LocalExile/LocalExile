@@ -164,6 +164,7 @@ public static class MapSulphite
         {
             // Native clearance saturates at 5, so a radius >4 can never pass WalkableFor.
             if ((at.X + at.Y * 3 + seed) % 37 == 0 && Distance(at, origin) > 35 && layout.WalkableFor(at.X, at.Y, 4)
+                && !layout.InFeatureArea(at.X, at.Y)
                 && walk(at.X - 6, at.Y) && walk(at.X + 6, at.Y) && walk(at.X, at.Y - 6) && walk(at.X, at.Y + 6)) candidates.Add(at);
             foreach (var next in new[] { (X: at.X - 1, at.Y), (X: at.X + 1, at.Y), (at.X, Y: at.Y - 1), (at.X, Y: at.Y + 1) })
                 if (next.X >= 0 && next.Y >= 0 && next.X < layout.GridW && next.Y < layout.GridH && walk(next.X, next.Y) && seen.Add(next)) queue.Enqueue(next);

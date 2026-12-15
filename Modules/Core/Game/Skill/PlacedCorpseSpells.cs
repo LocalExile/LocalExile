@@ -210,7 +210,8 @@ public static partial class Game
             bool scavenging = SkillsFor(Player).EffectId(supported.Effect) == "DetonateDeadAltX";
             var criticalRoll = scavenging ? new SkillCriticalRoll(CriticalExtraRollsFor(Player, caster, own)) : null;
             int criticalChance = scavenging ? SupportedCriticalChance(Player, skill) : 0;
-            var cull = playerHit ? Cull.Of(null, own, critical: false, spell: false) : default;
+            var cull = (playerHit ? Cull.Of(null, own, critical: false, spell: false) : default)
+                with { OnlyKillsFrozen = caster.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
             var leech = playerHit ? SecondaryHitLeechSources(caster, own) : null;
 
             foreach (var (id, monster) in Player.Area.MonstersNear(at, radius).ToArray())

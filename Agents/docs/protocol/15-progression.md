@@ -82,6 +82,7 @@ yet confirmed on screen).
   `node | PassiveSkillOverrides.dat HASH16 << 16`. It validates the target set, the 50-tattoo cap and the
   `PassiveSkillOverrides.Limit` group (one per character; same-node replacement is allowed). Journey Tattoo of
   Makanui sends the HASH16 of the keystone it saved in `TattooKeystones`, not the tattoo's own override row.
+  A paid Runegraft refund sends S→C 0x0263 with sound key `PassiveTreeRunegraftRefund` (no separate 0x01c9 sound).
 - **C→S 0x123** (3 bytes, u8 1 / 0): a panel opened or closed (sent when the tree opens and closes).
 - **C->S 0x35** (6 bytes): u16 node (big-endian, PassiveSkillGraphId), u16 effect (big-endian,
   PassiveSkillMasteryEffects.dat HASH16). Captured `003598091194` = node 38921 (Block Mastery), effect 4500
@@ -127,6 +128,12 @@ yet confirmed on screen).
   UTF-8 length-prefixed strings (`u16 BE` byte length + bytes), sent at login and on rename.
 - **C→S 0x129 / S→C 0x91:** `AtlasWindow::Show` (`0x1407b2ea0`) sends 2-byte 0x129; S→C 0x91 (read `0x1421a77b0`,
   dispatcher case 0x23) encodes `CompactUInt` count followed by `(WStr, 8 raw bytes)` entries (`009100` when empty).
+  The Gateway answers with the active map run's kills as one row per killer of four little-endian u16 counters
+  (Normal, Magic, Rare, Unique), split across rows above 65535, or one zero row. The counters are scoped per map run
+  instance; the Gateway pushes 0x91 on area entry and (throttled) while map kills change so the tracker HUD updates
+  for all party members. The map's `map_device_type` stat (16287) is the `MapDevices.dat` row of the placed map device
+  doodad, which selects the HUD. Opening a new map resets the counters, and a device with no open map/portals reports
+  zeros.
   Completed maps: [21](21-hideouts.md) §4.
 - **Masteries**: `PassiveSkillMasteryGroups.dat` maps a mastery node's `MasteryGroup` to its effects and
   `PassiveSkillMasteryEffects.dat` holds their stats. The selected effect is stored per node and its stats are summed

@@ -43,10 +43,11 @@ public static partial class Game
             return Math.Min(damage, cap);
         }
 
-        /// <summary>Nucleus's .ot starts <c>emerged</c> at 0: without flipping it the brain never draws.</summary>
-        /// <para>Null for every other variety, so the later start-state providers and the visibility defaults still run.</para>
-        public static StateMachineData? StartStates(MonsterCatalog.Variety variety) =>
-            variety.Id == Nucleus ? variety.StateMachine?.Set("emerged", 1) : null;
+        // The Writ controls emergence. Standalone invitation copies have no arena to wake them.
+        public static StateMachineData? StartStates(MonsterCatalog.Variety variety) => StartStates(variety, string.Empty);
+
+        public static StateMachineData? StartStates(MonsterCatalog.Variety variety, string area) =>
+            variety.Id == Nucleus ? variety.StateMachine?.Set("emerged", area == Area ? 0 : 1) : null;
 
         /// <summary>The first granted effect the AI can actually use: skip teleports, daemons and the memory game, then
         /// prefer a projectile the server can fly.</summary>

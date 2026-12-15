@@ -389,8 +389,10 @@ public static partial class Game
             var meleeHit = hasRandomElement ? DamagePacket.Empty : MeleeHit(default);
             int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon, hand: hand);
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
-            var leech = MasteryMechanics.WithClawHandGain(HitLeechSources(playerStats, true, skillStats, local, melee: true),
-                playerStats, attackSource, offHand);
+            var leech = Game.WithExertedAttackLeech(
+                MasteryMechanics.WithClawHandGain(HitLeechSources(playerStats, true, skillStats, local, melee: true),
+                    playerStats, attackSource, offHand),
+                totalExertWarcries, playerStats, skillStats, ambush: criticalRoll.AmbushExerted);
             var impale = WeaponImpaleRules(playerStats, Stats, true, skillStats, attackSource, melee: true);
             var criticalImpale = WeaponImpaleRules(playerStats, Stats, true, skillStats, attackSource, critical: true, melee: true);
             var ignite = SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased);
@@ -479,7 +481,7 @@ public static partial class Game
                 if (blockedPct > 0)
                 {
                     ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now,
-                        cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).CannotKill,
+                        cannotKill: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local).PreventsKill(m, now),
                         skillStats: skillStats, meleeKill: true);
                     continue;
                 }

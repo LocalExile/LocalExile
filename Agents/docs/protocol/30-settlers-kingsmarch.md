@@ -36,6 +36,12 @@ Envelope: `u16be opcode, u8 0x9b, compact_uint len, u8[len]`. All integer fields
   - `0x05` `AddWorker`, `0x06` `RemoveWorker`, `0x07` `SetWorkerJob`, `0x08` `ActiveRewardNotice`, `0x09` `ShippingRewardItems`, `0x0a` `MappingRewardItems`, `0x0b`/`0x0c` toasts (`u8 a, u8 b, u8 c`), `0x0d` `MapDeviceCurrentMapName` (`u8 idx, u32 byteLen, utf8`).
 - **C→S `0x02ca` (`0x1421a1960`, subtags `0x00..0x1d`, `0x1a` unused):** `0x00` RerollRecruits, `0x01` HireRecruit, `0x02` FireWorker, `0x03` AssignWorker, `0x04` AssignFarm, `0x05` BuyUpgrade, `0x06` SendShipment (68B), `0x07` CancelShipment, `0x08..0x0a` Rescue/Ransom/Abandon commandeered ship, `0x0b` RerollPortQuota, `0x0c..0x0e` Start/Stop/Suspend mapping, `0x0f..0x11` Rescue/Ransom/Abandon kidnapped mappers, `0x12..0x17` Open/Take/TakeAll/Discard rewards, `0x18`/`0x19` Deposit/Withdraw gold, `0x1b`/`0x1c` NPC notification acks, `0x1d` AckFailedMapRun.
 
+Ctrl+click `0x13` sends three LE32 words (`pageIndex`, `itemId`, `extra`) at `0x14032a230` and `0x1415876a0`.
+The zero-based page selects a manager-1 inventory from the open `0x09` or `0x0a` list.
+On entry, `0x0d` clears each device name, idle ships use port 0 with failure `0xff` and empty cargo, and `0x08` clears the notice.
+The `0x04` disenchant timer covers the whole queue in work units. Worker power contributes 100 units per point per
+funded second (`0x1424c2e20`, `0x1424c5250`). Per-item durations remain estimates.
+
 ## 3. Recombinator & Inventories
 
 - Inventories: `87` (`KalguurDisenchanting1`, 12×10), `88` (`KalguurMapping1`, 12×3), `92` (`RecombinatorInput`, 8×4), `93` (`RecombinatorOutput`, 4×4 single-item remove-only).
@@ -49,6 +55,9 @@ Envelope: `u16be opcode, u8 0x9b, compact_uint len, u8[len]`. All integer fields
 - **C→S `0x010a` (9B, live 2026-12-04):** Ctrl+click in a map device (row 88, one grid row per device): `u16be 0x010a, u32be itemId, u8 fromExpanded, u8 into, u8 device` (the open device for a move into it; `0` was seen for a move out).
 
 ## 4. Hub Objects, Persistence & Waypoint Settings
+
+Orichalcum uses the 3.29 `SoundEffects` entry `SettlersLeague_OrePickup` (674) on claim before `MiningIntro`.
+`SettlersLeague_OreEncounter_Interact` (603) is the separate interaction cue.
 
 - `kingsmarch.arm` (offset `(138, 138)`, code `0`) spawns all 349 3.29 buildings, ships, farms, map devices, noticeboards, recombinator, disenchanting stations, and workers natively via `0x02bb` with `StateMachine` updates (`0x02bc`).
 - Karui Shores (`2_11_endgame_town`, `camp.arm` L1147-1148) spawns `VillageMayorTown` `(686, 759)` and `VillageFaustusTown` `(686, 746, Model: Faustus.ao)`; `NpcScripts.cs` implements `GoToKingsmarch()`.

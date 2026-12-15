@@ -161,6 +161,8 @@ public static class KaruiShoresIntro
         if (!ShouldSyncVillage(player)) return;
         VillageTownService.TrackPlayer(player);
         VillageGoldLedger.ReconcilePendingIfNeeded(player);
+        // Expand legacy single-item queues before applying funded offline time.
+        Operations.OperationsSubsystem.Disenchanting.ReconcileQueue(player);
 
         if (KingsmarchHubWorld.IsKingsmarch(player))
         {

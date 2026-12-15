@@ -971,11 +971,18 @@ public static partial class Game
             // Crafted trigger-wand spells carry spell_has_trigger_from_crafted_item_mod without
             // spell_uncastable_if_triggerable in GrantedEffectStatSets; publish both disable flags so the client greys
             // out manual slots and avoids playing bogus local cast animations for server-rejected triggers.
+            // A Pact needs its client action when a trigger casts it (the action holds its empowering charges).
+            // skill_disabled_by_stat clears the skill's usable flag (+0xb0, FUN_141eee810), which the triggered 0x1ce
+            // lookup (0x141ef22b0) refuses too; skill_unusable sets only the not-by-hand flag (+0xb1). A trigger that
+            // cannot cast it (Automation) or a weapon that disables it keeps skill_disabled_by_stat.
+            bool triggerablePact = IsPactSkill(player, effect) && TriggerPayloadExecutableForGem(player, id, supported)
+                && SupportWeaponDisabledReason(player, effect, own) is null;
+            uint triggerOnly = triggerablePact ? Stat.SkillUnusable : OwnAuraRestriction.SkillDisabled;
             if (GolemStat(own, Stat.SpellHasTriggerFromCraftedItemMod) != 0
                 || supported.Supports.Any(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse"))
             {
                 stats[Stat.SpellUncastableIfTriggerable] = 1;
-                stats[OwnAuraRestriction.SkillDisabled] = 1;
+                stats[triggerOnly] = 1;
             }
             // These companion skills have a native instant action, which checks the disabled flag too.
             else if (own.GetValueOrDefault(Stat.TriggeredByFissureSupport) == 0
@@ -987,7 +994,7 @@ public static partial class Game
                 && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
                 && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(player, supported) is not null
                 || SupportWeaponDisabledReason(player, effect, own) is not null)
-                stats[OwnAuraRestriction.SkillDisabled] = 1;
+                stats[triggerOnly] = 1;
             // These display aliases use the same raw snapshot as the character derivation. Apply them after
             // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
             int RawPanel(uint key) => panelSources.Raw.GetValueOrDefault(key);
@@ -1181,6 +1188,14 @@ public static partial class Game
                     Publish(Stat.SecondarySkillEffectDuration, (int)Math.Round(1000 * BrandDetachedDurationSeconds(playerStats, own)));
             }
             Publish(Stat.SkillIsInstant, GolemStat(own, Stat.BaseSkillIsInstant) != 0 ? 1 : 0);
+            // A Pact's charges: when its cast ends the client empowers the pact with
+            // virtual_skill_empowers_next_x_spells_cast (0x141b47030 → slot +0x4f0, 0x141d205a0):
+            // skill_empowers_next_x_spells_cast, plus pact_empowers_next_x_spells_cast when is_pact (0x1428ca5a0), which
+            // network stat snapshots don't calculate. Without it the pact gets no charges and draws no empowered spell
+            // (live 2026-12-15). is_pact is the Pact skill type's flag, which skill stats don't carry.
+            if (Get(Stat.SkillEmpowersNextXSpellsCast) + (IsPactSkill(player, effect) ? Get(Stat.PactEmpowersNextXSpellsCast) : 0)
+                is int empowers and > 0)
+                Publish(Stat.VirtualSkillEmpowersNextXSpellsCast, empowers);
             if (CurseCatalog.Hex(SkillsFor(player).EffectId(effect) ?? ""))
             {
                 Publish(Stat.ActiveSkillBaseAreaOfEffectRadius, 22);

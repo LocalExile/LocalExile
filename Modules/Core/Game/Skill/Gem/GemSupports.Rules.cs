@@ -193,6 +193,7 @@ public static partial class Game
                         Quality(p.Socket, p.Gem), p.Socket));
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
+        AddImbuedSupport(player, selected.Place.Gem, selected.Place.Socket, candidates);
         AddBodyArmourAscendancySupports(player, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
@@ -596,6 +597,28 @@ public static partial class Game
     // worn, active Pearl supports the skills of its rolled slot; duplicate supports resolve as usual. Candidates use
     // sockets from PearlSocketBase so they never collide with gem or off-hand sockets.
     public const int PearlSocketBase = 200, PearlPassiveTree = 4;
+
+    /// <summary>Where an imbued support stands among a skill's candidates: past the off-hand and Pearl ones, one per socket.</summary>
+    public const int ImbuedSocketBase = 300;
+
+    /// <summary>The level an imbued support supports at. ESTIMATED: Path of Building writes a 3.28 (Mirage) imbued support as a
+    /// level 1, quality 0 gem.</summary>
+    public const int ImbuedSupportLevel = 1;
+
+    /// <summary>A skill gem's imbued support (<see cref="Item.SupportGemIndex"/>, an IndexableSupportGems index; the client
+    /// draws it on the gem). It supports only the gem it is imbued into, as if linked to it, at
+    /// <see cref="ImbuedSupportLevel"/>. Imbuing ended with its league, but an imbued gem keeps its support. A row can name
+    /// two support effects (Hextouch, the Cast on/while triggers, Guardian's Blessing); both apply. Only an active skill gem
+    /// is supported, and only by effects its league allows.</summary>
+    static void AddImbuedSupport(Player player, Item gem, int socket, List<GemSupports.Candidate> candidates)
+    {
+        if (gem.SupportGemIndex == 0 || ItemsFor(player).ByHash(gem.TypeHash) is not { } type
+            || ItemsFor(player).Gem(type) is not { IsSupport: false }) return;
+        foreach (int effect in Supports.RandomSupportEffects(gem.SupportGemIndex))
+            if (Supports.Of(effect) is { Support: true }
+                && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
+                candidates.Add(new(effect, ImbuedSupportLevel, 0, ImbuedSocketBase + socket));
+    }
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, ushort), string> PearlSupportLog = new();
     static readonly (uint Slot, uint Index, uint Level)[] PearlRolls =
     [

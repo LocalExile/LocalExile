@@ -163,7 +163,7 @@ public static partial class MapEssences
         if (pool.Length == 0 || pool.Sum(e => e.Weight) <= 0) return minis;
         int count = random.Next(3, 9);
         var blockers = conn.MonsterPlacementBlockers(0);
-        bool Floor(int x, int y) => conn.Layout.WalkableFor(x, y, 2);
+        bool Floor(int x, int y) => conn.Layout.WalkableFor(x, y, 2) && !conn.Layout.InFeatureArea(x, y);
         var used = new List<(int X, int Y)> { (monolith.X, monolith.Y) };
         for (int i = 0; i < count; i++)
         {
@@ -213,7 +213,7 @@ public static partial class MapEssences
             var essences = MapEssenceCatalog.Roll(MapRunOf(player)!.Area.Level, mods,
                 new Random(unchecked((int)player.Seed ^ spawn.X * 397 ^ spawn.Y)));
             if (essences.Count == 0) return false;
-            bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, 4);
+            bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, 4) && !player.Layout.InFeatureArea(x, y);
             var blockers = player.MonsterPlacementBlockers(0);
             (int X, int Y)? at = CollisionEscape.Clear((spawn.X, spawn.Y), player.Layout.GridW, player.Layout.GridH, Floor, blockers, 4)
                 ? (spawn.X, spawn.Y) : CollisionEscape.Find((spawn.X, spawn.Y), player.Layout.GridW, player.Layout.GridH, Floor, blockers, moverSize: 4);
@@ -256,7 +256,7 @@ public static partial class MapEssences
             if (pool.Length == 0) pool = [.. MapEssenceCatalog.Pool(AreaLevel(player))];
             if (pool.Length == 0) return false;
             var essences = new List<int> { pool[rng.Next(pool.Length)].Row };
-            bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, 2);
+            bool Floor(int x, int y) => player.Layout.WalkableFor(x, y, 2) && !player.Layout.InFeatureArea(x, y);
             var blockers = player.MonsterPlacementBlockers(0);
             var at = CollisionEscape.Clear((spawn.X, spawn.Y), player.Layout.GridW, player.Layout.GridH, Floor, blockers, 2)
                 ? (spawn.X, spawn.Y)
@@ -534,9 +534,8 @@ public static partial class MapEssences
                 await Recreate(player, area, monolith);
                 return;
             }
+            // Monolith.ot disables targeting on transition to 4. Fresh creates also carry the final targetable state.
             await SendWorldRecord(player, monolith.Id, InstanceEntities.TransitionableUpdate(monolith.Id, 4, monolith.Stage), null);
-            await SendWorldRecord(player, monolith.Id,
-                InstanceEntities.StateMachineUpdate(monolith.Id, 6, MonolithObject.States(monolith.Stage)), null);
             // The pack's crystals break with the monolith (MiniMonolith Transitionable is component index 2).
             if (monolith.Stage >= 4)
                 foreach (var mini in monolith.Minis)

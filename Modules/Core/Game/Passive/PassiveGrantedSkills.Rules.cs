@@ -696,14 +696,16 @@ public static partial class Game
                 if (critical) damage = DamageModel.CriticalDamage(damage,
                     BifurcatedCriticalMultiplier(CriticalMultiplierOn(m, multiplier, hitAt, playerStats, own, player), twiceCritical));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, hitAt, damage, takenRules);
+                var cull = Cull.Of(playerStats, own, critical, spell: true);
                 if (blockedPct > 0)
                 {
-                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, hitAt, skillStats: own);
+                    ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, hitAt,
+                        cannotKill: cull.PreventsKill(m, hitAt), skillStats: own);
                     continue;
                 }
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
                 var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: playerStats,
-                    cull: Cull.Of(playerStats, own, critical, spell: true), critical: critical, breakdown: mitigated);
+                    cull: cull, critical: critical, breakdown: mitigated);
                 if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
                     critical, hitAt, playerStats, own, takenRules, spell: true);
                 if (applied is { StageStarts: true } staged)
