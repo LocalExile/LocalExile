@@ -160,6 +160,23 @@ public sealed class RageState
         return true;
     }
 
+    /// <summary>A part of a point regenerated since the last step. Like the rate in the inputs, it does not postpone the loss.</summary>
+    public void Regenerate(double amount, double now, Inputs inputs)
+    {
+        int before = current;
+        now = Advance(now, inputs);
+        if (amount > 0 && !inputs.CannotGain)
+        {
+            double gain = nonDelayingRegenProgress + amount;
+            double whole = Math.Floor(gain + 1e-9);
+            int added = (int)Math.Min(whole, Math.Max(0, inputs.Maximum - current));
+            current += added;
+            nonDelayingRegenProgress = current >= inputs.Maximum ? 0 : gain - whole;
+            if (added > 0) SpendAtMaximum(now, inputs);
+        }
+        if (current != before) Changed?.Invoke();
+    }
+
     public bool Hit(double now, Inputs inputs, bool attack, bool melee, bool critical, int maximumChanceRoll,
         bool soulGainPrevention = false)
     {

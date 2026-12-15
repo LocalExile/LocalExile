@@ -149,6 +149,16 @@ public static partial class Game
             player.Pools = PoolsFor(player, player.Pools.Level);
     }
 
+    /// <summary>Kaom's Spirit: 1 Rage for every X life regenerated, whatever regenerates it. The gloves' "Life Recovery from Regeneration
+    /// is not applied" does not lower it; regeneration that is blocked or goes to Energy Shield gives none.</summary>
+    static void RageFromLifeRegenerationLocked(Player player, Func<uint, int> get, double life)
+    {
+        int divisor = get(Stat.Regenerate1RagePerXLifeRegeneration);
+        if (divisor <= 0 || life <= 0 || player.RageRetired || player.PlayerLife == 0
+            || PanelStats.LifeRegenerationBlocked(get) || PanelStats.ZealotsOath(get)) return;
+        player.Rage.Regenerate(life / divisor, ProjectileWorldTime(player), RageStats.Inputs(player, get));
+    }
+
     static void AdvanceRageLifeLossLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
         if (player.RageRetired || !player.Rage.HasActiveDrain
