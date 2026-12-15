@@ -15,7 +15,18 @@ public static class HeistBlueprintRolls
         if (!ClientTables.Has("HeistAreas") || !ClientTables.Has("HeistChestRewardTypes")) return null;
         foreach (var area in ClientTables.Table("HeistAreas").By("Blueprint_BaseItemTypesKey")[type.Row])
             if (Roll(area, areaLevel, hardMode, rng, fullyRevealed, invited: false) is { } blueprint)
-                return ItemCatalog.Create(type) with { ItemLevel = blueprint.AreaLevel, HeistBlueprint = blueprint };
+                return ItemCatalog.CreateWithoutContract(type) with { ItemLevel = blueprint.AreaLevel, HeistBlueprint = blueprint };
+        return null;
+    }
+
+    /// <summary>A fresh unrevealed Blueprint for a bare base (<c>GameEvents.NewItemCompleted</c>, e.g. a dev command or a
+    /// vendor row), rolled as a drop at the base's drop level: the client asserts "Heist: No wings" on one without wings.</summary>
+    public static Item? Fresh(ItemCatalog.BaseType type, Item item, Random random)
+    {
+        if (!ClientTables.Has("HeistAreas") || !ClientTables.Has("HeistChestRewardTypes")) return null;
+        foreach (var area in ClientTables.Table("HeistAreas").By("Blueprint_BaseItemTypesKey")[type.Row])
+            if (Roll(area, type.DropLevel, hardMode: false, random, fullyRevealed: false, invited: false) is { } blueprint)
+                return item with { ItemLevel = Math.Max(item.ItemLevel, blueprint.AreaLevel), HeistBlueprint = blueprint };
         return null;
     }
 

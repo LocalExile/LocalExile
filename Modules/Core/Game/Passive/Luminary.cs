@@ -415,7 +415,7 @@ public static partial class Game
             if (hit.Target.Companion is { } companion)
                 CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now);
             else if (hit.Target.Observer!.TryGetTarget(out var ally))
-                ally.Hit(now);
+                ally.Hit(hit.Enemy, now);
         }
     }
 

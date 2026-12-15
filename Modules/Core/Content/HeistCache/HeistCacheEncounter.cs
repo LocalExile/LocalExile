@@ -338,8 +338,7 @@ public sealed class HeistCacheEncounter
         MarkersLowMin = new("heist.cache.markers.low.random_min", 15), MarkersLowMax = new("heist.cache.markers.low.random_max", 55),
         MarkersFirstCache = new("heist.cache.markers.first_cache_min", 120),
         ContractDoubleChance = new("heist.cache.contract_double_chance_pct", 50),
-        BlueprintChanceWithContracts = new("heist.cache.blueprint_chance_pct.with_contracts", 15),
-        BlueprintChanceNoContracts = new("heist.cache.blueprint_chance_pct.no_contracts", 35),
+        BlueprintChance = new("heist.cache.blueprint_chance_pct.with_contracts", 15),
         RareChance = new("heist.cache.item_rare_chance_pct", 10), MagicChance = new("heist.cache.item_magic_chance_pct", 25);
 
     static List<(uint Id, WorldItemObject Ground, string Log)> PlaceLoot(Player player, Box box, int opened, out bool ramparts)
@@ -378,39 +377,35 @@ public sealed class HeistCacheEncounter
             }
         }
 
-        // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
+        // 2. Contracts and blueprints (DropLevel <= areaLevel, contracts L48-60+, blueprints L50+; the count is scaled by
+        // Atlas map_heist_contract_item_drop_chance_+% and league rules).
+        // Retail (poewiki 3.13.0): a cache always drops an ordinary contract, beside the quest contract if one can drop.
+        // Estimated: caches appear from Act 6 (area level 45), below the lowest contract's drop level of 48. There
+        // they drop the level-48 bases (Bunker, Underbelly) at the area's own level, with the jobs open at that level.
         double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
-        var contracts = new HeistContractDrops(catalog, level, isCampaign ? null : stats);
-        if (contracts.Count > 0)
+        var contracts = new HeistContractDrops(catalog, level, isCampaign ? null : stats, belowFloor: true);
+        // A league without item drops (multiplier 0) gets none here either, despite the floor of one below.
+        if (contracts.Count > 0 && leagueScale > 0)
         {
             double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
             double expected = (rng.Next(100) < ContractDoubleChance.Value ? 2.0 : 1.0) * contractScale;
             // No fractional draw at scale 1, so the later rolls keep the same sequence as before the scale existed.
-            int contractCount = (int)Math.Floor(expected) + (contractScale != 1.0 && rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
-            for (int i = 0; i < contractCount; i++)
-            {
-                if (contracts.Roll(rng) is { } drop)
-                    drops.Add(drop with { Item = RollHeistItemRarity(drop.Item, rolls, rng) });
-            }
-        }
-
-        // 3. Blueprints (DropLevel <= areaLevel, L50+; scaled by Atlas map_heist_blueprint_drop_chance_+% and league rules).
-        if (level >= 50)
-        {
-            int bpChance = (int)(contracts.Count > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
+            // The scale only adds: a league or Atlas scale below 1 still leaves the one contract or blueprint every cache drops.
+            int contractCount = Math.Max(1, (int)Math.Floor(expected)
+                + (contractScale != 1.0 && rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0));
+            // Retail (the user's observation): each contract a cache drops has a chance to be a blueprint instead, so
+            // a blueprint takes a contract's place and is not an extra item. Estimated: the chance per contract.
+            // Blueprints start at level 50; the chance scales with the Atlas blueprint stats and the league rules.
+            var blueprints = level >= 50
+                ? catalog.All.Where(t => t.Class == "HeistBlueprint" && t.Supported && t.DropLevel <= level).ToArray() : [];
             long increasedChance = isCampaign ? 0
                 : (long)stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct)
                     + stats.GetValueOrDefault(Stat.MapSmugglersCacheBlueprintDropChancePlusPct)
                     + (long)stats.GetValueOrDefault(Stat.MapHeistSmugglersCacheBlueprintChanceForEachOpenedSmugglersCachePlusPct) * opened;
-            int chancePermyriad = (int)Math.Clamp(Math.Round(bpChance * (100.0 + increasedChance) * leagueScale), 0, 10_000);
-            bool dropsBlueprint = increasedChance == 0 && Math.Abs(leagueScale - 1.0) < 1e-9 ? rng.Next(100) < bpChance
-                : RandomRolls.Chance(chancePermyriad, 10_000, rng);
-            if (dropsBlueprint)
+            int chancePermyriad = (int)Math.Clamp(Math.Round(BlueprintChance.Value * (100.0 + increasedChance) * leagueScale), 0, 10_000);
+            for (int i = 0; i < contractCount; i++)
             {
-                var blueprints = catalog.All
-                    .Where(t => t.Class == "HeistBlueprint" && t.Supported && t.DropLevel <= level)
-                    .ToArray();
-                if (blueprints.Length > 0)
+                if (blueprints.Length > 0 && RandomRolls.Chance(chancePermyriad, 10_000, rng))
                 {
                     var bpType = blueprints[rng.Next(blueprints.Length)];
                     bool fullyRevealed = !isCampaign
@@ -422,8 +417,11 @@ public sealed class HeistCacheEncounter
                             Stat.MapBlueprintsDropWithAdditionalSpecialImplicitPctChance), 100, rng))
                             bpItem = WithBlueprintRewardImplicit(bpItem, catalog.Mods, rng);
                         drops.Add(new(bpItem, bpType));
+                        continue;
                     }
                 }
+                if (contracts.Roll(rng) is { } drop)
+                    drops.Add(drop with { Item = RollHeistItemRarity(drop.Item, rolls, rng) });
             }
         }
 

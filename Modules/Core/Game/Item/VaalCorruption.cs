@@ -538,6 +538,33 @@ public static class VaalCorruption
         return RerollSockets(catalog, type, bricked, random, maxLinkChance: true) with { Corrupted = true, Identified = true };
     }
 
+    // A kept Heist socket enchant shapes the rerolled sockets like the socket currencies: -3 maximum sockets caps
+    // the count, "no red/green/blue sockets" recolours that colour, and "All Sockets Linked" joins them all.
+    static Item EnchantedSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, int maxSockets, Random random)
+    {
+        var mods = catalog.Mods;
+        var sockets = item.Sockets.Take(Math.Max(1, maxSockets)).ToArray();
+        var requirements = catalog.Requirements(type);
+        for (int i = 0; i < sockets.Length; i++)
+            if (CurrencyEffects.ColourBanned(item, mods, sockets[i].Colour))
+                sockets[i] = sockets[i] with { Colour = CurrencyEffects.AllowedColour(item, mods, requirements, random) };
+        IReadOnlyList<byte>? links = item.Links;
+        if (ItemModStats.LocalValue(item, mods, Stat.LocalAllSocketsLinked) != 0) links = [(byte)sockets.Length];
+        else if (sockets.Length < item.Sockets.Count && item.Links is not null)
+        {
+            var groups = new List<byte>();
+            int left = sockets.Length;
+            foreach (byte size in item.Links)
+            {
+                if (left <= 0) break;
+                groups.Add((byte)Math.Min(size, left));
+                left -= size;
+            }
+            links = groups;
+        }
+        return item with { Sockets = sockets, Links = links };
+    }
+
     // A rare outcome's sockets and links, when nothing is socketed (never delete player gems): a base of two or more
     // sockets gets them rolled again as a drop's (the Vaal Orb's brick with a 1 in 36 chance of all sockets linked, when
     // asked), the others keep only the sockets their remaining mods grant (a bricked Darkness Enthroned, Tombfist or
@@ -563,6 +590,7 @@ public static class VaalCorruption
                     var (sockets, links) = catalog.DropSockets(type, bricked.ItemLevel, random);
                     bricked = bricked with { Sockets = sockets, Links = links };
                 }
+                bricked = EnchantedSockets(catalog, type, bricked, maxSockets, random);
             }
             else
             {

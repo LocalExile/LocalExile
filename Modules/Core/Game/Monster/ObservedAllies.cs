@@ -13,9 +13,14 @@ public static partial class Game
 
     /// <summary>Observe damaging hostile contacts with a friendly NPC without changing its life,
     /// immunity or player ownership. Keep the returned token until the actor stops participating.
-    /// The callback runs synchronously at contact under the combat lock, in area seconds.
+    /// The callback runs synchronously at contact under the combat lock, with the attacker's id (0 when
+    /// the client has no Actor for it) and the area seconds.
     /// A new registration for the same actor retires the preceding one.</summary>
-    public static IDisposable ObserveAllyHits(Player owner, uint id, SpawnedMonster ally, Action<double> contact)
+    public static IDisposable ObserveAllyHits(Player owner, uint id, SpawnedMonster ally, Action<double> contact) =>
+        ObserveAllyHits(owner, id, ally, (_, now) => contact(now));
+
+    /// <inheritdoc cref="ObserveAllyHits(Player, uint, SpawnedMonster, Action{double})"/>
+    public static IDisposable ObserveAllyHits(Player owner, uint id, SpawnedMonster ally, Action<uint, double> contact)
     {
         var observers = AllyObserversByInstance.GetOrCreateValue(owner.Instance);
         var token = new AllyObserver(observers, owner, id, ally, contact);
@@ -34,13 +39,13 @@ public static partial class Game
         return token;
     }
 
-    sealed class AllyObserver(AllyObservers observers, Player owner, uint id, SpawnedMonster ally, Action<double> contact)
+    sealed class AllyObserver(AllyObservers observers, Player owner, uint id, SpawnedMonster ally, Action<uint, double> contact)
         : IDisposable
     {
         public readonly Player Owner = owner;
         public readonly uint Id = id;
         public readonly SpawnedMonster Body = ally;
-        Action<double>? callback = contact;
+        Action<uint, double>? callback = contact;
         (uint Player, long Emission) lastShot;
 
         public bool Current(Player player) =>
@@ -49,16 +54,16 @@ public static partial class Game
             && !Body.Hostile && !Body.Dead && Body.Life > 0 && !Body.WorldHidden
             && player.Area.Monsters.GetValueOrDefault(Id) == Body;
 
-        public void Hit(double now) => Volatile.Read(ref callback)?.Invoke(now);
+        public void Hit(uint attacker, double now) => Volatile.Read(ref callback)?.Invoke(attacker, now);
 
-        public void Projectile(uint player, ProjectileDamage contact)
+        public void Projectile(uint player, uint attacker, ProjectileDamage contact)
         {
             // Piercing the actor does not spend the runtime's enemy-hit allowance. Do not
             // also report a second direct or splash contact from the same emission.
             var key = (player, contact.Projectile.EmissionId);
             if (lastShot == key) return;
             lastShot = key;
-            Hit(contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            Hit(attacker, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
         }
 
         public bool Retire() => Interlocked.Exchange(ref callback, null) != null;
@@ -91,21 +96,24 @@ public static partial class Game
         {
             if (!entry.TryGetTarget(out var ally) || ally.Owner != player || !ally.Current(player)
                 || !enemy.Hostile || enemy.Attack is not { Damage.IsZero: false }) continue;
-            double d = Dist(here, ally.Body.Walk.Position(now));
+            var allyAt = ally.Body.Walk.Position(now);
+            double d = Dist(here, allyAt);
             if (d >= distance || d > enemy.AggroRange) continue;
+            // A monster behind a closed door leaves the ally working at it alone, as it does the player.
+            if (player.SightBarrier.Count > 0 && DoorSides.Apart(player, player.Walk.Position(now), here, allyAt)) continue;
             distance = d;
             nearest = new(ally.Id, ally.Body, null, entry);
         }
         return nearest;
     }
 
-    internal static void ObserveHazardContacts(Player player, SpawnedMonster source, MonsterAttack attack,
+    internal static void ObserveHazardContacts(Player player, uint attacker, SpawnedMonster source, MonsterAttack attack,
         Func<(int X, int Y), bool> inside, double now)
     {
         foreach (var entry in ObservedAllies(player))
             if (entry.TryGetTarget(out var ally) && ally.Owner == player && ally.Current(player)
                 && source.Hostile && !attack.Damage.IsZero && inside(ally.Body.Walk.Position(now)))
-                ally.Hit(now);
+                ally.Hit(attacker, now);
     }
 
     // Even after disposal a queued action needs one last tick to release the attacker.
@@ -124,6 +132,6 @@ public static partial class Game
             if (entry.TryGetTarget(out var ally) && ally.Id == contact.Target.Id && ally.Current(player)
                 && shot.Monster.Hostile && !InGracePeriod(ally.Owner) && shot.ContactMultiplier(contact) > 0
                 && !(contact.IsArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage).IsZero)
-                ally.Projectile(player.Id, contact);
+                ally.Projectile(player.Id, shot.MonsterId, contact);
     }
 }

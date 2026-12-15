@@ -70,11 +70,10 @@ static class HeistContraband
             var (x, y) = p.Walk.Position(AreaTime(p));
             foreach (var (_, it) in changed)
             {
-                if (it.Item.Reservation is { } claim)
-                {
-                    HeistExtraction.RestoreSecuredChoice(p, claim);
-                    continue;
-                }
+                // A target not yet secured falls with the rest and keeps its claim, so picking it up again
+                // still counts for extraction. A quest target is its owner's alone, so it is not dropped for the area.
+                if (it.Item.Reservation is { } claim
+                    && (HeistExtraction.RestoreSecuredChoice(p, claim) || QuestFlagsOf(p, it.Item) is not null)) continue;
                 var ground = new WorldItemObject(x, y, it.Item) { PlayerDropped = true };
                 uint id = p.Instance.Ground.Redrop(ground, p, shared: true, allocation: null);
                 var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
