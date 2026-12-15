@@ -21,7 +21,7 @@ public static partial class Game
 
     static IReadOnlyDictionary<string, GemSupports.Effect> MinionSupportRules = default!;
     static IReadOnlyDictionary<string, GemSupports.Effect> LoadMinionSupportRules() =>
-        Supports.Effects.Where(e => e.Id is "SupportMultistrike" or "SupportMeleeSplash" or "SupportRuthless" or "SupportSpellEcho")
+        Supports.Effects.Where(e => e.Id is "SupportMultistrike" or "SupportMeleeSplash" or "SupportRuthless" or "SupportSpellEcho" or "SupportViciousProjectiles")
             .ToDictionary(e => e.Id);
 
     static bool MinionSupportMatches(int effectRow, string id)

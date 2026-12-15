@@ -314,9 +314,12 @@ public static partial class Game
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
         int extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct)
             + MinionOfferingStats(player, now).GetValueOrDefault(Stat.AttackSpeedPlusPct);
-        if (extra == 0) return attack;
+        double projectileSpeed = attack.Projectile is not null && attack.Effect is int effect
+            && MinionSupportMatches(effect, "SupportViciousProjectiles")
+            ? Math.Max(.01, 1 + GolemStat(active.SkillStats, Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100d) : 1;
+        if (extra == 0 && projectileSpeed == 1) return attack;
         double baseSpeed = 100d + monster.Effects[Stat.AttackSpeedPlusPct];
-        return attack with { Seconds = Math.Max(.1, attack.Seconds * Math.Max(1, baseSpeed) / Math.Max(1, baseSpeed + extra)) };
+        return attack with { Seconds = Math.Max(.1, attack.Seconds * Math.Max(1, baseSpeed) / Math.Max(1, baseSpeed + extra) / projectileSpeed) };
     }
 
     static GolemState.Ability? BeastSupportedAttack(Player player, uint id, SpawnedMonster monster,
