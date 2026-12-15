@@ -60,6 +60,15 @@ static class UniqueBeltsFeature
     static readonly IReadOnlyDictionary<uint, int> HinderAndTemporalStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30, [Stat.ActionSpeedMinusPct] = 25 };
 
+    sealed class EnemyAuraSources
+    {
+        public int Hinder;
+        public int Temporal;
+        public int Flags => (Hinder > 0 ? 1 : 0) | (Temporal > 0 ? 2 : 0);
+    }
+
+    static readonly RuleTable<SpawnedMonster, EnemyAuraSources> EnemyAuras = new();
+
     /// <summary>A player's modifiers stolen from magic monsters: their own stacks and buff, beside Headhunter's.</summary>
     sealed class MagicStolen
     {
@@ -419,6 +428,8 @@ static class UniqueBeltsFeature
         if (player.Area is not { } area)
         {
             state.ClearAllTimers();
+            foreach (var (monster, flags) in state.AffectedMonsters)
+                UpdateMonsterAuraStats(monster, flags, 0);
             state.AffectedMonsters.Clear();
             state.SiphonCarry.Clear();
             return;
@@ -449,13 +460,38 @@ static class UniqueBeltsFeature
 
     static void ClearMonsterAura(Player player, SpawnedMonster monster, byte flags)
     {
-        monster.RemoveTemporaryStats(StolenAuraStatsKey);
-        monster.RebuildStats();
+        UpdateMonsterAuraStats(monster, flags, 0);
         if (monster.ObjectId == 0) return;
         if ((flags & 1) != 0) player.Area.Buffs.Clear(monster.ObjectId, HinderDebuffRow, player.Id);
         if ((flags & 2) != 0) player.Area.Buffs.Clear(monster.ObjectId, TemporalBubbleBuffRow, player.Id);
         if ((flags & 4) != 0) player.Area.Buffs.Clear(monster.ObjectId, ManaDonutBuffRow, player.Id);
         if ((flags & 8) != 0) player.Area.Buffs.Clear(monster.ObjectId, ExecutionerDebuffRow, player.Id);
+    }
+
+    static void UpdateMonsterAuraStats(SpawnedMonster monster, int previous, int current)
+    {
+        if (((previous ^ current) & 3) == 0) return;
+
+        var sources = EnemyAuras.GetOrCreateValue(monster);
+        int before = sources.Flags;
+        if (((previous ^ current) & 1) != 0) sources.Hinder += (current & 1) != 0 ? 1 : -1;
+        if (((previous ^ current) & 2) != 0) sources.Temporal += (current & 2) != 0 ? 1 : -1;
+
+        int after = sources.Flags;
+        if (after == before) return;
+        if (after == 0)
+        {
+            EnemyAuras.Remove(monster);
+            monster.RemoveTemporaryStats(StolenAuraStatsKey);
+        }
+        else
+            monster.SetTemporaryStats(StolenAuraStatsKey, after switch
+            {
+                1 => HinderOnlyStats,
+                2 => TemporalOnlyStats,
+                _ => HinderAndTemporalStats,
+            });
+        monster.RebuildStats();
     }
 
     /// <summary>Publishes and clears the top-left buff icons and character aura visuals for stolen monster auras.</summary>
@@ -767,19 +803,7 @@ static class UniqueBeltsFeature
                 byte prev = state.AffectedMonsters.GetValueOrDefault(m);
                 if (flags != prev)
                 {
-                    byte statFlags = (byte)(flags & 3);
-                    byte prevStatFlags = (byte)(prev & 3);
-                    if (statFlags != prevStatFlags)
-                    {
-                        if (statFlags == 0) m.RemoveTemporaryStats(StolenAuraStatsKey);
-                        else m.SetTemporaryStats(StolenAuraStatsKey, statFlags switch
-                        {
-                            1 => HinderOnlyStats,
-                            2 => TemporalOnlyStats,
-                            _ => HinderAndTemporalStats,
-                        });
-                        m.RebuildStats();
-                    }
+                    UpdateMonsterAuraStats(m, prev, flags);
 
                     if (flags == 0) state.AffectedMonsters.Remove(m);
                     else state.AffectedMonsters[m] = flags;
