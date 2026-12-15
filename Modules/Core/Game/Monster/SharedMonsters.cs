@@ -181,9 +181,9 @@ public static partial class Game
         double now = AreaTime(view);
         var framePlayers = view.Frames.Players();
         if (framePlayers.Length == 0) return;
-        Span<(int X, int Y)> positions = framePlayers.Length <= 16
-            ? stackalloc (int X, int Y)[framePlayers.Length]
-            : new (int X, int Y)[framePlayers.Length];
+        Span<(uint Id, int X, int Y)> positions = framePlayers.Length <= 16
+            ? stackalloc (uint, int, int)[framePlayers.Length]
+            : new (uint Id, int X, int Y)[framePlayers.Length];
         int count = 0;
         for (int i = 0; i < framePlayers.Length; i++)
         {
@@ -191,7 +191,7 @@ public static partial class Game
             if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent)
             {
                 var at = p.Walk.Position(now);
-                positions[count++] = at;
+                positions[count++] = (p.Id, at.X, at.Y);
                 StepGroundView(p, at);
             }
         }
@@ -199,10 +199,14 @@ public static partial class Game
         StepAreaWake(view, positions[..count], now);
     }
 
-    internal static void StepAreaWake(Player view, (int X, int Y)[] players, double now) =>
-        StepAreaWake(view, players.AsSpan(), now);
+    internal static void StepAreaWake(Player view, (int X, int Y)[] players, double now)
+    {
+        var withIds = new (uint Id, int X, int Y)[players.Length];
+        for (int i = 0; i < players.Length; i++) withIds[i] = (view.Id, players[i].X, players[i].Y);
+        StepAreaWake(view, withIds.AsSpan(), now);
+    }
 
-    static void StepAreaWake(Player view, ReadOnlySpan<(int X, int Y)> players, double now)
+    static void StepAreaWake(Player view, ReadOnlySpan<(uint Id, int X, int Y)> players, double now)
     {
         if (players.IsEmpty) return;
         var area = view.Area;
@@ -211,7 +215,7 @@ public static partial class Game
             foreach (var (id, m) in area.DormantMonsters) StepMonsterWake(view, area, id, m, players, now);
     }
 
-    static void StepMonsterWake(Player view, GameArea area, uint id, SpawnedMonster m, ReadOnlySpan<(int X, int Y)> players, double now)
+    static void StepMonsterWake(Player view, GameArea area, uint id, SpawnedMonster m, ReadOnlySpan<(uint Id, int X, int Y)> players, double now)
     {
         if (m.OwnerId is not null || m.WorldHidden || m.CorpseConsumed || m.Ailments.Shattered) return;
         // Corpses join the wake zone too: the official wakes and sleeps them like live monsters, but they get
@@ -221,10 +225,15 @@ public static partial class Game
         bool corpse = m.Dead || m.Life <= 0;
         var at = m.Walk.Position(now);
         int nearest = int.MaxValue;
+        uint orderKey = view.Id;
         for (int i = 0; i < players.Length; i++)
         {
-            int dist = TileDistance(at, players[i]);
-            if (dist < nearest) nearest = dist;
+            int dist = TileDistance(at, (players[i].X, players[i].Y));
+            if (dist < nearest)
+            {
+                nearest = dist;
+                orderKey = players[i].Id;
+            }
         }
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
@@ -246,7 +255,9 @@ public static partial class Game
         {
             m.Asleep = false;
             MonsterBrains.Wake(m, now);
-            area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
+            // The waking player owns the enter transition's order key (retail: local player id, checkpoint 0).
+            area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id, orderKey),
+                $"0x01a9 monster 0x{id:x} enters the area's wake zone");
             if (!corpse)
             {
                 if (EquipmentStancesShown(view).Add(id)
@@ -334,17 +345,17 @@ public static partial class Game
         }
     }
 
-    sealed record ArchnemesisCache(object CacheKey, (ushort Hash16, int Level)[] Entries);
+    sealed record ArchnemesisCache(object CacheKey, (ushort Hash16, int Level, bool Touched)[] Entries);
     static volatile ArchnemesisCache? _archnemesisCache;
 
-    static (ushort Hash16, int Level)[] GetSpawnableArchnemesisMods()
+    static (ushort Hash16, int Level, bool Touched)[] GetSpawnableArchnemesisMods()
     {
         if (!ClientTables.Has("ArchnemesisMods") || !ClientTables.Has("Mods")) return [];
         object key = ClientTables.CacheKey;
         if (_archnemesisCache is { } cached && ReferenceEquals(cached.CacheKey, key)) return cached.Entries;
         var mods = ClientTables.Table("Mods");
         var seen = new HashSet<ushort>();
-        var list = new List<(ushort Hash16, int Level)>();
+        var list = new List<(ushort Hash16, int Level, bool Touched)>();
         foreach (var row in ClientTables.Table("ArchnemesisMods"))
         {
             int modRow = row.IntOrNull("Mod") ?? -1;
@@ -355,12 +366,29 @@ public static partial class Game
             if (genType is not (1 or 2)) continue;
             if (!mod.Ints("SpawnWeight_Values").Any(w => w > 0)) continue;
             ushort hash16 = (ushort)mod.Int("HASH16");
-            if (seen.Add(hash16)) list.Add((hash16, mod.Int("Level")));
+            if (!seen.Add(hash16)) continue;
+            bool touched = mod.TextOrNull("Id") is { } id
+                && id.StartsWith("MonsterMod", StringComparison.Ordinal)
+                && id.EndsWith("Touched", StringComparison.Ordinal);
+            list.Add((hash16, mod.Int("Level"), touched));
         }
         list.Sort((a, b) => a.Hash16.CompareTo(b.Hash16));
         var entries = list.ToArray();
         _archnemesisCache = new(key, entries);
         return entries;
+    }
+
+    // One deterministic MonsterMod*Touched hash per area instance (retail v4 preloads carry the 102 common hashes plus
+    // exactly one of the nine at level 68+, fixed for a given (area, instance) and not all nine).
+    static ushort SelectTouchedMod(Player player, IReadOnlyList<ushort> touched)
+    {
+        uint h = 2166136261u;
+        void Mix(uint v) { h ^= v; h *= 16777619u; }
+        Mix(player.Layout.Hash);
+        Mix(player.Seed);
+        Mix((uint)player.InstanceNumber);
+        Mix((uint)(player.InstanceNumber >> 32));
+        return touched[(int)(h % (uint)touched.Count)];
     }
 
     static (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods) BuildAreaPreloads(Player player, byte areaLevel)
@@ -391,8 +419,15 @@ public static partial class Game
             : Math.Max(1, InstancePacks(player)?.AreaLevel ?? 1);
         var allMods = GetSpawnableArchnemesisMods();
         var mods = new List<ushort>(allMods.Length);
+        var touched = new List<ushort>();
         for (int i = 0; i < allMods.Length; i++)
-            if (allMods[i].Level <= effectiveLevel) mods.Add(allMods[i].Hash16);
+        {
+            if (allMods[i].Level > effectiveLevel) continue;
+            if (allMods[i].Touched) touched.Add(allMods[i].Hash16);
+            else mods.Add(allMods[i].Hash16);
+        }
+        if (touched.Count > 0) mods.Add(SelectTouchedMod(player, touched));
+        mods.Sort();
         return (objects, mods);
     }
 

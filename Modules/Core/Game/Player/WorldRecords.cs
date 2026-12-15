@@ -323,11 +323,19 @@ public static partial class Game
     /// <summary>Emits an in-world destruction pair matching retail: mid-frame <c>0x01a8 DestroyObject</c> (running the
     /// client's <c>OnDestroy</c> cleanup while the object is still awake) followed by end-of-frame <c>0x02bd RemoveObject</c>
     /// at <see cref="InstanceProtocol.WorldOrderEnd"/> in the same frame.</summary>
-    public static async Task<bool> SendWorldDestroy(Player player, uint id, string? log = null, Func<bool>? still = null,
-        ushort checkpoint = 0x2000)
+    public static Task<bool> SendWorldDestroy(Player player, uint id, string? log = null, Func<bool>? still = null,
+        ushort checkpoint = 0x2000) =>
+        SendWorldDestroy(player, id, log, still, checkpoint, InstanceProtocol.WorldOrderKey(id));
+
+    /// <summary>Destruction pair with an explicit destroy order key. A retail end-key destroy
+    /// (<c>0xfffffffe</c> / <see cref="InstanceProtocol.WorldOrderEnd"/>) removes the object on the following frame;
+    /// all other order keys pair the <c>0x02bd RemoveObject</c> in the same frame (12,614/12,614 vs 379/379).</summary>
+    public static async Task<bool> SendWorldDestroy(Player player, uint id, string? log, Func<bool>? still,
+        ushort checkpoint, uint orderKey)
     {
-        byte[] destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), checkpoint);
+        byte[] destroy = InstanceProtocol.DestroyObject(id, orderKey, checkpoint);
         byte[] remove = InstanceProtocol.RemoveObject(id, InstanceProtocol.WorldOrderEnd, 0);
+        bool endKey = orderKey is InstanceProtocol.WorldOrderEnd or (InstanceProtocol.WorldOrderEnd - 1);
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
             bool sent = false;
@@ -345,13 +353,35 @@ public static partial class Game
             return sent;
         }
         var target = player.Connection.WorldOutput.PublishedObject(id);
+        bool delayed = endKey && QuestKillCommitOutput is null && InAreaFrame(player);
         bool admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
-            new([
-                PresentedRecord(target, destroy, null),
-                OutputRecord.Remove(target, WorldOrder.Last, remove, log),
-            ]), still);
-        if (admitted && QuestKillCommitOutput is null) await target.Removed;
-        return admitted;
+            delayed
+                ? new([PresentedRecord(target, destroy, null)])
+                : new([
+                    PresentedRecord(target, destroy, null),
+                    OutputRecord.Remove(target, WorldOrder.Last, remove, log),
+                ]), still);
+        if (!admitted) return false;
+        if (QuestKillCommitOutput is not null) return true;
+        if (delayed)
+        {
+            // An end-key destroy is admitted now; its terminal RemoveObject is queued for the following frame rather
+            // than paired in this one, matching retail's one-frame delay for end-key world-owned destroys.
+            player.Area.Defer(areaAfter =>
+            {
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, areaAfter)) return;
+                _ = RemoveWorldDestroyedObjectNextFrame(player, id, log);
+            });
+            return true;
+        }
+        await target.Removed;
+        return true;
+    }
+
+    static async Task RemoveWorldDestroyedObjectNextFrame(Player player, uint id, string? log)
+    {
+        try { await SendWorldRemoval(player, id, log); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     public static Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
