@@ -16,6 +16,7 @@ public static class MtxStatisticTracking
 {
     const string SaveKey = "game.mtx-statistics.v1";
     const long PersistIntervalMs = 5000;
+    const long MapDevicePushIntervalMs = 250;
     const int MaxSlots = 20;
     const int CounterUniqueKills = 36;
     const int CounterKills = 52;
@@ -39,6 +40,11 @@ public static class MtxStatisticTracking
         public bool Dirty;
         public long LastPersistMs;
         public int Saving;
+        public int MapDevicePushPending;
+        public long MapDeviceLastPushMs;
+        public bool HasMapDeviceArea;
+        public ushort MapDeviceArea;
+        public ulong MapDeviceInstance;
     }
 
     sealed record SlotDef(byte Slot, uint CounterId, byte Scope);
@@ -284,12 +290,46 @@ public static class MtxStatisticTracking
         if (Accounts.TryGetValue(account, out var state)) MaybePersist(player, state, force: true);
     }
 
-    /// <summary>Preload the account's counters when a client starts an area, off the kill/pickup hot path.</summary>
-    static Task Prepare(Player player)
+    /// <summary>Preload the account's counters when a client starts an area and push the map-device tracker HUD
+    /// values (reset for a newly entered map) once the area is ready.</summary>
+    static async Task Prepare(Player player)
     {
-        _ = StateFor(player);
         _ = Definitions;
-        return Task.CompletedTask;
+        var state = StateFor(player);
+        if (!MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash))) return;
+        lock (state.Lock)
+        {
+            if (!state.HasMapDeviceArea || state.MapDeviceArea != player.Layout.Hash
+                || state.MapDeviceInstance != player.InstanceNumber)
+            {
+                Array.Clear(state.MapKills);
+                state.HasMapDeviceArea = true;
+                state.MapDeviceArea = player.Layout.Hash;
+                state.MapDeviceInstance = player.InstanceNumber;
+                state.Dirty = true;
+            }
+            state.MapDevicePushPending = 0;
+        }
+        MaybePersist(player, state, force: true);
+        if (player.Closed || player.LeavingArea) return;
+        var entries = MapDeviceEntries(player);
+        await Send(player, InstanceEntities.MapDeviceStatsReply(entries),
+            $"0x0091 map device tracker on entry: {entries.Count} row(s)");
+    }
+
+    static Task TickMapDevice(Player player, double _)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
+        if (!MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash))) return Task.CompletedTask;
+        var state = StateFor(player);
+        if (Volatile.Read(ref state.MapDevicePushPending) == 0) return Task.CompletedTask;
+        long now = Environment.TickCount64;
+        if (now - Volatile.Read(ref state.MapDeviceLastPushMs) < MapDevicePushIntervalMs) return Task.CompletedTask;
+        if (Interlocked.Exchange(ref state.MapDevicePushPending, 0) == 0) return Task.CompletedTask;
+        Volatile.Write(ref state.MapDeviceLastPushMs, now);
+        var entries = MapDeviceEntries(player);
+        return Send(player, InstanceEntities.MapDeviceStatsReply(entries),
+            $"0x0091 map device tracker update: {entries.Count} row(s)");
     }
 
     static Task OnPlayerLeaving(Player player, string _)
@@ -317,7 +357,11 @@ public static class MtxStatisticTracking
         {
             AddCounter(state, league, CounterKills, 1);
             if (unique) AddCounter(state, league, CounterUniqueKills, 1);
-            if (inMap) state.MapKills[(int)kill.Monster.Rarity] = AddSaturated(state.MapKills[(int)kill.Monster.Rarity], 1);
+            if (inMap)
+            {
+                state.MapKills[(int)kill.Monster.Rarity] = AddSaturated(state.MapKills[(int)kill.Monster.Rarity], 1);
+                Volatile.Write(ref state.MapDevicePushPending, 1);
+            }
             state.Dirty = true;
         }
         MaybePersist(player, state);
@@ -352,6 +396,7 @@ public static class MtxStatisticTracking
     {
         _ = Definitions;
         GameEvents.ClientReady.Add(owner, Prepare);
+        GameEvents.AreaTick.Add(owner, GameEvents.Always(TickMapDevice));
         GameEvents.PlayerLeaving.Add(owner, OnPlayerLeaving);
         GameEvents.MapCompleted.Add(owner, OnMapCompleted);
         GameEvents.MonsterKilled.Add(owner, OnMonsterKilled);
@@ -479,6 +524,7 @@ public static class MtxStatisticTracking
             state.Global.Clear();
             state.Leagues.Clear();
             Array.Clear(state.MapKills);
+            Volatile.Write(ref state.MapDevicePushPending, 0);
             state.Dirty = true;
         }
         MaybePersist(player, state, force: true);

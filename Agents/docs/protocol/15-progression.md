@@ -128,7 +128,8 @@ yet confirmed on screen).
 - **C→S 0x129 / S→C 0x91:** `AtlasWindow::Show` (`0x1407b2ea0`) sends 2-byte 0x129; S→C 0x91 (read `0x1421a77b0`,
   dispatcher case 0x23) encodes `CompactUInt` count followed by `(WStr, 8 raw bytes)` entries (`009100` when empty).
   The Gateway answers with the character's map kills as one row of four little-endian u16 counters (Normal, Magic,
-  Rare, Unique), split across rows above 65535, or one zero row.
+  Rare, Unique), split across rows above 65535, or one zero row. The counters reset on entering a new map instance;
+  the Gateway also pushes 0x91 on map entry and (throttled) while map kills change so the in-map tracker HUD updates.
   Completed maps: [21](21-hideouts.md) §4.
 - **Masteries**: `PassiveSkillMasteryGroups.dat` maps a mastery node's `MasteryGroup` to its effects and
   `PassiveSkillMasteryEffects.dat` holds their stats. The selected effect is stored per node and its stats are summed
