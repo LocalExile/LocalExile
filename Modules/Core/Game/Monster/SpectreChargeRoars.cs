@@ -20,7 +20,7 @@ public static partial class Game
         GrantNearbyChargesLocked(player, at, now, ability.Radius, new(type, amount, ability.Id), includeOwner: true);
     }
 
-    static void GrantNearbyChargesLocked(Player player, (int X, int Y) at, double now, double radius,
+    public static void GrantNearbyChargesLocked(Player player, (int X, int Y) at, double now, double radius,
         ChargeEvent.Grant grant, bool includeOwner, uint exceptFighter = 0)
     {
         void Grant(Player recipient, (int X, int Y) playerAt, double recipientTime)

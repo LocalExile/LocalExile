@@ -2677,8 +2677,12 @@ public sealed partial class MercenaryModule
         }
 
         // Rally charge skills (MassFrenzy / MassPower)
-        if (use.RallyCharge is ChargeType rally)
-            GrantMonsterChargeLocked(player.Area, comp.EntityId, m, rally, now, Math.Max(1, use.RallyCount));
+        if (use.RallyCharge is ChargeType rally && use.RallyCount > 0)
+        {
+            GrantMonsterChargeLocked(player.Area, comp.EntityId, m, rally, now, use.RallyCount, allowFriendly: true);
+            GrantNearbyChargesLocked(player, m.Walk.Position(now), now, 45,
+                new(rally, use.RallyCount, catalog.EffectId(effect) ?? "mercenary rally"), includeOwner: true);
+        }
     }
 
     void ExecuteCompanionCurseLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
