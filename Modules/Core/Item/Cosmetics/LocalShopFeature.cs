@@ -72,7 +72,7 @@ public static class LocalShopFeature
             uint hash = (uint)h;
             if (!catalog.ResolvableHashes.Contains(hash)) continue;
             mtxRowHashes[row] = hash;
-            // In 3.29.3d the shop sends this SKU, which can differ from both the path and the display name.
+            // The shop sends this SKU, which can differ from both the path and the display name.
             if (r.TextOrNull("__col18") is { Length: > 0 } sku)
                 catalog.PackageToHash[sku] = hash;
             if (r.TextOrNull("Id") is { Length: > 0 } id)
@@ -152,7 +152,7 @@ public static class LocalShopFeature
     public static async Task HandleBuy(Player player, InstanceShop.BuyRequest req)
     {
         if (player.Closed || player.LeavingArea) return;
-        // 3.29.3d shop listener 0x140bfd810 compares the 0x012d string with the active
+        // Shop listener 0x140bfd810 compares the 0x012d string with the active
         // package ID before it clears Purchasing. Echo the original spelling on both paths.
         uint[] rewards = ResolvePackage(req.PackageId);
         if (rewards.Length == 0)
@@ -178,24 +178,19 @@ public static class LocalShopFeature
             $"0x012d local shop buy succeeded (\"{req.PackageId}\")");
         await Send(player, InstanceShop.EncodePoints(DefaultOfflinePoints),
             $"0x0131 local offline shop points ({DefaultOfflinePoints})");
-        // RecordUpsert updates the MTX stash. The open shop listens for a separate owned-list event.
-        await RefreshOwned(player);
+        // RecordUpsert (0x0204) updates the MTX stash and triggers the open shop's incremental owned-list listener
+        // without resending both full 0x01f4 lists.
     }
 
     /// <summary>C→S 0x012e: local offline shop/inventory reload.</summary>
     public static async Task HandleReload(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
+        var owned = CosmeticsFeature.WithEquippedFlags(player, CombinedOwned(player));
         await Send(player, InstanceShop.EncodePoints(DefaultOfflinePoints),
             $"0x0131 local offline shop points ({DefaultOfflinePoints})");
         await Send(player, InstanceShop.EncodePaymentPackagesResult(0, "{\"packages\":[]}"),
             "0x0132 local offline shop payment packages (empty)");
-        await RefreshOwned(player);
-    }
-
-    static async Task RefreshOwned(Player player)
-    {
-        var owned = CosmeticsFeature.WithEquippedFlags(player, CombinedOwned(player));
         await Send(player, InstanceMicrotransactions.Added(owned, InstanceMicrotransactions.Records),
             $"0x01f4 shop reload: {owned.Count} record(s)");
         await Send(player, InstanceMicrotransactions.Added(owned, InstanceMicrotransactions.StoreOwned),
