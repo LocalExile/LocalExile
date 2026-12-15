@@ -1276,8 +1276,11 @@ public static partial class Game
                 } };
         }
         var monsterEffects = g.Monster.Mods.Effects;
+        int leechingShockEffect = effects[Stat.ShockEffectPlusPctWhileEsLeeching] is int shockEffect and not 0
+            && MinionShieldLeeching(g, now) ? shockEffect : 0;
         var abilityStats = a.Stats;
-        int GolemRaw(uint key) => monsterEffects[key] + GolemStat(abilityStats, key);
+        int GolemRaw(uint key) => monsterEffects[key] + GolemStat(abilityStats, key)
+            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0);
         Func<uint, int> golemRaw = GolemRaw;
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
