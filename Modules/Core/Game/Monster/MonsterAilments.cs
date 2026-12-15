@@ -85,6 +85,7 @@ public static partial class Game
         now < monster.MaledictedUntil ||
         (monster.HasCurses && monster.Curses.Malediction(now))
         || monster.Ignites.HasMalediction(now)
+        || HasBlindMalediction(monster, now)
         || (monster.HasSourceValues && (monster.HasSourceValue(ProfaneMaledictionSourceKey)
             || monster.HasSourceValue(NearbyMaledictionSourceKey)))
             ? 10 : 0;
