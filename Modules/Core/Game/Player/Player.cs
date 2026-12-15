@@ -2039,6 +2039,8 @@ public static partial class Game
                                 + (fortification.RecoveryRateAt(pulseAt) + player.WardBreak.RecoveryPerSecond(pulseAt)
                                         * PanelStats.LifeRegenerationMultiplier(moving)
                                     + player.Unhinged.HitRecovery.Rate(pulseAt) + player.HitRegenRecovery.Rate(pulseAt)
+                                    + (player.CastRegenRecovery?.Rate(pulseAt) ?? 0) + (player.BlockRegenRecovery?.Rate(pulseAt) ?? 0)
+                                    + (player.SavageRegenRecovery?.Rate(pulseAt) ?? 0)
                                     + prevented.Rate(pulseAt, PreventedDamageRecovery.PerSecond(moving))) * lifeRegenFactor;
                             if (periodicRegenStart is double periodicStart && pulseAt - periodicStart >= 4
                                 && (pulseAt - periodicStart) % 4 < 1)
@@ -2088,13 +2090,15 @@ public static partial class Game
                         player.EnergyShield.Gain(stunEnergyShield * EnergyShield.RegenerationMultiplier(RecoveryStat), esCeiling);
                     if (convertLifeRegen)
                         player.EnergyShield.Gain(wardBreakLifeRaw * EnergyShield.RegenerationMultiplier(RecoveryStat), esCeiling);
-                    double unhingedHitLife = player.Unhinged.HitRecovery.Take(now) + player.HitRegenRecovery.Take(now);
-                    if (noRegeneration) unhingedHitLife = 0;
+                    double timedRegenLife = player.Unhinged.HitRecovery.Take(now) + player.HitRegenRecovery.Take(now)
+                        + (player.CastRegenRecovery?.Take(now) ?? 0) + (player.BlockRegenRecovery?.Take(now) ?? 0)
+                        + (player.SavageRegenRecovery?.Take(now) ?? 0);
+                    if (noRegeneration) timedRegenLife = 0;
                     double preventedLife = PreventedDamageOf(player).Take(recoveryFrom, now, preventedPerSecond);
                     if (convertLifeRegen) player.EnergyShield.Gain(preventedLife, esCeiling);
-                    if (convertLifeRegen) player.EnergyShield.Gain(unhingedHitLife, esCeiling);
+                    if (convertLifeRegen) player.EnergyShield.Gain(timedRegenLife, esCeiling);
                     if (piousEsActive)
-                        player.EnergyShield.Gain((fortificationLife + preventedLife + unhingedHitLife) * piousScaledFactor
+                        player.EnergyShield.Gain((fortificationLife + preventedLife + timedRegenLife) * piousScaledFactor
                             + wardBreakLifeRaw * piousWardBreakFactor, esCeiling);
                     double wardBreakLife = wardBreakLifeRaw * PanelStats.LifeRegenerationMultiplier(RecoveryStat);
                     double recoupLife = player.LifeRecoup.Take(now) * mapRecovery
@@ -2108,7 +2112,7 @@ public static partial class Game
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
                         ? ComputeFortifyExpireLifeRecovery(perLost, expiredFortification) : 0;
                     double regeneration = suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
-                        + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor;
+                        + (fortificationLife + wardBreakLife + preventedLife + timedRegenLife) * lifeRegenFactor;
                     if (regeneration > 0 && !vaalPact && !zealotsOath)
                         RegenerateBloodBarrier(player, regeneration, RecoveryStat);
                     double nonFlaskLife = regeneration + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + masteryRecovery;
@@ -2139,7 +2143,7 @@ public static partial class Game
                     lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || zerphiLife > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0 || fortificationExpiryLife > 0 || corpseRecovery > 0
                         || masteryRecovery > 0
                         || (continuousLife && (periodicLife > 0 || itemLifeRegen > 0 || defenceRegenLife > 0 || fortificationLife > 0 || wardBreakLife > 0
-                            || unhingedHitLife > 0 || preventedLife > 0 || siphon.Life > 0));
+                            || timedRegenLife > 0 || preventedLife > 0 || siphon.Life > 0));
                     if (manaRestrictions.TracksManaRecoveryRestrictions)
                     {
                         double allowed = manaRestrictions.ManaRecoverySeconds(recoveryFrom, now);
@@ -2420,6 +2424,9 @@ public static partial class Game
         player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
         player.Unhinged.HitRecovery.Take(now);
         player.HitRegenRecovery.Take(now);
+        player.CastRegenRecovery?.Take(now);
+        player.BlockRegenRecovery?.Take(now);
+        player.SavageRegenRecovery?.Take(now);
         SiphonRegenerationByPlayer.Remove(player);
         ScheduleSiphonPulse(player, null);
         player.LifeRecoup.Take(now);

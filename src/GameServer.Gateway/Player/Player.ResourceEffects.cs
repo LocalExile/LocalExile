@@ -14,6 +14,7 @@ public sealed partial class Player
     public HashSet<ushort> RetiredPhysicalAegisBuffs { get; } = [];
     public readonly UnhingedState Unhinged = new();
     public readonly TimedLifeRecovery HitRegenRecovery = new();
+    public TimedLifeRecovery? CastRegenRecovery, BlockRegenRecovery, SavageRegenRecovery;
     public HashSet<ushort> RetiredUnhingedBuffs { get; } = [];
 
     public void RetireResourceEffects()
@@ -22,6 +23,7 @@ public sealed partial class Player
         foreach (ushort buff in PhysicalAegis.Retire()) RetiredPhysicalAegisBuffs.Add(buff);
         if (Unhinged.Retire() is ushort unhingedBuff and not 0) RetiredUnhingedBuffs.Add(unhingedBuff);
         HitRegenRecovery.Clear();
+        CastRegenRecovery = BlockRegenRecovery = SavageRegenRecovery = null;
         if (ResourceEffectsState is { } state)
         {
             state.Clear();

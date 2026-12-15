@@ -87,10 +87,16 @@ public static partial class Game
         if (percent <= 0) return;
         bool oath = PanelStats.ZealotsOath(get);
         uint pool = oath ? player.Pools.EnergyShield : player.PlayerMaxLife;
+        BeginOneSecondRegeneration(recovery, now, pool * (double)percent / 100, get);
+    }
+
+    static void BeginOneSecondRegeneration(TimedLifeRecovery recovery, double now, double amount, Func<uint, int> get)
+    {
+        bool oath = PanelStats.ZealotsOath(get);
         double multiplier = oath
             ? (PanelStats.LifeRegenerationBlocked(get) || !EnergyShield.ConversionAllowed(get) ? 0 : EnergyShield.RegenerationMultiplier(get))
             : PanelStats.LifeRegenerationMultiplier(get);
-        double perSecond = pool * (double)percent / 100 * multiplier;
+        double perSecond = amount * multiplier;
         if (perSecond > 0) recovery.Begin(now, 1, perSecond);
     }
 
