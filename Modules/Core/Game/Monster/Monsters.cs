@@ -5053,8 +5053,9 @@ public static partial class Game
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
             Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0;
         if (preventDamagingAilments) incomingAilments = incomingAilments with { NeverIgnite = true };
-        double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
-        var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
+        double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now)
+            * Math.Max(0, 1 + m.Effects[Stat.DeliriumAuraDamageOverTimePlusPctFinal] / 100d);
+        var dotBaseHit = dotAuraFactor != 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
         // Retail PoE: suppressing a spell also reduces damaging ailments (ignite, bleed, poison) inflicted by that hit.
         double suppressionAilmentFactor = suppressed ? Math.Max(0, 100.0 - Math.Max(0, suppression.Effect)) / 100.0 : 1.0;
         var ailmentBaseHit = suppressionAilmentFactor < 1 ? dotBaseHit.Scale(suppressionAilmentFactor) : dotBaseHit;
