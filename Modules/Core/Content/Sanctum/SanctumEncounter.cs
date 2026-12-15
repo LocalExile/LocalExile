@@ -20,7 +20,7 @@ namespace GameServer.Modules.Sanctum;
 /// - Clicking the Next-Room Door opens the native 3.29 <c>SanctumMapWindow</c> (<c>0x7b 0x45</c>); clicking a room sends
 ///   <c>C->S 0x02ca MakeRoomChoice</c>.
 /// - Syncs Resolve / MaxResolve / Inspiration / Aureus / Boons / Afflictions / Deferred Rewards live to the native HUD
-///   and triggers the native 0-Resolve Defeat overlay (<c>mode 10</c>) + <c>ExitAfterDefeat</c>.
+///   and triggers the native 0-Resolve Run Failed panel (<c>mode 12</c>, reason 0) + <c>ExitAfterDefeat</c>.
 /// </summary>
 public sealed class SanctumEncounter
 {
@@ -79,6 +79,16 @@ public sealed class SanctumEncounter
         public bool Failed { get; set; }
         public bool RewardSpawned { get; set; }
         public bool RewardUsed { get; set; }
+        /// <summary>Currently open mode 13 selection window (key/kind/flag/picks and remaining entries).</summary>
+        public bool HasSelection { get; set; }
+        public uint SelectionKey { get; set; }
+        public byte SelectionKind { get; set; }
+        public byte SelectionFlag { get; set; }
+        /// <summary>Remaining picks for limited windows (0 after the pick); -1 means unlimited (Merchant).</summary>
+        public int SelectionPicksRemaining { get; set; } = -1;
+        /// <summary>Last merchant slot pick and time, to drop duplicate confirm packets after the window refreshes.</summary>
+        public double LastSelectionPickAt = double.NegativeInfinity;
+        public int LastSelectionPickSlot = -1;
 
         public RoomSpots Spots { get; set; } = new();
         public HashSet<uint> ObjectiveMonsters { get; } = [];
@@ -242,6 +252,10 @@ public sealed class SanctumEncounter
     /// <summary>The run now lives on <paramref name="placed"/> (already saved): cache it and show the new tome.</summary>
     public async Task AdoptTome(Player player, uint oldId, InventoryItem placed, SanctumRun run)
     {
+        // A new run starts clean: drop any per-player stale defeat or pending-room state from the previous run.
+        _defeated.TryRemove(player, out _);
+        if (!string.IsNullOrEmpty(player.Character.Name))
+            _pendingRooms.TryRemove(player.Character.Name, out _);
         SetCache(player, new RunCache(placed.Id, run) { SavedAt = Clock });
         await SanctumTome.Notify(player, oldId, placed);
     }
@@ -277,7 +291,8 @@ public sealed class SanctumEncounter
             rewRow = (byte)(rew?.Row ?? 0xff);
         }
 
-        // SanctumPlugin (0x141d92fc8) requires exactly 3 bytes: [encounterRoomRow, rewardRoomRow, flagByte].
+        // SanctumPlugin (0x141d92f80) requires exactly 3 bytes: [encounterRoomRow, rewardRoomRow, flagByte]. The 3.29
+        // constructor stores the third byte at +0x22 but LocalExile/LevelGenerator only reads the two room rows; keep 0.
         return [(pluginId, [encRow, rewRow, 0])];
     }
 
@@ -297,7 +312,12 @@ public sealed class SanctumEncounter
                 var run = LoadRun(player);
                 if (run is null || !run.Active)
                     run = await hub.TryStartNewRunFromHub(player);
-                // Retail: confirming at the Relic Altar opens the Sanctum door; walking through it goes in.
+                // Retail: mode 0 on SanctumHubRules names the target airlock; the door opens and walking through enters it.
+                if (run is { Active: true } && SanctumWire.TargetAirlockHash(run) is { } airlock)
+                {
+                    await SanctumWire.SendHubAirlock(player, airlock);
+                    await hub.RefreshDoor(player);
+                }
                 return true;
             }
             if (op is SanctumWire.OpAirlockAbandonOrLeave3 or SanctumWire.OpAirlockLeave)
@@ -425,7 +445,7 @@ public sealed class SanctumEncounter
         }
     }
 
-    void AdvanceToNextFloor(Player player, SanctumRun run)
+    public void AdvanceToNextFloor(Player player, SanctumRun run)
     {
         SanctumCombat.OnFloorAdvanced(run);
         Observe(FlushEffectChanges(player, run), "FlushEffectChanges");
@@ -1587,7 +1607,6 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             await SanctumWire.SendResolve(player, row, run.Resolve, run.MaxResolve, run.Inspiration);
             if (aureusChanged) await SanctumWire.SendAureus(player, row, run.Aureus, run.RoomAureus);
         }
-        await SanctumWire.SendDefeat(player);
         await SanctumWire.SendRunEndedSummary(player, run);
         await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 1)]),
             "client is_dead 1 (Sanctum Run Failed; life untouched)");
@@ -1605,10 +1624,11 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         run.Resolve = 0;
         run.Failed = true;
         run.Active = false;
+        if (SessionOf(player) is { } session) session.Failed = true;
         SaveRun(player, run);
         if (SanctumTables.SanctumRulesRow is { } row)
             await SanctumWire.SendResolve(player, row, 0, run.MaxResolve, 0);
-        await SanctumWire.SendDefeat(player);
+        await SanctumWire.SendRunEndedSummary(player, run);
     }
 
     sealed class Defeat
@@ -1733,8 +1753,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             wasGuard = session.Guards.Remove(id);
             int baseAureus = isObjective ? rng.Next(12, 26) : rng.Next(2, 7);
             killGain = SanctumCombat.ScaleAureusGain(run, baseAureus, SanctumCombat.AureusSource.Monster);
-            run.Aureus += killGain;
-            run.RoomAureus += killGain;
+            // Room drops stay pending until the single room-clear settlement; never add them to both fields.
+            if (session.Cleared) run.Aureus += killGain;
+            else run.RoomAureus += killGain;
             gainedResolve = SanctumCombat.OnAureusGained(run, killGain) > 0;
             cleared = !session.Cleared && !session.IsExploreObjective && session.ObjectiveMonsters.Count == 0;
         }
@@ -1766,6 +1787,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             if (session.Cleared || session.Failed) return;
             session.Cleared = true;
             run.CurrentRoomCleared = true;
+            // Single settlement event: the room's pending drops join the banked total exactly once here.
+            if (run.RoomAureus != 0)
+            {
+                run.Aureus += run.RoomAureus;
+                run.RoomAureus = 0;
+            }
         }
         SaveRun(player, run);
         // Relic Altar slots: a floor's boss and its miniboss room each open theirs.
@@ -2184,8 +2211,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 }
             }
             int gain = SanctumCombat.ScaleAureusGain(run, Random.Shared.Next(60, 125), SanctumCombat.AureusSource.Chest);
-            run.Aureus += gain;
-            run.RoomAureus += gain;
+            // Reward-room chests open after the room-clear settlement: banked directly, never into the settled pending total.
+            if (session.Cleared) run.Aureus += gain;
+            else run.RoomAureus += gain;
             if (SanctumCombat.OnAureusGained(run, gain) > 0) await SanctumWire.SyncCombatHud(player, run);
             // The coins spill around the chest and fly to the player (none when the chest gave nothing: Empty Trove).
             if (gain > 0 && chestAt is { } burstAt)
@@ -2354,6 +2382,30 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     /// <summary>Stock indices shown in the open Merchant window, in slot order (the confirm sends the slot index).</summary>
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RoomSession, List<int>> MerchantSlots = new();
 
+    void SetSelection(RoomSession session, uint key, byte kind, int? picks, byte flag)
+    {
+        session.HasSelection = true;
+        session.SelectionKey = key;
+        session.SelectionKind = kind;
+        session.SelectionPicksRemaining = picks ?? -1;
+        session.SelectionFlag = flag;
+    }
+
+    Task SendSelectionWindow(Player player, RoomSession session, uint key, byte kind, int? picks,
+        IReadOnlyList<SanctumWire.SelectionEntry> entries, byte flag = 0)
+    {
+        SetSelection(session, key, kind, picks, flag);
+        return SanctumWire.SendSelection(player, key, kind, picks, entries, flag);
+    }
+
+    static void PriceMerchantItem(SanctumRun run, SanctumRun.MerchantItem item, int baseCost)
+    {
+        item.BaseCost = baseCost;
+        item.CostAureus = SanctumCombat.ScaleMerchantPrice(run, baseCost);
+        item.PricePct = item.CostAureus == baseCost ? 0
+            : (int)Math.Round(item.CostAureus * 100.0 / baseCost - 100.0, MidpointRounding.AwayFromZero);
+    }
+
     void EnsureMerchantStock(Player player, SanctumRun run, Random rng)
     {
         // Shop reroll (BoonCanRerollMerchantShop): once per Merchant, a sold-out or unaffordable shop is restocked.
@@ -2369,23 +2421,37 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         int slots = 3 + run.Relics.AdditionalMerchantChoices;
         if (run.HasEffect("AfflictionMerchantFewerChoices")) slots = Math.Max(1, (slots + 1) / 2);
         if (run.HasEffect("AfflictionMerchantOneItem")) slots = 1;
-        for (int i = 0; i < slots; i++)
+        if (slots > 0)
         {
-            var pool = i == 0 && rng.Next(100) < 25 ? SanctumTables.MajorBoons : SanctumTables.MinorBoons;
+            // Retail's first merchant slot is the MerchantHeal display override: Gain 50 Resolve for 200 base Aureus.
+            var heal = new SanctumRun.MerchantItem
+            {
+                Kind = "Resolve",
+                HealAmount = 50,
+                DisplayOverride = 4,
+                Label = "Gain 50 Resolve",
+            };
+            PriceMerchantItem(run, heal, 200);
+            run.CurrentMerchantStock.Add(heal);
+        }
+        for (int i = 1; i < slots; i++)
+        {
+            var pool = i == 1 && rng.Next(100) < 25 ? SanctumTables.MajorBoons : SanctumTables.MinorBoons;
             var pick = PickUnowned(run, pool, rng);
             if (pick is null || run.CurrentMerchantStock.Any(m => m.EffectRow == pick.Row)) continue;
             int baseCost = pick.IsMajor ? 350 : 180;
-            run.CurrentMerchantStock.Add(new SanctumRun.MerchantItem
+            var boon = new SanctumRun.MerchantItem
             {
                 Kind = "Boon",
                 EffectRow = pick.Row,
                 Label = $"{pick.Name} ({pick.Description})",
-                CostAureus = SanctumCombat.ScaleMerchantPrice(run, baseCost),
-            });
+            };
+            PriceMerchantItem(run, boon, baseCost);
+            run.CurrentMerchantStock.Add(boon);
         }
     }
 
-    /// <summary>Divinia: opens the native Merchant window (mode 13, kind 0) on the unsold Boons and their prices.</summary>
+    /// <summary>Divinia: opens the native Merchant window (mode 13, kind 0) on the unsold items and their prices.</summary>
     async Task OpenMerchantWindow(Player player, SanctumRun run, RoomSession session, Random rng)
     {
         EnsureMerchantStock(player, run, rng);
@@ -2396,41 +2462,82 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         for (int i = 0; i < run.CurrentMerchantStock.Count; i++)
         {
             var item = run.CurrentMerchantStock[i];
-            if (item.Purchased || item.Kind != "Boon" || item.EffectRow < 0) continue;
-            shown.Add(i);
-            entries.Add(new(free ? 0 : item.CostAureus, [], [item.EffectRow]));
+            if (item.Purchased) continue;
+            int listPrice = item.BaseCost > 0 ? item.BaseCost : item.CostAureus;
+            int pct = item.BaseCost > 0 ? item.PricePct : 0;
+            int price = free ? 0 : listPrice;
+            if (item.Kind == "Boon")
+            {
+                if (item.EffectRow < 0) continue;
+                shown.Add(i);
+                entries.Add(new(price, [], [item.EffectRow], DisplayOverride: item.DisplayOverride,
+                    PricePct: free ? 0 : pct));
+            }
+            else if (item.Kind is "Resolve" or "Inspiration")
+            {
+                int amount = item.HealAmount > 0 ? item.HealAmount : 50;
+                shown.Add(i);
+                entries.Add(new(price, [], [], DisplayOverride: item.DisplayOverride,
+                    PricePct: free ? 0 : pct,
+                    ResolveHeal: item.Kind == "Resolve" ? amount : 0,
+                    InspirationHeal: item.Kind == "Inspiration" ? amount : 0));
+            }
         }
         if (entries.Count == 0)
         {
+            session.HasSelection = false;
             return;
         }
         MerchantSlots.AddOrUpdate(session, shown);
-        await SanctumWire.SendSelection(player, session.RewardObjectId, SanctumWire.SelectionMerchant, null, entries);
+        await SendSelectionWindow(player, session, session.RewardObjectId, SanctumWire.SelectionMerchant, null, entries);
     }
 
     async Task BuyMerchantItem(Player player, SanctumRun run, RoomSession session, int slot)
     {
+        if (!session.HasSelection || session.SelectionKey != session.RewardObjectId
+            || session.SelectionKind != SanctumWire.SelectionMerchant) return;
+        double now = AreaTime(player);
+        if (slot == session.LastSelectionPickSlot && now - session.LastSelectionPickAt < 0.3) return;
         if (!MerchantSlots.TryGetValue(session, out var shown) || slot < 0 || slot >= shown.Count) return;
-        var item = run.CurrentMerchantStock[shown[slot]];
+        int stockIndex = shown[slot];
+        if (stockIndex < 0 || stockIndex >= run.CurrentMerchantStock.Count) return;
+        var item = run.CurrentMerchantStock[stockIndex];
         if (item.Purchased) return;
-        if (SanctumTables.EffectsByRow.TryGetValue(item.EffectRow, out var bought) && bought.IsBoon && BoonBlocker(run) is { } blocker)
-        {
-            return;
-        }
+        if (item.Kind == "Boon" && SanctumTables.EffectsByRow.TryGetValue(item.EffectRow, out var bought)
+            && bought.IsBoon && BoonBlocker(run) is not null) return;
         bool free = run.HasEffect("BoonNextMerchantItemFree");
         int paid = free ? 0 : item.CostAureus;
-        if (run.Aureus < paid)
-        {
-            return;
-        }
+        if (run.Aureus < paid) return;
         run.Aureus -= paid;
         item.Purchased = true;
+        session.LastSelectionPickSlot = slot;
+        session.LastSelectionPickAt = now;
         if (free) run.ConsumeEffect("BoonNextMerchantItemFree");
         run.ConsumeEffect("BoonGoldPerRoomRemovedAtMerchant"); // "removed when you purchase something from the Merchant"
-        if (run.AddEffect(item.EffectRow)) run.PendingAddedEffects.Add(item.EffectRow);
+        switch (item.Kind)
+        {
+            case "Resolve":
+                SanctumCombat.RestoreResolve(run, item.HealAmount > 0 ? item.HealAmount : 50);
+                break;
+            case "Inspiration":
+                SanctumCombat.GainInspiration(run, item.HealAmount > 0 ? item.HealAmount : 50);
+                break;
+            case "RemoveAffliction":
+                RemoveRandomAffliction(run, Random.Shared);
+                break;
+            default:
+                if (item.EffectRow >= 0 && run.AddEffect(item.EffectRow)) run.PendingAddedEffects.Add(item.EffectRow);
+                break;
+        }
+        bool effectsChanged = run.PendingAddedEffects.Count > 0 || run.PendingRemovedEffects.Count > 0;
         SaveRun(player, run);
         await FlushEffectChanges(player, run);
-        await SanctumWire.SyncCombatHud(player, run);
+        if (SanctumTables.SanctumRulesRow is { } row)
+        {
+            await SanctumWire.SendAureus(player, row, run.Aureus, run.RoomAureus);
+            await SanctumWire.SendResolve(player, row, run.Resolve, run.MaxResolve, run.Inspiration);
+            if (effectsChanged) await SanctumWire.SendEffectsBitmask(player, row, run.ActiveEffectRows);
+        }
         // Refresh the window on what is left.
         await OpenMerchantWindow(player, run, session, Random.Shared);
     }
@@ -2451,19 +2558,30 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             return;
         }
         var entries = rows.Select(r => new SanctumWire.SelectionEntry(0, [], [r])).ToList();
-        await SanctumWire.SendSelection(player, session.RewardObjectId, SanctumWire.SelectionPact, 1, entries);
+        await SendSelectionWindow(player, session, session.RewardObjectId, SanctumWire.SelectionPact, 1, entries);
     }
 
     async Task TakePact(Player player, SanctumRun run, RoomSession session, int slot)
     {
-        if (session.RewardUsed || !PactSlots.TryGetValue(session, out var rows) || slot < 0 || slot >= rows.Count) return;
+        if (session.RewardUsed || !session.HasSelection || session.SelectionKey != session.RewardObjectId
+            || session.SelectionKind != SanctumWire.SelectionPact || session.SelectionPicksRemaining <= 0) return;
+        if (!PactSlots.TryGetValue(session, out var rows) || slot < 0 || slot >= rows.Count) return;
         int row = rows[slot];
+        rows.RemoveAt(slot);
         session.RewardUsed = true;
+        session.SelectionPicksRemaining = 0;
         if (run.AddEffect(row)) run.PendingAddedEffects.Add(row);
         SaveRun(player, run);
         await FlushEffectChanges(player, run);
+        var entries = rows.Select(r => new SanctumWire.SelectionEntry(0, [], [r])).ToList();
+        await SendSelectionWindow(player, session, session.RewardObjectId, SanctumWire.SelectionPact, 0, entries,
+            session.SelectionFlag);
+        if (SanctumTables.SanctumRulesRow is { } ruleRow)
+        {
+            await SanctumWire.SendResolve(player, ruleRow, run.Resolve, run.MaxResolve, run.Inspiration);
+            await SanctumWire.SendEffectsBitmask(player, ruleRow, run.ActiveEffectRows);
+        }
         await MarkActivated(player, session.RewardObjectId);
-        await SanctumWire.SyncCombatHud(player, run);
     }
 
     /// <summary>Divinia (SanctumNPCMerchant) in a Merchant reward room: a click opens her shop instead of a dialogue.</summary>
@@ -2505,44 +2623,60 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         {
             return;
         }
-        var entries = run.CurrentDeferralChoices.Select(o => o.DisplayOverrideRow >= 0
+        byte flag = run.CurrentNode()?.RewardType == SanctumTables.RewardFinal
+            || session.RewardType == SanctumTables.RewardFinal ? (byte)1 : (byte)0;
+        var entries = OfferEntries(run);
+        await SendSelectionWindow(player, session, session.RewardObjectId, SanctumWire.SelectionOffer, 1, entries, flag);
+    }
+
+    static List<SanctumWire.SelectionEntry> OfferEntries(SanctumRun run) =>
+        run.CurrentDeferralChoices.Select(o => o.DisplayOverrideRow >= 0
             ? new SanctumWire.SelectionEntry(0, [], [], DisplayOverride: o.DisplayOverrideRow)
             : new SanctumWire.SelectionEntry(0, [o.DeferredRewardRow], [])).ToList();
-        await SanctumWire.SendSelection(player, session.RewardObjectId, SanctumWire.SelectionOffer, 1, entries);
-    }
 
     async Task TakeOffer(Player player, SanctumRun run, RoomSession session, int slot)
     {
-        if (session.RewardUsed || slot < 0 || slot >= run.CurrentDeferralChoices.Count) return;
+        if (session.RewardUsed || !session.HasSelection || session.SelectionKey != session.RewardObjectId
+            || session.SelectionKind != SanctumWire.SelectionOffer || session.SelectionPicksRemaining <= 0) return;
+        if (slot < 0 || slot >= run.CurrentDeferralChoices.Count) return;
         var offer = run.CurrentDeferralChoices[slot];
         session.RewardUsed = true;
-        run.CurrentDeferralChoices.Clear();
+        session.SelectionPicksRemaining = 0;
+        run.CurrentDeferralChoices.RemoveAt(slot);
         if (offer.Timing == "Now")
         {
             SaveRun(player, run);
+            await SendSelectionWindow(player, session, session.RewardObjectId, SanctumWire.SelectionOffer, 0,
+                OfferEntries(run), session.SelectionFlag);
             await MarkActivated(player, session.RewardObjectId);
             await ClaimDeferredRewards(player, run, [offer], "Offer", player.Walk.Position(AreaTime(player)));
-            await SanctumWire.SyncCombatHud(player, run);
             return;
         }
         if (offer.Timing == "Floor") run.DeferredEndOfFloor.Add(offer);
         else run.DeferredEndOfSanctum.Add(offer);
         SaveRun(player, run);
+        if (SanctumTables.SanctumRulesRow is { } ruleRow && offer.DeferredRewardRow >= 0)
+            await SanctumWire.SendAddDeferredReward(player, ruleRow, offer.DeferredRewardRow);
+        await SendSelectionWindow(player, session, session.RewardObjectId, SanctumWire.SelectionOffer, 0,
+            OfferEntries(run), session.SelectionFlag);
         await FlushEffectChanges(player, run);
         await MarkActivated(player, session.RewardObjectId);
-        await SanctumWire.SyncCombatHud(player, run);
     }
 
     /// <summary>C→S op 2: a confirmed choice in the vendor frame, keyed by the reward object the window was opened for.</summary>
     async Task OnSelection(Player player, uint key, int slot)
     {
         if (SessionOf(player) is not { } session || key == 0 || key != session.RewardObjectId) return;
+        if (!session.HasSelection || session.SelectionKey != key) return;
         var run = LoadRun(player);
         if (run is null || !run.Active) return;
         Console.WriteLine($"[sanctum] selection key 0x{key:x} slot {slot} (reward type {session.RewardType})");
-        if (session.RewardType == SanctumTables.RewardMerchant) await BuyMerchantItem(player, run, session, slot);
-        else if (session.RewardType == SanctumTables.RewardDeferral) await TakeOffer(player, run, session, slot);
-        else if (session.RewardType == SanctumTables.RewardDeal) await TakePact(player, run, session, slot);
+        if (session.RewardType == SanctumTables.RewardMerchant && session.SelectionKind == SanctumWire.SelectionMerchant)
+            await BuyMerchantItem(player, run, session, slot);
+        else if (session.RewardType == SanctumTables.RewardDeferral && session.SelectionKind == SanctumWire.SelectionOffer)
+            await TakeOffer(player, run, session, slot);
+        else if (session.RewardType == SanctumTables.RewardDeal && session.SelectionKind == SanctumWire.SelectionPact)
+            await TakePact(player, run, session, slot);
     }
 
     /// <summary>The offer of one currency (a SanctumDeferredRewardCategories row): its End of Floor reward
@@ -2635,6 +2769,10 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             await DropGroundItem(player, at, item, $"Sanctum {label} Reward ({qty}x {offer.DisplayName})");
             dropped++;
         }
+        if (SanctumTables.SanctumRulesRow is { } ruleRow)
+            foreach (var offer in offers)
+                if (offer.DeferredRewardRow >= 0)
+                    await SanctumWire.SendRemoveDeferredReward(player, ruleRow, offer.DeferredRewardRow);
         offers.Clear();
     }
 
@@ -2769,8 +2907,14 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             if (expired.Count == 0) return;
             session.Motes.RemoveAll(Done);
         }
+        byte transitionableIndex = (byte)QuestObject.TransitionableIndex(MoteWriteComponents);
         foreach (uint id in expired)
+        {
+            // Retail steps the mote's Transitionable to state 2 before destroying/removing it.
+            await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, transitionableIndex, 2),
+                $"0x02bc Aureus mote 0x{id:x} transition 2");
             await SendWorldRemoval(player, id, null);
+        }
     }
 
     /// <summary>Explicit-spec objects' StateMachine, kept so "activated" can be sent when used.</summary>

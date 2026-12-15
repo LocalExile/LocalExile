@@ -49,7 +49,7 @@ public sealed class SanctumRun
     public bool AegisBroken { get; set; }
     public double LastResolveLossAt { get; set; } = -100;
 
-    /// <summary>Aureus coins carried in this run.</summary>
+    /// <summary>Banked/spendable Aureus carried in this run (pending room drops stay in <see cref="RoomAureus"/>).</summary>
     public int Aureus { get; set; }
 
     /// <summary>Active persistent effect rows from <c>SanctumPersistentEffects</c> (Minor/Major Boons, Afflictions, Pacts).</summary>
@@ -326,7 +326,7 @@ public sealed class SanctumRun
     public bool LostResolveThisRoom { get; set; }
     /// <summary>The current room's Merchant shop was already rerolled (<c>BoonCanRerollMerchantShop</c>).</summary>
     public bool MerchantRerolled { get; set; }
-    /// <summary>Aureus collected in the current room (mode 1's second field, the HUD's pending/room count).</summary>
+    /// <summary>Pending Aureus collected in the current room (mode 1's second field); settled into <see cref="Aureus"/> once on room clear.</summary>
     public int RoomAureus { get; set; }
     /// <summary>Mark of Terror's Resolve Weakness ("Hits against you impact 50% more Resolve") lasts until this area time.</summary>
     [JsonIgnore] public double ResolveWeakUntil { get; set; } = double.NegativeInfinity;
@@ -614,6 +614,14 @@ public sealed class SanctumRun
         public int EffectRow { get; set; } = -1;
         public string Label { get; set; } = "";
         public int CostAureus { get; set; }
+        /// <summary>List price before <see cref="PricePct"/> (wire mode 13 price); 0 for old saves falls back to CostAureus.</summary>
+        public int BaseCost { get; set; }
+        /// <summary>Merchant price adjustment percent (wire mode 13 +8), e.g. 50 for AfflictionMerchantCost.</summary>
+        public int PricePct { get; set; }
+        /// <summary>Resolve/Inspiration restored by a heal merchant choice (wire mode 13 +16/+20).</summary>
+        public int HealAmount { get; set; }
+        /// <summary>SanctumSelectionDisplayOverride row, -1 for none.</summary>
+        public int DisplayOverride { get; set; } = -1;
         public bool Purchased { get; set; }
     }
 

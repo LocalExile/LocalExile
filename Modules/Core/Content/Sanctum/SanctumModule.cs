@@ -55,6 +55,9 @@ public sealed class SanctumModule : IModule
             return null;
         });
 
+        // C→S 0x0106: Ctrl+click Forbidden Tome / Relics into and out of the Relic Altar in the Foyer.
+        GameEvents.Packet(SanctumWire.RelicAltarQuickMoveId).Add(id, _hub.OnRelicAltarMove);
+
         // Native C->S 0x02ca ruleset actions (SanctumMapWindow room choice, StartFloor, Leave/Abandon, ExitAfterDefeat).
         if (SanctumTables.SanctumRulesRow is { } rRun)
             GameEvents.RulesetAction(rRun).Add(id, (player, payload) => _encounter.OnRulesetAction(player, rRun, payload, _hub));
