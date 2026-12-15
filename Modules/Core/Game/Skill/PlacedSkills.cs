@@ -2507,8 +2507,10 @@ public static partial class Game
                         TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }
                     bool extraUse = chainDetonation && placed.ExtraUsesTaken < placed.ExtraUses;
+                    // Tremor Rod: the mine uses its skill to the end (its cast time) and only then arms again.
+                    double rearmSeconds = PlacedArmSeconds + warpDelay + (extraUse ? SpellTimingFor(player, placed.Effect, placed.Skill)?.DurationSeconds ?? 0 : 0);
                     bool rearmMine = (skitter && placed.Mine || extraUse) && !releasePlaced.VaalPayloadUsed
-                        && (warpDelay == 0 || now + warpDelay + PlacedArmSeconds < placed.Until)
+                        && (warpDelay == 0 || now + rearmSeconds < placed.Until)
                         && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
                     double armedAt = 0;
                     bool rearmTrap = placed.TrapRepeatChance > 0 && !releasePlaced.VaalPayloadUsed
@@ -2521,7 +2523,7 @@ public static partial class Game
                         RemoveEnemyMineAura(player.Area, placed.Id);
                         var rearming = WithPlacedDistiller(placed, placed with
                         {
-                            Armed = now + PlacedArmSeconds + warpDelay,
+                            Armed = now + rearmSeconds,
                             SkitterTriggered = placed.SkitterTriggered || skitter,
                             Rearmed = placed.Landed,
                             ExtraUsesTaken = placed.ExtraUsesTaken + (extraUse ? 1 : 0),
