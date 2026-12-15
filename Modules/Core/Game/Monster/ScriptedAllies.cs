@@ -71,9 +71,14 @@ public static partial class Game
                     now, allyAt: source.Walk.Position(now), byMinion: true);
             return false;
         }
-        if (ApplyTypedMonsterHitLocked(player, target, damage,
-            MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, ignorePhysicalReduction: ignorePhysicalReduction),
-            allyAt: source.Walk.Position(now)) is not { } hit) return false;
+        var cull = player.Companion?.EntityId == sourceId
+            ? Cull.Of(source.Effects.Stats, null, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
+            : default;
+        int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage,
+            ignorePhysicalReduction: ignorePhysicalReduction);
+        if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
+            allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
+            impale: null) is not { } hit) return false;
         if (hit.StageStarts)
         {
             CommitBossStage(player, targetId, target, now);
