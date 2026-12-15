@@ -949,9 +949,12 @@ public static partial class Game
                 var defaultTaken = MonsterTakenComponents(m, mitigated, spell: false, at, takenRules);
                 int directDamage = damage;
                 LeechOnHitTargetLocked(player, m, defaultTaken, damage,
-                    MasteryMechanics.WithClawHandGain(
-                        HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
-                        playerStats, weapon, hand == AttackHand.Off),
+                    Game.WithExertedAttackLeech(
+                        MasteryMechanics.WithClawHandGain(
+                            HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee),
+                            playerStats, weapon, hand == AttackHand.Off),
+                        defaultTotalWarcries, playerStats, ownPenetration,
+                        ambush: criticalRoll.AmbushExerted),
                     targetId, critical);
                 bool impaledBeforeBowHit = weapon.Bow && m.Impale.LiveStacks(at) > 0;
                 var ailmentsBeforeHit = (Bleeding: m.Bleeds.Burning || m.Bleeds.IgnitedAt(at), Frozen: m.Ailments.FrozenAtDeath(at));

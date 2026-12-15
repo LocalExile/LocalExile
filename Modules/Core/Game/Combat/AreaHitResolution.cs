@@ -295,10 +295,13 @@ public static partial class Game
         bool isAttackSkill = !state.Spell && skillCatalog.IsAttack(gem.Effect);
         bool isStrikeSkill = !state.Spell && skillCatalog.IsStrike(gem.Effect);
         bool isMovementSkill = skillCatalog.IsMovement(gem.Effect);
-        var leech = MasteryMechanics.WithClawHandGain(
-            HitLeechSources(playerStats, !state.Spell, skillStats, local, isMeleeSkill,
-                secondary: state.HitPlan.Kind == SkillHitKind.Secondary),
-            playerStats, sourceWeapon, state.Hand == AttackHand.Off);
+        var leech = Game.WithExertedAttackLeech(
+            MasteryMechanics.WithClawHandGain(
+                HitLeechSources(playerStats, !state.Spell, skillStats, local, isMeleeSkill,
+                    secondary: state.HitPlan.Kind == SkillHitKind.Secondary),
+                playerStats, sourceWeapon, state.Hand == AttackHand.Off),
+            totalExertWarcries, playerStats, skillStats,
+            ambush: overlay.RetainedAttack?.AmbushExerted ?? state.CriticalRoll.AmbushExerted);
         var impale = WeaponImpaleRules(playerStats, Stats, !state.Spell, skillStats,
             state.Spell || shield is not null ? null : sourceWeapon, melee: isMeleeSkill);
         var criticalImpale = WeaponImpaleRules(playerStats, Stats, !state.Spell, skillStats,
