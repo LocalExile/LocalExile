@@ -557,24 +557,26 @@ public static partial class Game
                     + maxResWithoutEndurance, 0, 90),
             };
         }
+        int elementalReduction = m.Effects[Stat.AdditionalElementalDamageReductionPct];
+        if (m.Effects[Stat.AdditionalElementalDamageReductionAsHalfOfChaosResistance] != 0)
+        {
+            var chaos = Resistance(DamageType.Chaos);
+            elementalReduction += Math.Max(0, DamageModel.Capped(chaos.Value, chaos.Maximum)) / 2;
+        }
         foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
-            var resistance = MonsterHitResistance(m, type, default, now);
-            resistance = resistance with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
-            if (type != DamageType.Physical)
-                resistance = resistance with
-                {
-                    Maximum = Math.Clamp(resistance.Maximum
-                        + m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")], 0, 90),
-                };
+            var resistance = Resistance(type) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
             int value = (int)Math.Round(DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
             if (type == DamageType.Physical)
             {
                 double reduction = Math.Min(0.9, armourAtImpact / Math.Max(1, armourAtImpact + 5 * value)
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
+
             }
+            if (DamageTypes.IsElemental(type) && elementalReduction != 0)
+                value = DamageModel.Reduce(value, elementalReduction);
             if (blocked) value = (int)Math.Round(value * (PlayerDamageTaken.BlockedPct(type, stat => m.Effects[stat]) / 100d));
             value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, !attack.Spell && !attack.Secondary,
                 stat => effects[stat]), 0, int.MaxValue);
