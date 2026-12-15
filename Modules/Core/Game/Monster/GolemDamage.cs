@@ -184,6 +184,7 @@ public static partial class Game
                 + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
                     ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
             : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
+                + (Math.Max(0, effects[Stat.Strength]) / 50) * effects[Stat.BlockChancePctPer50Strength]
                 + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
                     ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
         if (GolemBlocks.TryGetValue(golem, out var history)
