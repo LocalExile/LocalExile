@@ -441,8 +441,9 @@ public static partial class Game
         {
             int evasion = (int)Math.Max(0, m.Effects.Evasion((Monsters.BaseEvasion(m.Level) ?? 0) + m.Effects[Stat.BaseEvasionRating])
                 * (1 + m.Effects[Stat.GraceAuraEvasionRatingPlusPctFinal] / 100.0));
-            int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
-            if (random.Next(100) >= DamageModel.AccuracyHitChance(evasion, accuracy)) return false;
+            int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Variety, source.Level) ?? 0);
+            accuracy = MonsterBlindRating(player, attacker, source, accuracy, now);
+            if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
         }
         var currentPlayer = PlayerStatValues(player);
         var linkDef = CompanionLinkDefenceAt(player, comp, currentPlayer, now);
