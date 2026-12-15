@@ -312,7 +312,8 @@ public static partial class Game
             && PlainItemSum(mainHand, ItemsFor(player).Mods).GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) is > 0 and var divisor)
             AddStat(Stat.DamagePlusPct, Math.Max(0, values.GetValueOrDefault(Stat.Strength)) / divisor);
         if (values.GetValueOrDefault(Stat.AdditiveLifeModifiersApplyToAttackDamageAt30PctValue) != 0)
-            AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate((long)values.GetValueOrDefault(Stat.MaximumLifePlusPct) * 30 / 100));
+            AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate(((long)values.GetValueOrDefault(Stat.MaximumLifePlusPct)
+                + values.GetValueOrDefault(Stat.MaximumLifeManaAndEnergyShieldPlusPct)) * 30 / 100));
         AddNecromanticShieldStats(player, playerStats, values);
         var guardianDefences = SharedGuardianDefences(player, golem, playerStats);
         AddStat(Stat.BasePhysicalDamageReductionRating, guardianDefences.Armour);

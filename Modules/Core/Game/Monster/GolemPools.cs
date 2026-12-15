@@ -32,7 +32,8 @@ public static partial class Game
             "RagingSpirit" => Player(Stat.MinionRagingSpiritMaximumLifePlusPct),
             _ => 0,
         };
-        double lifeIncreased = (long)effects[Stat.MaximumLifePlusPct] + familyLife;
+        int jointPools = effects[Stat.MaximumLifeManaAndEnergyShieldPlusPct];
+        double lifeIncreased = (long)effects[Stat.MaximumLifePlusPct] + jointPools + familyLife;
         if (Player(Stat.MinionLifeIncreasedByOvercappedFireResistance) != 0)
         {
             const GameServer.Core.World.DamageType fire = GameServer.Core.World.DamageType.Fire;
@@ -71,7 +72,7 @@ public static partial class Game
         uint maximumLife = fatal ? 0
             : (uint)Math.Clamp(Math.Floor(remainingLife), 1, int.MaxValue);
 
-        double energyShieldIncreased = effects[Stat.MaximumEnergyShieldPlusPct];
+        double energyShieldIncreased = (long)effects[Stat.MaximumEnergyShieldPlusPct] + jointPools;
         double defencesIncreased = effects[Stat.GlobalDefencesPlusPct];
         double joint = Math.Max(0, 1 + ((double)lifeIncreased + energyShieldIncreased + defencesIncreased) / 100);
         double energyShieldMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionEnergyShieldPlusPctFinal) / 100.0)
