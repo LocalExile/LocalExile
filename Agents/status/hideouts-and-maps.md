@@ -542,7 +542,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
   chests, Cassia anointing, and Oil Extractor; HUD live check pending).
-  Towers resolve lane counters, timed control and shocked ground; Cassia's Pride distinguishes damage sources.
+  Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
+  Cassia's Pride distinguishes damage sources.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.

@@ -940,7 +940,13 @@ public static class BlightChests
         lock (d) { kills = d.KilledCount; uber = d.UberBlighted; }
         var items = RollChestItems(player, chest.RewardId, level, rng,
             lucky: chest.IsLucky, uberBlighted: uber, giga: chest.IsGiga, gigaKills: kills, salvagedRank: chest.SalvagedRank);
-        return PlaceItemsAround(player, chest.X, chest.Y, items, $"Blight chest 0x{chest.Id:x} ({chest.RewardId})", rng);
+        // A reward chest is a chest to GameEvents.ChestDrops, as other containers are: subscribers change its loot.
+        var catalog = ItemsFor(player);
+        var drops = items.Select(item => catalog.ByHash(item.TypeHash) is { } type ? new ItemDrops.Drop(item, type) : null)
+            .OfType<ItemDrops.Drop>().ToList();
+        GameEvents.RunChestDrops(player, "chest", chest.ChestType, drops);
+        return PlaceItemsAround(player, chest.X, chest.Y, [.. drops.Select(drop => drop.Item)],
+            $"Blight chest 0x{chest.Id:x} ({chest.RewardId})", rng);
     }
 
     static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(Player player, int x, int y,
