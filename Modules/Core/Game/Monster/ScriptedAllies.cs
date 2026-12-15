@@ -99,6 +99,8 @@ public static partial class Game
             CommitBossStage(player, targetId, target, now);
             hit = hit with { StageStarts = false };
         }
+        if (hit.Life > 0 && target.Hostile && player.Companion?.EntityId == sourceId)
+            ItemHexesOnHitLocked(player, target, source.Effects.Stats, now, casterId: sourceId);
         if (hit.Life == 0 && target.Hostile)
         {
             onKill?.Invoke();
