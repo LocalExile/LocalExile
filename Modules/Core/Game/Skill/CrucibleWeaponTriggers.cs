@@ -110,7 +110,46 @@ public static partial class Game
         bool Current() => session.Active && player.ProjectileActive(state.Epoch) && !player.Paused && player.PlayerLife > 0
             && SupportedSkill(player, skill.Id) is { RequirementsMet: true } live && live.WornGrant == grant
             && SameTriggerSource(source, live);
-        TryReleaseAutomaticPayload(player, session, skill.Id, source, null, aim, Current, now, label, out _);
+        TryReleaseAutomaticPayload(player, session, skill.Id, source, null, aim, Current, now, label, out _,
+            family: TriggerSourceFamily.ItemGrant);
+    }
+
+    static bool IsCloneArrowEffectId(string? effect) =>
+        effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true
+        || effect?.StartsWith("MirrorArrow", StringComparison.Ordinal) == true;
+
+    static SummonCatalog.Definition? CloneArrowDefinition(string? effect)
+    {
+        if (!IsCloneArrowEffectId(effect)) return null;
+        bool blink = effect!.StartsWith("BlinkArrow", StringComparison.Ordinal);
+        return SummonData.Find(effect) ?? SummonData.Find(blink ? "BlinkArrow" : "MirrorArrow");
+    }
+
+    internal static void ReleaseProxyCloneArrow(Player player, ProjectileSession session, ushort skillId,
+        SupportedGem gem, string? effect, (int X, int Y) origin, (int X, int Y) aim, Func<bool> current,
+        IReadOnlyDictionary<uint, int> caster, Action<(int X, int Y)>? teleport = null)
+    {
+        bool blink = effect?.StartsWith("BlinkArrow", StringComparison.Ordinal) == true;
+        var definition = CloneArrowDefinition(effect);
+        if (definition is null) return;
+        session.Enqueue(async () =>
+        {
+            if (!current() || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+            bool Allowed() => MinionFamilyAllowed(StatSourceValues(player).GetValueOrDefault, definition.Family);
+            uint clone = 0;
+            var spawnAt = blink ? origin : aim;
+            if (Allowed())
+            {
+                clone = await SummonFighterCore(player, skillId, definition, spawnAt, 0, current: current, triggered: true);
+                if (clone == 0 && Allowed()) return;
+            }
+            if (blink)
+            {
+                var landing = MovementLanding(player, gem.Effect, origin, aim, gem.Stats, caster);
+                if (landing != origin) teleport?.Invoke(landing);
+            }
+            if (clone != 0) SaveSummons(player);
+        });
     }
 
     static Action? PrepareCrucibleCloneArrow(Player player, ProjectileSession session, ushort skillId,

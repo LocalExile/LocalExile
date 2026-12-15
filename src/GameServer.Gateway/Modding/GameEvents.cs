@@ -1232,6 +1232,23 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, uint, WorldItemObject, InstanceTransfer.UseSkillOnObject, double, Task<bool>>> GroundItemUse = new();
     /// <summary>An NPC option was picked, before its action; false stops it.</summary>
     public static readonly GameEvent<Func<Player, NpcCatalog.Talk, Task<bool>>> NpcOptionPicked = new();
+    public static readonly GameEvent<Func<Player, SpawnedMonster, bool>> LethalTrinket = new();
+
+    public static bool ConsumeLethalTrinket(Player player, SpawnedMonster monster)
+    {
+        var subscribers = LethalTrinket.Snapshot;
+        if (subscribers.IsEmpty) return false;
+        var league = Program.LeagueFor(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { if (subscriber.Run(player, monster)) return true; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(LethalTrinket), ex); }
+        }
+        return false;
+    }
+
     /// <summary>Whether an NPC opts into NPCTalk league quest flag filtering, automatic conversation matching, and
     /// league-flag updates (<c>__col15/__col16/__col17/__col18</c>); false leaves other NPCs untouched.</summary>
     public static readonly GameEvent<Func<Player, NpcCatalog.Npc, bool>> NpcUsesLeagueFlags = new();
@@ -1424,6 +1441,9 @@ public static class GameEvents
     public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> PlayerHitMonster = new();
     /// <summary>Fired under the combat lock when a monster hit lands on a player: (player, attackerId, attacker, now).</summary>
     public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> MonsterHitPlayer = new();
+    /// <summary>A survivable hit took the player's energy shield from a positive value to zero: (player, now).
+    /// Runs under the combat lock once the hit's resource costs have been calculated.</summary>
+    public static readonly GameEvent<Action<Player, double>> PlayerHitEnergyShieldDepleted = new();
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
@@ -1498,6 +1518,19 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
+    }
+
+    public static void RunPlayerHitEnergyShieldDepleted(Player player, double now)
+    {
+        var snapshot = PlayerHitEnergyShieldDepleted.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { subscriber.Run(player, now); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerHitEnergyShieldDepleted), ex); }
         }
     }
 

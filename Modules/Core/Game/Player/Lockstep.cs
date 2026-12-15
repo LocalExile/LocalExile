@@ -109,6 +109,8 @@ public static partial class Game
                 bool keepTarget;
                 if (corpseRaise)
                 {
+                    // A vanished monster target must not redirect Raise Spectre to a corpse at the caster's feet.
+                    if (m is null && target >= SharedMonsterIds && SummonData.Find(effectId)?.Family == "Spectre") return;
                     if (target != player.Id && m is { Dead: true })
                         keepTarget = true;
                     else

@@ -574,6 +574,8 @@ public static partial class Game
                 if (InfernalIgniteMore(warcryTriggers, playerStats) is var igniteMore && igniteMore != 1)
                     hitIgnite = RepeatAilment(hitIgnite, igniteMore);
                 int ignitedBleedChance = IgnitedBleedChance(m, now, swingWeapon?.LocalSources);
+                if (m.Life == 0 && hitIgnite.CanIgnite(rolled))
+                    KillIgnitedLocked(player, m, hitIgnite, critical, now, playerStats: playerStats, skillStats: skillStats);
                 if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;

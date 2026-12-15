@@ -213,6 +213,9 @@ public static class PlayerHitDamage
             if ((path.History & DamageTypeHistory.Cold) != 0
                 && get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
                 range = range.Scale(MoreFactor(occultistCold));
+            if ((path.History & DamageTypeHistory.Cold) != 0
+                && get(Stat.HatredAuraColdDamagePlusPctFinal) is var hatredCold and not 0)
+                range = range.Scale(MoreFactor(hatredCold));
             if ((path.History & DamageTypeHistory.Chaos) != 0
                 && get(Stat.OccultistChaosDamagePlusPctFinal) is var occultistChaos and not 0)
                 range = range.Scale(MoreFactor(occultistChaos));

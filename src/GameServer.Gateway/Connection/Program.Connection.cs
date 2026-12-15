@@ -125,8 +125,8 @@ public partial class Program
         // screen.
         var (seed, layout) = instance.PreparedLayout(authSeed, areaLevel, () =>
         {
-            uint playable = AreaLayouts.PlayableSeed(areaHash, authSeed, areaLevel, areaStats, leagueCategory, pluginStates,
-                areaLeague.HardMode);
+            uint playable = AreaLayouts.PlayableSeed(areaHash, authSeed, areaLevel, instance.LevelStats(areaStats),
+                leagueCategory, pluginStates, areaLeague.HardMode);
             return (playable, AreaLayouts.For(areaHash, playable));
         }, knownSeed => AreaLayouts.For(areaHash, knownSeed), Instances.Now);
         return new(instance, map, areaLevel, areaStats, leagueCategory, pluginStates, seed, layout, areaDisplayStats,
@@ -242,7 +242,7 @@ public partial class Program
                 Console.WriteLine($"[gateway] {remote} => 0x0011 (start encryption)");
 
                 // Anything after the opening was already encrypted by the client.
-                var player = new Player(layout, ticket, seed) { Character = { Name = resolved.Character, Id = resolved.CharacterId, CosmeticPortalVariation = resolved.Character is { Length: > 0 } savedCharacter ? CharacterSaves.PortalCosmetic(savedCharacter) : (ushort)0, PortraitFrame = resolved.PortraitFrame, Account = resolved.Account, League = resolved.League, Hardcore = resolved.Hardcore, Ssf = resolved.Ssf, LeagueForm = resolved.LeagueForm, LastTown = resolved.LastTown, ClassRow = Skills.RowOfClass(resolved.Class) }, InstanceOwner = resolved.InstanceOwner, CameFrom = AreaLayouts.CameFrom.TryRemove(ticket, out var from) ? from : null, ArrivalEntrance = AreaLayouts.ArrivalEntrances.TryRemove(ticket, out var entrance) ? entrance : null, Instance = instance, InstanceNumber = instanceId, Pools = CharacterStats.For(Skills.ClassFor(Skills.RowOfClass(resolved.Class)), resolved.Level) };
+                var player = new Player(layout, ticket, seed) { Character = { Name = resolved.Character, Id = resolved.CharacterId, CosmeticPortalVariation = resolved.Character is { Length: > 0 } savedCharacter ? CharacterSaves.PortalCosmetic(savedCharacter) : (ushort)0, PortraitFrame = resolved.PortraitFrame, Account = resolved.Account, League = resolved.League, Hardcore = resolved.Hardcore, Ssf = resolved.Ssf, LeagueForm = resolved.LeagueForm, LastTown = resolved.LastTown, ClassRow = Skills.RowOfClass(resolved.Class) }, InstanceOwner = resolved.InstanceOwner, CameFrom = AreaLayouts.CameFrom.TryRemove(ticket, out var from) ? from : null, ArrivalEntrance = AreaLayouts.ArrivalEntrances.TryRemove(ticket, out var entrance) ? entrance : null, Instance = instance, InstanceNumber = instanceId, InstanceCreated = resolved.Created, Pools = CharacterStats.For(Skills.ClassFor(Skills.RowOfClass(resolved.Class)), resolved.Level) };
                 player.Connection.Session = new(remote, stream, ciphers) { Hnc = new HncSender(keyring.Key(opening.Ticket)), Keyring = keyring };
                 ConnectionMetrics.Add(ciphers, player.Connection.Performance);
                 PacketHistories.Add(ciphers, player.Connection.Session.Packets);

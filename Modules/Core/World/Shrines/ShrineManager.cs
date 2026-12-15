@@ -413,6 +413,7 @@ public static class ShrineManager
                 player.Area.Buffs.Set(player.Id, new(definition.BuffRow, player.Id, U68: Buff.Seconds(shrine.Duration)));
                 var bytes = new List<byte>();
                 // The buff's stats are in the character's sum now, so pools and the panel must follow.
+                InvalidatePlayerStatSources(player);
                 RecomputePoolsAndSpeed(player);
                 bytes.AddRange(PlayerStatsOffFrames(player));
                 return [.. bytes];
@@ -464,6 +465,7 @@ public static class ShrineManager
             removed = true;
             player.Area.Buffs.Clear(player.Id, row, player.Id);
             var bytes = new List<byte>();
+            InvalidatePlayerStatSources(player);
             RecomputePoolsAndSpeed(player);
             bytes.AddRange(PlayerStatsOffFrames(player));
             return [.. bytes];

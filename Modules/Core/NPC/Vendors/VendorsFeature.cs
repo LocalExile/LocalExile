@@ -252,6 +252,7 @@ static class VendorsFeature
         shop.Finite.TryGetValue(id, out var token);
         bool Consume()
         {
+            if (shop.PayResource is { } pay) return pay(player, id);
             if (isAsyncTrade)
             {
                 var ownerTrade = AccountStash.ForTrade(asyncShop!.OwnerAccount, catalog, asyncShop.League, solo: false);
@@ -317,7 +318,7 @@ static class VendorsFeature
             {
                 var sourcesBefore = CaptureGemSourceRowsLocked(player);
                 purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player),
-                    bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed);
+                    bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed, shop.PayResource is not null);
                 if (purchase?.Equipped is not null)
                 {
                     RecomputePoolsAndSpeed(player);
@@ -329,7 +330,7 @@ static class VendorsFeature
         else
         {
             purchase = ItemMoves.PurchaseVendor(items, payStash, PersonalStashOf(player),
-                bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed);
+                bought, catalog, ShapeOf, Consume, row, x, y, expandedAllowed, ring3Allowed, shop.PayResource is not null);
             if (purchase is null && row is not null && !isAsyncTrade && bought != offer.Item.Item)
             {
                 row = null;
@@ -339,6 +340,7 @@ static class VendorsFeature
         if (purchase is null) { await player.Commands!.Reply("Unable to buy: check the price, inventory space and available stock."); return; }
         if (finite) shop.Items.Remove(id);
         if (isAsyncTrade) asyncShop!.Listings.Remove(id);
+        if (shop.RefreshBalance is { } refresh) await refresh(player);
         foreach (var payment in purchase.Payments) await SendStashPayment(player,stash,payment.Stash);
         await Send(player,InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
             items.NextRevision(PlayerInventories.MainInventory),before,items.Items(PlayerInventories.MainInventory)),"0x00bf vendor payment and purchase");
@@ -908,7 +910,7 @@ static class VendorsFeature
         // One manager-1 inventory per tab (S→C 0xc0), then 0x8c lists them with their names.
         var ids = tabs.Select((_, i) => NpcShops.FirstTabId + (uint)i).ToList();
         var next = new OpenShop(npc, tabs.SelectMany((t, i) => t.Items.Select(item => (Tab: ids[i], Item: item)))
-            .ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite };
+            .ToDictionary(p => p.Item.Id)) { StockKey = window.Key, Finite = window.Finite, PayResource = window.PayResource, RefreshBalance = window.RefreshBalance };
         lock (player.Npcs)
         {
             if (refreshing is not null && !CurrentShop(player, refreshing, npcObject)) return;

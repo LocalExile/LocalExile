@@ -550,6 +550,11 @@ public static partial class Game
                 if (skills.IsWarcry(effect) && (GolemStat(playerStats, Stat.WarcrySkillsCooldownIs4Seconds) != 0
                     || GolemStat(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
                     stats[Stat.SkillCooldownIs4Seconds] = 1;
+                // Native Skill::UseCooldown (0x141ef0759) reads virtual_skill_ignores_cooldown (0x29d0) directly;
+                // network 0x01b4 records run no calculator (0x142826ae0), so project it for non-instant manual warcries.
+                if (IgnoresCooldown(player, effect, playerStats, own,
+                    triggered: TriggerOnlyReason(player, supported) is not null))
+                    stats[Stat.VirtualSkillIgnoresCooldown] = 1;
             }
             int additionalAttackMs = SkillsFor(player).IsAttack(effect) ? SkillAttackTiming.AdditionalMilliseconds(stats) : 0;
             SkillAttackTiming.Apply(SkillsFor(player), effect, level, stats);
@@ -1732,14 +1737,11 @@ public static partial class Game
         }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
+        if (!triggered && SkillProxyCapabilityRefusal(player, effect, skillId) is { } proxyRefusal) return proxyRefusal;
         if ((AllTravelSkillsDisabled(player, effect) ?? TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
         if (gem.Supports.Any(s => s.Effect.Added.Contains(36))
-            && !TriggeredSpellExecutable(player, skillId, gem)
-            && !CooldownTriggerExecutable(player, gem)
-            && !SnipeTriggeredAttackExecutable(player, skillId, gem)
-            && !ManaforgedAttackExecutable(player, skillId, gem)
-            && !MaloneyAttackExecutable(player, gem)
-            && !EnduranceLossWarcryExecutable(gem)) return "this trigger payload has no server executor";
+            && !TriggerPayloadExecutableForGem(player, skillId, gem))
+            return TriggerPayloadExclusionReason(player, skillId, gem) ?? "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {
             if (triggered) return "Energy Blade must be used directly";
@@ -2221,12 +2223,18 @@ public static partial class Game
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
         }
         List<ushort> gone = [], added = [];
+        bool deferred = false;
         // Built at the send gate, as every full stat and Actor refresh is (SendPlayerStatSnapshot): the packet that is
         // written last is then the one built last, the own-aura records it depends on go with it, and a lockstep client
         // gets it as a world record of the player.
         await SendPlayerStatSnapshot(player, () =>
         {
             var skills = PlayerSkills(player);
+            if (player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)) && DeferMomentumChannelSkills(player))
+            {
+                deferred = true;
+                return VaalSoulRecordAtGate(player) is { } souls ? [souls] : [];
+            }
             gone = player.ClientSkillIds.Except(skills.Select(s => s.Id)).Order().ToList();
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
@@ -2245,6 +2253,11 @@ public static partial class Game
         }, "0x02bc player Actor: current skill stats");
         if (!CurrentGameRules) return;
         await SendNativeCooldownRefresh(player);
+        if (deferred)
+        {
+            await SendModelIfHandsChanged(player);
+            return;
+        }
         // The skill list above replaces every skill record, and the client's replacement refreshes an existing zero-rate
         // cooldown entry (0x141ef1573): a guard's held entry would start counting again while its buff runs (issue #1127,
         // seen on movement, which refreshes the conditional item stats). Re-publish the held rate-0 entry behind the list

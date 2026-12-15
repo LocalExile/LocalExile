@@ -182,6 +182,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).
+- Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
+  Dedicated boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now
+  reach effects that accept kills by the player's proxies.
+
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
@@ -280,7 +284,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([maps](../docs/game/maps.md)); checked live.
   Multifarious maps add three pack kinds to the area.
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
-- Nightmare map flask uses schedule meteors in the map instance.
+- Nightmare map flask meteors can damage companions without sending an ActionHit from an effect with no Actor.
+  A live Ziggurat run with a mercenary completed after 57 meteor warnings.
 
 - Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) (#1092).
   They are world.db `unique_items` on their 3.29 base (`MapStashUniqueMapInfo`) with poewiki's fixed mods, which act.
@@ -431,6 +436,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Alva stays interactive at spent sites. The kill bar clears on return, death or area transfer.
   Players can leave through the return portal by the landing. The last player to use it ends the timed room.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
+  Choices left in an area that is gone, after a Gateway restart or its expiry, are made at Jun in a town or hideout.
   Act 9 requests a fort with breakable walls, turrets and healing totems. Siege, convoy and assassination
   reinforcements use level-based groups. A party death during a field ambush, destroyed evidence
   or a convoy's escape fails the mission. Carts stop when the last defender falls. In Dunes,

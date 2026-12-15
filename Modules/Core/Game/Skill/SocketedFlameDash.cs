@@ -10,6 +10,40 @@ public static partial class Game
         gem.WornGrant is { } grant && IsSocketedFlameDashGrant(grant)
         && gem.Stats.GetValueOrDefault(Stat.SkillHasTriggerFromUniqueItem) != 0;
 
+    static bool TryResolveFlameDashDestination(Player player, ushort skillId, (int X, int Y) from,
+        (int X, int Y) aim, out (int X, int Y) to)
+    {
+        to = FlameDashLanding(player, from, aim, skillId, minRange: 25);
+        return to != from;
+    }
+
+    static ushort TriggeredActionSequence(Player player) =>
+        player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
+
+    // Shared triggered/socketed Flame Dash delivery: face the segment, register its server fire ground and queue the
+    // native S->C 0x02c8 segment record (after the teleport/action records, before the hit records).
+    static void RegisterFlameDashGround(Player player, ushort skillId, SupportedGem gem,
+        (int X, int Y) from, (int X, int Y) to, double now)
+    {
+        player.Walk.Face(from, to);
+        PlaceFlameDashGround(player, from, to, skillId, gem.Effect, now);
+    }
+
+    static void EmitFlameDashGroundSegment(Player player, ProjectileSession session, ushort skillId,
+        SupportedGem gem, (int X, int Y) from, (int X, int Y) to, ushort sequence, string log) =>
+        session.World(player.Id, FlameDashGroundSegment(player, skillId, gem.Effect, sequence, from, to), log);
+
+    static void RecordFlameDashTravelUse(Player player, SupportedGem gem, ushort skillId,
+        (int X, int Y) landing, double acceptedAt)
+    {
+        RecordAcceptedGemUseAt(player, gem.Effect, landing, acceptedAt, manualSkill: skillId, triggered: true);
+        if (SkillsFor(player).IsTravel(gem.Effect))
+        {
+            QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel);
+            LoyaltyTravelSkillTriggered(player);
+        }
+    }
+
     static (int X, int Y)? TryTriggerSocketedFlameDash(Player player, ushort sourceSkill, int sourceEffect, (int X, int Y) aim)
     {
         var gem = BaseSupportedSkill(player, sourceSkill);
@@ -25,7 +59,9 @@ public static partial class Game
             && worn.Host == gem.Host && IsSocketedFlameDashGrant(worn));
         if (grant is null) return null;
         var dash = SupportedSkill(player, grant.Id);
-        if (!IsSocketedFlameDashPayload(dash) || GemSkillInstanceDisabled(player, dash.Effect, grant.Id, triggered: true) is not null
+        if (!IsSocketedFlameDashPayload(dash)
+            || !TriggerPayloadExecutable(player, grant.Id, dash, TriggerSourceFamily.ItemGrant)
+            || GemSkillInstanceDisabled(player, dash.Effect, grant.Id, triggered: true) is not null
             || IsTotemSkill(player, grant.Id) || CooldownForSkill(player, grant.Id) is not { } cooldown) return null;
 
         double now = ProjectileWorldTime(player);
@@ -38,8 +74,7 @@ public static partial class Game
             double angle = AreaRng(player).NextDouble() * Math.Tau;
             aim = (from.X + (int)Math.Round(60 * Math.Cos(angle)), from.Y + (int)Math.Round(60 * Math.Sin(angle)));
         }
-        var to = FlameDashLanding(player, from, aim, grant.Id, minRange: 25);
-        if (to == from) return null;
+        if (!TryResolveFlameDashDestination(player, grant.Id, from, aim, out var to)) return null;
 
         int epoch = player.ProjectileEpoch;
         bool Current() => CurrentGameWork && player.ProjectileActive(epoch) && session.Active
@@ -51,13 +86,13 @@ public static partial class Game
 
         ticket.CommitNativeUse(player, grant.Id, synchronizeProgress: true);
         player.Walk.TeleportForSkill(to.X, to.Y, now);
-        player.Walk.Face(from, to);
-        PlaceFlameDashGround(player, from, to, grant.Id, dash.Effect, now);
-        ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
+        RecordFlameDashTravelUse(player, dash, grant.Id, to, AreaTime(player));
+        RegisterFlameDashGround(player, grant.Id, dash, from, to, now);
+        ushort sequence = TriggeredActionSequence(player);
         session.World(player.Id, InstanceProtocol.InstantAction(player.Id, grant.Id, to.X, to.Y, sequence: sequence,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true), "0x01ce socketed Flame Dash");
         session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "0x01b7 socketed Flame Dash landing");
-        session.World(player.Id, FlameDashGroundSegment(player, grant.Id, dash.Effect, sequence, from, to),
+        EmitFlameDashGroundSegment(player, session, grant.Id, dash, from, to, sequence,
             "0x02c8 socketed Flame Dash burning ground");
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
             session.Enqueue(() => SendSkillCost(player, paid.Life, "socketed Flame Dash cost"));

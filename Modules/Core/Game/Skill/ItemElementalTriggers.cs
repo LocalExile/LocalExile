@@ -7,14 +7,21 @@ public static partial class Game
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
         IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
         SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
-        Penetration.PerType penetration, Random random, out int damage)
+        Penetration.PerType penetration, Random random, out int damage) =>
+        ApplyItemHitLocked(player, id, target, now, stats, gem, attack, chance, multiplier, criticalRoll, rolls,
+            packet, mods, penetration, random, out damage, out _, out _);
+
+    static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
+        IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
+        SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
+        Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted)
     {
         bool twice = false;
-        bool critical = CanCritTarget(target, stats, now)
+        critical = CanCritTarget(target, stats, now)
             && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
                 gem.Stats, attack, criticalRoll, stats);
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
-        (damage, _, var resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
+        (damage, _, resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
             PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random);
         if (critical)
             damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
@@ -49,19 +56,22 @@ public static partial class Game
             or ResentmentCindersEffect or AnimosityTearsEffect
             or SolartwineBlindingNovaEffect or BitingBraidNovaEffect;
 
+    const ushort CinderflameBuffRow = 239;
+    const int CinderflameLimit = 10;
     const ushort WeepingBlackBuffRow = 240;
     const int WeepingBlackLimit = 5;
 
-    sealed class WeepingBlack(double until)
+    sealed class BowDotStack(double until)
     {
         public readonly double Until = until;
         public double Carry;
+        public AreaTimer? Timer;
     }
 
     sealed class ItemBowDotState
     {
-        public double FireUntil;
-        public readonly List<WeepingBlack> Physical = [];
+        public readonly List<BowDotStack> Fire = [];
+        public readonly List<BowDotStack> Physical = [];
     }
 
     static readonly RuleTable<SpawnedMonster, ItemBowDotState> ItemBowDots = new();
@@ -69,7 +79,7 @@ public static partial class Game
     /// <summary>Number of active Cinders / Tears of Rot DoT effects on <paramref name="monster"/>.</summary>
     public static int ActiveItemBowDotCount(SpawnedMonster monster, double now) =>
         ItemBowDots.TryGetValue(monster, out var state)
-            ? (now < state.FireUntil ? 1 : 0) + state.Physical.Count(stack => stack.Until > now)
+            ? state.Fire.Count(stack => stack.Until > now) + state.Physical.Count(stack => stack.Until > now)
             : 0;
 
     sealed class ItemShockedGroundPatch
@@ -79,7 +89,20 @@ public static partial class Game
         public required int Radius;
         public required double EndsAt;
         public required int BaseShockPct;
+        public required int Epoch;
         public required IReadOnlyDictionary<uint, int> PlayerStats;
+        public HashSet<SpawnedMonster> Contacts = [];
+        public HashSet<SpawnedMonster> Scratch = [];
+
+        public void Clear(SpawnedMonster monster) =>
+            monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, SourceId);
+
+        public void ClearContacts()
+        {
+            foreach (var monster in Contacts) Clear(monster);
+            Contacts.Clear();
+            Scratch.Clear();
+        }
     }
 
     static readonly RuleTable<Player, List<ItemShockedGroundPatch>> ItemShockedGrounds = new();
@@ -95,11 +118,17 @@ public static partial class Game
         return count;
     }
 
-    internal static void ClearItemShockedGrounds(Player player) => ItemShockedGrounds.Remove(player);
+    internal static void ClearItemShockedGrounds(Player player)
+    {
+        if (!ItemShockedGrounds.TryGetValue(player, out var patches)) return;
+        foreach (var patch in patches) patch.ClearContacts();
+        patches.Clear();
+        ItemShockedGrounds.Remove(player);
+    }
 
     internal static void ClearAllItemShockedGrounds()
     {
-        foreach (var (player, _) in ItemShockedGrounds) ItemShockedGrounds.Remove(player);
+        foreach (var (player, _) in ItemShockedGrounds) ClearItemShockedGrounds(player);
     }
 
     static bool HasWornItemElementalOnHit(Player player)
@@ -134,7 +163,8 @@ public static partial class Game
     // S-419 (FireBurstOnHit), S-421 (BoneNova), S-422 (IcicleBurst), S-423 (LightningBolt on crit),
     // S-424 (TriggeredShockedGroundOnHit).
     internal static int TriggerItemElementalOnHitLocked(Player player, SpawnedMonster target, bool attack,
-        bool critical, double now, bool targetFrozen, bool melee = false, bool impaledBeforeBowHit = false)
+        bool critical, double now, bool targetFrozen, bool melee = false, bool impaledBeforeBowHit = false,
+        (bool Bleeding, bool Frozen)? ailmentsBeforeHit = null)
     {
         if (!target.Hostile || target.Invulnerable || !CurrentGameWork || player.Closed || player.LeavingArea
             || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
@@ -144,7 +174,8 @@ public static partial class Game
         var skills = SkillsFor(player);
         int triggered = 0;
         var hitAt = target.Walk.Position(now);
-        bool targetBleeding = target.Bleeds.Burning || target.Bleeds.IgnitedAt(now);
+        bool targetBleeding = ailmentsBeforeHit?.Bleeding ?? (target.Bleeds.Burning || target.Bleeds.IgnitedAt(now));
+        targetFrozen = ailmentsBeforeHit?.Frozen ?? targetFrozen;
         foreach (var source in GemSkillEffects(player))
         {
             if (skills.EffectId(source.Effect) is not { } effectId) continue;
@@ -373,7 +404,11 @@ public static partial class Game
             basePacket = basePacket.Add(DamageType.Fire, new(extraFireMin, extraFireMax));
         if (extraChaosMax > 0)
             basePacket = basePacket.Add(DamageType.Chaos, new(extraChaosMin, extraChaosMax));
+        if (effectId == FireBurstOnHitEffect)
+            basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
 
+        // Death Walk is a spell trigger, but its native corpse-life hit is secondary damage.
+        bool spellDamage = effectId != DeathWalkEffect;
         if (!basePacket.IsZero)
         {
             int radius = SkillRadius(player, baseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
@@ -383,18 +418,33 @@ public static partial class Game
                 .Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
             var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types);
+                spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage);
             if (!packet.IsZero)
             {
                 var rng = AreaRng(player);
-                var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
+                var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: spellDamage,
                     elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
                 var mods = HitResistMods(playerStats, gem.Stats);
-                var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
+                var penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
+                bool caustic = effectId == BitingBraidNovaEffect;
+                var ignite = MonsterIgnites.Settings.None;
+                if (effectId == FireBurstOnHitEffect)
+                {
+                    var rows = AilmentPanelStats.Compute(new("spell", Spell: true), basePacket, conversion, Get);
+                    ignite = WithIgniteSpread(IgniteSettingsFrom(rows, "spell", Get, player),
+                        playerStats, gem.Stats, spell: true, "spell");
+                }
+                var poison = MonsterPoisons.Settings.None;
+                if (caustic)
+                {
+                    var profile = AilmentPanelStats.Compute(new("spell", Spell: true), basePacket, conversion, Get);
+                    poison = PoisonSettingsFrom(profile, "spell", Get, applyTriggeredSpellPoison: true, player: player);
+                    if (Get(Stat.GlobalPoisonOnHit) != 0) poison = poison with { TriggeredSpellPoisonsOnHit = true };
+                }
 
                 foreach (var (id, monster) in player.Area.MonstersNear(centre, radius).ToArray())
                 {
@@ -402,8 +452,32 @@ public static partial class Game
                         || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                         || !MonsterPresent(player, id, monster))
                         continue;
+                    if (!spellDamage)
+                    {
+                        var rolled = HitRollModifiers.ApplyStrikeDamage(hitRolls.RollBeforeDamageMultiplier(packet, rng), false, playerStats);
+                        var (amount, _, resistedHit, rules) = ResolveMonsterHit(monster, rolled, false, false, now, mods,
+                            PenetrationAgainst(player, id, now, penetration), hitRolls.InvertsResistance(rng), rng,
+                            trapOrMine: false, spell: false);
+                        int chaos = MonsterHitChaosDamage(monster, resistedHit, false, now, amount, rules);
+                        if (ApplyTypedMonsterHitLocked(player, monster, amount, chaos, playerStats: playerStats,
+                            critical: false, breakdown: resistedHit) is not { } secondary) continue;
+                        if (secondary.Life > 0)
+                            CoverInAshOnHitLocked(monster, ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
+                                + gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct) + BurningAshChance(player, playerStats, now)), now, rng);
+                        if (secondary.StageStarts)
+                        {
+                            CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
+                            secondary = secondary with { StageStarts = false };
+                        }
+                        if (blindOnHit)
+                            InflictMonsterBlind(player, id, monster, now,
+                                (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
+                        CommitAcceptedHitLocked(player, id, monster, secondary, amount, now, effectId, playerKill: true, skill: gem.Stats);
+                        continue;
+                    }
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
-                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
+                        out bool critical, out var resisted) is not { } accepted)
                         continue;
                     if (accepted.StageStarts)
                     {
@@ -413,6 +487,18 @@ public static partial class Game
                     if (blindOnHit)
                         InflictMonsterBlind(player, id, monster, now,
                             (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
+                    if (accepted.Life == 0 && damage > 0 && ignite.CanIgnite(resisted))
+                        KillIgnitedLocked(player, monster, ignite, critical, now, playerStats: playerStats, skillStats: gem.Stats);
+                    if (accepted.Life > 0 && damage > 0 && ignite.CanIgnite(resisted))
+                        IgniteOnHitLocked(session, id, monster, ignite, critical, now, default,
+                            playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: gem.Stats);
+                    if (caustic && monster.Life > 0)
+                    {
+                        PoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats, gem.Stats, poison, now, rng);
+                        if (RandomRolls.Chance(Get(Stat.SpellsChanceToHinderOnHitPct), 100, rng))
+                            ApplyHinderLocked(monster, now, regeneration: Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
+                                chaosTaken: Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
+                    }
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                 }
             }
@@ -462,7 +548,9 @@ public static partial class Game
                 spell: false, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);
             if (!packet.IsZero)
             {
-                int projCount = Math.Clamp(1 + combined.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 24);
+                int baseCount = effectId == TriggeredStarfallEffect
+                    ? Math.Max(1, gem.Stats.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) : 1;
+                int projCount = Math.Clamp(baseCount + combined.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles), 1, 24);
                 const double range = 55;
                 const double rayWidth = 6;
                 var rng = AreaRng(player);
@@ -476,44 +564,50 @@ public static partial class Game
                 int baseCritMult = SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
+                var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
+                int hitsPerRay = pierce.CannotPierce ? 1 : pierce.Pierce < 0
+                    ? nearby.Length : (int)Math.Min(nearby.Length, 1L + pierce.Pierce);
                 var hitSet = new HashSet<uint>();
                 for (int p = 0; p < projCount; p++)
                 {
                     double angle = Math.Tau * p / projCount;
                     double rx = Math.Cos(angle), ry = Math.Sin(angle);
-                    uint bestId = 0;
-                    SpawnedMonster? bestMonster = null;
-                    double bestDist = double.MaxValue;
-                    for (int i = 0; i < nearby.Length; i++)
+                    for (int hit = 0; hit < hitsPerRay; hit++)
                     {
-                        var (id, m) = nearby[i];
-                        if (id == originTargetId || hitSet.Contains(id)
-                            || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
-                            || MonsterAsleep(player, id) || !MonsterPresent(player, id, m))
-                            continue;
-                        var pos = m.Walk.Position(now);
-                        double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
-                        double along = dx * rx + dy * ry;
-                        if (along < 0 || along > range) continue;
-                        double perp = Math.Abs(dx * ry - dy * rx);
-                        if (perp <= rayWidth + 4 && along < bestDist)
+                        uint bestId = 0;
+                        SpawnedMonster? bestMonster = null;
+                        double bestDist = double.MaxValue;
+                        for (int i = 0; i < nearby.Length; i++)
                         {
-                            bestDist = along;
-                            bestId = id;
-                            bestMonster = m;
+                            var (id, m) = nearby[i];
+                            if (id == originTargetId || hitSet.Contains(id)
+                                || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
+                                || MonsterAsleep(player, id) || !MonsterPresent(player, id, m))
+                                continue;
+                            var pos = m.Walk.Position(now);
+                            double dx = pos.X - centre.X, dy = pos.Y - centre.Y;
+                            double along = dx * rx + dy * ry;
+                            if (along < 0 || along > range) continue;
+                            double perp = Math.Abs(dx * ry - dy * rx);
+                            if (perp <= rayWidth + 4 && along < bestDist)
+                            {
+                                bestDist = along;
+                                bestId = id;
+                                bestMonster = m;
+                            }
                         }
+                        if (bestMonster is null) break;
+                        hitSet.Add(bestId);
+                        if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
+                            baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                            continue;
+                        if (accepted.StageStarts)
+                        {
+                            CommitProjectileBossStage(session, bestId, bestMonster, session.Runtime.Now);
+                            accepted = accepted with { StageStarts = false };
+                        }
+                        CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                     }
-                    if (bestMonster is null) continue;
-                    hitSet.Add(bestId);
-                    if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
-                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
-                        continue;
-                    if (accepted.StageStarts)
-                    {
-                        CommitProjectileBossStage(session, bestId, bestMonster, session.Runtime.Now);
-                        accepted = accepted with { StageStarts = false };
-                    }
-                    CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
                 }
             }
         }
@@ -589,10 +683,10 @@ public static partial class Game
             Radius = radius,
             EndsAt = now + duration,
             BaseShockPct = baseShock,
+            Epoch = player.ProjectileEpoch,
             PlayerStats = playerStats,
         };
         var list = ItemShockedGrounds.GetOrCreateValue(player);
-        list.RemoveAll(p => now >= p.EndsAt);
         list.Add(patch);
 
         if (GroundKindOf("Lightning") is { Art.Length: > 0 } kind)
@@ -619,7 +713,6 @@ public static partial class Game
         }
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);
-        ScheduleItemShockedGroundTick(player, patch, player.ProjectileEpoch);
 
         var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
@@ -628,37 +721,40 @@ public static partial class Game
         return true;
     }
 
+    internal static void TickItemShockedGroundsLocked(Player player, double now)
+    {
+        if (!ItemShockedGrounds.TryGetValue(player, out var list) || list.Count == 0) return;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            var patch = list[i];
+            if (!player.ProjectileActive(patch.Epoch) || now >= patch.EndsAt)
+            {
+                patch.ClearContacts();
+                list.RemoveAt(i);
+                continue;
+            }
+            ApplyItemShockedGroundPulseLocked(player, patch, now);
+        }
+    }
+
     static void ApplyItemShockedGroundPulseLocked(Player player, ItemShockedGroundPatch patch, double now)
     {
-        double remaining = Math.Min(0.65, patch.EndsAt - now);
-        if (remaining <= 0) return;
+        var standing = patch.Scratch;
+        standing.Clear();
         int AttackerStat(uint stat) => patch.PlayerStats.GetValueOrDefault(stat);
-        foreach (var (id, monster) in player.Area.MonstersNear(patch.Centre, patch.Radius))
+        foreach (var (_, monster) in player.Area.MonstersNear(patch.Centre, patch.Radius))
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false }
                 || Dist(monster.Walk.Position(now), patch.Centre) > patch.Radius)
                 continue;
-            monster.Ailments.ApplyAura(MonsterElementalAilments.Kind.Shock, patch.SourceId, remaining, now,
-                AttackerStat, n => monster.Effects[n], stated: patch.BaseShockPct);
+            if (monster.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.SourceId, patch.EndsAt, now,
+                AttackerStat, n => monster.Effects[n], player.Id, default, stated: patch.BaseShockPct))
+                standing.Add(monster);
         }
-    }
-
-    static void ScheduleItemShockedGroundTick(Player player, ItemShockedGroundPatch patch, int epoch)
-    {
-        AfterSeconds(player, 0.5, () =>
-        {
-            if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Closed || player.LeavingArea)
-                return;
-            double now = AreaTime(player);
-            if (now >= patch.EndsAt)
-            {
-                if (ItemShockedGrounds.TryGetValue(player, out var list))
-                    list.Remove(patch);
-                return;
-            }
-            ApplyItemShockedGroundPulseLocked(player, patch, now);
-            ScheduleItemShockedGroundTick(player, patch, epoch);
-        });
+        foreach (var monster in patch.Contacts)
+            if (!standing.Contains(monster)) patch.Clear(monster);
+        patch.Contacts.Clear();
+        (patch.Contacts, patch.Scratch) = (standing, patch.Contacts);
     }
 
     static bool ExecuteItemBowDotLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
@@ -669,18 +765,6 @@ public static partial class Game
         if (!session.Active) return false;
 
         bool isFire = effectId == ResentmentCindersEffect;
-        // Tears of Rot is triggered when equipped. Its cooldown does not throttle individual Weeping Black applications.
-        var cooldown = isFire ? CooldownForSkill(player, skillId) : null;
-        if (cooldown is not null)
-        {
-            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
-                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
-                    cooldownAt: now)
-                || ticket?.TryExecute(player, gem.Effect) != true)
-                return false;
-            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-        }
 
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(
@@ -692,19 +776,39 @@ public static partial class Game
             ? gem.Stats.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute, 20000)
             : gem.Stats.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute, 37500);
         double dps = perMin / 60d;
+        if (isFire)
+        {
+            int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
+            double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
+                + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
+                + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct);
+            double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus);
+            dps *= Math.Max(0, 1 + increased / 100d) * Math.Max(0, 1 + multiplier / 100d)
+                * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
+                * DamageStats.SkillDotMore(DamageType.Fire, Get);
+        }
+        if (dps <= 0) return false;
         var dotState = ItemBowDots.GetOrCreateValue(target);
         double endsAt = now + duration;
-        WeepingBlack? weeping = null;
-        if (isFire) dotState.FireUntil = Math.Max(dotState.FireUntil, endsAt);
-        else
+        var stacks = isFire ? dotState.Fire : dotState.Physical;
+        ushort buff = isFire ? CinderflameBuffRow : WeepingBlackBuffRow;
+        int limit = isFire ? CinderflameLimit : WeepingBlackLimit;
+        for (int i = stacks.Count - 1; i >= 0; i--)
+            if (stacks[i].Until <= now)
+            {
+                var expired = stacks[i];
+                stacks.RemoveAt(i);
+                expired.Timer?.Cancel();
+            }
+        if (stacks.Count == limit)
         {
-            dotState.Physical.RemoveAll(stack => stack.Until <= now);
-            // BuffDefinitions[240] caps concurrent Weeping Black at five. Replacing a stack retires its scheduled ticks.
-            if (dotState.Physical.Count == WeepingBlackLimit) dotState.Physical.RemoveAt(0);
-            weeping = new(endsAt);
-            dotState.Physical.Add(weeping);
-            ShowWeepingBlack(player.Area, target.ObjectId, dotState, now);
+            var evicted = stacks[0];
+            stacks.RemoveAt(0);
+            evicted.Timer?.Cancel();
         }
+        var stack = new BowDotStack(endsAt);
+        stacks.Add(stack);
+        ShowBowDot(player.Area, target.ObjectId, buff, stacks, now);
 
         var type = isFire ? DamageType.Fire : DamageType.Physical;
         uint targetId = target.ObjectId;
@@ -712,49 +816,47 @@ public static partial class Game
         var area = player.Area;
         var frames = player.Frames;
         const double tickStep = 0.25;
-        if (isFire)
-        {
-            int ticks = Math.Clamp((int)Math.Ceiling(duration / tickStep), 1, 24);
-            for (int t = 1; t <= ticks; t++) ScheduleTick(t * tickStep, tickStep, t * tickStep);
-        }
-        else ScheduleTick(Math.Min(duration, tickStep), Math.Min(duration, tickStep), Math.Min(duration, tickStep));
+        double firstTick = Math.Min(duration, tickStep);
+        ScheduleTick(firstTick, firstTick, firstTick);
 
-        void PruneWeeping(double at)
+        void PruneStack(double at)
         {
-            if (weeping is null || !dotState.Physical.Remove(weeping)) return;
+            if (!stacks.Remove(stack)) return;
+            stack.Timer = null;
             if (!target.Dead && target.Life > 0
                 && area.Monsters.TryGetValue(targetId, out var live) && ReferenceEquals(live, target))
-                ShowWeepingBlack(area, targetId, dotState, at);
+                ShowBowDot(area, targetId, buff, stacks, at);
         }
 
         void ScheduleTick(double offset, double elapsed, double delay)
         {
             double FallbackTime() => !double.IsNaN(frames.Time) ? frames.Time : now + offset;
-            if (weeping is null)
-            {
-                AfterAsPlayer(player, delay, p => RunTick(p, offset, elapsed));
-                return;
-            }
             long delayFrames = AreaDelayFrames(delay);
-            InArea(player, a => a.Timers.Add(new AreaTimer
+            InArea(player, a =>
             {
-                EndFrame = a.Frame + delayFrames,
-                Owner = new EntityId(player.Id),
-                Source = CombatLifetime,
-                OnEnd = timer =>
+                var timer = new AreaTimer
                 {
-                    if (!CurrentGameWork || player.Closed || player.LeavingArea
-                        || !ReferenceEquals(player.Area, area)
-                        || player.PlayerUpdatesState is not PlayerUpdatesState updates
-                        || !PlayerUpdatesCurrent(player, updates))
+                    EndFrame = a.Frame + delayFrames,
+                    Owner = new EntityId(player.Id),
+                    Source = CombatLifetime,
+                    OnEnd = fired =>
                     {
-                        PruneWeeping(FallbackTime());
-                        return;
-                    }
-                    _ = AsPlayer(player, updates, () => RunTick(player, offset, elapsed));
-                },
-                OnCancel = () => PruneWeeping(FallbackTime()),
-            }, a.Frame));
+                        if (ReferenceEquals(stack.Timer, fired)) stack.Timer = null;
+                        if (!CurrentGameWork || player.Closed || player.LeavingArea
+                            || !ReferenceEquals(player.Area, area)
+                            || player.PlayerUpdatesState is not PlayerUpdatesState updates
+                            || !PlayerUpdatesCurrent(player, updates))
+                        {
+                            PruneStack(FallbackTime());
+                            return;
+                        }
+                        _ = AsPlayer(player, updates, () => RunTick(player, offset, elapsed));
+                    },
+                    OnCancel = () => PruneStack(FallbackTime()),
+                };
+                stack.Timer = timer;
+                a.Timers.Add(timer, a.Frame);
+            });
         }
 
         async Task RunTick(Player p, double offset, double elapsed)
@@ -765,28 +867,29 @@ public static partial class Game
                 if (!CurrentGameWork || !p.ProjectileActive(epoch) || p.Closed || p.LeavingArea
                     || !ReferenceEquals(p.Area, area))
                 {
-                    if (ReferenceEquals(p.Area, area)) PruneWeeping(AreaTime(p));
-                    else area.Defer(_ => PruneWeeping(!double.IsNaN(frames.Time) ? frames.Time : now + offset));
+                    if (ReferenceEquals(p.Area, area)) PruneStack(AreaTime(p));
+                    else area.Defer(_ => PruneStack(!double.IsNaN(frames.Time) ? frames.Time : now + offset));
                     return;
                 }
                 if (target.Dead || target.Life == 0
                     || !p.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, target))
                 {
-                    if (weeping is not null) dotState.Physical.Remove(weeping);
+                    stacks.Remove(stack);
                     return;
                 }
-                if (weeping is not null && !dotState.Physical.Contains(weeping)) return;
+                if (!stacks.Contains(stack)) return;
                 double tickNow = AreaTime(p);
                 if (!target.Invulnerable)
                 {
                     double raw = dps * elapsed * MonsterDotTaken(target, type, tickNow);
                     int dmg;
-                    if (weeping is null) dmg = Math.Max(1, (int)Math.Round(raw));
+                    if (raw <= 0) dmg = 0;
+                    else if (isFire) dmg = Math.Max(1, (int)Math.Round(raw));
                     else
                     {
-                        double total = Math.Max(0, raw) + weeping.Carry;
+                        double total = raw + stack.Carry;
                         dmg = (int)Math.Min(int.MaxValue, total);
-                        weeping.Carry = total - Math.Floor(total);
+                        stack.Carry = total - Math.Floor(total);
                     }
                     uint lifeBefore = target.Life;
                     uint shieldBefore = CaptureMonsterShieldForDotLocked(p.Area, target);
@@ -804,21 +907,16 @@ public static partial class Game
                     ReportMonsterDotLocked(p, targetId, target, type, dmg, lifeBefore, shieldBefore, tickNow);
                     if (stageStarts) CommitBossStage(p, targetId, target, tickNow);
                 }
-                if (weeping is not null)
+                if (killed)
                 {
-                    if (killed)
-                        dotState.Physical.Remove(weeping);
-                    else if (offset < duration)
-                    {
-                        double next = Math.Min(duration, offset + tickStep);
-                        ScheduleTick(next, next - offset, Math.Max(0, now + next - tickNow));
-                    }
-                    else
-                    {
-                        dotState.Physical.Remove(weeping);
-                        ShowWeepingBlack(p.Area, targetId, dotState, tickNow);
-                    }
+                    stacks.Remove(stack);
                 }
+                else if (offset < duration)
+                {
+                    double next = Math.Min(duration, offset + tickStep);
+                    ScheduleTick(next, next - offset, Math.Max(0, now + next - tickNow));
+                }
+                else PruneStack(tickNow);
             }
             if (killed)
             {
@@ -836,11 +934,18 @@ public static partial class Game
         return true;
     }
 
-    static void ShowWeepingBlack(GameArea area, uint target, ItemBowDotState state, double now)
+    static void ShowBowDot(GameArea area, uint target, ushort buff, List<BowDotStack> stacks, double now)
     {
-        var active = state.Physical.Where(stack => stack.Until > now).ToArray();
-        if (active.Length == 0) area.Buffs.Clear(target, WeepingBlackBuffRow, target);
-        else area.Buffs.Set(target, new(WeepingBlackBuffRow, target,
-            U68: Buff.Seconds(active.Max(stack => stack.Until) - now), Stacks: (ushort)active.Length));
+        int count = 0;
+        double maxUntil = double.NegativeInfinity;
+        for (int i = 0; i < stacks.Count; i++)
+        {
+            double until = stacks[i].Until;
+            if (until <= now) continue;
+            count++;
+            if (until > maxUntil) maxUntil = until;
+        }
+        if (count == 0) area.Buffs.Clear(target, buff, target);
+        else area.Buffs.Set(target, new(buff, target, U68: Buff.Seconds(maxUntil - now), Stacks: (ushort)count));
     }
 }

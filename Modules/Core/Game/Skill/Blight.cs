@@ -100,7 +100,9 @@ public static partial class Game
         double contact = startedAt + castMs / 1000d
             * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         ProjectilesFor(player).ScheduleVaalBlight(gem.Id, source, aim, contact,
-            () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration, vaalUse.PactDamageMore);
+            () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration,
+            () => CharacterPlayerStats(player), vaalUse.PactDamageMore,
+            () => SpellCentre(player, source.Effect, player.Walk.Position(ProjectileWorldTime(player)), aim));
     }
 
     static double BlightRegenerationFactor(SpawnedMonster monster, double from, double to)
@@ -119,7 +121,8 @@ public static partial class Game
     static void SpreadingRotLocked(SpawnedMonster target, Player caster, Func<uint, int> get, double now)
     {
         int ms = get(Stat.BlightTertiarySkillEffectDuration);
-        if (ms > 0) ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(ms / 1000d, get), get, now, caster.Id);
+        if (ms > 0) ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(ms / 1000d, get), get, now, caster.Id,
+            random: null, applyResistances: true, reflectTo: caster);
     }
 
     static void PulseBlight(Player player, AimedPulseChannel channel, int effect, int action, double elapsed, double pact)

@@ -716,6 +716,8 @@ public static partial class Game
                         AreaRng(player), sourceEffect: skill.Effect, reflected: reflected, poison: profile.Poison,
                         blind: BlindHitInput.Capture(playerStats, own));
                 if (applied is not null && !rageGranted) rageGranted = RageOnHitLocked(player, attack: false, melee: false, critical, own);
+                if (applied is not null && m.Life == 0 && profile.Ignite.CanIgnite(rolled))
+                    KillIgnitedLocked(player, m, profile.Ignite, critical, hitAt, playerStats: playerStats, skillStats: own);
                 if (applied is not null && m.Life > 0 && rolled[DamageType.Fire].Max > 0)
                     foreach (var packet in IgniteOnHitLocked(player, id, m, profile.Ignite, critical, hitAt) ?? [])
                         player.Minions.OutputQueue.Add(new(packet, $"0x01c1/0x01c2 monster 0x{id:x} ignited by {skill.EffectId}", id, m));

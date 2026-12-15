@@ -39,7 +39,13 @@ public sealed class RecentEnemyHits
             : (int)Math.Clamp(Quantities.Of("recent_hits_double_armour_chance", code, ChanceInputs, [count, perHit, generic]), 0, 100);
     }
 
-    public readonly record struct Decision(int EffectiveArmour, int Chance, bool Doubled);
+    public readonly record struct Decision(int EffectiveArmour, int Chance, bool Doubled)
+    {
+        public int? NonPhysicalArmour { get; init; }
+
+        public int ArmourFor(GameServer.Core.World.DamageType type) =>
+            type == GameServer.Core.World.DamageType.Physical ? EffectiveArmour : NonPhysicalArmour ?? EffectiveArmour;
+    }
 
     // Resolve once per whole unblocked hit with a positive, non-immune armour-mitigated component.
     // Other hit origins can benefit without recording an enemy contact.
