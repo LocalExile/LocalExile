@@ -175,6 +175,10 @@ public static partial class Game
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
         effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
 
+    static bool GolemBlockAttackerCurrent(Player player, uint attacker, SpawnedMonster source) =>
+        source is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
+        && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source);
+
     static int GolemBlockChance(Player player, GolemState.Golem golem, bool spell, bool protective, double now, bool projectileContact = false, SpawnedMonster? attacker = null)
     {
         var effects = golem.Monster.Effects;
@@ -287,8 +291,7 @@ public static partial class Game
                 GuardianChargesWhenHitLocked(player, g, critical: false, now, random);
             if (actorSource && !reflectedPhysical
                 && effects[Stat.CurseOnBlockLevel5Vulnerability] is > 0 and var vulnerabilityLevel
-                && source is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
-                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+                && GolemBlockAttackerCurrent(player, attacker, source))
                 ApplyItemCurseLocked(player, source, "Vulnerability", vulnerabilityLevel, now, effects.Stats, casterId: g.Id);
             if (!reflectedPhysical && effects[Stat.ScorchEnemiesInCloseRangeOnBlock] != 0)
             {
@@ -319,6 +322,18 @@ public static partial class Game
                         TrimFullMinionShieldLeech(g, leech, now);
                     PublishEnergyShieldLocked(player, g);
                 }
+            }
+            if (actorSource && !reflectedPhysical
+                && Math.Max(effects[Stat.MinimumPhysicalDamageToReturnOnBlock],
+                    effects[Stat.MaximumPhysicalDamageToReturnOnBlock]) is > 0 and var maxReturn
+                && GolemBlockAttackerCurrent(player, attacker, source)
+                && source.Effects[Stat.BaseCannotBeDamaged] == 0 && source.Effects[Stat.ImmuneToReflectedDamage] == 0)
+            {
+                int minReturn = Math.Clamp(effects[Stat.MinimumPhysicalDamageToReturnOnBlock], 0, maxReturn);
+                int amount = minReturn == maxReturn ? minReturn : (int)random.NextInt64(minReturn, (long)maxReturn + 1);
+                if (amount > 0)
+                    ApplyMeleeThornsDamageLocked(player, attacker, source,
+                        DamagePacket.Of(DamageType.Physical, amount, amount), now, byMinion: true);
             }
             if (g.Shield < g.MaximumShield && RandomRolls.Chance(effects[Stat.EnergyShieldRechargesOnBlockPct], 100, random))
                 g.ShieldPool.StartRecharge(now, name => effects[name]);
