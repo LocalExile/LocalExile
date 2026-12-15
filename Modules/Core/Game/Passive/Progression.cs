@@ -2359,8 +2359,10 @@ public static partial class Game
             shieldDefence.Armour, shieldDefence.EnergyShield, EquipmentInput);
         bonus = bonus with
         {
-            Armour = bonus.Armour + gear.Armour + extraShieldArmour + armourFromShieldEvasion,
+            Armour = bonus.Armour + gear.Armour + extraShieldArmour + armourFromShieldEvasion
+                + (long)helmet.EnergyShield * EquipmentInput(Stat.ArmourPlusPer1HelmetMaximumEnergyShield),
             Evasion = bonus.Evasion + gear.Evasion
+                + Math.Truncate(gloves.Armour) * EquipmentInput(Stat.EvasionRatingPlusPer1ArmourOnGloves)
                 + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield)
                 + shieldEvasionBonus,
             Ward = bonus.Ward + wardFromOtherDefences,
@@ -2372,7 +2374,8 @@ public static partial class Game
             EquipmentWardPct = EquipmentInput(Stat.WardFromArmourItemPlusPct),
             Life = (int)Math.Min(int.MaxValue, (long)bonus.Life + converted.Life),
             ShieldArmour = shieldDefence.Armour + extraShieldArmour, ShieldEvasion = shieldDefence.Evasion,
-            EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + converted.EnergyShield + bodyArmourEnergyShield + shieldEsBonus),
+            EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + converted.EnergyShield + bodyArmourEnergyShield
+                + shieldEsBonus + (long)(boots.Evasion / 8) * EquipmentInput(Stat.EnergyShieldPlusPer8EvasionOnBoots)),
             // ES-to-Life consumes the local item source before any shield/global increases can act on it.
             ShieldEnergyShield = converted.EnergyShield == 0 ? 0 : shieldDefence.EnergyShield,
             BodyArmour = bodyDefence.Armour, BodyEvasion = bodyDefence.Evasion,
