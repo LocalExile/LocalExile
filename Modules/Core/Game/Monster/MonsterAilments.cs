@@ -662,8 +662,8 @@ public static partial class Game
 
     static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze)
     {
-        if (freeze && MonsterPetrifiedByStatue(m, now)) return 0;
-        bool isFrozen = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
+        bool isFrozen = freeze && (MonsterPetrifiedByStatue(m, now)
+            || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0);
         double slowPct = isFrozen ? 0 : m.Effects[Stat.ActionSpeedMinusPct] + PetrificationStatueGazeSlowPct(m, now)
             + GlimpseOfEternityActionSlowPct(m, now)
             + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
@@ -672,7 +672,7 @@ public static partial class Game
         bool cap90 = m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0;
         if (cap90) factor = Math.Min(factor, 0.9);
         // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
-        // value") holds against freeze, chill, and every other slow (except petrification statues above).
+        // value") holds against freeze, chill, and every other slow, including petrification.
         // Looked up only when slowed below base, so unslowed monsters pay nothing.
         double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0;
         if (factor < 1 && BossMods.ActionFloor(m.Variety) is double actionFloor) floor = Math.Max(floor, actionFloor);
