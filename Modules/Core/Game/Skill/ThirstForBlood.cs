@@ -179,7 +179,7 @@ public static partial class Game
 
         double now = AreaTime(player);
         int targets = CountThirstForBloodTargetsLocked(player, state, now, out double nextExpiry);
-        if (double.IsFinite(nextExpiry) && nextExpiry > now) StatsChangeAt(nextExpiry, () => AreaTime(player));
+        if (double.IsFinite(nextExpiry) && nextExpiry > now) StatsChangeIn(nextExpiry - now);
         state.LastAffectedTargets = targets;
         if (targets > 0 && state.RegenPerMinutePerEnemy > 0)
         {

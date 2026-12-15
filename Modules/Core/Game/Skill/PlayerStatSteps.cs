@@ -735,7 +735,7 @@ public static partial class Game
                 if (stacks > 0)
                 {
                     AddTo(stats, Stat.LifeRecoveryRatePlusPct, (long)stacks * perWither);
-                    StatsChangeAt(next, () => AreaTime(player));
+                    StatsChangeIn(next - statsAt);
                 }
             }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)

@@ -757,6 +757,8 @@ public static partial class Game
         RetimeTriggeredGuard(player, now, buffExpiryRate);
         player.IncomingAilments.SetExpiryRate(now, stats.GetValueOrDefault);
         RefreshDebuffDegenerationLocked(player, set);
+        if (stats.GetValueOrDefault(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) != 0)
+            MarkPlayerStats(player, PlayerStatStep.Recovery);
         if (!PublishByFrame(player, PlayerStatChange.Sources))
         {
             player.ApplyMovementSpeedAt(now);

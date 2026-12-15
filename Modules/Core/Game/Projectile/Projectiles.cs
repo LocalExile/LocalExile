@@ -1811,8 +1811,7 @@ public static partial class Game
             if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
                 VaalCausticTrailEvent(value, trail, valid);
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.DirectDamage && !p.ContinuesFlight
-                && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge
-                && (p.ParentId == 0 || scourge.ScourgePodsPerProjectile))
+                && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);
             int x = (int)Math.Round(value.Position.X), y = (int)Math.Round(value.Position.Y);
             if (valid && p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
