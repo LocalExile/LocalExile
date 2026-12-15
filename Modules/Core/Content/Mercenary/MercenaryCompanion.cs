@@ -255,7 +255,7 @@ public sealed partial class MercenaryModule
         var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
         var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent, merc.Skills);
         var builtKit = BuildCompanionKit(player, allied, merc, computed);
-        var actorSkills = BuildCompanionActorSkills(player, allied, merc.Level, builtKit.ScaledKit);
+        var actorSkills = BuildCompanionActorSkills(player, allied, merc, builtKit.ScaledKit);
         uint id;
         SpawnedMonster monster;
         if (resume is not null)
@@ -279,7 +279,7 @@ public sealed partial class MercenaryModule
                     m.IsPermanentCompanion = merc.IsPermanent;
                 },
                 ownedSkills: actorSkills,
-                ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
+                ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
                 ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
                 ownedEnergyShield: computed.MaxEnergyShield,
                 shape: m => m with
@@ -586,6 +586,8 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
+        // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
+        baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
         // Scale each kit skill's Attack once using equipped weapon, build ExtraStats, gear, supports, and Luminary bonuses
         // so Actor.Skills wire records carry accurate attack/cast times, projectile counts, and damage.
@@ -600,16 +602,17 @@ public sealed partial class MercenaryModule
             scaledKit.Add(entry with { Attack = offence.Attack, CooldownSeconds = cd });
         }
 
+        scaledKit = [.. MercenaryActorSkills.RemapKit(scaledKit, merc.Skills, encounter: false)];
         return new BuiltCompanionKit(baseKit, scaledKit, effectToSkillRow, supportStatsByEffect,
             [.. sharedAuras], blasphemyAuras);
     }
 
-    static IReadOnlyList<GrantedSkill> BuildCompanionActorSkills(Player player, MonsterCatalog.Variety variety, byte level,
-        IReadOnlyList<MonsterKitSkill> kit)
+    static IReadOnlyList<GrantedSkill> BuildCompanionActorSkills(Player player, MonsterCatalog.Variety variety,
+        HiredMercenary merc, IReadOnlyList<MonsterKitSkill> kit)
     {
-        if (kit.Count == 0) return [];
-        var actorSkills = BossKits.SkillsOf(player, variety, level, kit);
-        return MonsterCombos.WithChildSkills(player, variety, level, kit, actorSkills);
+        var actorSkills = MercenaryActorSkills.Build(player, variety, merc.Level, merc.Skills, encounter: false, kit);
+        var withPortal = WithPortalOut(player, variety, merc.Level, actorSkills) ?? actorSkills;
+        return [.. withPortal.OrderBy(s => s.Id)];
     }
 
     (IReadOnlyList<GrantedSkill> Skills, ushort[] RemovedIds) RebuildCompanionKitAndAuras(Player player, CompanionRuntime comp,
@@ -642,7 +645,7 @@ public sealed partial class MercenaryModule
         if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
             SyncCompanionSharedAuras(player, ac, comp.SharedAuras, AreaTime(player), scaleByLuminary: true);
 
-        var actorSkills = BuildCompanionActorSkills(player, variety, comp.Mercenary.Level, built.ScaledKit);
+        var actorSkills = BuildCompanionActorSkills(player, variety, comp.Mercenary, built.ScaledKit);
         var nextIds = actorSkills.Select(s => s.Id).ToHashSet();
         var removed = comp.LastSentSkillIds.Where(id => !nextIds.Contains(id)).ToArray();
         comp.LastSentSkillIds = [.. actorSkills.Select(s => s.Id)];

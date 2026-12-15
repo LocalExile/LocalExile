@@ -408,17 +408,19 @@ public sealed partial class MercenaryModule
         var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
         var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent, merc.Skills);
         string displayName = MercenaryTables.FormatName(merc.FirstNameHash32, merc.SecondNameHash32) ?? build.Name;
-        uint id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
+        var actorSkills = MercenaryActorSkills.Build(player, allied, merc.Level, merc.Skills, encounter: false);
+        uint id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
             rotation: rotation, friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
-            extraStats: computed.ClientStats,
+            extraStats: computed.ClientStats, ownedSkills: WithPortalOut(player, allied, merc.Level, actorSkills),
             owned: (_, _) => { },
-            ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
+            ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
             ownedMaximumLife: computed.MaxLife,
             ownedMaximumEnergyShield: computed.MaxEnergyShield, ownedEnergyShield: computed.MaxEnergyShield,
             shape: m => m with
             {
                 Name = displayName,
                 Team = MercenaryWire.AlliedTeam,
+                IsMinion = true,
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
                 HasDialogue = true,

@@ -695,7 +695,7 @@ public static class MercenaryEquipment
 
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
         var bonuses = LuminaryBonusesOf(player);
-        var clientStats = new List<(uint Key, int Value)>();
+        var clientStats = new Dictionary<uint, int>();
 
         // Permanent mercenary Luminary scaling & client mirror stats (temporary mercenaries never receive Luminary bonuses)
         if (isPermanent)
@@ -712,7 +712,8 @@ public static class MercenaryEquipment
             if (bonuses.TauntOnHitPct > 0)
                 stats[Stat.ChanceToTauntOnHitPct] = stats.GetValueOrDefault(Stat.ChanceToTauntOnHitPct) + bonuses.TauntOnHitPct;
 
-            clientStats.AddRange(LuminaryCompanionStats(player, uniqueCount, isPermanent: true));
+            foreach (var (key, value) in LuminaryCompanionStats(player, uniqueCount, isPermanent: true))
+                clientStats[key] = value;
 
             // Ensure all 7 unique-slot flags (0x59a1..0x59a7) are explicitly written (including 0s when unallocated, or 1s under Phase 2 mod override)
             var rules = GameEvents.ResolveCompanionRules(player, bonuses.CanHavePermanentFollower);
@@ -727,13 +728,12 @@ public static class MercenaryEquipment
                 (Stat.MercenaryCanUseUniqueWeaponsShieldsAndQuivers, rules.AllowAllUniqueSlots || bonuses.CanUseUniqueWeaponsShieldsAndQuivers),
             })
             {
-                clientStats.RemoveAll(s => s.Key == uStat);
-                clientStats.Add((uStat, allowed ? 1 : 0));
+                clientStats[uStat] = allowed ? 1 : 0;
             }
         }
         else
         {
-            clientStats.Add((Stat.IsPermanentMercenary, 0));
+            clientStats[Stat.IsPermanentMercenary] = 0;
         }
 
         var area = MapStatsOf(player);
@@ -812,22 +812,114 @@ public static class MercenaryEquipment
         int cappedLight = Math.Min(uncappedLight, maxLight);
         int cappedChaos = Math.Min(uncappedChaos, maxChaos);
 
-        clientStats.Add((Stat.IsHiredMercenary, 1));
-        clientStats.Add((Stat.MaximumLife, (int)Math.Min(int.MaxValue, maxLife)));
-        clientStats.Add((Stat.MaximumMana, maxMana));
-        clientStats.Add((Stat.MaximumEnergyShield, (int)Math.Min(int.MaxValue, maxEs)));
-        clientStats.Add((Stat.PhysicalDamageReductionRating, finalArmour));
-        clientStats.Add((Stat.EvasionRating, finalEvasion));
-        clientStats.Add((Stat.FireDamageResistancePct, cappedFire));
-        clientStats.Add((Stat.ColdDamageResistancePct, cappedCold));
-        clientStats.Add((Stat.LightningDamageResistancePct, cappedLight));
-        clientStats.Add((Stat.ChaosDamageResistancePct, cappedChaos));
-        clientStats.Add((Stat.UncappedFireDamageResistancePct, uncappedFire));
-        clientStats.Add((Stat.UncappedColdDamageResistancePct, uncappedCold));
-        clientStats.Add((Stat.UncappedLightningDamageResistancePct, uncappedLight));
-        clientStats.Add((Stat.UncappedChaosDamageResistancePct, uncappedChaos));
+        // Full character sheet: every resolved stat plus the final pools, defences, resistances and mercenary/minion
+        // flags. Retail's allied create carries ~155-176 stats (Level, weapon types, gear/damage/attribute stats, capped
+        // and uncapped resistances, CannotDie, IsPlayerMinion and IsHiredMercenary), not only the Defence tab deltas.
+        foreach (var (key, value) in stats)
+            if (value != 0) clientStats[key] = value;
 
-        return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, clientStats)
+        int mainWeaponType = WeaponTypeStats.Of(weapons.MainHand?.ItemClass);
+        int offWeaponType = weapons.OffHand is not null ? WeaponTypeStats.Of(weapons.OffHand.ItemClass)
+            : hasShield ? WeaponTypeStats.Shield : WeaponTypeStats.EmptyHand;
+        int attackSpeedPct = stats.GetValueOrDefault(Stat.AttackSpeedPlusPct)
+            + stats.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct);
+        int castSpeedPct = stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
+            + stats.GetValueOrDefault(Stat.CastSpeedPlusPct)
+            + stats.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct);
+        int critMultiplier = 150 + stats.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus);
+
+        void HandStats(bool main, WeaponHand hand)
+        {
+            var physical = hand.LocalDamage[DamageType.Physical];
+            int minPhys = (int)Math.Floor(physical.Min), maxPhys = (int)Math.Floor(physical.Max);
+            int minTotal = (int)Math.Floor(hand.LocalDamage.MinTotal), maxTotal = (int)Math.Floor(hand.LocalDamage.MaxTotal);
+            int ms = Math.Max(1, hand.AttackMs), range = Math.Max(1, hand.Range);
+            int accuracy = stats.GetValueOrDefault(Stat.AccuracyRating);
+            if (main)
+            {
+                clientStats[Stat.MainHandMinimumPhysicalDamage] = minPhys;
+                clientStats[Stat.MainHandMaximumPhysicalDamage] = maxPhys;
+                clientStats[Stat.MainHandMinimumTotalDamage] = minTotal;
+                clientStats[Stat.MainHandMaximumTotalDamage] = maxTotal;
+                clientStats[Stat.MainHandBaseWeaponAttackDurationMs] = ms;
+                clientStats[Stat.MainHandTotalBaseWeaponAttackDurationMs] = ms;
+                clientStats[Stat.MainHandBaseMaximumAttackDistance] = range;
+                clientStats[Stat.MainHandMaximumAttackDistance] = range;
+                clientStats[Stat.MainHandMinimumAttackDistance] = 0;
+                clientStats[Stat.MainHandAccuracyRating] = accuracy;
+                clientStats[Stat.MainHandAttackSpeedPlusPct] = attackSpeedPct;
+                clientStats[Stat.MainHandCriticalStrikeChance] = hand.BaseCritPermyriad;
+                clientStats[Stat.MainHandCriticalStrikeMultiplier] = critMultiplier;
+            }
+            else
+            {
+                clientStats[Stat.OffHandMinimumPhysicalDamage] = minPhys;
+                clientStats[Stat.OffHandMaximumPhysicalDamage] = maxPhys;
+                clientStats[Stat.OffHandMinimumTotalDamage] = minTotal;
+                clientStats[Stat.OffHandMaximumTotalDamage] = maxTotal;
+                clientStats[Stat.OffHandBaseWeaponAttackDurationMs] = ms;
+                clientStats[Stat.OffHandTotalBaseWeaponAttackDurationMs] = ms;
+                clientStats[Stat.OffHandBaseMaximumAttackDistance] = range;
+                clientStats[Stat.OffHandMaximumAttackDistance] = range;
+                clientStats[Stat.OffHandMinimumAttackDistance] = 0;
+                clientStats[Stat.OffHandAccuracyRating] = accuracy;
+                clientStats[Stat.OffHandAttackSpeedPlusPct] = attackSpeedPct;
+                clientStats[Stat.OffHandCriticalStrikeChance] = hand.BaseCritPermyriad;
+                clientStats[Stat.OffHandCriticalStrikeMultiplier] = critMultiplier;
+            }
+        }
+        if (weapons.MainHand is { } mainWeapon) HandStats(true, mainWeapon);
+        if (weapons.OffHand is { } offWeapon) HandStats(false, offWeapon);
+
+        int lifeRegenPct = stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct);
+        int lifeRegenFlat = stats.GetValueOrDefault(Stat.BaseLifeRegenerationRatePerMinute);
+        int lifeRegenPerMinute = (int)Math.Min(int.MaxValue, Math.Max(0L,
+            (long)Math.Floor(Math.Max(0, maxLife) * Math.Max(0, lifeRegenPct) / 100.0) + lifeRegenFlat));
+        int manaRegenPct = stats.GetValueOrDefault(Stat.ManaRegenerationRatePerMinutePct);
+        int manaRegenFlat = stats.GetValueOrDefault(Stat.BaseManaRegenerationRatePerMinute);
+        int manaRegenPerMinute = (int)Math.Min(int.MaxValue, Math.Max(0L,
+            (long)Math.Floor(Math.Max(0, maxMana) * Math.Max(0, manaRegenPct) / 100.0) + manaRegenFlat));
+        int esRechargePct = stats.GetValueOrDefault(Stat.EnergyShieldRechargeRatePerMinutePct);
+        int esRechargePerMinute = (int)Math.Min(int.MaxValue, Math.Max(0L,
+            (long)Math.Floor(Math.Max(0, maxEs) * Math.Max(0, esRechargePct) / 100.0)));
+
+        clientStats[Stat.Level] = mercLevel;
+        clientStats[Stat.MainHandWeaponType] = mainWeaponType;
+        clientStats[Stat.OffHandWeaponType] = offWeaponType;
+        clientStats[Stat.IsDualWielding] = isDualWielding ? 1 : 0;
+        clientStats[Stat.IsHiredMercenary] = 1;
+        clientStats[Stat.IsPlayerMinion] = 1;
+        clientStats[Stat.IsSemanticMinion] = 1;
+        clientStats[Stat.CannotDie] = 1;
+        clientStats[Stat.CastSpeedPlusPct] = castSpeedPct;
+        clientStats[Stat.SpellCriticalStrikeChance] = Math.Max(0,
+            MonsterModEffects.DefaultBaseCriticalChance + stats.GetValueOrDefault(Stat.BaseSpellCriticalStrikeChance));
+        clientStats[Stat.SpellCriticalStrikeMultiplier] = critMultiplier;
+        clientStats[Stat.SecondaryCriticalStrikeMultiplier] = critMultiplier;
+        clientStats[Stat.TotalBaseEvasionRating] = baseEvasion;
+        clientStats[Stat.TotalLifeRecoveryPerMinuteFromRegeneration] = lifeRegenPerMinute;
+        clientStats[Stat.LifeRecoveryPerMinute] = lifeRegenPerMinute;
+        clientStats[Stat.TotalManaRecoveryPerMinuteFromRegeneration] = manaRegenPerMinute;
+        clientStats[Stat.ManaRecoveryPerMinute] = manaRegenPerMinute;
+        clientStats[Stat.EnergyShieldRechargeRatePerMinute] = esRechargePerMinute;
+        clientStats[Stat.EnergyShieldRecoveryPerMinute] = esRechargePerMinute;
+        clientStats[Stat.OnLowLife] = 0;
+        clientStats[Stat.MaximumLife] = (int)Math.Min(int.MaxValue, maxLife);
+        clientStats[Stat.MaximumMana] = maxMana;
+        clientStats[Stat.MaximumEnergyShield] = (int)Math.Min(int.MaxValue, maxEs);
+        clientStats[Stat.PhysicalDamageReductionRating] = finalArmour;
+        clientStats[Stat.EvasionRating] = finalEvasion;
+        clientStats[Stat.FireDamageResistancePct] = cappedFire;
+        clientStats[Stat.ColdDamageResistancePct] = cappedCold;
+        clientStats[Stat.LightningDamageResistancePct] = cappedLight;
+        clientStats[Stat.ChaosDamageResistancePct] = cappedChaos;
+        clientStats[Stat.UncappedFireDamageResistancePct] = uncappedFire;
+        clientStats[Stat.UncappedColdDamageResistancePct] = uncappedCold;
+        clientStats[Stat.UncappedLightningDamageResistancePct] = uncappedLight;
+        clientStats[Stat.UncappedChaosDamageResistancePct] = uncappedChaos;
+        var orderedClientStats = clientStats.OrderBy(static p => p.Key).Select(static p => (p.Key, p.Value)).ToArray();
+
+        return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
             Weapons = weapons,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,
