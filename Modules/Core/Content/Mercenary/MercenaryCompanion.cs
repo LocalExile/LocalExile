@@ -1255,7 +1255,7 @@ public sealed partial class MercenaryModule
             BaseCritPermyriad: baseCrit,
             Penetration: pen,
             CannotCrit: rt,
-            IgnoreEvasion: rt,
+            IgnoreEvasion: rt || Get(Stat.GlobalAlwaysHit) != 0,
             IgnorePhysicalReduction: ignorePhys,
             CannotInflictAilments: Get(Stat.CannotInflictStatusAilments) != 0,
             Ignite: ignite,
