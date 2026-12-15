@@ -42,7 +42,7 @@ public static partial class MemoryTears
         memoryAltarMods = [.. mods];
     }
 
-    static async Task SpawnMemoryAltar(Player player, MonsterInfo boss, uint lineId, byte step)
+    static async Task SpawnMemoryAltar(Player player, (int X, int Y) anchor, uint lineId, byte step)
     {
         if (player.Instance is not { } instance || memoryAltarMods.Length < 2) return;
         var rng = global::Game.AreaRng(player);
@@ -51,7 +51,7 @@ public static partial class MemoryTears
         if (secondIndex >= firstIndex) secondIndex++;
         var first = memoryAltarMods[firstIndex];
         var second = memoryAltarMods[secondIndex];
-        var (x, y) = player.Layout.Near((boss.X + 5, boss.Y));
+        var (x, y) = player.Layout.Near((anchor.X + 5, anchor.Y));
         var altar = new MemoryAltar(player.TakeObjectId(), lineId, first.Roll(step, rng), second.Roll(step, rng));
         MemoryAltars.AddOrUpdate(instance, altar);
 

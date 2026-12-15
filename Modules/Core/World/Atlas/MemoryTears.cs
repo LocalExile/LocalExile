@@ -1696,8 +1696,8 @@ public static partial class MemoryTears
         if (readyLqf is int lqf && !player.Character.LeagueQuestFlags.Contains(lqf))
             await SetLeagueQuestFlags(player, [lqf]);
         await SendMemoryLines(player);
-        if (offerReward && boss is not null)
-            await SpawnMemoryAltar(player, boss, lineId, step);
+        if (offerReward)
+            await SpawnMemoryAltar(player, boss is not null ? (boss.X, boss.Y) : player.Walk.Position(AreaTime(player)), lineId, step);
     }
 
     static async Task OnMonsterKilled(Player player, MonsterInfo monster)
