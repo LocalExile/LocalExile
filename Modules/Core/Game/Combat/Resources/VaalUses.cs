@@ -164,6 +164,11 @@ public static partial class Game
             player.PlayerLife -= fireSacrifice.Life;
         }
         ManaSpentLocked(player, plan.Mana, stats);
+        if (plan.Life > 0)
+        {
+            player.RecentEvents.RecordAmount(StatConditions.SpentLife, now, plan.Life);
+            LifeSpentForArcaneSurge(player, plan.Life, stats, now);
+        }
         if (plan.Life > 0 || plan.Mana > 0)
             ApplyPaidSupportCostsLocked(player, plan.Skill, SupportedSkill(player, plan.Skill).Stats, plan.Mana, (int)plan.Life, now);
         if (!SettleSkillPaymentLocked(player, plan.Effect, plan.Mana, (long)plan.Mana + plan.Life + plan.Rage, stats))

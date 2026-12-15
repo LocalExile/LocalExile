@@ -18,6 +18,9 @@ public sealed class MonsterContagion
         public IReadOnlyDictionary<uint, int>? ChillStats { get; init; }
         public bool Proxy { get; init; }
         public KillLootSupport Loot { get; init; }
+        public int HinderSlowPct { get; init; }
+        public int HinderRegenPct { get; init; }
+        public int HinderChaosTakenPct { get; init; }
     }
 
     // Each application counts from Start (when it landed) to Until.

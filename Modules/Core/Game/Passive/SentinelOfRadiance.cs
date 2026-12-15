@@ -158,6 +158,8 @@ public static partial class Game
                     Until = double.PositiveInfinity,
                     Teleports = true,
                 });
+                player.Minions.StatRevision++;
+                MarkPlayerStats(player, PlayerStatStep.Sources);
                 MarkPlayerStats(player, PlayerStatStep.Golems);
                 if (pools.Fatal) GolemDieLocked(player, fighter, committed, emitLife: false);
                 else TrackMinionRadiantFaith(player, fighter);

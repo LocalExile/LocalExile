@@ -1170,7 +1170,7 @@ public static partial class Game
                 || Key(contact.Target.Id, target) != contact.Target) return ProjectileHitResult.Miss;
             if (contact.Stage == SoulrendPulseStage && shot.Soulrend is { } soulrend)
                 return ApplySoulrendDamage(Player, contact.Target.Id, target, soulrend,
-                    contact.At / (double)ProjectileRuntime.QuantaPerSecond, shot.SoulrendHinder);
+                    contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == GatewayProjectileSkillProfiles.EssenceDrainBurstStage)
                 return EssenceDrainBurstLocked(contact.Target.Id, target, shot, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == FleshrendPulseStage && shot.Fleshrend is { } fleshrend)
@@ -1751,6 +1751,12 @@ public static partial class Game
                 if (!shot.FromTotem)
                     MasteryMechanics.OnHitChargeBuffsLocked(Player, player, shot.SkillStats, target, shot.Spell, !shot.Spell, at,
                         contact.Projectile.ReactionRandomSource, personalBuffs: ownHit);
+                if (ownHit && !shot.Spell && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage
+                    && shot.SkillStats?.GetValueOrDefault(Stat.FortifyOnHitCloseRange) is not (null or 0)
+                    && InCloseRange(Player, target, at)
+                    && FortificationOnHitLocked(Player, target, damage, melee: false, player, shot.SkillStats,
+                        contact.Projectile.ReactionRandomSource, movement: false, extraFortifyMs: 0, forceFortify: true))
+                    AfterFortificationGainLocked(Player, player);
                 if (ownHit && !shot.Spell && shot.CriticalRoll?.CorruptingCryExerts is not null)
                     ApplyCorruptingCryExertionLocked(Player, shot.CriticalRoll, contact.Target.Id, target, at);
                 if (critical && shot.DirectAttackContact && ownHit)
@@ -1774,7 +1780,7 @@ public static partial class Game
             {
                 var maims = StrongMaims.GetOrCreateValue(target);
                 maims.ForgetEnded(at);
-                maims.Add(at, at + MaimSeconds, shot.MaimMovementSlowPct);
+                maims.Add(at, at + MaimSeconds / target.RecipientDebuffRate, shot.MaimMovementSlowPct);
             }
             int maimChance = strongMaim ? 0 : kineticism ? 100 : shot.MaimChance;
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)

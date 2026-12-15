@@ -1158,6 +1158,7 @@ public sealed record RighteousFireState(ushort Buff, ushort SelfAura, ushort Ski
     public string? RingArt { get; init; }
     /// <summary>The current gem's neutral righteous_fire_spell_damage_+%_final value, refreshed from its own stats.</summary>
     public int SpellDamageMore { get; set; }
+    public int SpellDamageIncreased { get; set; }
     public int CastSpeedMore { get; set; }
     public int ManaBurnPctPerMinute { get; init; }
     public int ManaDamagePctPerMinute { get; init; }

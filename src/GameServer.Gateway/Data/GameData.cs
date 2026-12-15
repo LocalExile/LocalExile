@@ -306,6 +306,38 @@ public static class GameData
         IReadOnlyList<GameDataStore.FxAreaStatRow>? areaPlayerStats = null) =>
         AddFxTableOverlay(owner, aliases, perAttribute, itemLocal, auraEffects, areaMonsterStats, areaPlayerStats, skillStats: null);
 
+    /// <summary>Registers mod-provided <c>fx_aliases</c> rows, scoped to <paramref name="owner"/> when provided.</summary>
+    public static IDisposable AddFxAliases(string? owner, IReadOnlyList<GameDataStore.FxAliasRow> aliases) =>
+        AddFxTableOverlay(owner, aliases, null, null, null, null, null, null, ownHandle: true);
+
+    /// <summary>Registers mod-provided <c>fx_aliases</c> rows, optionally attaching lifetime ownership to <paramref name="owner"/>.</summary>
+    public static IDisposable AddFxAliases(string? owner, IReadOnlyList<GameDataStore.FxAliasRow> aliases, bool ownHandle) =>
+        AddFxTableOverlay(owner, aliases, null, null, null, null, null, null, ownHandle);
+
+    /// <summary>Registers mod-provided <c>fx_per_attribute</c> rows, scoped to <paramref name="owner"/> when provided.</summary>
+    public static IDisposable AddFxPerAttribute(string? owner, IReadOnlyList<GameDataStore.FxPerAttributeRow> perAttribute) =>
+        AddFxTableOverlay(owner, null, perAttribute, null, null, null, null, null, ownHandle: true);
+
+    /// <summary>Registers mod-provided <c>fx_per_attribute</c> rows, optionally attaching lifetime ownership to <paramref name="owner"/>.</summary>
+    public static IDisposable AddFxPerAttribute(string? owner, IReadOnlyList<GameDataStore.FxPerAttributeRow> perAttribute, bool ownHandle) =>
+        AddFxTableOverlay(owner, null, perAttribute, null, null, null, null, null, ownHandle);
+
+    /// <summary>Registers mod-provided <c>fx_item_local</c> rows, scoped to <paramref name="owner"/> when provided.</summary>
+    public static IDisposable AddFxItemLocal(string? owner, IReadOnlyList<GameDataStore.FxItemLocalRow> itemLocal) =>
+        AddFxTableOverlay(owner, null, null, itemLocal, null, null, null, null, ownHandle: true);
+
+    /// <summary>Registers mod-provided <c>fx_item_local</c> rows, optionally attaching lifetime ownership to <paramref name="owner"/>.</summary>
+    public static IDisposable AddFxItemLocal(string? owner, IReadOnlyList<GameDataStore.FxItemLocalRow> itemLocal, bool ownHandle) =>
+        AddFxTableOverlay(owner, null, null, itemLocal, null, null, null, null, ownHandle);
+
+    /// <summary>Registers mod-provided <c>fx_aura_effects</c> rows, scoped to <paramref name="owner"/> when provided.</summary>
+    public static IDisposable AddFxAuraEffects(string? owner, IReadOnlyList<(string Family, string Stat)> auraEffects) =>
+        AddFxTableOverlay(owner, null, null, null, auraEffects, null, null, null, ownHandle: true);
+
+    /// <summary>Registers mod-provided <c>fx_aura_effects</c> rows, optionally attaching lifetime ownership to <paramref name="owner"/>.</summary>
+    public static IDisposable AddFxAuraEffects(string? owner, IReadOnlyList<(string Family, string Stat)> auraEffects, bool ownHandle) =>
+        AddFxTableOverlay(owner, null, null, null, auraEffects, null, null, null, ownHandle);
+
     /// <summary>Registers mod-provided <c>fx_skill_stats</c> rows, scoped to <paramref name="owner"/> when provided.</summary>
     public static IDisposable AddFxSkillStats(string? owner, IReadOnlyList<GameDataStore.FxSkillStatRow> skillStats) =>
         AddFxTableOverlay(owner, null, null, null, null, null, null, skillStats, ownHandle: true);
@@ -351,19 +383,41 @@ public static class GameData
             return EmptyDisposable.Instance;
         if (aliasesCopy is not null)
             foreach (var r in aliasesCopy)
+            {
+                if (string.IsNullOrWhiteSpace(r.Stat) || string.IsNullOrWhiteSpace(r.CountsAs))
+                    throw new ArgumentException("fx_aliases stat and counts_as must be non-empty", nameof(aliases));
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_aliases {r.Stat}: non-finite scale", nameof(aliases));
+            }
         if (perAttrCopy is not null)
             foreach (var r in perAttrCopy)
             {
+                if (string.IsNullOrWhiteSpace(r.Stat) || string.IsNullOrWhiteSpace(r.CountsAs))
+                    throw new ArgumentException("fx_per_attribute stat and counts_as must be non-empty", nameof(perAttribute));
+                if (r.Attribute is not ("strength" or "dexterity" or "intelligence"))
+                    throw new ArgumentException($"fx_per_attribute {r.Stat}: invalid attribute '{r.Attribute}'", nameof(perAttribute));
                 if (r.Every <= 0) throw new ArgumentException($"fx_per_attribute {r.Stat}: every must be positive", nameof(perAttribute));
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_per_attribute {r.Stat}: non-finite scale", nameof(perAttribute));
             }
         if (itemLocalCopy is not null)
             foreach (var r in itemLocalCopy)
+            {
+                if (string.IsNullOrWhiteSpace(r.Stat) || string.IsNullOrWhiteSpace(r.CountsAs))
+                    throw new ArgumentException("fx_item_local stat and counts_as must be non-empty", nameof(itemLocal));
+                if (r.Slot is not ("any" or "left_ring" or "right_ring"))
+                    throw new ArgumentException($"fx_item_local {r.Stat}: invalid slot '{r.Slot}'", nameof(itemLocal));
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_item_local {r.Stat}: non-finite scale", nameof(itemLocal));
+            }
+        if (auraEffectsCopy is not null)
+            foreach (var r in auraEffectsCopy)
+                if (string.IsNullOrWhiteSpace(r.Family) || string.IsNullOrWhiteSpace(r.Stat))
+                    throw new ArgumentException("fx_aura_effects family and stat must be non-empty", nameof(auraEffects));
         if (skillStatsCopy is not null)
             foreach (var r in skillStatsCopy)
+            {
+                if (string.IsNullOrWhiteSpace(r.Stat) || string.IsNullOrWhiteSpace(r.Skill) || string.IsNullOrWhiteSpace(r.Gives))
+                    throw new ArgumentException("fx_skill_stats stat, skill, and gives must be non-empty", nameof(skillStats));
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_skill_stats {r.Stat}: non-finite scale", nameof(skillStats));
+            }
         if (areaMonsterCopy is not null)
             foreach (var r in areaMonsterCopy)
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_modifiers {r.Stat}: non-finite scale", nameof(areaMonsterStats));

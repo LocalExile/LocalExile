@@ -804,7 +804,7 @@ public sealed class MonsterModCatalog
         Stat.MaximumLifePctToAddAsMaximumEnergyShield, Stat.EnergyShieldDelayMinusPct,
         Stat.MaximumEnergyShieldPlusPct, Stat.EnergyShieldRechargeRatePlusPct,
         Stat.NumberOfAdditionalProjectiles, Stat.BaseSkillAreaOfEffectPlusPct,
-        Stat.ChanceToCrushOnHitPct,
+        Stat.ChanceToCrushOnHitPct, Stat.MaimBleedingEnemiesOnHitPct, Stat.MaimOnHitPctWithAtLeast3StacksOfCorruptedBlood,
         Stat.FireExposureOnHitMagnitude, Stat.ColdExposureOnHitMagnitude, Stat.LightningExposureOnHitMagnitude,
         Stat.BaseChanceToFreezePct, Stat.AlwaysIgnite, Stat.AlwaysShock, Stat.AlwaysStun,
         Stat.BaseStunThresholdReductionPlusPct, Stat.BaseStunDurationPlusPct,

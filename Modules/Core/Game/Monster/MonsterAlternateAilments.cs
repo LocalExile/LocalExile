@@ -323,28 +323,44 @@ public static partial class Game
             || player.Pools.LifeBasedHitThreshold == 0) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int critAvoid = critical ? Math.Max(0, Get(Stat.AvoidAilmentsPctFromCrit)) : 0;
+        var effects = m.Effects;
+        int Source(uint key) => ActorScale.Saturate((long)effects[key] + (settings.SourceStats?.Invoke(key) ?? 0));
+        if (Source(Stat.CannotInflictStatusAilments) != 0) return;
+        bool onCrit = critical && Get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+        bool secrets = onCrit && Source(SecretsOfSuffering) != 0;
+        int any = Source(AnyAlternateChance);
+        Func<uint, int>? raw = null;
         foreach (var a in AlternateAilments)
         {
             if (!a.OnPlayer) continue;
-            int chance = (settings.SourceStats is { } skill ? skill(a.Chance) + skill(AnyAlternateChance) : 0)
-                + m.Effects[a.Chance] + (a.WhenHit is uint whenHit ? Get(whenHit) : 0);
-            double damage = a.TakenCan is uint can && Get(can) != 0 ? taken.MinTotal : taken[a.Element].Min;
-            if (chance <= 0 || damage <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
-            int magnitude = AlternateMagnitude(a, damage, player.Pools.LifeBasedHitThreshold, AlternateEffectOnSelf(a, Get));
-            AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid);
+            bool sure = secrets || Source(a.Always) != 0 || onCrit && Source(a.OnCritical) != 0;
+            int chance = ActorScale.Saturate((long)Source(a.Chance) + any + (a.WhenHit is uint whenHit ? Get(whenHit) : 0));
+            if ((!sure && chance <= 0) || Source(a.Never) != 0 || Source(a.VirtualNever) != 0) continue;
+            raw ??= Source;
+            double damage = a.TakenCan is uint can && Get(can) != 0
+                ? taken.MinTotal : AlternateInflicting(a, taken, raw, critical);
+            if (damage <= 0 || !sure && !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
+            double asThough = Math.Max(0, 1 + Source(Stat.NonDamagingAilmentsAsThoughDamagePlusPctFinal) / 100d);
+            double threshold = player.Pools.LifeBasedHitThreshold
+                * (a.Threshold is uint stat ? Math.Max(0, 1 + Get(stat) / 100d) : 1);
+            int magnitude = AlternateMagnitude(a, damage * asThough, threshold,
+                AlternateEffectModifier(a, key => PanelStats.Of(key, raw), Get));
+            double duration = Math.Max(0, 1 + PanelStats.Of(a.VirtualDuration, raw) / 100d);
+            AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid, duration);
         }
     }
 
     // An alternate ailment on the player: its immunity, then the avoidance roll, then its duration on self.
     static void AlternateOnPlayerLocked(Player player, AlternateAilment a, double magnitude, double now, Func<uint, int> get,
-        Random random, int critAvoid = 0)
+        Random random, int critAvoid = 0, double durationFactor = 1)
     {
         if (!a.OnPlayer || magnitude <= 0 || AlternateImmune(a, get)
             || !MasteryMechanics.AllowsPlayerNonDamagingAilment(player, get, now)
             || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
             return;
         int reduction = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        double seconds = AlternateBaseSeconds * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
+        double seconds = AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get)
+            * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }

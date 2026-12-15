@@ -386,6 +386,23 @@ public static partial class Game
             return;
         }
         bool exposure = Array.IndexOf(ExposureBuffRows, row) >= 0;
+        if (row == WitheredBuffRow)
+        {
+            var recipient = PlayerStatValues(player);
+            if (recipient.GetValueOrDefault(Stat.ImmuneToWither) != 0) return;
+            if (holder is null)
+            {
+                int duration = recipient.GetValueOrDefault(Stat.SelfWitherDurationPlusPct);
+                if (duration <= -100) return;
+                seconds *= 1 + duration / 100d;
+            }
+            int effect = recipient.GetValueOrDefault(Stat.WitheredEffectOnSelfPlusPct);
+            if (effect != 0 && stats.TryGetValue(Stat.ChaosDamageTakenPlusPct, out int taken))
+                stats = new Dictionary<uint, int>(stats)
+                {
+                    [Stat.ChaosDamageTakenPlusPct] = ActorScale.Saturate((long)Math.Round(taken * Math.Max(0, 1 + effect / 100d))),
+                };
+        }
         var defence = isCurse || exposure ? PlayerStatValues(player) : null;
         if (canReflect && holder is null && caster != 0 && caster != player.Id && curse && !definition.Value.Mark && defence is not null
             && (defence.GetValueOrDefault(Stat.ReflectCurses) != 0

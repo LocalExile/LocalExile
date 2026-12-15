@@ -43,7 +43,17 @@ public static partial class Game
         int StageStat(uint key) => shot.SkillStats.GetValueOrDefault(key);
         double more = Math.Max(0, 1 + StageStat(Stat.VirulentArrowDamagePlusPctFinalPerStage) * (double)stages / 100);
         long pods = (long)stages + (stages == maxStages ? StageStat(Stat.VirulentArrowAdditionalSporesAtMaxStages) : 0);
-        return shot.ScaleDamage(more) with { ScourgePods = (int)Math.Clamp(pods, 0, 256) };
+        var released = shot.ScaleDamage(more) with { ScourgePods = (int)Math.Clamp(pods, 0, 256) };
+        long poison = (long)StageStat(Stat.VirulentArrowChanceToPoisonPctPerStage) * stages;
+        if (poison == 0) return released;
+        // Capture the paid stages once. Thorns inherit this shot without mutating the equipped skill.
+        return released with
+        {
+            SkillStats = new Dictionary<uint, int>(released.SkillStats)
+            {
+                [Stat.BaseChanceToPoisonOnHitPct] = ActorScale.Saturate(StageStat(Stat.BaseChanceToPoisonOnHitPct) + poison),
+            },
+        };
     }
 
     sealed class ScourgeChannel(SupportedGem source, ushort skill, int generation, int action,

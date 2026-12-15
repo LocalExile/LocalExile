@@ -52,7 +52,7 @@ public static partial class Game
                 && Sum(Stat.IntimidateOnHitChanceWithAttacksWhileAtMaximumEnduranceChargesPct) is int intimidateChance and > 0
                 && IsAtMaximumCharges(player, ChargeType.Endurance, playerStats)
                 && RandomRolls.Chance(intimidateChance, 100, random))
-                ApplyIntimidateLocked(target, now, now + HitDebuffSeconds,
+                ApplyIntimidateLocked(target, now, now + HitDebuffSeconds / target.RecipientDebuffRate,
                     Sum(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Sum);
         }
 
@@ -303,6 +303,43 @@ public static partial class Game
                 && (Supports.Of(effect)?.Types.Contains(32) == true || supports.Any(s => s.Effect.Added.Contains(32))))
                 duration += trap;
             Add(SkillDurationModifiers.IncreasedDuration, duration);
+            if (IsChannelledScourgeArrow(effect))
+            {
+                Add(Stat.VirulentArrowAdditionalSporesAtMaxStages, raw.GetValueOrDefault(Stat.VirulentArrowAdditionalSporesAtMaxStages));
+                Add(Stat.VirulentArrowChanceToPoisonPctPerStage, raw.GetValueOrDefault(Stat.VirulentArrowChanceToPoisonPctPerStage));
+            }
+            if (skills.IsAttack(effect))
+            {
+                Add(Stat.DamageOverTimePlusPct, Read(Stat.DamageOverTimePlusPctWithAttackSkills));
+                if (skills.IsArea(effect))
+                    Add(Stat.AccuracyRatingPlusPct, Read(Stat.AreaSkillAccuracyRatingPlusPct));
+                if (skills.IsChannelled(effect))
+                {
+                    Add(Stat.AttackSpeedPlusPct, Read(Stat.AttackSpeedPlusPctWithChannellingSkills));
+                    Add(Stat.AttackDamagePlusPct, Read(Stat.AttackDamagePlusPctWithChannellingSkills));
+                }
+            }
+            if (Read(Stat.CriticalStrikeMultiplierPlusWithHeraldSkills) is long herald and not 0
+                && skills.EffectId(effect) is { } heraldId && IsHeraldAura(heraldId))
+                Add(Stat.BaseCriticalStrikeMultiplierPlus, herald);
+            if (Read(Stat.NonProjectileChainingLightningSkillAdditionalChains) is long chains and not 0
+                && skills.HasType(effect, "Lightning") && skills.HasType(effect, "Chains") && !skills.IsProjectile(effect))
+                Add(Stat.NumberOfChains, chains);
+            if (skills.RequiresShield(effect))
+            {
+                long perBlock = Read(Stat.DamagePlusPctWithShieldSkillsPer2PctAttackBlock);
+                int block = Math.Max(0, Math.Min(player.Pools.BlockChance, player.Pools.BlockChanceMax));
+                Add(Stat.DamagePlusPct, Read(Stat.DamagePlusPctWithShieldSkills) + perBlock * (block / 2));
+            }
+            if (Read(Stat.ScorchOnCriticalStrikeWithFireSkills) != 0 && skills.HasType(effect, "Fire"))
+                own[Stat.ScorchOnCriticalStrike] = 1;
+            if (Read(Stat.FrostburnOnCriticalStrikeWithColdSkills) != 0 && skills.HasType(effect, "Cold"))
+                own[Stat.FrostburnOnCriticalStrike] = 1;
+            if (Read(Stat.SapOnCriticalStrikeWithLightningSkills) != 0 && skills.HasType(effect, "Lightning"))
+                own[Stat.SapOnCriticalStrike] = 1;
+            if (Read(Stat.ArcanistBrandUnnerveOnHit) != 0 && skills.IsSpell(effect)
+                && supports.Any(s => s.Effect.Id == ArcanistBrandSupportEffect))
+                Add(Stat.ChanceToUnnerveOnHitWithSpellsPct, 100);
             if (Read(Stat.LinkSkillCostLifeInsteadOfMana) != 0 && skills.HasType(effect, "Link"))
                 own[Stat.SkillCostLifeInsteadOfMana] = 1;
             if (Read(Stat.TriggeredSpellSpellDamagePlusPct) is long triggered and not 0 && skills.IsSpell(effect)
