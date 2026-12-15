@@ -269,11 +269,13 @@ public static partial class Game
         int chance = gem.Stats.GetValueOrDefault(Stat.TriggerOnBlockPctChance, 100);
         if (chance <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return false;
 
-        var offhand = ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault();
-        int quality = Math.Max(1, (int)(offhand?.Item.Quality ?? 0));
+        if (gem.WornGrant is not { } grant) return false;
+        var shield = ItemsOf(player).EquipmentSnapshot().FirstOrDefault(entry => entry.Item.Id == grant.Host).Item;
+        if (shield is null) return false;
+        int quality = shield.Item.Quality;
         int minPerQ = Math.Max(1, gem.Stats.GetValueOrDefault(Stat.SpellMinimumBasePhysicalDamagePerShieldQuality, 20));
         int maxPerQ = Math.Max(minPerQ, gem.Stats.GetValueOrDefault(Stat.SpellMaximumBasePhysicalDamagePerShieldQuality, 30));
-        int physMin = (int)Math.Clamp((long)minPerQ * quality, 1L, int.MaxValue);
+        int physMin = (int)Math.Clamp((long)minPerQ * quality, 0L, int.MaxValue);
         int physMax = (int)Math.Clamp((long)maxPerQ * quality, physMin, int.MaxValue);
 
         var playerStats = CharacterPlayerStats(player);
@@ -309,6 +311,7 @@ public static partial class Game
             player.Area?.Buffs.Clear(player.Id, ShatteredShieldBuffRow, player.Id);
             return;
         }
+        StatsChangeAt(state.ShatteredUntil, () => AreaTime(player));
         stats[Stat.CannotBlockAttacks] = 1;
         stats[Stat.CannotBlockSpells] = 1;
         stats[Stat.GainNoDefencesFromEquippedShield] = 1;

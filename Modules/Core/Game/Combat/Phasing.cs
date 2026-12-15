@@ -67,14 +67,18 @@ public static partial class Game
 
     static Buff PhasingBuff(Player player, double? seconds) =>
         new(PhasingBuffRow, player.Id, U68: seconds is { } s ? Buff.Seconds(s) : null,
-            Visual: seconds is null ? PhasingVisual(player) : PhasingVisualRow);
+            Visual: seconds is null ? PhasingVisual(player) : PhasingArtVisual(player));
+
+    // raider_phasing_buff's row, or the row a worn phasing ring gives the buff (BuffArtVisual).
+    static ushort PhasingArtVisual(Player player) =>
+        BuffArtVisual(player, "phasing_buff", Stat.VirtualPhasingArtVariation) ?? PhasingVisualRow;
 
     // Phasing from a flask (a Quartz Flask's phase_through_objects) wears the flask's effect, phase.epk: the flask effect
     // cosmetic on the cell of a flask that grants it now (running, or one of Mageblood's) replaces it, and Invisible
     // Flask Effect hides it (FlaskEffectVisual).
     static ushort PhasingVisual(Player player)
     {
-        if (!player.Phasing) return PhasingVisualRow;
+        if (!player.Phasing) return PhasingArtVisual(player);
         var items = ItemsFor(player);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(f => f.X).ToList();
         bool allowUtility = !UtilityFlasksDisabled(player);
@@ -85,8 +89,8 @@ public static partial class Game
             if (allowUtility && (player.UtilityFlaskEffects.Of(flask.Id) is not null || permanent.Contains(flask))
                 && items.ByHash(flask.Item.TypeHash) is { } type
                 && items.UtilityFlaskOf(type) is { } utility && UtilityFlasks.Phasing(utility.Stats))
-                return FlaskEffectVisual(player, flask.X) ?? PhasingVisualRow;
-        return PhasingVisualRow;
+                return FlaskEffectVisual(player, flask.X) ?? PhasingArtVisual(player);
+        return PhasingArtVisual(player);
     }
 
     /// <summary>The Phasing Buff (BuffDefinitions "phasing_buff") and the virtual stat the client's pathfinder reads. The

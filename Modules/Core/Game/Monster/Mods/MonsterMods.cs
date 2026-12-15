@@ -926,6 +926,17 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, LeechRecoveryState> MonsterLifeLeeches = new();
+    static readonly RuleTable<SpawnedMonster, object> MonsterExecutionerLimits = new();
+
+    internal static void SetMonsterExecutionerLimited(SpawnedMonster monster, bool limited)
+    {
+        if (limited) MonsterExecutionerLimits.GetOrCreateValue(monster);
+        else MonsterExecutionerLimits.Remove(monster);
+    }
+
+    // The aura limits recovery to half of the pool, but it cannot take away resources already above that limit.
+    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum) =>
+        MonsterExecutionerLimits.TryGetValue(monster, out _) ? Math.Max(current, maximum / 2) : maximum;
 
     static readonly string[] s_monsterLeechAmountInputs = ["damage", "any_pm", "phys_atk", "phys_atk_pm", "phys", "phys_pm", "ele", "ele_pm"];
 
@@ -1077,11 +1088,14 @@ public static partial class Game
             if (windows.Count == 0) EnemyRegenWindows.Remove(m);
         }
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
+        uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+        if (m.Life >= ceiling) { m.Regen = 0; return; }
         double total = m.Regen + recovery + periodicRecovery + spreadRecovery + leechRecovery;
         uint whole = (uint)Math.Truncate(total);
         m.Regen = total - whole;
         if (whole == 0) return;
-        m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + whole);
+        m.Life = (uint)Math.Min(ceiling, (long)m.Life + whole);
+        if (m.Life == ceiling) m.Regen = 0;
         changed.Add((id, m.Life));
     }
 }

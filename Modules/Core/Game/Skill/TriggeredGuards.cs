@@ -24,6 +24,36 @@ public static partial class Game
         public SupportedGem? Gem;
         public ProjectileSession? Session;
     }
+    sealed class StolenMagmaBarrier(int epoch, double until, int percent, int capacity)
+    {
+        public readonly int Epoch = epoch;
+        public readonly double Until = until;
+        public readonly int Percent = percent;
+        public int Remaining = capacity;
+    }
+
+    static readonly RuleTable<Player, StolenMagmaBarrier> StolenMagmaBarriers = new();
+    const int StolenMagmaBarrierEffect = 12176; // ArchnemesisBubbleShieldPlayer
+
+    internal static void GrantStolenMagmaBarrier(Player player, double now)
+    {
+        var skills = SkillsFor(player);
+        int level = skills.MonsterEffectLevel(StolenMagmaBarrierEffect, player.Pools.Level);
+        var stats = skills.EffectStats(StolenMagmaBarrierEffect, level).ToDictionary(s => s.Item1, s => s.Item2);
+        int percent = Math.Clamp(stats.GetValueOrDefault(Stat.QuickGuardDamageAbsorbedPct), 0, 100);
+        int capacity = stats.GetValueOrDefault(Stat.QuickGuardDamageAbsorbLimit);
+        int milliseconds = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        if (percent > 0 && capacity > 0 && milliseconds > 0)
+            StolenMagmaBarriers.AddOrUpdate(player, new(player.ProjectileEpoch, now + milliseconds / 1000.0, percent, capacity));
+    }
+
+    static StolenMagmaBarrier? ActiveStolenMagmaBarrier(Player player, double now) =>
+        StolenMagmaBarriers.TryGetValue(player, out var barrier) && barrier.Epoch == player.ProjectileEpoch
+            && barrier.Until > now && barrier.Remaining > 0 ? barrier : null;
+
+    internal static double StolenMagmaBarrierUntil(Player player, double now) => ActiveStolenMagmaBarrier(player, now)?.Until ?? 0;
+    internal static void ClearStolenMagmaBarrier(Player player) => StolenMagmaBarriers.Remove(player);
+
     const string VaalMoltenShellEffect = "VaalMoltenShell";
     const string ArcaneCloakEffect = "ArcaneCloak";
     internal static readonly Store<Player, TriggeredGuard> TriggeredGuards = new();
@@ -570,29 +600,48 @@ public static partial class Game
             ? ((int)(physical * guard.Physical), (int)(other * guard.Elemental), chaos)
             : (physical, other, chaos);
 
-    internal static DamageTakenWindow GuardDamageOverTime(Player player, DamageType type) =>
-        type != DamageType.Chaos && TriggeredGuards.TryGetValue(player, out var guard) && TriggeredGuardCurrent(player, guard)
+    internal static DamageTakenWindow GuardDamageOverTime(Player player, DamageType type)
+    {
+        DamageTakenWindow window = type != DamageType.Chaos && TriggeredGuards.TryGetValue(player, out var guard)
+            && TriggeredGuardCurrent(player, guard)
             ? type == DamageType.Physical ? guard.PhysicalDamageWindow : guard.ElementalDamageWindow
             : default;
+        return window.WithAdditional(LunarisRebuffDamageWindow(player, type));
+    }
 
     static (int Physical, int Other, int Chaos) AbsorbTriggeredGuardHit(Player player,
         int physical, int other, int chaos, double at)
     {
-        if (CurrentTriggeredGuard(player, at, advancePulse: true) is not { Until: > 0 } guard) return (physical, other, chaos);
-        int Absorb(int damage)
+        if (CurrentTriggeredGuard(player, at, advancePulse: true) is { Until: > 0 } guard)
         {
-            int absorbed = (int)Math.Min(guard.Remaining, (long)damage * guard.Percent / 100);
-            guard.Remaining -= absorbed;
-            guard.Absorbed += absorbed;
-            if (guard.NextPulseAt > 0) guard.AbsorbedSincePulse += absorbed;
-            return damage - absorbed;
+            int Absorb(int damage)
+            {
+                int absorbed = GuardAbsorbed(ref guard.Remaining, guard.Percent, damage);
+                guard.Absorbed += absorbed;
+                if (guard.NextPulseAt > 0) guard.AbsorbedSincePulse += absorbed;
+                return damage - absorbed;
+            }
+            physical = Absorb(physical); other = Absorb(other); chaos = Absorb(chaos);
+            if (guard.Percent > 0)
+            {
+                if (guard.Remaining == 0) EndTriggeredGuard(player, guard, at);
+                else PresentTriggeredGuard(player, at);
+            }
         }
-        physical = Absorb(physical); other = Absorb(other); chaos = Absorb(chaos);
-        if (guard.Percent > 0)
+        if (ActiveStolenMagmaBarrier(player, at) is { } barrier)
         {
-            if (guard.Remaining == 0) EndTriggeredGuard(player, guard, at);
-            else PresentTriggeredGuard(player, at);
+            physical -= GuardAbsorbed(ref barrier.Remaining, barrier.Percent, physical);
+            other -= GuardAbsorbed(ref barrier.Remaining, barrier.Percent, other);
+            chaos -= GuardAbsorbed(ref barrier.Remaining, barrier.Percent, chaos);
+            if (barrier.Remaining == 0) ClearStolenMagmaBarrier(player);
         }
         return (physical, other, chaos);
+    }
+
+    static int GuardAbsorbed(ref int remaining, int percent, int damage)
+    {
+        int absorbed = (int)Math.Min(remaining, (long)damage * percent / 100);
+        remaining -= absorbed;
+        return absorbed;
     }
 }

@@ -109,7 +109,8 @@ Skill Gem Effect's, and the character's): `virtual_skill_surge_type_override` �
 66, the Cordycep bow 82); `virtual_ignite_visual_override` (the Demonic gloves 28, else `ignite_art_variation`), and
 the same shape for shock (11, 14, 15), chill (2, 4, 6, 7, 8), freeze (3, 5, 6, 7), poison (2, 3) and bleed (3);
 `virtual_mine_art_variation`, `virtual_ancestral_call_art_variation`, `virtual_triggered_summon_spider_variation`;
-the rings' `virtual_onslaught_…` (2, 1), `virtual_arcane_surge_…` and `virtual_fortify_art_variation`;
+the rings' `virtual_onslaught_…` (2, 1), `virtual_arcane_surge_…`, `virtual_fortify_…` and
+`virtual_phasing_art_variation`;
 `mtx_has_chest_effect`, `level_up_sound_disabled`, `virtual_has_item_drop_visual_replacement_stat`,
 `virtual_mtx_breach_art_variation`, `virtual_covered_in_ash_art_variation`, and `is_floating` ←
 `mtx_cosmic_armour_flying_player`. They are sent as the calculators give them; none was looked at on screen.
@@ -257,13 +258,11 @@ Hideout Armour Mannequins open `S→C 0x7b` kind `0x47` (`CosmeticsEquipScreen`)
   its handling not yet).
 - Derived stats (§3). An ailment's or a buff's art also needs its buff to name the BuffVisuals row, as the charges'
   do: the ignite, poison and bleed the player causes (`AilmentArtVisual`, the art of the skill that last worked out its
-  ailments) and the player's Onslaught and Fortification (`BuffArtVisual`) do. Seen live 2026-11-12: a Mystic Burning
-  Arrow Effect's ignite burning teal on a monster; the others are sent the same way and were not looked at. The server
-  has no shock, chill, freeze or Arcane Surge buff of its own to restyle yet. Not sent: `show_phasing_visual` /
-  `virtual_phasing_art_variation` (`mtx_sunprism_phasing_ring`), and everything that needs state the server does not
-  count yet: the
-  `track_*` flags (kills, hits taken, blocks, skills used, Vaal souls), the kill-streak, hit-streak and kill-counter
-  stacks, the Druidic gloves' charge intensity, and floating at 25 kill-streak stacks.
+  ailments) and the player's Onslaught, Fortification and Phasing (`BuffArtVisual`) do. Seen live 2026-11-12: a
+  Mystic Burning Arrow Effect's ignite burning teal on a monster; the others are sent the same way and were not looked
+  at. The server has no shock, chill, freeze or Arcane Surge buff of its own to restyle yet. Not sent: `show_phasing_visual`, and
+  everything that needs state the server does not count yet: the `track_*` flags (kills, hits taken,
+  blocks, skills used, Vaal souls), the kill-streak, hit-streak and kill-counter stacks, the Druidic gloves' charge intensity, and floating at 25 kill-streak stacks.
 - Morphs without files: the Marionette's Revenge skins (31 to 34; no cosmetic gives their stat), the Ashbringer
   Wyvern (35), the polymorph wands and the pet morphs, whose numbers come from stats the server does not set.
 - The Portal slot's two extra choices (`MicrotransactionSlotAdditionalDefaultOptions`: one random effect for every
