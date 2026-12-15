@@ -113,6 +113,7 @@ public static partial class Game
                 GameEvents.RunMonsterHitTaken(new(player, source.ObjectId, source, shifted, hitTaken, report.Damage, blocked, now));
             if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
             RecordHardcoreDeath(player);
+            if (blocked && player.PlayerLife > 0) TriggerShieldShatterOnBlockLocked(player, now);
             hit = new(dealt, mitigation, player.PlayerLife, player.PlayerMana, manaBefore,
                 blocked, blockChance, suppressed, suppression, recouped);
             return true;
