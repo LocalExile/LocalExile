@@ -870,6 +870,11 @@ public sealed class MonsterElementalAilments
 
     public bool Grace { get; set; }
 
+    // Monsters supply raw modifiers. Combine them with the same signs as the player duration stats.
+    internal static int DurationReduction(Func<uint, int> target, uint specific) =>
+        ActorScale.Saturate((long)target(specific) + target(Stat.SelfElementalStatusDurationMinusPct)
+            - target(Stat.BaseAllAilmentDurationOnSelfPlusPct));
+
     Effect? Apply(Effect effect, Func<uint, int> attacker, Func<uint, int> target, HitRules rules = default)
     {
         if (Grace) return null;
@@ -881,7 +886,7 @@ public sealed class MonsterElementalAilments
         {
             double baseSec = seconds;
             int attInc = attacker(Stats[(int)kind].Duration.Value);
-            int selfMinus = target(Stats[(int)kind].SelfDuration.Value);
+            int selfMinus = DurationReduction(target, Stats[(int)kind].SelfDuration.Value);
             seconds = baseSec * Math.Max(0, 1 + (attInc - (double)selfMinus + (double)freezeBuildupDurationIncrease * buildup) / 100);
             if (Quantities.HasOverrides)
                 seconds = Quantities.OfDouble("ailment_scaled_duration", seconds, ScaledDurationInputs, [baseSec, attInc, selfMinus, freezeBuildupDurationIncrease, buildup]);
@@ -907,7 +912,8 @@ public sealed class MonsterElementalAilments
             effect = effect with { FreezeDamageTakenPct = rules.Freeze.DamageTakenPct };
             if (rules.Freeze.ThawChillMagnitude > 0 && !CannotInflict("chill", attacker) && !Immune(Kind.Chill, target))
             {
-                int chillInc = attacker(Stat.VirtualChillDurationPlusPct), chillSelf = target(Stat.BaseSelfChillDurationMinusPct);
+                int chillInc = attacker(Stat.VirtualChillDurationPlusPct);
+                int chillSelf = DurationReduction(target, Stat.BaseSelfChillDurationMinusPct);
                 double thawSec = ChillBaseSeconds * Math.Max(0, 1 + (chillInc - (double)chillSelf) / 100);
                 if (Quantities.HasOverrides) thawSec = Quantities.OfDouble("ailment_thaw_chill_duration", thawSec, ThawChillInputs, [chillInc, chillSelf]);
                 effect = effect with
