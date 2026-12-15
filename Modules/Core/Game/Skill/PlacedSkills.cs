@@ -1057,6 +1057,7 @@ public static partial class Game
         if (first is null) return;
         first.DetonateAt = now;
         first.Chain = 0;
+        first.Sequence = ++player.Placed.Sequences;
         player.Placed.Chain = 1;
         player.Placed.TriggeredInChain = 0;
         player.Placed.NextChain = now;
@@ -1077,6 +1078,8 @@ public static partial class Game
         foreach (var mine in player.Placed.All.Values)
         {
             if (!MineReadyForSequence(mine, now)) continue;
+            // Tremor Rod: a mine that this sequence set off and that has armed again waits for the next use of Detonate Mines.
+            if (mine.ExtraUsesTaken > 0 && mine.Sequence == source.Sequence) continue;
             long distance = MineDistanceSquared(PlacedPosition(mine, now), sourceAt);
             if (distance > nearest || distance > radiusSquared
                 || (distance == nearest && next is not null && !EarlierMine(mine, next))) continue;
@@ -1087,6 +1090,7 @@ public static partial class Game
         }
         if (next is null) return null;
         next.Chain = source.Chain + 1;
+        next.Sequence = source.Sequence;
         double delay = 0;
         if (GolemStat(next.Own, Stat.MineDetonatesInstantly) == 0)
         {
@@ -1159,7 +1163,9 @@ public static partial class Game
                 PlacedActionRecords(bytes, placed.Id, placed.At, placed.At, arm, 0xffff, player.MonsterOrderFlags);
             return;
         }
-        placed.Landed = true;
+        // A mine set off in the air arms again after it has landed: its landing is shown now, the arming when that starts.
+        if (placed.Mine && placed.ExtraUsesTaken > 0 && now < placed.Armed) placed.Rearmed = true;
+        else placed.Landed = true;
         PlacedLandRecords(placed.Id, placed.At, bytes);
         if (placed.Mine) HinderNearbyOnMineLandLocked(player, placed, now);
     }
@@ -2638,7 +2644,8 @@ public static partial class Game
                     OnPlacedTriggerArcaneSurgeLocked(player, placed.Mine, placed.Mine ? enemyForCharges : triggeredByEnemy, now, ownerStats ?? PlayerStatValues(player));
                     // A repeated mine release keeps the original chain position and does not roll again.
                     // A Vaal proxy has one paid release. Do not award another detonation or rearm an empty device.
-                    // A chance to detonate twice adds nothing to a mine that always detonates an additional time.
+                    // A chance to detonate twice adds nothing to a mine that always detonates an additional time (poewiki, Tremor Rod:
+                    // Efficient Explosives' chance "has no effect with Tremor Rod").
                     if (chainDetonation && placed.ExtraUses == 0 && !releasePlaced.VaalPayloadUsed && RandomRolls.Chance(
                         PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)))
                     {

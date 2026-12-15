@@ -39,6 +39,8 @@ public sealed class PlacedSkills
         // Nonzero from the first successful repeat roll until this trap is retired.
         public double TrapRearmAt;
         public int Chain;
+        // The detonation sequence that set the mine off last (PlacedSkills.Sequences numbers them); it stays when the mine arms again.
+        public int Sequence;
         public double LandAt;
         public bool Landed = true;
         // How near a hostile monster sets a trap off, in cells (the Game module's TrapTriggerRadius).
@@ -58,6 +60,7 @@ public sealed class PlacedSkills
     public double NextChain;
     public int Chain;
     public int TriggeredInChain;
+    public int Sequences;
     public bool Dirty;
     public bool DetonationPublished;
     public static int Reserved(CharacterStats.Pools pools, IEnumerable<Placed> all, bool life) =>
