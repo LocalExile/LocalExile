@@ -82,9 +82,13 @@ public static partial class Game
         g.LastStep = Math.Max(oldLastStep, now);
         int Own(uint n) => GolemStat(g.Own, n);
         int Player(uint n) => GolemStat(g.Player, n);
+        var inheritedShield = NecromanticShieldStats(player, g.Player);
         double regen = (g.Definition.IsGolem ? g.Definition.Kind == "Stone" ? .02 : .01 : 0) +
             (Player(Stat.MinionLifeRegenerationRatePerMinutePct) + Own(Stat.MinionLifeRegenerationRatePerMinutePct)
                 + GolemStat(g.Auras, Stat.LifeRegenerationRatePerMinutePct)
+                + (inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) ?? 0)
+                + (FlaskRecovery.LowLife(m.Life, m.MaxLife)
+                    ? inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) ?? 0 : 0)
                 + (g.Definition.IsGolem ? Player(Stat.GolemLifeRegenerationPerMinutePct) : 0)) / 6000.0;
         int RecoveryStat(uint stat) => m.Effects[stat];
         if (g.Definition.Kind == "AnimatedGuardian")
