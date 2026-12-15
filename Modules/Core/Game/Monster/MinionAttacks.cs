@@ -232,6 +232,7 @@ public static partial class Game
         if (supported is not null && beast is not null)
         {
             ailmentFactor = MinionTacticsDamage(player, beast, id, t, now);
+            ailmentFactor *= 1 + .04 * BeastChargeCount(player, id, m, now, ChargeType.Frenzy);
             int powerCharges = BeastChargeCount(player, id, m, now, ChargeType.Power);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
