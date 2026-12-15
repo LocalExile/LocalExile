@@ -2709,9 +2709,7 @@ public static partial class Game
         };
         if (type == DamageType.Physical) return modifier;
         if (type == DamageType.Chaos && player.Pools.ZeroChaosResistance) return 0;
-        int total = modifier + ResistancePenalty(player) + PlayerScorchedResistance(player, type);
-        if (player.Pools.HalveColdAndLightningResistance && type is DamageType.Cold or DamageType.Lightning)
-            total /= 2;
+        int total = ActorScale.Saturate((long)modifier + ResistancePenalty(player) + PlayerScorchedResistance(player, type));
         if (type == DamageType.Chaos && player.StatSourcesCache?.Sources is { } sources)
         {
             int fire = sources.GetValueOrDefault(Stat.ChaosDamageResistancePctPer1PctFireResistance);
@@ -2726,7 +2724,9 @@ public static partial class Game
             int lightning = Math.Clamp(Resistance(player, DamageType.Lightning), 0, MaxResistance(player, DamageType.Lightning));
             total = ActorScale.Saturate((long)total + (long)perLightning * lightning);
         }
-        return total;
+        total = player.Pools.ResistanceModifiers.Apply(type, total);
+        return player.Pools.HalveColdAndLightningResistance && type is DamageType.Cold or DamageType.Lightning
+            ? total / 2 : total;
     }
 
     public static int DamageTakenResistance(Player player, DamageType type) =>

@@ -2676,7 +2676,6 @@ public static partial class Game
         {
             long flaskFire = utilityStats.Where(row => row.Stat == Stat.BaseFireDamageResistancePct).Sum(row => (long)row.Value);
             long fireOnly = (long)resistanceSources.GetValueOrDefault(Stat.BaseFireDamageResistancePct)
-                + resistanceSources.GetValueOrDefault(Stat.FireDamageResistancePlusPct)
                 + resistanceSources.GetValueOrDefault(Stat.FireAndChaosDamageResistancePct)
                 + flaskFire;
             // Dual-element modifiers already apply to their second element; share each only to the missing element.
@@ -2967,6 +2966,7 @@ public static partial class Game
                 ResistanceOvercap.Fixed(sources, Stat.LightningDamageResistanceIsPct)),
             ZeroElementalResistance = EquipmentInput(Stat.ZeroElementalResistance) != 0,
             ZeroChaosResistance = EquipmentInput(Stat.ZeroChaosResistance) != 0,
+            ResistanceModifiers = ResistanceOvercap.Modifiers(resistanceSources),
             IgnoreLightningResistance = EquipmentInput(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
             ImmuneToAllyBuffAuras = EquipmentInput(Stat.ImmuneToAllyBuffAuras) != 0,
             BuffAurasDoNotReachAllies = EquipmentInput(Stat.BuffAurasDontAffectAllies) != 0,
@@ -3027,7 +3027,6 @@ public static partial class Game
         int shieldElementalRes = weapons.Shield ? Get(Stat.ResistAllElementsPlusPctWhileHoldingShield) : 0;
         // The item tables also spell resistances without the base_ prefix (The Annihilating Light's -70% elemental,
         // the Cowl uniques' reduced single resistances); both spellings are the same character stat.
-        int elementalRes = Get(Stat.ElementalDamageResistancePlusPct);
         // The game's block stats are conditional on the equipped weapons:
         // - dual_wield_or_shield_block_%: dual wielding or a shield;
         // - block_while_dual_wielding_% / _claws: dual wielding (the latter with two claws);
@@ -3208,12 +3207,12 @@ public static partial class Game
             DoubleBodyArmour: Get(Stat.DamageReductionRatingFromBodyArmourDoubled) != 0,
             NoBodyArmour: Get(Stat.GainNoArmourFromBodyArmour) != 0,
             MeleePhysicalDamagePct: Get(Stat.MeleePhysicalDamagePlusPct),
-            FireResistance: allRes + shieldElementalRes + Get(Stat.BaseFireDamageResistancePct) + Get(Stat.FireDamageResistancePlusPct) + elementalRes
+            FireResistance: allRes + shieldElementalRes + Get(Stat.BaseFireDamageResistancePct)
                 + fireColdRes + fireLightningRes + fireChaosRes,
-            ColdResistance: allRes + shieldElementalRes + Get(Stat.BaseColdDamageResistancePct) + Get(Stat.ColdDamageResistancePlusPct) + elementalRes
+            ColdResistance: allRes + shieldElementalRes + Get(Stat.BaseColdDamageResistancePct)
                 + pairRes + fireColdRes + coldChaosRes,
-            LightningResistance: allRes + shieldElementalRes + Get(Stat.BaseLightningDamageResistancePct) + Get(Stat.LightningDamageResistancePlusPct)
-                + elementalRes + pairRes + fireLightningRes + lightningChaosRes,
+            LightningResistance: allRes + shieldElementalRes + Get(Stat.BaseLightningDamageResistancePct)
+                + pairRes + fireLightningRes + lightningChaosRes,
             ChaosResistance: Get(Stat.BaseChaosDamageResistancePct) + fireChaosRes + coldChaosRes + lightningChaosRes,
             FireMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumFireDamageResistancePct),
             ColdMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumColdDamageResistancePct),

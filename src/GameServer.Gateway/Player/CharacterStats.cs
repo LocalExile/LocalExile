@@ -16,6 +16,24 @@ using GameServer.Core;
 /// </summary>
 public static class CharacterStats
 {
+    public readonly record struct ResistanceScaling(int Fire, int Cold, int Lightning, int Chaos, bool DoubleChaos)
+    {
+        public int Apply(DamageType type, int raw)
+        {
+            int increase = type switch
+            {
+                DamageType.Fire => Fire,
+                DamageType.Cold => Cold,
+                DamageType.Lightning => Lightning,
+                DamageType.Chaos => Chaos,
+                _ => 0,
+            };
+            int more = type == DamageType.Chaos && DoubleChaos ? 2 : 1;
+            if (increase == 0 && more == 1) return raw;
+            return (int)Math.Clamp((decimal)raw * Math.Max(0L, 100L + increase) * more / 100m, int.MinValue, int.MaxValue);
+        }
+    }
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadGameData()
     {
@@ -75,6 +93,7 @@ public static class CharacterStats
         public (int? Fire, int? Cold, int? Lightning) FixedElementalResistances { get; init; }
         public bool ZeroElementalResistance { get; init; }
         public bool ZeroChaosResistance { get; init; }
+        public ResistanceScaling ResistanceModifiers { get; init; }
         public bool IgnoreLightningResistance { get; init; }
         public int ChaosResistancePerLightningResistance { get; init; }
         public bool ImmuneToAllyBuffAuras { get; init; }
