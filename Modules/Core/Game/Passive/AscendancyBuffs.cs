@@ -764,7 +764,7 @@ public static partial class Game
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable || m.EntranceGrace) continue;
             if (Dist(here, m.Walk.Position(now)) > WitheringPresenceRadius) continue;
-            ApplyWitherStacksLocked(m, 1, seconds, playerStats.GetValueOrDefault, now, player.Id, rng);
+            ApplyWitherStacksLocked(m, 1, seconds, playerStats.GetValueOrDefault, now, player.Id, rng, applyResistances: true, reflectTo: player);
             withered++;
         }
         return withered;

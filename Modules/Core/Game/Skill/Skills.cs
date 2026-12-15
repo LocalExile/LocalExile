@@ -2223,12 +2223,18 @@ public static partial class Game
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
         }
         List<ushort> gone = [], added = [];
+        bool deferred = false;
         // Built at the send gate, as every full stat and Actor refresh is (SendPlayerStatSnapshot): the packet that is
         // written last is then the one built last, the own-aura records it depends on go with it, and a lockstep client
         // gets it as a world record of the player.
         await SendPlayerStatSnapshot(player, () =>
         {
             var skills = PlayerSkills(player);
+            if (player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)) && DeferMomentumChannelSkills(player))
+            {
+                deferred = true;
+                return VaalSoulRecordAtGate(player) is { } souls ? [souls] : [];
+            }
             gone = player.ClientSkillIds.Except(skills.Select(s => s.Id)).Order().ToList();
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
@@ -2247,6 +2253,11 @@ public static partial class Game
         }, "0x02bc player Actor: current skill stats");
         if (!CurrentGameRules) return;
         await SendNativeCooldownRefresh(player);
+        if (deferred)
+        {
+            await SendModelIfHandsChanged(player);
+            return;
+        }
         // The skill list above replaces every skill record, and the client's replacement refreshes an existing zero-rate
         // cooldown entry (0x141ef1573): a guard's held entry would start counting again while its buff runs (issue #1127,
         // seen on movement, which refreshes the conditional item stats). Re-publish the held rate-0 entry behind the list

@@ -27,6 +27,7 @@ public sealed class UniqueBeltsModule : IModule
         GameEvents.TransientClosing.Add(module.Manifest.Id, ClearStolenAuras);
         GameEvents.PlayerHitMonster.Add(module.Manifest.Id, OnPlayerHitMonster);
         GameEvents.MonsterHitPlayer.Add(module.Manifest.Id, OnMonsterHitPlayer);
+        GameEvents.PlayerHitEnergyShieldDepleted.Add(module.Manifest.Id, OnPlayerHitEnergyShieldDepleted);
         module.Lifetime.Own(new Unhook(ClearAllStolenAuras));
     }
 

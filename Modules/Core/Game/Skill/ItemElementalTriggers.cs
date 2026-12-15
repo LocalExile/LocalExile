@@ -407,6 +407,8 @@ public static partial class Game
         if (effectId == FireBurstOnHitEffect)
             basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
 
+        // Death Walk is a spell trigger, but its native corpse-life hit is secondary damage.
+        bool spellDamage = effectId != DeathWalkEffect;
         if (!basePacket.IsZero)
         {
             int radius = SkillRadius(player, baseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
@@ -416,14 +418,14 @@ public static partial class Game
                 .Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
             var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types);
+                spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage);
             if (!packet.IsZero)
             {
                 var rng = AreaRng(player);
-                var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
+                var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: spellDamage,
                     elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
                 var mods = HitResistMods(playerStats, gem.Stats);
-                var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
+                var penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
@@ -450,6 +452,29 @@ public static partial class Game
                         || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                         || !MonsterPresent(player, id, monster))
                         continue;
+                    if (!spellDamage)
+                    {
+                        var rolled = HitRollModifiers.ApplyStrikeDamage(hitRolls.RollBeforeDamageMultiplier(packet, rng), false, playerStats);
+                        var (amount, _, resistedHit, rules) = ResolveMonsterHit(monster, rolled, false, false, now, mods,
+                            PenetrationAgainst(player, id, now, penetration), hitRolls.InvertsResistance(rng), rng,
+                            trapOrMine: false, spell: false);
+                        int chaos = MonsterHitChaosDamage(monster, resistedHit, false, now, amount, rules);
+                        if (ApplyTypedMonsterHitLocked(player, monster, amount, chaos, playerStats: playerStats,
+                            critical: false, breakdown: resistedHit) is not { } secondary) continue;
+                        if (secondary.Life > 0)
+                            CoverInAshOnHitLocked(monster, ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
+                                + gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct) + BurningAshChance(player, playerStats, now)), now, rng);
+                        if (secondary.StageStarts)
+                        {
+                            CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
+                            secondary = secondary with { StageStarts = false };
+                        }
+                        if (blindOnHit)
+                            InflictMonsterBlind(player, id, monster, now,
+                                (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
+                        CommitAcceptedHitLocked(player, id, monster, secondary, amount, now, effectId, playerKill: true, skill: gem.Stats);
+                        continue;
+                    }
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                         baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
                         out bool critical, out var resisted) is not { } accepted)
@@ -462,6 +487,8 @@ public static partial class Game
                     if (blindOnHit)
                         InflictMonsterBlind(player, id, monster, now,
                             (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
+                    if (accepted.Life == 0 && damage > 0 && ignite.CanIgnite(resisted))
+                        KillIgnitedLocked(player, monster, ignite, critical, now, playerStats: playerStats, skillStats: gem.Stats);
                     if (accepted.Life > 0 && damage > 0 && ignite.CanIgnite(resisted))
                         IgniteOnHitLocked(session, id, monster, ignite, critical, now, default,
                             playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: gem.Stats);

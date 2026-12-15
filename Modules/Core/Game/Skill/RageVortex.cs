@@ -27,7 +27,7 @@ public static partial class Game
         int Own(uint key) => admitted.Stats.GetValueOrDefault(key);
         var inputs = RageStats.Inputs(player, stats.GetValueOrDefault);
         var rage = player.Rage.Read(now, inputs);
-        if (rage.Current < RageVortexMinimumRage) return false;
+        if (rage.Current < RageVortexMinimumRage || rage.Spendable <= 0) return false;
 
         int limit = Math.Max(1, Own(Stat.Of("rage_slash_maximum_vortices")));
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
@@ -51,7 +51,7 @@ public static partial class Game
         {
             int sacPct = Own(Stat.Of("rage_slash_sacrifice_rage_%"));
             if (sacPct <= 0) sacPct = 20;
-            int sacrificed = Math.Clamp((int)Math.Floor(rage.Current * sacPct / 100d), 1, rage.Current);
+            int sacrificed = Math.Clamp((int)Math.Floor(rage.Current * sacPct / 100d), 1, rage.Spendable);
             if (!player.Rage.Spend(sacrificed, now, inputs)) return false;
 
             int radiusStep = Own(Stat.Of("rage_slash_radius_+_per_amount_of_rage_sacrificed"));
@@ -238,7 +238,7 @@ public static partial class Game
                         var pStats = CharacterPlayerStats(Player);
                         var rInputs = RageStats.Inputs(Player, pStats.GetValueOrDefault);
                         var currentRage = Player.Rage.Read(atSec, rInputs);
-                        if (currentRage.Current <= 0)
+                        if (currentRage.Spendable <= 0)
                         {
                             RemoveRageVortex(storm);
                             return;
@@ -256,9 +256,9 @@ public static partial class Game
                             if (whole > 0)
                             {
                                 storm.DrainCarry -= whole;
-                                int spend = Math.Min(whole, currentRage.Current);
+                                int spend = Math.Min(whole, currentRage.Spendable);
                                 if (spend > 0) Player.Rage.Spend(spend, atSec, rInputs);
-                                if (Player.Rage.Read(atSec, rInputs).Current <= 0)
+                                if (Player.Rage.Read(atSec, rInputs).Spendable <= 0)
                                 {
                                     RemoveRageVortex(storm);
                                     return;

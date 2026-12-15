@@ -547,6 +547,15 @@ public static partial class Game
         }
     }
 
+    // The lethal damage recorded the ailments at death (CaptureLethalStateLocked) before this hit inflicted its own: the
+    // killing hit's shock and freeze count as well ("Shocked Enemies you Kill"), and a shatter below would clear them.
+    static void CountKillingHitAilmentsLocked(SpawnedMonster m, double now)
+    {
+        if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, now);
+        m.ShockedAtDeath |= m.Ailments.ShockedAtDeath(now);
+        m.FrozenAtDeath |= m.Ailments.FrozenAtDeath(now);
+    }
+
     static bool IsUnshockedLivingEnemy(SpawnedMonster monster, double now) =>
         monster is { Hostile: true, Dead: false, Life: > 0 } && monster.Ailments.Magnitude(Kind.Shock, now) <= 0;
 
@@ -1143,6 +1152,7 @@ public static partial class Game
         }
         if (m.Dead || m.Life == 0)
         {
+            CountKillingHitAilmentsLocked(m, now);
             if (owned) RecordKilledByCriticalStrike(m, critical);
             if (owned) GainInnervationLocked(player, m, skill, playerStats, now, sourceEffect);
             if (ownMeleeHit && m.Hostile
@@ -1245,7 +1255,7 @@ public static partial class Game
             + (preCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? witherAgainstCursed : 0)
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
         uint? witherSource = owned ? player.Id : null;
-        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned);
+        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned, reflectTo: owned ? player : null);
         if (playerHit) CorruptingFeverOnHitLocked(player, targetId, m, playerStats, now, random);
         int poisonStacksBefore = m.Poisons.Stacks(now);
         if (!spell && (ownHit ?? playerHit) && sourceEffect >= 0 && poisonStacksBefore > 0

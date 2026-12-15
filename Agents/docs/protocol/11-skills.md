@@ -3135,7 +3135,9 @@ hostiles' power; which code consumes the list was not traced, so the server's re
   warcry wave plays is not traced, so this choice is unverified.
   The same secondary-explosion damage, critical, on-hit and corpse helper is used by Infernal Cry's on-death fire
   explosion (which is not wave-delayed: it detonates at the marked monster's death time while the mark lasts), and by
-  other skill corpse explosions. The 0.22 s scan delay for chests and corpse loot is not modelled yet.
+  other skill corpse explosions. The 0.22 s scan delay is now modelled for corpse loot (`DropCorpseLoot`): the
+  corpse's flag is set when the wave reaches it, so a corpse consumed on the way drops nothing, and of overlapping
+  cries only the first to arrive rolls. The delay for chests is still not modelled.
 - Chests (`open_nearby_chests_on_warcry`): the quest chests the server has (the Twilight Strand support gem chest and
   the Mud Flats Rhoa Nests) open through the same core as walking up to them, which saves first.
 
