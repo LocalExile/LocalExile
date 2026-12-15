@@ -830,6 +830,7 @@ public static partial class Game
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
         ClearMinionAfflictionLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
+        SyncGuardianTyrantResistance(player, g, 0, now);
         player.Minions.StatRevision++;
         MarkPlayerStats(player, PlayerStatStep.Sources);
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
