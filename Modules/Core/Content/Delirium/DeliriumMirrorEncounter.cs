@@ -1077,18 +1077,63 @@ public sealed class DeliriumMirrorEncounter
         state.UnlockRewardTiles(state.Rewards.Length + state.MapCompletionRewardTypes);
     }
 
-    static readonly ConditionalWeakTable<ItemCatalog, string[]> ClusterJewelBases = [];
-    static readonly ConditionalWeakTable<ItemCatalog, string[]> DeliriumOrbBases = [];
+    static readonly ConditionalWeakTable<ItemCatalog, DropRevisionBases> ClusterJewelBases = [];
+    static readonly ConditionalWeakTable<ItemCatalog, DropRevisionBases> DeliriumOrbBases = [];
     static readonly ConditionalWeakTable<UniqueCatalog, UniqueCatalog.Definition[]> UniqueClusterJewels = [];
 
-    static string[] ClusterBases(Player player) => ClusterJewelBases.GetValue(ItemsFor(player),
-        catalog => [.. catalog.All.Where(t => t.Supported && t.Cluster is not null).Select(t => t.Id)]);
+    sealed class DropRevisionBases
+    {
+        sealed record Cached(long Revision, string[] Bases);
+        Cached? _cached;
+
+        public string[] At(long revision, Func<string[]> build)
+        {
+            var cached = Volatile.Read(ref _cached);
+            if (cached is not null && cached.Revision == revision) return cached.Bases;
+            var bases = build();
+            Volatile.Write(ref _cached, new Cached(revision, bases));
+            return bases;
+        }
+    }
+
+    static string[] ClusterBases(Player player) => CachedDropBases(ClusterJewelBases, ItemsFor(player), ClusterBasesOf);
 
     // No Delirium Orbs drop inside a delirious map (ESTIMATED: project tracker rule, no patch-note source). No client.db
     // mod carries map_delirium_no_delirium_orbs, so this gates on the delirious-map check instead of that stat.
-    static string[] OrbBases(Player player) => IsDeliriousMap(player) ? [] : DeliriumOrbBases.GetValue(ItemsFor(player),
-        catalog => [.. catalog.All.Where(t => t.Supported && DeliriumOrbs.Obtainable(t.Id))
-            .Select(t => t.Id)]);
+    static string[] OrbBases(Player player) => IsDeliriousMap(player) ? [] : CachedDropBases(DeliriumOrbBases, ItemsFor(player), OrbBasesOf);
+
+    static string[] CachedDropBases(ConditionalWeakTable<ItemCatalog, DropRevisionBases> cache, ItemCatalog catalog,
+        Func<ItemCatalog, DropDataProvider.Snapshot, string[]> build)
+    {
+        long revision = DropDataProvider.Default.Revision;
+        var snapshot = DropDataProvider.Default.Current;
+        return cache.GetValue(catalog, _ => new DropRevisionBases()).At(revision, () => build(catalog, snapshot));
+    }
+
+    static string[] ClusterBasesOf(ItemCatalog catalog, DropDataProvider.Snapshot snapshot)
+    {
+        var disabled = DisabledBaseIds(snapshot);
+        if (!snapshot.RewardPoolsOrEmpty.TryGetValue("delirium_cluster_jewels", out var rows))
+            return [.. catalog.All.Where(t => t.Supported && t.Cluster is not null && !disabled.Contains(t.Id)).Select(t => t.Id)];
+        return [.. rows.Where(row => row.Enabled && row.Weight > 0).Select(row => row.EntryId)
+            .Where(id => !disabled.Contains(id) && catalog.Find(id) is { Supported: true }).Distinct()];
+    }
+
+    static string[] OrbBasesOf(ItemCatalog catalog, DropDataProvider.Snapshot snapshot)
+    {
+        var disabled = DisabledBaseIds(snapshot);
+        if (!snapshot.ItemWeights.Keys.Any(key => key.Category == "delirium-orb"))
+            return [.. catalog.All.Where(t => t.Supported && !disabled.Contains(t.Id) && DeliriumOrbs.Obtainable(t.Id)).Select(t => t.Id)];
+        return [.. snapshot.ItemWeights
+            .Where(pair => pair.Key.Category == "delirium-orb" && pair.Value.Enabled && pair.Value.Weight > 0)
+            .Select(pair => pair.Key.ItemId)
+            .Where(id => !disabled.Contains(id) && DeliriumOrbs.Obtainable(id) && catalog.Find(id) is { Supported: true })
+            .Distinct()];
+    }
+
+    static HashSet<string> DisabledBaseIds(DropDataProvider.Snapshot snapshot) =>
+        [.. snapshot.ItemWeights.Where(pair => !pair.Value.Enabled || pair.Value.Weight <= 0)
+            .Select(pair => pair.Key.ItemId)];
 
     static UniqueCatalog.Definition[] UniqueClusters(Player player)
     {
