@@ -147,13 +147,14 @@ static partial class PortalsRules
         HideoutCatalog.Doodad? hideoutDevice = null;
         if (!device.Campaign) lock (player.HideoutDoodads) hideoutDevice = player.HideoutDoodads.GetValueOrDefault(deviceId);
         int most = hideoutDevice is not null && global::Game.HideoutNextPortalMs(hideoutDevice) is not null ? 1 : int.MaxValue;
+        ushort shuffleSeed = global::Game.MapPortalSeed(open.Run);
         var facing = new Dictionary<int, float>();
         (int X, int Y) Place(int index)
         {
             (int X, int Y) cell;
             if (hideoutDevice is not null)
             {
-                var (x, y, rotation) = global::Game.HideoutPortalPlace(hideoutDevice, index);
+                var (x, y, rotation) = global::Game.HideoutPortalPlace(hideoutDevice, index, shuffleSeed);
                 if (rotation is float r) lock (facing) facing[index] = r;
                 cell = (x, y);
             }
@@ -217,6 +218,7 @@ static partial class PortalsRules
                 if (opening && hideoutDevice != null)
                     await AnimateDevice(player, deviceId, hideoutDevice, open.PortalsLeft, () => Current());
                 int n = 0, made = 0;
+                bool firstList = opening;
                 int interPortalDelayMs = Math.Max(0, MapPortalGapMs - MapPortalListMs);
                 foreach (int index in open.Left)
                 {
@@ -242,7 +244,8 @@ static partial class PortalsRules
                     }
                     await AreaDelay(player, MapPortalListMs / 1000.0);
                     if (!Current()) return;
-                    await SendMapPortals(player, deviceId, open.Area.Hash16);
+                    await SendMapPortals(player, deviceId, open.Area.Hash16, closed: 0, justOpened: firstList);
+                    firstList = false;
                     bool stillOpen;
                     lock (player.MapPortals) stillOpen = player.MapPortals.ContainsKey(id);
                     if (stillOpen)

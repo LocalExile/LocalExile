@@ -265,10 +265,10 @@ public partial class Program
     public static async Task SendPartyModifiers(Player player, byte level)
     {
         if (player.Connection.Outbox is not { } outbox) return;
-        int size = player.PartySize;
-        // 100 per extra player is the value the client applies its life constants to.
+        int size = Math.Max(1, player.PartySize);
+        // 100 per player is the value the client applies its life constants to; solo initial entry is (100, 1, 0).
         await outbox(InstanceSocial.PartyModifiers((ushort)(100 * size), (byte)size, level),
-            $"0x0231 party modifiers: {size} players, downscaled level {level}");
+            $"0x0231 party modifiers: {size} player(s), downscaled level {level}");
         player.PartyDownscaledLevelSent = level;
     }
 }

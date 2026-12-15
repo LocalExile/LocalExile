@@ -112,6 +112,7 @@ public sealed class BreachWorldHost
             await Fortresses.Enter(player);
             await Bosses.Enter(player);
         });
+        GameEvents.PlayerLeaving.Add(id, (player, _) => Hives.Leave(player));
         GameEvents.AreaTick.Add(id, start =>
         {
             string areaId = start.Layout.Id;

@@ -248,6 +248,11 @@ public static partial class Game
         double lateHinderAt = lateHinder > 0 ? now + (until - now) / 4 : double.PositiveInfinity;
         int lateDamageTaken = lateStages ? Get(Stat.WhileCurseIs75PctExpiredEnemyDamageTakenPlusPct) : 0;
         double lateDamageTakenAt = lateDamageTaken > 0 ? now + (until - now) * .75 : double.PositiveInfinity;
+        bool ownHex = !aura && !definition.Mark && !hexUnaffected && more > 0;
+        double gainsAt = ownHex && Get(Stat.NonAuraHexesGain20PctEffectPerSecond) != 0 ? now + 1 : double.PositiveInfinity;
+        int gained = 0;
+        int endsAtEffect = ownHex && Get(Stat.HexesExpireOnReaching200PctEffect) != 0
+            ? Math.Max(1, 200 + Get(Stat.HexRemoveAtEffectVariance)) : 0;
         bool amplified = false;
         if (transferred is not null)
         {
@@ -262,6 +267,9 @@ public static partial class Game
             lateDamageTakenAt = lateDamageTaken > 0
                 ? RecipientEffectTime.RetimedDeadline(transferred.LateDamageTakenAt, now, transferred.Rate, rate)
                 : double.PositiveInfinity;
+            gained = ownHex ? transferred.Gained : 0;
+            gainsAt = ownHex ? transferred.GainsAt : double.PositiveInfinity;
+            endsAtEffect = ownHex ? transferred.EndsAtEffect : 0;
             soulAt = transferred.SoulAt > now
                 ? RecipientEffectTime.RetimedDeadline(transferred.SoulAt, now, transferred.Rate, rate)
                 : double.PositiveInfinity;
@@ -274,7 +282,8 @@ public static partial class Game
         var magnitude = new MonsterCurses.Magnitude(baseStats, increased, more, amplify);
         int received = DyingBreathCurseEffect(monster);
         monster.Curses.SetReceivedCurseEffect(received);
-        if (received != 0) stats = magnitude.Scale(received, amplified);
+        int extraEffect = ActorScale.Saturate((long)received + gained);
+        if (extraEffect != 0) stats = magnitude.Scale(extraEffect, amplified);
         bool preventsRegeneration = definition.Mark && Get(Stat.MarkedEnemiesCannotRegenerateLife) != 0;
         if (aura && monster.Curses.FindApplication(caster, effect, ignoresLimit) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
@@ -330,7 +339,7 @@ public static partial class Game
             AmplifiesAt = amplified ? double.PositiveInfinity : amplifiesAt,
             EffectMagnitude = magnitude,
             HasAmplified = amplified,
-            AmplifiedStats = amplify == 0 || amplified ? null : magnitude.Scale(monster.Curses.ReceivedCurseEffect, true),
+            AmplifiedStats = amplify == 0 || amplified ? null : magnitude.Scale(extraEffect, true),
             SkillEffectSeconds = effect == PenanceMarkEffect
                 ? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), n => GolemStat(playerStats, n), Own) : 0,
             MaledictionAt = maledictionAt,
@@ -338,6 +347,9 @@ public static partial class Game
             LateHinderAt = lateHinderAt,
             LateDamageTaken = lateDamageTaken,
             LateDamageTakenAt = lateDamageTakenAt,
+            Gained = gained,
+            GainsAt = gainsAt,
+            EndsAtEffect = endsAtEffect,
             SoulAt = soulAt,
             AlchemistGround = effect == "AlchemistsMark" ? AlchemistGroundFor(player, curseStats, playerStats) : null,
             TriggerOnEnd = endTrigger,

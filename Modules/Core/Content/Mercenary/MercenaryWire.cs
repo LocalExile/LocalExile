@@ -44,8 +44,21 @@ public static class MercenaryWire
         new(buildHash16, level, firstNameHash32, secondNameHash32, flavourHash16,
             [.. skills.Select(s => new InstanceMercenaries.MercenarySkillWire(s.SkillHash16, s.SupportHashes16))]);
 
-    /// <summary>The teams of a map mercenary's create (70) and of a hired/allied one (0, player's friendly team for green overhead bar).</summary>
+    /// <summary>The teams of a map mercenary's create (70) and of a hired/allied one (0: the 3.29 player's team, for the
+    /// green overhead bar; Positioned adds the 0x8000 Is Minion bit to the allied team).</summary>
     public const ushort MercenaryTeam = 70, AlliedTeam = 0;
+
+    /// <summary>BaseData key hash for <c>mercenary_owner</c> (paired with <see cref="MonsterObject.OwnerKey"/> on allied creates).</summary>
+    public const uint MercenaryOwnerKey = 0x797100de;
+
+    /// <summary>Retail's two player-owner links on an allied mercenary's create BaseData (both carry the owner's object id;
+    /// <c>owner</c> and <c>mercenary_owner</c>).</summary>
+    public static IReadOnlyList<(uint Key, byte Kind, uint Value)> AlliedBaseData(uint ownerId) =>
+        [(MonsterObject.OwnerKey, 0, ownerId), (MercenaryOwnerKey, 0, ownerId)];
+
+    /// <summary>The duel-start debuff: kitava_heart_damage_taken (3.29 BuffDefinitions row 919), duration 6 s, source 0.</summary>
+    public const string DuelBuffId = "kitava_heart_damage_taken";
+    public const double DuelBuffSeconds = 6.0;
 
     /// <summary>The four shared states of a Mercenaries type, in .ot order: encounter_state, hired_state, leavetalk_enabled, light.</summary>
     public static readonly int[] MetStates = [1, 0, 0, 1], TalkStates = [1, 0, 1, 1], CountdownStates = [7, 0, 1, 1],

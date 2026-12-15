@@ -198,6 +198,13 @@ public sealed partial class MercenaryModule
         variety.StateMachine is { } machine && machine.SharedStates.Count == values.Count
             ? machine with { SharedStates = values, Overridden = Enumerable.Range(0, values.Count).ToHashSet() } : null;
 
+    static void UnregisterNpcForMembers(Player player, uint id)
+    {
+        lock (player.Npcs) player.Npcs.Remove(id);
+        foreach (var other in Members(player))
+            lock (other.Npcs) other.Npcs.Remove(id);
+    }
+
     static IEnumerable<Player> Members(Player player) => player.Instance.PlayersExcept(player.Id)
         .Prepend(player).Where(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, player.Instance)).Distinct();
 
@@ -257,19 +264,27 @@ public sealed partial class MercenaryModule
         string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
         // MinimapIcon's u16 is the MinimapIcons row + 1: row 668 itself drew row 667's ship's wheel (live 2026-11-27).
         int iconRow = MercenaryTables.EncounterIconRow;
-        uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
-            extraMods: MercenaryEquipment.EncounterShrine(player, stats, 0, MonsterModSet.None),
-            scripted: true, ownedLooks: gear, shape: m => m with
+        // The wild body already carries its duel stats and rolled actor skills from creation; the duel starts in place on
+        // the same entity (no destroy/recreate). DuelEffects includes the encounter's shrine slot 0 exactly once.
+        var duelMods = MercenaryEquipment.EncounterShrine(player, stats, 0,
+            MercenaryEquipment.DuelEffects(build, level, AreaLevelOf(player), run.Equipment, area: stats));
+        var kit = MercenaryActorSkills.RemapKit(
+            KitOf(player, variety, build, level, seed, run.Skills, stats) ?? [], run.Skills, encounter: true);
+        var actorSkills = MercenaryActorSkills.Build(player, variety, level, run.Skills, encounter: true, kit, duelMods.Effects);
+        uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
+            friendly: true, instanceOwned: true, extraMods: duelMods, extraStats: [(Stat.IsEncounterMercenary, 1)],
+            scripted: true, ownedLooks: gear, ownedSkills: WithPortalOut(player, variety, level, actorSkills), shape: m => m with
             {
                 Name = displayName, Team = MercenaryWire.MercenaryTeam, StateMachine = met, MercenaryBuild = build.Hash16,
                 HasDialogue = true, NpcFlags = 1, InteractionFlags = 1,
                 MinimapIcon = iconRow >= 0 ? (ushort)(iconRow + 1) : (ushort)0,
-                Skills = WithPortalOut(player, variety, level, m.Skills),
             });
         if (id == 0) return false;
         if (player.Area.Monsters.TryGetValue(id, out var body))
         {
             body.States = met;
+            if (kit.Count > 0)
+                body.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
             at = body.Walk.Position(AreaTime(player));
         }
         lock (run)
@@ -502,7 +517,7 @@ public sealed partial class MercenaryModule
         // Always initialize 0xa2 roster, Town/Hideout NPCs, or active combat companion on every area entry
         await EnterRoster(player);
 
-        if (Peek(player) is { } existing) RebindWilds(player, existing);
+        if (Peek(player) is { } existing) await RebindWilds(player, existing);
         if (Peek(player) is not { Stage: not Stage.None } run
             || MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
 
@@ -884,40 +899,48 @@ public sealed partial class MercenaryModule
         if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build
             || Monsters.Find(kind.Path) is not { Supported: true } variety || States(variety, MercenaryWire.DuelStates) is not { } duel
             || !Alive(player)) return false;
-        uint old;
+        uint id;
         lock (run)
         {
             if (run.Stage != Stage.Countdown) return false;
-            old = run.Body;
+            id = run.Body;
         }
-        string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
-        var mapStats = MercenaryEquipment.MapStatsOf(player);
-        uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, run.X, run.Y,
-            ownedLooks: GearOf(kind, build, run.Level, run.Seed, run),
-            extraMods: MercenaryEquipment.EncounterShrine(player, mapStats, 0,
-                MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), run.Equipment, area: mapStats)), shape: m => m with
-            {
-                Name = displayName, StateMachine = duel, MercenaryBuild = build.Hash16, HasDialogue = false, NpcFlags = 0,
-                Skills = WithPortalOut(player, variety, run.Level, m.Skills),
-            }, ownedKit: KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats));
-        if (id == 0) return false;
-        bool aborted;
+        if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var body) || body.Dead || body.Life == 0
+            || body.Variety is null || body.Variety.Id != kind.Path) return false;
+
+        // Retail starts the wild duel in place on the same entity id: toggle the existing body to hostile AI (and
+        // hostile team 1 via 0x01be), clear the encounter marker, add kitava_heart_damage_taken for 6 s, move it to
+        // encounter_state 2 and clear NPC dialogue. Activate before committing Stage.Duel so a failure never wedges.
+        IReadOnlyList<MonsterKitSkill>? duelKit = null;
+        if (body.Kit.Count == 0)
+        {
+            var mapStats = MercenaryEquipment.MapStatsOf(player);
+            var builtKit = MercenaryActorSkills.RemapKit(
+                KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats) ?? [], run.Skills, encounter: true);
+            if (builtKit.Count > 0) duelKit = builtKit;
+        }
+        if (!await ActivateHostileMonster(player, id, body, kit: duelKit,
+            extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
+            return false;
+
         lock (run)
         {
-            aborted = run.Stage != Stage.Countdown;
-            if (!aborted)
-            {
-                run.Stage = Stage.Duel;
-                run.Body = id;
-            }
+            if (run.Stage != Stage.Countdown) return false;
+            run.Stage = Stage.Duel;
+            run.Body = id;
         }
-        if (aborted)
-        {
-            await Remove(player, id);
-            return false;
-        }
-        if (player.Area.Monsters.TryGetValue(id, out var body)) body.States = duel;
-        await Remove(player, old);
+        UnregisterNpcForMembers(player, id);
+
+        if (BuffRows.Find(MercenaryWire.DuelBuffId) is ushort buffRow and not 0)
+            player.Area.Buffs.Set(id, BuffRows.Spec(buffRow, 0, null, MercenaryWire.DuelBuffSeconds));
+        await SetStates(player, id, MercenaryWire.DuelStates, "(2, 0, 0, 1): the duel starts in place");
+        if (player.Area.Monsters.TryGetValue(id, out var live)) live.States = duel;
+        int npcIndex = IndexOf(variety.ComponentsOrBase, "NPC");
+        if (npcIndex >= 0)
+            await Everyone(player, member => !member.Area.Monsters.TryGetValue(id, out var shown) || shown.Asleep ? Task.CompletedTask
+                : SendWorldRecord(member, id, InstanceEntities.ComponentUpdate(id, (byte)npcIndex, [0, 0]),
+                    $"0x02bc mercenary 0x{id:x} NPC (0, 0)"));
+
         await JoinEscorts(player, run);
         Save(player, run);
         foreach (var member in Members(player))
@@ -928,12 +951,12 @@ public sealed partial class MercenaryModule
             if (!ClientHasQuestFlag(member, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
             if (duelFlags is not null) await SetQuestFlags(member, duelFlags);
         }
-        context.Log($"{player.Layout.Id}: mercenary 0x{old:x} duels as 0x{id:x} (offer={run.ChosenOffer})");
+        context.Log($"{player.Layout.Id}: mercenary 0x{id:x} duels in place (offer={run.ChosenOffer})");
         return true;
     }
 
-    /// <summary>The Trarthan Scarab of Infamy's two escorts join the duel as it starts: each idle body gives way to a hostile
-    /// one with its kit, where it stood (the wiki: they fight with the main Mercenary and go on if it is beaten).</summary>
+    /// <summary>The Trarthan Scarab of Infamy's two escorts join the duel as it starts: each idle body activates in place
+    /// on the same entity id (falling back to a fresh hostile spawn only if the idle body is missing).</summary>
     async Task JoinEscorts(Player player, Run run)
     {
         Wild[] escorts;
@@ -948,18 +971,47 @@ public sealed partial class MercenaryModule
             if (MercenaryTables.ClassOf(wild.Class) is not { } kind || MercenaryTables.BuildOf(wild.Build) is not { } build
                 || Monsters.Find(kind.Path) is not { Supported: true } variety) continue;
             uint oldBody = wild.Body;
-            var at = player.Area.Monsters.TryGetValue(oldBody, out var idle) ? idle.Walk.Position(AreaTime(player)) : (wild.X, wild.Y);
+            var mapStats = MercenaryEquipment.MapStatsOf(player);
+            var kit = MercenaryActorSkills.RemapKit(
+                KitOf(player, variety, build, run.Level, run.Seed, wild.Skills.Count > 0 ? wild.Skills : null, mapStats) ?? [],
+                wild.Skills, encounter: true);
+            if (oldBody != 0 && player.Area.Monsters.TryGetValue(oldBody, out var idle) && !idle.Dead && idle.Life > 0
+                && idle.Variety?.Id == kind.Path)
+            {
+                if (!await ActivateHostileMonster(player, oldBody, idle,
+                    kit: idle.Kit.Count == 0 && kit.Count > 0 ? kit : null,
+                    extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
+                    continue;
+                if (BuffRows.Find(MercenaryWire.DuelBuffId) is ushort buffRow and not 0)
+                    player.Area.Buffs.Set(oldBody, BuffRows.Spec(buffRow, 0, null, MercenaryWire.DuelBuffSeconds));
+                await SetStates(player, oldBody, MercenaryWire.DuelStates, "(2, 0, 0, 1): escort joins duel in place");
+                if (States(variety, MercenaryWire.DuelStates) is { } duelStates) idle.States = duelStates;
+                var atLive = idle.Walk.Position(AreaTime(player));
+                lock (run)
+                {
+                    if (run.Stage != Stage.Duel || wild.Paid) return;
+                    wild.X = atLive.X;
+                    wild.Y = atLive.Y;
+                    wild.Joined = true;
+                }
+                continue;
+            }
+
+            var at = (wild.X, wild.Y);
             var looks = MercenaryEquipment.Looks(wild.Equipment, MercenaryGear.Of(kind, build, run.Level,
                 new Random(unchecked(run.Seed * 397 ^ build.Row))));
-            var mapStats = MercenaryEquipment.MapStatsOf(player);
-            uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                ownedLooks: looks, extraMods: MercenaryEquipment.EncounterShrine(player, mapStats, run.Wilds.IndexOf(wild) + 1,
-                    MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats)),
-                ownedKit: KitOf(player, variety, build, run.Level, run.Seed, area: mapStats), shape: o => o with
+            var duelMods = MercenaryEquipment.EncounterShrine(player, mapStats, run.Wilds.IndexOf(wild) + 1,
+                MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats));
+            IReadOnlyList<GrantedSkill>? actorSkills = wild.Skills.Count > 0
+                ? WithPortalOut(player, variety, run.Level,
+                    MercenaryActorSkills.Build(player, variety, run.Level, wild.Skills, encounter: true, kit, duelMods.Effects))
+                : null;
+            uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
+                instanceOwned: true, ownedLooks: looks, extraMods: duelMods,
+                ownedSkills: actorSkills, ownedKit: kit.Count > 0 ? kit : null, shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
                     StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
-                    Skills = WithPortalOut(player, variety, run.Level, o.Skills),
                 });
             if (id == 0) continue;
             bool aborted;
@@ -979,7 +1031,7 @@ public sealed partial class MercenaryModule
                 await Remove(player, id);
                 return;
             }
-            await Remove(player, oldBody);
+            if (oldBody != 0) await Remove(player, oldBody);
         }
     }
 
@@ -1125,12 +1177,13 @@ public sealed partial class MercenaryModule
     static IReadOnlyList<GrantedSkill>? WithPortalOut(Player player, MonsterCatalog.Variety variety, byte level,
         IReadOnlyList<GrantedSkill>? skills)
     {
-        if (skills?.Any(s => s.Id == MercenaryWire.PortalOutSkillId) == true) return skills;
+        if (skills?.Any(s => s.Id == MercenaryWire.PortalOutSkillId) == true)
+            return skills is null ? null : [.. skills.OrderBy(s => s.Id)];
         var catalog = SkillsFor(player);
         int effect = variety.GrantedEffects?.FirstOrDefault(e => BossKits.IsLeavePortal(catalog, e), -1) ?? -1;
         if (effect < 0 || catalog.FindByRow(MercenaryWire.PortalOutSkillId, effect, catalog.MaxLevelAt(effect, level)) is not { } portal)
-            return skills;
-        return [.. skills ?? [], portal];
+            return skills is null ? null : [.. skills.OrderBy(s => s.Id)];
+        return [.. (skills ?? []).Append(portal).OrderBy(s => s.Id)];
     }
 
     /// <summary>Starts the body's portal_out_01 (from its class .ao: a town portal opens at 0.33 s and Merc_FadeOut plays at
@@ -1447,13 +1500,25 @@ public sealed partial class MercenaryModule
         if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied
             || States(allied, MercenaryWire.HiredStates) is not { } hired) return;
         string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
+        var actorSkills = WithPortalOut(player, allied, run.Level,
+            MercenaryActorSkills.Build(player, allied, run.Level, run.Skills, encounter: false));
+        var items = run.GearItems.Count > 0 ? run.GearItems : MercenaryEquipment.ToInventoryItems(run.Equipment, startingId: 1);
+        var computed = MercenaryEquipment.ComputeStats(player, kind, build, run.Level, AreaLevelOf(player), items,
+            isPermanent: false, run.Skills);
         uint id = await SpawnMonster(player, allied, run.Level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
-            scripted: true, ownedLooks: GearOf(kind, build, run.Level, run.Seed, run), shape: m => m with
+            scripted: true, ownedLooks: GearOf(kind, build, run.Level, run.Seed, run),
+            mods: computed.Mods, extraStats: computed.ClientStats,
+            ownedSkills: actorSkills, owned: (_, _) => { },
+            ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
+            ownedMaximumLife: computed.MaxLife,
+            ownedMaximumEnergyShield: computed.MaxEnergyShield, ownedEnergyShield: computed.MaxEnergyShield,
+            shape: m => m with
             {
-                Name = displayName, Team = MercenaryWire.AlliedTeam, StateMachine = hired, MercenaryBuild = build.Hash16,
-                NpcFlags = 0, InteractionFlags = 1, HideMinimapIcon = true,
+                Name = displayName, Team = MercenaryWire.AlliedTeam, IsMinion = true, StateMachine = hired, MercenaryBuild = build.Hash16,
+                NpcFlags = 0, InteractionFlags = 1, HideMinimapIcon = true, Stats = computed.ClientStats,
             });
         if (id == 0) return;
+        player.Area.Stats.Created(id, computed.ClientStats);
         if (player.Area.Monsters.TryGetValue(id, out var body)) body.States = hired;
         lock (run) run.Hired = id;
         Save(player, run);

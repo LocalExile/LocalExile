@@ -192,9 +192,8 @@ public sealed partial class DelveModule
         async Task PlaceLamp(double along)
         {
             var at = trip.At(along).At;
-            uint lamp;
-            if (along >= trip.Length - .001) { lamp = state.Crawler + 7; state.DestinationLight = lamp; }
-            else lamp = player.TakeObjectId();
+            uint lamp = player.TakeObjectId();
+            if (along >= trip.Length - .001) state.DestinationLight = lamp;
             await global::Game.SendWorldCreate(player, lamp, InstanceEntities.CreateObject(lamp,
                 InstanceEntities.ObjectTypeHash(DelveTrailLightObject.MetadataPath),
                 new DelveTrailLightObject(at.X, at.Y, previousLamp).Blob()), $"Delve trail lamp {lamp} at {at}, link {previousLamp}", valid);
@@ -442,8 +441,9 @@ public sealed partial class DelveModule
             var ground = new WorldItemObject(position.X, position.Y, drops[i].Item);
             groundItems.Add((player.Instance.Ground.Add(ground, player), ground));
         }
-        await global::Game.SendWorldRecord(player, state.Crawler + 4, InstanceEntities.TransitionableUpdate(state.Crawler + 4, 3, 2),
-            "Activate completed Delve checkpoint", valid);
+        if (state.EndCheckpoint != 0)
+            await global::Game.SendWorldRecord(player, state.EndCheckpoint, InstanceEntities.TransitionableUpdate(state.EndCheckpoint, 3, 2),
+                "Activate completed Delve checkpoint", valid);
         // The roaming native type has no Targetable. Once parked, give the same cart its stationary chart interaction.
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
         await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), roaming: false);
@@ -502,33 +502,65 @@ public sealed partial class DelveModule
     static async Task CollectNearbyAzuriteShards(IPlayer modPlayer, State state)
     {
         var player = PlayerOf(modPlayer);
-        var pos = player.Walk.Position(AreaTime(player));
+        double now = AreaTime(player);
+        var pos = player.Walk.Position(now);
         const double pickupRange = 30.0;
         const int maxPerTick = 3;
-        List<(uint Id, uint Value)> collected = [];
+
+        // Finish any in-flight shards whose pull clip has completed: settle speed to 1.0, then remove.
+        List<uint>? finished = null;
+        lock (state.AzuriteShards)
+        {
+            for (int i = state.CollectingAzuriteShards.Count - 1; i >= 0; i--)
+            {
+                if (now >= state.CollectingAzuriteShards[i].FinishAt)
+                {
+                    (finished ??= []).Add(state.CollectingAzuriteShards[i].Id);
+                    state.CollectingAzuriteShards.RemoveAt(i);
+                }
+            }
+        }
+        if (finished is not null)
+        {
+            foreach (uint shardId in finished)
+            {
+                await global::Game.SendWorldRecord(player, shardId,
+                    InstanceProtocol.AnimationUpdate(shardId, 3, speed: 1f),
+                    $"0x01b2 DelveAzuriteShard 0x{shardId:x} collection settle 1.0");
+                await RemoveSceneObject(modPlayer, shardId);
+            }
+        }
+
+        List<(uint Id, uint Value, float Speed, double FlightSeconds)> collected = [];
         lock (state.AzuriteShards)
         {
             if (state.AzuriteShards.Count == 0) return;
             for (int i = state.AzuriteShards.Count - 1; i >= 0 && collected.Count < maxPerTick; i--)
             {
                 var shard = state.AzuriteShards[i];
-                if (DelveRailRoute.Distance(pos, (shard.X, shard.Y)) <= pickupRange)
+                double distance = DelveRailRoute.Distance(pos, (shard.X, shard.Y));
+                if (distance <= pickupRange)
                 {
-                    collected.Add((shard.Id, shard.Value));
+                    float speed = (float)Math.Clamp(distance / 4.0, 0.5, 8.0);
+                    double flight = Math.Clamp(distance / (speed * 20.0), 0.15, 0.40);
+                    collected.Add((shard.Id, shard.Value, speed, flight));
                     state.AzuriteShards.RemoveAt(i);
                 }
             }
         }
         if (collected.Count == 0) return;
         uint totalAdded = 0;
-        foreach (var (_, value) in collected) totalAdded += value;
+        foreach (var (_, value, _, _) in collected) totalAdded += value;
         uint finalBalance = 0;
         ChangeEquipment(WorldOf(modPlayer).AccountData, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
         uint runningBalance = finalBalance - totalAdded;
-        foreach (var (shardId, value) in collected)
+        foreach (var (shardId, value, speed, flight) in collected)
         {
             runningBalance += value;
-            await RemoveSceneObject(modPlayer, shardId);
+            await global::Game.SendWorldRecord(player, shardId,
+                InstanceProtocol.AnimationUpdate(shardId, 3, speed: speed),
+                $"0x01b2 DelveAzuriteShard 0x{shardId:x} collection speed {speed:0.###}");
+            lock (state.AzuriteShards) state.CollectingAzuriteShards.Add((shardId, now + flight));
             await modPlayer.Send(InstanceDelve.AzuriteChanged(runningBalance),
                 $"0x0227 Delve azurite shard (+{value}) -> {runningBalance}");
         }

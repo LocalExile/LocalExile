@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 
 public static partial class Game
 {
@@ -38,7 +39,9 @@ public static partial class Game
         // The server's blocker is one circle around the model's whole hull; a button or portal place inside it (Sun's
         // button: 20 cells, hull 26; the Precursors' portal at the centre) could not be reached, so the circle stops short
         // of the nearest.
-        double nearest = Enumerable.Range(0, MapDevice.PortalCount).Select(i => HideoutPortalPlace(d, i))
+        var hullCandidates = DevicePortalSpawns(d);
+        int hullCount = hullCandidates.Count > 0 ? hullCandidates.Count : MapDevice.PortalCount;
+        double nearest = Enumerable.Range(0, hullCount).Select(i => HideoutPortalPlace(d, i, shuffleSeed: null))
             .Min(p => Math.Sqrt((p.X - d.X) * (p.X - d.X) + (p.Y - d.Y) * (p.Y - d.Y)));
         if (HideoutCatalog.MapDeviceButton(d.Hash, d.Variation) is var (_, bx, by)) nearest = Math.Min(nearest, Math.Sqrt(bx * bx + by * by));
         if (StationaryCollision.Resolve(d.Type!, d.Model) is (int size, double hull) && nearest - ReachClearance is var reach && reach < hull)
@@ -116,15 +119,24 @@ public static partial class Game
     /// its variation's radius (HideoutCatalog.MapDevicePortalRadius; 16 without a MapDevices.dat row). A device that opens
     /// one portal at a time and sets no place stands it at that radius towards its button: Atzoatl's model has a round
     /// platform at the foot of its stairs there (21-hideouts.md). Rotation null: the portals' usual facing.</summary>
-    public static (int X, int Y, float? Rotation) HideoutPortalPlace(HideoutCatalog.Doodad d, int index)
+    public static (int X, int Y, float? Rotation) HideoutPortalPlace(HideoutCatalog.Doodad d, int index) =>
+        HideoutPortalPlace(d, index, shuffleSeed: null);
+
+    /// <summary>Same as <see cref="HideoutPortalPlace(HideoutCatalog.Doodad, int)"/>, applying the 3.29 client's
+    /// <c>TinyMt</c> shuffle (<c>0x14218c9e0</c>) when a device variation defines more than six portal locations
+    /// (e.g. Tree Map Device's 12 large or 12 small locations) so server placement matches client visuals.</summary>
+    public static (int X, int Y, float? Rotation) HideoutPortalPlace(HideoutCatalog.Doodad d, int index, ushort? shuffleSeed)
     {
         // A device that opens one portal at a time stands each at the same place.
         bool single = HideoutNextPortalMs(d) is not null;
         if (single) index = 0;
-        var spawns = HideoutCatalog.PortalSpawns(d.Model);
-        if (index >= 0 && index < spawns.Count)
+        var spawns = DevicePortalSpawns(d);
+        int spawnIndex = index;
+        if (!single && spawns.Count > MapDevice.PortalCount && shuffleSeed is ushort seed && index >= 0 && index < MapDevice.PortalCount)
+            spawnIndex = ShuffledPortalSlot(spawns.Count, seed, index);
+        if (spawnIndex >= 0 && spawnIndex < spawns.Count)
         {
-            var (dx, dy, degrees) = spawns[index];
+            var (dx, dy, degrees) = spawns[spawnIndex];
             var (x, y) = DeviceCell(d, dx, dy);
             return (x, y, degrees is double g ? d.Rotation + (float)(g * Math.PI / 180) : null);
         }
@@ -137,6 +149,36 @@ public static partial class Game
         }
         var cell = DeviceCell(d, rx, ry);
         return (cell.X, cell.Y, null);
+    }
+
+    static IReadOnlyList<(int Dx, int Dy, double? Degrees)> DevicePortalSpawns(HideoutCatalog.Doodad d)
+    {
+        var spawns = HideoutCatalog.PortalSpawns(d.Model);
+        // TreeMapDevice .ot defines 12 large locations (0..11) and 12 small locations (12..23) extracted in order.
+        if (spawns.Count == 24 && d.Model is { } model && model.Contains("TreeMapDevice", StringComparison.Ordinal))
+        {
+            int start = model.Contains("Smol", StringComparison.OrdinalIgnoreCase) ? 12 : 0;
+            var slice = new (int, int, double?)[12];
+            for (int i = 0; i < 12; i++) slice[i] = spawns[start + i];
+            return slice;
+        }
+        return spawns;
+    }
+
+    // Matches 3.29.3d 0x14218c9e0: partial Fisher-Yates of [0..count-1] for 6 portal picks seeded with S→C 0x008f +0x2c.
+    static int ShuffledPortalSlot(int count, ushort shuffleSeed, int logicalIndex)
+    {
+        Span<int> perm = count <= 32 ? stackalloc int[count] : new int[count];
+        for (int i = 0; i < count; i++) perm[i] = i;
+        var rng = new TinyMt(shuffleSeed);
+        int picks = Math.Min(MapDevice.PortalCount, count);
+        for (int i = 0; i < picks; i++)
+        {
+            int rem = count - i;
+            int off = (int)rng.Pick((uint)rem);
+            (perm[i], perm[i + off]) = (perm[i + off], perm[i]);
+        }
+        return perm[logicalIndex];
     }
 
     /// <summary>For a device that opens one portal at a time (HideoutCatalog.MapDeviceNextPortalMs), the delay in ms

@@ -181,6 +181,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).
 - Legion alert, Betrayal board and Ultimatum HUD state sync ([encounters](../docs/game/league-encounters.md)).
 - Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
   Dedicated boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now

@@ -246,7 +246,7 @@ static partial class Sirus
                     double a = d < .001 ? AreaRng(c).NextDouble() * Math.Tau : Math.Atan2(pa.Y - at.Y, pa.X - at.X);
                     var to = p.Layout.Near((at.X + (int)(Math.Cos(a) * radius), at.Y + (int)(Math.Sin(a) * radius)));
                     p.Walk.Teleport(to.X, to.Y, now);
-                    await SendWorldRecord(p, p.Id, InstanceProtocol.Teleport(p.Id, to.X, to.Y), "[Sirus] storm formation knockback");
+                    await SendWorldRecord(p, p.Id, InstanceProtocol.Teleport(p.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "[Sirus] storm formation knockback");
                 }
             }
         }

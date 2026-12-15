@@ -37,7 +37,7 @@ internal static class JeineiCloneArrows
             {
                 if (!player.Layout.WalkableFor(aim.X, aim.Y, 0) || player.Barrier.Contains(aim)) return null;
                 boss.Walk.Teleport(aim.X, aim.Y, AreaTime(player));
-                return InstanceProtocol.Teleport(id, aim.X, aim.Y);
+                return InstanceProtocol.Teleport(id, aim.X, aim.Y, worldZ: InstanceProtocol.FollowTerrainZ);
             });
             if (!sent) return;
         }

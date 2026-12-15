@@ -104,6 +104,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   The seed 1 floor check covers 103 generated hideouts. Verify portal access on the three capture-only layouts when available.
   Device edits rebuild native walkability through 0x161 and replace the server footprint at the saved position.
+  Live-verify entry hydration order (`0x0018`/`0x01a0`/`0x0021`/`0x0231`), `HideoutRules` (row 17) replacement/reversion,
+  Tree Map Device shuffled portal coordinates, Brequel `0x2eb4` late-join replay, and Delve shard flight settle timing.
   Small-device underfoot escape and walking across its former position are verified in the real client.
   NPCs and functional furniture now use inherited OT footprints and static-model hulls through one registry.
   Waypoints and loot remain passable. Check large MTX models and wall-adjacent layouts separately.

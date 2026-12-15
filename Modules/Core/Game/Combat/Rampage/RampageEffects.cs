@@ -275,6 +275,8 @@ public static partial class Game
             target.RampageBlindUntil = now + 4 * (1 + own.Get(Stat.BlindDurationPlusPct) / 100.0);
             ushort buff = player.RampageWorld.Blinds.TryGetValue(id, out var old) ? old.Buff : player.NextBuff++;
             player.RampageWorld.Blinds[id] = (target.RampageBlindUntil, buff);
+            SyncBlindMaledictionLocked(player, id, target, now);
+            target.PresentationChanged?.Invoke();
         }
         return stun;
     }
@@ -360,6 +362,9 @@ public static partial class Game
                     if (player.Area.Monsters.TryGetValue(id, out var old)) old.RampageBlindUntil = 0;
                     world.Blinds.Remove(id);
                     world.SentBlinds.Remove(id);
+                    if (old is not null && SyncBlindMaledictionLocked(player, id, old, now, out double ownedUntil)
+                        && double.IsFinite(ownedUntil))
+                        MonsterDebuffsChanged(player, id);
                 }
                 else if (world.SentBlinds.GetValueOrDefault(id) != entry.Until)
                 {

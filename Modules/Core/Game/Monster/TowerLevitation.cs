@@ -57,7 +57,8 @@ public static partial class Game
             {
                 if (!player.Layout.WalkableFor(at.X, at.Y, 0) || player.Barrier.Contains(at)) return null;
                 boss.Walk.Teleport(at.X, at.Y, AreaTime(player));
-                return InstanceProtocol.Teleport(id, at.X, at.Y);
+                // The 3.172 s contact is the ground landing (walkable cell `at`): terrain-following, not aerial elevation.
+                return InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);
             })) return;
             double radius = attack.AreaRadius * boss.Effects.AreaScaleFactor;
             await MonsterAreaHit(player, id, boss, attack with { Use = null }, action, at, radius, sequence);

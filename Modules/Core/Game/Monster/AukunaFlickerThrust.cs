@@ -46,7 +46,7 @@ static class AukunaFlickerThrust
                     landing = from;
                 center = ArenaHazards.Toward(landing, aim, 5);
                 boss.Walk.Teleport(landing.X, landing.Y, now);
-                return InstanceProtocol.Teleport(id, landing.X, landing.Y);
+                return InstanceProtocol.Teleport(id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ);
             })) return;
             if (!await WaitMonsterActionTime(player, id, boss, action, start + segment * (strike + .82))) return;
             await MonsterAreaHit(player, id, boss, attack, action, center,

@@ -17,6 +17,7 @@ public sealed partial class MercenaryModule
         public required MercenaryTables.Build Build { get; init; }
         public required MercenaryEquipment.ComputedStats Computed { get; set; }
         public readonly EnergyShield ShieldPool = new();
+        public bool LastSentEsRecharging;
         public readonly RecoupRecovery Recoup = new();
         public List<MonsterKitSkill> BaseKit { get; set; } = [];
         public List<MonsterKitSkill> Kit { get; set; } = [];
@@ -261,7 +262,7 @@ public sealed partial class MercenaryModule
         var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
         var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent, merc.Skills);
         var builtKit = BuildCompanionKit(player, allied, merc, computed);
-        var actorSkills = BuildCompanionActorSkills(player, allied, merc.Level, builtKit.ScaledKit);
+        var actorSkills = BuildCompanionActorSkills(player, allied, merc, builtKit.ScaledKit);
         uint id;
         SpawnedMonster monster;
         if (resume is not null)
@@ -285,7 +286,7 @@ public sealed partial class MercenaryModule
                     m.IsPermanentCompanion = merc.IsPermanent;
                 },
                 ownedSkills: actorSkills,
-                ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],
+                ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
                 ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
                 ownedEnergyShield: computed.MaxEnergyShield,
                 shape: m => m with
@@ -296,8 +297,10 @@ public sealed partial class MercenaryModule
                     StateMachine = hired,
                     MercenaryBuild = build.Hash16,
                     NpcFlags = 0,
+                    Stats = computed.ClientStats,
                 });
             if (id == 0 || !player.Area.Monsters.TryGetValue(id, out monster!)) return;
+            player.Area.Stats.Created(id, computed.ClientStats);
         }
 
         monster.States = hired;
@@ -331,6 +334,7 @@ public sealed partial class MercenaryModule
             runtime.LastCombatVoice = resume.LastCombatVoice ?? double.NegativeInfinity;
             runtime.ShieldPool.Restore(resume.Shield, runtime.LastTick);
             runtime.LastSentEs = runtime.ShieldPool.Current;
+            runtime.LastSentEsRecharging = runtime.ShieldPool.Recharging;
             foreach (var (effect, ready) in resume.Cooldowns) runtime.Cooldowns[effect] = ready;
             foreach (var (effect, used) in resume.LastUsedAt) runtime.LastUsedAt[effect] = used;
         }
@@ -352,14 +356,63 @@ public sealed partial class MercenaryModule
             OnHitEnemy = (p, target) => OnCompanionHitEnemyLocked(p, runtime, target, AreaTime(p)),
         };
 
+        if (resume is not null)
+        {
+            // Publish any remapped/added/removed skills, equipment or stat deltas against the retained origin before resuming AI.
+            IReadOnlyList<GrantedSkill> oldSkills = [];
+            IReadOnlyList<VisibleItem>? oldLooks = null;
+            IReadOnlyList<(uint Key, int Value)>? oldStats = null;
+            if (player.MinionOrigins.TryGetValue(id, out var retainedOrigin))
+            {
+                oldSkills = retainedOrigin.Object.Skills ?? [];
+                oldLooks = retainedOrigin.Object.Equipped;
+                oldStats = retainedOrigin.Object.Stats;
+                player.MinionOrigins.TryUpdate(id, retainedOrigin with
+                {
+                    Object = retainedOrigin.Object with
+                    {
+                        Equipped = looks,
+                        Skills = actorSkills,
+                        Stats = computed.ClientStats,
+                    },
+                }, retainedOrigin);
+            }
+            var skillCatalog = SkillsFor(player);
+            monster.SkillIds =
+            [
+                .. actorSkills.Select(s => skillCatalog.EffectsPerLevel((int)s.EffectsPerLevelRow) is { } ge
+                    ? (ge.Effect, s.Id) : (-1, (ushort)0)).Where(static x => x.Item1 >= 0),
+            ];
+            var nextIds = actorSkills.Select(static s => s.Id).ToHashSet();
+            ushort[] removedIds = [.. oldSkills.Select(static s => s.Id).Where(oldId => !nextIds.Contains(oldId)).Distinct()];
+            if (!player.Area.Stats.HasWritten(id) && oldStats is { Count: > 0 })
+                player.Area.Stats.Created(id, oldStats);
+            player.Area.Stats.SetAll(id, computed.ClientStats);
+            if (runtime.ShieldPool.Recharging)
+            {
+                int esRecovery = (int)Math.Clamp(Math.Floor(
+                    EnergyShield.PredictionPerMinute(runtime.ShieldPool.Maximum, stat => computed.Mods.Effects[stat], recharging: true)), 0, int.MaxValue);
+                SetStats(player, id, [(Stat.EnergyShieldRecoveryPerMinute, esRecovery)]);
+            }
+            if (oldLooks is not null && !LooksEqual(oldLooks, looks))
+            {
+                var dummyObj = new MonsterObject(0, 0, monster.Life, allied.ComponentsOrBase) { Equipped = looks };
+                if (InstanceEntities.MonsterEquipmentUpdate(id, dummyObj) is { } equipUpdate)
+                    await SendWorldRecord(player, id, equipUpdate, $"0x02bc mercenary 0x{id:x} resume equipment update");
+            }
+            if (removedIds.Length > 0 || !SkillsEqual(oldSkills, actorSkills))
+            {
+                await SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, actorSkills, removedIds),
+                    $"0x02bc mercenary 0x{id:x} resume skills update ({actorSkills.Count} skills)");
+            }
+        }
+
         companions.AddOrUpdate(player, runtime);
         player.Companion = activeHandle;
         if (activeHandle.ActionSpeedFloorAura) NotifyActionSpeedFloorChanged(player);
         if (runtime.SharedAuras.Length > 0)
             SyncCompanionSharedAuras(player, activeHandle, runtime.SharedAuras, AreaTime(player), scaleByLuminary: true);
 
-        // Ensure client gets initial Defence & Luminary stats on entity
-        SetStats(player, id, computed.ClientStats);
         if (resume is not null)
         {
             context.Log($"{player.Layout.Id}: resumed mercenary {build.Name} (key {key}) on 0x{id:x}");
@@ -367,6 +420,28 @@ public sealed partial class MercenaryModule
         }
         await SendCompanionMinion(player, id, listed: true);
         context.Log($"{player.Layout.Id}: spawned {(merc.IsPermanent ? "permanent" : "temporary")} mercenary {build.Name} (key {key}, lvl {merc.Level}, {actorSkills.Count} skills) as 0x{id:x}");
+    }
+
+    static bool SkillsEqual(IReadOnlyList<GrantedSkill> a, IReadOnlyList<GrantedSkill> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            if (x.Id != y.Id || x.EffectsPerLevelRow != y.EffectsPerLevelRow
+                || x.StatSetsPerLevelRow != y.StatSetsPerLevelRow || x.CooldownMs != y.CooldownMs
+                || x.CooldownBypassType != y.CooldownBypassType || x.Parent != y.Parent
+                || x.Supports.Count != y.Supports.Count || x.ExtraStatSets.Count != y.ExtraStatSets.Count)
+                return false;
+            var xs = x.Stats;
+            var ys = y.Stats;
+            int xCount = xs?.Count ?? 0, yCount = ys?.Count ?? 0;
+            if (xCount != yCount) return false;
+            for (int j = 0; j < xCount; j++)
+                if (xs![j] != ys![j]) return false;
+        }
+        return true;
     }
 
     async Task DespawnCompanion(Player player)
@@ -599,6 +674,8 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
+        // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
+        baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
         // Scale each kit skill's Attack once using equipped weapon, build ExtraStats, gear, supports, and Luminary bonuses
         // so Actor.Skills wire records carry accurate attack/cast times, projectile counts, and damage.
@@ -613,16 +690,17 @@ public sealed partial class MercenaryModule
             scaledKit.Add(entry with { Attack = offence.Attack, CooldownSeconds = cd });
         }
 
+        scaledKit = [.. MercenaryActorSkills.RemapKit(scaledKit, merc.Skills, encounter: false)];
         return new BuiltCompanionKit(baseKit, scaledKit, effectToSkillRow, supportStatsByEffect,
             [.. sharedAuras], blasphemyAuras);
     }
 
-    static IReadOnlyList<GrantedSkill> BuildCompanionActorSkills(Player player, MonsterCatalog.Variety variety, byte level,
-        IReadOnlyList<MonsterKitSkill> kit)
+    static IReadOnlyList<GrantedSkill> BuildCompanionActorSkills(Player player, MonsterCatalog.Variety variety,
+        HiredMercenary merc, IReadOnlyList<MonsterKitSkill> kit)
     {
-        if (kit.Count == 0) return [];
-        var actorSkills = BossKits.SkillsOf(player, variety, level, kit);
-        return MonsterCombos.WithChildSkills(player, variety, level, kit, actorSkills);
+        var actorSkills = MercenaryActorSkills.Build(player, variety, merc.Level, merc.Skills, encounter: false, kit);
+        var withPortal = WithPortalOut(player, variety, merc.Level, actorSkills) ?? actorSkills;
+        return [.. withPortal.OrderBy(s => s.Id)];
     }
 
     (IReadOnlyList<GrantedSkill> Skills, ushort[] RemovedIds) RebuildCompanionKitAndAuras(Player player, CompanionRuntime comp,
@@ -655,7 +733,7 @@ public sealed partial class MercenaryModule
         if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
             PublishCompanionAuras(player, comp, ac, AreaTime(player));
 
-        var actorSkills = BuildCompanionActorSkills(player, variety, comp.Mercenary.Level, built.ScaledKit);
+        var actorSkills = BuildCompanionActorSkills(player, variety, comp.Mercenary, built.ScaledKit);
         var nextIds = actorSkills.Select(s => s.Id).ToHashSet();
         var removed = comp.LastSentSkillIds.Where(id => !nextIds.Contains(id)).ToArray();
         comp.LastSentSkillIds = [.. actorSkills.Select(s => s.Id)];
@@ -1239,6 +1317,13 @@ public sealed partial class MercenaryModule
             {
                 comp.LastSentEs = comp.ShieldPool.Current;
                 player.Area.Life.Set(comp.EntityId, AreaLife.EnergyShieldPool, comp.ShieldPool.Current);
+            }
+            if (comp.ShieldPool.Recharging != comp.LastSentEsRecharging)
+            {
+                comp.LastSentEsRecharging = comp.ShieldPool.Recharging;
+                int esRecovery = (int)Math.Clamp(Math.Floor(
+                    EnergyShield.PredictionPerMinute(comp.ShieldPool.Maximum, stat => m.Effects[stat], comp.ShieldPool.Recharging)), 0, int.MaxValue);
+                SetStats(player, comp.EntityId, [(Stat.EnergyShieldRecoveryPerMinute, esRecovery)]);
             }
 
             // 3. Non-curse aura sharing (scaled by Bestowed Knighthood) + Blasphemy curse auras
@@ -3237,6 +3322,13 @@ public sealed partial class MercenaryModule
 
         comp.LastDamagedAt = now;
         comp.ShieldPool.Interrupt(now);
+        if (comp.LastSentEsRecharging != comp.ShieldPool.Recharging)
+        {
+            comp.LastSentEsRecharging = comp.ShieldPool.Recharging;
+            int esRecovery = (int)Math.Clamp(Math.Floor(
+                EnergyShield.PredictionPerMinute(comp.ShieldPool.Maximum, stat => m.Effects[stat], comp.ShieldPool.Recharging)), 0, int.MaxValue);
+            SetStats(player, comp.EntityId, [(Stat.EnergyShieldRecoveryPerMinute, esRecovery)]);
+        }
 
         // Guard skill absorption (Molten Shell / Steelskin) before ES & Life
         int remaining = damage;

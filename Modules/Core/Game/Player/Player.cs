@@ -159,11 +159,6 @@ public static partial class Game
         if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
             await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
         await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
-        // "You have entered {0}." (BackendErrors EnteredArea, the area's WorldAreas row in slot 7): retail sends it to the
-        // entering player on every instance connection, town and hideout included (3.30 capture: 28/28 connections).
-        if (ClientTables.TableOrNull("WorldAreas")?.First("Id", player.Layout.Id) is { } areaRow)
-            await Send(player, InstanceProtocol.EnteredAreaMessage(areaRow.Index),
-                $"0x0018 You have entered {player.Layout.Id} (WorldAreas row {areaRow.Index})");
     }
 
     public static async Task StartGracePeriod(Player player)
@@ -3103,8 +3098,13 @@ public static partial class Game
                         .Where(row => row < 128).Select(row => (int)row)
                     : AccountCampaignHideoutRows(player))),
             ("0x0022 local player 0x1000", InstanceEntities.SetLocalPlayer(player.Id)),
-            (creationLabel, []),
         };
+        // "You have entered {0}." (BackendErrors EnteredArea, the area's WorldAreas row in slot 7): retail sends it in
+        // the entering batch before the local 0x02bb create on every instance connection (town and hideout included).
+        if (ClientTables.TableOrNull("WorldAreas")?.First("Id", player.Layout.Id) is { } enteredArea)
+            messages.Add(($"0x0018 You have entered {player.Layout.Id} (WorldAreas row {enteredArea.Index})",
+                InstanceProtocol.EnteredAreaMessage(enteredArea.Index)));
+        messages.Add((creationLabel, []));
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.
         var items = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player));
         if (ItemsFor(player).Error is not null) Console.WriteLine($"[gateway] items: {ItemsFor(player).Error}");
@@ -3178,10 +3178,16 @@ public static partial class Game
             InstanceMicrotransactions.Purchased([], wornMtx, mtxSkills, mtxExtras, mtxFlags)));
         if (SkillBarRecord(player) is { Length: > 0 } entrySkillBar)
             messages.Add(("0x0053 current skill bar", entrySkillBar));
-        int initialRemaining = InTown(player) || HideoutCatalog.ByArea(layout.Hash) is not null ? 0
-            : player.Instance.World.Populated ? Math.Min(byte.MaxValue, LivingMonstersLocked(player)) : 51;
-        player.SentMonstersRemaining = initialRemaining;
-        messages.Add(($"0x01a0 monsters remaining {initialRemaining} (pre-enter)", InstanceProtocol.MonstersRemaining(initialRemaining)));
+        // The map overlay's "X monsters remain" only applies to combat/map areas; towns, hideouts and non-combat hubs
+        // never create a visible "0 monsters remain" state. High counts clamp to 51 ("More than 50 monsters remain").
+        if (!IsNonCombatHub(player))
+        {
+            int initialRemaining = player.Instance.World.Populated
+                ? Math.Min(InstanceProtocol.MonstersRemainingMoreThan50, LivingMonstersLocked(player))
+                : InstanceProtocol.MonstersRemainingMoreThan50;
+            player.SentMonstersRemaining = initialRemaining;
+            messages.Add(($"0x01a0 monsters remaining {initialRemaining} (pre-enter)", InstanceProtocol.MonstersRemaining(initialRemaining)));
+        }
         // Area transitions. Like the player they are queued by the world, awake on creation (0x02), and activated by 0x21.
         foreach (var (id, transition) in layout.AreaTransitions.Where(t => TransitionShown(player, t.Id, t.Transition)))
         {
@@ -3199,9 +3205,11 @@ public static partial class Game
         if (Environment.GetEnvironmentVariable("Game_GATEWAY_ENTER") == "1")
         {
             var tabs = PersonalStashOf(player).Records((int)StashSelectAffinity);
-            var tradeTabs = player.Character.Ssf ? null : TradeStashOf(player).Records(null);
             bool secondSet = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player)).WeaponSet == 1;
             bool ownHideout = OwnHideout(player);
+            // Personal merchant tabs in 0x0021 are only for the character's own hideout; towns, combat maps and visited
+            // hideouts keep merchant tabs on manager 1.
+            var tradeTabs = ownHideout && !player.Character.Ssf ? TradeStashOf(player).Records(null) : null;
             bool hasOpenPortals = ownHideout && MapDevice.AtEntrance(layout.Hash, player.InstanceNumber) is { Left.Count: > 0 };
             uint lockerAffinities = PersonalStashOf(player).LockerAffinities;
             messages.Add(($"0x0021 enter area, {tabs.Count} stash tab(s), {tradeTabs?.Count ?? 0} trade tab(s), last {PersonalStashOf(player).LastTab}, weapon set {(secondSet ? 2 : 1)}, frame {FrameMs} ms{(ownHideout ? ", own hideout" : "")}{(lockerAffinities != 0 ? $", locker affinities 0x{lockerAffinities:x}" : "")}",
@@ -3211,9 +3219,8 @@ public static partial class Game
                     paused: player.Paused,
                     hasOpenPortals: hasOpenPortals,
                     tailBits: mtxFlags)));
-            int partySize = Math.Max(1, player.PartySize);
-            messages.Add(($"0x0231 party modifiers: {partySize} player(s)",
-                InstanceSocial.PartyModifiers((ushort)(100 + 100 * (partySize - 1)), (byte)partySize, 0)));
+            // Published through InstancePlayers so solo entries send (100, 1, 0) without a party-change chat line.
+            messages.Add(("0x0231 party modifiers", []));
             messages.AddRange(GameEvents.RunEnterMessages(player));
             // The contents of every stash tab with currency in it (stackable items), as 0xc7 would send them (0xc0, no 0xc8:
             // the panel is not open). The client checks a shop price against the currency it knows of, the inventory's and
@@ -3286,6 +3293,13 @@ public static partial class Game
                 else if (label == "0x01b3 class attributes")
                     await SendPlayerStatSnapshot(player,
                         () => PublishPlayerStats(player), label);
+                else if (label == "0x0231 party modifiers")
+                {
+                    int partySize = Math.Max(1, player.PartySize);
+                    if (player.Connection.Outbox is not null) await Program.SendPartyModifiers(player, 0);
+                    else await Send(player, InstanceSocial.PartyModifiers((ushort)(100 * partySize), (byte)partySize, 0),
+                        $"0x0231 party modifiers: {partySize} player(s)");
+                }
                 else if (creates.TryGetValue(bytes, out uint created))
                     await SendWorldCreate(player, created, bytes, label);
                 else await Send(player, bytes, label);

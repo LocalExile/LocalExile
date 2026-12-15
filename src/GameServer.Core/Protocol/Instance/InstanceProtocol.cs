@@ -652,6 +652,10 @@ public static class InstanceProtocol
 
     public const ushort MonstersRemainingId = 0x1a0;
 
+    /// <summary>Payload byte the client renders as "More than 50 monsters remain" (ClientStrings 0x1ab8); higher counts
+    /// clamp to this sentinel in retail (51, not 0xff).</summary>
+    public const int MonstersRemainingMoreThan50 = 51;
+
     /// <summary>
     /// S→C 0x1a0 (instance group, class 0x14346cd80, read 0x140e27980, dispatcher case 0x7e at 0x14215718b): the map
     /// overlay's "X monsters remain" line. One payload byte, <c>byte [msg+0x10]</c>, which the handler copies to
@@ -693,7 +697,9 @@ public static class InstanceProtocol
     /// </summary>
     public static byte[] EnterWakeZone(uint objectId) => EnterWakeZone(objectId, 0, 0);
 
-    public static byte[] EnterWakeZone(uint objectId, uint orderKey, ushort checkpoint) =>
+    /// <summary>Terrain-following wake with the causal owner's order key: retail carries the waking player's object id
+    /// as the order key (checkpoint 0 unless a nonzero one is passed).</summary>
+    public static byte[] EnterWakeZone(uint objectId, uint orderKey, ushort checkpoint = 0) =>
         new LoginWriter().U16(EnterWakeZoneId).U32(objectId).U32(orderKey).U16(checkpoint).ToArray();
 
     public static byte[] LeaveWakeZone(uint objectId) => LeaveWakeZone(objectId, 0, 0);

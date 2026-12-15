@@ -19,6 +19,14 @@ public sealed class TimedBlind
         return false;
     }
 
+    internal double? LatestOwnedEnd(double now)
+    {
+        double latest = double.NegativeInfinity;
+        foreach (var e in effects)
+            if (e.Owned && e.From <= now && now < e.Until && e.Until > latest) latest = e.Until;
+        return double.IsFinite(latest) ? latest : null;
+    }
+
     internal bool Inflict(double now, double seconds, int effectPercent, bool immune, bool owned)
     {
         if (immune || seconds <= 0) return false;
