@@ -1150,6 +1150,8 @@ public static partial class Game
                 DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
             && RandomRolls.Chance(inversionChance, 100, random);
         var penetration = profile?.Penetration ?? default;
+        if (now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
+            penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
         if (target.HasCurses && target.Curses.HasActive(now)
             && GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) is int cursedPen and not 0)
             penetration = new(penetration.Fire + cursedPen, penetration.Cold + cursedPen, penetration.Lightning + cursedPen,
