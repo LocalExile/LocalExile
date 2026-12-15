@@ -15,17 +15,39 @@ public static partial class Game
     // The most a hold on the server has been seen to outlast the client's is 33 ms.
     const double HoldEndGraceSeconds = .06;
     public const double WeaponSwapCooldownSeconds = 0.25;
-    const ushort DefaultDetonateMinesAction = 0xc429 & 0x3fff;
     static async Task UseDefaultMineDetonation(Player player, (int X, int Y) aim)
     {
+        var skills = SkillsFor(player);
+        int effect = skills.EffectRow(BuiltInDetonateMinesEffect);
+        ushort? skillId = effect >= 0 && GemSkillEffects(player).FirstOrDefault(g => g.Effect == effect) is { Name: not null } granted
+            ? granted.Id : null;
+        SingleUseCooldown? plan = skillId is ushort sid ? CooldownForSkill(player, sid)
+            : effect >= 0 && SingleUseCooldown.ForSkill(skills, Stats, effect, 1, CharacterPlayerStats(player), new Dictionary<uint, int>()) is { } basePlan
+                ? WithMapCooldown(player, basePlan with { SharedGroup = MineDetonationCooldownGroup }) : null;
         int epoch = player.ProjectileEpoch;
-        using (ProjectileMutation(player, advance: false))
+        bool detonated = false;
+        bool Admit() => player.ProjectileActive(epoch) && !InTown(player)
+            && player.Connection.PlayerSent && player.PendingTransfer is null && CanDetonateMines(player);
+        if (effect >= 0 && plan is not null)
         {
-            if (!player.ProjectileActive(epoch) || player.PlayerLife == 0 || player.Paused || InTown(player)
-                || !player.Connection.PlayerSent || player.PendingTransfer is not null || !CanDetonateMines(player))
+            if (!TryBeginCooldownUseCore(player, effect, plan, instant: true, () =>
+                {
+                    DetonateMinesLocked(player, AreaTime(player), aim);
+                    detonated = true;
+                }, out _, actionToken: null, reserve: true, requestedAt: null, skillId: skillId,
+                admit: Admit, reserveAttack: false, triggered: false, advanceProjectiles: false))
                 return;
-            DetonateMinesLocked(player, AreaTime(player), aim);
         }
+        else
+        {
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (!Admit() || player.PlayerLife == 0 || player.Paused) return;
+                DetonateMinesLocked(player, AreaTime(player), aim);
+                detonated = true;
+            }
+        }
+        if (!detonated) return;
         await EndGracePeriod(player, action: true);
     }
 
@@ -742,7 +764,7 @@ public static partial class Game
             {
                 var (x, y, skill) = InstanceProtocol.ReadUseInstantSkillAtLocation(bytes);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0190 instant skill 0x{skill:x4} at ({x}, {y})");
-                if (skill == DefaultDetonateMinesAction)
+                if (SkillsFor(player).ActionName(skill) == BuiltInDetonateMinesEffect)
                     await UseDefaultMineDetonation(player, ((int)x, (int)y));
                 else if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkillAtLocation(player, skill, (x, y));
             }
@@ -753,7 +775,7 @@ public static partial class Game
                 var (target, skill) = InstanceProtocol.ReadUseInstantSkill(bytes);
                 var spot = player.Walk.Position(AreaTime(player));
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0191 instant skill 0x{skill:x4} on 0x{target:x} at ({spot.X}, {spot.Y})");
-                if (skill == DefaultDetonateMinesAction)
+                if (SkillsFor(player).ActionName(skill) == BuiltInDetonateMinesEffect)
                     await UseDefaultMineDetonation(player, spot);
                 else if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkill(player, skill, target, spot);
             }

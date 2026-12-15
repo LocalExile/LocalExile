@@ -210,7 +210,13 @@ public static partial class Game
                 combat.SummonedAt = active.SummonedAt;
                 body.Mods = GolemModifiers(player, combat, CharacterPlayerStats(player), now) with { Mods = body.Mods.Mods };
                 // Frame-owned monsters keep their previous Effects until the stats phase.
-                body.AfterStatsRebuild((_, _) => body.Walk.SetSpeed(GolemWalkSpeed(combat, now, 1), now));
+                body.AfterStatsRebuild((_, _) =>
+                {
+                    if (body.Dead) return;
+                    double at = Math.Max(now, AreaTime(player));
+                    double speed = GolemWalkSpeed(combat, at, MonsterActionFactor(body, at));
+                    if (speed > 0) body.Walk.SetSpeed(speed, at);
+                });
             }
         }
 

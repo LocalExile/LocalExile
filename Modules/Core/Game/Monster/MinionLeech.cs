@@ -163,7 +163,7 @@ public static partial class Game
             return 0;
         }
         double cap = MinionLifeLeechCap(player, minion, now);
-        if (cap != leech.Timed.MaximumPerSecond) leech.Timed.Configure(now, new(MinionLeechSpeed(minion.Monster), cap, 1));
+        leech.Timed.Configure(now, new(MinionLeechSpeed(minion.Monster), cap, 1));
         double total = leech.Carry + leech.Timed.TakeRecovery(now) * recoveryRate;
         int heal = (int)Math.Min(int.MaxValue, total);
         leech.Carry = total - heal;

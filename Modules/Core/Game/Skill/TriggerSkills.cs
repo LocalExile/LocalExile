@@ -382,9 +382,16 @@ public static partial class Game
         SingleUseCooldown cooldown, (int X, int Y) aim, Func<bool> current, double now, uint target)
     {
         if (!current()) return false;
-        var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: target);
+        CooldownUseTicket? ticket = null;
+        var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: target, options: new()
+        {
+            FrostblinkRecovery = bonus =>
+            {
+                if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, skillId, use, bonus);
+            },
+        });
         if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
-                out var ticket, null, true, null, skillId, current, reserveAttack: false, triggered: true,
+                out ticket, null, true, null, skillId, current, reserveAttack: false, triggered: true,
                 advanceProjectiles: false, cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
         ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
         release();

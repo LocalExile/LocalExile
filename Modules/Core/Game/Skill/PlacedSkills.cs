@@ -301,7 +301,7 @@ public static partial class Game
             int playerExtra = GolemStat(playerStats, Stat.ThrowXAdditionalTrapsIfDualWielding);
             if (playerExtra != 0 && WeaponProfileFor(player).DualWield) count += playerExtra;
             int gemExtra = GolemStat(gem.Stats, Stat.ThrowXAdditionalTrapsIfDualWielding);
-            if (gemExtra != 0 && HandsFit(player, gem.Effect, gem.Stats) is (true, true)) count += gemExtra;
+            if (gemExtra != 0 && HandsFit(player, gem) is (true, true)) count += gemExtra;
         }
         return (int)Math.Clamp(count, 1, 200);
     }
@@ -362,12 +362,13 @@ public static partial class Game
     const double ExtraMineThrowFraction = .1;
     static double MineThrowTimeMultiplier(int mines) => 1 + ExtraMineThrowFraction * Math.Max(0, mines - 1);
 
-    sealed record MineThrowMoveWindow(int Action, double Until);
+    sealed record MineThrowMoveWindow(int Epoch, int Action, double Until);
     static readonly RuleTable<Player, MineThrowMoveWindow> MineThrowMoveWindows = new();
 
     static bool MineThrowAllowsMove(Player player, double at) =>
-        MineThrowMoveWindows.TryGetValue(player, out var window) && player.ActionCount == window.Action
-            && at < window.Until && player.LockstepBusyUntil <= window.Until + 1e-9;
+        MineThrowMoveWindows.TryGetValue(player, out var window) && window.Epoch == player.ProjectileEpoch
+            && player.ActionCount == window.Action && at < window.Until
+            && player.LockstepBusyUntil <= window.Until + 1e-9;
 
     static double PlacedThrowActionSeconds(Player player, int effect, Func<uint, int> get, bool mine, int mineCount)
     {
@@ -641,7 +642,7 @@ public static partial class Game
         double contact = baseSeconds * PlacedThrowContactFraction(player);
         double interval = baseSeconds * ExtraMineThrowFraction;
         if (admittedMines > 1 && player.Connection.LockstepClient && current())
-            MineThrowMoveWindows.AddOrUpdate(player, new(player.ActionCount, player.LockstepBusyUntil));
+            MineThrowMoveWindows.AddOrUpdate(player, new(player.ProjectileEpoch, player.ActionCount, player.LockstepBusyUntil));
         Console.WriteLine($"[gateway] {(admission.Mine ? "mine" : "trap")} throw of skill 0x{admission.Skill:x4}: {seconds:0.000} s (contact {contact:0.000} s)");
         for (int index = 0; index < Math.Max(1, admittedMines); index++)
         {
@@ -784,7 +785,7 @@ public static partial class Game
                             ? Math.Min(trapCooldown.Uses, trapCooldown.Uses - trapCooldown.SpentUses + (trapUse.CooldownReset ? 0 : 1))
                             : 1;
                         count = Math.Min(count, Math.Max(1, stored));
-                        if (count > 1)
+                        if (count > 1 && !trapUse.CooldownReset)
                         {
                             if (!trapCooldown.CompleteReservedUse(now, trapUse.UseVersion, count)) return null;
                             player.SkillReadyAt[CooldownKey(player, gem.Effect, admission.Skill)] = now + trapCooldown.RemainingSeconds;
@@ -800,7 +801,7 @@ public static partial class Game
                     bool committed = false;
                     bool spectralTrap = !admission.Mine
                         && (GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effectId) || effectId == SpectralHelixTrapEffect);
-                    var spectralHands = spectralTrap ? HandsFit(player, gem.Effect, gem.Stats) : default;
+                    var spectralHands = spectralTrap ? HandsFit(player, gem) : default;
                     int multiFlags = Get(Stat.MultiTrapAndMineSupportFlags);
                     bool locusArc = admission.Mine && Get(Stat.SupportLocusMineThrowMinesInAnArc) != 0;
                     for (int i = 0; i < count; i++)
