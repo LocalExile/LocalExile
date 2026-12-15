@@ -35,7 +35,17 @@ public static class RageStats
         int swordBonus = get(Stat.MaximumRagePerEquippedOneHandedSword);
         if (swordBonus != 0 && WieldingSword(Game.ActiveMainHand(player)?.Type?.Class, Game.ActiveOffHand(player)?.Type?.Class))
             inputs = inputs with { MaximumBonus = ActorScale.Saturate(inputs.MaximumBonus + (long)swordBonus) };
-        return inputs with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+        double regen = ManaRegenerationPerMinute(player, get);
+        int divisor = get(Stat.Regenerate1RagePerXLifeRegeneration);
+        if (divisor > 0)
+        {
+            // Use the recovery rate before suppression, even at full Life. Zealot's Oath redirects it to ES.
+            var moving = PanelStats.WhileMoving(get, player.Walk.Moving(Game.ProjectileWorldTime(player)));
+            var rate = PanelStats.LifeRegeneration(moving, player.Pools.Life, player.Pools.EnergyShield,
+                Game.LifeRegenerationKeystoneFactor(get));
+            regen += Math.Max(0, rate.Life / divisor);
+        }
+        return inputs with { NonDelayingRegenerationPerMinute = regen };
     }
 
     internal static bool WieldingSword(string? main, string? off)

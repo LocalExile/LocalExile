@@ -616,8 +616,9 @@ public static class PanelStats
             if (get(Stat.LifeRecoveryFromRegenerationIsNotApplied) == 0)
                 result.Add((Stat.LifeRecoveryPerMinute, RecoveryValue(life)));
         }
-        double mana = ManaPerMinute(get, maxMana);
+        double mana = ManaRegenerationBeforeSuppression(get, maxMana);
         result.Add((Stat.TotalManaRecoveryPerMinuteFromRegeneration, RecoveryValue(mana)));
+        if (get(Stat.ManaRecoveryFromRegenerationIsNotApplied) != 0) mana = 0;
         result.Add((Stat.ManaRecoveryPerMinute, RecoveryValue(mana - ManaLossPerMinute(get, maxMana))));
         return result;
     }
@@ -771,6 +772,9 @@ public static class PanelStats
     /// None under <c>no_mana_recovery</c> (Soul Catcher's effect): the client steps its globe by this rate.
     /// </summary>
     public static double ManaPerMinute(Func<uint, int> get, uint maxMana) =>
+        get(Stat.ManaRecoveryFromRegenerationIsNotApplied) != 0 ? 0 : ManaRegenerationBeforeSuppression(get, maxMana);
+
+    static double ManaRegenerationBeforeSuppression(Func<uint, int> get, uint maxMana) =>
         get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.NoManaRegeneration) != 0
             || get(Stat.CannotLeechOrRegenerateMana) != 0 || get(Stat.NoManaRecovery) != 0
             ? 0 : GrossManaRegenerationPerMinute(get, maxMana);
