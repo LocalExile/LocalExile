@@ -236,11 +236,24 @@ public static partial class Game
         public GameArea? ShownArea;
     }
 
+    static void AddIncomingImpaleEffect(Player player, StatMap stats)
+    {
+        int perStack = stats.GetValueOrDefault(Stat.ImpaleEffectPlusPctPerImpaleOnYou);
+        if (perStack == 0 || !IncomingImpales.TryGetValue(player, out var state)
+            || state.Epoch != player.IncomingHitEpoch || player.PlayerLife == 0) return;
+        var (count, _, expiry) = state.Stacks.ActivePresentation(AreaTime(player));
+        if (count == 0) return;
+        AddTo(stats, Stat.ImpaleDebuffEffectPlusPct, (long)count * perStack);
+        StatsChangeAt(expiry, () => AreaTime(player));
+    }
+
     static void SyncIncomingImpaleBuff(Player player, IncomingImpale state, double now)
     {
         bool deadOrChanged = player.Closed || player.LeavingArea || player.PlayerLife == 0
             || state.Epoch != player.IncomingHitEpoch;
         var (stacks, until, earliest) = deadOrChanged ? default : state.Stacks.ActivePresentation(now);
+        if (stacks != state.ShownStacks || until != state.ShownUntil)
+            MarkPlayerStats(player, PlayerStatStep.TailOffence);
         if (stacks == 0)
         {
             if (state.ShownStacks > 0 && ReferenceEquals(state.ShownArea, player.Area))
@@ -276,7 +289,7 @@ public static partial class Game
     {
         var source = monster.Effects;
         int chance = attack ? (int)Math.Clamp((long)source[Stat.MapMonstersChanceToImpalePct]
-            + source[Stat.AttacksImpaleOnHitPctChance], 0, 100) : 0;
+            + source[Stat.AttacksImpaleOnHitPctChance] + stats.GetValueOrDefault(Stat.ReceivedAttackHitsHaveImpaleChancePct), 0, 100) : 0;
         IncomingImpales.TryGetValue(player, out var state);
         if (state is not null && state.Epoch != player.IncomingHitEpoch)
         {
