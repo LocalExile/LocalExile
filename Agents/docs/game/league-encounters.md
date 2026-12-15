@@ -324,10 +324,23 @@ Of 221 official areas, 23 carry the Mercenaries rulesets; four of the five map o
 at the area's monster level.
 
 The mercenary is the instance's. It waits friendly and scripted (team 70, `encounter_state` 1), a click opens the panel,
-the panel's duel choice (a 0x2ca action of ruleset 161) starts a countdown of 54 frames, the friendly one is replaced by a
-hostile one of its variety, and its death leaves the `*Allied` mercenary. The rulesets 161 and 162 are added by 0x1f when the
-mercenary is placed or a player enters. Not built: the hire following and fighting for the player,
-the duel opponent's drops, and the header listing of the two rulesets.
+and the panel's duel choice (a 0x2ca action of ruleset 161) starts a countdown of 54 frames. The duel starts in place on
+the same entity id: hostile species/map/ailment/ES/aura modifiers initialize once (honoring
+`monster_no_additional_player_scaling`), `0x01be` switches Positioned team from 70 to 1 (in 3.29 `Client/Game.exe`, team
+matrix `0x144494810` marks team 70 friendly to team 0, so without `0x01be` the actor stays untargetable), `0x01b3`
+clears `is_encounter_mercenary`, `0x01c1` adds `kitava_heart_damage_taken` (3.29 row 919; 6 s duration estimated from
+3.30 capture), `0x02bc` sets `encounter_state` 2 and clears NPC dialogue (0, 0); defeating the mercenary allows hiring
+or item/currency claims. The rulesets 161 and 162 are added by 0x1f when the mercenary is placed or a player enters.
+Wild and allied actors carry rolled skills at `0x8080 + 0x400 * i` (slot stride from 3.30 capture) with no support
+records and their support stats inline (`EncounterGrantedEffect` wild, `GrantedEffect` allied); wild creates use
+`AnimationSeed = id & 0xffff`. Allied creates carry BaseData owner links `0x9cfcf040` (`owner`) and `0x797100de`
+(`mercenary_owner`), the `Is Minion` team bit (`0x8000` on 3.29 player team `0`), full `ClientStats` (level,
+weapon/damage/attribute stats, pools, ES recharge via `EnergyShield`, resistances, `cannot_die`, `is_player_minion`,
+`is_hired_mercenary`) and `0x2909` Move; `AreaStats.SetAll` zeroes departed gear/aura keys on refresh. 3.30's `0x0292`
+skill-tags packet is not ported: 3.29 `0x0285` is CallFunction and 3.29 `0x0292` reads only two bytes, while the client
+derives ActiveSkillTypes from the granted effect. Hired followers fight alongside the player, share auras and update
+gear/stats live. Remaining gaps: verifying the 6 s duel-buff damage curve, rolled-slot parity against a 3.29 capture,
+and the header listing of the two rulesets.
 
 ## Delirium scarabs
 

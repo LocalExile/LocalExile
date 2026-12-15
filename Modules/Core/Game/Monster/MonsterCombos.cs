@@ -994,7 +994,7 @@ public static class MonsterCombos
         IReadOnlyList<GrantedSkill> skills) =>
         WithChildSkills(player, variety, level, kit, skills, null);
 
-    internal static IReadOnlyList<GrantedSkill> WithChildSkills(Player player, MonsterCatalog.Variety variety,
+    public static IReadOnlyList<GrantedSkill> WithChildSkills(Player player, MonsterCatalog.Variety variety,
         byte level, IReadOnlyList<MonsterKitSkill> kit, IReadOnlyList<GrantedSkill> skills, MonsterModEffects? effects)
     {
         if (kit.Count == 0) return skills;

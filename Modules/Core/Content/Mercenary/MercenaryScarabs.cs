@@ -19,6 +19,7 @@ public sealed partial class MercenaryModule
         /// does, and only joins the fight when the duel starts (<see cref="StartDuel"/>); a Rogue Exile's wild one fights at once.</summary>
         public bool Escort { get; set; }
         public string Name { get; set; } = "";
+        public List<MercenaryTables.RolledSkill> Skills { get; set; } = [];
         public int Difficulty { get; set; }
         /// <summary>An escort that has joined the duel as a fighter (<see cref="JoinEscorts"/>).</summary>
         public bool Joined { get; set; }
@@ -127,36 +128,49 @@ public sealed partial class MercenaryModule
             var fallback = MercenaryGear.Of(pick.Kind, pick.Build, area.Level, new Random(unchecked(area.Seed * 397 ^ pick.Build.Row)));
             var wildIdentity = MercenaryTables.RollIdentity(pick.Build, area.Level, rng);
             string wildName = MercenaryTables.FormatName(wildIdentity.FirstNameHash32, wildIdentity.SecondNameHash32) ?? pick.Build.Name;
-            // An escort is created as the main Mercenary is (its team, scripted, no AI) but in Mercenary.ot's encounter_state 8,
-            // "Party Member idle", not the pre-duel state 1 the main one talks in; it joins the duel in state 2 (JoinEscorts).
+            // An escort is created as the main Mercenary is (its team, scripted, no AI, full DuelEffects + rolled kit)
+            // in Mercenary.ot's encounter_state 8 ("Party Member idle"), and activates in place in state 2 (JoinEscorts).
+            // Already-hostile wild mercenaries start in DuelStates without the idle encounter marker.
             var effects = MercenaryEquipment.EncounterShrine(player, stats, run.Wilds.Count + 1,
-                escort ? MonsterModSet.None : MercenaryEquipment.Effects(equipment, difficulty, stats));
+                escort
+                    ? MercenaryEquipment.DuelEffects(pick.Build, area.Level, AreaLevelOf(player), equipment, difficulty, stats)
+                    : MercenaryEquipment.Effects(equipment, difficulty, stats));
+            var kit = MercenaryActorSkills.RemapKit(
+                KitOf(player, variety, pick.Build, area.Level, area.Seed, wildIdentity.Skills, stats) ?? [],
+                wildIdentity.Skills, encounter: true);
+            var actorSkills = MercenaryActorSkills.Build(player, variety, area.Level, wildIdentity.Skills, encounter: true,
+                kit, effects.Effects);
             uint id = escort
-                ? await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
-                    scripted: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects, shape: o => o with
+                ? await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
+                    friendly: true, instanceOwned: true, scripted: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback),
+                    extraMods: effects, extraStats: [(Stat.IsEncounterMercenary, 1)],
+                    ownedSkills: WithPortalOut(player, variety, area.Level, actorSkills), shape: o => o with
                     {
                         Name = wildName, Team = MercenaryWire.MercenaryTeam, MercenaryBuild = pick.Build.Hash16,
                         StateMachine = States(variety, MercenaryWire.PartyIdleStates), HasDialogue = false, NpcFlags = 0, InteractionFlags = 0,
                         // An escort is no encounter of its own: without this the client draws Mercenary.ot's default map icon.
                         HideMinimapIcon = true,
-                        Skills = WithPortalOut(player, variety, area.Level, o.Skills),
                     })
-                : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                    ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects,
-                    ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed, area: stats), shape: o => o with
+                : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
+                    instanceOwned: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects,
+                    ownedSkills: WithPortalOut(player, variety, area.Level, actorSkills), ownedKit: kit.Count > 0 ? kit : null,
+                    shape: o => o with
                     {
                         Name = wildName, MercenaryBuild = pick.Build.Hash16, StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     });
             if (id == 0) continue;
-            if (escort && player.Area.Monsters.TryGetValue(id, out var idle) && States(variety, MercenaryWire.PartyIdleStates) is { } waiting)
-                idle.States = waiting;
+            if (escort && player.Area.Monsters.TryGetValue(id, out var idle))
+            {
+                if (States(variety, MercenaryWire.PartyIdleStates) is { } waiting) idle.States = waiting;
+                if (kit.Count > 0) idle.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
+            }
             lock (run) run.Wilds.Add(new Wild { Body = id, Class = pick.Kind.Row, Build = pick.Build.Row, X = at.X, Y = at.Y, Equipment = equipment,
-                Escort = escort, Name = wildName, Difficulty = difficulty });
+                Escort = escort, Name = wildName, Skills = wildIdentity.Skills, Difficulty = difficulty });
         }
         context.Log($"{player.Layout.Id}: {run.Wilds.Count}/{points.Count} wild mercenaries, {difficulty}% increased difficulty");
     }
 
-    void RebindWilds(Player player, Run run)
+    async Task RebindWilds(Player player, Run run)
     {
         var used = run.Wilds.Where(w => player.Area.Monsters.ContainsKey(w.Body)).Select(w => w.Body).ToHashSet();
         if (run.Stage == Stage.Duel && !player.Area.Monsters.ContainsKey(run.Body)
@@ -180,7 +194,64 @@ public sealed partial class MercenaryModule
             if (found.Value is null) continue;
             wild.Body = found.Key; used.Add(found.Key);
         }
+
+        // RestoreMonster rebuilds generic 0x4000+ kit records and a hashed seed from SavedMonster; re-apply the persisted
+        // rolled actor records (0x8080+ slots, inline support stats, PortalOut, id & 0xffff seed) after area vacate/re-entry.
+        if (run.Body != 0 && player.Area.Monsters.TryGetValue(run.Body, out var mainBody) && !mainBody.Dead
+            && MercenaryTables.ClassOf(run.Class) is { } mainClass && MercenaryTables.BuildOf(run.Build) is { } mainBuild)
+            await RestoreRolledActorSkills(player, run.Body, mainBody, mainClass, mainBuild, run.Level, run.Seed, run.Skills);
+        foreach (var wild in run.Wilds)
+        {
+            if (wild.Paid || wild.Body == 0 || !player.Area.Monsters.TryGetValue(wild.Body, out var wildBody) || wildBody.Dead) continue;
+            if (MercenaryTables.ClassOf(wild.Class) is not { } wKind || MercenaryTables.BuildOf(wild.Build) is not { } wBuild) continue;
+            await RestoreRolledActorSkills(player, wild.Body, wildBody, wKind, wBuild, run.Level, run.Seed, wild.Skills);
+        }
         Save(player, run);
+    }
+
+    static async Task RestoreRolledActorSkills(Player player, uint id, SpawnedMonster body, MercenaryTables.Class kind,
+        MercenaryTables.Build build, byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill> rolledSkills)
+    {
+        if (rolledSkills.Count == 0 || body.Variety is not { } variety) return;
+        var world = player.Instance.World;
+        bool hasOrigin = world.MonsterOrigins.TryGetValue(id, out var origin);
+        ushort expectedSeed = (ushort)(id & 0xffff);
+        bool originRolled = hasOrigin
+            && origin!.Object.AnimationSeed == expectedSeed
+            && origin.Object.Skills is { Count: > 0 } existingSkills
+            && existingSkills.Any(static s => s.Id >= MercenaryActorSkills.FirstRolledSkillId);
+        bool kitRolled = body.Kit.Count == 0 || body.Kit.Any(static k => k.Attack.SkillId >= MercenaryActorSkills.FirstRolledSkillId);
+        if (originRolled && kitRolled) return;
+
+        var mapStats = MercenaryEquipment.MapStatsOf(player);
+        var kit = MercenaryActorSkills.RemapKit(
+            KitOf(player, variety, build, level, seed, rolledSkills, mapStats) ?? [], rolledSkills, encounter: true);
+        var actorSkills = WithPortalOut(player, variety, level,
+            MercenaryActorSkills.Build(player, variety, level, rolledSkills, encounter: true, kit, body.Mods.Effects)) ?? [];
+        if (actorSkills.Count == 0) return;
+
+        var catalog = SkillsFor(player);
+        IReadOnlyList<(int Effect, ushort Id)> skillIds =
+        [
+            .. actorSkills.Select(s => catalog.EffectsPerLevel((int)s.EffectsPerLevelRow) is { } ge ? (ge.Effect, s.Id) : (-1, (ushort)0))
+                .Where(static x => x.Item1 >= 0),
+        ];
+        var nextIds = actorSkills.Select(static s => s.Id).ToHashSet();
+        ushort[] removedIds = hasOrigin && origin!.Object.Skills is { Count: > 0 } oldSkills
+            ? [.. oldSkills.Select(static s => s.Id).Where(oldId => !nextIds.Contains(oldId)).Distinct()]
+            : [];
+
+        if (kit.Count > 0) body.SetKit(kit, ownedEffects: [.. kit.Select(k => k.Effect)]);
+        body.SkillIds = skillIds;
+        if (hasOrigin)
+        {
+            world.MonsterOrigins[id] = origin! with
+            {
+                Object = origin.Object with { Skills = actorSkills, AnimationSeed = expectedSeed },
+            };
+        }
+        await SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, actorSkills, removedIds),
+            $"0x02bc mercenary 0x{id:x} restore rolled skills ({actorSkills.Count} skills)");
     }
 
     void WildKilled(KillContext kill)

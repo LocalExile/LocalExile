@@ -484,11 +484,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>The action it takes now. A boss with a kit of its own swaps this for the chosen skill of that kit each
     /// AI pass (BossKits.Choose); everything downstream — the walk-up, the swing's clip, its hit — reads this one.</summary>
     public MonsterAttack? Attack { get; set; }
+    IReadOnlyList<MonsterKitSkill> kit = [];
+    IReadOnlyList<int>? ownedSkillEffects;
     /// <summary>The rest of a boss's skills (BossKits): the effect each one comes from, its action and its cooldown.
     /// Empty for every monster that swings one attack.</summary>
-    public IReadOnlyList<MonsterKitSkill> Kit { get; init; } = [];
+    public IReadOnlyList<MonsterKitSkill> Kit { get => kit; init => kit = value; }
     public MonsterKitSource? KitSource { get; init; }
-    public IReadOnlyList<int>? OwnedSkillEffects { get; init; }
+    public IReadOnlyList<int>? OwnedSkillEffects { get => ownedSkillEffects; init => ownedSkillEffects = value; }
     /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
     /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
     public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; set; } = [];
@@ -513,8 +515,30 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool TemporarilyAllied => TemporaryAllyUntil > 0 && !Dead && Life > 0;
     public bool FightsForPlayers => AlliedFighter || TemporarilyAllied;
 
+    bool scripted;
     /// <summary>A controller drives every action (a Survivors gate boss): the ordinary AI neither chases nor swings.</summary>
-    public bool Scripted { get; init; }
+    public bool Scripted { get => scripted; init => scripted = value; }
+
+    /// <summary>Replaces this actor's runtime combat kit, active attack, and persisted owned-skill effects while keeping
+    /// the original <c>init</c> property ABIs intact.</summary>
+    public void SetKit(IReadOnlyList<MonsterKitSkill> nextKit, MonsterAttack? attack = null, IReadOnlyList<int>? ownedEffects = null)
+    {
+        kit = nextKit;
+        KitReadyAtSlot = null;
+        if (attack is not null) Attack = attack;
+        else if (nextKit.Count > 0) Attack = nextKit[0].Attack;
+        if (ownedEffects is not null) ownedSkillEffects = ownedEffects;
+    }
+
+    /// <summary>Transitions an actor's allegiance and scripted-control mode in place on the same entity id.</summary>
+    public void SetCombatMode(bool hostile, bool isScripted, IReadOnlyList<MonsterKitSkill>? nextKit = null,
+        MonsterAttack? attack = null, IReadOnlyList<int>? ownedEffects = null)
+    {
+        originallyHostile = hostile;
+        scripted = isScripted;
+        if (nextKit is not null) SetKit(nextKit, attack, ownedEffects);
+        else if (attack is not null) Attack = attack;
+    }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
     public bool NonBlocking { get; set; }
