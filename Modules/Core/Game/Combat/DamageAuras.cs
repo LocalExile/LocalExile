@@ -115,6 +115,45 @@ public static partial class Game
         });
     }
 
+    // A custom aura (such as a ring with an empty centre) supplies its own targets and fractional tick carry.
+    internal static async Task ApplyPlayerAuraDot(Player player, uint id, SpawnedMonster monster, int damage, DamageType type)
+    {
+        bool killed;
+        using (ProjectileMutation(player))
+        {
+            double now = ProjectileWorldTime(player);
+            if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused
+                || monster.Dead || monster.Life == 0 || monster.Invulnerable || monster.EntranceGrace
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), monster)
+                || monster.Effects[Stat.BaseCannotBeDamaged] > 0 || MapPlayerRadiusBlocksDamage(player, monster, now)) return;
+            ApplyPlayerAuraDotLocked(player, id, monster, damage, type, now);
+            killed = monster.Life == 0;
+            if (killed) TriggerElementalRelicLocked(player, monster, hit: false, killed: true);
+        }
+        if (!killed) return;
+        SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
+        await MonsterKilled(player, id, monster, byHit: false);
+    }
+
+    static void ApplyPlayerAuraDotLocked(Player player, uint id, SpawnedMonster monster, int damage, DamageType type, double now)
+    {
+        uint lifeBefore = monster.Life;
+        uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, monster);
+        int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, monster, damage, chaos: type == DamageType.Chaos, AreaTime(player));
+        bool stageStarts = false;
+        if (lifeDamage > 0) (monster.Life, stageStarts) = TakeOwnerDamageLocked(player, monster, lifeDamage);
+        if (!monster.EntranceGrace) monster.Aggro = monster.Life > 0;
+        if (monster.Life == 0)
+        {
+            RecordDegenLoot(player.Area, monster, now);
+            monster.Dead = true;
+            CleanupDeadMonsterLocked(player.Area, id, monster);
+            CollectVaalSoulAtDeathLocked(player, monster);
+        }
+        ReportMonsterDotLocked(player, id, monster, type, damage, lifeBefore, shieldBefore, now);
+        if (stageStarts) CommitBossStage(player, id, monster, now);
+    }
+
     // One frame of a damage aura: the marks that came and went, then the damage to the monsters inside.
     static async Task StepDamageAura(Player player,
         DamageAura aura, Zone zone, double seconds)
@@ -151,27 +190,16 @@ public static partial class Game
                     if (aura.IndependentCarry is { } independent) independent[id.Value] = carry;
                     else m.Burn = carry;
                     if (damage == 0) continue;
-                    uint lifeBefore = m.Life;
-                    uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
-                    int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: damageOverTime.Type == DamageType.Chaos, AreaTime(player));
-                    bool stageStarts = false;
-                    if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
-                    if (!m.EntranceGrace) m.Aggro = m.Life > 0;
+                    ApplyPlayerAuraDotLocked(player, id.Value, m, damage, damageOverTime.Type, now);
                     if (m.Life == 0)
                     {
-                        RecordDegenLoot(player.Area, m, now);
                         aura.Applications.Remove(id.Value);
-                        m.Dead = true;
-                        CleanupDeadMonsterLocked(player.Area, id.Value, m);
-                        CollectVaalSoulAtDeathLocked(player, m);
                         ShockOnKillLocked(player, m, stats, now);
                         aura.IndependentCarry?.Remove(id.Value);
                         if (aura.Marks.Remove(id.Value, out ushort b) && aura.ShowBuff) aura.Left.Add((id.Value, b));
                         TriggerElementalRelicLocked(player, m, hit: false, killed: true);   // damage over time is no hit
                     }
-                    ReportMonsterDotLocked(player, id.Value, m, damageOverTime.Type, damage, lifeBefore, shieldBefore, now);
                     hits.Add((id.Value, m, m.Life, damage));
-                    if (stageStarts) CommitBossStage(player, id.Value, m, now);
                 }
             }
             else

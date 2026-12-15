@@ -192,7 +192,7 @@ public static partial class Game
             + (nightblade is null ? 0 : nightblade.GetValueOrDefault(Stat.ElusiveEffectPlusPct)
                 + (double)nightblade.GetValueOrDefault(Stat.SkillsSupportedByNightbladeHaveElusiveEffectPlusPct)
                 + StatSourceValues(player).GetValueOrDefault(Stat.SkillsSupportedByNightbladeHaveElusiveEffectPlusPct)));
-        state.Rate = 20 / Math.Max(.01, 1 + input.LossRate / 100d);
+        state.Rate = 20 * Math.Max(.01, 1 + input.LossRate / 100d);
         state.RisingSeconds = Math.Max(0, input.RisingMs) / 1000d;
         state.Minimum = ResolveElusiveMinimum(input.Minimum, input.RemovalChanceThresholdPct,
             state.Initial + state.Rate * state.RisingSeconds, rng);
@@ -264,7 +264,7 @@ public static partial class Game
         state.FromWitheringStep = true;
         state.FromVaalUse = false;
         state.Initial = Math.Max(0, 100d + effectBonus + (double)power * powerEffect);
-        state.Rate = 20 / Math.Max(.01, 1 + lossRate / 100d);
+        state.Rate = 20 * Math.Max(.01, 1 + lossRate / 100d);
         state.RisingSeconds = Math.Max(0, risingMs) / 1000d;
         state.Minimum = ResolveElusiveMinimum(minimum, removalThreshold,
             state.Initial + state.Rate * state.RisingSeconds, AreaRng(player));

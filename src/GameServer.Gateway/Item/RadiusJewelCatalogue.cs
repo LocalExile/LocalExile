@@ -70,7 +70,10 @@ public static class RadiusJewelCatalogue
 
     /// <summary>One source -> target stat move and its multiplier. The radius is the item's
     /// <c>local_jewel_effect_base_radius</c>.</summary>
-    public sealed record Move(uint From, uint To, int Factor = 1);
+    public sealed record Move(uint From, uint To, int Factor = 1)
+    {
+        public bool Attribute => From is Stat.BaseStrength or Stat.BaseDexterity or Stat.BaseIntelligence;
+    }
     public sealed record Conversion(IReadOnlyList<Move> Moves, (uint From, uint To)? Swap, int Radius,
         IReadOnlyList<(uint Key, int Value)>? NotableStats = null,
         IReadOnlyList<(uint Key, int Value)>? AdditionStats = null,
@@ -573,7 +576,7 @@ public static class RadiusJewelCatalogue
     /// <summary>The stat list with every move applied. Cold Steel is a simultaneous swap; the other conversions
     /// remove each source and add its value (times the factor) to the target, merging an existing target.</summary>
     public static IReadOnlyList<(uint Key, int Value)> Convert(IReadOnlyList<(uint Key, int Value)> stats,
-        Conversion conversion)
+        Conversion conversion, IReadOnlyList<(uint Key, int Value)>? sourceStats = null)
     {
         if (conversion.Swap is { } swap)
         {
@@ -590,13 +593,15 @@ public static class RadiusJewelCatalogue
             return swapped;
         }
 
+        if (conversion.Moves.Count == 0) return stats;
+
         var moved = new Dictionary<uint, int>();
         var result = new List<(uint Key, int Value)>(stats.Count + conversion.Moves.Count);
         foreach (var (key, value) in stats)
         {
             bool matched = false;
             foreach (var move in conversion.Moves)
-                if (move.From == key)
+                if ((!move.Attribute || sourceStats is null) && move.From == key)
                 {
                     moved[move.To] = moved.GetValueOrDefault(move.To) + value * move.Factor;
                     matched = true;
@@ -604,6 +609,16 @@ public static class RadiusJewelCatalogue
             if (!matched) result.Add((key, value));
         }
         foreach (var (target, value) in moved) Add(result, target, value);
+        if (sourceStats is not null)
+            foreach (var move in conversion.Moves)
+            {
+                if (!move.Attribute) continue;
+                int value = 0;
+                foreach (var stat in sourceStats)
+                    if (stat.Key == move.From) value += stat.Value;
+                Add(result, move.From, -value);
+                Add(result, move.To, value * move.Factor);
+            }
         return result;
     }
 

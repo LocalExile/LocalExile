@@ -7,6 +7,7 @@ public static partial class Game
     internal const string FungalGroundAo = "Metadata/Effects/Spells/monsters_effects/League_Blight/Fungal_ground/fungalGround.ao";
     const int FungalGroundRadiusOnKill = 22;
     const double FungalGroundDurationSeconds = 5;
+    const double FungalGroundKillCooldownSeconds = 1;
     const int MaxFungalGroundPatches = 10;
 
     sealed class FungalPatch(uint objectId, (int X, int Y) at, int radius, double until, GameArea area)
@@ -27,6 +28,7 @@ public static partial class Game
         public GameArea? Area;
         public (uint ObjectId, (int X, int Y) At, int Radius)? Stationary;
         public bool StationaryCreated;
+        public double NextKillGroundAt = double.NegativeInfinity;
         public readonly List<FungalPatch> Patches = [];
         public readonly List<uint> PendingRemovals = [];
         public volatile bool HasActive;
@@ -83,6 +85,7 @@ public static partial class Game
         state.Area = nextArea;
         state.Stationary = null;
         state.StationaryCreated = false;
+        state.NextKillGroundAt = double.NegativeInfinity;
         state.Patches.Clear();
         state.PendingRemovals.Clear();
         state.HasActive = false;
@@ -195,6 +198,8 @@ public static partial class Game
         {
             if (!ReferenceEquals(state.Area, player.Area))
                 ResetSporeguardStateLocked(state, player.Area, out oldArea, out retired);
+            if (now < state.NextKillGroundAt) return;
+            state.NextKillGroundAt = now + FungalGroundKillCooldownSeconds;
             PruneExpiredPatchesLocked(state, now);
             while (state.Patches.Count >= MaxFungalGroundPatches)
             {

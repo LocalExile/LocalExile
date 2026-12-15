@@ -3,10 +3,11 @@ using GameServer.Core.World;
 public static partial class Game
 {
     static bool IsSocketedKillSupport(GemSupports.Applied support) =>
-        support.Effect.Id is "SupportTriggerSpellOnKill" or "UniqueSupportCastOnShockedKill";
+        IsRingKillSupport(support) || IsShockedKillSupport(support);
 
     static bool IsRingKillSupport(GemSupports.Applied support) => support.Effect.Id == "SupportTriggerSpellOnKill";
-    static bool IsShockedKillSupport(GemSupports.Applied support) => support.Effect.Id == "UniqueSupportCastOnShockedKill";
+    static bool IsShockedKillSupport(GemSupports.Applied support) =>
+        SupportHas(support, Stat.UniqueSpellsTriggeredOnShockedKill);
 
     static GemSupports.Applied? SocketedKillSupport(SupportedGem gem) =>
         gem.Supports.FirstOrDefault(IsSocketedKillSupport);

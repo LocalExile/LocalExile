@@ -1058,13 +1058,13 @@ public static class EldritchAltars
         var drops = DropsFor(roll.Player);
         var league = LeagueFor(roll.Player);
 
-        // 2. Eldritch Minion upsides: percentage chance per Eldritch minion kill.
+        // 2. Eldritch Minion upsides: tenths-of-a-percent chance per Eldritch minion kill (divide_by_ten in stat_descriptions).
         if (minionDropStats is { Count: > 0 } && EldritchInfluence.IsEldritchMonster(ctx, roll.Monster.ObjectId, roll.Monster.VarietyId))
         {
-            foreach (var (statId, pct) in minionDropStats)
+            foreach (var (statId, tenths) in minionDropStats)
             {
-                if (pct <= 0) continue;
-                int count = pct / 100 + (rng.Next(100) < pct % 100 ? 1 : 0);
+                if (tenths <= 0) continue;
+                int count = tenths / 1000 + (rng.Next(1000) < tenths % 1000 ? 1 : 0);
                 if (count <= 0) continue;
                 AddAltarDropReward(roll, statId, count, dupEldritchCurrency, catalog, drops, league, rng);
             }
@@ -1139,9 +1139,17 @@ public static class EldritchAltars
         {
             var dropCtx = DropContext.MapCurrency(roll.Monster.Rarity, areaId: roll.Player.Layout.Id,
                 leagueId: league.Id, hardMode: league.HardMode);
+            string? requiredTag = statId switch
+            {
+                Stat.MapBossAdditionalDivinationCardsGemsQualityToDrop
+                    or Stat.ChancePctToDropAdditionalDivinationCardsGemsQuality => "gems_quality_divination",
+                Stat.MapBossAdditionalDivinationCardsUniqueJewelleryToDrop
+                    or Stat.ChancePctToDropAdditionalDivinationCardsUniqueJewellery => "unique_jewellery_divination",
+                _ => null,
+            };
             for (int i = 0; i < count; i++)
-                if (drops.Card(rng, roll.Monster.Level, null, dropCtx) is { } card)
-                    roll.Made.Add(card.Item);
+                if (drops.Card(rng, roll.Monster.Level, null, dropCtx, requiredTag) is { } card)
+                    roll.Made.Add(requiredTag is null ? card.Item : card.Item with { StackSize = 1 });
         }
     }
 

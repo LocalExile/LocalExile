@@ -11,6 +11,10 @@ static partial class QuestobjectsRules
     // opening consumes. Izaro drops the keys as his last trial ends: one, plus labyrinth_darkshrine_izaro_drops_x_additional_
     // treasure_keys. Chest-specific reward modifiers come from Chests.ModsKeys.
     const string IzaroChestMarker = "Metadata/Terrain/Labyrinth/Objects/IzaroChestMarker";
+    const string Reliquary = "Metadata/Chests/Labyrinth/LabyrinthTrinketChest";
+    const string SilverKeyType = "Metadata/Items/Labyrinth/SilverKey";
+    const string SilverReward = "Metadata/Terrain/Labyrinth/Objects/Rewards/RewardSilver";
+    const string SilverPrefix = "Metadata/Chests/Labyrinth/LabyrinthRewardSilver";
     const string TreasureKeyType = "Metadata/Items/Labyrinth/BronzeKey";
     const string IzaroChestsStateKey = "Labyrinth/IzaroChests";
     const int IzaroChestReach = 4;
@@ -84,13 +88,17 @@ static partial class QuestobjectsRules
     // that a party member entering later is replayed with the area.
     internal static async Task SpawnIzaroChests(Player player)
     {
-        if (!LabyrinthDay.IsChamber(player.Layout.Id) || LabyrinthDay.DifficultyOf(player.Layout.Id) is not int tier
+        if (LabyrinthDay.DifficultyOf(player.Layout.Id) is not int tier
             || player.Instance is not { } instance) return;
         List<IzaroChest> placed;
         lock (IzaroChests)
         {
             if (IzaroChests.TryGetValue(instance, out _) || instance.ContentState.ContainsKey(IzaroChestsStateKey)) return;
             var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
+            var vaults = player.Layout.Level?.RoomObjects.Where(o => o.Type == SilverReward).ToList() ?? [];
+            var reliquaries = player.Layout.Level?.RoomObjects.Where(o => o.Type == Reliquary).ToList() ?? [];
+            if (reliquaries.Count != 0 && LabyrinthDay.TrinketFor(player.Layout.Id, player.Seed) < 0) reliquaries.Clear();
+            if (markers.Count == 0 && vaults.Count == 0 && reliquaries.Count == 0) return;
             int chestTier = IzaroChestTier(player, tier);
             bool hardMode = LeagueFor(player).HardMode;
             var types = RollIzaroChestTypes(chestTier, hardMode, markers.Count, AreaRng(player));
@@ -102,6 +110,15 @@ static partial class QuestobjectsRules
             {
                 Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,
             })];
+            foreach (var box in reliquaries)
+                placed.Add(new IzaroChest { Id = player.TakeObjectId(), Type = Reliquary, X = box.X, Y = box.Y, Rotation = box.Rotation });
+            string[] silverTypes = ["SkillGems", "CorruptedVaal", "Unique1"];
+            foreach (var vault in vaults)
+                placed.Add(new IzaroChest
+                {
+                    Id = player.TakeObjectId(), Type = SilverPrefix + silverTypes[AreaRng(player).Next(silverTypes.Length)],
+                    X = vault.X, Y = vault.Y, Rotation = vault.Rotation,
+                });
             IzaroChests.AddOrUpdate(instance, placed);
             SaveIzaroChestsLocked(instance, placed);
             Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {chestTier} "
@@ -132,7 +149,15 @@ static partial class QuestobjectsRules
         IzaroChest? chest;
         lock (IzaroChests) chest = chests.FirstOrDefault(c => c.Id == use.TargetId);
         if (chest is null) return false;
-        if (chest.Opened || !instance.HasState(IzaroFights.Beaten)) return true;
+        bool trinket = chest.Type == Reliquary;
+        bool silver = chest.Type.StartsWith(SilverPrefix, StringComparison.Ordinal);
+        if (chest.Opened) return true;
+        if (silver)
+        {
+            if (NearestTrialObject(player, LabyrinthTrials.SilverDoor, (chest.X, chest.Y), closed: false) is not { } door
+                || !instance.Transitioned(door.Object.Type, door.Object.X, door.Object.Y)) return true;
+        }
+        else if (!trinket && !instance.HasState(IzaroFights.Beaten)) return true;
         if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, IzaroChestReach, out var walk)) return true;
         var (action, now, here, _, arrive) = walk;
         if (!use.Started)
@@ -153,10 +178,17 @@ static partial class QuestobjectsRules
             // The key is spent and the chest marked opened before anything is sent, so a disconnect cannot leave it
             // reserved with the key gone.
             byte[]? keyUsed = null;
+            int trinketRow = -1;
             uint oldId = 0;
             try
             {
-                keyUsed = TakeTreasureKey(player);
+                if (trinket)
+                {
+                    trinketRow = LabyrinthDay.TrinketFor(player.Layout.Id, player.Seed);
+                    if (LabyrinthDay.ChangeTrinket(player.Character.Name, trinketRow, true))
+                        keyUsed = [];
+                }
+                else if (!silver) keyUsed = TakeLabyrinthKey(player, TreasureKeyType);
             }
             finally
             {
@@ -164,7 +196,7 @@ static partial class QuestobjectsRules
                 {
                     chest.Opening = false;
                     oldId = chest.Id;
-                    if (keyUsed is not null)
+                    if (silver || keyUsed is not null)
                     {
                         chest.Opened = true;
                         chest.Id = player.TakeObjectId();
@@ -172,12 +204,20 @@ static partial class QuestobjectsRules
                     }
                 }
             }
-            if (keyUsed is null)
+            if (!silver && keyUsed is null)
             {
-                await PlayerOf(player).Tell("Izaro's Treasure needs a Treasure Key.");
+                await PlayerOf(player).Tell(trinket
+                    ? "You cannot claim another Labyrinth trinket from this reliquary."
+                    : "Izaro's Treasure needs a Treasure Key.");
                 return true;
             }
-            try { await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure"); }
+            try
+            {
+                if (trinket)
+                    await PlayerOf(player).Tell($"Obtained {TrinketDisplayName(trinketRow)}.");
+                else if (keyUsed is { Length: > 0 })
+                    await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure");
+            }
             catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
             if (LiveAreaPlayer(player, instance) is not { } carrier) return true;
             await SendWorldRecord(carrier, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1), $"0x02bc Izaro's Treasure 0x{oldId:x} opens");
@@ -185,7 +225,7 @@ static partial class QuestobjectsRules
             if (LiveAreaPlayer(carrier, instance) is not { } live) return true;
             await SendWorldRemoval(live, oldId, null);
             await SendIzaroChest(live, chest, "opened");
-            await DropIzaroChestLoot(live, chest);
+            if (!trinket) await DropIzaroChestLoot(live, chest);
             return true;
         }
         finally
@@ -195,10 +235,10 @@ static partial class QuestobjectsRules
     }
 
     // Spends one Treasure Key and returns its inventory update (0x00bf) for the opener, or null without a key.
-    static byte[]? TakeTreasureKey(Player player)
+    static byte[]? TakeLabyrinthKey(Player player, string keyType)
     {
         var items = ItemsOf(player);
-        if (ItemsFor(player).Find(TreasureKeyType) is not { } key) return null;
+        if (ItemsFor(player).Find(keyType) is not { } key) return null;
         foreach (byte row in new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory })
             foreach (var found in items.Items(row).Where(i => i.Item.TypeHash == key.Hash).ToList())
             {
@@ -209,6 +249,20 @@ static partial class QuestobjectsRules
             }
         return null;
     }
+
+    static string TrinketDisplayName(int row)
+    {
+        if (row >= 0 && ClientTables.Has("LabyrinthTrinkets") && ClientTables.Has("BaseItemTypes"))
+        {
+            var trinkets = ClientTables.Table("LabyrinthTrinkets");
+            if (row < trinkets.Count && trinkets[row].IntOrNull("BaseItemTypesKey") is int baseRow
+                && ClientTables.Table("BaseItemTypes").Row(baseRow)?.Text("Name") is { Length: > 0 } name)
+                return name;
+        }
+        return "Labyrinth Trinket";
+    }
+
+    static readonly string[] LabUniques = ["Death's Door", "The Scales of Justice", "Steelworm", "Unyielding Flame", "Winds of Change", "Xirgil's Crank"];
 
     static async Task DropIzaroChestLoot(Player player, IzaroChest chest)
     {
@@ -235,6 +289,17 @@ static partial class QuestobjectsRules
         foreach (var peer in IzaroClients(live))
             bonus = Math.Max(bonus, CharacterPlayerStats(peer).GetValueOrDefault(Stat.LabyrinthDarkshrineIzaroDropsXAdditionalTreasureKeys));
         int count = 1 + bonus;
+        if (IzaroClients(live).Any(p => DarkshrineActive(p, Stat.LabyrinthDarkshrineIzaroDroppedUniqueItemsPlus)))
+        {
+            var rng = AreaRng(live);
+            if (Uniques.Create(LabUniques[rng.Next(LabUniques.Length)], rng) is { } unique)
+            {
+                var at = live.Walk.Position(AreaTime(live));
+                var ground = new WorldItemObject(at.X, at.Y, unique);
+                uint id = instance.Ground.Add(ground, live);
+                await SendGroundItem(live, id, ground, "Izaro drops an additional unique", justDropped: true);
+            }
+        }
         await DropTreasureKeysAt(live, live.Walk.Position(AreaTime(live)), count, "Izaro drops a Treasure Key");
     }
 

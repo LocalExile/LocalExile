@@ -184,7 +184,7 @@ public sealed partial class UltimatumModule
                     new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = sand.Config is not null ? -38 : -30 });
             }
             else { recipient.SlowRow = 0; await ReleasePlayerDebuff(peer, recipient.Slow); }
-            if (graveyard.Config?.Rank == 4)
+            if (graveyard.Config is { Rank: 4, TrialGraveyard: false })
             {
                 ushort recoveryRow = BuffRows.Find("ultimatum_no_recovery_aura");
                 if (recipient.RecoveryRow != 0 && recipient.RecoveryRow != recoveryRow) await ReleasePlayerDebuff(peer, recipient.Recovery);

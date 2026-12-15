@@ -13,7 +13,8 @@ public static partial class Game
     sealed record CombustSource(PlayerSkillSource Skill, GemSourceLifetimes.SourceLifetime Lifetime);
 
     internal sealed record InfernalCryMark(ProjectileSession Owner, double Until, int Radius, int LifePercent,
-        IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports);
+        IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports,
+        ushort SkillId = 0, int Effect = -1, int BaseCriticalChance = 0);
 
     internal sealed record InfernalCryDeath(InfernalCryMark Mark, uint Entity, SpawnedMonster Corpse, (int X, int Y) At, long Time);
 
@@ -33,7 +34,9 @@ public static partial class Game
             * SkillDurationModifiers.CallToArmsMore(playerStats.GetValueOrDefault);
         if (duration <= 0) return;
         int radius = SkillRadius(player, InfernalCryExplosionRadius, own, spell: false, effect, playerStats);
-        var supports = skillId == 0 ? [] : SupportedSkill(player, skillId).Supports;
+        var supported = skillId == 0 ? null : SupportedSkill(player, skillId);
+        var supports = supported?.Supports ?? [];
+        int baseCrit = effect >= 0 ? SkillsFor(player).SpellCritChance(effect, supported?.Level ?? 1) ?? 0 : 0;
         foreach (var (id, enemy) in player.Area.MonstersNear(at, warcryRadius))
         {
             if (enemy is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
@@ -41,7 +44,8 @@ public static partial class Game
             double remaining = duration / Math.Max(.01, enemy.RecipientDebuffRate);
             if (InfernalCryMarks.TryGetValue(enemy, out var old) && old.Owner.Player.Id != player.Id)
                 player.Area.Buffs.Clear(id, InfernalCryDebuffRow, old.Owner.Player.Id);
-            InfernalCryMarks.AddOrUpdate(enemy, new(session, now + remaining, radius, percent, own, supports));
+            InfernalCryMarks.AddOrUpdate(enemy, new(session, now + remaining, radius, percent, own, supports,
+                skillId, effect, baseCrit));
             player.Area.Buffs.Set(id, new(InfernalCryDebuffRow, player.Id, skillId, U68: Buff.Seconds(remaining)));
         }
     }
@@ -83,14 +87,20 @@ public static partial class Game
                 var stats = CharacterPlayerStats(Player);
                 int StatValue(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), mark.Stats.GetValueOrDefault(key));
                 double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * (double)mark.LifePercent / 100;
-                var conversion = DamageStats.Conversion(stats, Stats, attack: null);
+                var conversionStats = new Dictionary<uint, int>(stats);
+                foreach (var (key, value) in mark.Stats)
+                    conversionStats[key] = ActorScale.Add(key, conversionStats.GetValueOrDefault(key), value);
+                var conversion = DamageStats.Conversion(conversionStats, Stats, attack: null);
                 var supports = mark.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value));
-                DamagePacket Resolve(DamagePacket basis) => PlayerHitDamage.Resolve(basis, StatValue, conversion,
-                    spell: false, area: true, secondary: true, supportModifiers: supports);
+                var damage = new WarcryCorpseDamage(StatValue, conversion, supports, reusePhysicalOrigin: false);
+                var basis = damage.Raw(DamageType.Fire, new DamageRange(raw, raw));
                 ReleaseSkillCorpseExplosion(this, death.Entity, corpse, death.At, now, mark.Radius,
-                    DamagePacket.Of(DamageType.Fire, raw, raw), Resolve, stats,
+                    basis, damage.Resolve, stats,
                     Penetration.Of(stats, Stats, attack: false, skill: mark.Stats),
-                    StatValue(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Cry");
+                    StatValue(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Cry",
+                    source: mark.SkillId == 0 ? null : new(mark.Effect, stats, mark.Stats, true, mark.SkillId),
+                    leech: SecondaryHitLeechSources(stats, mark.Stats),
+                    conversion: conversion, baseCriticalChance: mark.BaseCriticalChance);
             });
         }
     }

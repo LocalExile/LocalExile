@@ -68,28 +68,54 @@ public static partial class Game
         AdvanceFlaskRecovery(player, from, to, false, out _, PlayerStatValues(player).GetValueOrDefault);
 
     static (double Life, double Mana, List<Flasks.Effect> Ended) AdvanceFlaskRecovery(Player player, double from, double to,
-        bool trackManaWaiver, out double waivedSeconds, Func<uint, int> get, UtilityFlasks.Effects? manaRestrictions = null)
+        bool trackManaWaiver, out double waivedSeconds, Func<uint, int> get, UtilityFlasks.Effects? manaRestrictions = null, int flaskChaosPerMinute = 0)
     {
         var owner = ResourceEffectsOf(player);
         double copy = 0;
         var waiver = trackManaWaiver || player.Links.Count > 0 ? ActiveRecoveryManaWaivers(player, to) : null;
+        int manaRate = get(Stat.ManaRecoveryRatePlusPct);
+        double manaAtEnd = 0;
+        Action<double, double>? cover = null;
+        if (flaskChaosPerMinute > 0 && player.PlayerLife > 0)
+        {
+            var damage = player.UtilityFlaskEffects.SelfDamage;
+            bool magebloodActive = false;
+            if (get(Stat.DisableUtilityFlasks) == 0)
+            {
+                var (left, right) = MagebloodBounds(player, get);
+                if (left > 0 || right > 0)
+                {
+                    var items = ItemsFor(player);
+                    foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask))
+                        if (IsMagicUtilityFlask(flask.Item, items)) { magebloodActive = true; break; }
+                }
+            }
+            if (magebloodActive)
+                damage.CoverFlaskInterval(from, to);
+            else if (player.FlaskEffects.Any)
+                cover = damage.CoverFlaskInterval;
+        }
         // A synchronous observer; the queue retains no rule delegate. Only continuous earned Mana is eligible.
         var result = player.FlaskEffects.Advance(from, to, (effect, seconds) =>
         {
             if (ResourceEffectsCurrent(player, owner) && effect.CopyManaToLife) copy += effect.ManaPerSecond * seconds;
-        }, waiver is null ? null : (effect, at) =>
+        }, waiver is null && manaRate == 0 ? null : (effect, at) =>
         {
+            if (effect.ManaAtEnd > 0 && manaRestrictions?.ManaRecoveryAllowedAt(at) != false) manaAtEnd += effect.ManaAtEnd;
             if (waiver?.ContainsKey(effect) != true) return;
             waiver[effect] = at;
             RememberLinkedManaWaiverEnd(player, effect, at);
-        }, manaRestrictions);
+        }, manaRestrictions, cover);
         waivedSeconds = trackManaWaiver ? ManaWaiverSeconds(waiver, from, to) : 0;
         double continuousLife = result.Life + copy;
         if (continuousLife > 0)
             continuousLife *= Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100d);
         double lifeAtEnd = result.Ended.Sum(effect => effect.RecoverLifeAtEndPct * (double)player.PlayerMaxLife / 100);
         double life = continuousLife * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
-        double mana = result.Mana * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.ManaRecoverySpeedPlusPctFinalFromMap);
+        double continuousMana = Math.Max(0, result.Mana - manaAtEnd);
+        if (continuousMana > 0 && manaRate != 0)
+            continuousMana *= Math.Max(0, 1 + manaRate / 100d);
+        double mana = (continuousMana + manaAtEnd) * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.ManaRecoverySpeedPlusPctFinalFromMap);
         return (life + lifeAtEnd, mana, result.Ended);
     }
 }

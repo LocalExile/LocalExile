@@ -12,7 +12,11 @@ public static class VendorStock
     public sealed record State(int Level, List<Entry> Entries, int OfferedTier = 0);
     /// <summary>A buy window. With a <paramref name="Key"/> its tabs are the native ones the client labels itself, unless
     /// <paramref name="Labelled"/>: development tabs added after them need their names sent.</summary>
-    public sealed record Window(List<NpcShops.ShopTab> Tabs, string Key, Dictionary<uint, Guid> Finite, bool Labelled = false);
+    public sealed record Window(List<NpcShops.ShopTab> Tabs, string Key, Dictionary<uint, Guid> Finite, bool Labelled = false)
+    {
+        public Func<Player, uint, bool>? PayResource { get; init; }
+        public Func<Player, Task>? RefreshBalance { get; init; }
+    }
 
     /// <summary>Builds the stock of a vendor profile kind in place of the generic equipment stock; a module registers one per
     /// kind (<see cref="Providers"/>). Its stock is kept per account and league, not per character, and its entries stay until the

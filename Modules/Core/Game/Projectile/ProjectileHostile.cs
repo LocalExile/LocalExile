@@ -772,7 +772,7 @@ public static partial class Game
             FlightClip = clipPresentation.FlightClip,
             FlightClipSpeed = clipPresentation.FlightClipSpeed,
             ImpactClip = clipPresentation.ImpactClip,
-            ImpactLifetime = clipPresentation.ImpactLifetime,
+            ImpactLifetime = Math.Max(existing.ImpactLifetime, clipPresentation.ImpactLifetime),
         };
     }
 
@@ -1075,6 +1075,7 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
 /// contact, under the connection's lock as <c>Game.HostileHit</c> is; a miss lets the flight go on.</summary>
 public sealed record ObjectProjectileOffense(string Label, Func<Game.ProjectileSession, ProjectileDamage, ProjectileHitResult> Hit)
 {
+    public Action<(int X, int Y)>? OnLanding { get; init; }
     /// <summary>The rig clips the object needs to be seen (Game.MonsterProjectilePresentation).</summary>
     public Game.ProjectilePresentation? Presentation { get; init; }
     /// <summary>No release, visual or end lines in the log: the shot's own rule logs what matters (its hits).</summary>

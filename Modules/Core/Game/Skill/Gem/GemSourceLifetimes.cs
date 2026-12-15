@@ -88,6 +88,7 @@ public static partial class Game
         ReconcileQueensHungerLocked(player);
         ReconcileFeastOfFleshLocked(player);
         ReconcileSquirmingTerrorLocked(player);
+        ReconcileThirstForBloodReservationLocked(player);
         if (before.Count == 0) return;
         var pending = before.DistinctBy(source => source.Identity).ToList();
         int limit = pending.Count + 1;

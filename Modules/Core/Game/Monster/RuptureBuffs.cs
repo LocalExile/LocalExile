@@ -17,7 +17,9 @@ public static partial class Game
         // Curse presentation can belong to another player: the target's clock stats go with the Rupture.
         SetStats(player, id, RuptureClockStats.Select(name => (name, monster.Effects[name])));
         // This public stat drives the native bleed timer. It is not an inline value on rupture's 0x1c1.
-        SetStats(player, id, [(Stat.RuptureDebuffBleedingTimePassedPlusPctFinal, 25 * set.Active.Count)]);
+        int timePassed = 0;
+        foreach (var rupture in set.Active) timePassed += rupture.TimePassedPercent;
+        SetStats(player, id, [(Stat.RuptureDebuffBleedingTimePassedPlusPctFinal, timePassed)]);
         player.Area.Buffs.Replace(id, b => b.Row == RuptureBuffRow, set.Active.Select(r => new Buff(RuptureBuffRow, player.Id,
             U68: Buff.Seconds((r.Until - now) * monster.RecipientDebuffRate), Tag: unchecked((ushort)r.Id))));
         return [];

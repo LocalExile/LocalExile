@@ -366,7 +366,7 @@ public static partial class Game
     const uint NearbyChillZone = 0x10004, NearbyFireExposureZone = 0x10005, NearbyColdExposureZone = 0x10006,
         NearbyLightningExposureZone = 0x10007, RamakoZone = 0x10008, SettlingAshZone = 0x10009, ChampionTauntZone = 0x1000A,
         FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D, MaddeningPresenceZone = 0x10012,
-        MaledictionZone = 0x10013, LifeReservationZone = 0x10014;
+        MaledictionZone = 0x10013, LifeReservationZone = 0x10014, SolarisExposureZone = 0x10015;
     // Bog Shaman's Vile Imprecations (BuffTemplates 676 CustomAscendancyMalediction, AuraRadius 60).
     const int MaledictionAuraRadius = 60;
     // Puppeteer's Enervating Presence (BuffTemplates 673 CustomAscendancyNearbyEnemyLifeReserved, AuraRadius 60,
@@ -680,7 +680,7 @@ public static partial class Game
         int PerAilmentType, CurseAura[] Curses, FlaskCurseAura[] FlaskCurses, IReadOnlyDictionary<uint, int>? CurseStats,
         uint[] CursedCorpses, bool MarkBlind, IReadOnlyDictionary<ushort, double>? Impurities,
         IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius, IReadOnlyDictionary<uint, int>? FlaskShockStats,
-        (int Fire, int Cold, int Lightning) NearbyExposures,
+        (int Fire, int Cold, int Lightning) NearbyExposures, int SolarisExposure,
         int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, bool Maddening,
         int TyrantResistance, bool Malediction, int LifeReserved, int MineTaken, int MineDealt, uint[] SabotageMines, int Hash);
 
@@ -768,7 +768,7 @@ public static partial class Game
             auras.Add(new(0, "EnemiesCrushedWithRage", CrushedBuffRow, 30, [3], []));
         bool statNearbyChill = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreChilled) != 0
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0;
-        int chillRadius = Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius);
+        int chillRadius = Math.Max(BrineKingChillRadius(player), Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius));
         bool nearbyChill = alive && chillRadius > 0;
         int tyrantResistance = alive && ActiveUniqueHelmet(player) is { } helmet
             ? ItemModStats.ModifierStatValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct) : 0;
@@ -792,6 +792,9 @@ public static partial class Game
                 ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Cold, DefaultExposure) : 0,
             Lightning: alive && heraldryLightning
                 ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Lightning, DefaultExposure) : 0);
+        int solarisRadius = SolarisExposureRadius(player);
+        int solarisExposure = solarisRadius > 0
+            ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Fire, DefaultExposure) : 0;
         // Ramako, Sun's Light (Chieftain) & Settling Ash (tree notable): stationary-conditioned radius-0 templates.
         int? ramakoFireDotResist = null;
         bool settlingAsh = false;
@@ -907,6 +910,7 @@ public static partial class Game
                 .. trackPresence ? [(PresenceZone, PresenceRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. blindRadius is int blindAt and > 0 ? [(BlindZone, blindAt, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. aegisReach > 0 ? [(AegisBlindZone, aegisReach, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. solarisExposure < 0 ? [(SolarisExposureZone, solarisRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyExposures.Fire < 0 ? [(NearbyFireExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyExposures.Cold < 0 ? [(NearbyColdExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyExposures.Lightning < 0 ? [(NearbyLightningExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
@@ -925,7 +929,7 @@ public static partial class Game
             foreach (var s in a.Stats) hash.Add(s);
         }
         hash.Add(nearbyChill); hash.Add(chillRadius);
-        hash.Add(nearbyExposures);
+        hash.Add(nearbyExposures); hash.Add(solarisExposure); hash.Add(solarisRadius);
         hash.Add(tyrantResistance);
         hash.Add(ramakoFireDotResist); hash.Add(settlingAsh); hash.Add(championTauntRadius);
         hash.Add(totemDamageTaken);
@@ -961,7 +965,7 @@ public static partial class Game
         return new(alive, auras, pride?.Buff, pride?.SkillId ?? 0, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, flaskCurses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
-            impurities, nearbyChill ? playerStats : null, chillRadius, nearbyFlaskShock ? playerStats : null, nearbyExposures,
+            impurities, nearbyChill ? playerStats : null, chillRadius, nearbyFlaskShock ? playerStats : null, nearbyExposures, solarisExposure,
             totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, maddening, tyrantResistance, malediction, lifeReserved, mineTaken, mineDealt, mines,
             hash.ToHashCode());
     }
@@ -1099,7 +1103,10 @@ public static partial class Game
                 1 => scope.NearbyExposures.Cold,
                 _ => scope.NearbyExposures.Lightning,
             };
-            if (SetNearbyExposure(m, i, player.Id, living && val < 0 && In(NearbyExposureZones[i]) ? val : 0, out bool newlyApplied)
+            int covered = living && val < 0 && In(NearbyExposureZones[i]) ? val : 0;
+            if (i == 0 && living && scope.SolarisExposure < 0 && In(SolarisExposureZone))
+                covered = Math.Min(covered, scope.SolarisExposure);
+            if (SetNearbyExposure(m, i, player.Id, covered, out bool newlyApplied)
                 && newlyApplied)
                 player.RecentEvents.Record("inflicted_exposure", now);
         }

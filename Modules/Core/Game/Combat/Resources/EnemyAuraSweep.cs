@@ -34,20 +34,26 @@ public static partial class Game
                 var stats = AuraRecipientStats(reaching.Select(s => s.Aura.Aura with
                     { AffectsSelf = true, ExternalEffectPct = s.Aura.Effect }), SkillsFor(p));
                 var icons = reaching.Select(s => (s.Aura.Aura.BuffRow, s.Id)).ToHashSet();
-                if (state.TryGetValue(id, out var old))
+                state.TryGetValue(id, out var old);
+                if (old is not null)
                 {
                     foreach (var (row, source) in old.Icons.Except(icons)) p.Area.Buffs.Clear(id, row, source);
-                    if (old.Stats.Count != stats.Count || old.Stats.Any(s => stats.GetValueOrDefault(s.Key) != s.Value))
-                        monster.SetTemporaryStats(key, stats);
                 }
-                else monster.SetTemporaryStats(key, stats);
+                if (old is null || !ReferenceEquals(old.Body, monster) || old.Stats.Count != stats.Count
+                    || old.Stats.Any(s => stats.GetValueOrDefault(s.Key) != s.Value))
+                {
+                    monster.SetTemporaryStats(key, stats);
+                    RefreshMonsterMaxEnergyShieldLocked(p.Area, id, monster);
+                }
                 foreach (var (row, source) in icons) p.Area.Buffs.Keep(id, new(row, source));
                 state[id] = new(monster, stats, icons);
             }
         }
         foreach (uint id in state.Keys.Except(wanted).ToArray())
         {
-            var old = state[id]; old.Body.RemoveTemporaryStats(key);
+            var old = state[id];
+            if (old.Body.RemoveTemporaryStats(key) && p.Area.Monsters.GetValueOrDefault(id) == old.Body)
+                RefreshMonsterMaxEnergyShieldLocked(p.Area, id, old.Body);
             foreach (var (row, source) in old.Icons) p.Area.Buffs.Clear(id, row, source);
             state.Remove(id);
         }
@@ -58,7 +64,8 @@ public static partial class Game
     {
         foreach (var (id, old) in state)
         {
-            old.Body.RemoveTemporaryStats(key);
+            if (old.Body.RemoveTemporaryStats(key) && area.Monsters.GetValueOrDefault(id) == old.Body)
+                RefreshMonsterMaxEnergyShieldLocked(area, id, old.Body);
             foreach (var (row, source) in old.Icons) area.Buffs.Clear(id, row, source);
         }
         state.Clear();
