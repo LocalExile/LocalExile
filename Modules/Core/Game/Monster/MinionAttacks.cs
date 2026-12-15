@@ -255,6 +255,9 @@ public static partial class Game
         var effects = m.Effects;
         if (supported is not null && beast is not null)
         {
+            int bloodlust = GolemStat(beast.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
+            if (!a.Spell && !a.Secondary && !a.Ranged && bloodlust != 0 && t.Bleeds.Burning)
+                offense = offense.ScalePhysicalOrigin(Math.Max(0, 1 + bloodlust / 100d));
             ailmentFactor = MinionTacticsDamage(player, beast, id, t, now);
             controlledBlaze = beast.Own.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
                 && !a.Spell && !a.Secondary && MinionMelee(player, supported);
