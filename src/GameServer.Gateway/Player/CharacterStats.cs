@@ -191,6 +191,7 @@ public static class CharacterStats
         public int EvasionPerTenMaximumLife { get; init; }
         public int ArmourStrengthDivisor { get; init; }
         public int ManaStrengthDivisor { get; init; }
+        public decimal ManaMoreFactor { get; init; } = 1m;
         public int EnergyShieldStrengthDivisor { get; init; }
         public decimal HelmetGlovesArmour { get; init; }
         public decimal GlovesArmour { get; init; }
@@ -355,8 +356,8 @@ public static class CharacterStats
                 1m, int.MaxValue);
         int manaPct = ActorScale.Saturate((long)b.ManaPct + (b.ManaStrengthDivisor > 0 ? str / b.ManaStrengthDivisor : 0));
         uint mana = b.ManaPerFourStrength == 0
-            ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m), 0m, int.MaxValue)
-            : StrengthMana.Maximum(flatMana, str, b.ManaPerFourStrength, manaPct);
+            ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m * b.ManaMoreFactor), 0m, int.MaxValue)
+            : StrengthMana.Maximum(flatMana, str, b.ManaPerFourStrength, manaPct, b.ManaMoreFactor);
         if (hasOverrides && b.ManaPerFourStrength == 0)
             mana = (uint)Math.Clamp(Quantities.Of("maximum_mana", mana, s_maximumManaInputs,
                 [c.BaseMaxMana, level, intel, b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 1m : 0m, extraMana, manaPct]),

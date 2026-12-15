@@ -1628,6 +1628,26 @@ public static partial class Game
             && !inactive.Contains(lootArmour.Id) && active.Contains(lootArmour.Item)
             && ItemModStats.LocalValue(lootArmour.Item, catalog.Mods, Stat.MagicItemsDropIdentified) != 0)
             sources[Stat.MagicItemsDropIdentified] = 1;
+        // The mod grants an unqualified final stat. Keep the two active hands separate until multiplication.
+        if (sources.ContainsKey(Stat.WeaponTreeDamagePlusPctFinal)
+            || sources.ContainsKey(Stat.WeaponTreeCastSpeedPlusPctFinal)
+            || sources.ContainsKey(Stat.WeaponTreeMaximumManaPlusPctFinal))
+        {
+            foreach (var (row, equipped) in equipment)
+            {
+                if (row is not (PlayerInventories.Weapon1 or PlayerInventories.Offhand1)
+                    || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
+                var held = PlainItemSum(equipped.Item, catalog.Mods);
+                void Assign(uint raw, uint main, uint off)
+                {
+                    if (held.GetValueOrDefault(raw) is int value and not 0)
+                        sources[row == PlayerInventories.Weapon1 ? main : off] = value;
+                }
+                Assign(Stat.WeaponTreeDamagePlusPctFinal, Stat.WeaponTreeDamagePlusPctFinalInMainHand, Stat.WeaponTreeDamagePlusPctFinalInOffHand);
+                Assign(Stat.WeaponTreeCastSpeedPlusPctFinal, Stat.WeaponTreeCastSpeedPlusPctFinalInMainHand, Stat.WeaponTreeCastSpeedPlusPctFinalInOffHand);
+                Assign(Stat.WeaponTreeMaximumManaPlusPctFinal, Stat.WeaponTreeMaximumManaPlusPctFinalInMainHand, Stat.WeaponTreeMaximumManaPlusPctFinalInOffHand);
+            }
+        }
         // Ring-slot stats apply only from the ring in their slot. Stats.dat marks some global (their unqualified sum
         // reached the sources) and the others local (they never did): replace both with the valid slot's values.
         bool globalRingSlotStats = false;
@@ -2398,6 +2418,8 @@ public static partial class Game
             EvasionPerTenMaximumLife = EquipmentStat(Stat.EvasionRatingPlusPer10PlayerLife),
             ArmourStrengthDivisor = ActiveHandStat(Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand, ActiveOffHand),
             ManaStrengthDivisor = ActiveHandStat(Stat.MaximumManaPlus1PctPerXStrengthWhenInMainHandFromFoulbornDoonCuebiyari, ActiveMainHand),
+            ManaMoreFactor = Math.Max(0m, 1 + EquipmentStat(Stat.WeaponTreeMaximumManaPlusPctFinalInMainHand) / 100m)
+                * Math.Max(0m, 1 + EquipmentStat(Stat.WeaponTreeMaximumManaPlusPctFinalInOffHand) / 100m),
             EnergyShieldStrengthDivisor = ActiveHandStat(Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, ActiveOffHand),
         };
         bool Gemless(byte row) => ItemsOf(player).EquipmentSnapshot().Any(e => e.Row == row && !IsInactive(player, e.Item.Id)
