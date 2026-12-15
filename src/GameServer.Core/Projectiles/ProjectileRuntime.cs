@@ -827,7 +827,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (p.Phase == 0 && profile.OutboundHitLimit is not null) return true;
         int split = p.Split + Math.Min(splitBonus, Math.Max(0, 256 - p.Split));
         if (split > 0 && !profile.CannotSplit
-            && Split(p, actors, split, profile.SplitWithoutTargets || splitBonus > 0, victim: victim)) return true;
+            && Split(p, actors, split, profile.SplitWithoutTargets || splitBonus > 0, victim: victim, allowHistory: splitBonus > 0)) return true;
         if (p.Phase == 0 && p.Legs is { TurnsOnEnemy: true } legs && legs.NextTurn(p.Position, blocked: false) is { } turn)
         {
             ApplyLegTurn(p, turn);
@@ -883,15 +883,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         return best;
     }
 
-    IEnumerable<ProjectileActor> Nearby(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, double? range = null) => actors
-        .Where(a => a.Team != p.Use.Team && !p.Contacts.Contains(a.Key) && a.Key != p.Use.Owner && a.Key != p.TurnaroundTarget
+    IEnumerable<ProjectileActor> Nearby(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, double? range = null,
+        bool allowHistory = false, ProjectileActorKey? exclude = null) => actors
+        .Where(a => a.Team != p.Use.Team && (allowHistory || !p.Contacts.Contains(a.Key)) && a.Key != exclude
+            && a.Key != p.Use.Owner && a.Key != p.TurnaroundTarget
             && (a.Position(Now) - p.Position).Length <= (range ?? p.Profile.ChainRange))
-        .OrderBy(a => (a.Position(Now) - p.Position).Length).ThenBy(a => a.Key.Id).ThenBy(a => a.Key.Generation);
+        .OrderBy(a => allowHistory && p.Contacts.Contains(a.Key))
+        .ThenBy(a => (a.Position(Now) - p.Position).Length).ThenBy(a => a.Key.Id).ThenBy(a => a.Key.Generation);
 
     bool Split(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, int count, bool fill,
-        ProjectileVector? terrainNormal = null, ProjectileActorKey? victim = null)
+        ProjectileVector? terrainNormal = null, ProjectileActorKey? victim = null, bool allowHistory = false)
     {
-        var targets = Nearby(p, actors, p.Profile.SplitRange)
+        var targets = Nearby(p, actors, p.Profile.SplitRange, allowHistory, victim)
             .Where(a => terrainNormal is null || world.TraceTerrain(p.Position, a.Position(Now)) is null)
             .Take(count).ToArray();
         if (targets.Length == 0 && !fill) return false;
