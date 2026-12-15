@@ -123,7 +123,7 @@ public static partial class Game
         bool wasCurrent = before is not null && before.Until > now && !before.Blessing && !state.StatsPending
             && !player.AuraStatsDirty && ReferenceEquals(player.Auras.GetValueOrDefault(id), before.Aura)
             && SameTriggerSource(before.Source, skill);
-        var aura = StartTemporaryAuraLocked(player, id, "Smite", 1171, seconds, blessing: false);
+        var aura = StartTemporaryAuraLocked(player, id, "Smite", SmiteBuffRow, seconds, blessing: false);
         bool renewed = wasCurrent && SameAuraEffect(before!.Aura, aura);
         session.Enqueue(async () =>
         {

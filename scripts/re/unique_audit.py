@@ -68,7 +68,7 @@ HOLE = re.compile(r"\{[^{}]*\}")
 
 def seed_definitions():
     """Every unique definition in world.db (`unique_items` and its ordered `unique_item_mods`)."""
-    db = sqlite3.connect(f"file:{SEED.as_posix()}?mode=ro", uri=True)
+    db = sqlite3.connect(SEED.resolve().as_uri() + "?mode=ro", uri=True)
     try:
         mods = defaultdict(lambda: ([], []))
         for name, base, implicit, mod in db.execute(

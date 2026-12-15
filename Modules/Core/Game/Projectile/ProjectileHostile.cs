@@ -772,7 +772,7 @@ public static partial class Game
             FlightClip = clipPresentation.FlightClip,
             FlightClipSpeed = clipPresentation.FlightClipSpeed,
             ImpactClip = clipPresentation.ImpactClip,
-            ImpactLifetime = clipPresentation.ImpactLifetime,
+            ImpactLifetime = Math.Max(existing.ImpactLifetime, clipPresentation.ImpactLifetime),
         };
     }
 

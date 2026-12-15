@@ -154,7 +154,8 @@ public static partial class Game
             if (definition is null || gem.Effect != request.Effect || !MatchesSource(gem) || !gem.RequirementsMet) continue;
             if (!Current()) continue;
             if (!DarkMonarchAllows(definition.Family, StatSourceValues(player))) continue;
-            int limit = SummonLimit(player, definition, definition.Family == LivingLightningFamily ? LivingLightningGem(player, gem) : gem);
+            var effectiveGem = definition.Family == LivingLightningFamily ? LivingLightningGem(player, gem) : gem;
+            int limit = SummonLimit(player, definition, effectiveGem);
             if (limit <= 0) continue;
             var alive = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == definition.Family && !g.Monster.Dead && g.Monster.Life > 0).ToArray();
             if (alive.Length >= limit && definition.Family == "Absolution")
@@ -171,19 +172,25 @@ public static partial class Game
                     continue;
                 }
             }
-            uint id = await SummonFighterCore(player, request.Source, definition,
-                request.Monster.Walk.Position(now), current: Current, triggered: true,
-                playerConsumesCorpse: request.PlayerConsumesCorpse,
-                consumedCorpse: request.ConsumeCorpse ? request.Monster : null,
-                preparedEquipment: request.Weapon is { } weapon ? new(0, null, new() { [2] = weapon }) : null,
-                inheritedMods: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
-                    ? MonsterModRolls.Create(request.Monster.Mods.Affixes.ToArray(), request.Monster.Mods.NameWords,
-                        request.Monster.Rarity, Math.Clamp(SkillsFor(player).PlayerLevelReq(gem.Effect, gem.Level), 1, 100)) : null,
-                rarity: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
-                    ? request.Monster.Rarity : MonsterRarity.Normal);
-            // The raise removes a corpse that was not created as one (SummonFighterCore); it is removed here only otherwise.
-            if (id != 0 && request.ConsumeCorpse)
-                ConsumeHitSummonCorpseLocked(player, request, removedByRaise: !request.Monster.CreatedAsCorpse && request.Monster.ObjectId != 0);
+            int copies = livingLightning
+                ? Math.Clamp(GolemStat(effectiveGem.Stats, Stat.LivingLightningNumberOfMinionsToSpawn), 1, limit)
+                : 1;
+            for (int copy = 0; copy < copies && Current(); copy++)
+            {
+                uint id = await SummonFighterCore(player, request.Source, definition,
+                    request.Monster.Walk.Position(now), current: Current, triggered: true,
+                    playerConsumesCorpse: request.PlayerConsumesCorpse,
+                    consumedCorpse: request.ConsumeCorpse ? request.Monster : null,
+                    preparedEquipment: request.Weapon is { } weapon ? new(0, null, new() { [2] = weapon }) : null,
+                    inheritedMods: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
+                        ? MonsterModRolls.Create(request.Monster.Mods.Affixes.ToArray(), request.Monster.Mods.NameWords,
+                            request.Monster.Rarity, Math.Clamp(SkillsFor(player).PlayerLevelReq(gem.Effect, gem.Level), 1, 100)) : null,
+                    rarity: definition.Family.StartsWith("Dominating", StringComparison.Ordinal) && request.ConsumeCorpse
+                        ? request.Monster.Rarity : MonsterRarity.Normal);
+                // The raise removes a corpse that was not created as one (SummonFighterCore); it is removed here only otherwise.
+                if (id != 0 && request.ConsumeCorpse)
+                    ConsumeHitSummonCorpseLocked(player, request, removedByRaise: !request.Monster.CreatedAsCorpse && request.Monster.ObjectId != 0);
+            }
         }
     }
 

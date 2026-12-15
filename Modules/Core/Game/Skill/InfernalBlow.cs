@@ -171,7 +171,8 @@ public static partial class Game
                 spell: false, area: true, secondary: true, supportModifiers: supports);
             return use.MirageAttack is { } source ? hit.Scale(source.HitMore) : hit;
         }
-        var basis = DamagePacket.Of(DamageType.Fire, raw, raw);
+        var corpseDamage = new WarcryCorpseDamage(Get, conversion, supports, reusePhysicalOrigin: false);
+        var basis = corpseDamage.Raw(DamageType.Fire, new DamageRange(raw, raw));
         var ailmentRows = AilmentPanelStats.Ignite(new("secondary", Spell: false), basis, conversion, Get, 0);
         var ignite = WithIgniteSpread(IgniteSettingsFrom(ailmentRows, "secondary", Get), stats, own, false, "secondary");
         if (use.MirageAttack is { } mirage)
@@ -179,8 +180,9 @@ public static partial class Game
         bool ownerContact = use.OwnerContact && use.MirageAttack is null;
         ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, basis, Resolve, stats,
             Penetration.Of(stats, Stats, attack: false, own), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow",
-            source: new(use.Gem.Effect, stats, own, ownerContact, use.SkillId), cull: Cull.Of(null, own, critical: false, spell: false),
-            leech: ownerContact ? SecondaryHitLeechSources(stats, own) : null, ignite: ignite, playerOwned: ownerContact);
+            source: new(use.Gem.Effect, stats, own, ownerContact, use.SkillId),
+            leech: ownerContact ? SecondaryHitLeechSources(stats, own) : null, ignite: ignite, playerOwned: ownerContact,
+            conversion: conversion);
     }
 
     public sealed partial class ProjectileSession
