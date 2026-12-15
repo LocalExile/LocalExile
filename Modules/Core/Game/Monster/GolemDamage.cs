@@ -221,6 +221,8 @@ public static partial class Game
         }
         var link = ActiveMinionLink(player, g, now);
         bool protective = link?.EffectId == "ProtectiveLink";
+        bool bypassByBlock = effects[Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked] != 0;
+        bool glancing = effects[Stat.KeystoneGlancingBlows] != 0;
         uint shieldBeforeBlock = g.Shield;
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && random.Next(100) < GolemBlockChance(player, g, attack.Spell, protective, now);
@@ -258,7 +260,7 @@ public static partial class Game
             }
             if (g.Shield < g.MaximumShield && RandomRolls.Chance(effects[Stat.EnergyShieldRechargesOnBlockPct], 100, random))
                 g.ShieldPool.StartRecharge(now, name => effects[name]);
-            if (meleeThornsContact)
+            if (meleeThornsContact && !glancing)
                 ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
             if (!glancing && (reflectedPhysical || unwavering || source.Effects[Stat.CannotStun] != 0
@@ -366,7 +368,8 @@ public static partial class Game
                 * Math.Max(0, 1 + GolemStat(g.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal) / 100d)
                 * (area ? Math.Max(0, 1 + effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (prevented != 0) value = DamageModel.Suppress(value, prevented);
-            if (!blocked && value > 0 && DamageTypes.IsElemental(type) && effects[Stat.BaseElementalDamageHeals] != 0)
+            if (blocked && glancing) value = ActorScale.Saturate((long)value * PlayerDamageTaken.BlockedPct(type, key => effects[key]) / 100);
+            if ((!blocked || glancing) && value > 0 && DamageTypes.IsElemental(type) && effects[Stat.BaseElementalDamageHeals] != 0)
             {
                 RecoverMinionElementalDamageAsLife(m, value);
                 continue;
@@ -374,7 +377,7 @@ public static partial class Game
             if (value > 0)
             {
                 mitigated = mitigated.Add(type, new(value, value));
-                if (!blocked)
+                if (!blocked || glancing)
                 {
                     if (rejuvenation is null) TakePoolDamage(value, type == DamageType.Chaos);
                     else if (type == DamageType.Chaos) chaos = value;
@@ -382,7 +385,7 @@ public static partial class Game
                 }
             }
         }
-        if (blocked)
+        if (blocked && !glancing)
         {
             long preBlockDamage = (long)Math.Round(mitigated.MinTotal);
             if (preBlockDamage > 0
@@ -425,7 +428,8 @@ public static partial class Game
             if (source.Hostile && value > 0 && HasFrostShieldZones(player))
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);
             damageAfterInterception += value;
-            damage += g.ShieldPool.Damage(value, isChaos && !chaosNoBypass, now);
+            bool bypass = bypassByBlock ? !blocked : isChaos && !chaosNoBypass;
+            damage += g.ShieldPool.Damage(value, bypass, now);
         }
 
         long damageForStun = damage + Math.Max(0L, (long)shieldBefore - g.Shield);
