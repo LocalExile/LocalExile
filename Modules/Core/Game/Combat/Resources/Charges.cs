@@ -228,6 +228,12 @@ public static partial class Game
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
         GrantEnemiesKillBuffsLocked(player, monster, now);
+        if (monster.Rarity == MonsterRarity.Rare && player.PlayerLife > 0)
+        {
+            int duration = Math.Max(StatSourceValues(player).GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
+                MapModsOf(player)?.Get(Stat.MapPlayersGainSoulEaterOnRareKillMs) ?? 0);
+            if (duration > 0) player.SoulEater.GrantNearbyUntil(now + duration / 1000d);
+        }
     }
 
     // A monster's hit on the player that landed or was blocked (when hit), and on block when blocked: "if you've been hit
