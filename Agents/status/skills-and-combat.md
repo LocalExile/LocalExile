@@ -252,7 +252,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats, slot-gated item local stats,
   skill-specific stats, area modifiers, projected bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` /
   `Grants` / `AreaGrants` with `include_rules` guard), and 183 active built effect rules, including Energy Shield
-  recovery from Evasion on block.
+  recovery from Evasion on block; recipient `TemporalChainsEffecivenessPlusPct` scales Temporal Chains effect,
+  `PanelStats` exposes `VirtualAvoidPhysicalDamagePct`, and `MapEssenceCatalog` rolls Remnant of Corruption chances.
 - Map stats now cover monster ailments and conversion, player fire conversion and four-second Onslaught on kill.
 - Skill modifiers extend Frost Bomb debuffs and Viper Strike poisons and scale Lightning Trap shock and sap.
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.

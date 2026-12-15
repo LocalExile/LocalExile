@@ -331,7 +331,7 @@ public static partial class Game
     static bool StepScaledPlayerCurses(Player player, PlayerDebuffSet set)
     {
         IReadOnlyDictionary<uint, int>? stats = null;
-        int selfEffect = 0, selfFinalEffect = 0;
+        int selfEffect = 0, selfFinalEffect = 0, temporalSelfEffect = 0;
         bool changed = false;
         for (int i = 0; i < set.Active.Count; i++)
         {
@@ -342,12 +342,14 @@ public static partial class Game
                 stats = PlayerStatValues(player);
                 selfEffect = stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct);
                 selfFinalEffect = stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal);
+                temporalSelfEffect = stats.GetValueOrDefault(Stat.TemporalChainsEffecivenessPlusPct);
             }
-            if (debuff.AppliedSelfEffect == selfEffect && debuff.AppliedSelfFinalEffect == selfFinalEffect) continue;
-            var rescaled = ScalePlayerCurseStats(raw, selfEffect, selfFinalEffect, debuff.CurseCasterIncreased, debuff.CurseCasterMore);
+            int effectiveSelf = selfEffect + (debuff.Row == TemporalChainsPlayerBuffRow ? temporalSelfEffect : 0);
+            if (debuff.AppliedSelfEffect == effectiveSelf && debuff.AppliedSelfFinalEffect == selfFinalEffect) continue;
+            var rescaled = ScalePlayerCurseStats(raw, effectiveSelf, selfFinalEffect, debuff.CurseCasterIncreased, debuff.CurseCasterMore);
             if (SameStats(debuff.Stats, rescaled))
             {
-                debuff.AppliedSelfEffect = selfEffect;
+                debuff.AppliedSelfEffect = effectiveSelf;
                 debuff.AppliedSelfFinalEffect = selfFinalEffect;
                 continue;
             }
@@ -355,7 +357,7 @@ public static partial class Game
             {
                 Instance = player.NextBuff++,
                 Stats = rescaled,
-                AppliedSelfEffect = selfEffect,
+                AppliedSelfEffect = effectiveSelf,
                 AppliedSelfFinalEffect = selfFinalEffect,
             };
             changed = true;
@@ -428,7 +430,8 @@ public static partial class Game
         if (curse && defence is not null)
         {
             rawCurseStats = stats;
-            appliedSelfEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct);
+            appliedSelfEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct)
+                + (row == TemporalChainsPlayerBuffRow ? defence.GetValueOrDefault(Stat.TemporalChainsEffecivenessPlusPct) : 0);
             appliedSelfFinalEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal);
             stats = ScalePlayerCurseStats(stats, appliedSelfEffect, appliedSelfFinalEffect, casterIncreased, casterMore);
         }

@@ -142,6 +142,7 @@ public static class PanelStats
         new(Stat.CannotBeStunned, [Stat.BaseCannotBeStunned], Flag: true),
         new(Stat.ExtraDamageTakenFromCritPlusPct, [new(Stat.BaseSelfCriticalStrikeMultiplierMinusPct, Mul: -1)]),
         new(Stat.AvoidBleedPct, [Stat.BaseAvoidBleedPct]),
+        new(Stat.VirtualAvoidPhysicalDamagePct, [Stat.AvoidPhysicalDamagePct]),
         new(Stat.CannotGainBleeding, [Stat.BaseCannotGainBleeding], Flag: true),
         new(Stat.VirtualImmuneToBleeding, [Stat.ImmuneToBleeding], Flag: true),
         new(Stat.CombinedBleedingDurationOnSelfPlusPct, [Stat.SelfBleedDurationPlusPct]),
