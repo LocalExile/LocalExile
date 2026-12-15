@@ -89,7 +89,7 @@ public static partial class Game
             ContactCells = Math.Max(1, (int)Math.Ceiling(projectile.CollisionRadius)),
             Count = Math.Max(1, projectile.Count),
             SpreadRadians = projectile.SpreadRadians,
-            Pierce = pierce,
+            Pierce = 0,
             Range = projectile.Lobbed ? distance : pierce > 0
                 ? Math.Max(distance * 1.5 + 5, SystemSettings.Default.ProjectileMaximumRangeCells) : distance * 1.5 + 5,
             Lobbed = projectile.Lobbed,
@@ -98,6 +98,7 @@ public static partial class Game
             EndAreaReasons = projectile.Lobbed ? new HashSet<ProjectileEndReason>
                 { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
         };
+        if (skill is not null) profile = GatewayProjectileModifiers.Resolve(profile, Skill, attack: !m.Attack.Spell);
         var owner = session.ActorKey(id, m);
         double flightCells = (aim - origin).Length;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / speed);
