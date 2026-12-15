@@ -153,7 +153,12 @@ public static partial class Game
             out var at, out double auraTime, minion: true,
             immuneToAllyBuffs: immuneToAllyBuffs);
         if (minion.Monster is not null && !immuneToAllyBuffs)
-            Add(Stat.LifeRegenerationRatePerMinutePct, CollectAllyPassiveAuras(player, auraTime, null, at).ReplenishingLifeRegenPerMin);
+        {
+            var passiveAuras = CollectAllyPassiveAuras(player, auraTime, null, at);
+            Add(Stat.LifeRegenerationRatePerMinutePct, passiveAuras.ReplenishingLifeRegenPerMin);
+            Add(Stat.MinimumAddedPhysicalDamagePerImpaledOnEnemy, passiveAuras.ImpaleMinPhys);
+            Add(Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy, passiveAuras.ImpaleMaxPhys);
+        }
         void Add(uint name, decimal raw)
         {
             int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);

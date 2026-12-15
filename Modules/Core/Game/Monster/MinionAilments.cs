@@ -14,10 +14,10 @@ public static partial class Game
     static readonly RuleTable<GolemState.Ability, MinionHitProfile> MinionHitProfiles = new();
 
     static DamagePacket MinionHitAgainst(GolemState.Ability ability, MinionHitProfile? profile,
-        SpawnedMonster target, double now, DamageRange addedFire = default)
+        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default)
     {
         if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
-        var added = PoachersAddedPhysical(target, now);
+        var added = PoachersAddedPhysical(target, now).Add(addedPhysical);
         if (added.IsZero && addedFire.IsZero) return ability.Attack.Damage;
         var hit = resolve(added, addedFire);
         return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
