@@ -2,6 +2,8 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> MinionFlaskShieldRegeneration = new();
+    static readonly RuleTable<GolemState.Golem, HashSet<SpawnedMonster>> MinionFlaskDespairTargets = new();
     static IEnumerable<GolemState.Golem> FlaskMinions(Player player, bool raisedOnly)
     {
         IEnumerable<GolemState.Golem> minions = player.Summons.Fighters.Values;
@@ -164,6 +166,16 @@ public static partial class Game
             long amount = (long)Math.Min(long.MaxValue, Math.Floor(minion.Monster.MaxLife * (double)heal * power / 100));
             RecoverMinionLifeLocked(player, minion, amount);
         }
+        if (local.GetValueOrDefault(Stat.LocalUniqueRemoveLifeAndRegenEsFromRemovedLife) != 0
+            && local.GetValueOrDefault(Stat.LocalUniqueRegenEsFromRemovedLifeDurationMs) is > 0 and var durationMs
+            && minion.Monster.Life > 1)
+        {
+            double durationSeconds = durationMs / 1000d;
+            MinionFlaskShieldRegeneration.GetOrCreateValue(minion).Begin(now, durationSeconds,
+                (minion.Monster.Life - 1) / durationSeconds);
+            minion.Monster.Life = 1;
+            player.Minions.OutputQueue.Add(new([], "minion flask removes life", minion.Id, minion.Monster, PlayerMinions.OutputKind.Life));
+        }
         var effects = minion.UtilityFlasks ??= new();
         if (effects.Of(flask.Id) is { } previous) ClearMinionUtilityFlaskBuffs(player, minion, previous);
         var effect = new UtilityFlasks.Active(flask.Id, flask.X, type.Name, utility, player.NextBuff++,
@@ -207,9 +219,47 @@ public static partial class Game
             player.Area.Buffs.Clear(minion.Id, extra.BuffRow, player.Id, tag: tag);
     }
 
+    static void UpdateMinionFlaskDespairLocked(Player player, GolemState.Golem minion, double now)
+    {
+        const uint stat = Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXDespairDuringFlaskEffect;
+        var effect = minion.UtilityFlasks?.FirstWithLocalStat(stat, effect => effect.Started <= now && now < effect.Ends);
+        int level = effect?.LocalStats?.GetValueOrDefault(stat) ?? 0;
+        if (level <= 0 || InTown(player))
+        {
+            ClearMinionFlaskDespairLocked(minion, now);
+            return;
+        }
+        var curse = ItemCurseStats(SkillsFor(player), "Despair", level);
+        if (curse.Count == 0) return;
+        var body = minion.Monster;
+        var at = body.Walk.Position(now);
+        int radius = SkillArea.Radius(22, key => key == SkillArea.BaseIncreased
+            ? ActorScale.Saturate((long)body.Effects[key] + body.Effects[Stat.CurseAreaOfEffectPlusPct]
+                + body.Effects[Stat.CurseAuraSkillAreaOfEffectPlusPct]) : body.Effects[key], spell: true);
+        var covered = MinionFlaskDespairTargets.GetOrCreateValue(minion);
+        var current = new HashSet<SpawnedMonster>();
+        foreach (var (_, enemy) in player.Area.MonstersNear(at, radius))
+            if (Dist(at, enemy.Walk.Position(now)) <= radius
+                && ApplyCurseDataLocked(player, enemy, 0, "Despair", curse, now, true, minion.Auras, casterId: minion.Id))
+                current.Add(enemy);
+        foreach (var enemy in covered)
+            if (!current.Contains(enemy)) RemoveEmittedHex(enemy, minion.Id, "Despair", now);
+        covered.Clear();
+        covered.UnionWith(current);
+    }
+
+    static void ClearMinionFlaskDespairLocked(GolemState.Golem minion, double now)
+    {
+        if (!MinionFlaskDespairTargets.TryGetValue(minion, out var covered)) return;
+        foreach (var enemy in covered) RemoveEmittedHex(enemy, minion.Id, "Despair", now);
+        MinionFlaskDespairTargets.Remove(minion);
+    }
+
     static void ClearMinionFlasksLocked(Player player, GolemState.Golem minion, double now)
     {
         EndMinionRecoveryFlasksLocked(player, minion, _ => true);
         EndMinionUtilityFlasksLocked(player, minion, now, all: true);
+        MinionFlaskShieldRegeneration.Remove(minion);
+        ClearMinionFlaskDespairLocked(minion, now);
     }
 }

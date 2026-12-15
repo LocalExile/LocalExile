@@ -127,6 +127,11 @@ public static partial class Game
             PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
         _ = MinionFortificationAt(player, g, now);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true);
+        if (MinionFlaskShieldRegeneration.TryGetValue(g, out var flaskShield))
+        {
+            convertedRegen += flaskShield.Take(now) * EnergyShield.RegenerationMultiplier(RecoveryStat);
+            if (now >= flaskShield.Until) MinionFlaskShieldRegeneration.Remove(g);
+        }
         if (convertedRegen > 0) g.ShieldPool.Gain(convertedRegen);
         RecoverMinionShieldLeech(g, now);
         PublishEnergyShieldLocked(player, g);
