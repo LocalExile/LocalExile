@@ -516,7 +516,10 @@ public static partial class Game
     static double GolemWalkSpeed(GolemState.Golem minion, double now, double rate)
     {
         var m = minion.Monster;
-        var (factor, _) = MonsterWalkModifiers(m, now, (int)Math.Round(100 * (rate - 1)), ToxicWalkFactor(m), BearTrapWalkFactor(m, now), EnsnaredWalkFactor(m, now));
+        int shieldMove = minion.MaximumShield > 0 && minion.ShieldPool.Full
+            ? m.Effects[Stat.MovementVelocityPlusPctOnFullEnergyShield] : 0;
+        var (factor, _) = MonsterWalkModifiers(m, now, (int)Math.Round(100 * (rate - 1)),
+            ToxicWalkFactor(m), BearTrapWalkFactor(m, now), EnsnaredWalkFactor(m, now), extraMovementPct: shieldMove);
         m.Ailments.WalkFactor = factor;
         double skillSpeed = Math.Max(0, 1 + GolemStat(minion.Own, Stat.ActiveSkillMinionMovementVelocityPlusPctFinal) / 100d);
         return m.Effects.MovementSpeed(m.Variety!.MovementSpeed) * MonsterSpeedRoll.Factor(m.SpeedRoll)

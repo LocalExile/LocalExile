@@ -737,7 +737,7 @@ public static partial class Game
     /// monster's existing increased/reduced movement bucket; it never overwrites the speed roll or another modifier.</summary>
     public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now) => MaimedMovementFactor(m, now, 0);
 
-    static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder, int tarSlow = 0)
+    static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder, int tarSlow = 0, int extraMovementPct = 0)
     {
         int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
         int basePct = m.Effects.MovementPct - onslaught;
@@ -749,7 +749,7 @@ public static partial class Game
             Math.Max(WitherHinder(m, now), BlightHinder(m, now).Slow));
         int lowLife = MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] : 0;
         int shockMove = m.Ailments.ShockSpeedModifiers(now).Movement;
-        int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lowLife + shockMove;
+        int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lowLife + shockMove + extraMovementPct;
         bool debilitated = now < m.DebilitatedUntil;
         if (debilitated) totalPct = ActorScale.Saturate((100L + totalPct) * (100 + DebilitateMovementPct) / 100 - 100);
         if ((maimPct != 0 || hinderPct != 0 || tarSlow != 0 || lowLife != 0 || shockMove != 0 || debilitated)
@@ -1668,11 +1668,11 @@ public static partial class Game
     }
 
     static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, int actionSpeedPct, double vines,
-        double trap, double snare, int groundHinder = 0, double grasping = 1, int tarSlow = 0)
+        double trap, double snare, int groundHinder = 0, double grasping = 1, int tarSlow = 0, int extraMovementPct = 0)
     {
         // Maim changes movement only. Bear Trap's movement multiplier also enters the client's movement_velocity stat.
         bool speedFloored = m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0;
-        var movement = MaimedMovementFactor(m, now, groundHinder, tarSlow);
+        var movement = MaimedMovementFactor(m, now, groundHinder, tarSlow, extraMovementPct);
         int finalPct = movement.Pct;
         double lessMove = trap * snare * grasping * (now < m.CoveredInAshUntil ? .8 : 1) * (Enervated(m, now) ? .8 : 1);
         if (lessMove != 1 && !(speedFloored && lessMove < 1))
