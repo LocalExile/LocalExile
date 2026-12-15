@@ -14,7 +14,8 @@ public static partial class Game
         int AdditionalImpaleChance = 0,
         int IgnorePhysReductionChance = 0,
         int OverwhelmPhysReductionPct = 0,
-        int MatureEffectPercent = 0)
+        int MatureEffectPercent = 0,
+        int PreserveStrongestChance = 0)
     {
         public static implicit operator ImpaleRules(ImpaleStats.Settings baseSettings) => new(baseSettings);
     }
@@ -116,7 +117,9 @@ public static partial class Game
         var triggered = s_triggeredImpales ??= [];
         bool consumeAll = rules.ConsumeAllChance > 0 && RandomRolls.Chance(rules.ConsumeAllChance, 100, random);
         bool consumeHit = !consumeAll && (rules.DoNotConsumeHitChance <= 0 || !RandomRolls.Chance(rules.DoNotConsumeHitChance, 100, random));
-        target.Impale.Trigger(at, consumeAll, consumeHit, triggered);
+        bool preserveStrongest = consumeHit && !wasNonImpaled && rules.PreserveStrongestChance > 0
+            && RandomRolls.Chance(rules.PreserveStrongestChance, 100, random);
+        target.Impale.Trigger(at, consumeAll, consumeHit, triggered, preserveStrongest);
         int reflected = MonsterImpaleDamage(target, triggered, mitigationAt, random);
         bool applied = physical > 0 && rules.Base.Chance > 0
             && RandomRolls.Chance(rules.Base.Chance, 100, random)
@@ -152,6 +155,7 @@ public static partial class Game
             NonImpaledEffectPercent: (int)Math.Clamp(nonImpaled, int.MinValue, int.MaxValue),
             ConsumeAllChance: (int)Math.Clamp(Get(Stat.ConsumeAllImpalesRemainingHitsOnHitPctChance), 0, 100),
             DoNotConsumeHitChance: (int)Math.Clamp(doNotConsume, 0, 100),
+            PreserveStrongestChance: melee ? (int)Math.Clamp(Get(Stat.ImpalesDoNotConsumeHitStrongestImpaleOnMeleeHitPctChance), 0, 100) : 0,
             AdditionalImpaleChance: (int)Math.Clamp(Get(Stat.ChanceToInflictAdditionalImpalePct), 0, 100),
             IgnorePhysReductionChance: (int)Math.Clamp(Get(Stat.ImpaleHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance), 0, 100),
             OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100),
