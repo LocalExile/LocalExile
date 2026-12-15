@@ -376,6 +376,10 @@ public static partial class Game
             ApplyShieldShatterStats(player, stats);
             ApplyDancingDervishStats(player, stats);
             ApplyThirstForBloodStats(player, stats);
+            if (player.Stance == StanceCatalog.SandSelection)
+                AddTo(stats, Stat.SkillAreaOfEffectPlusPct, GetIn(stats, Stat.SkillAreaOfEffectPlusPctInSandStance));
+            else
+                AddTo(stats, Stat.DamagePlusPct, GetIn(stats, Stat.DamagePlusPctWhileInBloodStance));
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
             KeepOnlyAdditionalTyrantAuraStats(player, auras);
