@@ -1219,6 +1219,7 @@ public static partial class Game
                 m.Ignites.SetExpiryRate(now, rate); m.Poisons.SetExpiryRate(now, rate); m.Ailments.SetExpiryRate(now, rate);
                 m.RetimeSourceMarks(InflictedKeys[(int)AilmentType.Poison], now, oldRate, rate);
                 RetimeGlacialCageChills(m, now, oldRate, rate);
+                RetimePetrification(player.Area, id, m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);
                 RetimeSearingBondBurns(m, now, rate);
                 if (!m.Contagion.Idle) m.Contagion.SetExpiryRate(now, rate);

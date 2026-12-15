@@ -19,6 +19,7 @@ public static partial class Game
         public readonly Dictionary<uint, StatueGaze> Gazes = [];
         public double PetrifiedUntil;
         public uint PetrifiedBy;
+        public ushort PetrifiedSkillId;
     }
 
     sealed class ActivePetrificationStatue
@@ -152,17 +153,10 @@ public static partial class Game
             if (ticks >= 3 && now >= state.PetrifiedUntil)
             {
                 ticks = 0;
-                state.PetrifiedUntil = now + statue.PetrifySeconds;
                 state.PetrifiedBy = statue.OwnerId;
-                statue.Area.Buffs.Set(id, new(PetrificationStatuePetrifiedBuffRow, statue.OwnerId, statue.SkillId,
-                    U68: Buff.Seconds(statue.PetrifySeconds)));
-                double petrifyEnd = state.PetrifiedUntil;
-                AfterSeconds(player, statue.PetrifySeconds + 0.05, () =>
-                {
-                    if (statue.Area.Time >= petrifyEnd
-                        && (state.PetrifiedBy != statue.OwnerId || state.PetrifiedUntil == petrifyEnd))
-                        statue.Area.Buffs.Clear(id, PetrificationStatuePetrifiedBuffRow, statue.OwnerId);
-                });
+                state.PetrifiedSkillId = statue.SkillId;
+                state.PetrifiedUntil = now + statue.PetrifySeconds / monster.RecipientDebuffRate;
+                PresentPetrification(statue.Area, id, monster, state, now, monster.RecipientDebuffRate);
             }
             state.Gazes[statue.OwnerId] = new(stepUntil, slow, ticks);
         }
@@ -181,6 +175,29 @@ public static partial class Game
         statue.Area.Buffs.Clear(monsterId, PetrificationStatueGazeBuffRow, statue.OwnerId);
         if (statue.Area.Monsters.TryGetValue(monsterId, out var monster)
             && PetrificationDebuffs.TryGetValue(monster, out var state)) state.Gazes.Remove(statue.OwnerId);
+    }
+
+    static void RetimePetrification(GameArea area, uint id, SpawnedMonster monster, double now, double oldRate, double rate)
+    {
+        if (!AnyPetrificationStatueActive || !PetrificationDebuffs.TryGetValue(monster, out var state)
+            || state.PetrifiedUntil <= now) return;
+        state.PetrifiedUntil = RecipientEffectTime.RetimedDeadline(state.PetrifiedUntil, now, oldRate, rate);
+        PresentPetrification(area, id, monster, state, now, rate);
+    }
+
+    static void PresentPetrification(GameArea area, uint id, SpawnedMonster monster, PetrificationDebuffState state,
+        double now, double rate)
+    {
+        double end = state.PetrifiedUntil;
+        uint source = state.PetrifiedBy;
+        area.Buffs.Set(id, new(PetrificationStatuePetrifiedBuffRow, source, state.PetrifiedSkillId,
+            U68: Buff.Seconds((end - now) * rate)));
+        area.Timers.After(area.Frame, AreaDelayFrames(end - area.Time + 0.05), _ =>
+        {
+            if (state.PetrifiedUntil == end && state.PetrifiedBy == source
+                && area.Time >= end && area.Monsters.GetValueOrDefault(id) == monster)
+                area.Buffs.Clear(id, PetrificationStatuePetrifiedBuffRow, source);
+        }, source: CombatLifetime);
     }
 
     static void ClearPetrificationStatueGazeLocked(ActivePetrificationStatue statue)
