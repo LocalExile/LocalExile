@@ -17,7 +17,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     readonly List<ProjectileEntity> moving = [];
     readonly PriorityQueue<Action, (long At, long Order)> scheduled = new();
     readonly ProjectileHitLedger ledger = new();
-    readonly Dictionary<long, ProjectileEntity> pendingAreas = [];
+    readonly Dictionary<long, (ProjectileEntity Flight, IProjectileAreaPreview? Preview)> pendingAreas = [];
     readonly HashSet<long> pendingEmissions = [];
     readonly HashSet<long> activeGroups = [];
     long sequence, commandSequence, terrainEpoch;
@@ -322,7 +322,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 activeGroups.Add(p.EmissionId);
                 activeGroups.Add(p.ChildEmission);
             }
-            foreach (var p in pendingAreas.Values)
+            foreach (var (p, _) in pendingAreas.Values)
             {
                 activeGroups.Add(p.Id);
                 activeGroups.Add(p.EmissionId);
@@ -1028,8 +1028,12 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         terrainEpoch++;
         foreach (var p in projectiles.Values.Where(p => matches(p.Use)).ToArray())
             End(p, ProjectileEndReason.Teardown, allowReturn: false);
-        foreach (var pair in pendingAreas.Where(pair => matches(pair.Value.Use)).ToArray())
-            if (pendingAreas.Remove(pair.Key)) removals++;
+        foreach (var pair in pendingAreas.Where(pair => matches(pair.Value.Flight.Use)).ToArray())
+            if (pendingAreas.Remove(pair.Key, out var pending))
+            {
+                pending.Preview?.Dispose();
+                removals++;
+            }
     }
 
     public void Clear()
@@ -1037,6 +1041,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         contactEpoch++;
         terrainEpoch++;
         foreach (var p in projectiles.Values.ToArray()) End(p, ProjectileEndReason.Teardown, allowReturn: false);
+        foreach (var pending in pendingAreas.Values) pending.Preview?.Dispose();
         scheduled.Clear(); pendingEmissions.Clear(); pendingAreas.Clear(); ledger.Clear(); prunedAt = removals; Interactions.Clear();
     }
 

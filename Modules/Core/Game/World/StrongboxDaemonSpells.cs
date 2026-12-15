@@ -437,7 +437,7 @@ public static partial class MapStrongboxes
             ApplyPlayerAilmentsLocked(player, DamagePacket.Of(type, amount, amount), hit.Taken,
                 false, hit.Blocked, AreaTime(player), stats);
         }
-        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "strongbox daemon hit");
+        await SendWorldRecord(player, player.Id, PlayerLifeUpdate(player), "strongbox daemon hit");
         await SendPlayerEnergyShield(player);
         if (hit.Mana != hit.ManaBefore) await SendPlayerMana(player, "strongbox daemon mana");
         if (player.PlayerLife > 0) await SendRage(player);

@@ -128,7 +128,7 @@ public static partial class MapEssences
             if (amount <= 0 || !TrySyntheticEnemyHit(player, DamageType.Fire, amount, block: true, spell: true, suppress: true,
                 out _, rune.Source)) continue;
             await SendWorldRecord(player, player.Id,
-                InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife), "essence fire rune");
+                PlayerLifeUpdate(player), "essence fire rune");
             await SendPlayerEnergyShield(player);
             if (player.PlayerLife == 0) await PlayerDied(player, "death from an essence fire rune");
         }

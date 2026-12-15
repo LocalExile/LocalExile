@@ -1509,7 +1509,7 @@ public sealed class BreachFortress
             if (hit.Damage > 0)
                 ApplyPlayerAilmentsLocked(target, DamagePacket.Of(DamageType.Physical, amount, amount), hit.Taken,
                     false, hit.Blocked, AreaTime(target), CharacterPlayerStats(target));
-            await SendWorldRecord(target, target.Id, InstanceProtocol.LifeUpdate(target.Id, target.PlayerLife, target.PlayerReservedLife), null);
+            await SendWorldRecord(target, target.Id, PlayerLifeUpdate(target), null);
             await SendPlayerEnergyShield(target);
             if (hit.Mana != hit.ManaBefore) await SendPlayerMana(target, "Hive Fortress escape pulse mana");
             if (target.PlayerLife > 0) await SendRage(target);

@@ -487,6 +487,7 @@ public static partial class Game
             ClearEnsnares();
             ClearElectrocutionArrows();
             ClearVenomGyre();
+            CancelLandings();
             ClearStormRain();
             ClearTotemStormCalls();
             ClearStormOrbs();
@@ -1208,7 +1209,7 @@ public static partial class Game
                         killerId: contact.Projectile.Use.Emitter.Id);
                     if (shot.RampageSkill?.Get(Stat.ExplodeOnKillPctFireDamageToDeal) is int pct and > 0)
                         Enqueue(() => RampageKillExplosion(Player, ownedEpoch,
-                            contact.Target.Id, target, pct));
+                            contact.Projectile.Use.Emitter.Id, contact.Target.Id, target, pct));
                 }
                 else if (stun is not null)
                     Enqueue(() => SendRampageStun(Player, stun));

@@ -7,6 +7,9 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class GameHooks
 {
+    /// <summary>Presentation accompanying an ActorOnKill record, including nonlethal releases.</summary>
+    public static readonly GameEvent<Action<Game.KillPresentation>> ActorKill = new();
+
     /// <summary>Authorise a server-held crafting currency for this specific source slot. The returned callback
     /// runs only after the spend commits, including a use that destroys the target. Null keeps the slot sealed.</summary>
     public static readonly GameEvent<Func<Player, ItemMoves.Spot, InventoryItem, Func<Task>?>> HeldCurrency = new();

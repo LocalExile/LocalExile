@@ -1503,7 +1503,7 @@ public static partial class Game
             StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false,
-                stun: stun, skill: skill.Stats);
+                stun: stun, skill: skill.Stats, killerId: totem.Id);
             if (accepted.Life == 0)
             {
                 TotemDevourOnKillLocked(m, skill.Stats);

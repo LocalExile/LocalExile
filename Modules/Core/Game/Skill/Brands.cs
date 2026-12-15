@@ -1362,7 +1362,9 @@ public static partial class Game
                 if (player.PlayerMana < cap)
                 {
                     player.PlayerMana = Math.Min(cap, player.PlayerMana + gain);
-                    bytes.World(player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerMana, (uint)ReservedMana(player), pool: ManaPool));
+                    var (flat, bp) = ReservedManaWire(player);
+                    bytes.World(player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerMana, flat, pool: ManaPool, u2a: bp,
+                        u2c: InstanceProtocol.LifeReasonCost));
                 }
             }
         }

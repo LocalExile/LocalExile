@@ -13,7 +13,11 @@ public static partial class Game
         const string GeyserProjectile = "Metadata/Projectiles/CorpseEruptionProjectile";
         const int GeyserSpread = 21;
         readonly LinkedList<uint> cremationGeysers = new();
-        readonly Dictionary<uint, uint> monsterCremationGeysers = [];
+        // The first detached action of the unrepeated monster cast (0x141423e30, 0x1419433b0).
+        const byte GeyserDetach = 1;
+        const ushort CorpseErruption = 0x9f7f; // ExileCorpseEruption → ActiveSkills[1201] → ActionTypes[782].
+        sealed record MonsterGeyser(SpawnedMonster Actor, ushort Skill, ushort Sequence);
+        readonly Dictionary<uint, MonsterGeyser> monsterCremationGeysers = [];
 
         internal void ReleaseMonsterCremation(uint owner, SpawnedMonster monster, MonsterAttack attack,
             (int X, int Y) at, int action, ushort sequence)
@@ -36,37 +40,38 @@ public static partial class Game
             var shot = new SkillCatalog.MonsterProjectileInfo(mortar.Id, mortar.Speed, true, 1) { AreaRadius = radius };
 
             Advance();
-            if (monsterCremationGeysers.TryGetValue(owner, out uint previous)) Remove(previous);
-            uint geyser = Player.TakeObjectId();
+            // CorpseErruption +0x2a0 (0x141310a80) starts both ground art and client mortars.
+            // Replacing it uses the existing action's +0x300 stop (0x141310c30). Natural expiry is native.
+            if (monsterCremationGeysers.TryGetValue(owner, out var previous) && previous.Actor == monster)
+                World(owner, InstanceProtocol.ActionUpdate(owner, CorpseErruption, previous.Skill, previous.Sequence, [], GeyserDetach));
+            var geyser = new MonsterGeyser(monster, attack.SkillId, sequence);
             monsterCremationGeysers[owner] = geyser;
-            Player.TrackProjectileObject(geyser);
-            Create(geyser, () => InstanceEntities.CreateObject(geyser, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(at.X, at.Y, GeyserArt).Blob()), wake: true);
+            // Use the cast defaults from 0x1419e5460 for this unrepeated monster spell. The payload ends in the corpse cell.
+            var payload = new BlobWriter().U32(0).U8(0).U32(0).U32(0).I32(at.X).I32(at.Y).ToArray();
+            World(owner, InstanceProtocol.DetachedActionUpdate(owner, CorpseErruption, attack.SkillId, sequence, GeyserDetach, payload));
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             long spacing = Math.Max(1, ProjectileRuntime.Time(intervalMs / (1000d * count * rate)));
-            Runtime.Schedule(end, () => Remove(geyser));
+            Runtime.Schedule(end, Remove);
             Runtime.Schedule(Runtime.Now, Fire);
 
             void Fire()
             {
-                if (monsterCremationGeysers.GetValueOrDefault(owner) != geyser) return;
-                if (!Current() || Runtime.Now >= end) { Remove(geyser); return; }
+                if (!ReferenceEquals(monsterCremationGeysers.GetValueOrDefault(owner), geyser)) return;
+                if (!Current() || Runtime.Now >= end) { Remove(); return; }
                 var random = AreaRng(Player);
                 double angle = random.NextDouble() * Math.Tau;
                 double distance = Math.Max(1, Math.Sqrt(random.NextDouble()) * spread);
                 var destination = (at.X + (int)Math.Round(Math.Cos(angle) * distance), at.Y + (int)Math.Round(Math.Sin(angle) * distance));
                 var use = MonsterProjectileUse(this, owner, monster, attack with { Projectile = shot }, shot, action,
-                    orderedAim: destination, sequence: sequence, releasedFrom: at);
+                    orderedAim: destination, sequence: sequence, releasedFrom: at, hideVisual: true);
                 Runtime.Release(use with { Profile = use.Profile with { Count = 1 }, ProjectileTargets = null });
                 Runtime.Schedule(Runtime.Now + spacing, Fire);
             }
 
-            void Remove(uint id)
+            void Remove()
             {
-                if (monsterCremationGeysers.GetValueOrDefault(owner) != id) return;
-                monsterCremationGeysers.Remove(owner);
-                Player.UntrackProjectileObject(id);
-                WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+                if (ReferenceEquals(monsterCremationGeysers.GetValueOrDefault(owner), geyser))
+                    monsterCremationGeysers.Remove(owner);
             }
         }
 
@@ -196,7 +201,6 @@ public static partial class Game
         {
             foreach (uint id in cremationGeysers) RetireSkillEffectObject(id);
             cremationGeysers.Clear();
-            foreach (uint id in monsterCremationGeysers.Values) RetireSkillEffectObject(id);
             monsterCremationGeysers.Clear();
         }
     }

@@ -57,9 +57,9 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         monster.LifeChanged = () =>
         {
             if (monster.Life == 0) monster.LastLifeEndedAt = area.Time;
-            area.Life.Changed(id);
+            area.Life.Changed(id, monster);
         };
-        monster.LifeReservedChanged = () => area.Life.Changed(id, InstanceProtocol.LifeReasonClamp);
+        monster.LifeReservedChanged = () => area.Life.Changed(id, monster, InstanceProtocol.LifeReasonClamp);
         marked.TryAdd(monster, 0);
     }
 

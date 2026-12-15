@@ -1,11 +1,10 @@
-using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// The Life component of the area's entities (S→C 0x1b1: life, mana and energy shield pools with their reserved amounts).
-/// A monster or player whose pools may have changed is marked; the frame's end writes each pool that differs from what
-/// the area wrote the frame before, once, in the frame's last phase (after the frame's hits and actions; the client fires
-/// the death slot when life drops below 1).
+/// Each pool keeps its transitions until publication. The client observes damage and death on the edge, even if
+/// recovery leaves the final value unchanged.
 /// </summary>
 public sealed class AreaLife(GameArea area)
 {
@@ -23,166 +22,214 @@ public sealed class AreaLife(GameArea area)
     /// 0..10000). Falls back to <see cref="Player.PlayerReservedLife"/> with 0 bp when unset.</summary>
     public static Func<Player, (uint Flat, ushort PercentBp)>? ReservedLifeWire;
 
-    readonly ConcurrentDictionary<uint, byte> monsters = new();
-    // A marked player's pools to write: Force writes even an unchanged value, LifeMark that its life may have changed,
-    // PoolsMark that its mana or energy shield may have changed. Each pool keeps its highest-priority u2c reason for
-    // the frame (0x141e70550 fires OnDamageTaken only when new < old and (u2c & 0xfd) == 0).
-    const byte Force = 1, LifeMark = 2, PoolsForce = 4, PoolsMark = 8, NoReason = 0xff;
-    readonly record struct PlayerMark(byte Flags, byte LifeReason = NoReason, byte ManaReason = NoReason, byte EsReason = NoReason);
-    readonly ConcurrentDictionary<Player, PlayerMark> players = new(ReferenceEqualityComparer.Instance);
-    readonly Dictionary<(uint Id, byte Pool), (uint Current, uint Reserved, ushort ReservedPctBp)> written = [];
-    readonly ConcurrentDictionary<(uint Id, byte Pool), (uint Current, uint Reserved, ushort ReservedPctBp, byte Reason)> set = new();
-
-    static int ReasonPriority(byte reason) => reason switch
+    const int MaxSteps = 16;
+    readonly record struct Step(uint Current, uint Flat, ushort Bp, byte Reason, WorldOrder Order, bool Force, int Next = -1);
+    struct Pool
     {
-        InstanceProtocol.LifeReasonCull => 4,
-        InstanceProtocol.LifeReasonHit => 3,
-        InstanceProtocol.LifeReasonDegen => 2,
-        InstanceProtocol.LifeReasonClamp => 1,
-        InstanceProtocol.LifeReasonCost => 0,
-        _ => 2,
-    };
-
-    static byte MergeReason(byte existing, byte incoming) =>
-        existing == NoReason ? incoming
-        : incoming == NoReason ? existing
-        : ReasonPriority(incoming) >= ReasonPriority(existing) ? incoming : existing;
-
-    internal void Changed(uint monster) => Changed(monster, InstanceProtocol.LifeReasonHit);
-
-    /// <summary>Marks a monster's life pool as changed with explicit S→C 0x01b1 <c>u2c</c> change reason.</summary>
-    public void Changed(uint monster, byte reason) =>
-        monsters.AddOrUpdate(monster, static (_, r) => r, static (_, existing, r) => MergeReason(existing, r), reason);
-
-    void MarkPlayer(Player player, byte flags, byte lifeReason, byte manaReason, byte esReason)
-    {
-        var delta = new PlayerMark(flags, lifeReason, manaReason, esReason);
-        players.AddOrUpdate(player,
-            static (_, d) => d,
-            static (_, m, d) => new((byte)(m.Flags | d.Flags),
-                MergeReason(m.LifeReason, d.LifeReason),
-                MergeReason(m.ManaReason, d.ManaReason),
-                MergeReason(m.EsReason, d.EsReason)),
-            delta);
+        public Player? Player;
+        public SpawnedMonster? Monster;
+        public int First, Last, Count;
+        public (uint Before, byte Reason, WorldOrder Order)? Loss;
     }
 
-    /// <summary>The player's pools may have changed: life, mana and energy shield are all compared at the frame's end.</summary>
+    // Reuse the two frame buffers including their backing storage. Producers can mark during publication.
+    sealed class Batch
+    {
+        public readonly Dictionary<(uint Id, byte Pool), Pool> Pools = [];
+        public readonly List<Step> Steps = [];
+    }
+    readonly Lock gate = new();
+    Batch pending = new(), publishing = new();
+    readonly Dictionary<(uint Id, byte Pool), (uint Current, uint Flat, ushort Bp)> written = [];
+
+    void Queue(uint id, byte pool, Step value, Player? player = null, SpawnedMonster? monster = null)
+    {
+        lock (gate)
+        {
+            ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (id, pool), out _);
+            // An id may be reused between removal and publication.
+            if (monster != null && p.Monster != null && monster != p.Monster
+                || player != null && p.Player != null && player != p.Player) p = default;
+            if (player != null) p.Player = player;
+            if (monster != null) p.Monster = monster;
+            if (p.Loss is { } loss && value.Current < loss.Before)
+            {
+                value = value with { Reason = loss.Reason, Order = loss.Order };
+                p.Loss = null;
+            }
+            var steps = pending.Steps;
+            if (p.Count == 0) p.First = steps.Count;
+            else
+            {
+                var last = steps[p.Last];
+                // A setter marks the new value before the caller supplies the precise reason. A later generic
+                // dirty mark or forced resync must not turn that hit back into a cost.
+                if (last.Current == value.Current && last.Flat == value.Flat && last.Bp == value.Bp)
+                {
+                    if (player != null && value.Reason == InstanceProtocol.LifeReasonCost)
+                        value = last with { Force = value.Force };
+                    if (last.Reason == value.Reason && last.Order == value.Order
+                        || player != null && last.Reason == InstanceProtocol.LifeReasonCost)
+                    {
+                        steps[p.Last] = value with { Force = last.Force || value.Force };
+                        return;
+                    }
+                    // The value can stay put when only the reason or causal action changes.
+                    value = value with { Force = true };
+                }
+                // On overflow retain the first transitions (especially damage) and the authoritative endpoint.
+                if (p.Count == MaxSteps) { steps[p.Last] = value with { Force = last.Force || value.Force }; return; }
+                steps[p.Last] = last with { Next = steps.Count };
+            }
+            p.Last = steps.Count;
+            p.Count++;
+            steps.Add(value);
+        }
+    }
+
+    internal void Changed(uint id, SpawnedMonster monster, byte reason = InstanceProtocol.LifeReasonHit) =>
+        Queue(id, LifePool, new(monster.Life, 0, (ushort)(Math.Clamp(monster.LifeReservedPct, 0, 100) * 100), reason, new(id), false), monster: monster);
+
+    public void Changed(uint monster, byte reason)
+    {
+        if (area.Monsters.TryGetValue(monster, out var m)) Changed(monster, m, reason);
+    }
+
+    // Damage calculation returns the loss to its caller. Tag the subsequent assignment, not the pre-hit value.
+    public void LosingLife(Player player, byte reason, WorldOrder order = default)
+    {
+        lock (gate)
+        {
+            ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (player.Id, LifePool), out _);
+            p.Player = player;
+            p.Loss = (player.PlayerLife, reason, order == default ? new(player.Id) : order);
+        }
+    }
+
+    public void LosingLife(SpawnedMonster monster, byte reason, WorldOrder order)
+    {
+        lock (gate)
+        {
+            uint id = monster.ObjectId;
+            ref var p = ref CollectionsMarshal.GetValueRefOrAddDefault(pending.Pools, (id, LifePool), out _);
+            if (p.Monster != null && p.Monster != monster) p = default;
+            p.Monster = monster;
+            p.Loss = (monster.Life, reason, order == default ? new(id) : order);
+        }
+    }
+
+    void Mark(Player player, byte pool, byte reason, bool force = false, WorldOrder order = default)
+    {
+        uint current = pool switch
+        {
+            LifePool => player.PlayerLife,
+            ManaPool => player.PlayerMana,
+            _ => player.EnergyShield.Current
+        };
+        Queue(player.Id, pool, new(current, 0, 0, reason, order == default ? new(player.Id) : order, force), player);
+    }
+
     public void Changed(Player player) => Changed(player, InstanceProtocol.LifeReasonCost);
-
-    /// <summary>The player's pools may have changed with explicit <c>u2c</c> change reason.</summary>
-    public void Changed(Player player, byte reason) => MarkPlayer(player, LifeMark | PoolsMark, reason, reason, reason);
-
-    /// <summary>The player's life may have changed (their mana and energy shield did not): only life is compared at the frame's end.</summary>
+    public void Changed(Player player, byte reason) { ChangedLife(player, reason); ChangedPool(player, reason); }
     public void ChangedLife(Player player) => ChangedLife(player, InstanceProtocol.LifeReasonCost);
-
-    /// <summary>The player's life may have changed with explicit <c>u2c</c> change reason.</summary>
-    public void ChangedLife(Player player, byte reason) => MarkPlayer(player, LifeMark, reason, NoReason, NoReason);
-
-    /// <summary>The client changed its mana or energy shield ahead of the server: they are written even unchanged, Life not.</summary>
-    public void ResendPools(Player player) => ResendPools(player, InstanceProtocol.LifeReasonCost);
-
-    /// <summary>Resends mana and energy shield with explicit <c>u2c</c> change reason.</summary>
-    public void ResendPools(Player player, byte reason) => MarkPlayer(player, PoolsForce, NoReason, reason, reason);
-
-    /// <summary>The player's mana or energy shield may have changed (their life did not).</summary>
+    public void ChangedLife(Player player, byte reason) => Mark(player, LifePool, reason);
     public void ChangedPool(Player player) => ChangedPool(player, InstanceProtocol.LifeReasonCost);
+    public void ChangedPool(Player player, byte reason) { ChangedMana(player, reason); ChangedEnergyShield(player, reason); }
+    public void ChangedMana(Player player, byte reason) => Mark(player, ManaPool, reason);
+    public void ChangedEnergyShield(Player player, byte reason) => Mark(player, EnergyShieldPool, reason);
+    public void ChangedMana(Player player, byte reason, WorldOrder order) => Mark(player, ManaPool, reason, order: order);
+    public void ChangedEnergyShield(Player player, byte reason, WorldOrder order) => Mark(player, EnergyShieldPool, reason, order: order);
 
-    /// <summary>The player's mana or energy shield may have changed with explicit <c>u2c</c> change reason.</summary>
-    public void ChangedPool(Player player, byte reason) => MarkPlayer(player, PoolsMark, NoReason, reason, reason);
+    public bool LifeChanged(Player player)
+    {
+        lock (gate) return pending.Pools.ContainsKey((player.Id, LifePool));
+    }
 
-    /// <summary>The player's mana may have changed with explicit <c>u2c</c> change reason.</summary>
-    public void ChangedMana(Player player, byte reason) => MarkPlayer(player, PoolsMark, NoReason, reason, NoReason);
-
-    /// <summary>The player's energy shield may have changed with explicit <c>u2c</c> change reason.</summary>
-    public void ChangedEnergyShield(Player player, byte reason) => MarkPlayer(player, PoolsMark, NoReason, NoReason, reason);
-
-    /// <summary>Whether something marked the player's life since the last frame's end.</summary>
-    public bool LifeChanged(Player player) => players.TryGetValue(player, out var mark) && (mark.Flags & LifeMark) != 0;
-
-    /// <summary>The life steps since the last <see cref="LifeChanged"/> check were ones the client predicts itself (its life
-    /// recovery rate): their marks go, and the life is written the next time anything else changes it, whatever it was
-    /// when the area last wrote it.</summary>
     public void LifePredicted(Player player)
     {
-        player.LifeAheadOfWire = true;
-        players.AddOrUpdate(player, default(PlayerMark),
-            static (_, m) => m with { Flags = (byte)(m.Flags & ~LifeMark), LifeReason = NoReason });
+        lock (gate)
+        {
+            player.LifeAheadOfWire = true;
+            pending.Pools.Remove((player.Id, LifePool));
+        }
     }
 
-    /// <summary>The client changed its own pools ahead of the server (a cost it paid, Eldritch Battery): the frame's end
-    /// writes them even when the server's values have not changed.</summary>
     public void Resend(Player player) => Resend(player, InstanceProtocol.LifeReasonCost);
+    public void Resend(Player player, byte reason) { Mark(player, LifePool, reason, true); ResendPools(player, reason); }
+    public void ResendPools(Player player) => ResendPools(player, InstanceProtocol.LifeReasonCost);
+    public void ResendPools(Player player, byte reason)
+    {
+        Mark(player, ManaPool, reason, true);
+        Mark(player, EnergyShieldPool, reason, true);
+    }
 
-    /// <summary>Resends all player pools with explicit <c>u2c</c> change reason.</summary>
-    public void Resend(Player player, byte reason) => MarkPlayer(player, Force, reason, reason, reason);
-
-    /// <summary>A pool the area keeps outside its monsters and players (a totem's life, a golem's energy shield).</summary>
     public void Set(uint id, byte pool, uint current, uint reserved = 0) =>
         Set(id, pool, current, reserved, 0, InstanceProtocol.LifeReasonHit);
 
-    /// <summary>A pool the area keeps outside its monsters and players with explicit reserved basis points and change reason.</summary>
     public void Set(uint id, byte pool, uint current, uint reserved, ushort reservedPctBp,
-        byte reason = InstanceProtocol.LifeReasonHit) => set[(id, pool)] = (current, reserved, reservedPctBp, reason);
+        byte reason = InstanceProtocol.LifeReasonHit) =>
+        Queue(id, pool, new(current, reserved, reservedPctBp, reason, new(id), false));
 
-    /// <summary>Forgets a departing player so empty areas whose driver has stopped do not retain closed sessions.</summary>
-    public void RemovePlayer(Player player) => players.TryRemove(player, out _);
+    public void RemovePlayer(Player player)
+    {
+        lock (gate)
+            for (byte pool = LifePool; pool <= EnergyShieldPool; pool++)
+                pending.Pools.Remove((player.Id, pool));
+    }
 
-    /// <summary>An entity left the area: a later object with its id starts from nothing.</summary>
     public void Removed(uint id)
     {
         area.AssertOwner();
-        foreach (byte pool in (byte[])[LifePool, ManaPool, EnergyShieldPool]) { written.Remove((id, pool)); set.TryRemove((id, pool), out _); }
-        monsters.TryRemove(id, out _);
+        lock (gate)
+            for (byte pool = LifePool; pool <= EnergyShieldPool; pool++)
+            {
+                written.Remove((id, pool));
+                pending.Pools.Remove((id, pool));
+            }
     }
 
     public void Publish()
     {
         area.AssertOwner();
-        foreach (var id in monsters.Keys)
+        lock (gate) (pending, publishing) = (publishing, pending);
+        foreach (var (key, p) in publishing.Pools)
         {
-            if (monsters.TryRemove(id, out byte reason) && area.Monsters.TryGetValue(id, out var m))
-                Write(id, LifePool, m.Life, 0, (ushort)(Math.Clamp(m.LifeReservedPct, 0, 100) * 100), reason, false);
-        }
-        foreach (var key in set.Keys)
-            if (set.TryRemove(key, out var value))
-                Write(key.Id, key.Pool, value.Current, value.Reserved, value.ReservedPctBp, value.Reason, false);
-        var lifeWire = Volatile.Read(ref ReservedLifeWire);
-        var manaWire = Volatile.Read(ref ReservedManaWire);
-        var manaFallback = Volatile.Read(ref ReservedMana);
-        foreach (var player in players.Keys)
-        {
-            if (!players.TryRemove(player, out var mark)) continue;
-            byte marks = mark.Flags;
-            // A player not written now (closed, elsewhere, not sent yet) keeps LifeAheadOfWire: nothing was written, so the
-            // last written value is still behind and the next write must not be skipped as unchanged.
-            if (player.Closed || !ReferenceEquals(player.Frames.Area, area) || !player.Connection.PlayerSent) continue;
-            bool force = (marks & Force) != 0, poolsForce = force || (marks & PoolsForce) != 0;
-            if (force || (marks & LifeMark) != 0)
+            if (p.Count == 0 || p.Monster != null && area.Monsters.GetValueOrDefault(key.Id) != p.Monster) continue;
+            var player = p.Player;
+            bool predicted = false;
+            (uint Flat, ushort Bp) reservation = default;
+            if (player != null)
             {
-                var (flatLife, lifeBp) = lifeWire?.Invoke(player) ?? (player.PlayerReservedLife, (ushort)0);
-                byte lifeReason = mark.LifeReason == NoReason ? InstanceProtocol.LifeReasonCost : mark.LifeReason;
-                // Life regeneration the client predicted was never written: what was written may equal the value now.
-                Write(player.Id, LifePool, player.PlayerLife, flatLife, lifeBp, lifeReason, force || player.LifeAheadOfWire);
-                player.LifeAheadOfWire = false;
+                if (player.Closed || !ReferenceEquals(player.Frames.Area, area) || !player.Connection.PlayerSent) continue;
+                if (key.Pool == LifePool)
+                {
+                    reservation = Volatile.Read(ref ReservedLifeWire)?.Invoke(player) ?? (player.PlayerReservedLife, (ushort)0);
+                    predicted = player.LifeAheadOfWire;
+                    player.LifeAheadOfWire = false;
+                }
+                else if (key.Pool == ManaPool)
+                    reservation = Volatile.Read(ref ReservedManaWire)?.Invoke(player)
+                        ?? (Volatile.Read(ref ReservedMana)?.Invoke(player) ?? 0, (ushort)0);
+                else if (player.EnergyShield.Maximum == 0 && !written.ContainsKey(key)) continue;
             }
-            // No mana or energy shield change was marked (a pure predicted-life frame leaves no pool bit):
-            // skip the pool writes, so a cleared LifeMark does not cost a ReservedMana walk every frame.
-            if ((marks & (Force | PoolsForce | PoolsMark)) == 0) continue;
-            var (flatMana, manaBp) = manaWire?.Invoke(player) ?? (manaFallback?.Invoke(player) ?? 0, (ushort)0);
-            byte manaReason = mark.ManaReason == NoReason ? InstanceProtocol.LifeReasonCost : mark.ManaReason;
-            Write(player.Id, ManaPool, player.PlayerMana, flatMana, manaBp, manaReason, poolsForce);
-            if (player.EnergyShield.Maximum > 0 || written.ContainsKey((player.Id, EnergyShieldPool)))
-            {
-                byte esReason = mark.EsReason == NoReason ? InstanceProtocol.LifeReasonCost : mark.EsReason;
-                Write(player.Id, EnergyShieldPool, player.EnergyShield.Current, 0, 0, esReason, poolsForce);
-            }
-        }
-    }
 
-    void Write(uint id, byte pool, uint current, uint reserved, ushort reservedPctBp, byte reason, bool force)
-    {
-        if (!force && written.TryGetValue((id, pool), out var was) && was == (current, reserved, reservedPctBp)) return;
-        written[(id, pool)] = (current, reserved, reservedPctBp);
-        area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, current, reserved, pool, u2a: reservedPctBp, u2c: reason, orderKey: uint.MaxValue));
+            WorldOrder order = default;
+            for (int i = p.First; i >= 0;)
+            {
+                var step = publishing.Steps[i];
+                i = step.Next;
+                if (player == null) reservation = (step.Flat, step.Bp);
+                var value = (step.Current, reservation.Flat, reservation.Bp);
+                if (!predicted && !step.Force && written.TryGetValue(key, out var was) && was == value) continue;
+                predicted = false;
+                written[key] = value;
+                // WorldOutput sorts by W. A recovery earlier in that sort must stay behind the damage it follows.
+                if (step.Order.CompareTo(order) > 0) order = step.Order;
+                area.Delta.Add(key.Id, InstanceProtocol.LifeUpdate(key.Id, step.Current, reservation.Flat, key.Pool,
+                    reservation.Bp, step.Reason, order.Key, order.Checkpoint));
+            }
+        }
+        publishing.Pools.Clear();
+        publishing.Steps.Clear();
     }
 }

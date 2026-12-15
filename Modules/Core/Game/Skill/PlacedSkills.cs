@@ -1880,7 +1880,7 @@ public static partial class Game
                 {
                     ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id,
                         transform: releaseMore == 1 ? null : s => s.ScaleDamage(releaseMore),
-                        podDamageFactor: releaseMore, from: at, capturedSkill: AreaGem(supported));
+                        podDamageFactor: releaseMore, from: at, capturedSkill: AreaGem(supported), killerId: placed.Id);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -1925,7 +1925,7 @@ public static partial class Game
                 if (pyroclast) use = PyroclastMortars(player, placed, use);
                 // The rig's flight clip is what shows art that has no default animation (Spark's sparks).
                 var offense = ((ProjectileOffense)use.Payload!).ScaleDamage(releaseMore);
-                use = use with { Payload = offense with { ClientPredicted = false, FromTrapOrMine = true, FromMine = placed.Mine,
+                use = use with { Payload = offense with { ClientPredicted = false, FromTrapOrMine = true, FromMine = placed.Mine, KillerId = placed.Id,
                     Penetration = WithPlacedPenetration(offense.Penetration,
                         offense.ActualCaster ?? CharacterPlayerStats(player), offense.SkillStats, placed.Mine),
                     Presentation = WithProjectileClips(offense.Presentation, SkillsFor(player).Clips(use.Profile.Id),
@@ -2253,7 +2253,7 @@ public static partial class Game
             StunHit? stun = fireTrap ? OwnerStun(player, placed.Effect, m, damage, mitigated, melee: false,
                 spell, critical, playerStats, placed.Own, lifeBefore, localStunReduction: 0) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, hit, damage, now, arcSplit is null ? "trap/mine" : "placed Arc", playerKill: false,
-                skill: placed.Own, stun: stun);
+                skill: placed.Own, stun: stun, killerId: placed.Id);
             if (hit.Life == 0 && m.Hostile)
                 ReleasePlacedAnnihilationLocked(player, id, m, placed, playerStats, now);
             if (bearTarget is not null)

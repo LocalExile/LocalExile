@@ -2058,6 +2058,10 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     IReadOnlyCollection<int>? LeagueQuestFlags = null,
     ushort Portrait = 0, IReadOnlyList<VaalSoulBudget>? Souls = null, ushort PortraitFrame = 0)
 {
+    // The positional reserved fields are flat points. The client adds ceil(max * bp / 10000).
+    public ushort LifeReservedBp { get; init; }
+    public ushort ManaReservedBp { get; init; }
+
     // The connection keeps its player's record: its lists are the record's own (Owned).
     public IReadOnlyList<GrantedSkill>? Skills { get; init => field = Owned.List(value); } = Owned.List(Skills);
     public IReadOnlyList<(uint Key, int Value)>? Stats { get; init => field = Owned.List(value); } = Owned.List(Stats);
@@ -2145,7 +2149,9 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
         // comp3 = Buffs (0x141e14b30): u16 entry count (active buffs are published via AreaBuffs so instance ids stay owned).
         w.U16(0);
         // Life (0x141e72890): life, mana and energy shield pools (0x141e72410), then a flags byte (0x141e72810).
-        Pool(w, Life, LifeReserved); Pool(w, Mana, ManaReserved); Pool(w, EnergyShield);
+        Pool(w, Life, LifeReserved, LifeReservedBp);
+        Pool(w, Mana, ManaReserved, ManaReservedBp);
+        Pool(w, EnergyShield);
         w.U8(LifeFlags);
         // Animated (0x141e5afd0): flags. Bit0 + !bit1: u32 char count + UTF-16LE animated-object path; the client loads it
         // when it differs from the current one or none is set (+0x260 null), creating the 0x308-byte AO instance.
@@ -2298,9 +2304,9 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     /// the client computes it from stats (Witch level 1: life 50, mana 40). Live 2026-10-16: sending 50 in both u32 showed
     /// "Life 50/50 Reserved 50" and "Mana 50/40 Reserved 40", i.e. +0x30 is current and +0x10 a reserve clamped to the
     /// maximum.</summary>
-    private static void Pool(BlobWriter w, uint current, uint reserved = 0, short reservedPermyriad = 0,
+    private static void Pool(BlobWriter w, uint current, uint reserved = 0, ushort reservedPermyriad = 0,
         float rechargeDelay = 0) =>
-        w.U32(current).U32(reserved).U16(unchecked((ushort)reservedPermyriad)).U32(0).F32(rechargeDelay);
+        w.U32(current).U32(reserved).U16(reservedPermyriad).U32(0).F32(rechargeDelay);
 }
 
 /// <summary>

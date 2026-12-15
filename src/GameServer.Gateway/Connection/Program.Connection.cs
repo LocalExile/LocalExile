@@ -847,6 +847,7 @@ public partial class Program
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or 0x1ae or InstanceProtocol.ActionHitId
         or InstanceProtocol.ActionResultFlagId or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId
+        or InstanceProtocol.AnimationEventActionId or InstanceProtocol.DetachedActionUpdateId
         or InstanceProtocol.ChestUpdateId or InstanceProtocol.ActorAnimationId or InstanceProtocol.AnimatedSwapRowId
         or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId or InstanceProtocol.DestroyObjectId
         or InstanceProtocol.AliveStateId or InstanceProtocol.ActorOnKillId

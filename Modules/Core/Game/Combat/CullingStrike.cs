@@ -120,6 +120,8 @@ public static partial class Game
             threshold = 0;
         }
         uint beforeHit = m.Life;
+        var hitOrder = HitOrder(player, player.Id);
+        var lifeOrder = new WorldOrder(hitOrder.Key, hitOrder.Life);
         bool shatter = cull.ShatterFrozen && !cull.CannotKill && m.Rarity != MonsterRarity.Unique
             && beforeHit * 3L < m.MaxLife
             && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, ProjectileWorldTime(player)) > 0;
@@ -130,6 +132,8 @@ public static partial class Game
         if (shatter && hit.Life > 0 && !hit.StageStarts && !m.StageRunning && !m.Invulnerable)
         {
             m.Overkill = 0;
+            if (hit.Life < m.Life && m.ObjectId != 0)
+                player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
             m.Life = hit.Life;
             hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
             return Complete(hit);
@@ -143,10 +147,11 @@ public static partial class Game
             cullLife = (long)Math.Clamp(Quantities.Of("culling_strike_life_threshold", cullLife,
                 CullingStrikeThresholdInputs, [m.MaxLife, threshold], LeagueFor(player)), 0, m.MaxLife);
         if (hit.Life > cullLife || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
+        if (hit.Life < m.Life && m.ObjectId != 0)
+            player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
         m.Life = hit.Life;
         hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
-        if (hit.Life == 0)
-            player.Frames.Area?.Life.Changed(m.ObjectId, InstanceProtocol.LifeReasonCull);
+
         if (hit.Life == 0 && m.Hostile)
         {
             if (cullStats is not null) player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
@@ -206,12 +211,15 @@ public static partial class Game
                 leech.InstantManaChanged |= before != player.PlayerMana;
             }
         }
-        return Complete(hit);
+        return Complete(hit, culled: hit.Life == 0);
 
-        (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result)
+        (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result, bool culled = false)
         {
             if (result.Life > 0 && result.Life < beforeHit)
                 GainFrenzyFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life, ProjectileWorldTime(player));
+            if (result.Life < m.Life && m.ObjectId != 0)
+                player.Frames.Area?.Life.LosingLife(m, culled ? InstanceProtocol.LifeReasonCull : InstanceProtocol.LifeReasonHit,
+                    lifeOrder);
             return result;
         }
     }
