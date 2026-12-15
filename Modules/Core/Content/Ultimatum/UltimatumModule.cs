@@ -1300,8 +1300,9 @@ public sealed partial class UltimatumModule : IModule
     async Task SendTerminalCleanup(Player p, View view)
     {
         var channel = PlayerOf(p);
-        await ClearRuneArrows(p, view);
-        if (!view.RuleMode3ExitSent)
+        if (view.RuleMode3EntrySent || view.RuneArrows.Length > 0)
+            await ClearRuneArrows(p, view);
+        if (view.RuleMode3EntrySent && !view.RuleMode3ExitSent)
         {
             view.RuleMode3ExitSent = true;
             await channel.Send(InstanceUltimatum.RuleMode3(0), "0x02c9 UltimatumRules mode 3 (end)");
@@ -1397,7 +1398,9 @@ public sealed partial class UltimatumModule : IModule
             else view.BankItems = desiredBank;
         }
 
-        if (preview || bank) p.Instance.ContentState[PreviewKey(p)] = bank ? preview ? "both" : "bank" : "next";
+        if (view.PreviewInventoryCreated || view.BankInventoryCreated)
+            p.Instance.ContentState[PreviewKey(p)] = view.BankInventoryCreated
+                ? view.PreviewInventoryCreated ? "both" : "bank" : "next";
         else p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
         uint previewId = preview && view.PreviewInventoryCreated ? PreviewInventory : uint.MaxValue;
         uint bankId = bank && view.BankInventoryCreated ? BankInventory : uint.MaxValue;

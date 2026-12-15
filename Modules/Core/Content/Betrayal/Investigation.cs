@@ -82,8 +82,9 @@ internal static class Investigation
         if (player.Closed || player.LeavingArea || Candidates.Count != Slots) return;
         var board = Load(player);
         if (board.Roster.Count != Slots) return;
-        await Send(player, InstanceBetrayal.Availability(await Safehouses.AvailabilityValues(player, board)),
-            "0x0252 Safehouse access by division");
+        var access = InstanceBetrayal.Availability(await Safehouses.AvailabilityValues(player, board));
+        if (player.Closed || player.LeavingArea) return;
+        await Send(player, access, "0x0252 Safehouse access by division");
     }
 
     internal static async Task<bool> Show(Player player, BetrayalBoard? board = null)
