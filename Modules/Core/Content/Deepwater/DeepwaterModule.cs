@@ -96,6 +96,7 @@ public sealed partial class DeepwaterModule : IModule
 
     sealed class State
     {
+        public long NextLanternHint;
         public uint Boat;
         public (int X, int Y) BoatAt;
         public int BoatReach;

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -12,7 +13,7 @@ namespace GameServer.Modules.Heist;
 static partial class HeistHazards
 {
     sealed record Panel(int Job, int Milliseconds);
-    sealed record Shape(string[] Parts, StateMachineData States, Panel? Control = null, int Block = 0);
+    sealed record Shape(string[] Parts, StateMachineData States, Panel? Control = null, int Block = 0, int Solid = 0);
     sealed record Site(uint Id, PlacedTileObject Tile, string Name, Shape Shape, Group Group);
     sealed class Group(string key, bool escape, int door = -1)
     {
@@ -84,7 +85,7 @@ static partial class HeistHazards
         "Blocker_Exploding" => new(Prop, States(("blocked", 1))),
         "TurretController" => new(Marker, States(("heist_lock_type", 8), ("heist_locked", 2),
             ("heist_pick_time", 2000), ("heist_alert", 0), ("drill", 2), ("pickable", 1),
-            ("turret_controller", 1), ("scorch_epk", 0)), new(8, 2000)),
+            ("turret_controller", 1), ("scorch_epk", 0)), new(8, 2000), Solid: 3),
         "VentIn_NPCCatburglar" or "VentIn_NPCCatburglar_Floor" =>
             new(["Positioned", "StateMachine", "BaseEvents", "Animated"], States(("heist_locked", 2),
                 ("heist_lock_type", 6), ("ventrance", 1), ("wall_vent", name.EndsWith("_Floor") ? 0 : 1)), new(6, 2500)),
@@ -98,9 +99,14 @@ static partial class HeistHazards
     {
         var state = site.Shape.States.Set("heist_alert", alarm ? 2 : 0).Set("security", site.Group.Escape ? 1 : 0);
         if (site.Name == "HeistPressurePlate") state = state.Set("active", cleared ? 1 : 0);
+        // ventout_npccatburglar.ot plays its climb-out (wall) or emerge (floor) on vexit 0, the way the
+        // entrance plays on heist_locked 0.
         if (!active) state = state.Set("heist_locked", 0).Set("pickable", 0).Set("armed", 0)
-            .Set("blocked", 0).Set("disarmed", cleared ? 1 : 0);
+            .Set("blocked", 0).Set("disarmed", cleared ? 1 : 0).Set("vexit", 0);
         if (!active && site.Name != "HeistPressurePlate") state = state.Set("active", 0);
+        // engineer_bridgemarker.ot plays construct.epk only on the change to add_epk 1: the finished job sends it, a
+        // re-created marker of a built bridge just carries it.
+        if (cleared && site.Name == "Engineer_BridgeMarker") state = state.Set("add_epk", 1);
         return state;
     }
 
@@ -108,6 +114,9 @@ static partial class HeistHazards
 
     static IEnumerable<Placement> Placements(Player p, HeistContractPlan plan)
     {
+        // The client registers a level object's type only when its own level places it.
+        // After a level desync a create of such a type throws "Unknown object type".
+        if (p.LevelDesynced) yield break;
         var rooms = HeistTrip.Rooms(p, plan);
         var level = p.Layout.Level!;
         foreach (var tile in level.RoomObjects.Concat(level.TileQuestObjects))
@@ -214,9 +223,26 @@ static partial class HeistHazards
                 instance.SetState(Ready(plan));
             }
             foreach (var site in wing.Sites.Values)
-                HeistBarriers.Block(p, site.Id, site.Tile, site.Shape.Block, site.Group.Active(instance, wing.Alarm));
+                Close(p, site, site.Group.Active(instance, wing.Alarm));
         }
         finally { area.Gate.Release(); }
+    }
+
+    // A blocking TriggerableBlockage stamps its model's Hull at the placed angle and scale (a Blocker_General is an
+    // invisible_blocker several times its size across the passage), which the small blocker at its centre does not
+    // cover: walking for every hull, sight and projectiles only for its proj shapes (invisible_blocker_projectiles).
+    static void Close(Player p, Site site, bool active, bool party = false)
+    {
+        var tile = site.Tile;
+        // A blocking Positioned object (turretcontroller.ot: object_size 4, blocking) stays solid whether or not its job
+        // is done. The size is object_size - 1, as for the stash.
+        if (site.Shape.Solid > 0) HeistBarriers.Block(p, site.Id, tile, site.Shape.Solid, closed: true, party);
+        if (site.Shape.Block == 0) return;
+        HeistBarriers.Block(p, site.Id, tile, site.Shape.Block, active, party);
+        if (!ServerLevels.HasModelHull(tile.Model)) return;
+        if (!active) HeistBarriers.Stamp(p, site.Id, ImmutableHashSet<(int, int)>.Empty, ImmutableHashSet<(int, int)>.Empty, party);
+        else HeistBarriers.Stamp(p, site.Id, ServerLevels.ModelWalkCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip),
+            ServerLevels.ModelSightCells(tile.Model, tile.X, tile.Y, tile.Rotation, tile.Scale, tile.Flip), party);
     }
 
     static byte[] Create(Player p, HeistContractPlan plan, Site site, StateMachineData machine, bool active, bool cleared)
@@ -245,7 +271,7 @@ static partial class HeistHazards
         {
             if (site.Shape.Block > 0)
             {
-                HeistBarriers.Block(p, site.Id, site.Tile, site.Shape.Block, active, party: true);
+                Close(p, site, active, party: true);
                 await SendWorldRecord(p, site.Id, InstanceEntities.BlockageUpdate(site.Id, active), null);
                 if (site.Shape.Parts == Lever && cleared)
                     await SendWorldRecord(p, site.Id, InstanceEntities.TransitionableUpdate(site.Id,
@@ -303,17 +329,18 @@ static partial class HeistHazards
         }
         if (!wing.Sites.TryGetValue(id, out var site)) return false;
         var group = site.Group;
-        bool Current() => p.Instance == instance && p.PlayerLife > 0 && !p.LeavingArea && !p.Closed
-            && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex && group.Active(instance, wing.Alarm);
+        bool Live() => p.Instance == instance && p.PlayerLife > 0 && !p.LeavingArea && !p.Closed && group.Active(instance, wing.Alarm);
+        bool Current() => Live() && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex;
         if (site.Shape.Control is not { } panel || !Current()
             || !await WorldOf(p).WalkUpTo(site.Tile.X, site.Tile.Y, 9, at) || !Current()) return true;
         if (panel.Job < 0) await Complete(p);
-        else await HeistJobs.Begin(p, plan, panel.Job, id, site.Tile.X, site.Tile.Y, panel.Milliseconds, wing.Alarm, Complete);
+        else await HeistJobs.Begin(p, plan, panel.Job, id, site.Tile.X, site.Tile.Y, panel.Milliseconds, wing.Alarm, Complete,
+            states: site.Shape.States);
         return true;
 
         async Task Complete(Player player)
         {
-            if (!Current() || !instance.SetState(group.Key)) return;
+            if (!Live() || !instance.SetState(group.Key)) return;
             await Refresh(player, wing, group);
             if (group.Door >= 0) await HeistBarriers.OpenRelated(player, plan, group.Door);
         }

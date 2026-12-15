@@ -85,7 +85,7 @@ public static partial class Game
     static void RecordBladefallLifeSpent(Player player, BladefallTrarthusState state, uint payment, double now)
     {
         if (payment == 0) return;
-        player.RecentEvents.Record(StatConditions.SpentLife, now);
+        player.RecentEvents.RecordAmount(StatConditions.SpentLife, now, payment);
         CorruptingFeverOnLifeSpentLocked(player, payment, state.Skill, now);
     }
 

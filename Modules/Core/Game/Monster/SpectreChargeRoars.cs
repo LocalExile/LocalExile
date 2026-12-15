@@ -31,9 +31,9 @@ public static partial class Game
                 if (fighter.Id != exceptFighter && GolemCurrent(recipient, fighter)
                     && Dist(at, fighter.Monster.Walk.Position(recipientTime)) <= radius)
                     GrantMinionChargeLocked(recipient, fighter, grant.Type, grant.Count, recipientTime);
-            if (grant.Type == ChargeType.Power && recipient.Beasts.Active is { } beast && beast.Id != exceptFighter
+            if (recipient.Beasts.Active is { } beast && beast.Id != exceptFighter
                 && Dist(at, beast.Monster.Walk.Position(recipientTime)) <= radius)
-                GrantBeastPowerChargeLocked(recipient, beast, grant.Count, recipientTime);
+                GrantBeastChargeLocked(recipient, beast, grant.Type, grant.Count, recipientTime);
         }
 
         Grant(player, player.Walk.Position(now), now);
@@ -56,7 +56,8 @@ public static partial class Game
 
     static bool HasNearbyChargeRecipients(Player player) =>
         HasLivingFighter(player.Golems.All) || HasLivingFighter(player.Summons.Fighters)
-        || HasLivingFighter(player.Reservations.Fighters) || player.Instance?.PlayersExcept(player.Id) is { Length: > 0 };
+        || HasLivingFighter(player.Reservations.Fighters) || HasSourceValidBeastMinion(player)
+        || player.Instance?.PlayersExcept(player.Id) is { Length: > 0 };
 
     static void PlayerGrantsNearbyChargesLocked(Player player, bool kill, double now)
     {

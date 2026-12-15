@@ -250,13 +250,40 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
   on re-entry.
+  Every cache drops at least one regular contract; Atlas and league scaling only add more (not checked live).
+  From level 50 each of those contracts can be a blueprint instead, not beside it (the 15% chance is ESTIMATED).
+  ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
+- Heist quest contracts (not checked live): after the Trial Run each cache drops one open quest contract (not one
+  held or completed). A finished chain's unique finale drops from caches as a
+  separate low roll beside it, never inside a heist. The 4% finale rate per cache is ESTIMATED, as are equal weights
+  between open chains.
+- Rogue Harbour: NPCs and stashes at room cells. Heist screens open (0x34–0x36). A Rogue's Marker opens a portal;
+  the dock Gondolier is its waypoint (World panel on click; waypoint arrivals land beside him). Leaving a heist
+  through its exit (retail's Heist portal) lands outside the mission portal.
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
-  once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
-  Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
+  once on entry. A taken target falls beside its case as contraband to pick up (not checked live). Faustus buys
+  secured targets. The Catch unlocks the trinket slot in a Grand Heist.
+  Rogue gear drops from mission monsters at an ESTIMATED 5% of the currency drop rate (no published figure).
+  Whakano sells ten regular contracts and nothing else, at the character's level up to 83, refreshed on level-up.
+  Ctrl + click (C→S `0x00fa`) moves a contract into Adiyah's empty contract slot and back (not checked live).
   Offline checks cover Heist planning packets, wing stats, lockdown timing and extraction dialogue.
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
   A cracked case survived a guest-first return and the leader extracted one reward without paying again.
+- Heist wings (not checked live): tile doors stand closed with their state machine and block their model's Hull.
+  A click opens a plain door; a job door needs its hired rogue. Opened doors keep their leaves solid from the open
+  animation's remove_blocking event on, stay open on re-entry, and escape-route security doors close at lockdown.
+  The rogue walks to the job, plays its HeistLockPick-action skill under the client's progress bar, and a hit sets
+  the job back 2 s. A room's job walls (Demolition, Brute Force, Engineering bridge) block their model's Hull until
+  the job is done. Chests raise the alert by HeistChests.Weight as the client previews it.
+  The escape route ladder shows its minimap icon. The harbour mission portal plays its opening and closing animation
+  and can be re-entered; a Rogue's Marker portal closes once used.
+  Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
+  A wing starts with its map revealed. The alert bar keeps its level at the entrance and is hidden outside wings.
+  Chests open in place and drop their loot at their model's drop_loot event.
+  Chest item counts, unidentified gear, gem quality and essence/oil stacks: Estimated from retail samples
+  (not checked live).
+  Rogues sit at their max job levels (3.27+); contracts grant no rogue job XP and send no 0x0277 line.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
@@ -648,6 +675,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   entry capsule, the Bathysphere's staged descent, extraction to the deck's CollectionChest, Dredge) are in
   `Modules/Core/Content/Deepwater`, with its guesses marked G there ([03](../docs/protocol/03-area-and-world.md) §8,
   [12](../docs/protocol/12-quests.md) §5).
+  In co-op, a lantern dropped in darkness moves near a light when possible. Chat explains how to take control.
   Verified live (3.29.3d, 2026-11-19): a Chart's six lanterns, its collapse and ride up, a Voyage's Bathysphere called
   from a capsule and its three-stage descent, the haul on the deck and in the inventory on The Sovereign after a relog,
   the corpses without a GEAL error.

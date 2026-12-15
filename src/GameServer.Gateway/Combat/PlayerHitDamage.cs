@@ -36,7 +36,8 @@ public static class PlayerHitDamage
         if (get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) <= 0
-            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) <= 0) return hit;
+            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) <= 0
+            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctPerChain) <= 0) return hit;
         // Gains are linear in their percentage, so the 100% difference scales to any rolled sum of the three.
         var fullGain = conversion.Clone();
         foreach (var type in DamageTypes.ConversionOrder)
@@ -263,6 +264,10 @@ public static class PlayerHitDamage
             result = result.Scale(Math.Max(0, 1 + equipmentPenalty / 100d));
         // Quill Rain: "30% less Damage" (unique_quill_rain_damage_+%_final).
         if (DamageStats.QuillRainMore(get) is var quillRainMore and not 1) result = result.Scale(quillRainMore);
+        if (DamageStats.WeaponTreeDamageMore(get) is var treeMore and not 1) result = result.Scale(treeMore);
+        if ((retaliation || skillTypes?.Contains(120) == true)
+            && get(Stat.WeaponTreeCounterattacksDamagePlusPctFinal) is int retaliationMore and not 0)
+            result = result.Scale(FinalMoreFactor(retaliationMore));
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
         if (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
         {

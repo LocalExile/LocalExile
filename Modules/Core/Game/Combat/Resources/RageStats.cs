@@ -69,13 +69,18 @@ public static class RageStats
         Add(PhysicalAddedAsFirePerRage, Stat.PhysicalDamagePctToAddAsFire);
         Add(BleedDotMultiplierPerRagePerEquippedAxe, Stat.BleedingDotMultiplierPlus);
         Add(FireDotMultiplierPerRage, Stat.FireDotMultiplierPlus);
+        if (effectiveRage >= 10)
+        {
+            Add(Stat.AreaOfEffectPlusPctPer10Rage, Stat.BaseSkillAreaOfEffectPlusPct, 10);
+            Add(Stat.PhysicalDamagePlusPctPer10Rage, Stat.PhysicalDamagePlusPct, 10);
+        }
         return;
 
-        void Add(uint coefficient, uint target)
+        void Add(uint coefficient, uint target, int step = 1)
         {
             int perRage = Game.RageStat(stats, coefficient);
             if (perRage == 0 || !(target is var key)) return;
-            long contribution = (long)perRage * effectiveRage;
+            long contribution = (long)perRage * (effectiveRage / step);
             stats[key] = (int)Math.Clamp((long)stats.GetValueOrDefault(key) + contribution, int.MinValue, int.MaxValue);
         }
     }

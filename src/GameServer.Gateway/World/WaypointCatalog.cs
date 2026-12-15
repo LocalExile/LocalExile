@@ -116,10 +116,11 @@ public static class WaypointCatalog
         data?.Objects?.FirstOrDefault(o => o.ObjectType == WaypointObject.MetadataPath) is { } o
             ? new WaypointObject(o.X, o.Y, o.Model, o.Rotation, o.Z) : null;
 
-    /// <summary>The waypoint the layout the Gateway generated itself places in the area, or null when it places none.</summary>
+    /// <summary>The waypoint the layout the Gateway generated itself places in the area, or null when it places none. A
+    /// type extending the waypoint stands in for it (the Rogue Harbour's Gondolier); the first one placed is the area's.</summary>
     internal static WaypointObject? Generated(string id, uint seed) =>
-        ServerLevels.For(id, seed)?.Objects.FirstOrDefault(o => o.Type == WaypointObject.MetadataPath) is { } made
-            ? new WaypointObject(made.X, made.Y, made.Model, made.Rotation, float.IsNaN(made.Z) ? null : made.Z) : null;
+        ServerLevels.For(id, seed)?.Objects.FirstOrDefault(o => ObjectTypes.IsWaypoint(o.Type)) is { } made
+            ? new WaypointObject(made.X, made.Y, made.Model, made.Rotation, float.IsNaN(made.Z) ? null : made.Z) { Type = made.Type } : null;
 
     static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 

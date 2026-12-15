@@ -72,6 +72,7 @@ public static partial class Game
             [HaveEnergyShieldCondition] = alive && player.EnergyShield.Current > 0,
             ["_while_moving"] = moving, ["_while_stationary"] = !moving, ["_while_not_moving"] = !moving,
             ["_while_phasing"] = player.IsPhasing,
+            [DuringSoulGainPrevention] = alive && player.VaalPreventionUntil > VaalResourceTime(player),
             ["_while_affected_by_elusive"] = player.IsElusive,
             ["_while_elusive"] = player.IsElusive,
             ["_while_you_have_elusive"] = player.IsElusive,
@@ -597,6 +598,11 @@ public static partial class Game
                     || current.Key.Flags?.ContainsKey(StatConditions.UniqueEnemyInPresence) == true
                     || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
                     || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0
+                    || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringSoulGainPrevention) != 0
+                    || current.Sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingDuringSoulGainPrevention) != 0
+                    || current.Sources.GetValueOrDefault(Stat.BlockChancePlusPctPer100LifeSpentRecently) != 0
+                    || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerChestOpenedRecently) != 0
+                    || current.Sources.GetValueOrDefault(Stat.ItemFoundQuantityPlusPctPerChestOpenedRecently) != 0
                     || (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0;
             }
             else if (HasAnyBeastCompanionState(player))

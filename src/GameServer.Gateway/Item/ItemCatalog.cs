@@ -516,6 +516,12 @@ public sealed class ItemCatalog
         /// <summary>Referenced by DelveCraftingModifiers with a display name: socketable in Delve resonators.</summary>
         public bool IsFossil { get; init; }
 
+        /// <summary>A rogue's quest contract base's fixed contract (see <see cref="QuestContracts"/>), or null.</summary>
+        public QuestContractData? QuestContract { get; init; }
+
+        /// <summary>A regular contract base's HeistAreas row (the area whose Contract_BaseItemTypesKey it is), or null.</summary>
+        public int? ContractArea { get; init; }
+
         /// <summary>BaseItemTypes.FragmentBaseItemTypesKey: the modern stackable Fragment Stash base row replacing a
         /// legacy unstackable fragment base, or null.</summary>
         public int? FragmentBaseItemTypesRow { get; init; }
@@ -523,7 +529,9 @@ public sealed class ItemCatalog
         /// <remarks>A Transformed type (the Energy Blade swords) is not: it is only an item with its original item, which
         /// EnergyBlade.cs builds itself; standing alone (/item, a drop) the client derefs the missing original at
         /// 0x1401297ca when the inventory opens (0x1424ac220 → 0x1421f2980 → items_entity_get_object_type).</remarks>
-        public bool Supported => Components.Count > 0 && Item.CanSerialize(Components) && !Components.Contains("Transformed");
+        /// A Heist contract is writable when <see cref="Create"/> can give it its contract (a quest or regular contract base).
+        public bool Supported => Components.Count > 0 && !Components.Contains("Transformed")
+            && (Item.CanSerialize(Components) || (QuestContract is not null || ContractArea is not null) && Item.CanSerializeContract(Components));
         /// <summary>Several of the type share one cell (a Stack component and a CurrencyItems StackSize above 1).</summary>
         public bool Stackable => MaxStack > 1;
         /// <summary>A full stack becomes one of this BaseItemTypes row (CurrencyItems FullStack_BaseItemTypesKey: 5 Scroll
@@ -1173,6 +1181,17 @@ public sealed class ItemCatalog
         Random? random = null, byte? defenceBaseRoll = null)
     {
         random ??= Random.Shared;
+        var item = WithContract(CreateWithoutContract(t, sockets, links, random, defenceBaseRoll), t, random);
+        // A Heist Blueprint with no wings crashes the client ("Heist: No wings"), so every new one gets its module's roll.
+        return t.Components.Contains("HeistBlueprint") ? GameEvents.CompleteNewItem(t, item, random) : item;
+    }
+
+    /// <summary><see cref="Create"/> without a contract base's HeistContract data or a blueprint's wings, drawing no roll
+    /// for them: for a caller that writes its own contract or blueprint (or adds it later with <see cref="WithContract"/>, once the item level is set).</summary>
+    public static Item CreateWithoutContract(BaseType t, IReadOnlyList<ItemSocket>? sockets = null, IReadOnlyList<byte>? links = null,
+        Random? random = null, byte? defenceBaseRoll = null)
+    {
+        random ??= Random.Shared;
         return new(t.Hash, t.Components, t.VisualIdentity)
         {
             DefenceBaseRoll = defenceBaseRoll ?? (t.Components.Contains("Armour") ? (byte)random.Next(Item.MaximumDefenceBaseRoll + 1) : (byte)0),
@@ -1184,6 +1203,53 @@ public sealed class ItemCatalog
             Mods = t.Components.Contains("Mods")
                 ? [.. t.Cluster?.Roll(random) ?? [], .. (t.Implicits ?? []).Select(m => m.Roll(ModSection.Implicit, random))] : [],
         };
+    }
+
+    /// <summary>The item with its contract base's HeistContract data (Item.Payload refuses a contract without it, as a
+    /// cluster jewel is nothing without its enchantments): a quest base gets its fixed contract, a regular base what
+    /// GameEvents.NewItemContent rolls. Any other base comes back unchanged.</summary>
+    public static Item WithContract(Item item, BaseType t, Random random)
+    {
+        if (t.QuestContract is not null) return WithQuestContract(t, item, random);
+        if (t.ContractArea is null || GameEvents.ContentOfNewItem(t, random) is not { } content) return item;
+        var data = new Dictionary<string, string>(item.ContentData ?? new Dictionary<string, string>());
+        foreach (var (key, value) in content) data[key] = value;
+        return item with { ContentData = data };
+    }
+
+    /// <summary>A quest contract's fixed HeistContract data: its HeistContracts AreaLevel (0: the item level), and its
+    /// HeistQuestContracts row's target (HeistObjectives row), job (HeistJobs row) at JobLevel, and crew (HeistNPCs rows).</summary>
+    public sealed record QuestContractData(byte AreaLevel, byte Objective, byte Job, byte JobLevel, IReadOnlyList<byte> Crew);
+
+    /// <summary>QuestContractData by BaseItemTypes row, for each HeistContracts row a HeistQuestContracts row names (the
+    /// rogues' repeatable quest contracts, which the six unique contracts use: Vengeful Contract is "Defeat the Vox
+    /// Twins", Lockpicking 5, crew Kurai).</summary>
+    static Dictionary<int, QuestContractData> QuestContracts()
+    {
+        var result = new Dictionary<int, QuestContractData>();
+        var contracts = ClientTables.TableOrEmpty("HeistContracts");
+        foreach (var q in ClientTables.TableOrEmpty("HeistQuestContracts"))
+            if (q.IntOrNull("HeistContractsKey") is int c && c >= 0 && c < contracts.Count
+                && contracts[c].IntOrNull("BaseItemTypesKey") is int baseRow
+                && q.IntOrNull("HeistObjectivesKey") is int o and >= 0 and <= byte.MaxValue
+                && q.IntOrNull("HeistJobsKey") is int j and >= 0 and <= byte.MaxValue)
+                result.TryAdd(baseRow, new((byte)Math.Clamp(contracts[c].Int("AreaLevel"), 0, 255), (byte)o, (byte)j,
+                    (byte)Math.Clamp(q.Int("JobLevel"), 1, 255), [.. q.Ints("HeistNPCsKey").Where(n => n is >= 0 and <= byte.MaxValue).Select(n => (byte)n)]));
+        return result;
+    }
+
+    /// <summary>The item with its base's fixed quest contract in <see cref="Item.HeistContractContentKey"/> (a fresh
+    /// seed; an AreaLevel of 0 takes the item level), or the item unchanged for any other base.</summary>
+    public static Item WithQuestContract(BaseType t, Item item, Random random)
+    {
+        if (t.QuestContract is not { } q) return item;
+        var w = new BlobWriter().U32((uint)random.NextInt64(1, 1L << 32))
+            .U8(q.AreaLevel > 0 ? q.AreaLevel : (byte)Math.Clamp(Math.Max(item.ItemLevel, t.DropLevel), 1, 83)).U8(q.Objective).U8(1).U8((byte)q.Crew.Count)
+            .U8(q.Job).U8(q.JobLevel);
+        foreach (byte member in q.Crew) w.U8(member);
+        var data = new Dictionary<string, string>(item.ContentData ?? new Dictionary<string, string>())
+            { [Item.HeistContractContentKey] = Convert.ToHexString(w.ToArray()) };
+        return item with { ContentData = data };
     }
 
     private static (List<BaseType>, string?) Load(string folder, ModCatalog mods)
@@ -1285,6 +1351,10 @@ public sealed class ItemCatalog
         }
         var rows = new List<BaseType>();
         var clusters = ClusterJewels.Load(mods);
+        var questContracts = QuestContracts();
+        // HeistAreas.Contract_BaseItemTypesKey: the regular contract base each Heist area's contracts use
+        var contractAreas = ClientTables.TableOrEmpty("HeistAreas").Where(a => a.IntOrNull("Contract_BaseItemTypesKey") is not null)
+            .GroupBy(a => a.Int("Contract_BaseItemTypesKey")).ToDictionary(g => g.Key, g => g.First().Index);
         var baseItemTypesTable = ClientTables.Table("BaseItemTypes");
         {
             foreach (var r in baseItemTypesTable)
@@ -1338,6 +1408,8 @@ public sealed class ItemCatalog
                         .. r.Ints("TagsKeys").Where(k => k < tagIds.Count).Select(k => tagIds[k])]),
                     ModDomain = r.Int("ModDomain"),
                     Cluster = clusters.GetValueOrDefault(rows.Count),
+                    QuestContract = questContracts.GetValueOrDefault(rows.Count),
+                    ContractArea = contractAreas.TryGetValue(rows.Count, out int contractArea) ? contractArea : null,
                     GroundSize = r.IntOrNull("SizeOnGround") is int ground ? (byte)ground : (byte)1,
                     Quest = quest,
                     IgnoreQuantBonus = r.BoolOrNull("IgnoreQuantBonus") == true,

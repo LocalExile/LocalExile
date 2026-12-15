@@ -1000,6 +1000,7 @@ public static partial class Game
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
             return;
         }
+        RecordOpenedChest(player);
         await Private(player, async () =>
         {
             if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int tSlot and >= 0)

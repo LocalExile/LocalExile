@@ -175,7 +175,10 @@ static class HeistCrew
         return Math.Clamp((baseSeconds + flat) * (100 + pct) / 100f, 0, 300);
     }
 
-    public static float ChestAlert(Player p, HeistContractPlan plan, bool minor, int job)
+    // Matches the client's hover preview (0x140c95ee0): HeistChests.Weight is the
+    // alert in thousandths of the bar and Karst's bonus applies only to reward-room
+    // chests (HeistChestTypesKey 1).
+    public static float ChestAlert(Player p, HeistContractPlan plan, int weight, int kind, int job)
     {
         int Get(uint id) => Bonus(p, plan, id);
         int avoid = Get(Stat.HeistContractAvoidAlarmChancePctOnOpenChest);
@@ -185,11 +188,8 @@ static class HeistCrew
             if (skill.IntOrNull("Alarm_StatsKey") is int alarm) avoid += Get((uint)alarm + 1);
         }
         if (avoid > 0 && AreaRng(p).Next(100) < avoid) return 0;
-        float karst = Math.Max(0, 100 + Get(Stat.HeistNpcKarstAlertLevelFromChestsPlusPctFinal)) / 100f;
-        // Estimated costs in thousandths of a bar. Karst's level-five perk
-        // yields 98 for a path chest and 118 for a reward room after rounding.
-        float cost = (minor ? 164 : 197) * karst;
-        return MathF.Round(Alert(p, plan, cost, Get(Stat.HeistContractAlertLevelFromChestsPlusPct))) / 1000f;
+        float karst = kind == 1 ? Math.Max(0, 100 + Get(Stat.HeistNpcKarstAlertLevelFromChestsPlusPctFinal)) / 100f : 1;
+        return Alert(p, plan, weight / 1000f * karst, Get(Stat.HeistContractAlertLevelFromChestsPlusPct));
     }
 
     public static float Alert(Player p, HeistContractPlan plan, float amount, int extraPct = 0)

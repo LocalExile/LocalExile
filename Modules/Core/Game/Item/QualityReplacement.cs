@@ -40,7 +40,7 @@ static class QualityReplacement
         if (Answers.TryGetValue(item, out var known) && ReferenceEquals(known.Mods, mods)
             && known.ExtraModsRevision == extraRevision)
             return known.Values;
-        var values = Work(item, mods);
+        var values = AbyssSocketBonuses.Apply(item, mods, Work(item, mods));
         Answers.AddOrUpdate(item, new(mods, extraRevision, values));
         return values;
     }

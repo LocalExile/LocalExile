@@ -58,7 +58,7 @@ static partial class HeistQuest
         var bytes = new BlobWriter().U32(seed).U8(area).U8((byte)q.Int("HeistObjectivesKey"))
             .U8(1).U8((byte)candidates.Length).U8((byte)q.Int("HeistJobsKey")).U8((byte)q.Int("JobLevel"))
             .Bytes(candidates);
-        var item = ItemCatalog.Create(type, random: random) with
+        var item = ItemCatalog.CreateWithoutContract(type, random: random) with
         {
             ItemLevel = (byte)level,
             ContentData = new Dictionary<string, string> { [Item.HeistContractContentKey] = Convert.ToHexString(bytes.ToArray()) },
@@ -81,30 +81,48 @@ static partial class HeistQuest
         var items = ItemsFor(p);
         int level = Math.Clamp(MapRunOf(p) is { Area.Level: > 0 } run ? run.Area.Level : ServerLevels.AreaLevel(p.Layout.Id), 1, 100);
         var ground = p.Instance.Ground.All().Select(g => g.Item.Item.TypeHash).ToHashSet();
-        var candidates = new List<(ClientRow Quest, ItemCatalog.BaseType Type, double Weight)>();
+        var candidates = new List<(ClientRow Quest, ItemCatalog.BaseType Type)>();
+        var finales = new List<(ClientRow Quest, ItemCatalog.BaseType Type, double Weight)>();
         foreach (var q in ClientTables.Table("HeistQuestContracts"))
         {
             if (q.Index == 0 || !flags.Contains(q.Int("__col5"))
                 || items.Row(Contract(q).Int("BaseItemTypesKey")) is not { } type
                 || type.DropLevel > level || !Item.CanSerializeContract(type.Components)) continue;
-            bool unique = q.IntOrNull("WorldAreasKey") != null;
-            if (!unique && (flags.Contains(q.Int("__col4"))
+            // The chains are linear, so a finale's preceding flag covers its whole chain. Finales are repeatable
+            // and tradeable: holding or having completed one doesn't stop another.
+            if (q.IntOrNull("WorldAreasKey") != null)
+            {
+                finales.Add((q, type, DropsFor(p).UniqueWeight(Title(q).Text("Text")!)));
+                continue;
+            }
+            if (flags.Contains(q.Int("__col4"))
                 || p.Character.HasQuestFlag(Flag(q, "HaveQuest"))
                 || q.IntOrNull("HaveObjective") != null && p.Character.HasQuestFlag(Flag(q, "HaveObjective"))
-                || ground.Contains(type.Hash))) continue;
-            candidates.Add((q, type, unique ? DropsFor(p).UniqueWeight(Title(q).Text("Text")!) : 1));
+                || ground.Contains(type.Hash)) continue;
+            candidates.Add((q, type));
         }
-        // One eligible chain per cache, with the normal unique-weight miss when only
-        // finales remain. Relative story weights aren't published in HeistQuestContracts.
+        // One eligible chain per cache. Relative story weights aren't published in HeistQuestContracts.
         var random = AreaRng(p);
-        double roll = random.NextDouble() * Math.Max(1, candidates.Sum(c => c.Weight));
-        foreach (var candidate in candidates)
+        if (candidates.Count > 0)
         {
-            if ((roll -= candidate.Weight) >= 0) continue;
-            drops.Add(new(Roll(candidate.Quest, candidate.Type, level, random), candidate.Type));
+            var (quest, type) = candidates[random.Next(candidates.Count)];
+            drops.Add(new(Roll(quest, type, level, random), type));
+        }
+        // A finale is its own roll, beside the chain contract, among the open finales by their unique weights.
+        double total = finales.Sum(f => f.Weight);
+        if (total <= 0 || random.NextDouble() >= FinaleChance) return;
+        double roll = random.NextDouble() * total;
+        foreach (var finale in finales)
+        {
+            if ((roll -= finale.Weight) >= 0) continue;
+            drops.Add(new(Roll(finale.Quest, finale.Type, level, random), finale.Type));
             break;
         }
     }
+
+    // Retail (the user's observation): the unique finale contracts drop from Smuggler's Caches at a low rate, not
+    // from chests inside a heist. Estimated: the rate itself is unknown, so one cache in twenty-five drops one.
+    const double FinaleChance = 0.04;
 
     static InventoryItem? Carried(Player p, int baseRow) =>
         ItemsFor(p).Row(baseRow) is { } type ? ItemsOf(p).Items(Bag).FirstOrDefault(i => i.Item.TypeHash == type.Hash) : null;
@@ -131,8 +149,9 @@ static partial class HeistQuest
     {
         if (plan.Quest is not { } q) return null;
         var flags = p.Character.LeagueQuestFlags;
-        if (q.Int("__col5") is int required and > 1 && !flags.Contains(required))
-            return "Complete the preceding contract for this client first.";
+        // The preceding contract (__col5) only gates the drop (Cache). The client's own checks are
+        // the briefing and the plant (ItemErrorHeistQuestNotStarted, ItemErrorHeistQuestMissingItem),
+        // and a briefing row needs only the carried contract, so a held contract runs once briefed.
         bool done = flags.Contains(q.Int("__col4"));
         if (done && q.IntOrNull("WorldAreasKey") == null) return "You have already completed this contract.";
         if (!done && (!flags.Contains(q.Int("__col12")) || q.Index == 0 && !flags.Contains(866)))

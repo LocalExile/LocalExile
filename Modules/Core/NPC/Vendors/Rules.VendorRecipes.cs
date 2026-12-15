@@ -262,6 +262,30 @@ sealed partial class VendorRecipes
         public int Left = placement.Item.StackSize;
     }
 
+    // Recipe subscribers pay per offered item (Faustus: one Rogue's Marker payout per curio). Like the built-in
+    // currency payout, the offer shows each stackable reward as full stacks of its type instead of one per source.
+    // Placeholders stay apart: each one is a separate draw at acceptance.
+    List<Item> MergeStacks(IReadOnlyList<Item> rewards)
+    {
+        var merged = new List<Item>(rewards.Count);
+        foreach (var item in rewards)
+        {
+            int max = _catalog.ByHash(item.TypeHash)?.MaxStack ?? 1, left = item.StackSize;
+            if (max > 1 && !IsPlaceholder(item))
+                for (int i = 0; i < merged.Count && left > 0; i++)
+                {
+                    var s = merged[i];
+                    // The inventory's own merge rule, so the offer shows what accepting would stack anyway.
+                    if (s.StackSize >= max || IsPlaceholder(s) || !PlayerInventories.CanStackTogether(s, item)) continue;
+                    int take = Math.Min(left, max - s.StackSize);
+                    merged[i] = s with { StackSize = (ushort)(s.StackSize + take) };
+                    left -= take;
+                }
+            if (left > 0) merged.Add(left == item.StackSize ? item : item with { StackSize = (ushort)left });
+        }
+        return merged;
+    }
+
     public Quote Evaluate(IEnumerable<InventoryItem> offered, Random random, double? basicSaleMultiplier = null, Player? player = null)
     {
         var ordered = offered.OrderBy(x => x.Id).ToList();
@@ -276,7 +300,7 @@ sealed partial class VendorRecipes
             GameEvents.RunVendorRecipes(context);
             if (context.Rewards.Count > 0 || context.Recipes.Count > 0)
             {
-                customRewards = [.. context.Rewards];
+                customRewards = MergeStacks(context.Rewards);
                 customRecipes = [.. context.Recipes];
             }
             var remaining = new List<InventoryItem>(ordered.Count);

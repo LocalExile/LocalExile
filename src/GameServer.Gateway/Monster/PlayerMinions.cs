@@ -69,6 +69,7 @@ public sealed class PlayerMinions
     {
         public bool Started;
         public MeleeSequence? Repeats { get; init; }
+        public MonsterAttack? AcceptedAttack { get; init; }
         public double? TemporaryAllyUntil { get; init; }
     }
     public readonly Dictionary<uint, Attack> Attacks = [];

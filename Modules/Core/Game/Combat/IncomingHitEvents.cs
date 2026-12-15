@@ -210,6 +210,9 @@ public static partial class Game
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
         {
             player.RecentEvents.Record(StatConditions.TakenSavageHit, now);
+            if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.GainLifeRegenerationPctPerSecondFor1SecondIfTakenSavageHit)
+                is int savageRegen and > 0)
+                BeginOneSecondHitRecovery(player, player.SavageRegenRecovery ??= new(), now, savageRegen, stats.GetValueOrDefault);
             OpenRetaliationWindows(player, blocked: false, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.SavageHit);
             RecoverBloodPhylacteryOnSavageHitLocked(player, stats);

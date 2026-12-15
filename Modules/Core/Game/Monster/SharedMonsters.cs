@@ -387,7 +387,7 @@ public static partial class Game
         AddPath(SkillsFor(player).ClassFor(player.Character.ClassRow).ObjectType);
         foreach (var (_, transition) in player.Layout.AreaTransitions) AddPath(transition.Type);
         foreach (var (_, effect) in player.Layout.Effects) AddPath(effect.Type);
-        if (player.Layout.Waypoint is not null) AddPath(WaypointObject.MetadataPath);
+        if (player.Layout.Waypoint is { } waypoint) AddPath(waypoint.Type);
         bool town = InTown(player);
         bool hideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
         if (!town) AddPath(MapPortalObject.MetadataPath);

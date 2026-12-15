@@ -8,7 +8,29 @@ public static partial class Game
 {
     public static readonly Store<Player, LeechSession> LeechSessions = new();
     public static LeechSession LeechOf(Player player) =>
-        LeechSessions.GetValue(player, owner => new(owner.UtilityFlaskEffects));
+        LeechSessions.GetValue(player, owner => new(owner.UtilityFlaskEffects)
+        {
+            LifeRemovedByFilling = (now, adrenaline, onslaught) => OnLeechFilledLocked(owner, now, adrenaline, onslaught),
+        });
+
+    static void OnLeechFilledLocked(Player player, double now, int adrenaline, int onslaught)
+    {
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        if (onslaught > 0 && RandomRolls.Chance(onslaught, 100, AreaRng(player))
+            && KillOnslaughtOf(player).Gain(now, 4))
+        {
+            MarkPlayerStats(player, PlayerStatStep.Onslaught);
+            PresentStats(player);
+        }
+        if (adrenaline > 0 && RandomRolls.Chance(adrenaline, 100, AreaRng(player))
+            && player.WardBreak.GrantAdrenaline(now, 2000, Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct))
+        {
+            ApplyOnGainAdrenalineEffectsLocked(player, now, PlayerStatValues(player));
+            EnsureWardBreakPools(player);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            PresentStats(player);
+        }
+    }
 
     // Invisible BuffDefinitions rows for the leech overlay on the life, mana and energy-shield orbs.
     const ushort LifeLeechBuffRow = 39, ManaLeechBuffRow = 38, EnergyShieldLeechBuffRow = 40;
@@ -313,13 +335,14 @@ public static partial class Game
     }
 
     // Applies amounts already resolved by a minion hit or a corpse meal. The leech session handles conversion and limits.
-    static void ApplyOwnedLeechLocked(Player player, LeechSession session, double life, double mana, double now, double shield = 0)
+    static void ApplyOwnedLeechLocked(Player player, LeechSession session, double life, double mana, double now,
+        double shield = 0, int increasedPerSecond = 0)
     {
         uint manaCap = (uint)UnreservedMana(player);
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
-        var instant = session.Hit(now, (life, mana, shield),
+        var instant = session.OwnedLeech(now, (life, mana, shield),
             player.PlayerLife >= LifeCap(player), player.PlayerMana >= manaCap,
-            player.EnergyShield.Current >= player.EnergyShield.Maximum);
+            player.EnergyShield.Current >= player.EnergyShield.Maximum, increasedPerSecond);
         if (instant.Life > 0 && !RecoverVampiricRecipients(player, instant.Life, now))
         {
             uint before = player.PlayerLife;

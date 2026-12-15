@@ -107,6 +107,11 @@ public static class AreaObjects
     /// objects only).</summary>
     public static List<PlacedTileObject> RoomWaypoints(GenerationResult result) => RoomObjects(result, t => t == WaypointType);
 
+    /// <summary><see cref="RoomWaypoints(GenerationResult)"/> with <paramref name="isWaypoint"/> also taking the types that
+    /// extend it (the Rogue Harbour's Gondolier).</summary>
+    public static List<PlacedTileObject> RoomWaypoints(GenerationResult result, Func<string, bool> isWaypoint) =>
+        RoomObjects(result, isWaypoint);
+
     /// <summary>The server object lines of the placed .arm rooms whose type <paramref name="keep"/> takes (default: any type
     /// but the plain doodad: a waypoint, an area transition such as The Submerged Passage's <c>DepthsReturnTransition</c>
     /// boat, a quest object), placed as <see cref="DoodadStage"/>'s room lines (<c>0x142046fc0</c>: the cell turned by the

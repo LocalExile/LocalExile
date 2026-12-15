@@ -305,6 +305,19 @@ public sealed partial class DeepwaterModule
                     // The count is sent again so the client stays in step with the server (it changes only with mode 2).
                     module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules PlaceLantern ({a.X}, {a.Y}) refused: {why}");
                     await DeepwaterLanterns.SendCount(player, run);
+                    var state = _states.GetOrCreateValue(modPlayer);
+                    long now = Environment.TickCount64;
+                    if (now >= state.NextLanternHint && run.Phase == DeepwaterRun.RunPhase.Exploring && run.Placed < run.Total)
+                    {
+                        string? hint = run.PendingLanternTransfer?.Hint;
+                        if (hint is null && run.Controller is { } carrier && !run.ControlsLanterns(modPlayer.Character))
+                            hint = $"{carrier} controls the lanterns. Only the carrier can place the next one.";
+                        if (hint is not null)
+                        {
+                            state.NextLanternHint = now + 5000;
+                            await modPlayer.Tell($"Allflame: {hint}");
+                        }
+                    }
                     return true;
                 }
                 await PlaceLantern(module, player, run, at, $"<= 0x02ca DeepwaterRules PlaceLantern cursor ({a.X}, {a.Y}) -> ({at.X}, {at.Y})", note, manual: true);

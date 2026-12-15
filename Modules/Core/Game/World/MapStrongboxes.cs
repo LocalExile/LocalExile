@@ -1001,6 +1001,7 @@ public static partial class MapStrongboxes
             var items = PlaceRewards(player, vessel).ToArray();
             area.Boxes![box.Index] = vessel;
             Keep(player, area);
+            RecordOpenedChest(player);
             await GameEvents.RunContainerOpened(player, box.Unique!);
             if (Survivor(player) is { } viewer)
             {
@@ -1050,6 +1051,7 @@ public static partial class MapStrongboxes
         box = ReleaseWaves(box with { Phase = 1, SpawningStarted = true, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
         area.Boxes![box.Index] = box;
         Keep(player, area);
+        RecordOpenedChest(player);
         await AdvanceAchievementCounter(player, "DeepwaterAdditionalLeagues1_2");
         // Lock the box in place while its ambush guards spawn and fight; OpenPresentation runs in Tick once all guards
         // are defeated so the lid does not open prematurely while enemies are still spawning in.

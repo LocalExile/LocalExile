@@ -4,12 +4,19 @@ namespace GameServer.Core.World;
 /// and must not advance this sequence. Times are seconds on the area's game clock.</summary>
 public sealed class EvasionEntropy
 {
+    // The predicted monster timer expires at zero. Keep the shared default's 100-tick boundary for other callers.
+    readonly bool monster;
+
+    public EvasionEntropy() { }
+    EvasionEntropy(bool monster) => this.monster = monster;
+    public static EvasionEntropy ForMonster() => new(true);
+
     public int Value { get; private set; } = -1;
     public double LastAt { get; private set; } = double.NegativeInfinity;
 
     public bool Hits(int chance, double now, Random random)
     {
-        if (Value < 0 || now - LastAt > 3.33 || now < LastAt) Value = random.Next(100);
+        if (Value < 0 || (monster ? now - LastAt >= 3 : now - LastAt > 3.33) || now < LastAt) Value = random.Next(100);
         LastAt = now;
         Value += Math.Clamp(chance, 5, 100);
         if (Value < 100) return false;

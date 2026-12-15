@@ -53,7 +53,26 @@ public static partial class Game
     /// fixed 30-degree server spread, which could send an arrow past the point where the client's own arrow burst.</summary>
     public static ProjectileProfile NativeVolley(ProjectileProfile profile, Func<uint, int> get)
     {
-        if (get(Stat.SupportParallelProjectileNumberOfPointsPerSide) != 0) return profile;
+        int points = get(Stat.SupportParallelProjectileNumberOfPointsPerSide);
+        if (points > 0 && !profile.Lobbed && profile.NativeVolley?.Angles is null)
+        {
+            int gap = Math.Max(get(Stat.VirtualAdditionalProjectilesFireParallelXDist),
+                Math.Max(get(Stat.VolleyAdditionalProjectilesFireParallelXDist), get(Stat.GreaterVolleyAdditionalProjectilesFireParallelXDist)));
+            double lateral = gap * Math.Max(0, 1 + get(Stat.ParallelProjectileFiringPointXDistPlusPct) / 100d);
+            bool arrows = get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow && get(Stat.SkillCanFireArrows) != 0;
+            return profile with
+            {
+                NativeVolley = null,
+                ParallelOrigins = new(points, lateral / WorldUnits.PerCell, get(Stat.AdditionalProjectilesFireParallelYDist) / WorldUnits.PerCell)
+                {
+                    PierceFirst = arrows && get(Stat.ArrowsFromFirstFiringPointAlwaysPierce) != 0,
+                    ForkSecond = arrows && get(Stat.ArrowsFromSecondFiringPointFork) != 0,
+                    ReturnThird = arrows && get(Stat.ArrowsFromThirdFiringPointReturn) != 0,
+                    ChainFourth = arrows ? get(Stat.ArrowsFromFourthFiringPointAdditionalChains) : 0,
+                },
+            };
+        }
+        if (points > 0) return profile;
         return profile with
         {
             NativeVolley = new()
@@ -536,7 +555,6 @@ public static partial class Game
     // notable, else 150 cells; a return, 0x141bb5570, flies back to the caster's cell and that range on), its object
     // contact from the row's radii and the target's size instead of the server's 4-cell stand-in, its return rolls, and
     // its volley: 0x141bb3e30 picks parallel (0x141bbb460) and random directions (0x141bbbd10) before nova and fan.
-    // shortcut: parallel keeps the server's fan until it is ported.
     public static ProjectileProfile ClientDrawnProfile(Player player, ProjectileProfile profile, Func<uint, int> get,
         ushort sequence, ProjectileVector aim, uint repeatsLeft = 0, uint? emitter = null)
     {
@@ -647,8 +665,15 @@ public static partial class Game
             ? local?.GetValueOrDefault(Stat.AttacksNumOfAdditionalChainsWhenInMainHand) ?? 0 : 0;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
         int offHandProjectiles = OffHandProjectiles(swingHand, local);
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        bool offHandVariation = swingHand == AttackHand.Off
+            && (IsSpectralHelix(effect) || effect == "SpectralHelixAltX"
+                || GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
+                || GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effect));
         int Get(uint k) => k switch
         {
+            Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal when offHandVariation =>
+                merged.GetValueOrDefault(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand),
             Stat.AttacksNumberOfAdditionalProjectiles => ActorScale.Saturate((long)merged.GetValueOrDefault(k) + offHandProjectiles),
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Saturate(
@@ -657,7 +682,6 @@ public static partial class Game
         };
         int Player(uint k) => playerStats.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
-        string? effect = SkillsFor(player).EffectId(gem.Effect);
         var definition = ResolveProjectileDefinition(gem.Effect)
             ?? (ArrowRain(effect) || effect == VaalRainOfArrowsEffect ? GroundArrow : null)
             ?? throw new InvalidOperationException("No projectile definition at release.");
@@ -783,6 +807,10 @@ public static partial class Game
         bool trackTrajectoryDamage = damagePerChain != 0 || damagePerPierce != 0 || damagePerRemainingChain != 0
             || damagePerPreviousHit != 0 || distanceDamage.HasIncrease;
         int criticalMultiplier = SupportedCriticalMultiplier(player, skillId, handWeapon, hand: swingHand);
+        bool finalSpellRepeat = spell && repeat > 0 && repeatsLeft == 0;
+        long repeatCrit = finalSpellRepeat ? CriticalStrikePolicy.FinalRepeatIncrease(playerStats, own) : 0;
+        if (finalSpellRepeat)
+            criticalMultiplier = CriticalStrikePolicy.FinalRepeatMultiplier(criticalMultiplier, playerStats, own);
         if (!spell && criticalRoll.AmbushExerted)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
         if (concoction.CriticalMultiplier != 0)
@@ -795,7 +823,7 @@ public static partial class Game
             ? Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases) : 0;
         ArrowDistanceCritical? distanceCritical = null;
         int chance = arrowDistanceCrit <= 0
-            ? SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: 0,
+            ? SupportedCriticalChanceFor(player, skillId, release: true, extraIncrease: repeatCrit,
                 weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, projectileContact: true)
             : SupportedCriticalChanceFor(player, SupportedSkill(player, skillId), release: true, extraIncrease: 0,
                 weaponCritical: handCritical, extraBaseCrit: exertedBaseCrit, caster: null, projectileContact: true,
@@ -813,7 +841,7 @@ public static partial class Game
             FarArrowHitMorePct = projectileAttack && firesArrows
                 && hitInputs is { WieldingBow: true, Secondary: false }
                 ? Get(Stat.UniqueFoulbornChinSolNotCloseRangeBowDamagePlusPctFinal) : 0,
-            FinalSpellRepeat = spell && repeat > 0 && repeatsLeft == 0,
+            FinalSpellRepeat = finalSpellRepeat,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
             Secondary = hitInputs?.Secondary == true,
             FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
@@ -825,11 +853,11 @@ public static partial class Game
             SkillResistanceInversionChance = !spell && OffHandInvertsElementalResistance(swingHand, playerStats)
                 ? 100 : Own(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
             TinctureKill = weaponAttack && totem is null ? TinctureKillBonusFor(player, playerStats, swingHand) : null,
-            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own),
+            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(playerStats, own, local),
             // Child stages and release specialization can introduce areas after this root is resolved.
             AreaHit = areaHitInputs is null ? DamagePacket.Empty : SupportedHitFrom(areaHitInputs, suppress: false, additionalIncreased: exertedIncreased),
-            VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, projectileContact: true),
-            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: 0, extraBaseCrit: exertedBaseCrit, stats: playerStats, projectileContact: true),
+            VsBlindedCriticalChance = SupportedCriticalChanceVsBlinded(player, skillId, release: true, handCritical, extraIncrease: repeatCrit, extraBaseCrit: exertedBaseCrit, projectileContact: true),
+            VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: repeatCrit, extraBaseCrit: exertedBaseCrit, stats: playerStats, projectileContact: true),
             ActualCaster = actualCaster,
             FromTotem = totem is not null, FromTrapOrMine = placedMine.HasValue, FromMine = placedMine == true,
             Effect = gem.Effect, Level = gem.Level, Quality = gem.Quality, SourceSkill = skillId, Gem = gem.Gem,
@@ -1026,7 +1054,8 @@ public static partial class Game
         int extraSteelCost = ownerAttack && Get(Stat.ProjectilesAreNotFired) == 0
             ? Player(Stat.SteelAmmoConsumedPerUseWithAttacksThatFireProjectiles) : 0;
         int spent = SpendProjectileSteelShards(player, session, steelCost, extraSteelCost,
-            Player(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo));
+            Player(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo),
+            Get(Stat.SteelSkillPctChanceToNotConsumeAmmo));
         int singleArrowArea = firesArrows && profile.Count == 1
             && profile.CountConsumer == ProjectileCountConsumer.Primary && SkillsFor(player).EffectId(gem.Effect) != "GalvanicArrowAltX"
             ? Get(Stat.AreaOfEffectPlusPctFinalForBowAttacksFiringSingleProjectile) : 0;
@@ -1041,7 +1070,8 @@ public static partial class Game
         if (IsExplosiveArrow(SkillsFor(player).EffectId(gem.Effect)) && areaHitInputs is not null)
             use = use with { Payload = shot with { ExplosiveFuse = CaptureExplosiveFuse(context, areaHitInputs, playerStats, own, hand, local) } };
         use = definition.SpecializeRelease?.Invoke(context, use) ?? use;
-        if (ownerAttack && !rain && sacrifice?.Triggered != true && attackSource?.WieldingWand == true
+        if (ownerAttack && (!rain || IsKineticRain(SkillsFor(player).EffectId(gem.Effect)))
+            && sacrifice?.Triggered != true && attackSource?.WieldingWand == true
             && Get(Stat.SkillCanFireWandProjectiles) != 0 && Get(Stat.ProjectilesAreNotFired) == 0
             && use.Payload is ProjectileOffense wandShot)
             use = use with { Payload = wandShot with { FiresWandProjectiles = true } };

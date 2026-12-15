@@ -4,6 +4,21 @@ using GameServer.Core.Projectiles;
 /// <summary>Binds resolved stats to source-neutral projectile profiles and their child stages.</summary>
 public static class GatewayProjectileModifiers
 {
+    static int NativeForkRoll(ProjectileEntity source)
+    {
+        var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(2 + source.ContinuationIndex),
+            source.Use.Owner.Id, source.Use.RepeatsLeft, 0, 0, 0, 0]);
+        return random.Uniform(0, 99);
+    }
+
+    static ProjectileVector NativeCoincidentReturnOffset(ProjectileEntity source)
+    {
+        var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(2 + source.ContinuationIndex),
+            (uint)source.CompletedChains, source.Use.RepeatsLeft, source.Use.Owner.Id]);
+        float angle = random.Range(0, MathF.Tau);
+        return new((int)(60 * MathF.Sin(angle)), (int)(60 * MathF.Cos(angle)));
+    }
+
     public static ProjectileProfile Resolve(ProjectileProfile profile, Func<uint, int> get, bool attack,
         bool arrows = false, bool chainInputConsumed = false, bool intrinsicSplitCount = false,
         int skillExtraProjectiles = 0, int skillPierce = 0)
@@ -29,6 +44,11 @@ public static class GatewayProjectileModifiers
         bool arrowSkill = arrows && attack && get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow
             && get(Stat.SkillCanFireArrows) != 0;
         long rawPierce = (long)get(Stat.ProjectileNumberOfTargetsToPierce) + get(Stat.ProjectileBaseNumberOfTargetsToPierce);
+        rawPierce += get(Stat.ProjectilesPierce1AdditionalTargetPer10StatValue) / 10
+            + get(Stat.ProjectilesPierce1AdditionalTargetPer15StatValue) / 15;
+        // The doubled talisman implicit rounds down before doubling its pierce count.
+        int talisman = get(Stat.TalismanImplicitProjectilesPierce1AdditionalTargetPer10);
+        if (talisman > 0) rawPierce += talisman >= 50 ? talisman / 20 * 2 : talisman / 10;
         if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
         if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
         if (arrowSkill)
@@ -123,12 +143,15 @@ public static class GatewayProjectileModifiers
             SplitRange = target.SplitRange ?? target.ChainRange,
             ChainRange = target.ChainRange * chainRangeFactor,
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
+            ForkExtraProjectileRoll = target.ForkExtraProjectileChancePercent > 0 ? NativeForkRoll : null,
+            CoincidentReturnOffset = NativeCoincidentReturnOffset,
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
             Pierce = target.CannotPierce ? 0 : target.Pierce,
             PierceAllAfterFork = !target.CannotPierce && (target.PierceAllAfterFork
                 || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterForking) != 0),
             PierceAllAfterChain = !target.CannotPierce && (target.PierceAllAfterChain
-                || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterChaining) != 0),
+                || arrowSkill && (get(Stat.ArrowsAlwaysPierceAfterChaining) != 0
+                    || get(Stat.ArrowsAlwaysPierceAfterForking) != 0)),
             PierceAllNearbyDistance = Math.Max(target.PierceAllNearbyDistance, get(Stat.ProjectilesPierceAllNearbyTargets) != 0 ? 35 : 0),
             SplitOnTerrain = target.SplitOnTerrain || splitOnTerrain,
             SplitAtEndOfRange = target.SplitAtEndOfRange || splitAtEndOfRange,
@@ -139,6 +162,8 @@ public static class GatewayProjectileModifiers
         p = ContinuationControls(ProjectileParameters.Resolve(p with
         {
             ZigZags = Math.Max(p.ZigZags, zigZags),
+            AngleByAimDistanceDegrees = get(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct),
+            AngleVarianceDegrees = get(Stat.ProjectileAngleVariance),
             SpeedVariationPercent = Math.Clamp(get(Stat.ProjectileSpeedVariationPlusPct)
                 + get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99)
         }, modifiers));
@@ -155,9 +180,12 @@ public static class GatewayProjectileModifiers
                 { Child = ContinuationControls(ProjectileParameters.Resolve(travelEmission.Child, modifiers)) } };
         int locusCount = get(Stat.ModifiersToProjectileCountDoNotApply) == 0
             ? get(Stat.NumberOfProjectilesPlusPctFinalFromLocusMineSupport) : 0;
-        if (locusCount != 0)
+        int skillCount = get(Stat.ModifiersToProjectileCountDoNotApply) == 0
+            ? get(Stat.NumberOfProjectilesPlusPctFinalFromSkill) : 0;
+        if (locusCount != 0 || skillCount != 0)
         {
-            int ScaleCount(int n) => (int)Math.Clamp(Math.Floor(n * (1 + locusCount / 100d)), 1, 256);
+            int ScaleCount(int n) => (int)Math.Clamp(Math.Floor(n * Math.Max(0, 100d + locusCount)
+                * Math.Max(0, 100d + skillCount) / 10000d), 1, 256);
             p = p.CountConsumer switch
             {
                 ProjectileCountConsumer.Primary when p.Count > 0 => p with { Count = ScaleCount(p.Count) },

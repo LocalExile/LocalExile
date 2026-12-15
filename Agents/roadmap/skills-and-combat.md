@@ -12,6 +12,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Compare parallel volley firing points and extra Rain of Arrows waves in a rendered client. Check Devouring Totem
+  with two corpses when only one resource is missing.
+
 - Check life-paid links and reserved mana after gear swaps, then compare live minion bonuses before and after
   resummoning.
 - Verify shared cooldown recovery after gear swaps and compare ailment damage and leech before and after a freeze ends.
@@ -233,7 +236,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Known:** the [framework](../docs/game/projectile-framework.md) owns production routing and the only simulator;
   [registered skills](../docs/game/projectile-skills.md) add special behaviour.
 - **Open:**
-  - Verify rain and Kinetic Blast confirmations during movement and transfer with two viewers.
+  - Verify Kinetic Rain and Kinetic Blast with two moving viewers and across transfers after solo placement checks.
     Check Kirmes geyser replacement and the Hellscape screech event in both networking modes.
   - Profile catch-up and simultaneous releases with the original character and mods if available (#2134).
     Sweeps can skip repeat checks outside the shared Flame Wall bounds.
