@@ -30,6 +30,9 @@ public sealed partial class Player
     // while current_rampage_stacks (every kill) goes as one partial stat update.
     public (int Active, int Damage, int Movement, int Rarity, int Area, int AttackSpeed)? SentRampageStat;
     public int SentRampageStacks;
+    // The streak microtransactions show (Killstreak.cs), and the count the client was sent last.
+    public RampageState Killstreak { get; } = new([]);
+    public int SentKillstreak;
     // Explosion art budget: a burst of kill explosions should not create an effect object for every corpse.
     public double ExplosionArtWindow;
     public int ExplosionArtCount;
@@ -85,6 +88,7 @@ public sealed partial class Player
         SentRampage = default;
         SentRampageStat = null;
         SentRampageStacks = 0;
+        Killstreak.Clear();
         ExplosionArtWindow = 0;
         ExplosionArtCount = 0;
         // Soul Eater's souls end with the area (a new one starts empty) and at death (its buff is CancelOnDeath).
