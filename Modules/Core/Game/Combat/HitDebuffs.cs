@@ -795,7 +795,7 @@ public static partial class Game
         WitherOnHitLocked(m, get, now, random, source, applyResistances: source is not null);
 
     internal static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random, uint? source,
-        bool applyResistances)
+        bool applyResistances, Player? reflectTo = null)
     {
         if (m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
@@ -806,7 +806,7 @@ public static partial class Game
         if (get(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) is > 0 and var poisonMin
             && m.Poisons.Stacks(now) >= poisonMin)
             seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
-        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, applyResistances);
+        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, applyResistances, reflectTo);
     }
 
     sealed record WitherExpiryFloor(double Until);
@@ -900,10 +900,11 @@ public static partial class Game
             applyResistances: source is not null);
 
     internal static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now,
-        uint? source, Random? random, bool applyResistances)
+        uint? source, Random? random, bool applyResistances, Player? reflectTo = null)
     {
         if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
+        double reflectedSeconds = seconds * Math.Max(0, 1 + get(Stat.SelfWitherDurationPlusPct) / 100d);
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
         int effectIncPct = get(Stat.WitheredEffectPlusPct);
@@ -932,6 +933,13 @@ public static partial class Game
             var stack = (now + seconds, pct, source);
             m.Withered.Add(stack);
             timedResistances?.Add(new(stack, resistances));
+        }
+        if (reflectTo is not null && get(Stat.WitheredReflectedToSelf) != 0
+            && get(Stat.ImmuneToWither) == 0 && reflectedSeconds > 0)
+        {
+            var debuff = new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = (int)Math.Round(pct) };
+            for (int i = 0; i < Math.Min(stacks, WitheredMaxStacks); i++)
+                _ = AddPlayerDebuff(reflectTo, WitheredBuffRow, reflectTo.Id, debuff, reflectedSeconds, endsOnDeath: true);
         }
         if (timedResistances is not null && !timedResistances.Exists(static wither => wither.Percent < 0))
             TimedWitherResistances.Remove(m);

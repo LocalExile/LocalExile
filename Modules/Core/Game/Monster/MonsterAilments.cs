@@ -1245,7 +1245,7 @@ public static partial class Game
             + (preCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? witherAgainstCursed : 0)
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
         uint? witherSource = owned ? player.Id : null;
-        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned);
+        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned, reflectTo: owned ? player : null);
         if (playerHit) CorruptingFeverOnHitLocked(player, targetId, m, playerStats, now, random);
         int poisonStacksBefore = m.Poisons.Stacks(now);
         if (!spell && (ownHit ?? playerHit) && sourceEffect >= 0 && poisonStacksBefore > 0

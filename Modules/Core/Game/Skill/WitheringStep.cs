@@ -127,7 +127,7 @@ public static partial class Game
                 || monster.WorldHidden || monster.Invulnerable || ArenaHazards.Untargetable(player, monster)
                 || Dist(centre, monster.Walk.Position(now)) > radius) continue;
             state.WitheredTargets.Add(id);
-            ApplyWitherStacksLocked(monster, stacks, witherSeconds, Get, now, player.Id);
+            ApplyWitherStacksLocked(monster, stacks, witherSeconds, Get, now, player.Id, random: null, applyResistances: true, reflectTo: player);
         }
     }
 

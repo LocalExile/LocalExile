@@ -443,7 +443,8 @@ public static partial class Game
                     }
                     else if (effectId == AspectOfArakaaliEffect)
                     {
-                        stats[Stat.WitheredOnHitFor2SecondsPctChance] = ActorScale.Saturate(
+                        stats[Stat.WitheredReflectedToSelf] = 1;
+                    stats[Stat.WitheredOnHitFor2SecondsPctChance] = ActorScale.Saturate(
                             (long)stats.GetValueOrDefault(Stat.WitheredOnHitFor2SecondsPctChance) + slot.PrimaryValue);
                         stats[Stat.LifeRecoveryRatePlusPctPerWitherOnSelf] = ActorScale.Saturate(
                             (long)stats.GetValueOrDefault(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) + slot.SecondaryValue);
