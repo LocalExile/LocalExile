@@ -1301,6 +1301,9 @@ public static class GameEvents
     public static readonly GameEvent<Func<ItemCatalog.BaseType, Item, Random, Item?>> NewItemCompleted = new();
     /// <summary>A read of client messages was handled.</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyList<ushort>, Task>> MessagesHandled = new();
+    /// <summary>C→S 0x31: the player clicked the level-up "+" of the gem in that socket. Runs after the server handled the
+    /// click, whether or not the gem levelled.</summary>
+    public static readonly GameEvent<Func<Player, InstanceItems.SocketGem, Task>> GemLevelUpClicked = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PickUpItem, Task<bool>>> InventoryPick = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PlaceItem, Task<bool>>> InventoryPlace = new();
     /// <summary>C→S 0x00e1 with tab 0xffff: stores an inventory item directly into the league locker matching the affinity
@@ -1731,6 +1734,13 @@ public static class GameEvents
             if (answer) return true;
         }
         return false;
+    }
+
+    public static async Task RunGemLevelUpClicked(Player player, InstanceItems.SocketGem gem)
+    {
+        if (!GemLevelUpClicked.Any) return;
+        foreach (var (owner, run) in GemLevelUpClicked.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(GemLevelUpClicked), () => run(player, gem));
     }
 
     public static async Task RunMessagesHandled(Player player, IReadOnlyList<ushort> ids)

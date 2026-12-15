@@ -256,6 +256,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `InventorySlot` | each of the player's inventories as it is registered with the client on entering an area (S→C 0xc0) | another kind or flags for the row; the first answer wins |
 | `InventoryRefusal`, `InventoryPlacementRefusal` | the held item about to go into an inventory row (C→S 0x2a, 0x4a); `InventoryPlacementRefusal` also carries `Replaced`, the single item swapped onto the cursor if any | a reason refuses it; the first one wins |
 | `Experience` | its experience, after the level penalty, before the character and gems gain it | `Experience` |
+| `GemLevelUpClicked` | after the server handled a click on a gem's level-up arrow (C→S 0x31), levelled or not | |
 | `Stats` | whenever the server rebuilds the character's stats | stats added by `Stats.dat` id, like the `gm-commands` mod's `/god`: life and mana pools are not rebuilt from them, and the panel shows them at its next refresh |
 | `GemLevelStats` | `SkillCatalog.EffectStats` finishes resolving a gem skill's per-level stats (`effectId`, `level`, mutable stats dictionary), filtered by the active league | add, change, or remove per-level base stats for a gem skill |
 | `SpellRepeatCount` | resolving the repeat count of a player's spell cast (`player`, `skillId`, `effectId`, current repeats) | return a replacement repeat count (clamped `>= 0`), or `null` to keep it |
