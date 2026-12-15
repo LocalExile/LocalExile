@@ -1288,6 +1288,10 @@ public static partial class Game
         ushort knockbackSpeed = 0, knockbackDistance = 0;
         int attackKnockback = !a.Attack.Spell && !a.Attack.Secondary
             ? GolemStat(g.Player, Stat.MinionAttackHitsKnockbackChancePct) : 0;
+        if (projectile && !a.Attack.Spell && g.Weapon is { Bow: true }
+            && (effects[Stat.UniqueChinSolCloseRangeKnockback] != 0
+                || weaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
+            && TargetAccuracy.InCloseRange(Dist(from, to))) attackKnockback += 100;
         if (damage > 0 && (long)effects[KnockbackChanceStat] + GolemStat(a.Stats, KnockbackChanceStat) + attackKnockback > 0
             && KnockbackOnHitLocked(player, target, effects.Stats, a.Stats, now, random,
                 origin: from, attackerSize: LivingCollision.Size(g.Monster), extraChance: attackKnockback))
