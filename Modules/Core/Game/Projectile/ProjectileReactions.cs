@@ -446,7 +446,10 @@ public static partial class Game
             if (!CanGainFlaskCharges(player, flask, local, stats)) continue;
             int whole = player.FlaskChargeCarry.Take(flask.Id, amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
             if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, value => Flasks.Gain(value, charges, whole)) is { } item)
+            {
+                if (item.Item.Charges >= charges.MaxCharges) player.FlaskChargeCarry.ClearPartial(item.Id);
                 changed.Add(item);
+            }
         }
         session.FlaskBarChanged(changed);
     }

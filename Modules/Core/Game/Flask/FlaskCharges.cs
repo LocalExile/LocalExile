@@ -93,6 +93,7 @@ public static partial class Game
             if (catalog.ByHash(flask.Item.TypeHash) is not { } type || catalog.FlaskChargesOf(type) is not { } baseUse) continue;
             var local = ItemModStats.Local(flask.Item, catalog.Mods);
             bool empty = local.GetValueOrDefault(Stat.LocalFlaskLoseAllChargesOnEnteringNewArea) != 0;
+            if (empty || refill) player.FlaskChargeCarry.ClearPartial(flask.Id);
             int current = flask.Item.Charges;
             int requested = empty ? 0 : refill ? Math.Max(current, FlaskCharges.Of(baseUse, local).MaxCharges) : current;
             if (requested == current || inventory.ChangeUnsaved(PlayerInventories.Flask, flask.Id,
@@ -127,7 +128,10 @@ public static partial class Game
                     && ItemsFor(player).ByHash(changed.Item.TypeHash) is { } flaskType
                     && ItemsFor(player).FlaskChargesOf(flaskType) is { } baseCharges
                     && changed.Item.Charges >= FlaskCharges.Of(baseCharges, ItemModStats.Local(changed.Item, ItemsFor(player).Mods)).MaxCharges)
+                {
+                    player.FlaskChargeCarry.ClearPartial(changed.Id);
                     QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Full, changed.Id, changed.X);
+                }
             bool chargesOnly = done.Removed.Length == done.Changed.Count
                 && done.Changed.All(c => Array.IndexOf(done.Removed, c.Id) >= 0
                     && before.TryGetValue(c.Id, out var prev)
@@ -251,9 +255,23 @@ public static partial class Game
         await ChangeFlaskBar(player, items =>
         {
             List<InventoryItem> changed = [];
-            foreach (var (flask, local, charges, gain) in gaining)
+            var bar = items.Items(PlayerInventories.Flask);
+            foreach (var candidate in gaining)
             {
-                if (!CanGainFlaskCharges(player, flask, local, character)) continue;
+                // A refill, removal or mod change can win the gate after the initial eligibility scan.
+                var flask = bar.FirstOrDefault(f => f.Id == candidate.Flask.Id);
+                if (flask is null || flask.Item.TypeHash != candidate.Flask.Item.TypeHash) continue;
+                var local = candidate.Local;
+                var charges = candidate.Charges;
+                double gain = candidate.Gain;
+                if (!ReferenceEquals(flask.Item.Mods, candidate.Flask.Item.Mods))
+                {
+                    if (catalog.ByHash(flask.Item.TypeHash) is not { } type || catalog.FlaskChargesOf(type) is not { } basis) continue;
+                    local = FlaskLocalStats(player, flask.Item);
+                    charges = FlaskCharges.Of(basis, local);
+                    gain = chargesFor(flask, local);
+                }
+                if (gain <= 0 || flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, character)) continue;
                 int whole = player.FlaskChargeCarry.Take(flask.Id, gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
                 if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, i => Flasks.Gain(i, charges, whole)) is { } done)
                 {
@@ -531,6 +549,9 @@ public static partial class Game
     public static InventoryItem EmptyIfEquippedInHostileArea(Player player, PlayerInventories items, InventoryItem placed)
     {
         var equipped = FlaskWhenEquipped(player, placed.Item);
+        if (equipped.Charges != placed.Item.Charges || !FlaskCharges.FullShortcut && !InTown(player)
+            && HideoutCatalog.ByArea(player.Layout.Hash) is null)
+            player.FlaskChargeCarry.ClearPartial(placed.Id);
         return equipped == placed.Item ? placed : items.Change(PlayerInventories.Flask, placed.Id, _ => equipped) ?? placed;
     }
 }

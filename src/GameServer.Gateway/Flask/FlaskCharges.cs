@@ -148,6 +148,11 @@ public static class FlaskCharges
             }
         }
 
+        public void ClearPartial(uint flask)
+        {
+            lock (_lock) _partial.Remove(flask);
+        }
+
         /// <summary>The partial charges a flask holds.</summary>
         public double Partial(uint flask)
         {
