@@ -120,6 +120,16 @@ public static partial class Game
     static void MinionUnholyMightOnKillLocked(Player player, GolemState.Golem fighter, double now)
     {
         int chance = fighter.Monster.Effects[Stat.ChanceToGainUnholyMightOnKillFor4SecondsPct];
+        TryGrantMinionUnholyMightLocked(player, fighter, chance, now);
+    }
+
+    static void MinionUnholyMightOnSpellHitLocked(Player player, GolemState.Golem fighter, bool spell, int chance, double now)
+    {
+        if (spell) TryGrantMinionUnholyMightLocked(player, fighter, chance, now);
+    }
+
+    static void TryGrantMinionUnholyMightLocked(Player player, GolemState.Golem fighter, int chance, double now)
+    {
         if (chance <= 0 || fighter.Monster.Dead || !GolemCurrent(player, fighter)
             || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
         if (fighter.UnholyMightUntil >= now + 4) return;

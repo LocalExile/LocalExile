@@ -1224,6 +1224,9 @@ public static partial class Game
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
+        if (a.Attack.Spell && !a.Attack.Secondary)
+            MinionUnholyMightOnSpellHitLocked(player, g, true,
+                currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
         if (attackHit && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a, target);
         if (damage > 0)
