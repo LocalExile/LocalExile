@@ -159,6 +159,11 @@ public static partial class Game
         bool actorSource = true, bool projectileContact = false) =>
         GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical: false, actorSource, projectileContact);
 
+    static readonly RuleTable<SpawnedMonster, TimedBlind> GolemBlind = new();
+
+    static bool GolemBlindImmune(SpawnedMonster minion) => minion.Effects[Stat.CannotBeBlinded] != 0
+        || minion.Effects[Stat.VirtualCannotBeBlinded] != 0 || minion.Effects[Stat.UnaffectedByBlind] != 0;
+
     sealed class GolemBlockHistory
     {
         public double Attack = double.NegativeInfinity, Spell = double.NegativeInfinity;
@@ -215,6 +220,7 @@ public static partial class Game
         if (!attack.Spell && !attack.Secondary && !unwavering)
         {
             int evasion = GolemEvasion(m.Level, MonsterOnLowLife(m), key => effects[key]);
+            if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
             int accuracy = MonsterBlindRating(player, attacker, source,
                 source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
@@ -528,6 +534,14 @@ public static partial class Game
                 if (!attack.Secondary && mitigated.MinTotal > 0)
                 {
                     int Source(uint name) => source.Effects[name];
+                    if (!GolemBlindImmune(m) && RandomRolls.Chance(Source(Stat.GlobalChanceToBlindOnHitPct), 100, random)
+                        && !RandomRolls.Chance(effects[Stat.AvoidBlindPct], 100, random))
+                    {
+                        double seconds = 4 * DamageFactor(Source(Stat.BlindDurationPlusPct));
+                        var receivedBlind = GolemBlind.GetOrCreateValue(m);
+                        if (receivedBlind.Inflict(now, seconds, Source(Stat.BlindEffectPlusPct), immune: false))
+                            player.Area.Buffs.Set(g.Id, new(179, g.Id, U68: Buff.Seconds(seconds)));
+                    }
                     ApplyContactDebuffsLocked(m, Source, spellHit, critical, now, random);
                     AlternateAilmentsOnHitLocked(m, mitigated, critical, now, Source, random);
                 }
