@@ -51,7 +51,7 @@ public static partial class Game
             if (life == monster.Life) continue;
             monster.Life = life;
             if (life == monster.MaxLife && OwnedFighter(player, link.Target) is { } fighter)
-                MinionLifeLeeches.Remove(fighter);
+                ClearMinionLifeLeechOnFullLocked(player, fighter, now);
             if (player.Companion is { } comp && comp.EntityId == link.Target)
                 player.Area.Life.Set(link.Target, AreaLife.LifePool, life);
             else
@@ -133,6 +133,22 @@ public static partial class Game
             if (link.Target == minion.Id && ReferenceEquals(VampiricMinionAt(player, link, now), minion.Monster))
                 return LeechOf(player).Life.MaximumPerSecond;
         return minion.Monster.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d;
+    }
+
+    static void ClearMinionLifeLeechOnFullLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        if (!MinionLifeLeeches.TryGetValue(fighter, out var leech)) return;
+        bool removedActive = leech.Timed.Active(now);
+        MinionLifeLeeches.Remove(fighter);
+        if (!removedActive || fighter.Monster.Dead || fighter.Monster.Life == 0 || !GolemCurrent(player, fighter)) return;
+        var effects = fighter.Monster.Effects;
+        var random = AreaRng(player);
+        if (effects[Stat.HasAdrenaline] == 0 && !FreshMeatActive(fighter, now)
+            && RandomRolls.Chance(effects[Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct], 100, random))
+            AddMinionStatBuff(player, fighter, fighter, WardBreakEffects.AdrenalineDefinition, fighter.Id,
+                WardBreakEffects.AdrenalineStats, 2);
+        if (RandomRolls.Chance(effects[Stat.ChanceToGainOnslaughtFor4SecondsOnLeechRemovedByFillingUnreservedLifePct], 100, random))
+            GainMinionOnslaughtLocked(player, fighter, now, 4);
     }
 
     static int TakeMinionLifeLeech(Player player, GolemState.Golem minion, double now, double recoveryRate)

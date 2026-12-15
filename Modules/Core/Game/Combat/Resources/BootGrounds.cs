@@ -2,6 +2,62 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    static readonly RuleTable<ActiveCompanion, HashSet<SpawnedMonster>> CompanionScorchContacts = new();
+
+    public static void ClearCompanionBootEffectsLocked(ActiveCompanion companion)
+    {
+        if (CompanionScorchContacts.TryGetValue(companion, out var previous))
+        {
+            int kind = (int)AlternateKind.Scorch;
+            foreach (var monster in previous) monster.RuleAilments.Release(kind, companion.EntityId);
+            CompanionScorchContacts.Remove(companion);
+        }
+        CompanionBootTrails.Remove(companion);
+        CompanionDeathWalkSteps.Remove(companion);
+    }
+
+    public static void TickCompanionBootScorchLocked(Player player, ActiveCompanion companion, double now)
+    {
+        CompanionScorchContacts.TryGetValue(companion, out var previous);
+        var monster = companion.Monster;
+        bool active = !monster.Dead && monster.Life > 0 && monster.Effects[Stat.LocalDisplayNearbyEnemiesScorched] != 0;
+        if (!active && previous is null) return;
+        var nearby = RefreshNearbyBootScorchLocked(player, companion.EntityId, monster.Walk.Position(now), now,
+            active ? monster.Effects.Stats : null, previous);
+        if (nearby.Count == 0) CompanionScorchContacts.Remove(companion);
+        else CompanionScorchContacts.AddOrUpdate(companion, nearby);
+    }
+
+    static HashSet<SpawnedMonster> RefreshNearbyBootScorchLocked(Player player, uint source, (int X, int Y) at, double now,
+        IReadOnlyDictionary<uint, int>? stats, HashSet<SpawnedMonster>? previous)
+    {
+        int kind = (int)AlternateKind.Scorch;
+        HashSet<SpawnedMonster> nearby = [];
+        if (stats is not null)
+        {
+            const int radius = 30;
+            var ailment = AlternateAilmentOf(AlternateKind.Scorch);
+            if (!CannotInflictAlternate(ailment, stats.GetValueOrDefault))
+                foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
+                {
+                    if (monster is not { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false }
+                        || Dist(at, monster.Walk.Position(now)) > radius) continue;
+                    int Target(uint stat) => monster.Effects[stat];
+                    if (AlternateImmune(ailment, Target)) continue;
+                    double magnitude = Math.Min(ailment.Cap,
+                        Math.Floor(ailment.WithoutHit * AlternateEffectModifier(ailment, stats.GetValueOrDefault, Target)));
+                    if (magnitude <= 0) continue;
+                    // The deadline also removes the effect if the source disconnects and stops ticking.
+                    monster.RuleAilments.Hold(kind, source, now, now + .5, magnitude);
+                    nearby.Add(monster);
+                }
+        }
+        if (previous is not null)
+            foreach (var monster in previous)
+                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, source);
+        return nearby;
+    }
+
     static readonly (uint Duration, AlternateKind? Ailment, string Ground)[] BootGroundKinds =
     [
         (Stat.BootsImplicitGroundScorchedDurationMs, AlternateKind.Scorch, "Scorch"),
@@ -107,20 +163,66 @@ public static partial class Game
         foreach (var (duration, kind, name) in BootGroundKinds)
         {
             int ms = Read(duration);
-            if (ms <= 0 || GroundKindOf(name) is not { ArtCells: > 0 } ground) continue;
+            if (ms <= 0) continue;
             var ailment = kind is AlternateKind alternate ? AlternateAilmentOf(alternate) : null;
             if (ailment is { } source ? CannotInflictAlternate(source, Read)
                 : MonsterElementalAilments.CannotInflict("shock", Read)) continue;
-            double seconds = ms / 1000d;
             double effect = ailment is null ? 1 : Math.Max(0, 1 + Read(ailment.VirtualEffect) / 100d);
-            uint id = player.TakeObjectId();
-            BootGrounds.GetValue(player.Area, _ => []).Add(new(id, player.Id, ailment, at, ground.ArtCells,
-                now + seconds, effect, ailment is null ? stats : null));
-            var art = new GroundEffectObject(at.X, at.Y, ground.ArtRow, ground.Art, (float)seconds) { Team = 0 };
-            player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
-                art.Blob()), null, WorldId: id, CreatesObject: true));
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
+            AddBootGroundLocked(player, player.Id, at, now, name, ms, ailment, effect, stats);
         }
+    }
+
+    static readonly RuleTable<ActiveCompanion, BootTrail> CompanionBootTrails = new();
+
+    public static void LeaveCompanionBootGroundLocked(Player player, ActiveCompanion companion, double now)
+    {
+        var monster = companion.Monster;
+        var stats = monster.Effects.Stats;
+        int Read(uint stat) => stats.GetValueOrDefault(stat);
+        bool any = false;
+        foreach (var (duration, _, _) in BootGroundKinds)
+            if (Read(duration) > 0) { any = true; break; }
+        if (!monster.Walk.Moving(now) || !any)
+        {
+            CompanionBootTrails.Remove(companion);
+            return;
+        }
+        var trail = CompanionBootTrails.GetValue(companion, _ => new());
+        var at = monster.Walk.Position(now);
+        int teleports = monster.Walk.ObserveTravel(now).Teleports;
+        if (trail.Last is null || trail.Epoch != teleports)
+        {
+            trail.Epoch = teleports;
+            trail.Last = at;
+            return;
+        }
+        if (now < trail.Next || at == trail.Last) return;
+        trail.Last = at;
+        trail.Next = now + .25;
+        foreach (var (duration, kind, name) in BootGroundKinds)
+        {
+            int ms = Read(duration);
+            if (ms <= 0) continue;
+            var ailment = kind is AlternateKind alternate ? AlternateAilmentOf(alternate) : null;
+            if (ailment is { } source ? CannotInflictAlternate(source, Read)
+                : MonsterElementalAilments.CannotInflict("shock", Read)) continue;
+            double effect = ailment is null ? 1 : Math.Max(0, 1 + Read(ailment.VirtualEffect) / 100d);
+            AddBootGroundLocked(player, companion.EntityId, at, now, name, ms, ailment, effect, stats);
+        }
+    }
+
+    static void AddBootGroundLocked(Player player, uint source, (int X, int Y) at, double now, string name,
+        int ms, AlternateAilment? ailment, double effect, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (GroundKindOf(name) is not { ArtCells: > 0 } ground) return;
+        double seconds = ms / 1000d;
+        uint id = player.TakeObjectId();
+        BootGrounds.GetValue(player.Area, _ => []).Add(new(id, source, ailment, at, ground.ArtCells,
+            now + seconds, effect, ailment is null ? stats : null));
+        var art = new GroundEffectObject(at.X, at.Y, ground.ArtRow, ground.Art, (float)seconds) { Team = 0 };
+        player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+            art.Blob()), null, WorldId: id, CreatesObject: true));
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
     }
 
     static void TickBootGroundsLocked(Player player, double now)

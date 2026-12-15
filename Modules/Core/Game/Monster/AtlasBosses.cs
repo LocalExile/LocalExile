@@ -762,6 +762,7 @@ static class AtlasBosses
             Scripted = true,
             Ranged = projectile is not null,
             Projectile = projectile,
+            CannotBeBlockedDodgedOrSuppressed = Get(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
             Ailments = IncomingAilmentSettings(Get),
             // voll_slam_damage_+%_final_at_centre (GABenevolenceTeleSlam 100): more damage in the area's inner third.
             DamageMoreAtAreaCentre = Get(Stat.VollSlamDamagePlusPctFinalAtCentre),

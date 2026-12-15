@@ -1857,6 +1857,7 @@ public static partial class Game
             if (valid && value.Kind == ProjectileEventKind.End)
             {
                 CreepingFrostAtEnd(value);
+                if (p.Use.Payload is ObjectProjectileOffense { OnEnd: { } objectEnd }) objectEnd(value);
                 LeaveKnifeBlade(value);
                 ExplosiveArrowAtEnd(value);
                 EnsnaringArrowAtEnd(value);

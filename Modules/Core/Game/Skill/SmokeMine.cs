@@ -5,8 +5,8 @@ using GameServer.Core.World;
 public static partial class Game
 {
     internal const string SmokeMineEffect = "SmokeMine";
-    internal const int SmokeMineCloudRadius = 18;
-    static ushort SmokeMineSpeedRow;
+    public const int SmokeMineCloudRadius = 18;
+    public static ushort SmokeMineSpeedRow { get; private set; }
     static Dictionary<int, (string Ao, int ArtRadius)> SmokeMineArt = [];
 
     sealed class SmokeMineSpeed
@@ -55,17 +55,10 @@ public static partial class Game
         if (cloudSeconds > 0)
         {
             int radius = SkillRadius(player, SmokeMineCloudRadius, mine.Own, spell: true, mine.Effect, owner);
-            AddCloud(from);
-            if (to != from) AddCloud(to);
+            AddSmokeMineCloudLocked(player, from, radius, now + cloudSeconds, Own(Stat.GroundSmokeArtVariation));
+            if (to != from)
+                AddSmokeMineCloudLocked(player, to, radius, now + cloudSeconds, Own(Stat.GroundSmokeArtVariation));
             PresentNearby(player);
-
-            void AddCloud((int X, int Y) at)
-            {
-                const FlaskGrounds.Kind kind = FlaskGrounds.Kind.SmokeCloud;
-                uint? art = SmokeMineArt.TryGetValue(Own(Stat.GroundSmokeArtVariation), out var variation)
-                    ? QueueGroundArtLocked(player, variation, at, radius) : QueueGroundArtLocked(player, kind, at, radius);
-                player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + cloudSeconds, art));
-            }
         }
 
         long mineDuration = Own(Stat.AdditiveMineDurationModifiersApplyToBuffEffectDuration) != 0
@@ -75,6 +68,24 @@ public static partial class Game
             SkillDurationModifiers.Kinds.Buff);
         int speed = Own(Stat.BaseMovementVelocityPlusPct);
         if (buffSeconds > 0 && speed > 0) GrantSmokeMineSpeed(player, mine, speed, buffSeconds);
+    }
+
+    public static void AddSmokeMineCloudLocked(Player player, (int X, int Y) at, int radius, double until, int variation)
+    {
+        const FlaskGrounds.Kind kind = FlaskGrounds.Kind.SmokeCloud;
+        uint? art = SmokeMineArt.TryGetValue(variation, out var visual)
+            ? QueueGroundArtLocked(player, visual, at, radius) : QueueGroundArtLocked(player, kind, at, radius);
+        player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, until, art));
+    }
+
+    public static bool TryCompanionSmokeMineTeleport(Player player, SpawnedMonster source, (int X, int Y) from,
+        (int X, int Y) to, double now)
+    {
+        if (from == to || player.PendingTransfer is not null || source.Effects[Stat.YourMovementSkillsAreDisabled] != 0
+            || !player.Layout.WalkableFor(to.X, to.Y, Math.Max(1, LivingCollision.Size(source))) || player.Barrier.Contains(to)
+            || !MeleeArcSight(player, from, to)) return false;
+        source.Walk.Teleport(to.X, to.Y, now);
+        return true;
     }
 
     static void GrantSmokeMineSpeed(Player player, PlacedSkills.Placed mine, int speed, double seconds)

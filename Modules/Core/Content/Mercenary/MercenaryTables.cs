@@ -281,17 +281,19 @@ public static class MercenaryTables
         HashSet<int> usedRows = [];
         HashSet<int> usedFamilies = [];
 
-        void TryAdd(int row)
+        void TryAdd(int row, bool required = false)
         {
             if (usedRows.Contains(row) || !SkillRowsData.TryGetValue(row, out var skill)) return;
             if (skill.RequiredLevel > level || skill.Hash16 == 0) return;
-            if (skill.SkillFamily is int fam && !usedFamilies.Add(fam)) return;
+            // Fixed skills do not compete for a family slot in the random draws.
+            // Shock Ambusher lists both Vaal Lightning Trap and the optional Lightning Spire Trap as Infrequent.
+            if (!required && skill.SkillFamily is int fam && !usedFamilies.Add(fam)) return;
             usedRows.Add(row);
             var (suppRows, suppHashes) = RollSupportsFor(skill, level, rng, additionalSupportChancePct);
             rolled.Add(new(row, skill.Hash16, suppRows, suppHashes));
         }
 
-        foreach (int row in listed.Skills1) TryAdd(row);
+        foreach (int row in listed.Skills1) TryAdd(row, required: true);
         foreach (int row in ShuffleEligible(listed.Skills2, level, rng))
         {
             if (rolled.Count >= listed.Skills1.Length + listed.Skills2Count) break;

@@ -132,7 +132,7 @@ public static partial class Game
         if (!contact.AddedPhysical.IsZero && source.Melee && !source.Secondary)
             hit = WithVaalWarchiefBuff(hit, Get);
         if (source.HitIntensityMore != 1) hit = hit.Scale(source.HitIntensityMore);
-        if (!contact.AddedPhysical.IsZero || !contact.AddedFire.IsZero) hit = ApplyRoilingTempest(hit, Get);
+        hit = ApplyRoilingTempest(hit, Get);
         if (source.BurningWeaponMeleeBonus != 0)
             hit = hit.Scale(DamageFactor(source.BurningWeaponMeleeBonus));
         if (source.Context)

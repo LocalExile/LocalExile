@@ -144,7 +144,11 @@ public sealed partial class MercenaryModule : IModule
                         ClearCompanionTauntsLocked(p, comp.EntityId);
                         ClearCompanionAllyBuffsLocked(p, comp, ref allyRefresh);
                         bool hadFloorAura = p.Companion?.EntityId == comp.EntityId && p.Companion.ActionSpeedFloorAura;
-                        if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
+                        if (p.Companion is { } activeComp && activeComp.EntityId == comp.EntityId)
+                        {
+                            ClearCompanionBootEffectsLocked(activeComp);
+                            p.Companion = null;
+                        }
                         if (hadFloorAura) NotifyActionSpeedFloorChanged(p);
                     }
                     RefreshAllyBuffRecipientsOutsideLock(allyRefresh);
