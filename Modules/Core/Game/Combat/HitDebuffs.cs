@@ -249,6 +249,46 @@ public static partial class Game
         return all;
     }
 
+    /// <summary>A character's modifiers on the enemies he Hinders, as a placed source of Hinder took them when it was made.</summary>
+    readonly record struct HinderModifiers(int RegenerationReduction, int ChaosTaken)
+    {
+        public static HinderModifiers Of(IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill = null) => new(
+            Math.Clamp(-Sum(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct, caster, skill), 0, 100),
+            Math.Max(0, Sum(Stat.HinderEnemyChaosDamageTakenPlusPct, caster, skill)));
+
+        public HinderModifiers Strongest(HinderModifiers other) => new(
+            Math.Max(RegenerationReduction, other.RegenerationReduction), Math.Max(ChaosTaken, other.ChaosTaken));
+
+        static int Sum(uint stat, IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill) =>
+            ActorScale.Saturate((long)caster.GetValueOrDefault(stat) + (skill?.GetValueOrDefault(stat) ?? 0));
+    }
+
+    // The Hinder of Stormbind's runes, a Void Sphere and a Tornado is on a monster while it stands there. Each step of the
+    // monsters carries its modifiers on to the next one, and ends them once the monster is out.
+    const uint GroundHinderSource = uint.MaxValue;
+    const double GroundHinderHold = .25;
+
+    static void StepGroundHinderModifiersLocked(GameArea area, SpawnedMonster monster, double now, bool hindered)
+    {
+        var modifiers = hindered
+            ? StormbindHinderModifiers(area, monster, now).Strongest(VoidSphereHinderModifiers(area, monster, now))
+                .Strongest(TornadoHinderModifiers(area, monster, now))
+            : default;
+        if (modifiers.RegenerationReduction > 0 || HinderRegeneration.TryGetValue(monster, out _))
+        {
+            var regeneration = HinderRegeneration.GetOrCreateValue(monster);
+            regeneration.EndSource(GroundHinderSource, now);
+            regeneration.Add(now, now + GroundHinderHold, modifiers.RegenerationReduction, GroundHinderSource);
+        }
+        if (modifiers.ChaosTaken > 0 || HinderChaosTaken.TryGetValue(monster, out _))
+        {
+            var chaosTaken = HinderChaosTaken.GetOrCreateValue(monster);
+            chaosTaken.ForgetEnded(now);
+            chaosTaken.EndSource(GroundHinderSource, now);
+            chaosTaken.Add(now, now + GroundHinderHold, modifiers.ChaosTaken, GroundHinderSource);
+        }
+    }
+
     /// <summary>Advances and reads the Grasping Vines movement factor on a monster.</summary>
     public static double GraspingVinesWalkFactor(GameArea area, uint id, SpawnedMonster monster, double now) =>
         StepMonsterGraspingVinesLocked(area, id, monster, now);
