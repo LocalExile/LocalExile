@@ -7,7 +7,7 @@ public static partial class Game
     static readonly RuleTable<GameArea, Dictionary<uint, SpawnedMonster>> BloodSpellMonsters = new();
     static readonly RuleTable<SpawnedMonster, BloodSpellEffects> BloodSpellDebuffs = new();
 
-    sealed record BloodSpellCast(Player Caster, ushort Skill, double Dps, double Seconds, bool Reap, bool BloodCharges);
+    sealed record BloodSpellCast(Player Caster, ushort Skill, double Dps, double Seconds, bool Reap, bool BloodCharges, DamageType Type);
     sealed class BloodSpellEffects(double now)
     {
         internal readonly BloodSpellDamage Tendrils = new(now, ExsanguinateDamageRow);
@@ -33,19 +33,25 @@ public static partial class Game
         {
             while (at < now && Active.Count != 0)
             {
-                double end = now, total = 0, strongest = 0;
+                double end = now, physical = 0, fire = 0, strongest = 0;
+                DamageType strongestType = DamageType.Physical;
                 foreach (var application in Active)
                 {
                     end = Math.Min(end, application.Ends);
-                    total += application.Cast.Dps;
+                    if (application.Cast.Type == DamageType.Fire) fire += application.Cast.Dps;
+                    else physical += application.Cast.Dps;
                     if (application.Cast.Dps <= strongest) continue;
                     strongest = application.Cast.Dps;
+                    strongestType = application.Cast.Type;
                     Owner = application.Cast.Caster;
                 }
                 if (end > at)
                 {
-                    double damage = (end - at) * (buffRow == ReapDamageRow ? strongest : total)
-                        * MonsterDotTakenOver(monster, DamageType.Physical, at, end, at);
+                    // Reap uses one application. Exsanguinate can have stacks from different casters or gear sets.
+                    double Taken(double dps, DamageType type) => dps == 0 ? 0
+                        : (end - at) * dps * MonsterDotTakenOver(monster, type, at, end, at);
+                    double damage = buffRow == ReapDamageRow ? Taken(strongest, strongestType)
+                        : Taken(physical, DamageType.Physical) + Taken(fire, DamageType.Fire);
                     carry += damage;
                     if (buffRow == ReapDamageRow && damage > 0) LastReapDamageEnd = end;
                 }
@@ -130,9 +136,19 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
             key => !reap && key == Stat.SkillEffectDurationPlusPct
                 ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct)) : Caster(key), Own, durationKinds);
-        if (baseDps <= 0 || duration <= 0 || DamageStats.Prohibited(DamageType.Physical, Get)) return null;
-        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.PhysicalDamageOverTimePlusPct);
+        bool fire = Get(reap ? Stat.ReapDebuffDealsFireDamageInsteadOfPhysicalDamage
+            : Stat.ExsanguinateDebuffDealsFireDamageInsteadOfPhysicalDamage) != 0;
+        DamageType type = fire ? DamageType.Fire : DamageType.Physical;
+        if (baseDps <= 0 || duration <= 0 || DamageStats.Prohibited(type, Get)) return null;
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
+        if (fire)
+        {
+            increased += (double)Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
+                + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct);
+            more *= DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
+        }
+        else
+            increased += (double)Get(Stat.PhysicalDamagePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
         bool spellDamage = Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
         if (spellDamage)
         {
@@ -175,16 +191,16 @@ public static partial class Game
             * Factor(Own(Stat.CastOnWardBreakDamagePlusPctFinal))
             * Factor(player.PlayerLife == 0 ? Own(Stat.CastOnDeathDamagePlusPctFinalWhileDead) : 0)
             * Factor(Own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal))
-            * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal))
-            * Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal))
-            * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
+            * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal));
+        if (!fire)
+            more *= Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal)) * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
         if (player.Lifetap.Until > now) more *= Factor(Own(Lifetap.DamageStat));
-        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(fire ? Stat.FireDotMultiplierPlus : Stat.PhysicalDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier)
-            * Game.SupportedDotMore(DamageType.Physical, Get, spell: spellDamage, includeCharges: true, lifetap: false);
-        var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Physical, dps, duration));
-        return damage.DamagePerSecond > 0 ? new(player, skill, damage.DamagePerSecond, duration, reap, reap && !totem && mine is null) : null;
+            * Game.SupportedDotMore(type, Get, spell: spellDamage, includeCharges: true, lifetap: false);
+        var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(type, dps, duration));
+        return damage.DamagePerSecond > 0 ? new(player, skill, damage.DamagePerSecond, duration, reap, reap && !totem && mine is null, type) : null;
 
         static double Factor(double pct) => Math.Max(0, 1 + pct / 100d);
     }
