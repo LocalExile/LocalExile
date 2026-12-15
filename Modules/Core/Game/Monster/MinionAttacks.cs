@@ -468,7 +468,7 @@ public static partial class Game
             && player.Area.Monsters.TryGetValue(id, out var held) && ReferenceEquals(held, m) && !m.Dead
             && player.Minions.Attacks.TryGetValue(id, out var pending) && ReferenceEquals(pending, attack);
         if (!Current()) return;
-        var a = attack.Repeats?.Attack ?? m.Attack!;
+        var a = attack.Repeats?.Attack ?? attack.AcceptedAttack ?? m.Attack!;
         if (attack.Repeats is { Index: > 0 } repeat && !await WaitForSwingTime(repeat.StartsAt)) return;
         if (!attack.Started)
             await SendWorldRecord(player, id, [],

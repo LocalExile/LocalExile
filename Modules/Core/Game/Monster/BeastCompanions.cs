@@ -293,6 +293,18 @@ public static partial class Game
             Own = new(stats), Gear = new(intrinsic.Stats), GemLevel = source.Level,
         };
 
+    static MonsterAttack BeastAttackTiming(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, double now)
+    {
+        if (attack.Spell || player.Beasts.Active is not { } active || active.Id != id
+            || !ReferenceEquals(monster, active.Monster)) return attack;
+        var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
+            active.Variety, active.SkillStats, active.Intrinsic, id, monster);
+        int extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct);
+        if (extra == 0) return attack;
+        double baseSpeed = 100d + monster.Effects[Stat.AttackSpeedPlusPct];
+        return attack with { Seconds = Math.Max(.1, attack.Seconds * Math.Max(1, baseSpeed) / Math.Max(1, baseSpeed + extra)) };
+    }
+
     static GolemState.Ability? BeastSupportedAttack(Player player, uint id, SpawnedMonster monster,
         MonsterAttack attack, double now, out GolemState.Golem? combat)
     {
