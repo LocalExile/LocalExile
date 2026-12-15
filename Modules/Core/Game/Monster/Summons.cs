@@ -1063,9 +1063,9 @@ public static partial class Game
                 && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
                 && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
                 && PlainItemSum(quiver, catalog.Mods).GetValueOrDefault(Stat.BlinkAndMirrorArrowClonesInheritGloves) != 0;
-            var items = definition.Family == "Clone"
-                ? fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
-                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)
+            IEnumerable<Item> items = definition.Family == "Clone"
+                ? WithQuiverModifierEffect([.. fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)], catalog, new Dictionary<uint, int>())
                 : fighter.Equipment.Values;
             fighter.Gear = new(WornItemSum(player, items));
             if (definition.Family == "AnimatedGuardian" || inheritGloves)
