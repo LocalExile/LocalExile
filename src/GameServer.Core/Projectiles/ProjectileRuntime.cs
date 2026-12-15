@@ -946,6 +946,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             if (p.Profile.EndAreaOnReturnTurnaround && AllowsEndArea(p, reason) && p.Profile.EndArea is { } turnArea)
                 Area(p, turnArea, victim);
+            if (victim is { } contact && world.Actor(contact, Now) is { } actor)
+                p.Position = actor.Position(Now);
             if (terrainNormal is { } normal) p.Position += normal * .001;
             p.Phase = 1; p.Contacts.Clear();
             if (p.Profile.ExcludeTurnaroundTarget) p.TurnaroundTarget = victim;
