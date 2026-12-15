@@ -1086,6 +1086,17 @@ public static partial class Game
         ProjectileAimHeight.Ray? FlightRayFor(ProjectileEntity p)
         {
             if (flightRays.TryGetValue(p.Id, out var existing)) return existing;
+            if (p.Profile.Id == "Metadata/Projectiles/TornadoShotSecondaryArrow"
+                && flightRays.TryGetValue(p.ParentId, out var motherRay))
+            {
+                double motherHeight = motherRay.StepsAt(p.Position);
+                double slope = p.EmittedAfterReturn
+                    ? ProjectileAimHeight.Primary(p.Position, p.Use.Aim, LaunchStepsFor(p, PresentationFor(p)), gridHeight)?.SlopePerCell ?? 0
+                    : 0;
+                var secondary = new ProjectileAimHeight.Ray(p.Position, p.Direction, motherHeight, slope);
+                flightRays[p.Id] = secondary;
+                return secondary;
+            }
             if (p.ParentId != 0 || p.Phase > 0 || p.Use.Team != 1 || p.Profile.Lobbed
                 || IsTerrainFollowingProjectile(p)
                 || p.Use.Payload is ObjectProjectileOffense or MinionProjectileOffense)

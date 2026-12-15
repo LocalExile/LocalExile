@@ -352,6 +352,7 @@ public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey
     int Team, ProjectileVector Origin, ProjectileVector Aim)
 {
     internal Func<int>? AllocateContinuationIndex { get; init; }
+    internal bool EmittedAfterReturn { get; init; }
     public Func<bool>? CanEmit { get; init; }
     public ProjectileActorKey? ReturnAnchor { get; init; }
     /// <summary>A fixed return location that stays valid after the emitting object is removed.</summary>
@@ -423,6 +424,7 @@ public sealed class ProjectileEntity
     public long CreatedAt { get; }
     /// <summary>Per-use emitter slot for terminal projectile randomness.</summary>
     public int ContinuationIndex { get; internal init; }
+    public bool EmittedAfterReturn { get; internal init; }
     public int VolleyIndex { get; internal set; }
     public long ExpiresAt { get; internal set; }
     public int Phase { get; internal set; }

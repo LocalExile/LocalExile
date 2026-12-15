@@ -135,6 +135,7 @@ public sealed partial class ProjectileRuntime
                 : child.Count <= 1 ? 0 : child.SpreadRadians * (i / (double)(child.Count - 1) - .5);
             var direction = recipe.RandomDirections ? parent.Direction.Rotate(angle) : baseDirection.Rotate(angle);
             var use = parent.Use with { Profile = child, Origin = parent.Position, Payload = payload,
+                EmittedAfterReturn = parent.Phase > 0 || parent.EmittedAfterReturn,
                 Aim = parent.Position + direction * child.Range };
             long delay = recipe.LaunchWindow > 0 ? i * recipe.LaunchWindow / child.Count : 0;
             if (delay > 0)

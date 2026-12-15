@@ -219,6 +219,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         var p = new ProjectileEntity(++sequence, useId, emission, parent, use, position, direction, Now)
         {
             VolleyIndex = index, ContinuationIndex = split ? use.AllocateContinuationIndex?.Invoke() ?? index : index,
+            EmittedAfterReturn = use.EmittedAfterReturn,
             HasSplit = split || continuing?.HasSplit == true,
             SharedChainTargets = sharedChainTargets ?? continuing?.SharedChainTargets,
             ContinuesFlight = continuing is not null, Distance = initialDistance,
