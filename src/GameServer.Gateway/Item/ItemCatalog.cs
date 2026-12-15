@@ -1174,6 +1174,16 @@ public sealed class ItemCatalog
         return result;
     }
 
+    /// <summary>For mods: a new base defence roll, 0 to <see cref="Item.MaximumDefenceBaseRoll"/> (where in the base's
+    /// armour, evasion and energy shield ranges the item is), instead of the even roll: for every new armour item and a
+    /// Sacred Orb's reroll. The result is kept within 0..31. Null: the game's own roll.</summary>
+    public static Func<Random, int>? DefenceRollHook { get; set; }
+
+    /// <summary>A new base defence roll, through <see cref="DefenceRollHook"/> when a mod set one.</summary>
+    public static byte RollDefence(Random random) => DefenceRollHook is { } hook
+        ? (byte)Math.Clamp(hook(random), 0, Item.MaximumDefenceBaseRoll)
+        : (byte)random.Next(Item.MaximumDefenceBaseRoll + 1);
+
     /// <summary>A new item: item level 1, normal, flasks full, implicits and an ordinary armour base roll. A cluster jewel
     /// gets the enchantments it is nothing without: a theme, a passive count and its jewel sockets (ClusterJewels).
     /// An explicit defence roll is used by save restoration and deterministic fixtures, without drawing a new roll.</summary>
@@ -1194,7 +1204,7 @@ public sealed class ItemCatalog
         random ??= Random.Shared;
         return new(t.Hash, t.Components, t.VisualIdentity)
         {
-            DefenceBaseRoll = defenceBaseRoll ?? (t.Components.Contains("Armour") ? (byte)random.Next(Item.MaximumDefenceBaseRoll + 1) : (byte)0),
+            DefenceBaseRoll = defenceBaseRoll ?? (t.Components.Contains("Armour") ? RollDefence(random) : (byte)0),
             Charges = t.MaxCharges,
             Sockets = ResonatorSockets(t) > 0 ? ResonatorSocketList(t)
                 : sockets ?? (t.Id == AbyssJewels.StygianVise ? [new(SocketColour.Abyss)] : t.HasOneSocket ? [new(SocketColour.White)] : []),

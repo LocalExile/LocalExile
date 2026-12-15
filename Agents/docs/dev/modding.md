@@ -296,6 +296,7 @@ unloads, sets null if the property still holds it:
 | `StatCaps.Hook` | a cap the server's code sets itself, by name (Corpse Pact's 200%) |
 | `AscendancyRules.AwardPointsHook` | the ascendancy points a Labyrinth gives; a character that has spent more than the new total does not load |
 | `QuestStaticRewards.BookPointsHook`, `AtlasPointRules.PointsHook` | the passive points a Book of Skill gives, and the Atlas points each source gives |
+| `UniqueCatalog.ValueRollHook`, `ItemCatalog.DefenceRollHook` | a unique's modifier value within its range, and an armour item's base defence roll (0-31), when made or rerolled |
 
 Switches are plain Gateway members, held under the owner's id until it unloads:
 

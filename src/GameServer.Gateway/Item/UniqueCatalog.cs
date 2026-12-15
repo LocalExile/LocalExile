@@ -523,7 +523,28 @@ public sealed partial class UniqueCatalog
     {
         foreach (string id in ids)
             if (items.Mods.ById(id) is { } mod)
-                yield return mod.Roll(section, random, stat => RollOf(definition, mod, section, stat));
+                yield return RollOwn(mod, section, random, stat => RollOf(definition, mod, section, stat));
+    }
+
+    /// <summary>For mods: picks the value of one stat of a unique item's mod in its range instead of the even roll, when
+    /// a unique is made and when currency rerolls a unique's values (Divine Orb, Blessed Orb). Receives the mod, its
+    /// section, the stat's index, the range (Min at most Max) and the random; the result is kept within the range. A
+    /// stat with a single value is not asked. Null: the game's own roll.</summary>
+    public static Func<ModCatalog.Mod, ModSection, int, (int Min, int Max), Random, int>? ValueRollHook { get; set; }
+
+    /// <summary>A unique's mod with its values rolled in <paramref name="range"/> (the unique's own, else the mod's),
+    /// through <see cref="ValueRollHook"/> when a mod set one.</summary>
+    internal static ItemMod RollOwn(ModCatalog.Mod mod, ModSection section, Random random, Func<int, (int Min, int Max)?> range)
+    {
+        if (ValueRollHook is not { } hook) return mod.Roll(section, random, range);
+        var values = new int[mod.Stats.Count];
+        for (int i = 0; i < values.Length; i++)
+        {
+            var (a, b) = range(i) ?? mod.RangeAt(i);
+            int min = Math.Min(a, b), max = Math.Max(a, b);
+            values[i] = min == max ? min : Math.Clamp(hook(mod, section, i, (min, max), random), min, max);
+        }
+        return new(section, mod.Hash, values);
     }
 
     /// <summary>The definition's roll of one stat. A range for the mod in world.db's mod_stat_overrides comes first.</summary>

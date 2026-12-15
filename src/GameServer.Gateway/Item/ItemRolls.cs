@@ -1008,7 +1008,7 @@ public sealed class ItemRolls
     ItemMod Reroll(ItemMod m, Random rng, UniqueCatalog.StatRoll? own)
     {
         var mod = catalog.Mods.ByHash(m.Hash)!;
-        return mod.Roll(m.Section, rng, own is null ? null : stat => own(mod, m.Section, stat));
+        return own is null ? mod.Roll(m.Section, rng) : UniqueCatalog.RollOwn(mod, m.Section, rng, stat => own(mod, m.Section, stat));
     }
 
     public Item? Scour(Item item)
