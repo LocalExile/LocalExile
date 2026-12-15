@@ -667,7 +667,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 && p.Profile.EndAreaReasons?.Contains(ProjectileEndReason.Split) == true;
             var terminal = p.Profile.EndArea is { ReplacesDirectContact: true } endArea
                 && (splitImpact || AllowsEndArea(p, ProjectileEndReason.Enemy) && splitBonus == 0
-                    && !CanContinue(p, actors, targetPierces) && ReturnDestination(p, ProjectileEndReason.Enemy) is null)
+                    && !CanContinue(p, actors, targetPierces, target.Position(Now)) && ReturnDestination(p, ProjectileEndReason.Enemy) is null)
                 ? endArea : null;
             var contactArea = p.Phase == 0 || p.Profile.ContactAreaOnReturn ? p.Profile.ContactArea : null;
             ProjectileVector? centre = contactArea is { CentreOnContactTarget: true } ? target.Position(Now) : null;
@@ -787,13 +787,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (publish) Publish(ProjectileEventKind.Redirect, p);
     }
 
-    bool CanContinue(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, bool targetPierces) => !p.Profile.StopOnEnemy
+    bool CanContinue(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, bool targetPierces, ProjectileVector contact) => !p.Profile.StopOnEnemy
         && (targetPierces || p.Phase == 0 && p.Profile.OutboundHitLimit is not null
             || p.Phase == 0 && p.Legs is { TurnsOnEnemy: true }
             || p.Phase > 0 && p.Profile.PierceAllOnReturn && !p.Profile.CannotPierce
-            || (!p.Profile.CannotSplit && p.Split > 0 && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange).Any(a => a.CanBeSplitTarget)))
+            || (!p.Profile.CannotSplit && p.Split > 0 && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange, centre: contact).Any(a => a.CanBeSplitTarget)))
             || (!p.Profile.CannotPierce && p.Pierce != 0) || (!p.Profile.CannotFork && p.Fork > 0)
-            || (!p.Profile.CannotChain && p.Chain > 0 && Nearby(p, actors).Any(a => a.CanBeChainTarget)));
+            || (!p.Profile.CannotChain && p.Chain > 0 && SelectChainTarget(p, actors, contact: contact) is not null));
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
@@ -835,7 +835,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (p.Phase == 0 && profile.OutboundHitLimit is not null) return true;
         int split = p.Split + Math.Min(splitBonus, Math.Max(0, 256 - p.Split));
         if (split > 0 && !profile.CannotSplit
-            && Split(p, actors, split, profile.SplitWithoutTargets || splitBonus > 0, victim: victim, allowHistory: splitBonus > 0)) return true;
+            && Split(p, actors, split, profile.SplitWithoutTargets || splitBonus > 0, victim: victim, allowHistory: splitBonus > 0, centre: target.Position(Now))) return true;
         if (p.Phase == 0 && p.Legs is { TurnsOnEnemy: true } legs && legs.NextTurn(p.Position, blocked: false) is { } turn)
         {
             ApplyLegTurn(p, turn);
@@ -900,29 +900,30 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     }
 
     IEnumerable<ProjectileActor> Nearby(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, double? range = null,
-        bool allowHistory = false, ProjectileActorKey? exclude = null) => actors
+        bool allowHistory = false, ProjectileActorKey? exclude = null, ProjectileVector? centre = null) => actors
         .Where(a => a.Team != p.Use.Team && (allowHistory || !p.Contacts.Contains(a.Key)) && a.Key != exclude
             && a.Key != p.Use.Owner && a.Key != p.TurnaroundTarget
-            && (a.Position(Now) - p.Position).Length <= (range ?? p.Profile.ChainRange) + Math.Max(0, a.Size))
+            && (a.Position(Now) - (centre ?? p.Position)).Length <= (range ?? p.Profile.ChainRange) + Math.Max(0, a.Size))
         .OrderBy(a => allowHistory && p.Contacts.Contains(a.Key))
-        .ThenBy(a => (a.Position(Now) - p.Position).Length).ThenBy(a => a.Key.Id).ThenBy(a => a.Key.Generation);
+        .ThenBy(a => (a.Position(Now) - (centre ?? p.Position)).Length).ThenBy(a => a.Key.Id).ThenBy(a => a.Key.Generation);
 
     bool Split(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, int count, bool fill,
-        ProjectileVector? terrainNormal = null, ProjectileActorKey? victim = null, bool allowHistory = false)
+        ProjectileVector? terrainNormal = null, ProjectileActorKey? victim = null, bool allowHistory = false, ProjectileVector? centre = null)
     {
-        var targets = Nearby(p, actors, p.Profile.SplitRange, allowHistory, victim)
+        var origin = centre ?? p.Position;
+        var targets = Nearby(p, actors, p.Profile.SplitRange, allowHistory, victim, origin)
             .Where(a => a.CanBeSplitTarget && (terrainNormal is null || world.TraceTerrain(p.Position, a.Position(Now)) is null))
             .Take(count).ToArray();
         if (targets.Length == 0 && !fill) return false;
         foreach (var other in targets)
-            Spawn(p.Use, p.UseId, p.EmissionId, p.Id, p.Position, (other.Position(Now) - p.Position).Unit,
+            Spawn(p.Use, p.UseId, p.EmissionId, p.Id, origin, (other.Position(Now) - origin).Unit,
                 continuing: p, split: true);
         if (fill)
             for (int i = targets.Length; i < count; i++)
             {
                 double angle = p.Random.Next(7001) * (Math.Tau / 7000);
                 var aim = new ProjectileVector(Math.Truncate(Math.Sin(angle) * 60), Math.Truncate(Math.Cos(angle) * 60));
-                Spawn(p.Use, p.UseId, p.EmissionId, p.Id, p.Position, aim.Unit, continuing: p, split: true);
+                Spawn(p.Use, p.UseId, p.EmissionId, p.Id, origin, aim.Unit, continuing: p, split: true);
             }
         if (p.Profile.EndAreaReasons?.Contains(ProjectileEndReason.Split) == true
             && p.Profile.EndArea is { } area && AllowsEndArea(p, ProjectileEndReason.Split))
