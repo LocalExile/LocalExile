@@ -1118,7 +1118,7 @@ public static partial class Game
         {
             double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
             if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
-            double criticalBonus = .3 + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
+            double criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
                 + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
                 + GolemBlockCriticalMultiplier(player, g, now)
                 + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
