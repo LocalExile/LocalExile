@@ -1807,7 +1807,8 @@ public sealed partial class MercenaryModule
 
         // Base + gear + extra-stats + active self-buff (e.g. Enduring Cry) life regeneration
         double regenPctPerMin = m.Effects[Stat.LifeRegenerationRatePerMinutePct];
-        double regenFlatPerMin = m.Effects[Stat.BaseLifeRegenerationRatePerMinute];
+        double regenFlatPerMin = m.Effects[Stat.BaseLifeRegenerationRatePerMinute]
+            + (long)m.Level * m.Effects[Stat.LifeRegenerationRatePerMinutePerLevel];
         healing += elapsed * (m.MaxLife * regenPctPerMin / 6000.0 + regenFlatPerMin / 60.0);
         if (comp.Mercenary.IsPermanent && m.Life < m.MaxLife && m.Effects[Stat.NoLifeRegeneration] == 0)
             healing += elapsed * global::Game.CompanionLifeRegeneration(player, m, now);
