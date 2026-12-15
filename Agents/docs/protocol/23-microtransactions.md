@@ -257,13 +257,11 @@ Hideout Armour Mannequins open `S→C 0x7b` kind `0x47` (`CosmeticsEquipScreen`)
   its handling not yet).
 - Derived stats (§3). An ailment's or a buff's art also needs its buff to name the BuffVisuals row, as the charges'
   do: the ignite, poison and bleed the player causes (`AilmentArtVisual`, the art of the skill that last worked out its
-  ailments) and the player's Onslaught and Fortification (`BuffArtVisual`) do. Seen live 2026-11-12: a Mystic Burning
-  Arrow Effect's ignite burning teal on a monster; the others are sent the same way and were not looked at. The server
-  has no shock, chill, freeze or Arcane Surge buff of its own to restyle yet. Not sent: `show_phasing_visual` /
-  `virtual_phasing_art_variation` (`mtx_sunprism_phasing_ring`), and everything that needs state the server does not
-  count yet: the
-  `track_*` flags (kills, hits taken, blocks, skills used, Vaal souls), the kill-streak, hit-streak and kill-counter
-  stacks, the Druidic gloves' charge intensity, and floating at 25 kill-streak stacks.
+  ailments) and the player's Onslaught, Fortification and Phasing (`BuffArtVisual`) do. Seen live 2026-11-12: a
+  Mystic Burning Arrow Effect's ignite burning teal on a monster; the others are sent the same way and were not looked
+  at. The server has no shock, chill, freeze or Arcane Surge buff of its own to restyle yet. Not sent: `show_phasing_visual`, and
+  everything that needs state the server does not count yet: the `track_*` flags (kills, hits taken,
+  blocks, skills used, Vaal souls), the kill-streak, hit-streak and kill-counter stacks, the Druidic gloves' charge intensity, and floating at 25 kill-streak stacks.
 - Morphs without files: the Marionette's Revenge skins (31 to 34; no cosmetic gives their stat), the Ashbringer
   Wyvern (35), the polymorph wands and the pet morphs, whose numbers come from stats the server does not set.
 - The Portal slot's two extra choices (`MicrotransactionSlotAdditionalDefaultOptions`: one random effect for every

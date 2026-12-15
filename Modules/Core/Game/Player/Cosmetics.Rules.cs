@@ -382,6 +382,7 @@ public static partial class Game
         (Stat.VirtualOnslaughtArtVariation, [(Stat.MtxThrillsteelAltOnslaught, 2), (Stat.MtxVoidEmperorOnslaughtRing, 1)], null),
         (Stat.VirtualArcaneSurgeArtVariation, [(Stat.MtxMadcapArcaneSurgeRing, 1)], null),
         (Stat.VirtualFortifyArtVariation, [(Stat.MtxMyrmidonFortifyRing, 1)], null),
+        (Stat.VirtualPhasingArtVariation, [(Stat.MtxSunprismPhasingRing, 1)], null),
         (Stat.VirtualMtxBreachArtVariation, [(Stat.MtxRitualBreachArtVariation, 1)], null),
         (Stat.VirtualCoveredInAshArtVariation, [(Stat.MtxPolaricDevastationAlternateCoveredInAshAndFrost, 1)], null),
         (Stat.VirtualIgniteVisualOverride, [(Stat.MtxAlternateAilmentsGlovesDemonicIgniteScorch, 28)], Stat.IgniteArtVariation),
@@ -413,8 +414,8 @@ public static partial class Game
     // The outputs of DerivedArt that belong to the character alone: a skill does not carry them.
     static readonly HashSet<uint> CharacterArt = [Stat.MtxHasChestEffect, Stat.LevelUpSoundDisabled,
         Stat.VirtualHasItemDropVisualReplacementStat, Stat.IsFloating, Stat.VirtualOnslaughtArtVariation,
-        Stat.VirtualArcaneSurgeArtVariation, Stat.VirtualFortifyArtVariation, Stat.VirtualMtxBreachArtVariation,
-        Stat.VirtualCoveredInAshArtVariation];
+        Stat.VirtualArcaneSurgeArtVariation, Stat.VirtualFortifyArtVariation, Stat.VirtualPhasingArtVariation,
+        Stat.VirtualMtxBreachArtVariation, Stat.VirtualCoveredInAshArtVariation];
 
     static IEnumerable<(uint Stat, int Value)> DerivedArtStats(Func<uint, int> of, bool skill = false)
     {
@@ -480,7 +481,8 @@ public static partial class Game
     const float MorphEmergeSeconds = 1f;
 
     // The BuffVisuals row one of the player's own buffs shows when a worn cosmetic restyles it: BuffVisualsArtVariations'
-    // row ("onslaught_buff", "fortify_buff", "arcane_surge") at the derived stat's value (the rings), null for its own.
+    // row ("onslaught_buff", "fortify_buff", "phasing_buff", "arcane_surge") at the derived stat's value (the rings),
+    // null for its own.
     public static ushort? BuffArtVisual(Player player, string buff, uint stat) =>
         stat is var key && CosmeticStats(player).FirstOrDefault(s => s.Stat == key).Value is int variation and not 0
             ? Art.BuffVisual(buff, variation) : null;
