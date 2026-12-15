@@ -34,9 +34,9 @@ public static partial class Game
         public double NextPulseAt;
         public int PrimaryValue;
         public int SecondaryValue;
-        public double ElementalRebuffUntil;
+        public double ElementalRebuffStarted, ElementalRebuffUntil;
         public int ElementalRebuffStacks;
-        public double PhysicalRebuffUntil;
+        public double PhysicalRebuffStarted, PhysicalRebuffUntil;
         public int PhysicalRebuffStacks;
     }
 
@@ -455,6 +455,22 @@ public static partial class Game
         }
     }
 
+    static DamageTakenWindow LunarisRebuffDamageWindow(Player player, DamageType type)
+    {
+        if (type == DamageType.Chaos || !CraftedAspectBundles.TryGetValue(player, out var bundle))
+            return default;
+        lock (bundle)
+        {
+            if (!bundle.Active.TryGetValue(AspectOfLunarisEffect, out var slot) || !slot.Active)
+                return default;
+            return type == DamageType.Physical
+                ? new(slot.PhysicalRebuffStarted, slot.PhysicalRebuffUntil,
+                    Math.Max(0, 1 - (slot.PrimaryValue > 0 ? slot.PrimaryValue : 2) * slot.PhysicalRebuffStacks / 100d))
+                : new(slot.ElementalRebuffStarted, slot.ElementalRebuffUntil,
+                    Math.Max(0, 1 - (slot.SecondaryValue > 0 ? slot.SecondaryValue : 2) * slot.ElementalRebuffStacks / 100d));
+        }
+    }
+
     // Aspect of Lunaris (3.29 client.db): taking Physical or Elemental damage grants Lunar Protection
     // (row 2788) or Lunar Resistance (row 2787), respectively, stacking up to 8 times (-2% less taken per stack, 3 s).
     static (int Physical, int Elemental) ApplyLunarisAspectMitigation(Player player, int physical, int elemental, double now)
@@ -482,6 +498,7 @@ public static partial class Game
             double dur = Math.Max(0.5, slot.DurationSeconds);
             if (physical > 0)
             {
+                if (slot.PhysicalRebuffStacks == 0) slot.PhysicalRebuffStarted = now;
                 slot.PhysicalRebuffStacks = Math.Min(LunarisAspectMaxRebuffStacks, slot.PhysicalRebuffStacks + 1);
                 slot.PhysicalRebuffUntil = now + dur;
                 player.Area?.Buffs.Set(player.Id, new(LunarisPhysicalRebuffRow, player.Id, slot.SkillId,
@@ -489,6 +506,7 @@ public static partial class Game
             }
             if (elemental > 0)
             {
+                if (slot.ElementalRebuffStacks == 0) slot.ElementalRebuffStarted = now;
                 slot.ElementalRebuffStacks = Math.Min(LunarisAspectMaxRebuffStacks, slot.ElementalRebuffStacks + 1);
                 slot.ElementalRebuffUntil = now + dur;
                 player.Area?.Buffs.Set(player.Id, new(LunarisElementalRebuffRow, player.Id, slot.SkillId,

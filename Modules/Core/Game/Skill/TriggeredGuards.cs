@@ -600,10 +600,14 @@ public static partial class Game
             ? ((int)(physical * guard.Physical), (int)(other * guard.Elemental), chaos)
             : (physical, other, chaos);
 
-    internal static DamageTakenWindow GuardDamageOverTime(Player player, DamageType type) =>
-        type != DamageType.Chaos && TriggeredGuards.TryGetValue(player, out var guard) && TriggeredGuardCurrent(player, guard)
+    internal static DamageTakenWindow GuardDamageOverTime(Player player, DamageType type)
+    {
+        DamageTakenWindow window = type != DamageType.Chaos && TriggeredGuards.TryGetValue(player, out var guard)
+            && TriggeredGuardCurrent(player, guard)
             ? type == DamageType.Physical ? guard.PhysicalDamageWindow : guard.ElementalDamageWindow
             : default;
+        return window.WithAdditional(LunarisRebuffDamageWindow(player, type));
+    }
 
     static (int Physical, int Other, int Chaos) AbsorbTriggeredGuardHit(Player player,
         int physical, int other, int chaos, double at)
