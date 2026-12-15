@@ -3271,6 +3271,7 @@ public sealed partial class MercenaryModule
                 onAttackHit: (mitigated, damage) =>
                 {
                     attackDamageDealt = true;
+                        + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
                     LeechCompanionAttackLife(comp, target, mitigated, damage, now);
                 },
             code = hitCode;
