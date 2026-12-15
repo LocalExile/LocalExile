@@ -2681,6 +2681,11 @@ public static partial class Game
             _ when type is not null && InfluencedItems.ExaltedOrbs.TryGetValue(type.Id, out var exaltInfluence) =>
                 InfluencedItems.Exalt(ItemsFor(player), RollsFor(player), target, exaltInfluence, random),
             CurrencyEffects.TaintedMythicOrb => RollTaintedMythic(player, target, random),
+            CurrencyEffects.TaintedJewellersOrb => ItemsFor(player).ByHash(target.TypeHash) is { } taintedSocketType
+                && CurrencyEffects.MaximumSockets(target, taintedSocketType) is var taintedMax
+                && (taintedMax == 0 || target.Sockets.Count < taintedMax)
+                ? CurrencyEffects.Tainted(type.Id, target, taintedSocketType, RollsFor(player), random)
+                : null,
             _ when CurrencyEffects.TaintedIds.Contains(type!.Id) => ItemsFor(player).ByHash(target.TypeHash) is { } taintedType
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
                 : null,
@@ -2719,6 +2724,12 @@ public static partial class Game
         if ((usedSpot.Tab is not null || targetSpot.Tab is not null) && !StashItemsUsable(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, the stash is closed or the guild stash may not be used{where}");
+            return;
+        }
+        if ((usedSpot.Tab is int ut && !HasTabSent(player, stash, ut))
+            || (targetSpot.Tab is int tt2 && !HasTabSent(player, stash, tt2)))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, stash tab not loaded{where}");
             return;
         }
         if (usedSpot.Tab is int pubTab && stash.IsPublic(pubTab))
@@ -2976,15 +2987,26 @@ public static partial class Game
                 || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
                     or "heist_weapon_enchant" or "heist_armour_enchant")
             {
-                if (target.Item.Sockets.Any(s => s.Gem is not null))
-                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
-                else if (type?.Id == CurrencyEffects.OrbOfFusing || refusedAction == "reroll_socket_links")
+                bool tainted = type?.Id == CurrencyEffects.TaintedJewellersOrb;
+                bool socketEligible = !target.Item.Mirrored && !target.Item.Vestigial
+                    && (tainted ? target.Item.Corrupted : !ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods));
+                if (socketEligible)
                 {
-                    int count = target.Item.Sockets.Count;
-                    int abyssCount = target.Item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
-                    int groupCount = target.Item.Links?.Count ?? count;
-                    if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
-                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
+                    if (target.Item.Sockets.Any(s => s.Gem is not null))
+                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
+                    else if (type?.Id == CurrencyEffects.OrbOfFusing || refusedAction == "reroll_socket_links")
+                    {
+                        int count = target.Item.Sockets.Count;
+                        int abyssCount = target.Item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
+                        int groupCount = target.Item.Links?.Count ?? count;
+                        if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
+                            await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
+                    }
+                    else if ((type?.Id == CurrencyEffects.JewellersOrb || refusedAction == "reroll_socket_numbers" || tainted)
+                        && ItemsFor(player).ByHash(target.Item.TypeHash) is { } socketType
+                        && CurrencyEffects.MaximumSockets(target.Item, socketType) is var max
+                        && max > 0 && target.Item.Sockets.Count >= max)
+                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullSockets);
                 }
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? $"0x{used.Item.TypeHash:x8}"} on item {use.TargetId}: " +
@@ -3046,11 +3068,15 @@ public static partial class Game
     }
 
     // Where an item named by (inventory id, item id) is: a stash tab when the inventory is one (decided by the inventory, not
-    // the item id: stash and character ids can be equal), otherwise the character inventory row holding the id.
+    // the item id: stash and character ids can be equal), otherwise the character inventory row named by inventoryId.
     public static (ItemMoves.Spot Spot, InventoryItem? Item) Locate(PlayerInventories items, AccountStash stash, uint inventoryId, uint itemId)
     {
         if (stash.TabOf(inventoryId) is int tab)
             return (new(tab, 0, itemId), stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId));
+        if (inventoryId != 0)
+            return PlayerInventories.Row(inventoryId) is byte expectedRow
+                ? (new(null, expectedRow, itemId), items.Items(expectedRow).FirstOrDefault(i => i.Id == itemId))
+                : (new(null, 0, itemId), null);
         return items.RowOf(itemId) is byte row ? (new(null, row, itemId), items.Items(row).FirstOrDefault(i => i.Id == itemId)) : (new(null, 0, itemId), null);
     }
 
@@ -3102,13 +3128,15 @@ public static partial class Game
     }
 
     // ClientStrings row 1211 ItemErrorTargetNotIdentified ("Target is not identified."), row 1229 ItemErrorSocketsNotEmpty
-    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1232 ItemErrorItemCannotIncreaseRarity,
+    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1231 ItemErrorItemAlreadyFullSockets
+    // ("Item already has the maximum number of Sockets."), row 1232 ItemErrorItemCannotIncreaseRarity,
     // row 1233 ItemErrorTargetNotNormal, row 1234 ItemErrorTargetNotMagic, row 1235 ItemErrorTargetNotRare,
     // row 1247 ItemErrorFailedToGenerateMod ("Could not generate Mod."), row 1264 ItemErrorItemTooManyMods,
     // row 1265 ItemErrorWrongBaseType, and row 6401 ItemErrorTargetUnmodifiable (the error code is row + 1).
     const ushort ItemErrorTargetNotIdentified = 0x04BC;
     const ushort ItemErrorSocketsNotEmpty = 0x04CE;
     const ushort ItemErrorItemAlreadyFullyLinked = 0x04CF;
+    const ushort ItemErrorItemAlreadyFullSockets = 0x04D0;
     const ushort ItemErrorItemCannotIncreaseRarity = 0x04D1;
     const ushort ItemErrorTargetNotNormal = 0x04D2;
     const ushort ItemErrorTargetNotMagic = 0x04D3;

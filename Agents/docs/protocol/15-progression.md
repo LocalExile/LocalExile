@@ -82,6 +82,7 @@ yet confirmed on screen).
   `node | PassiveSkillOverrides.dat HASH16 << 16`. It validates the target set, the 50-tattoo cap and the
   `PassiveSkillOverrides.Limit` group (one per character; same-node replacement is allowed). Journey Tattoo of
   Makanui sends the HASH16 of the keystone it saved in `TattooKeystones`, not the tattoo's own override row.
+  A paid Runegraft refund sends S→C 0x0263 with sound key `PassiveTreeRunegraftRefund` (no separate 0x01c9 sound).
 - **C→S 0x123** (3 bytes, u8 1 / 0): a panel opened or closed (sent when the tree opens and closes).
 - **C->S 0x35** (6 bytes): u16 node (big-endian, PassiveSkillGraphId), u16 effect (big-endian,
   PassiveSkillMasteryEffects.dat HASH16). Captured `003598091194` = node 38921 (Block Mastery), effect 4500
