@@ -130,7 +130,8 @@ public static class SupportedAttackDamage
     public static Func<uint, int> HitModifiers(SkillCatalog.Unarmed weapon, Func<uint, int> get, int accuracy)
     {
         long increased = (long)get(Stat.ProjectileAttackDamagePlusPct)
-            + (long)get(Stat.ProjectileAttackDamagePlusPctPer200Accuracy) * (Math.Max(0, accuracy) / 200);
+            + (long)get(Stat.ProjectileAttackDamagePlusPctPer200Accuracy) * (Math.Max(0, accuracy) / 200)
+            + (long)get(Stat.ProjectileAttackDamagePlusPctPer400Accuracy) * (Math.Max(0, accuracy) / 400);
         if (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw")
             || WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Dagger") || weapon.ItemClass == "Rune Dagger")
             increased += get(Stat.ProjectileAttackDamagePlusPctWithClawOrDagger);

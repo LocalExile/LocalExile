@@ -5,6 +5,26 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    // Freeze and shock read the skill's panel inputs at contact. Ignite takes its chance at release.
+    // Keep projectile-only bonuses off the cached gem, which a melee stage can also use.
+    static IReadOnlyDictionary<uint, int> ProjectileAilmentStats(IReadOnlyDictionary<uint, int> player,
+        IReadOnlyDictionary<uint, int> own)
+    {
+        Dictionary<uint, int>? projected = null;
+        Add(Stat.ProjectileIgniteChancePct, Stat.BaseChanceToIgnitePct);
+        Add(Stat.ProjectileFreezeChancePct, Stat.BaseChanceToFreezePct);
+        Add(Stat.ProjectileShockChancePct, Stat.BaseChanceToShockPct);
+        return projected ?? own;
+
+        void Add(uint source, uint target)
+        {
+            long bonus = (long)player.GetValueOrDefault(source) + own.GetValueOrDefault(source);
+            if (bonus == 0) return;
+            projected ??= new(own);
+            projected[target] = ActorScale.Saturate(own.GetValueOrDefault(target) + bonus);
+        }
+    }
+
     /// <summary>ItemClasses row 13 is Bow. A gem skill fires arrows only while the active main hand is a bow; its
     /// additional-arrow stats use the native arrow alias rather than the generic projectile count alone.</summary>
     public const int BowClassRow = 13;
@@ -614,7 +634,8 @@ public static partial class Game
         var actualCaster = totem is not null || placedMine.HasValue ? TotemCasterStats(playerStats) : null;
         var admittedGem = capturedSkill ?? SupportedSkill(player, skillId);
         bool projectileDamage = admittedGem.WildStrikeFollowupElement is null or DamageType.Cold;
-        var own = admittedGem.Stats;
+        var own = projectileDamage ? ProjectileAilmentStats(playerStats, admittedGem.Stats) : admittedGem.Stats;
+        if (!ReferenceEquals(own, admittedGem.Stats)) admittedGem = admittedGem with { Stats = own };
         var merged = MergeSkillStats(playerStats, own);
         if (SkillsFor(player).EffectId(gem.Effect) is "Fireball" or "FireballAltX" or "FireballAltY")
         {

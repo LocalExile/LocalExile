@@ -148,6 +148,7 @@ public static partial class Game
     // separate from increased movement in the simulation and combine them only at publication.
     static int MonsterClientMovementPct(MonsterModEffects effects, int increased)
     {
+        if (effects[Stat.MovementSpeedIsPctOfBase] is > 0 and var fixedMovement) return fixedMovement - 100;
         int more = effects[Stat.ActiveSkillMinionMovementVelocityPlusPctFinal];
         if (more == 0) return increased;
         double combined = (100d + increased) * Math.Max(0, 1 + more / 100d) - 100;

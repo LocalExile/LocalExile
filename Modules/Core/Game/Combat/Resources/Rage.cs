@@ -59,7 +59,8 @@ public static partial class Game
                 (long)RageStat(stats, Stat.MainHandAttackSpeedPlusPct)
                 + pools.AttackSpeedWithIncrease(increased) - pools.AttackSpeedPct);
         }
-        bool grantsSpellDamage = RageStat(stats, Stat.RageGrantsSpellDamageInstead) != 0;
+        bool grantsSpellDamage = RageStat(stats, Stat.RageGrantsSpellDamageInstead) != 0
+            || RageStat(stats, Stat.RageGrantsSpellDamageInsteadAt50PctValue) != 0;
         foreach (var (key, amount) in RageStats.Display(value, inputs))
             stats[key] = grantsSpellDamage && key == Stat.AttackDamagePlusPctFinalFromRage ? 0 : amount;
     }

@@ -122,16 +122,17 @@ public static partial class Game
         + ThirstForBloodReservedLife(player) + player.DissolutionLifeReserved,
         0, int.MaxValue);
 
-    static int ReservedManaArmourIncrease(int reserved, int per50) =>
-        ActorScale.Saturate((long)(reserved / 50) * per50);
+    static int ReservedManaArmourIncrease(int reserved, int per50, int per100) =>
+        ActorScale.Saturate((long)(reserved / 50) * per50 + (long)(reserved / 100) * per100);
 
     public static void ClampReservedResources(Player player)
     {
         int reserved = ReservedMana(player);
         bool radiantChanged = RadiantFaithReservationChanged(player);
         if (radiantChanged || player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.ArmourPlusPer10UnreservedMaxMana) is not (null or 0)
-            || player.Pools.ArmourPctPer50ReservedMana != 0
-            && ReservedManaArmourIncrease(reserved, player.Pools.ArmourPctPer50ReservedMana) != player.Pools.ArmourPctFromReservedMana)
+            || (player.Pools.ArmourPctPer50ReservedMana != 0 || player.Pools.ArmourPctPer100ReservedMana != 0)
+            && ReservedManaArmourIncrease(reserved, player.Pools.ArmourPctPer50ReservedMana,
+                player.Pools.ArmourPctPer100ReservedMana) != player.Pools.ArmourPctFromReservedMana)
         {
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.AuraStatsDirty = true;

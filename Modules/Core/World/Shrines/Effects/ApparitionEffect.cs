@@ -102,7 +102,14 @@ public sealed class ApparitionEffect : IShrineEffect
         foreach (int effect in p.Payloads.Prepend(p.Primary))
         {
             var attack = BossKits.AttackFor(player, p.Body, level, effect, Skill(effect, p)) with { Effect = effect, Scripted = true };
-            attacks[effect] = attack with { Damage = modifiers.Hit(Convert(player, effect, level, attack.Damage), level) };
+            var raw = Convert(player, effect, level, attack.Damage);
+            attacks[effect] = attack with { Damage = modifiers.Hit(raw, level) };
+            if (p.Claimed && p.Kind == "Warlord")
+            {
+                int effectLevel = catalog.MonsterEffectLevel(effect, level);
+                TrackFriendlyAttackDamage(attacks[effect], raw, modifiers, level,
+                    catalog.DamageCoefficients(effect, effectLevel).Added / 10000d);
+            }
         }
         // Stay beside the target for melee projections; the whirl launches from its summoning point.
         var at = p.Kind == "Redeemer" ? origin : player.Layout.Near((aim.X + 5, aim.Y));

@@ -479,7 +479,7 @@ public sealed class MonsterModEffects
 
     public double MovementSpeed(double baseSpeed)
     {
-        int movePct = MovementPct;
+        int movePct = this[Stat.MovementSpeedIsPctOfBase] is > 0 and var fixedPct ? fixedPct - 100 : MovementPct;
         double code = Math.Max(1, baseSpeed * (100 + movePct) / 100.0);
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("monster_movement_speed", code, s_monsterMovementSpeedInputs, [baseSpeed, movePct]);

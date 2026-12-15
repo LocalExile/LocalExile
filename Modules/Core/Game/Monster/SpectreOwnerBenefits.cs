@@ -14,7 +14,7 @@ public static partial class Game
         {
             10207 => (Stat.MaimEffectPlusPct, 10),
             10210 => (Stat.PhysicalDamagePctToAddAsFire, 5),
-            10248 => (Stat.CombinedAttackPhysicalDamagePlusPctFinal, 5),
+            10248 => (Stat.MaximumPhysicalAttackDamagePlusPctFinalAzmeriMegaSkeleton, 5),
             10260 => (Stat.WitheredEffectPlusPct, 10),
             10265 => (Stat.BaseAdditionalPhysicalDamageReductionPct, 3),
             10266 => (Stat.BaseAdditionalPhysicalDamageReductionPct, 5),

@@ -626,6 +626,11 @@ public sealed class SkillCatalog
         _activeSkillOfEffect.TryGetValue(effectRow, out int active) && _reservationInputs.TryGetValue(active, out uint input)
             ? input : null;
 
+    /// <summary>The skill-specific increased reservation input, independent of reservation efficiency.</summary>
+    public uint? ReservationIncreaseInput(int effectRow) =>
+        _activeSkillOfEffect.TryGetValue(effectRow, out int active) && _reservationIncreases.TryGetValue(active, out uint input)
+            ? input : null;
+
     // Unmodified mana and life costs from GrantedEffectsPerLevel. Percentage costs use whole percentage points.
     public (int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent) BaseResourceCosts(int effectRow, int level)
     {
@@ -1145,6 +1150,7 @@ public sealed class SkillCatalog
     /// <summary>An ActiveSkills row by its Id, or nothing when the tables are missing.</summary>
     private readonly Dictionary<string, int> _activeSkillRows = new(StringComparer.Ordinal);
     private readonly Dictionary<int, uint> _reservationInputs = [];
+    private readonly Dictionary<int, uint> _reservationIncreases = [];
 
     void LoadActiveSkillRows()
     {
@@ -1153,10 +1159,15 @@ public sealed class SkillCatalog
         foreach (var skill in active)
         {
             if (skill.Text("Id") is { } id) _activeSkillRows.TryAdd(id, skill.Index);
-            int slot = Array.IndexOf(skill.Ints("Output_StatKeys"), (int)Stat.BaseSkillNoReservation - 1);
-            if (slot < 0) continue;
+            int[] outputs = skill.Ints("Output_StatKeys");
+            int exempt = Array.IndexOf(outputs, (int)Stat.BaseSkillNoReservation - 1);
+            int increase = Array.IndexOf(outputs, (int)Stat.BaseReservationPlusPct - 1);
+            if (exempt < 0 && increase < 0) continue;
             int[] inputs = skill.Ints("Input_StatKeys");
-            if (slot < inputs.Length && inputs[slot] >= 0) _reservationInputs.Add(skill.Index, (uint)inputs[slot] + 1);
+            if ((uint)exempt < inputs.Length && inputs[exempt] >= 0)
+                _reservationInputs.Add(skill.Index, (uint)inputs[exempt] + 1);
+            if ((uint)increase < inputs.Length && inputs[increase] >= 0)
+                _reservationIncreases.Add(skill.Index, (uint)inputs[increase] + 1);
         }
     }
 

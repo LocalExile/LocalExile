@@ -14,7 +14,7 @@ public static partial class Game
     // Call in the admitted contact transaction, before any network await. There is no deferred Game kill closure.
     static void CommitMinionHitLocked(Player player, uint id, SpawnedMonster monster, MonsterHit hit, int damage,
         double now, string by, StunHit? stun = null, SpawnedMonster? source = null, IReadOnlyDictionary<uint, int>? skill = null,
-        GolemState.Golem? fighter = null, bool damageOverTime = false, bool secondary = false, uint slayer = 0)
+        GolemState.Golem? fighter = null, bool damageOverTime = false, bool secondary = false, uint slayer = 0, bool destroyCorpse = false)
     {
         OwnedKillLocked(monster, hit.Life);
         int minionGearIiq = 0, minionGearIir = 0;
@@ -35,7 +35,7 @@ public static partial class Game
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player,
                 fighter is { Definition.Kind: "Zombie" } && ReferenceEquals(source, fighter.Monster));
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill,
-            extraKillIiq: minionGearIiq, extraKillIir: minionGearIir, killerId: slayer != 0 ? slayer : fighter?.Id ?? source?.ObjectId ?? 0);
+            extraKillIiq: minionGearIiq, extraKillIir: minionGearIir, killerId: slayer != 0 ? slayer : fighter?.Id ?? source?.ObjectId ?? 0, destroyCorpse: destroyCorpse);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);
         if (hit.Life == 0 && !damageOverTime && !secondary && monster.Hostile && fighter is { Definition.Kind: "Zombie" }
@@ -97,7 +97,7 @@ public static partial class Game
         if (life <= 0 || body.Dead || body.Life == 0 || body.Life >= body.MaxLife || !GolemCurrent(player, fighter)
             || LifeRecovery.NonLeechBlocked(key => body.Effects[key])) return;
         body.Life = (uint)Math.Min(body.MaxLife, body.Life + life);
-        if (body.Life == body.MaxLife) MinionLifeLeeches.Remove(fighter);
+        if (body.Life == body.MaxLife) ClearMinionLifeLeechOnFullLocked(player, fighter, AreaTime(player));
         player.Minions.OutputQueue.Add(new([], null, fighter.Id, body, PlayerMinions.OutputKind.Life));
     }
 
@@ -139,7 +139,7 @@ public static partial class Game
 
     static void CommitAcceptedHitLocked(Player player, uint id, SpawnedMonster monster, MonsterHit hit, int damage,
         double now, string by, bool playerKill, bool deferKill = false, StunHit? stun = null, bool damageOverTime = false,
-        IReadOnlyDictionary<uint, int>? skill = null, int extraKillIiq = 0, int extraKillIir = 0, uint killerId = 0)
+        IReadOnlyDictionary<uint, int>? skill = null, int extraKillIiq = 0, int extraKillIir = 0, uint killerId = 0, bool destroyCorpse = false)
     {
         var state = player.Minions;
         if (hit.Life == 0)
@@ -156,13 +156,13 @@ public static partial class Game
                 PlayerMinions.OutputKind.Flinch, monster.FlinchUntil, monster.ActionGeneration));
         state.OutputQueue.Add(new([], $"0x01b1 monster 0x{id:x} hit by {by} for {damage}, life {hit.Life}/{monster.MaxLife}{(hit.Life == 0 ? " (dies)" : "")}",
             id, monster, PlayerMinions.OutputKind.Life));
-        if (hit.Life == 0 && !deferKill) CommitAcceptedKillLocked(player, id, monster, now, playerKill, chargeBatch: null, killerId: killerId);
+        if (hit.Life == 0 && !deferKill) CommitAcceptedKillLocked(player, id, monster, now, playerKill, chargeBatch: null, killerId: killerId, destroyCorpse: destroyCorpse);
     }
 
     public static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch = null) =>
         CommitAcceptedKillLocked(player, victimId, monster, now, playerKill, chargeBatch, killerId: 0);
 
-    internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId)
+    internal static void CommitAcceptedKillLocked(Player player, uint victimId, SpawnedMonster monster, double now, bool playerKill, List<PlayerMinions.AcceptedCharges>? chargeBatch, uint killerId, bool destroyCorpse = false)
     {
         playerKill = CountsAsPlayerKill(player, monster, playerKill);
         SetStats(player, victimId, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
@@ -182,6 +182,13 @@ public static partial class Game
         var at = monster.Walk.Position(now);
         QueueDeathBurst(player, victimId, monster, at);
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
+        bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, victimId, monster);
+        if (corpseDestroyed)
+            ProjectilesFor(player).EnqueueLater(async () =>
+            {
+                await SendDestroyedCorpseArt(player, at);
+                await SendWorldRemoval(player, victimId, $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
+            });
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
@@ -198,7 +205,7 @@ public static partial class Game
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);
-        ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
+        if (!corpseDestroyed) ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
         var killer = PlayerOf(player); var modMonster = ModMonster(monster, at);
         // An admitted player kill retains its mod notification and charge event; owned kills do not acquire either.
         if (playerKill)

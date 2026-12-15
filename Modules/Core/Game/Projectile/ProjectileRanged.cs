@@ -92,7 +92,9 @@ public static partial class Game
         int celestialCold = CelestialAttackCold(player, SkillCatalog.FirstSkillId);
         if (celestialCold > 0 || distiller.AilmentDotMultiplierPlus != 0)
             character = WithDefaultAttackDamageBonuses(character, 0, 0, celestialCold, distiller.AilmentDotMultiplierPlus);
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int Get(uint key) => key == Stat.BaseChanceToIgnitePct
+            ? ActorScale.Saturate((long)character.GetValueOrDefault(key) + character.GetValueOrDefault(Stat.ProjectileIgniteChancePct))
+            : character.GetValueOrDefault(key);
         int RawCritical(uint name) => IsCriticalProhibition(name) ? 0 : Get(name);
         int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var weapon = WeaponProfileFor(player, activeSet: true);
@@ -153,6 +155,13 @@ public static partial class Game
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
         int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
         var distanceDamage = ProjectileDistanceDamage.Capture(Get, !wand);
+        int projectileIgnite = character.GetValueOrDefault(Stat.ProjectileIgniteChancePct);
+        IReadOnlyDictionary<uint, int> spiderStats = projectileIgnite == 0 ? character
+            : new Dictionary<uint, int>(character)
+            {
+                [Stat.BaseChanceToIgnitePct] = ActorScale.Saturate(
+                    (long)character.GetValueOrDefault(Stat.BaseChanceToIgnitePct) + projectileIgnite),
+            };
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
@@ -172,7 +181,7 @@ public static partial class Game
             DamageIncreasePerChain = damagePerChain,
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
-            Spider = new(raw, conversion, character, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
+            Spider = new(raw, conversion, spiderStats, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
                 WieldingWand: sourceWeapon.WieldingWand, Volatile: false,
                 Local: sourceWeapon.LocalSources,
                 Bow: !wand, WeaponIncreased: SupportedAttackDamage.WeaponIncrease(sourceWeapon, Get),
@@ -188,7 +197,7 @@ public static partial class Game
                 ProjectileAttackHitIncrease = (long)SupportedAttackDamage.HitModifiers(sourceWeapon, Get, handAccuracy)(Stat.ProjectileDamagePlusPct)
                     - Get(Stat.ProjectileDamagePlusPct),
             },
-            SkillStats = ownStats,
+            SkillStats = ProjectileAilmentStats(character, ownStats),
             VsBlindedCriticalChance = AttackCriticalChanceVsBlinded(player, character, release: true, hand: hand, extraBaseCrit: 0, extraIncreasedCrit: distiller.CriticalChancePct),
             VsGroundCriticalChance = AttackCriticalChanceVsGround(player, character, release: true, hand: hand, extraBaseCrit: 0, extraIncreasedCrit: distiller.CriticalChancePct),
             Penetration = captured.Penetration, ResistanceMods = captured.ResistanceMods, ImpaleChance = captured.ImpaleChance,

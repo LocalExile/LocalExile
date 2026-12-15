@@ -120,7 +120,7 @@ public static partial class Game
         if (heal > 0 && m.Life < m.MaxLife)
         {
             m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + heal);
-            if (m.Life == m.MaxLife) MinionLifeLeeches.Remove(g);
+            if (m.Life == m.MaxLife) ClearMinionLifeLeechOnFullLocked(player, g, now);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
         }
         if (g.RecoveryFlasks is not null && m.Life == m.MaxLife)
@@ -289,7 +289,7 @@ public static partial class Game
                 && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
                 && distance <= a.Attack.Range + LivingCollision.Size(target.M)
                 && CanHitFromHere(a, clearShot))
-            .OrderByDescending(a => a.Effect == NavalCannonFire).ThenByDescending(a => a.Cooldown > 0)
+            .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage).ThenByDescending(a => a.Cooldown > 0)
             .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)
@@ -1115,14 +1115,20 @@ public static partial class Game
             additionalBaseChance: target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
         if (critical && !target.Effects.NoExtraCriticalDamage)
         {
-            double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
-            if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
-            double criticalBonus = .3 + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
-                + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
-                + GolemBlockCriticalMultiplier(player, g, now)
-                + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
-                + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
-                + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
+            double criticalBonus;
+            if (effects[Stat.CriticalStrikeMultiplierIs300] != 0)
+                criticalBonus = 2.0;
+            else
+            {
+                double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
+                if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
+                criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
+                    + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
+                    + GolemBlockCriticalMultiplier(player, g, now)
+                    + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
+                    + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
+                    + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
+            }
             if (criticalBonus > 0)
                 criticalBonus *= 1 - Math.Clamp(target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
             factor *= 1 + criticalBonus;
@@ -1282,8 +1288,11 @@ public static partial class Game
                 } };
         }
         var monsterEffects = g.Monster.Mods.Effects;
+        int leechingShockEffect = effects[Stat.ShockEffectPlusPctWhileEsLeeching] is int shockEffect and not 0
+            && MinionShieldLeeching(g, now) ? shockEffect : 0;
         var abilityStats = a.Stats;
-        int GolemRaw(uint key) => monsterEffects[key] + GolemStat(abilityStats, key);
+        int GolemRaw(uint key) => monsterEffects[key] + GolemStat(abilityStats, key)
+            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0);
         Func<uint, int> golemRaw = GolemRaw;
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0

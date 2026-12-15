@@ -10,6 +10,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // Attack but not Melee). Molten Strike's melee hit sets it; its projectiles and other ranged attacks do not.
     public bool Melee { get; init; }
     public bool WeaponLifeLeechInstant { get; init; }
+    public bool WeaponManaLeechInstant { get; init; }
     public int InstantLeechPerEnemyPower { get; init; }
     public int LifeOnBlindedHit { get; init; }
     public int ChanceToGain200LifeOnAttackHit { get; init; }
@@ -30,6 +31,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int EnergyShieldLeechFromSpellPerCurse { get; init; }
     public int LifeOnBleedingHit { get; init; }
     public int LifeOnIgnitedHit { get; init; }
+    public int ManaOnTauntedHit { get; init; }
     public int LifeOnElementalAilmentHit { get; init; }
     public (int Life, int Mana) GainOnCursedAttackHit { get; init; }
     // Life, Mana and Energy Shield gained per enemy hit, instantly: "Gain X Life per Enemy Hit with Attacks" and a
@@ -59,6 +61,9 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         var stats = pool switch { "life" => LifeStats, "mana" => ManaStats, "energy_shield" => ShieldStats,
             _ => throw new ArgumentOutOfRangeException(nameof(pool)) };
         int any = get(stats.Any), elemental = get(stats.Elemental);
+        if (pool == "life" && get(Stat.LifeLeechFromAnyDamagePermyriadWithAtLeast5TotalPowerFrenzyEnduranceCharges) is int bonus and not 0
+            && (long)get(Stat.CurrentPowerCharges) + get(Stat.CurrentFrenzyCharges) + get(Stat.CurrentEnduranceCharges) >= 5)
+            any = ActorScale.Saturate((long)any + bonus);
         var result = DamagePacket.Empty;
         foreach (var type in DamageTypes.ConversionOrder)
         {
@@ -110,6 +115,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         {
             Attack = attack, Spell = spell, GainOnHit = gain, OverkillLifePct = Math.Max(0, get(Stat.LifeLeechOnOverkillDamagePct)),
             WeaponLifeLeechInstant = attack && Local(Stat.LocalLifeLeechIsInstant) != 0,
+            WeaponManaLeechInstant = attack && Local(Stat.LocalManaLeechIsInstant) != 0,
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
             ChanceToGain200LifeOnAttackHit = attack ? get(Stat.ChanceToGain200LifeOnHitWithAttacksPct) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
@@ -131,6 +137,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             EnergyShieldLeechFromSpellPerCurse = spell ? Math.Max(0, get(Stat.EnergyShieldLeechFromSpellDamagePermyriadPerCurseOnEnemy)) : 0,
             LifeOnBleedingHit = Math.Max(0, get(Stat.LifeGainedOnBleedingEnemyHit)),
             LifeOnIgnitedHit = attack ? Math.Max(0, get(Stat.LifeGainOnIgnitedEnemyHit)) : 0,
+            ManaOnTauntedHit = Math.Max(0, get(Stat.ManaGainedOnHittingTauntedEnemy)),
             LifeOnElementalAilmentHit = attack ? Positive(get(Stat.LifeGainedOnHitPerEnemyStatusAilment))
                 : spell ? Positive(get(Stat.LifeGainedOnSpellHitPerEnemyStatusAilment)) : 0,
             GainOnCursedAttackHit = attack ? (Positive(get(Stat.LifeGainedOnAttackHitVsCursedEnemies)),

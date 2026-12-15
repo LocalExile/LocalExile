@@ -94,6 +94,17 @@ public static class DynamicScalingStats
 
     internal static void ApplyAttributeAndPoolStats(StatMap stats, Player? player)
     {
+        if (player is not null)
+        {
+            long level = player.Pools.Level;
+            AddTo(stats, Stat.AttackDamagePlusPct, level * stats.GetValueOrDefault(Stat.AttackDamagePlusPctPerLevel));
+            AddTo(stats, Stat.SpellDamagePlusPct, level * stats.GetValueOrDefault(Stat.SpellDamagePlusPctPerLevel));
+            AddTo(stats, Stat.ElementalDamagePlusPct, level * stats.GetValueOrDefault(Stat.ElementalDamagePlusPctPerLevel));
+            AddTo(stats, Stat.BasePhysicalDamagePctToConvertToChaos,
+                level * stats.GetValueOrDefault(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel));
+        }
+        if (stats.GetValueOrDefault(Stat.Dexterity) >= 200)
+            AddTo(stats, Stat.ProjectileAttackDamagePlusPct, stats.GetValueOrDefault(Stat.ProjectileAttackDamagePlusPctWithAtLeast200Dex));
         for (int i = 0; i < AttributeRules.Length; i++)
         {
             var rule = AttributeRules[i];
@@ -274,19 +285,21 @@ public static class DynamicScalingStats
         return count;
     }
 
-    /// <summary>Applies Mantra of Flames per-active-buff added fire attack and spell damage in <c>TailOffence</c>.</summary>
+    /// <summary>Applies per-active-buff life regeneration and Mantra of Flames added fire damage in <c>Recovery</c>.</summary>
     public static void ApplyActiveBuffStats(Player player, StatMap stats, double now)
     {
         int atkMin = stats.GetValueOrDefault(Stat.MinimumAddedFireAttackDamagePerActiveBuff);
         int atkMax = stats.GetValueOrDefault(Stat.MaximumAddedFireAttackDamagePerActiveBuff);
         int splMin = stats.GetValueOrDefault(Stat.MinimumAddedFireSpellDamagePerActiveBuff);
         int splMax = stats.GetValueOrDefault(Stat.MaximumAddedFireSpellDamagePerActiveBuff);
-        bool needed = (atkMin | atkMax | splMin | splMax) != 0;
+        int regen = stats.GetValueOrDefault(Stat.LifeRegenerationPerMinutePerActiveBuff);
+        bool needed = (atkMin | atkMax | splMin | splMax | regen) != 0;
         Game.ObserveBuffRows(player, needed);
         if (!needed) return;
 
         int buffs = CountActiveBuffs(player, stats, now);
         if (buffs <= 0) return;
+        AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, (long)regen * buffs);
         AddTo(stats, Stat.AttackMinimumAddedFireDamage, (long)atkMin * buffs);
         AddTo(stats, Stat.AttackMaximumAddedFireDamage, (long)atkMax * buffs);
         AddTo(stats, Stat.SpellMinimumAddedFireDamage, (long)splMin * buffs);

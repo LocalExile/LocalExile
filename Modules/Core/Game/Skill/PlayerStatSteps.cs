@@ -275,6 +275,9 @@ public static partial class Game
                 && player.RecentEvents.Happened(StatConditions.OwnedMinionDied, now))
                 AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, minionDiedRegen);
             LabBootEnchantMechanics.Apply(player, stats, now);
+            // The cast-only modifier is independent of Corpse Pact's 200% cap.
+            if (GetIn(stats, Stat.CastSpeedPlusPctPerCorpseConsumedRecently) is int perCorpse and not 0)
+                AddTo(stats, Stat.CastSpeedPlusPct, Math.Min(int.MaxValue, player.RecentEvents.Amount(StatConditions.ConsumedCorpse, now)) * perCorpse);
             if (GetIn(stats, Stat.EnchantmentBootsAttackAndCastSpeedPlusPctFor4SecondsOnKill) != 0)
                 MarkLaterStep(player, PlayerStatStep.Rage);
             if (GetIn(stats, Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0)
@@ -574,8 +577,9 @@ public static partial class Game
                 stats[Stat.UnaffectedByIgnite] = 1;
                 stats[Stat.UnaffectedByShock] = 1;
             }
-            int attributeCritical = LowestStrengthOrIntelligenceCriticalIncrease(player.Pools,
-                GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt));
+            int attributeCritical = AttributeCriticalIncrease(player.Pools,
+                GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt),
+                GetIn(stats, Stat.CriticalStrikeChancePlusPctWithAtLeast200Int));
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
             DynamicScalingStats.ApplyAttributeAndPoolStats(stats, player);
@@ -601,6 +605,8 @@ public static partial class Game
             bool firePenetration = GetIn(stats, Stat.OvercappedFireResistanceGainAsFirePenetration) != 0;
             int coldDot = GetIn(stats, Stat.ColdDamageOverTimeMultiplierPlusPer4PctOvercappedColdResistance);
             int missingResistanceDamage = GetIn(stats, Stat.ElementalDamagePlusPctPerMissingLightningColdFireResistance);
+            int fireMissing = GetIn(stats, Stat.FireDamagePlusPctPerMissingFireResistance);
+            int coldMissing = GetIn(stats, Stat.ColdDamagePlusPctPerMissingColdResistance);
             if (firePenetration)
                 AddTo(stats, Stat.BaseReduceEnemyFireResistancePct,
                     Math.Min(200, DamageModel.Overcap(Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire))));
@@ -609,14 +615,19 @@ public static partial class Game
                 int overcap = DamageModel.Overcap(Resistance(player, DamageType.Cold), MaxResistance(player, DamageType.Cold));
                 AddTo(stats, Stat.ColdDotMultiplierPlus, (long)coldDot * (overcap / 4));
             }
-            if (missingResistanceDamage != 0)
+            if (missingResistanceDamage != 0 || fireMissing != 0 || coldMissing != 0)
             {
-                long Missing(DamageType type) => Math.Max(0L, (long)MaxResistance(player, type) - Resistance(player, type));
-                long missing = Missing(DamageType.Fire) + Missing(DamageType.Cold) + Missing(DamageType.Lightning);
-                long increase = Math.Min(missing, 450) * missingResistanceDamage;
-                AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(increase, -450, 450));
+                long Missing(DamageType type) => Math.Clamp((long)MaxResistance(player, type) - Resistance(player, type), 0, 450);
+                long fire = Missing(DamageType.Fire), cold = Missing(DamageType.Cold);
+                if (fireMissing != 0) AddTo(stats, Stat.FireDamagePlusPct, Math.Clamp(fire * fireMissing, -300, 300));
+                if (coldMissing != 0) AddTo(stats, Stat.ColdDamagePlusPct, Math.Clamp(cold * coldMissing, -300, 300));
+                if (missingResistanceDamage != 0)
+                {
+                    long missing = fire + cold + Missing(DamageType.Lightning);
+                    AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(missing * missingResistanceDamage, -450, 450));
+                }
             }
-            if (firePenetration || coldDot != 0 || missingResistanceDamage != 0)
+            if (firePenetration || coldDot != 0 || missingResistanceDamage != 0 || fireMissing != 0 || coldMissing != 0)
             {
                 double now = AreaTime(player);
                 if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double expiry)
@@ -725,6 +736,8 @@ public static partial class Game
         {
             int Get(uint name) => GetIn(stats, name);
             double statsAt = AreaTime(player);
+            // The recovery baseline and later offence rules both need the current buff count.
+            DynamicScalingStats.ApplyActiveBuffStats(player, stats, statsAt);
             // Altar choices contribute their coefficient after charge sources have already been expanded.
             if (Get(Stat.LifeManaEsRecoveryRatePlusPctPerEnduranceCharge) is int recoveryPerCharge and not 0)
             {
@@ -776,6 +789,8 @@ public static partial class Game
                 stats[Stat.PhysicalDamageReductionRating] = player.Pools.ArmourAt(moving);
             if (Stat.EvasionRating is var evasionKey)
                 stats[evasionKey] = PlayerEvasion(player, statsAt, stats);
+            if (Get(Stat.ProjectileSpeedPlus1PctPerXEvasionRatingUpTo75Pct) is int speedStep and > 0)
+                AddTo(stats, Stat.BaseProjectileSpeedPlusPct, Math.Min(75, Get(Stat.EvasionRating) / speedStep));
             if (Get(Stat.HasFocus) != 0
                 && Get(Stat.EvasionRatingPctAsLifeRegenerationPerMinuteDuringFocus) is int evaRegenPct and > 0)
             {
@@ -847,8 +862,6 @@ public static partial class Game
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
         Step(PlayerStatStep.TailOffence, (player, stats, _) =>
         {
-            // Active buffs first (Mantra of Flames adds fire damage), so a derived step sees every added-damage stat.
-            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             // A module's own derived stats (GameEvents.DerivedStats), from this fresh snapshot: never written to the raw sources.
             if (GameEvents.DerivedStats.Any)
                 foreach (var run in GameEvents.DerivedStats.For(player)) run(player, stats);

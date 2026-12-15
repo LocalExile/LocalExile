@@ -139,7 +139,7 @@ public readonly record struct TargetStateSnapshot(
             CurseCount: curseCount)
         {
             Abyssal = Game.IsAbyssalMonster(target),
-            ImpaleStacks = target.Impale.Stacks,
+            ImpaleStacks = target.Impale.LiveStacks(now),
             MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
             ShockMagnitude = shockMagnitude,
         };
@@ -668,6 +668,12 @@ public static class TargetStateModifiers
             + (skillStats?.GetValueOrDefault(Stat.EnemyPhysReductionPctPenaltyVsHit) ?? 0)
             + (attack ? weaponLocal?.GetValueOrDefault(Stat.EnemyPhysReductionPctPenaltyVsHit) ?? 0 : 0),
             0, 100);
+
+    public static bool CannotSuppressSpell(SpawnedMonster target, double now, uint playerId,
+        IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        (playerStats?.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0
+        || (skillStats?.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0
+        || CannotBeBlockedOrSuppressed(target, now, playerId, playerStats, skillStats);
 
     public static bool CannotBeBlockedOrSuppressed(SpawnedMonster target, double now, uint playerId,
         IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)
