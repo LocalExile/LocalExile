@@ -908,12 +908,12 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             Spawn(p.Use, p.UseId, p.EmissionId, p.Id, p.Position, (other.Position(Now) - p.Position).Unit,
                 continuing: p, split: true);
         if (fill)
-            // LocalExile provisional geometry for unclaimed slots: seeded azimuths after enemy hits,
-            // incident hemisphere after terrain hits. The split count does not depend on this geometry.
             for (int i = targets.Length; i < count; i++)
-                Spawn(p.Use, p.UseId, p.EmissionId, p.Id, p.Position,
-                    terrainNormal is { } normal ? normal.Unit.Rotate((p.Random.NextDouble() - .5) * Math.PI)
-                        : p.Direction.Rotate(p.Random.NextDouble() * Math.Tau), continuing: p, split: true);
+            {
+                double angle = p.Random.Next(7001) * (Math.Tau / 7000);
+                var aim = new ProjectileVector(Math.Truncate(Math.Sin(angle) * 60), Math.Truncate(Math.Cos(angle) * 60));
+                Spawn(p.Use, p.UseId, p.EmissionId, p.Id, p.Position, aim.Unit, continuing: p, split: true);
+            }
         if (p.Profile.EndAreaReasons?.Contains(ProjectileEndReason.Split) == true
             && p.Profile.EndArea is { } area && AllowsEndArea(p, ProjectileEndReason.Split))
             Area(p, area, victim);
