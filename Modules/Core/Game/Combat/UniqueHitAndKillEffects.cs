@@ -45,11 +45,10 @@ public static partial class Game
             ? (int)Math.Max(0, (long)rating - (long)perStack * state.Stacks) : rating;
 
     static void UniqueEffectsOnHit(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> stats,
-        bool attack, bool critical, double now, Random random)
+        int corrosionChance, bool critical, double now, Random random)
     {
         if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.EntranceGrace) return;
-        if (attack && stats.GetValueOrDefault(Stat.AttacksCorrosionOnHitPct) is > 0 and var chance
-            && RandomRolls.Chance(chance, 100, random))
+        if (corrosionChance > 0 && RandomRolls.Chance(corrosionChance, 100, random))
         {
             var state = Corroded.GetOrCreateValue(target);
             state.Stacks = Math.Min(int.MaxValue - 1, state.Stacks) + 1;

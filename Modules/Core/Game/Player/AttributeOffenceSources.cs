@@ -9,6 +9,8 @@ public static class AttributeOffenceSources
         (Stat.AttackSpeedPlusPctPer25Dex, Stat.AttackSpeedPlusPct, 1, 25),
         (Stat.CriticalStrikeChancePlusPctPer10Strength, Stat.CriticalStrikeChancePlusPct, 0, 10),
         (Stat.CriticalStrikeChancePlusPctPer25Intelligence, Stat.CriticalStrikeChancePlusPct, 2, 25),
+        (Stat.DamagePlusPctPer10Dex, Stat.DamagePlusPct, 1, 10),
+        (Stat.MaximumSpellBlockChancePer50Strength, Stat.BaseMaximumSpellBlockPct, 0, 50),
         (Stat.DamagePlusPctPer15Strength, Stat.DamagePlusPct, 0, 15),
         (Stat.DamagePlusPctPer15Dex, Stat.DamagePlusPct, 1, 15),
         (Stat.DamagePlusPctPer15Int, Stat.DamagePlusPct, 2, 15),

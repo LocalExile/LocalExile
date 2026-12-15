@@ -1270,7 +1270,7 @@ public static partial class Game
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);
                 m.IntimidatedUntil = RecipientEffectTime.RetimedDeadline(m.IntimidatedUntil, now, oldRate, rate);
-                if (IntimidateStunDurations.TryGetValue(m, out var intimidate)) intimidate.Retime(now, oldRate, rate);
+                RetimeContactDebuffs(player, id, m, now, oldRate, rate);
                 m.CoveredInFrostUntil = RecipientEffectTime.RetimedDeadline(m.CoveredInFrostUntil, now, oldRate, rate);
                 if (m.CoveredInAshUntil > now)
                 {

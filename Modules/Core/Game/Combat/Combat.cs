@@ -4957,7 +4957,8 @@ public static partial class Game
         {
             MaximumEnergyShield = player.EnergyShield.Maximum,
             MaximumMana = player.Pools.Mana,
-            ExtraAvoidStunPct = extraAvoidStun,
+            ExtraAvoidStunPct = ActorScale.Saturate((long)extraAvoidStun
+                + SnipeStunAvoidance(player, Get(Stat.AvoidStunPctWhileChannelingSnipe))),
             HitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now),
         };
         double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);

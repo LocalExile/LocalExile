@@ -22,6 +22,9 @@ public static partial class Game
         var value = player.Rage.Read(ProjectileWorldTime(player), inputs);
         if (player.Rage.NextChangeAt() is double next) StatsChangeAt(next, () => ProjectileWorldTime(player));
         RageStats.ExpandItems(stats, value.Effective);
+        if (value.Effective >= 4 && RageStat(stats, Stat.ChanceToDealDoubleDamagePctPer4Rage) is int doubleChance and not 0)
+            stats[Stat.ChanceToDealDoubleDamagePct] = ActorScale.Saturate(
+                RageStat(stats, Stat.ChanceToDealDoubleDamagePct) + (long)doubleChance * (value.Effective / 4));
         // Painshed counts complete groups of current Rage. Its displayed cap is 30% despite the older stat name.
         if (value.Current >= 5 && RageStat(stats, Stat.DamageTakenPlusPctFinalPer5RageFromPainshedCappedAt50PctLess) is int perFive and not 0)
             stats[RageStats.PainshedTakenFinal] = (int)Math.Clamp((long)perFive * (value.Current / 5), -30, int.MaxValue);

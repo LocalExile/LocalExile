@@ -49,12 +49,12 @@ static partial class Game
             int pct = (int)Math.Clamp(Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
             if (pct == 0) continue;
             var hinders = monster.WitherHinders ??= [];
-            double until = now + hinderSeconds;
+            double until = now + hinderSeconds / monster.RecipientDebuffRate;
             int same = hinders.FindIndex(h => h.Pct == pct);
             if (same < 0) hinders.Add((until, pct));
             else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
             RecordHinderRegeneration(monster, now, until, Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct));
-            RecordHinderChaosTakenLocked(monster, now, hinderSeconds, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
+            RecordHinderChaosTakenLocked(monster, now, until - now, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
             monster.PresentationChanged?.Invoke();
         }
     }
