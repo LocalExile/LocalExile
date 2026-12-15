@@ -10,7 +10,9 @@ public sealed class IncomingDamagingAilments
     public readonly record struct State(bool Bleeding, double BleedUntil, int Poisons, double PoisonUntil,
         long BleedRevision, long PoisonRevision);
 
-    readonly record struct Bleed(double From, double Until, double DamagePerSecond, uint? Source, bool Reflected);
+    // When a cleanse precedes settlement, retain the natural deadline for movement-based expiry.
+    readonly record struct Bleed(double From, double Until, double DamagePerSecond, uint? Source, bool Reflected,
+        double? NaturalUntil = null);
     readonly record struct Poison(double From, double Until, double DamagePerSecond, uint? Source, bool Reflected);
 
     readonly List<Bleed> bleeds = [];
@@ -58,7 +60,7 @@ public sealed class IncomingDamagingAilments
         {
             var bleed = bleeds[i];
             if (rate == expiryRate || bleed.Until <= now) continue;
-            bleeds[i] = bleed with { Until = RecipientEffectTime.RetimedDeadline(bleed.Until, now, expiryRate, rate) };
+            bleeds[i] = bleed with { Until = RecipientEffectTime.RetimedDeadline(bleed.Until, Math.Max(bleed.From, now), expiryRate, rate) };
             bleedRevision++;
             changed = true;
         }
@@ -66,7 +68,7 @@ public sealed class IncomingDamagingAilments
         {
             var poison = poisons[i];
             if (poisonRate == poisonExpiryRate || poison.Until <= now) continue;
-            poisons[i] = poison with { Until = RecipientEffectTime.RetimedDeadline(poison.Until, now, poisonExpiryRate, poisonRate) };
+            poisons[i] = poison with { Until = RecipientEffectTime.RetimedDeadline(poison.Until, Math.Max(poison.From, now), poisonExpiryRate, poisonRate) };
             poisonRevision++;
             changed = true;
         }
@@ -127,7 +129,7 @@ public sealed class IncomingDamagingAilments
     public bool ApplyPoison(double now, double perSecond, double seconds, uint? source = null, bool reflected = false,
         Func<uint, int>? victim = null, double durationFactor = 1)
     {
-        if (now < poisonProtectedUntil) return false;
+        if (now < poisonProtectedUntil || victim is not null && PreventsPoison(victim)) return false;
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (victim is not null && victim(Stat.CannotBePoisonedIfXPoisonsOnYou) is int poisonCap and > 0
             && PoisonStacks(now) >= poisonCap) return false;
@@ -177,9 +179,11 @@ public sealed class IncomingDamagingAilments
     /// </summary>
     public bool RemoveOrProtectBleeding(double now, double seconds)
     {
-        Prune(now);
         if (!Bleeding(now)) return false;
-        RemoveBleeds(_ => true);
+        for (int i = 0; i < bleeds.Count; i++)
+            if (Active(bleeds[i].From, bleeds[i].Until, now))
+                EndBleed(i, now);
+        bleedRevision++;
         if (seconds > 0)
         {
             double nextUntil = Math.Max(bleedProtectedUntil, now + seconds);
@@ -187,7 +191,14 @@ public sealed class IncomingDamagingAilments
                 : Quantities.OfDouble("incoming_ailment_protected_until", nextUntil, s_incomingAilmentProtectedUntilInputs,
                     [bleedProtectedUntil, now, seconds]);
         }
+        Changed?.Invoke();
         return true;
+    }
+
+    void EndBleed(int index, double now)
+    {
+        var bleed = bleeds[index];
+        bleeds[index] = bleed with { NaturalUntil = bleed.NaturalUntil ?? bleed.Until, Until = now };
     }
 
     public int ActiveDamagingAilments(double now) =>
@@ -200,7 +211,7 @@ public sealed class IncomingDamagingAilments
         {
             var bleed = bleeds[i];
             if (!Active(bleed.From, bleed.Until, now) || index-- != 0) continue;
-            bleeds[i] = bleed with { Until = now };
+            EndBleed(i, now);
             bleedRevision++;
             Changed?.Invoke();
             return;
@@ -219,9 +230,11 @@ public sealed class IncomingDamagingAilments
     /// <summary>The poison counterpart of <see cref="RemoveOrProtectBleeding"/>.</summary>
     public bool RemoveOrProtectPoison(double now, double seconds)
     {
-        Prune(now);
         if (PoisonStacks(now) == 0) return false;
-        RemovePoisons(_ => true);
+        for (int i = 0; i < poisons.Count; i++)
+            if (Active(poisons[i].From, poisons[i].Until, now))
+                poisons[i] = poisons[i] with { Until = now };
+        poisonRevision++;
         if (seconds > 0)
         {
             double nextUntil = Math.Max(poisonProtectedUntil, now + seconds);
@@ -229,6 +242,7 @@ public sealed class IncomingDamagingAilments
                 : Quantities.OfDouble("incoming_ailment_protected_until", nextUntil, s_incomingAilmentProtectedUntilInputs,
                     [poisonProtectedUntil, now, seconds]);
         }
+        Changed?.Invoke();
         return true;
     }
 
@@ -482,11 +496,14 @@ public sealed class IncomingDamagingAilments
             if (until <= start || bleed.Until <= start) continue;
             double moved = Math.Clamp(movingSeconds(start, until), 0, until - start);
             if (moved == 0) continue;
-            double remaining = bleed.Until - start;
+            double remaining = (bleed.NaturalUntil ?? bleed.Until) - start;
             double spent = until - start + speedOffset * moved;
             if (spent < remaining)
             {
-                bleeds[i] = bleed with { Until = until + remaining - spent };
+                double deadline = until + remaining - spent;
+                bleeds[i] = bleed.NaturalUntil.HasValue
+                    ? bleed with { NaturalUntil = deadline, Until = Math.Min(bleed.Until, deadline) }
+                    : bleed with { Until = deadline };
                 continue;
             }
 
@@ -499,7 +516,7 @@ public sealed class IncomingDamagingAilments
                 if (paid < remaining) low = at;
                 else high = at;
             }
-            bleeds[i] = bleed with { Until = high };
+            bleeds[i] = bleed with { Until = bleed.NaturalUntil.HasValue ? Math.Min(bleed.Until, high) : high };
         }
     }
 
@@ -551,7 +568,7 @@ public sealed class IncomingDamagingAilments
         || get(Stat.VirtualImmuneToBleeding) != 0 || get(Stat.ImmuneToBleeding) != 0;
 
     static bool PreventsPoison(Func<uint, int> get) =>
-        get(Stat.CannotBePoisoned) != 0 || get(Stat.ImmuneToPoison) != 0;
+        get(Stat.CannotBePoisoned) != 0 || get(Stat.ImmuneToPoison) != 0 || get(Stat.VirtualImmuneToPoison) != 0;
 
     public static double SelfDuration(Func<uint, int>? get, bool bleed)
     {
