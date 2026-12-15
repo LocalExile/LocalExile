@@ -127,6 +127,12 @@ yet confirmed on screen).
   UTF-8 length-prefixed strings (`u16 BE` byte length + bytes), sent at login and on rename.
 - **C→S 0x129 / S→C 0x91:** `AtlasWindow::Show` (`0x1407b2ea0`) sends 2-byte 0x129; S→C 0x91 (read `0x1421a77b0`,
   dispatcher case 0x23) encodes `CompactUInt` count followed by `(WStr, 8 raw bytes)` entries (`009100` when empty).
+  The Gateway answers with the active map run's kills as one row per killer of four little-endian u16 counters
+  (Normal, Magic, Rare, Unique), split across rows above 65535, or one zero row. The counters are scoped per map run
+  instance; the Gateway pushes 0x91 on area entry and (throttled) while map kills change so the tracker HUD updates
+  for all party members. The map's `map_device_type` stat (16287) is the `MapDevices.dat` row of the placed map device
+  doodad, which selects the HUD. Opening a new map resets the counters, and a device with no open map/portals reports
+  zeros.
   Completed maps: [21](21-hideouts.md) §4.
 - **Masteries**: `PassiveSkillMasteryGroups.dat` maps a mastery node's `MasteryGroup` to its effects and
   `PassiveSkillMasteryEffects.dat` holds their stats. The selected effect is stored per node and its stats are summed

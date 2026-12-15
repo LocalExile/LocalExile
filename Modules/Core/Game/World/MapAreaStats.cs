@@ -152,10 +152,13 @@ public static partial class Game
             var (atlas, families, preset, nodes) = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
             GameHooks.RunMapAtlas(request.League, map, nodes, atlas);
             int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
-            stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
+            stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy,
+                map.MapDeviceType);
         }
         else
-            stats = ComposeMapAreaStats(request.Map?.Mods, request.Map?.Area is { TierStats: true } tiered ? tiered.Tier : 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
+            stats = ComposeMapAreaStats(request.Map?.Mods, request.Map?.Area is { TierStats: true } tiered ? tiered.Tier : 0,
+                new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater, bossOption: 0, spawnEnvoy: 0,
+                mapDeviceType: request.Map?.MapDeviceType ?? 1);
         // Any map's Synthesis extra mods, as MapAreaDisplayStats shows them, Atlas run or not.
         if (request.Map is { } anyMap) AddSynthesisExtraMods(stats, anyMap.Area.Level, request.Seed);
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
@@ -369,8 +372,14 @@ public static partial class Game
         return stats;
     }
 
+    // Kept with its earlier signature for compiled mods.
     public static Dictionary<uint, int> ComposeMapAreaStats(MapMods? mods, int tier, IReadOnlyDictionary<uint, int> atlas,
-        IReadOnlySet<string> families, int preset, bool deepwater = false, byte bossOption = 0, int spawnEnvoy = 0)
+        IReadOnlySet<string> families, int preset, bool deepwater = false, byte bossOption = 0, int spawnEnvoy = 0) =>
+        ComposeMapAreaStats(mods, tier, atlas, families, preset, deepwater, bossOption, spawnEnvoy, mapDeviceType: 1);
+
+    public static Dictionary<uint, int> ComposeMapAreaStats(MapMods? mods, int tier, IReadOnlyDictionary<uint, int> atlas,
+        IReadOnlySet<string> families, int preset, bool deepwater, byte bossOption, int spawnEnvoy,
+        int mapDeviceType)
     {
         var stats = new Dictionary<uint, int>();
         void Add(uint name, int value)
@@ -424,7 +433,7 @@ public static partial class Game
             Set(Stat.MapHiddenMonsterLifePlusPctFinal, hiddenLife);
             if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, tier - 1);
         }
-        Set(Stat.MapDeviceType, 1);
+        Set(Stat.MapDeviceType, mapDeviceType);
         // Stat 0x2a03 (10755, map_atlas_primordial_boss_influence) selects Eldritch Altar UI art (0x140c78279):
         // 1 = Tangle (Eater of Worlds, bossOption 2), 2 = Cleansing Fire (Searing Exarch, bossOption 3).
         if (bossOption is 2 or 3 && IsBossOptionEligible(bossOption, tier, mods.MapRarity))

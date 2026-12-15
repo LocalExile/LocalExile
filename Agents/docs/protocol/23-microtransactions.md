@@ -43,6 +43,14 @@ crashed it; 690 of them have no `MtxTypeGameSpecific` row). `MtxCatalog` sends t
 `MtxTypes` row + 1 and empty names (the client names them from its catalogue). 7721 records are about 190 KB; the N
 panel takes a moment to build its tiles the first time.
 
+Tracker statistics: a record can carry the optional +0x120 block after its flags; variant 1 is a raw LE u32 bitmask
+followed by raw LE u32 slot values up to the highest set bit (at most 20 slots). `StatisticTrackingMicrotransactions`
+names the tracker records and `StatisticTrackingMicrotransactionsStatistics` maps their slots to account/league counters
+(`__col2`). S→C 0x0204 record upserts send the values; S→C 0x0210/0x0211 carry the tracker's MtxTypeGameSpecific HASH32
+(not the record id) for one stat update/reset. The server counts kills (counter 52, unique kills 36), deaths (53), map
+kills by rarity for the old S→C 0x0091 map-device reply, gold picked up (54) and ground currency pickups (the Pilfering
+Ring and Exotic Items Scroll rows), stored per account in the stash's module data.
+
 ## 2. The Cosmetics tab (K)
 
 Opening a slot's flyout sends nothing: it lists the records from §1. Picking sends **C→S 0x1f9** (8 bytes, vtable
@@ -248,7 +256,7 @@ the Id the variation: "index 2 … (ground_slam_ancestral:1, )" came with Blood 
 Verified live 2026-10-23: skins, attachments, character effects, footprints, portals, cursors and flask skins.
 
 **Tiered MTX, incremental deltas and mannequins.** `VisibleItem` (`0x1424fab70` / `0x1424fae00`) encodes a 1-based tier byte after `SkinHash` (`+0x38`) and `EffectHash` (`+0x60`) for cosmetics present in `TieredMicrotransactions`.
-Character cosmetic updates emit incremental deltas (`S→C 0x01ff` worn slot, `0x0200`/`0x0201` skill slot, `0x0202`/`0x0203` extra slot, `0x0204`/`0x0205` owned record, `0x020c` reclaim-query reply, `0x0210`/`0x0211` stat reset replies) and handle `C→S 0x01f7`/`0x01f8` (display flags), `0x01fb`/`0x01fc` (extra equip/unequip), `0x01fd`/`0x01fe` (visual tiers), `0x020b` (reclaim query), and `0x020e`/`0x020f` (stat reset).
+Character cosmetic updates emit incremental deltas (`S→C 0x01ff` worn slot, `0x0200`/`0x0201` skill slot, `0x0202`/`0x0203` extra slot, `0x0204`/`0x0205` owned record, `0x020c` reclaim-query reply, `0x0210`/`0x0211` stat reset replies) and handle `C→S 0x01f7`/`0x01f8` (display flags), `0x01fb`/`0x01fc` (extra equip/unequip), `0x01fd`/`0x01fe` (visual tiers), `0x020b` (reclaim query), and `0x020d`/`0x020e`/`0x020f` (stat reset).
 Hideout decoration sync emits `S→C 0x0214` (personal/guild in-use decoration record bits, reader `0x1421b2b00` → `0x14077eec0`) on entry, placement, reclaim (`0x5c`/`0x5d`), layout import (`0x0213`), and reset (`0x5e`).
 Hideout Armour Mannequins open `S→C 0x7b` kind `0x47` (`CosmeticsEquipScreen`) with a non-zero `targetId` (`session+0xd678`), synchronized via `S→C 0x006a`–`0x006f` (`TargetSnapshot`, `TargetWornSlotUpdate`, `TargetExtraSlotUpdate`/`Remove`, `TargetDisplayFlags`, `TargetWeaponClasses`) and controlled by `C→S 0x005f`–`0x0066`.
 
@@ -261,8 +269,8 @@ Hideout Armour Mannequins open `S→C 0x7b` kind `0x47` (`CosmeticsEquipScreen`)
   ailments) and the player's Onslaught, Fortification and Phasing (`BuffArtVisual`) do. Seen live 2026-11-12: a
   Mystic Burning Arrow Effect's ignite burning teal on a monster; the others are sent the same way and were not looked
   at. The server has no shock, chill, freeze or Arcane Surge buff of its own to restyle yet. Not sent: `show_phasing_visual`, and
-  everything that needs state the server does not count yet: the `track_*` flags (kills, hits taken,
-  blocks, skills used, Vaal souls), the kill-streak, hit-streak and kill-counter stacks, the Druidic gloves' charge intensity, and floating at 25 kill-streak stacks.
+  everything that needs state the server does not count yet: the `track_*` flags (hits taken,
+  blocks, skills used, Vaal souls), the kill-streak, hit-streak and kill-counter stacks, the Druidic gloves' charge intensity, and floating at 25 kill-streak stacks. Kills, deaths, unique kills, gold and ground currency pickups are counted for tracker records and the map-device kill counters.
 - Morphs without files: the Marionette's Revenge skins (31 to 34; no cosmetic gives their stat), the Ashbringer
   Wyvern (35), the polymorph wands and the pet morphs, whose numbers come from stats the server does not set.
 - The Portal slot's two extra choices (`MicrotransactionSlotAdditionalDefaultOptions`: one random effect for every

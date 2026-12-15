@@ -235,9 +235,11 @@ public static partial class MapStrongboxes
                 if (!o.Type.Equals("Metadata/MiscellaneousObjects/AmbushPoint", StringComparison.OrdinalIgnoreCase)
                     && !o.Type.Equals("Metadata/MiscellaneousObjects/AmbushPointSmall", StringComparison.OrdinalIgnoreCase))
                     continue;
+                if (layout.InFeatureArea(o.X, o.Y)) continue;
                 var spot = (uint)o.X < (uint)layout.GridW && (uint)o.Y < (uint)layout.GridH && layout.WalkableFor(o.X, o.Y, 2)
                     ? (X: o.X, Y: o.Y) : layout.Near((o.X, o.Y));
-                if ((uint)spot.X >= (uint)layout.GridW || (uint)spot.Y >= (uint)layout.GridH || !reach[spot.Y * layout.GridW + spot.X]) continue;
+                if ((uint)spot.X >= (uint)layout.GridW || (uint)spot.Y >= (uint)layout.GridH || !reach[spot.Y * layout.GridW + spot.X]
+                    || layout.InFeatureArea(spot.X, spot.Y)) continue;
                 if (MapSulphite.Distance(spot, (layout.SpawnX, layout.SpawnY)) < 45
                     || layout.AreaTransitions.Any(t => MapSulphite.Distance(spot, (t.Transition.GridX, t.Transition.GridY)) < 30))
                     continue;
@@ -258,7 +260,7 @@ public static partial class MapStrongboxes
         var candidates = new List<(int X, int Y)>();
         for (int y = 3; y < layout.GridH - 3; y += 7)
             for (int x = 3; x < layout.GridW - 3; x += 7)
-                if (reach[y * layout.GridW + x] && layout.WalkableFor(x, y, 3)
+                if (reach[y * layout.GridW + x] && layout.WalkableFor(x, y, 3) && !layout.InFeatureArea(x, y)
                     && MapSulphite.Distance((x, y), (layout.SpawnX, layout.SpawnY)) >= 60
                     && !layout.AreaTransitions.Any(t => MapSulphite.Distance((x, y), (t.Transition.GridX, t.Transition.GridY)) < 40))
                     candidates.Add((x, y));
@@ -1138,12 +1140,14 @@ public static partial class MapStrongboxes
             {
                 var pack = PickPack();
                 var (x, y) = player.Layout.Near(Around(6));
+                if (player.Layout.InFeatureArea(x, y)) (x, y) = (box.X, box.Y);
                 singles.Add(new(pack.PickVariety(random), x, y, rarity, pack.Id));
             }
         }
         double now = AreaTime(player);
         var occupied = player.Area.Monsters.Values.Where(m => !m.Dead).Select(m => m.Walk.Position(now)).Append((box.X, box.Y));
-        var spawns = AreaPopulation.AtPacks(plans, (x, y) => player.Layout.WalkableFor(x, y, 1),
+        var spawns = AreaPopulation.AtPacks(plans,
+            (x, y) => player.Layout.WalkableFor(x, y, 1) && !player.Layout.InFeatureArea(x, y),
             row => Monsters.Find(row.ToString()) is { Supported: true }, random.Next(), MapModsOf(player)?.PackSizeFactor ?? 1, occupied);
         spawns.AddRange(singles.Where(s => Monsters.Find(s.Variety.ToString()) is { Supported: true }));
         spawns.AddRange(warband);

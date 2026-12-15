@@ -73,6 +73,7 @@ public sealed class GameModule : IModule, IDisposable
         global::TrialmasterTether.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
+        global::MtxStatisticTracking.Unload();
         RuleTables.Empty();
     }
 
@@ -203,6 +204,7 @@ public sealed class GameModule : IModule, IDisposable
     {
         GameData.Validating.Add(module.Manifest.Id, EffectRules.Validate);
         LoadData();
+        global::MtxStatisticTracking.Register(module.Manifest.Id);
         module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
         module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
         module.Lifetime.Own(ArenaBarriers.CleanupOnUnload());

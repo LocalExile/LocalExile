@@ -80,6 +80,14 @@ static class PortalsFeature
             && run.Run == visit.Run && CanViewRun(player, run, visiting: true, visit.Party) ? run : own;
     }
 
+    /// <summary>The MapDevices.dat row for the clicked/placed device doodad (1 for the template device or a town device).</summary>
+    internal static int MapDeviceTypeOf(Player player, uint deviceId)
+    {
+        lock (player.HideoutDoodads)
+            return player.HideoutDoodads.TryGetValue(deviceId, out var d)
+                ? HideoutCatalog.MapDeviceType(d.Hash, d.Variation) : 1;
+    }
+
     /// <summary>Opens a map device portal ring directly around the player's current Map Device (used by modules for
     /// Eagon boss quests, Memory Vaults, etc.). Returns the opened run, or null when no Map Device is present.</summary>
     internal static async Task<MapDevice.OpenMap?> OpenDeviceArea(Player player, MapDevice.MapArea area,
@@ -90,11 +98,14 @@ static class PortalsFeature
         bool endgameTown = player.Layout.Id == MapDevice.EndgameTownArea;
         if (!device.Value.Campaign && !endgameTown && !OwnHideout(player)) return null;
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
-        var open = MapDevice.Activate(CharacterName(player), area, mods ?? MapMods.None, itemRow: 0,
+        var open = MapDevice.SetMapDeviceType(CharacterName(player), MapDevice.Activate(CharacterName(player), area,
+            mods ?? MapMods.None, itemRow: 0,
             returnTo: device.Value.Campaign || endgameTown ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
             entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
-            bossOption: 0, pantheonSoul: null, portalCount: portalCount, contentData: contentData);
+            bossOption: 0, pantheonSoul: null, portalCount: portalCount, contentData: contentData),
+            MapDeviceTypeOf(player, device.Value.Id));
         await ShowActivatedMap(player, open);
+        await global::MtxStatisticTracking.ResetMapForOpen(player);
         return open;
     }
     // What the chat says when a run can no longer be entered and its portals are closed with it: the client's own
@@ -628,13 +639,15 @@ static class PortalsFeature
         }
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
         int portalLimit = opening.Mods.Get(Stat.MapPortalLimit);
-        var open = MapDevice.Activate(CharacterName(player), area, opening.Mods, opening.ItemRow,
+        var open = MapDevice.SetMapDeviceType(CharacterName(player), MapDevice.Activate(CharacterName(player), area,
+            opening.Mods, opening.ItemRow,
             // Back next to the device, never on it: its own cell is inside its collision hull and the player could not move.
             campaign || endgameTown || request.ReturnToSource ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
             entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
             bossOption: resolvedBossOption,
             pantheonSoul: opening.PantheonSoul, portalCount: portalLimit > 0 ? portalLimit : MapDevice.PortalCount,
-            portalVariation: opening.PortalVariation, contentData: opening.ContentData);
+            portalVariation: opening.PortalVariation, contentData: opening.ContentData),
+            MapDeviceTypeOf(player, device.Value.Id));
         if (campaign)
             await SetQuestFlags(player, ["a7q2-DeliveredItem"]);
         else
@@ -652,8 +665,9 @@ static class PortalsFeature
             ? $", +{opening.Mods.ExtraMagicPacks} magic packs, {opening.Mods.PacksDropCards} pack(s) drop cards"
             : "";
         string bossLabel = resolvedBossOption switch { 1 => ", boss Maven", 2 => ", boss Eater of Worlds", 3 => ", boss Searing Exarch", _ => "" };
-        Console.WriteLine($"[gateway] {player.Connection.Remote} map device opened {area.Name} ({area.Id}, 0x{area.Hash16:x4}, tier {area.Tier}, {opening.Mods}{extra}{bossLabel}): {open.PortalsLeft} portals");
+        Console.WriteLine($"[gateway] {player.Connection.Remote} map device opened {area.Name} ({area.Id}, 0x{area.Hash16:x4}, tier {area.Tier}, {opening.Mods}{extra}{bossLabel}, device type {open.MapDeviceType}): {open.PortalsLeft} portals");
         await ShowActivatedMap(player, open);
+        await global::MtxStatisticTracking.ResetMapForOpen(player);
     }
 
     // A click on the portal back (C→S 0x24, the map's own or a Portal Scroll's): walk there, then to the hideout next to its
