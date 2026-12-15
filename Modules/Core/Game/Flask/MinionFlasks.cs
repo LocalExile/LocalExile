@@ -2,6 +2,8 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> MinionFlaskShieldRegeneration = new();
+    static readonly RuleTable<GolemState.Golem, HashSet<SpawnedMonster>> MinionFlaskDespairTargets = new();
     static IEnumerable<GolemState.Golem> FlaskMinions(Player player, bool raisedOnly)
     {
         IEnumerable<GolemState.Golem> minions = player.Summons.Fighters.Values;
@@ -10,9 +12,14 @@ public static partial class Game
             && (!raisedOnly || minion.Definition.Kind is "Zombie" or "Spectre"));
     }
 
-    static bool CanRecoverRaisedMinionsWithFlask(Player player, Flasks.Flask flask, Func<uint, int> character) =>
-        flask.LifePerUse > 0 && character(Stat.FlasksApplyToYourZombiesAndSpectres) != 0
-        && FlaskMinions(player, raisedOnly: true).Any(minion => CanUseMinionLifeFlask(minion, character));
+    static bool CanRecoverRaisedMinionsWithFlask(Player player, Flasks.Flask flask,
+        IReadOnlyDictionary<uint, int> local, Func<uint, int> character)
+    {
+        if (character(Stat.FlasksApplyToYourZombiesAndSpectres) == 0) return false;
+        bool grantsCharges = ChargesOnFlaskUse.Any(entry => local.GetValueOrDefault(entry.Stat) > 0);
+        return (flask.LifePerUse > 0 || grantsCharges)
+            && FlaskMinions(player, raisedOnly: true).Any(minion => grantsCharges || CanUseMinionLifeFlask(minion, character));
+    }
 
     static bool CanUseMinionLifeFlask(GolemState.Golem minion, Func<uint, int> character) =>
         minion.Monster.Life < minion.Monster.MaxLife
@@ -21,13 +28,17 @@ public static partial class Game
     static void ApplyMinionRecoveryFlasksLocked(Player player, Item flask, byte slot, Flasks.Flask type,
         FlaskRecovery.Use recovery, IReadOnlyDictionary<uint, int> local, Func<uint, int> character, double now)
     {
-        if (type.LifePerUse <= 0) return;
         if (character(Stat.FlasksApplyToYourZombiesAndSpectres) != 0)
         {
             foreach (var minion in FlaskMinions(player, raisedOnly: true))
-                ApplyMinionRecoveryFlaskLocked(player, minion, flask, slot, type, local, character, now);
+            {
+                GrantMinionFlaskChargesLocked(player, minion, local, now);
+                if (type.LifePerUse > 0)
+                    ApplyMinionRecoveryFlaskLocked(player, minion, flask, slot, type, local, character, now);
+            }
             return;
         }
+        if (type.LifePerUse <= 0) return;
         double share = (local.GetValueOrDefault(Stat.LocalFlaskMinionHealPct)
             + (long)character(Stat.FlaskMinionHealPct)) / 100d;
         if (share <= 0) return;
@@ -77,8 +88,10 @@ public static partial class Game
                 var utility = catalog.UtilityFlaskOf(type);
                 if (utility is not null && stats.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0) continue;
                 var recovery = catalog.FlaskOf(type);
-                if (utility is null && (recovery is not { LifePerUse: > 0 } || !CanUseMinionLifeFlask(minion, GetOwner))) continue;
                 var local = ItemModStats.Local(flask.Item, catalog.Mods);
+                int worms = local.GetValueOrDefault(Stat.LocalNumberOfBloodwormsToSpawnOnFlaskUse);
+                if (utility is null && (recovery is not { LifePerUse: > 0 }
+                    || worms <= 0 && !CanUseMinionLifeFlask(minion, GetOwner))) continue;
                 var cost = FlaskCharges.Of(native, local, GetCharges);
                 if (flask.Item.Charges < cost.ChargesPerUse) continue;
                 bool accepted = false;
@@ -90,6 +103,7 @@ public static partial class Game
                 });
                 if (!accepted || paid is null) continue;
                 spent.Add(paid);
+                QueueWrithingWorms(player, worms, now, minion.Monster.Walk.Position(now));
                 if (utility is not null)
                     ApplyMinionUtilityFlaskLocked(player, minion, paid, type, utility, local, GetOwner, now);
                 else if (recovery is not null)
@@ -164,16 +178,36 @@ public static partial class Game
             long amount = (long)Math.Min(long.MaxValue, Math.Floor(minion.Monster.MaxLife * (double)heal * power / 100));
             RecoverMinionLifeLocked(player, minion, amount);
         }
+        if (local.GetValueOrDefault(Stat.LocalUniqueRemoveLifeAndRegenEsFromRemovedLife) != 0
+            && local.GetValueOrDefault(Stat.LocalUniqueRegenEsFromRemovedLifeDurationMs) is > 0 and var durationMs
+            && minion.Monster.Life > 1)
+        {
+            double durationSeconds = durationMs / 1000d;
+            MinionFlaskShieldRegeneration.GetOrCreateValue(minion).Begin(now, durationSeconds,
+                (minion.Monster.Life - 1) / durationSeconds);
+            minion.Monster.Life = 1;
+            player.Minions.OutputQueue.Add(new([], "minion flask removes life", minion.Id, minion.Monster, PlayerMinions.OutputKind.Life));
+        }
         var effects = minion.UtilityFlasks ??= new();
         if (effects.Of(flask.Id) is { } previous) ClearMinionUtilityFlaskBuffs(player, minion, previous);
         var effect = new UtilityFlasks.Active(flask.Id, flask.X, type.Name, utility, player.NextBuff++,
-            utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds);
+            utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds) { LocalStats = local };
         effects.Start(effect);
         uint duration = Buff.Seconds(seconds);
         player.Area.Buffs.Set(minion.Id, new(utility.BuffRow, player.Id, U68: duration, Tag: effect.Buff));
         if (utility.Extra is { } extra && effect.ExtraBuff is ushort tag)
             player.Area.Buffs.Set(minion.Id, new(extra.BuffRow, player.Id, U68: duration, Tag: tag));
         RefreshMinionFlaskStatsLocked(player, minion, now);
+        UpdateMinionFlaskDespairLocked(player, minion, now);
+        GrantMinionFlaskChargesLocked(player, minion, local, now);
+    }
+
+    static void GrantMinionFlaskChargesLocked(Player player, GolemState.Golem minion,
+        IReadOnlyDictionary<uint, int> local, double now)
+    {
+        foreach (var (stat, charge) in ChargesOnFlaskUse)
+            if (local.GetValueOrDefault(stat) is > 0 and var count)
+                GrantMinionChargeLocked(player, minion, charge, count, now);
     }
 
     static void RefreshMinionFlaskStatsLocked(Player player, GolemState.Golem minion, double now)
@@ -207,9 +241,47 @@ public static partial class Game
             player.Area.Buffs.Clear(minion.Id, extra.BuffRow, player.Id, tag: tag);
     }
 
+    static void UpdateMinionFlaskDespairLocked(Player player, GolemState.Golem minion, double now)
+    {
+        const uint stat = Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXDespairDuringFlaskEffect;
+        var effect = minion.UtilityFlasks?.FirstWithLocalStat(stat, effect => effect.Started <= now && now < effect.Ends);
+        int level = effect?.LocalStats?.GetValueOrDefault(stat) ?? 0;
+        if (level <= 0 || InTown(player))
+        {
+            ClearMinionFlaskDespairLocked(minion, now);
+            return;
+        }
+        var curse = ItemCurseStats(SkillsFor(player), "Despair", level);
+        if (curse.Count == 0) return;
+        var body = minion.Monster;
+        var at = body.Walk.Position(now);
+        int radius = SkillArea.Radius(22, key => key == SkillArea.BaseIncreased
+            ? ActorScale.Saturate((long)body.Effects[key] + body.Effects[Stat.CurseAreaOfEffectPlusPct]
+                + body.Effects[Stat.CurseAuraSkillAreaOfEffectPlusPct]) : body.Effects[key], spell: true);
+        var covered = MinionFlaskDespairTargets.GetOrCreateValue(minion);
+        var current = new HashSet<SpawnedMonster>();
+        foreach (var (_, enemy) in player.Area.MonstersNear(at, radius))
+            if (Dist(at, enemy.Walk.Position(now)) <= radius
+                && ApplyCurseDataLocked(player, enemy, 0, "Despair", curse, now, true, minion.Auras, casterId: minion.Id))
+                current.Add(enemy);
+        foreach (var enemy in covered)
+            if (!current.Contains(enemy)) RemoveEmittedHex(enemy, minion.Id, "Despair", now);
+        covered.Clear();
+        covered.UnionWith(current);
+    }
+
+    static void ClearMinionFlaskDespairLocked(GolemState.Golem minion, double now)
+    {
+        if (!MinionFlaskDespairTargets.TryGetValue(minion, out var covered)) return;
+        foreach (var enemy in covered) RemoveEmittedHex(enemy, minion.Id, "Despair", now);
+        MinionFlaskDespairTargets.Remove(minion);
+    }
+
     static void ClearMinionFlasksLocked(Player player, GolemState.Golem minion, double now)
     {
         EndMinionRecoveryFlasksLocked(player, minion, _ => true);
         EndMinionUtilityFlasksLocked(player, minion, now, all: true);
+        MinionFlaskShieldRegeneration.Remove(minion);
+        ClearMinionFlaskDespairLocked(minion, now);
     }
 }

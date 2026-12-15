@@ -62,6 +62,7 @@ public static class CharacterStats
         public long FortificationRevision { get; init; }
         public int? ArmourWhileMoving { get; init; }
         public int FireOvercapArmourPct { get; init; }
+        public int LightningOvercapManaPct { get; init; }
         public int SpellBlockEnergyShieldIncrease { get; init; }
         public int ArmourAt(bool moving) => moving ? ArmourWhileMoving ?? Armour : Armour;
         // Calculated zero attributes are valid; legacy partial pool records may still need class defaults.
@@ -206,6 +207,7 @@ public static class CharacterStats
         public int EquipmentWardPct { get; init; }
         public decimal WardMorePct { get; init; }
         public int FireOvercapArmourPct { get; init; }
+        public int LightningOvercapManaPct { get; init; }
         public static readonly Bonus None = new();
     }
 
@@ -639,6 +641,7 @@ public static class CharacterStats
             {
                 ArmourWhileMoving = armourWhileMoving,
                 FireOvercapArmourPct = b.FireOvercapArmourPct,
+                LightningOvercapManaPct = b.LightningOvercapManaPct,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
                 LifeBeforeChaosInoculation = b.ChaosInoculation ? ordinaryLife : null,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,

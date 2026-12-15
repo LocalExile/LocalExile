@@ -27,7 +27,9 @@ public static partial class Game
     public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
         SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
         int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, bool cannotCrit = false,
-        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false)
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
+        MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
+        MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default)
     {
         hitCode = 0;
         blocked = false;
@@ -46,7 +48,7 @@ public static partial class Game
         var rolled = MonsterModHit(source, FriendlyHitAgainst(source, attack, target, now).Roll(random), target.Life, target.MaxLife, random, out bool critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit);
-        rolled = default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random);
+        rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
         hitCode = HitCode(mitigated);
         int damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
@@ -69,9 +71,16 @@ public static partial class Game
                     now, allyAt: source.Walk.Position(now), byMinion: true);
             return false;
         }
-        if (ApplyTypedMonsterHitLocked(player, target, damage,
-            MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, ignorePhysicalReduction: ignorePhysicalReduction),
-            allyAt: source.Walk.Position(now)) is not { } hit) return false;
+        var cull = player.Companion?.EntityId == sourceId
+            ? Cull.Of(source.Effects.Stats, null, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
+            : default;
+        int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage,
+            ignorePhysicalReduction: ignorePhysicalReduction);
+        ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
+            ? new(0, now, default, random) : null;
+        if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
+            allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
+            impale: impale) is not { } hit) return false;
         if (hit.StageStarts)
         {
             CommitBossStage(player, targetId, target, now);
@@ -79,8 +88,31 @@ public static partial class Game
         }
         CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
+        {
+            if (ignite.Seconds > 0 && ignite.CanIgnite(rolled))
+                IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false);
+            if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
+                BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
+                    playerOwned: false, physicalHit: true, attackHit: true);
+            if (poison.Seconds > 0
+                && (poison.AllDamageWithWeapon || source.Effects[Stat.AllDamageCanPoison] != 0
+                    || rolled[DamageType.Physical].Min + rolled[DamageType.Chaos].Min > 0)
+                && target.Effects[Stat.CannotBePoisoned] == 0
+                && RandomRolls.Chance(ActorScale.Saturate((long)poison.Chance + poison.WeaponChance
+                    + (critical ? poison.WeaponCriticalChance : 0)
+                    + (rolled[DamageType.Chaos].Min > 0 ? source.Effects[Stat.ChaosDamageChanceToPoisonPct] : 0)), 100, random)
+                && !RandomRolls.Chance(target.Effects[Stat.AvoidPoisonPct], 100, random))
+            {
+                var (min, max) = critical ? (poison.CriticalMin, poison.CriticalMax) : (poison.Min, poison.Max);
+                double dps = min + (Math.Max(min, max) - min) * random.NextDouble();
+                if (ApplyHitPoisonsLocked(target.Poisons, now, dps,
+                    poison.Seconds * MonsterPoisons.SelfDuration(name => target.Effects[name]),
+                    additional: 0, out _, additionalAlways: poison.AdditionalWithWeapon, owner: player))
+                    player.Area.ActivePoisonMonsters.Add(targetId);
+            }
             target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, name => MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
+        }
         return true;
     }
 

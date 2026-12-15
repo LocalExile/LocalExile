@@ -718,12 +718,21 @@ public sealed class ItemDrops
     /// <param name="factors">A mod's factor per card (<see cref="DropWeights.Item"/>) on its published or uniform weight.</param>
     public Drop? Card(Random rng, int level, DropWeights? factors) => Card(rng, level, factors, context: null);
 
-    public Drop? Card(Random rng, int level, DropWeights? factors, DropContext? context)
+    public Drop? Card(Random rng, int level, DropWeights? factors, DropContext? context) =>
+        Card(rng, level, factors, context, requiredTag: null);
+
+    public Drop? Card(Random rng, int level, DropWeights? factors, DropContext? context, string? requiredTag)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill);
         var overlayCards = MatchingOverlays(state.CardOverlays, level, ctx);
-        return PickCategory(state, state.GenericCards, "card", level, rng, factors, overlayCards) is { } picked
+        var pool = state.GenericCards;
+        if (requiredTag is not null)
+        {
+            pool = pool.Where(card => card.Tags.Contains(requiredTag)).ToList();
+            overlayCards = overlayCards.Where(entry => entry.BaseType?.Tags.Contains(requiredTag) == true).ToList();
+        }
+        return PickCategory(state, pool, "card", level, rng, factors, overlayCards) is { } picked
             ? new Drop(ItemCatalog.Create(picked.Type) with { StackSize = ClampStack(picked.Type, picked.StackSize) }, picked.Type)
             : null;
     }

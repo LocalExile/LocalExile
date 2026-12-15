@@ -16,7 +16,9 @@ static partial class Game
             && SameTriggerSource(gem, SupportedSkill(player, source));
         if (!Current() || !gem.RequirementsMet) return;
         string? effect = SkillsFor(player).EffectId(gem.Effect);
-        if (IsDesecrateEffect(effect))
+        if (IsVaalMinion(effect))
+            await ReleaseVaalMinions(player, source, aim, Current);
+        else if (IsDesecrateEffect(effect))
             await Desecrate(player, source, aim, Current, triggered: true);
         else if (GolemData.Find(effect) is { } golem)
             await CastGolem(player, source, golem, aim,

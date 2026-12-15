@@ -137,6 +137,7 @@ public sealed partial class BetrayalEncounter
                     CheckWalls = s.Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }
                 })];
             });
+            if (instance.ContentState.ContainsKey(FailedKey)) BetrayalReceipts.Fail(player);
         }
         Live[] snapshot;
         lock (all)
@@ -311,6 +312,8 @@ public sealed partial class BetrayalEncounter
         else if (!BetrayalPlan.Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
             LeagueFor(player).HardMode, BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;
         if (Members.Count == 0) return;
+        // After a restart a kept instance is populated again. Its mission was fought: Jun holds what is left of it.
+        if (BetrayalReceipts.Hosted(player)) return;
         var board = BetrayalBoard.ForField(player, rng);
         if (board.Roster.Count != BetrayalBoard.Slots) return;
         if ((BetrayalPlan.Pick(board, rng, plannedJob) ?? BetrayalPlan.Pick(board, rng)) is not { } member) return;
@@ -435,6 +438,7 @@ public sealed partial class BetrayalEncounter
             if (ready) AdvanceBoard(player, all);
             if (ready || complete) await Investigation.Progress(player, BetrayalBoard.Load(player));
             await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
+            if (complete) BetrayalReceipts.Settled(player);
         }
         await Investigation.SyncEntry(player);
     }
@@ -607,11 +611,12 @@ public sealed partial class BetrayalEncounter
         {
             // A declined spawn or an interrupted introduction has no actor to finish
             // the job. Let the area runner retire it after this gate is released.
-            if (before == BetrayalRun.Stage.Waiting && !live.Reinforcement
-                && live.Run is { Current: BetrayalRun.Stage.Fight, Member: 0, Plan: { Raid: null, MastermindStage: 0 } })
-                player.Instance.ContentState.TryAdd(FailedKey, NoActor);
+            bool noActor = before == BetrayalRun.Stage.Waiting && !live.Reinforcement
+                && live.Run is { Current: BetrayalRun.Stage.Fight, Member: 0, Plan: { Raid: null, MastermindStage: 0 } };
+            bool firstNoActor = noActor && player.Instance.ContentState.TryAdd(FailedKey, NoActor);
             if (saveStep || before != live.Run.Current || callout != live.Callout) Persist(player, live);
             live.Gate.Release();
+            if (noActor) BetrayalReceipts.Fail(player, markHosted: firstNoActor);
         }
     }
 
@@ -720,7 +725,7 @@ public sealed partial class BetrayalEncounter
             }
             catch when (!live.Reinforcement && plan.Raid == null)
             {
-                instance.ContentState.TryAdd(FailedKey, NoActor);
+                MarkFailed(player, NoActor, markHosted: true);
                 throw;
             }
             if (run.Member != 0)
@@ -916,7 +921,11 @@ public sealed partial class BetrayalEncounter
         if (cleared && plan.Job == Job.Fortification) await ClearFort(player);
         if (cleared && plan.Raid == null && plan.Job == Job.Research && all[0].Run.Research != null)
             await ClearResearchHud(player);
-        if (cleared && Owner(player) is { } owner) AdvanceBoard(owner, all);
+        if (cleared && !instance.ContentState.ContainsKey(FailedKey))
+        {
+            if (Owner(player) is { } owner) AdvanceBoard(owner, all);
+            else if (all.All(l => l.Run.Plan.Raid == null)) BetrayalReceipts.MarkHosted(player);
+        }
         if ((plan.Raid == null || !live.Reinforcement) && (run.Choice == 0 || !player.Area.Objects.Has(run.Choice)))
         {
             // A direct create may be retained even if the write subsequently failed.
@@ -992,9 +1001,15 @@ public sealed partial class BetrayalEncounter
                     await SetQuestFlags(member, [ChoicesReadyFlag]);
             if (Owner(player) is { } leader)
             {
+                // Every defender is down: save the turn now, so the choices outlive this Gateway.
+                if (AllOf(player) is var all && all.All(Settled) && !player.Instance.ContentState.ContainsKey(FailedKey))
+                    AdvanceBoard(leader, all);
                 await MissionTracker(leader, plan, true, true, false);
                 await Investigation.Progress(leader, BetrayalBoard.Load(leader));
             }
+            else if (AllOf(player) is var all && all.All(Settled) && all.All(l => l.Run.Plan.Raid == null)
+                && !player.Instance.ContentState.ContainsKey(FailedKey))
+                BetrayalReceipts.MarkHosted(player);
             var readyLine = plan.Job switch
             {
                 Job.Research => JunChoicesLabAudio,
@@ -1092,8 +1107,14 @@ public sealed partial class BetrayalEncounter
                 break;
             case BetrayalRun.Due.Reward or BetrayalRun.Due.Unique or BetrayalRun.Due.Currency
                 or BetrayalRun.Due.Map or BetrayalRun.Due.Scarabs:
-                await BetrayalRewards.Drop(Owner(player) ?? player, run, 1, reward: due);
+            {
+                var dropper = Owner(player) ?? player;
+                if (!GameEvents.AllowsLoot(dropper)) break;
+                BetrayalReceipts.DropDelivered(player, run.Plan.Member.Row, due);
+                var placed = BetrayalRewards.Place(dropper, run, 1, fromChest: false, reward: due);
+                if (placed.Count > 0) await BetrayalRewards.Present(dropper, placed);
                 break;
+            }
             case BetrayalRun.Due.Leave:
                 await Leave(player, live);
                 break;
@@ -1107,15 +1128,34 @@ public sealed partial class BetrayalEncounter
         if (all.Any(l => l.Run.Plan.Raid != null)) return;
         var state = owner.Instance.ContentState;
         const string turn = "Betrayal.interrogation.turn";
-        if (state.ContainsKey(turn)) return;
+        if (state.ContainsKey(turn) || state.ContainsKey(FailedKey)) return;
         var text = state.GetValueOrDefault("Betrayal.interrogation.pending", "{}");
         // Before the term was saved, existing instances held a list of rows, all with Started = 0.
         var pending = text.StartsWith('[') ? (JsonSerializer.Deserialize<int[]>(text) ?? []).ToDictionary(r => r, _ => 0)
             : JsonSerializer.Deserialize<Dictionary<int, int>>(text) ?? [];
-        BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b =>
-            BetrayalBoard.ClaimProgress(owner, turn) && b.Advance(pending,
-                all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row)));
+        // The turn, hosted marker, and receipt flush in one transaction: neither survives a restart alone.
+        Saves.Atomically(() =>
+        {
+            if (state.ContainsKey(FailedKey)) return;
+            if (!BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b =>
+                BetrayalBoard.ClaimProgress(owner, turn) && b.Advance(pending,
+                    all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row)))) return;
+            BetrayalReceipts.Record(owner, all[0].Run.Level, all[0].Run.Plan.Job,
+                [.. all.Where(l => l.Run.Member != 0 && l.Run.Current == BetrayalRun.Stage.Defeated
+                    && l.Run.Plan.MastermindStage == 0).Select(l => l.Run.Plan.Member.Row)]);
+            BetrayalReceipts.Saved(owner);
+        });
     }
+
+    // ClientStrings 4418–4422 distinguish single uniques/maps from bundles of currency, veils and scarabs.
+    internal static (BetrayalRun.Due Reward, int Count) Bargain(Choice choice, int additional) => (choice switch
+    {
+        Choice.UniqueItem => BetrayalRun.Due.Unique,
+        Choice.Currency => BetrayalRun.Due.Currency,
+        Choice.Map => BetrayalRun.Due.Map,
+        Choice.Scarabs => BetrayalRun.Due.Scarabs,
+        _ => BetrayalRun.Due.Reward,
+    }, (choice is Choice.UniqueItem or Choice.Map ? 1 : 2) * (1 + Math.Clamp(additional, 0, 10)));
 
     // Confirmation can stay on screen across a module reload. Bind the displayed offer to the
     // connection and its MakeChoice id, not the transient Live wrapper reconstructed on reload.
@@ -1125,6 +1165,7 @@ public sealed partial class BetrayalEncounter
     internal Task CancelInteractions(Player player)
     {
         player.Instance?.ContentState.TryRemove(OfferKey(player), out _);
+        BetrayalReceipts.Forget(player);
         return player.Layout.Id == MastermindArea ? ClearRitual(player) : Task.CompletedTask;
     }
 
@@ -1195,11 +1236,14 @@ public sealed partial class BetrayalEncounter
             {
                 // Another area already imprisoned or replaced this member. Retire the old
                 // interaction without paying out, advancing turns again or changing the new roster.
+                BetrayalReceipts.Commit(player, row);
+                BetrayalReceipts.Saved(player);
                 if (run.Choose(Departure.Release, now)) await Choose(player, live, Departure.Release);
                 return true;
             }
             if (offer == null || !await Investigation.Show(player, board) || !Current(player)
                 || player.PlayerLife == 0 || !PlayerActionCurrent(player, action)) return true;
+            BetrayalReceipts.Forget(player);
             player.Instance.ContentState[OfferKey(player)] = JsonSerializer.Serialize(new Pending(run.Choice, offer), Json);
             await Send(player, Investigation.ChoicePacket(offer), $"0x0248 Syndicate member {row} offers {offer.Action}");
         }
@@ -1215,6 +1259,7 @@ public sealed partial class BetrayalEncounter
 
     public async Task<bool> Reply(Player player, byte[] bytes)
     {
+        if (await BetrayalReceipts.Reply(player, bytes)) return true;
         string key = OfferKey(player);
         if (player.Instance?.ContentState is not { } state || !state.TryGetValue(key, out string? saved)
             || JsonSerializer.Deserialize<Pending>(saved, Json) is not { ChoiceId: > 0 } pending
@@ -1245,9 +1290,28 @@ public sealed partial class BetrayalEncounter
                     return true;
                 }
             }
-            else if (!BetrayalBoard.RecordProgress(player, run.Level, Job.Unassigned, board =>
-                board.Apply(pending.Offer, choice, id => mods?.Get(id) ?? 0,
-                    new Random(unchecked((int)player.Seed ^ pending.Offer.Row * 7919))))) return true;
+            else
+            {
+                BetrayalReceipts.PendingDrop? drop = null;
+                if (choice is >= Choice.UniqueItem and <= Choice.Scarabs)
+                {
+                    var (reward, count) = Bargain(choice, mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0);
+                    drop = new(pending.Offer.Row, reward, count, run.Level,
+                        Math.Clamp(mods?.Get(Stat.MapBetrayalPctChanceVeiledItemsToDropWithFracturedVeiledMod) ?? 0, 0, 100));
+                }
+                // The choice leaves the receipt in the save that applies it, so a restart cannot offer it twice.
+                bool applied = Saves.Atomically(() =>
+                {
+                    if (!BetrayalBoard.RecordProgress(player, run.Level, Job.Unassigned, board =>
+                        board.Apply(pending.Offer, choice, id => mods?.Get(id) ?? 0,
+                            new Random(unchecked((int)player.Seed ^ pending.Offer.Row * 7919))))) return false;
+                    BetrayalReceipts.Commit(player, drop, choice == Choice.RemoveOther
+                        ? [pending.Offer.Row, pending.Offer.Other] : [pending.Offer.Row]);
+                    BetrayalReceipts.Saved(player);
+                    return true;
+                });
+                if (!applied) return true;
+            }
             var departure = (Departure)ClientTables.Table("BetrayalChoiceActions")[(int)choice].Int("BetrayalChoicesKey");
             if (run.Choose(departure, AreaTime(player)))
             {
@@ -1256,17 +1320,7 @@ public sealed partial class BetrayalEncounter
                 // member's departure, so the client gets them after resuming. The run snapshot keeps the timers.
                 if (choice is >= Choice.UniqueItem and <= Choice.Scarabs)
                 {
-                    var reward = choice switch
-                    {
-                        Choice.UniqueItem => BetrayalRun.Due.Unique,
-                        Choice.Currency => BetrayalRun.Due.Currency,
-                        Choice.Map => BetrayalRun.Due.Map,
-                        Choice.Scarabs => BetrayalRun.Due.Scarabs,
-                        _ => BetrayalRun.Due.Reward,
-                    };
-                    // ClientStrings 4418–4422 distinguish single uniques/maps from bundles of currency, veils and scarabs.
-                    int bundle = choice is Choice.UniqueItem or Choice.Map ? 1 : 2;
-                    int count = bundle * (1 + Math.Clamp(mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0, 0, 10));
+                    var (reward, count) = Bargain(choice, mods?.Get(Stat.MapBetrayalItemRewardsDropXAdditionalTimes) ?? 0);
                     for (int i = 0; i < count; i++) run.After(1, reward);
                 }
                 if (run.Plan.Raid != null)
@@ -1393,7 +1447,11 @@ public sealed partial class BetrayalEncounter
         if (MissionComplete(AllOf(player)))
         {
             var owner = Owner(player);
-            if (owner != null) await MissionTracker(owner, plan, true, false, true);
+            if (owner != null)
+            {
+                await MissionTracker(owner, plan, true, false, true);
+                BetrayalReceipts.Settled(owner);
+            }
             foreach (var member in Clients(player))
             {
                 if (member != owner)

@@ -37,6 +37,16 @@ public static partial class Game
         channel.Skill == player.ChannelSkill && channel.Generation == player.ChannelGeneration
             && channel.Action == player.ActionCount && channel.Interruption == player.ActionInterruptionGeneration;
 
+    static (int Attack, int Cast, int Move) DeathWishMinionSpeeds(Player player, uint id)
+    {
+        if (!DeathWishChannels.TryGetValue(player, out var channel) || channel.Epoch != player.ProjectileEpoch
+            || !DeathWishCurrent(player, channel) || !channel.MarkedSet.Contains(id)) return default;
+        var stats = channel.Source.Stats;
+        return (stats.GetValueOrDefault(Stat.DeathWishAttackSpeedPlusPct),
+            stats.GetValueOrDefault(Stat.DeathWishCastSpeedPlusPct),
+            stats.GetValueOrDefault(Stat.DeathWishMovementSpeedPlusPct));
+    }
+
     static bool SelectNextDeathWishMinionLocked(Player player, DeathWishChannel channel, double now)
     {
         if (channel.Stages >= channel.Maximum) return false;

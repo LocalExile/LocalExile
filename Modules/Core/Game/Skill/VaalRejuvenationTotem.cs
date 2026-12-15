@@ -141,6 +141,22 @@ public static partial class Game
             ? (player, own) : external;
     }
 
+    public static double CompanionLifeRegeneration(Player owner, SpawnedMonster companion, double now)
+    {
+        var at = companion.Walk.Position(now);
+        int strongest = 0;
+        foreach (var ally in AreaPlayers(owner))
+        {
+            if (ally.Closed || ally.LeavingArea || !ally.FlaskGrounds.Any) continue;
+            double time = AreaTime(ally);
+            foreach (var ground in ally.FlaskGrounds.Grounds)
+                if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && time < ground.Ends
+                    && (ground.SourceAlive?.Invoke(time) ?? true) && ground.Covers(at))
+                    strongest = Math.Max(strongest, ground.LifeRegenerationPerMinutePct);
+        }
+        return RejuvenationMinionRegeneration(owner, companion, now) + companion.MaxLife * (double)strongest / 6000;
+    }
+
     static double RejuvenationMinionRegeneration(Player owner, SpawnedMonster minion, double now)
     {
         return RejuvenationTotemAt(owner, minion.Walk.Position(now), preferRegeneration: true) is { } source

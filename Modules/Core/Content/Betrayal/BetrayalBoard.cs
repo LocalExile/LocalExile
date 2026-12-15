@@ -179,6 +179,10 @@ internal sealed partial class BetrayalBoard
     }
 
     public static bool RecordProgress(Player owner, int level, Job completed, Func<BetrayalBoard, bool> apply) =>
+        RecordProgress(CharacterName(owner), level, completed, job => ClaimProgress(owner, $"Betrayal.progress.{job}"), apply);
+
+    // claim: once per division and area. A recovered choice has no area left to hold the claim.
+    public static bool RecordProgress(string owner, int level, Job completed, Func<Job, bool> claim, Func<BetrayalBoard, bool> apply) =>
         Change(owner, b =>
         {
             var previous = new Dictionary<Job, int>(b.Intelligence);
@@ -189,7 +193,7 @@ internal sealed partial class BetrayalBoard
             {
                 int before = previous.GetValueOrDefault(job);
                 if (before >= 100 || (job != completed && b.Intelligence.GetValueOrDefault(job) <= before)
-                    || !ClaimProgress(owner, $"Betrayal.progress.{job}")) continue;
+                    || !claim(job)) continue;
                 var p = b.Areas.GetValueOrDefault(job) ?? new(0, 0, 0);
                 b.Areas[job] = new(Math.Max(level, p.Highest), p.Total + level, p.Count + 1);
             }

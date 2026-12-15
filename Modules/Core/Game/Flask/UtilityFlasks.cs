@@ -95,7 +95,7 @@ public static partial class Game
             if (type.Id == "Metadata/Items/Flasks/FlaskUtility6"
                 && Get(Stat.QuicksilverFlasksApplyToNearbyAllies) != 0)
                 ShareQuicksilverFlaskLocked(player, flask, type, utility, local, Get, now);
-            QueueMapFlaskMeteor(player, now);
+            QueueMapFlaskMeteor(player, now, Get(Stat.CreateEnemyMeteorDaemonOnFlaskUsePctChance));
             TriggerTauntingContraptionOnFlaskUseLocked(player, now);
             if (local.GetValueOrDefault(Stat.LocalFlaskInflictFireColdLightningExposureOnNearbyEnemiesOnUse) != 0)
                 ExposeNearbyFlaskEnemiesLocked(player, now, Get);
