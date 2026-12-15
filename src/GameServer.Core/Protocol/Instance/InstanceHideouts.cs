@@ -22,7 +22,7 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
     /// <summary>Base-data script variables available before the object's animation and state callbacks run.</summary>
     public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "HideoutDoodad", "StateMachine", "MinimapIcon", "ItemDisplayCase",
-        "Functions", "ControlZone", "TriggerableBlockage"];
+        "Functions", "ControlZone", "TriggerableBlockage", "Brackets"];
 
     public static bool CanSerialize(IReadOnlyList<string> components) => components.All(Supported.Contains);
 
@@ -47,7 +47,7 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
                 case "MinimapIcon": w.U8(0); break;
                 case "TriggerableBlockage": w.U8(0); break;                       // not blocked (QuestObject's form)
                 case "ItemDisplayCase": (DisplayCase ?? ItemDisplayCaseData.Empty).Write(w); break;
-                // BaseEvents is server-only, Functions and ControlZone carry no data: nothing on the wire.
+                // BaseEvents is server-only; Functions, ControlZone and Brackets (slot 17 0x1400f1180: ret) carry no wire data.
             }
         w.U8(0);                                                                    // tasks
         return w.ToArray();

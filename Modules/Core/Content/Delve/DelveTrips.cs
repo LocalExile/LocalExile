@@ -192,9 +192,8 @@ public sealed partial class DelveModule
         async Task PlaceLamp(double along)
         {
             var at = trip.At(along).At;
-            uint lamp;
-            if (along >= trip.Length - .001) { lamp = state.Crawler + 7; state.DestinationLight = lamp; }
-            else lamp = player.TakeObjectId();
+            uint lamp = player.TakeObjectId();
+            if (along >= trip.Length - .001) state.DestinationLight = lamp;
             await global::Game.SendWorldCreate(player, lamp, InstanceEntities.CreateObject(lamp,
                 InstanceEntities.ObjectTypeHash(DelveTrailLightObject.MetadataPath),
                 new DelveTrailLightObject(at.X, at.Y, previousLamp).Blob()), $"Delve trail lamp {lamp} at {at}, link {previousLamp}", valid);
@@ -442,8 +441,9 @@ public sealed partial class DelveModule
             var ground = new WorldItemObject(position.X, position.Y, drops[i].Item);
             groundItems.Add((player.Instance.Ground.Add(ground, player), ground));
         }
-        await global::Game.SendWorldRecord(player, state.Crawler + 4, InstanceEntities.TransitionableUpdate(state.Crawler + 4, 3, 2),
-            "Activate completed Delve checkpoint", valid);
+        if (state.EndCheckpoint != 0)
+            await global::Game.SendWorldRecord(player, state.EndCheckpoint, InstanceEntities.TransitionableUpdate(state.EndCheckpoint, 3, 2),
+                "Activate completed Delve checkpoint", valid);
         // The roaming native type has no Targetable. Once parked, give the same cart its stationary chart interaction.
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
         await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), roaming: false);

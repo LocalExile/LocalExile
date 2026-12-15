@@ -731,6 +731,10 @@ static class PortalsFeature
 
     static void NoteMapDeviceWindow(Player player, uint deviceId, int x, int y)
     {
+        player.StashOpen = false;
+        player.GuildStashOpen = false;
+        player.TradeStashOpen = false;
+        player.BenchOpen = false;
         player.ModuleWindow = MapDeviceWindowOwner;
         player.ModuleWindowAnchor = (MapDeviceWindowOwner, x, y);
         var state = MapDeviceWindows.GetValue(player, _ => new MapDeviceWindow());
@@ -751,14 +755,20 @@ static class PortalsFeature
 
     // C→S 0x00e6: the map device window's selection (u16 BE area HASH16, u8 slot/option, u8 mode 0x0d). Client-side
     // selection only; validate against the currently admitted map device window in this area and never persist or open a run.
+    // Note: HideoutMapDeviceUi closes locally on Escape without a C→S close packet (unlike Crafting Bench 0x02b1), so the
+    // server clears this window on activation, walk-away, device replacement, opening another window, death or area exit.
     internal static Task SelectMapDeviceOption(Player player, InstanceMapDevice.SelectOption selection)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return Task.CompletedTask;
+        var here = player.Walk.Position(AreaTime(player));
+        int closeRange = InteractionCloseRange(0);
         bool open = player.ModuleWindow == MapDeviceWindowOwner
             && MapDeviceWindows.TryGetValue(player, out var state)
             && ReferenceEquals(state.Area, player.Area)
             && state.Instance == player.InstanceNumber
-            && MapDeviceHere(player) is { } device && device.Id == state.DeviceId;
+            && MapDeviceHere(player) is { } device && device.Id == state.DeviceId
+            && (long)(here.X - device.X) * (here.X - device.X) + (long)(here.Y - device.Y) * (here.Y - device.Y)
+                <= (long)closeRange * closeRange;
         if (!open)
         {
             ClearMapDeviceWindow(player);

@@ -213,8 +213,12 @@ through one handler (`ItemMoves.MoveToMapDevice`), which takes the direction fro
 
 **Selection** is **C→S 0x00e6** (6 bytes, writer `0x141f9f1f0`, sender `0x14216e480`): u16 BE area HASH16 (the open
 device's +0x7b), u8 slot/option (0xff when none), u8 mode (0x0d Map1). It is client-side selection only; the Gateway
-accepts it only while the map device window it opened is still open in this area and the area is a known map/WorldAreas
-hash, logs it, and never persists or activates a run (that is 0x00e7 / 0x00d8).
+accepts it only while the map device window it opened is still open in this area (within interaction range) and the area
+is a known map/WorldAreas hash, logs it, and never persists or activates a run (that is 0x00e7 / 0x00d8). Note that
+`HideoutMapDeviceUi` closes locally on Escape without a C→S close packet (unlike Crafting Bench `0x02b1`), so the server
+clears the window on activation, walk-away, device replacement, opening another window, death, or area exit. `HideoutObject`
+also accepts the zero-byte `Brackets` component (slot 17 `0x1400f1180: ret`) used by `TreeMapDevice`, `DeliriumMapDevice`,
+and `VaalSerpentGodMapDevice`.
 
 **HideoutRules** is `Rulesets.dat` row `17` (`0x11`), present in every hideout's initial 0x001d list. Its S→C 0x02c9
 mode 0 payload is `u8 0, u16 LE HideoutDoodads._row, u32 LE entityId` (reader `0x1416955b0`); the 3.29 consumer
