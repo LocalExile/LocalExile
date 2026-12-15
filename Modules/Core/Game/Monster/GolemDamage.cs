@@ -285,6 +285,11 @@ public static partial class Game
             if (!reflectedPhysical && !partialBlock) GolemWhenHitLocked(player, g, source, now);
             if (source.Hostile && !reflectedPhysical && !partialBlock)
                 GuardianChargesWhenHitLocked(player, g, critical: false, now, random);
+            if (actorSource && !reflectedPhysical
+                && effects[Stat.CurseOnBlockLevel5Vulnerability] is > 0 and var vulnerabilityLevel
+                && source is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+                ApplyItemCurseLocked(player, source, "Vulnerability", vulnerabilityLevel, now, effects.Stats, casterId: g.Id);
             if (!reflectedPhysical && effects[Stat.ScorchEnemiesInCloseRangeOnBlock] != 0)
             {
                 var position = m.Walk.Position(now);

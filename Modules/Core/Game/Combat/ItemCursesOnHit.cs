@@ -184,13 +184,13 @@ public static partial class Game
     }
 
     static void ApplyItemCurseLocked(Player player, SpawnedMonster target, string effect, int level, double now,
-        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false, int addedEffect = 0)
+        IReadOnlyDictionary<uint, int> stats, bool ignoresLimit = false, int addedEffect = 0, uint? casterId = null)
     {
         if (level <= 0) return;
-        if (target.HasCurses && target.Curses.FindApplication(player.Id, effect, ignoresLimit) is { } held
+        if (target.HasCurses && target.Curses.FindApplication(casterId ?? player.Id, effect, ignoresLimit) is { } held
             && addedEffect == 0 && now < held.Until && now - held.Applied < 1) return;
         var curse = ItemCurseStats(SkillsFor(player), effect, level);
-        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, addedEffect: addedEffect, ignoresLimit: ignoresLimit);
+        if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, stats, addedEffect: addedEffect, casterId: casterId, ignoresLimit: ignoresLimit);
     }
 
     static IReadOnlyDictionary<uint, int> ItemCurseStats(SkillCatalog skills, string effect, int level) =>
