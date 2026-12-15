@@ -677,7 +677,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 TargetedHits(p, target, strikes);
             if (result != ProjectileHitResult.Hit) splitBonus = 0;
             bool needsNearby = (!p.Profile.CannotSplit && (p.Split > 0 || splitBonus > 0)) || (!p.Profile.CannotChain && p.Chain > 0);
-            if (Continue(p, needsNearby ? world.Actors(Now, Now) : [], splitBonus, targetPierces, target.Key))
+            if (Continue(p, needsNearby ? world.Actors(Now, Now) : [], splitBonus, targetPierces, target))
             {
                 if (p.Profile.EndEmission is { EmitOnContinueContact: true } emission)
                     EmitAfterEnd(p, emission, emission.ExcludeImpactTarget ? target.Key : null);
@@ -686,7 +686,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             End(p, ProjectileEndReason.Enemy, victim: target.Key, hitTarget: result == ProjectileHitResult.Hit ? target.Key : null);
         }
         else if (c.End == ProjectileEndReason.Fork)
-            ForkProjectiles(p);
+            ForkProjectiles(p, p.Direction);
         else if (c.End == ProjectileEndReason.Terrain && p.Legs is { } blockedLegs && p.Phase == 0
             && blockedLegs.NextTurn(p.Position + c.Normal * .001, blocked: true) is { } blockedTurn)
         {
@@ -725,6 +725,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
                 p.TerrainLeg = null;
                 p.Position += c.Normal * .001;
+                p.SegmentOrigin = p.Position;
                 p.Direction = (chainTarget.Position(Now) - p.Position).Unit;
                 p.Remaining = p.Profile.Range;
                 Publish(ProjectileEventKind.Redirect, p);
@@ -733,6 +734,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             {
                 p.TerrainBounces--;
                 p.TerrainLeg = null;
+                p.SegmentOrigin = p.Position;
                 p.Direction = (p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal))).Unit;
                 p.Position += c.Normal * .001;
                 Publish(ProjectileEventKind.Redirect, p);
@@ -767,6 +769,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (p.Profile.TerrainSteps is not null) p.TerrainLeg = (p.Position, leg.Target);
         var delta = leg.Target - p.Position;
         double length = delta.Length;
+        p.SegmentOrigin = p.Position;
         if (length > 0) p.Direction = delta.Unit;
         p.Speed = leg.Speed; p.Remaining = length; p.LegLeashed = false;
         if (p.Profile.LegLeash > 0 && (leg.Target - p.LegStart).Length >= p.Profile.LegLeash)
@@ -819,8 +822,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     static ProjectileHitRule DirectHitRule(ProjectileEntity p) =>
         p.Phase > 0 ? p.Profile.ReturnHitRule ?? p.Profile.HitRule : p.Profile.HitRule;
 
-    bool Continue(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, int splitBonus, bool targetPierces, ProjectileActorKey victim)
+    bool Continue(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, int splitBonus, bool targetPierces, ProjectileActor target)
     {
+        var victim = target.Key;
         var profile = p.Profile;
         if (profile.StopOnEnemy) return false;
         // Explicit contact budgets limit actor attempts, never the remaining flight.
@@ -842,7 +846,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         if (!profile.CannotFork && p.Fork > 0)
         {
-            ForkProjectiles(p);
+            var axis = target.Position(Now) - p.SegmentOrigin;
+            ForkProjectiles(p, axis.Length > 0 ? axis.Unit : p.Direction);
             return true;
         }
         if (!profile.CannotChain && p.Chain > 0
@@ -852,6 +857,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.CompletedChains++;
             if (p.SharedChainTargets is { } shared) shared.Reservations[p.Id] = next.Key;
             if (p.Profile.PierceAllAfterChain && !p.Profile.CannotPierce) p.Pierce = -1;
+            p.SegmentOrigin = p.Position;
             p.Direction = (next.Position(Now) - p.Position).Unit;
             // A chain jump starts a new movement instance, so its 15 m cap is fresh; Distance stays total for Far Shot.
             p.Remaining = p.Profile.Range;
@@ -915,15 +921,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         return true;
     }
 
-    void ForkProjectiles(ProjectileEntity p)
+    void ForkProjectiles(ProjectileEntity p, ProjectileVector axis)
     {
         var profile = p.Profile;
         p.Fork--;
         // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
         if (profile.ForkExtraProjectileChancePercent > 0 && p.Random.Next(100) < profile.ForkExtraProjectileChancePercent)
-            ContinueChild(p, p.Direction);
-        ContinueChild(p, p.Direction.Rotate(profile.ForkAngleRadians));
-        ContinueChild(p, p.Direction.Rotate(-profile.ForkAngleRadians));
+            ContinueChild(p, axis);
+        ContinueChild(p, axis.Rotate(profile.ForkAngleRadians));
+        ContinueChild(p, axis.Rotate(-profile.ForkAngleRadians));
         End(p, ProjectileEndReason.Fork, allowReturn: false);
     }
 
@@ -944,6 +950,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Phase = 1; p.Contacts.Clear();
             if (p.Profile.ExcludeTurnaroundTarget) p.TurnaroundTarget = victim;
             var delta = destination - p.Position;
+            p.SegmentOrigin = p.Position;
             p.Direction = delta.Unit; p.Remaining = Math.Max(.001, delta.Length + p.Profile.ReturnOvershoot);
             p.Speed *= p.Profile.ReturnSpeedMultiplier;
             Publish(ProjectileEventKind.Redirect, p);
@@ -958,6 +965,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         if (reason == ProjectileEndReason.Landing && p.GroundChains > 0)
         {
+            p.SegmentOrigin = p.Position;
             p.GroundChains--;
             p.GroundBounces++;
             p.CompletedChains++;

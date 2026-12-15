@@ -390,7 +390,7 @@ public sealed class ProjectileEntity
         ProjectileVector position, ProjectileVector direction, long at)
     {
         Id = id; UseId = useId; EmissionId = emissionId; ParentId = parent; Use = use;
-        Position = position; Direction = direction.Unit; CreatedAt = at;
+        SegmentOrigin = Position = position; Direction = direction.Unit; CreatedAt = at;
         Remaining = use.Profile.Range; Pierce = use.Profile.Pierce;
         Fork = use.Profile.Fork; Chain = use.Profile.Chain; Split = use.Profile.Split;
         TerrainBounces = use.Profile.TerrainBounces;
@@ -412,6 +412,7 @@ public sealed class ProjectileEntity
     public bool ContinuesFlight { get; internal init; }
     public ProjectileUse Use { get; }
     public ProjectileProfile Profile => Use.Profile;
+    internal ProjectileVector SegmentOrigin { get; set; }
     public ProjectileVector Position { get; internal set; }
     public ProjectileVector Direction { get; internal set; }
     public long CreatedAt { get; }
