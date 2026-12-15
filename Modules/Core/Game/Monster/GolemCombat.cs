@@ -1244,6 +1244,8 @@ public static partial class Game
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
         if (!critical) g.LastNonCriticalHitAt = now;
+        else if (!a.Attack.Secondary && effects[Stat.OnslaughtOnCritDurationMs] is > 0 and var onslaught)
+            GainMinionOnslaughtLocked(player, g, now, onslaught / 1000d);
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
         if (!a.Attack.Secondary)
             MinionUnholyMightOnSpellHitLocked(player, g, a.Attack.Spell,
