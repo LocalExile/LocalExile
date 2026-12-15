@@ -471,6 +471,7 @@ public static partial class Game
         }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
+            selfCriticalReduction: () => SelfCriticalReduction(stat => m.Effects[stat]),
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
             baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
