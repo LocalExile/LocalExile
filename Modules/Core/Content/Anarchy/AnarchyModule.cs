@@ -127,7 +127,7 @@ public sealed class AnarchyModule : IModule
             {
                 var spot = n == 0 ? at : (at.X + 5, at.Y);
                 if (await SpawnExile(module, player, area.Level, spot, stats, rng, used, isExceptional && n == 0, placed, "wild",
-                    giant: isGiant && n == 0) is null) return;
+                    giant: isGiant && n == 0, bulk: true) is null) return;
             }
         }
         await GuardBosses(module, player, area.Level, stats, rng, used, placed);
@@ -152,7 +152,7 @@ public sealed class AnarchyModule : IModule
             if (!guarded && !accompanied) continue;
             foreach (var offset in new[] { (-6, 3), (6, 3) })
                 if (await SpawnExile(module, player, level, (boss.X + offset.Item1, boss.Y + offset.Item2), stats, rng, used, false, placed,
-                    guarded ? "map boss bodyguard" : "with the map boss", bodyguard: guarded) is null) return;
+                    guarded ? "map boss bodyguard" : "with the map boss", bodyguard: guarded, bulk: true) is null) return;
         }
     }
 
@@ -160,7 +160,7 @@ public sealed class AnarchyModule : IModule
     /// spawn here (the caller places no more).</summary>
     static async Task<uint?> SpawnExile(IModuleContext module, Player player, byte level, (int X, int Y) at,
         Dictionary<uint, int> stats, Random rng, List<string> used, bool exceptional, Placed placed, string kind, bool bodyguard = false,
-        bool giant = false, bool aggro = false, InstanceState? guardInstance = null)
+        bool giant = false, bool aggro = false, InstanceState? guardInstance = null, bool bulk = false)
     {
         int S(uint name) => stats.GetValueOrDefault(name);
         bool anyLevel = S(Stat.MapOverrideRogueExileMinLevel) > 0;
@@ -204,7 +204,7 @@ public sealed class AnarchyModule : IModule
             lock (placed) placed.Exiles[id] = new(id, exile.Id, exceptional, special);
         }
         uint id = await SpawnMonster(player, exile, level, MonsterRarity.Unique, at.X, at.Y,
-            log: true, alone: true, extraMods: mods, extraStats: extraStats,
+            log: true, alone: true, extraMods: mods, extraStats: extraStats, bulk: bulk,
             owned: aggro || guardInstance is not null ? (spawnedId, monster) =>
             {
                 if (aggro) monster.Aggro = true;
