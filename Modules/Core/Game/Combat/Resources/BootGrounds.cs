@@ -251,7 +251,7 @@ public static partial class Game
                     if (AlternateImmune(ailment, Target)) continue;
                     int magnitude = (int)Math.Min(ailment.Cap,
                         Math.Floor(ailment.WithoutHit * ground.SourceEffect * AlternateEffectOnSelf(ailment, Target)));
-                    monster.RuleAilments.Hold((int)ailment.Kind, ground.Object, now, ground.Until, magnitude);
+                    monster.RuleAilments.Hold((int)ailment.Kind, ground.Object, now, ground.Until, magnitude, ground.Owner);
                 }
                 else if (ground.ShockStats is { } shockStats)
                     monster.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource,
