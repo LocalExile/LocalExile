@@ -535,6 +535,17 @@ public static partial class Game
             chaosDamage = Math.Max(0, chaosDamage - (absorbed - fromNonChaos));
             finalDamage = nonChaosDamage + chaosDamage;
         }
+        if (comp.IsPermanent && source.Hostile && finalDamage > 0)
+        {
+            var at = m.Walk.Position(now);
+            if (finalDamage > 0)
+            {
+                int remaining = AbsorbFrostShield(player, at, source.Walk.Position(now), finalDamage, now);
+                chaosDamage = (int)((long)chaosDamage * remaining / finalDamage);
+                nonChaosDamage = remaining - chaosDamage;
+                finalDamage = remaining;
+            }
+        }
         if (finalDamage > 0)
         {
             bool chaosBypasses = m.Effects[Stat.KeystoneChaosInoculation] == 0
