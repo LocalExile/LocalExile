@@ -1061,7 +1061,7 @@ public static partial class Game
         var effects = g.Monster.Mods.Effects;
         blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats,
             attacker: null, projectile: projectile);
-        double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a);
+        double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a, now);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
         double doedre = currentPlayer.TryGetValue(Stat.DoedreAuraDamagePlusPctFinal, out int penalty)
             ? Math.Max(0, 1 + penalty / 100d) : DoedreSewers.MinionDamageFactor(player);
