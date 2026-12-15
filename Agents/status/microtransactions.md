@@ -88,11 +88,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Portal slot's two "random effect" choices give each portal a random effect; the panel's own display of the
   choice was not checked ([23](../docs/protocol/23-microtransactions.md) §4).
 - Cosmetics whose stat the client reads only as a derived stat: the morphs (goblins, skeleton, Lunar and Wuzhiqi
-  seen), the charge skins (seen) and the choices of art (surge, hit effect, ailment, mine and ring art, chest
-  effects, floating: sent, not seen on screen): [23](../docs/protocol/23-microtransactions.md) §3 and §4.
+  seen), the charge skins (seen) and the choices of art (surge, hit effect, ailment, mine and ring art, the
+  phasing ring, chest effects, floating: sent, not seen on screen):
+  [23](../docs/protocol/23-microtransactions.md) §3 and §4.
 
 ## Not working yet
 
-- The phasing ring, the summoning rings' surges, and every cosmetic that counts kills, hits, blocks or skills used:
-  [23](../docs/protocol/23-microtransactions.md) §4.
+- Every cosmetic that counts kills, hits, blocks or skills used: [23](../docs/protocol/23-microtransactions.md) §4.
 - The Ashbringer Wyvern, polymorph wand and pet morphs: [23](../docs/protocol/23-microtransactions.md) §4.
