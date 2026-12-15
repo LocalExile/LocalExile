@@ -2716,6 +2716,14 @@ public static partial class Game
             (int)RawAccuracy(PlayerAccuracyModifiers.BootsMore), blindLess: 0, areaMorePct: areaAccuracy,
             weaponMorePct: weaponAccuracy, chargeMorePct: chargeAccuracyMore, globalMorePct: globalAccuracyMore);
         var pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
+        if (EquipmentInput(Stat.MaximumManaPlusPctPer2PctSpellBlockChance) is int manaPerBlock and not 0)
+        {
+            // Resolve capped spell block before mana contributes to reservation, armour and Energy Shield.
+            ApplyBlock();
+            long increase = (long)(pools.SpellBlockChance / 2) * manaPerBlock;
+            bonus = bonus with { ManaPct = ActorScale.Saturate(bonus.ManaPct + increase) };
+            pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
+        }
         int tribunalReservation = EquipmentInput(Stat.ManaReservationEfficiencyPlusPctPer250TotalAttributes);
         if (tribunalReservation != 0)
         {
@@ -2786,83 +2794,87 @@ public static partial class Game
                 DamageModel.BaseSpellCriticalStrikeChancePerMyriad, RawCritical,
                 playerIncrease: pools.SpellCriticalStrikeChancePct), RawCritical)
         };
-        // Only the active usable shield contributes. The alternate set and unmet requirements cannot grant block.
-        int localShieldBlock = 0, shieldBlock = 0;
-        if (EquipmentInput(Stat.MinionsGetShieldStatsInsteadOfYou) == 0
-            && ActiveOffHand(player) is { Type.Class: "Shield" } shield)
+        ApplyBlock();
+        void ApplyBlock()
         {
-            localShieldBlock = ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type);
-            shieldBlock = EquipmentInput(Stat.BlockChanceFromEquippedShieldIsPct) is > 0 and var replacement
-                ? replacement : localShieldBlock;
-        }
-        // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
-        int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
-        int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
-        conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
-        int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
-        int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
-        int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
-            + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
-        double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
-        double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
-        if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
-            blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
-        int tribunalBlock = 0;
-        if (player.ReceivedAuras.Count > 0)
-            foreach (var received in player.ReceivedAuras.Values)
-                if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
-                    foreach (var (key, value) in stats)
-                        if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
-        rawAttack += tribunalBlock;
-        int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
-        int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
-        pools = pools with
-        {
-            BlockChanceBase = shieldBlock,
-            BlockChanceUncapped = Math.Max(0, totalAttack),
-            AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
-            AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
-            SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
-            BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
-                ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax),
-            SpellBlockChanceUncapped = Math.Max(0, totalSpell),
-            SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
-        };
-        if (sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0)
-        {
-            int linkedBlock = sources.GetValueOrDefault(Stat.OverrideAttackBlockPctFromBulwarkLink);
+            // Only the active usable shield contributes. The alternate set and unmet requirements cannot grant block.
+            int localShieldBlock = 0, shieldBlock = 0;
+            if (EquipmentInput(Stat.MinionsGetShieldStatsInsteadOfYou) == 0
+                && ActiveOffHand(player) is { Type.Class: "Shield" } shield)
+            {
+                localShieldBlock = ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type);
+                shieldBlock = EquipmentInput(Stat.BlockChanceFromEquippedShieldIsPct) is > 0 and var replacement
+                    ? replacement : localShieldBlock;
+            }
+            // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
+            int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
+            int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
+            conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
+            int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
+            int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
+            int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
+                + Math.Max(0, localShieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
+            double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
+            double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
+            if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
+                blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
+            int tribunalBlock = 0;
+            if (player.ReceivedAuras.Count > 0)
+                foreach (var received in player.ReceivedAuras.Values)
+                    if (received.EffectId == AuraCatalog.TribunalAlly && received.SkillStats is { } stats)
+                        foreach (var (key, value) in stats)
+                            if (key == Stat.AdditionalBlockPct) tribunalBlock = Math.Max(tribunalBlock, value);
+            rawAttack += tribunalBlock;
+            int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
+            int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
             pools = pools with
             {
-                BlockChance = linkedBlock,
-                BlockChanceUncapped = linkedBlock,
-                AttackBlockBeforeMultipliers = null,
-                BlockChanceMax = sources.GetValueOrDefault(Stat.OverrideMaximumAttackBlockPctFromBulwarkLink),
-                AttackBlockAtMaximum = false,
+                BlockChanceBase = shieldBlock,
+                BlockChanceUncapped = Math.Max(0, totalAttack),
+                AttackBlockBeforeMultipliers = (rawAttack, blockFactor),
+                AttackBlockAtMaximum = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0,
+                SpellBlockAtMaximum = EquipmentInput(Stat.SpellBlockIsMaximumIfNotBlockedRecently) > 0,
+                BlockChance = EquipmentInput(Stat.MaxChanceToBlockAttacksIfNotBlockedRecently) > 0
+                    ? pools.BlockChanceMax : Math.Min(Math.Max(0, totalAttack), pools.BlockChanceMax),
+                SpellBlockChanceUncapped = Math.Max(0, totalSpell),
+                SpellBlockChance = Math.Min(Math.Max(0, totalSpell), pools.SpellBlockChanceMax)
             };
-        }
-        // "+1% Chance to Block Spell Damage per 5% Chance to Block Attack Damage": the attack value is the final capped
-        // chance, including the shield's base. The effect stacks additively and is capped by the spell block maximum.
-        if (pools.SpellBlockPer5AttackBlock != 0 && pools.BlockChance > 0)
-            pools = pools with
+            if (sources.GetValueOrDefault(Stat.DisplayBulwarkLinkOverridesAttackBlockAndMaximumAttackBlock) != 0)
             {
-                SpellBlockChance = Math.Min(pools.SpellBlockChance + pools.BlockChance / 5 * pools.SpellBlockPer5AttackBlock,
-                    pools.SpellBlockChanceMax)
-            };
-        // Versatile Combatant: +2% spell block for each 1% of attack block above its (keystone-reduced) maximum.
-        if (pools.VersatileCombatant)
-        {
-            int overcap = Math.Max(0, pools.BlockChanceUncapped - pools.BlockChanceMax);
-            if (overcap > 0)
+                int linkedBlock = sources.GetValueOrDefault(Stat.OverrideAttackBlockPctFromBulwarkLink);
                 pools = pools with
                 {
-                    SpellBlockChance = Math.Min(pools.SpellBlockChance + 2 * overcap, pools.SpellBlockChanceMax)
+                    BlockChance = linkedBlock,
+                    BlockChanceUncapped = linkedBlock,
+                    AttackBlockBeforeMultipliers = null,
+                    BlockChanceMax = sources.GetValueOrDefault(Stat.OverrideMaximumAttackBlockPctFromBulwarkLink),
+                    AttackBlockAtMaximum = false,
                 };
+            }
+            // "+1% Chance to Block Spell Damage per 5% Chance to Block Attack Damage": the attack value is the final capped
+            // chance, including the shield's base. The effect stacks additively and is capped by the spell block maximum.
+            if (pools.SpellBlockPer5AttackBlock != 0 && pools.BlockChance > 0)
+                pools = pools with
+                {
+                    SpellBlockChance = Math.Min(pools.SpellBlockChance + pools.BlockChance / 5 * pools.SpellBlockPer5AttackBlock,
+                        pools.SpellBlockChanceMax)
+                };
+            // Versatile Combatant: +2% spell block for each 1% of attack block above its (keystone-reduced) maximum.
+            if (pools.VersatileCombatant)
+            {
+                int overcap = Math.Max(0, pools.BlockChanceUncapped - pools.BlockChanceMax);
+                if (overcap > 0)
+                    pools = pools with
+                    {
+                        SpellBlockChance = Math.Min(pools.SpellBlockChance + 2 * overcap, pools.SpellBlockChanceMax)
+                    };
+            }
+            // The source's condition has already been evaluated from the captured blocked history. The Replica's
+            // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
+            if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };
+            if (EquipmentInput(Stat.NeverBlock) != 0)
+                pools = pools with { BlockChance = 0, SpellBlockChance = 0 };
         }
-        // The source's condition has already been evaluated from the captured blocked history. The Replica's
-        // retained value 75 is an unscalable flag, not a chance to add or a replacement for the current maximum.
-        if (pools.SpellBlockAtMaximum) pools = pools with { SpellBlockChance = pools.SpellBlockChanceMax };
-        if (EquipmentInput(Stat.NeverBlock) != 0)
-            pools = pools with { BlockChance = 0, SpellBlockChance = 0 };
         if (EquipmentInput(Stat.CriticalStrikeMultiplierPlusPer1PctBlockChance) is int perBlock and not 0)
         {
             long multiplier = (long)perBlock * pools.BlockChance;
