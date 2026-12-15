@@ -172,6 +172,17 @@ public static partial class Game
                 + cryMovement);
         if (minion.Monster is not null)
         {
+            if (minion.Definition.Kind == "AnimatedGuardian")
+            {
+                int speed = GolemStat(minion.Gear, Stat.MovementSpeedPlusPctPerNearbyCorpse);
+                int regen = GolemStat(minion.Gear, Stat.LifeRegenerationPerMinutePerNearbyCorpse);
+                if (speed != 0 || regen != 0)
+                {
+                    int count = NearbyCorpsewalkerCorpses(player, at, auraTime);
+                    Add(Stat.BaseMovementVelocityPlusPct, (long)speed * count);
+                    Add(Stat.BaseLifeRegenerationRatePerMinute, (long)regen * count);
+                }
+            }
             AddMinionNecromancerCorpseAuras(player, minion, values, auraTime);
             AddSpectreSkeletonDamage(player, minion, values, auraTime);
         }
