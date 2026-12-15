@@ -1076,8 +1076,10 @@ public static partial class Game
                     if (inheritGloves && slot != PlayerInventories.Gloves) continue;
                     if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
                         or PlayerInventories.Boots or PlayerInventories.Offhand1)
-                        || catalog.ByHash(defenceItem.TypeHash) is not { } type
-                        || catalog.Defences(type) is not { } defences) continue;
+                        || catalog.ByHash(defenceItem.TypeHash) is not { } type) continue;
+                    if (slot == PlayerInventories.Offhand1 && type.Class == "Shield")
+                        AddDefence(Stat.MonsterBaseBlockPct, ItemModStats.ShieldBlock(catalog, defenceItem, type));
+                    if (catalog.Defences(type) is not { } defences) continue;
                     var (armour, evasion, shield) = ItemDefences.Calculate(defenceItem, defences, catalog.Mods);
                     AddDefence(Stat.BasePhysicalDamageReductionRating, armour);
                     AddDefence(Stat.BaseEvasionRating, evasion);
