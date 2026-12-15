@@ -21,6 +21,7 @@ public sealed record ProjectileActor(ProjectileActorKey Key, int Team, Func<long
     /// −1 is no footprint, which the client never contacts.</summary>
     public int Size { get; init; }
     public bool CanBeChainTarget { get; init; } = true;
+    public bool CanBeSplitTarget { get; init; } = true;
 
     /// <summary>Optional guarantee that all positions in this interval stay in the rectangle of its endpoints.
     /// The runtime checks this actor unconditionally on a flight ending mid-step unless its current guarantee holds.</summary>

@@ -787,7 +787,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         && (targetPierces || p.Phase == 0 && p.Profile.OutboundHitLimit is not null
             || p.Phase == 0 && p.Legs is { TurnsOnEnemy: true }
             || p.Phase > 0 && p.Profile.PierceAllOnReturn && !p.Profile.CannotPierce
-            || (!p.Profile.CannotSplit && p.Split > 0 && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange).Any()))
+            || (!p.Profile.CannotSplit && p.Split > 0 && (p.Profile.SplitWithoutTargets || Nearby(p, actors, p.Profile.SplitRange).Any(a => a.CanBeSplitTarget)))
             || (!p.Profile.CannotPierce && p.Pierce != 0) || (!p.Profile.CannotFork && p.Fork > 0)
             || (!p.Profile.CannotChain && p.Chain > 0 && Nearby(p, actors).Any(a => a.CanBeChainTarget)));
 
@@ -901,7 +901,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         ProjectileVector? terrainNormal = null, ProjectileActorKey? victim = null, bool allowHistory = false)
     {
         var targets = Nearby(p, actors, p.Profile.SplitRange, allowHistory, victim)
-            .Where(a => terrainNormal is null || world.TraceTerrain(p.Position, a.Position(Now)) is null)
+            .Where(a => a.CanBeSplitTarget && (terrainNormal is null || world.TraceTerrain(p.Position, a.Position(Now)) is null))
             .Take(count).ToArray();
         if (targets.Length == 0 && !fill) return false;
         foreach (var other in targets)
