@@ -309,8 +309,9 @@ public static partial class Game
             var (x, y) = ScatterDropPosition(player, at, rng);
             var ground = new WorldItemObject(x, y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            state.OutputQueue.Add(new([], $"world item 0x{id:x} {drop.Type.Name} dropped by {monster.Label} at ({x}, {y})",
-                TargetId: id, Kind: PlayerMinions.OutputKind.GroundItem));
+            if (id != 0)
+                state.OutputQueue.Add(new([], $"world item 0x{id:x} {drop.Type.Name} dropped by {monster.Label} at ({x}, {y})",
+                    TargetId: id, Kind: PlayerMinions.OutputKind.GroundItem));
         }
     }
 

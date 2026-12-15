@@ -386,8 +386,11 @@ public static partial class Game
         }
     }
 
-    public static void AddProjectileGroundItem(ProjectileSession session, WorldItemObject ground) =>
-        PublishProjectileGroundItem(session, session.Player.Instance.Ground.Add(ground, session.Player), ground);
+    public static void AddProjectileGroundItem(ProjectileSession session, WorldItemObject ground)
+    {
+        uint id = session.Player.Instance.Ground.Add(ground, session.Player);
+        if (id != 0) PublishProjectileGroundItem(session, id, ground);
+    }
 
     // One admitted create and wake, projected at the gate from the item as it lies there. A pickup that wins the race
     // leaves no item, so the create is suppressed instead of a removal reaching an object the client never saw; the

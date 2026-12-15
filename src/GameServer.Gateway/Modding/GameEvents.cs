@@ -664,6 +664,23 @@ public static class GameEvents
         return item;
     }
 
+    /// <summary>A newly dropped ground item (a monster's or container's, not one a player dropped): true when a subscriber
+    /// consumes it, so it never lies on the ground. The first subscriber that answers decides. Runs once per drop, so keep
+    /// it cheap.</summary>
+    public static readonly GameEvent<Func<Player, WorldItemObject, bool>> GroundItemClaiming = new();
+
+    public static bool ClaimGroundItem(Player player, WorldItemObject item)
+    {
+        if (!GroundItemClaiming.Any) return false;
+        foreach (var (owner, run) in GroundItemClaiming.Subscribers(player))
+        {
+            bool claimed = false;
+            if (GameEventOwners.Guard(owner, nameof(GroundItemClaiming), () => claimed = run(player, item)) && claimed)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>A newly dropped ground item (a monster's or container's, not one a player dropped): the player it is allocated
     /// to for a while, and for how long, or null to leave it free for all. The first subscriber that answers decides.
     /// Runs once per drop, so keep it cheap.</summary>

@@ -1494,6 +1494,13 @@ public static partial class Game
             if (addDamage != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenDamageStat, addDamage);
             mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
         }
+        if (mapBoss && !HasAppliedSource(mods.AppliedSources, MapPilfering.AppliedSource)
+            && MapPilfering.SpawnEffects(player, variety) is { Count: > 0 } pilferEffects)
+            mods = mods with
+            {
+                Effects = mods.Effects.Combine(pilferEffects),
+                AppliedSources = [.. mods.AppliedSources, MapPilfering.AppliedSource],
+            };
         return (mods, auras, newShrineRows);
     }
 

@@ -5639,6 +5639,7 @@ public static partial class Game
 
     static async Task PresentSharedDrop(Player viewer, uint id, WorldItemObject item, string log, bool framed)
     {
+        if (!ReferenceEquals(viewer.Instance.Ground.Get(id), item)) return;
         bool sent;
         try
         {
