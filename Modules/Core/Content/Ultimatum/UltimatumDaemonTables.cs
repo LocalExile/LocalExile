@@ -5,7 +5,10 @@ namespace GameServer.Modules.Ultimatum;
 public static partial class UltimatumTables
 {
     public enum DaemonKind { Cloud, BloodRing, Sand, Graveyard, Frost, Flame, Saw, Revenant }
-    public sealed record DaemonConfig(DaemonKind Kind, MonsterCatalog.Variety Variety, int Count, int Rank, double Interval, int EmitterEffect = -1, bool TrialGraveyard = false);
+    public sealed record DaemonConfig(DaemonKind Kind, MonsterCatalog.Variety Variety, int Count, int Rank, double Interval, int EmitterEffect = -1)
+    {
+        public bool TrialGraveyard { get; init; }
+    }
     static readonly Dictionary<ushort, DaemonConfig> daemons = [];
     public static DaemonConfig? Daemon(ushort hash) => daemons.GetValueOrDefault(hash);
 
@@ -60,7 +63,7 @@ public static partial class UltimatumTables
                 count = summon.Count;
             }
             daemons[choice.Hash] = new(kind.Value, variety, count, rank,
-                kind == DaemonKind.Sand ? Math.Max(.1, data.Int("__col4") / 1000d) : 0, emitter, trialGraveyard);
+                kind == DaemonKind.Sand ? Math.Max(.1, data.Int("__col4") / 1000d) : 0, emitter) { TrialGraveyard = trialGraveyard };
         }
     }
 }
