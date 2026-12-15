@@ -67,19 +67,19 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, SolarisExposureState> SolarisExposures = new();
     static volatile bool AnySolarisExposureActive;
 
+    static int BrineKingChillRadius(Player player)
+    {
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
+        lock (bundle)
+            return bundle.Active.TryGetValue(AspectOfTheBrineKingEffect, out var slot) && slot.Active ? slot.Radius : 0;
+    }
+
     /// <summary>Whether the specified crafted Aspect is currently toggled on for <paramref name="player"/>.</summary>
     public static bool CraftedAspectActive(Player player, string effectId)
     {
         if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
         lock (bundle)
             return bundle.Active.TryGetValue(effectId, out var slot) && slot.Active;
-    }
-
-    static int BrineKingChillRadius(Player player)
-    {
-        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
-        lock (bundle)
-            return bundle.Active.TryGetValue(AspectOfTheBrineKingEffect, out var slot) && slot.Active ? slot.Radius : 0;
     }
 
     /// <summary>Fire resistance reduction (negative) from Aspect of Solaris Exposure on <paramref name="monster"/>.</summary>
@@ -429,7 +429,8 @@ public static partial class Game
                     return false;
                 var context = ReservationContext(player, skillId);
                 reservesLife = context.Life;
-                int reservationPct = CraftedAspectReservationPercent(reservation, context.Life);
+                int reservationPct = context.Life ? reservation.LifePercent : reservation.ManaPercent;
+                if (reservationPct <= 0) reservationPct = Math.Max(reservation.ManaPercent, reservation.LifePercent);
                 if (!ReservationBudgetFits(player, reservationPct, context.Life, context.Efficiency))
                     return false;
 

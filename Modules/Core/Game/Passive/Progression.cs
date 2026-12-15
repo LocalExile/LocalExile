@@ -1331,6 +1331,9 @@ public static partial class Game
         var equippedActive = active;
         var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
             LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
+        // Bound By Destiny counts the reflected ring's influence as well as the original's.
+        if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
+            active = [.. active, reflectedRing];
         if (treeJewels.Count > 0)
         {
             var jewelAllocations = anointedNodes.Count == 0 ? allocated : allocated.Concat(anointedNodes).ToHashSet();
@@ -1341,9 +1344,6 @@ public static partial class Game
                     if (count > 0) passives[StolenMods.RandomSourceStat] = passives.GetValueOrDefault(StolenMods.RandomSourceStat) + count;
                 }
         }
-        // Bound By Destiny counts the reflected ring's influence as well as the original's.
-        if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
-            active = [.. active, reflectedRing];
         var influencedEquipment = active;
         active = AbyssJewels.Sources(active, catalog).ToArray();
         // The Bow Mastery's increased effect on the equipped quiver's own modifiers: scale the quiver in the copy
