@@ -383,6 +383,8 @@ public static partial class Game
             if (type == DamageType.Fire && MonsterOnLowLife(m))
                 resistance = resistance with { Value = ActorScale.Add(Stat.FireDamageResistancePctWhenOnLowLife,
                     resistance.Value, effects[Stat.FireDamageResistancePctWhenOnLowLife]) };
+            if (type == DamageType.Chaos && !m.Walk.Moving(now))
+                resistance = resistance with { Value = ActorScale.Saturate((long)resistance.Value + effects[Stat.ChaosDamageResistancePctWhenStationary]) };
             if (!reflectedPhysical) resistance = resistance with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
             if (type != DamageType.Physical)
                 resistance = resistance with { Maximum = Math.Clamp(resistance.Maximum
