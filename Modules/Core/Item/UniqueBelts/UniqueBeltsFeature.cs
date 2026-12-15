@@ -74,7 +74,8 @@ static class UniqueBeltsFeature
     {
         public int Hinder;
         public int Temporal;
-        public int Flags => (Hinder > 0 ? 1 : 0) | (Temporal > 0 ? 2 : 0);
+        public int Executioner;
+        public int Flags => (Hinder > 0 ? 1 : 0) | (Temporal > 0 ? 2 : 0) | (Executioner > 0 ? 8 : 0);
     }
 
     static readonly RuleTable<SpawnedMonster, EnemyAuraSources> EnemyAuras = new();
@@ -486,22 +487,24 @@ static class UniqueBeltsFeature
 
     static void UpdateMonsterAuraStats(SpawnedMonster monster, int previous, int current)
     {
-        if (((previous ^ current) & 3) == 0) return;
+        if (((previous ^ current) & 11) == 0) return;
 
         var sources = EnemyAuras.GetOrCreateValue(monster);
         int before = sources.Flags;
         if (((previous ^ current) & 1) != 0) sources.Hinder += (current & 1) != 0 ? 1 : -1;
         if (((previous ^ current) & 2) != 0) sources.Temporal += (current & 2) != 0 ? 1 : -1;
+        if (((previous ^ current) & 8) != 0) sources.Executioner += (current & 8) != 0 ? 1 : -1;
 
         int after = sources.Flags;
-        if (after == before) return;
-        if (after == 0)
-        {
-            EnemyAuras.Remove(monster);
+        if (((before ^ after) & 8) != 0) global::Game.SetMonsterExecutionerLimited(monster, (after & 8) != 0);
+        if (after == 0) EnemyAuras.Remove(monster);
+
+        if (((before ^ after) & 3) == 0) return;
+        int speed = after & 3;
+        if (speed == 0)
             monster.RemoveTemporaryStats(StolenAuraStatsKey);
-        }
         else
-            monster.SetTemporaryStats(StolenAuraStatsKey, after switch
+            monster.SetTemporaryStats(StolenAuraStatsKey, speed switch
             {
                 1 => HinderOnlyStats,
                 2 => TemporalOnlyStats,
