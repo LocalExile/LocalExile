@@ -211,6 +211,21 @@ through one handler (`ItemMoves.MoveToMapDevice`), which takes the direction fro
   run in the gateway log and the map had to be dragged in. Live 2026-11-15: the click now arrives as `00E4 00000295 …` and
   the map moves.
 
+**Selection** is **C→S 0x00e6** (6 bytes, writer `0x141f9f1f0`, sender `0x14216e480`): u16 BE area HASH16 (the open
+device's +0x7b), u8 slot/option (0xff when none), u8 mode (0x0d Map1). It is client-side selection only; the Gateway
+accepts it only while the map device window it opened is still open in this area (within interaction range) and the area
+is a known map/WorldAreas hash, logs it, and never persists or activates a run (that is 0x00e7 / 0x00d8). Note that
+`HideoutMapDeviceUi` closes locally on Escape without a C→S close packet (unlike Crafting Bench `0x02b1`), so the server
+clears the window on activation, walk-away, device replacement, opening another window, death, or area exit. `HideoutObject`
+also accepts the zero-byte `Brackets` component (slot 17 `0x1400f1180: ret`) used by `TreeMapDevice`, `DeliriumMapDevice`,
+and `VaalSerpentGodMapDevice`.
+
+**HideoutRules** is `Rulesets.dat` row `17` (`0x11`), present in every hideout's initial 0x001d list. Its S→C 0x02c9
+mode 0 payload is `u8 0, u16 LE HideoutDoodads._row, u32 LE entityId` (reader `0x1416955b0`); the 3.29 consumer
+`0x1406eb330` looks the row up in `LeaderboardMapDevice.dat` for the leaderboard map device display. The
+HideoutEditing module emits it on hideout entry for the placed Delirium/Ritual/Expedition map device (3.29 rows
+1705/1709/1710, or the `LeaderboardMapDevice` table when present).
+
 **Activate** is **C→S 0x00d8** (5 bytes): u16 BE target, u8 primordial boss option (`AtlasPrimordialBossOptions`: 0 none,
 1 Maven, 2 Eater of Worlds, 3 Searing Exarch).
 The window's button handler `0x140c284f0` sends 0x00d8 in mode 0xd (`Map1`, row 13), **C→S 0x0297** (3 bytes: u8 boss
@@ -249,7 +264,13 @@ type (`0x141e30280` stores it in the "portal" state; MultiplexPortal.ot: 1 playe
 
 For each listed portal object the client already has, PortalClient vtable +0xb8 (`0x14161c0e0`) gives it its area, its
 model and rendering, and the device runs `on_map_portal_opened` (index, object). A portal that was listed before and
-is now missing or has area 0 closes (+0xc0) and runs `on_map_portal_closed`. Seen live:
+is now missing or has area 0 closes (+0xc0) and runs `on_map_portal_closed`.
+The header fields are populated from the active device/run: +0x2e is the device's `MapDevices._row` kind, +0x2c a
+stable per-run shuffle seed (FNV over the run Guid; devices with >6 locations such as `TreeMapDevice` apply the 3.29
+`TinyMt` partial Fisher-Yates shuffle at `0x14218c9e0` over that size's 12 locations), +0x2f the run's remaining uses
+(`PortalsLeft`), and +0x30 the run's initial capacity (`OpenMap.MaxPortals`); uses are independent of the listed portal
+count, so one-at-a-time devices list one portal with six uses. Bit 0 (just opened) is set on the first portal listing of
+a new activation. Seen live:
 - 0x008f in the same burst as the portals' 0x2bb reaches none of them (they are not created yet); on entering an area
   the objects also wait for the world to activate. The Gateway sends it 1 s after creating them (2 s on entry).
 - The client reads its socket once per update and handles 0x008f at once, while a create waits for its world frame: a
@@ -1138,7 +1159,7 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     (0 on entry, 1 on defeat) precedes two LE floats of 0.001. There is no sub-id.
     The `0x0270` model changes (`0x141fe5b60`, world reference and `WStr`) belong to Colosseum Daresso.
   - `S→C 0x012a` (read `0x1421ad220`): `u16 BE mapCompletionCount`, `WStr passId`, `u8 purchased`, `u8 active`, `u8 trackFlags`, `u64 LE unlockedMask`, `u64 LE claimedMask`, `u8 hasUnclaimedRewards` (Atlas Vault Pass).
-  - Delve live updates: `S→C 0x0227` (6 bytes: `u32 BE azurite`), `S→C 0x022c` (`u16 BE count`, `count × 4×i32 BE` chart delta), `S→C 0x0242` (`u8 count`, `count × 4×i32 BE` confirmed Crawler route echo after `C→S 0x0241`).
+  - Delve live updates: `S→C 0x0227` (6 bytes: `u32 BE azurite`), `S→C 0x022c` (`u16 BE count`, `count × 4×i32 BE` chart delta), `S→C 0x0242` (`u8 count`, `count × 4×i32 BE` confirmed Crawler route echo after `C→S 0x0241`). Collected DelveAzuriteShards get actor-scoped `0x01b2` kind 3 speed updates (pull speed, then 1.0 settle) before removal; the 0x0231 solo entry send is `(100, 1, 0)` after 0x0021, and Brequel Hive burning auras use native task `0x2eb4` (never `0x9ac7`/760).
   - Labyrinth Divine Font (`LabyrinthBlessingBench`): `S→C 0x007b` kind 7 (`LabyrinthCraftingWindow` in the screen table `0x142fd89f0`) opens the window; `0x0246` only fills it. `S→C 0x0246` (read `0x1421b43b0`: `u8 count`, `count × u16 BE LabyrinthCraftOptions.HASH16`, `u8 remainingUses`), `S→C 0x02a2` (read `0x141fa8860`: `u64 LE count`, `count × item.Wire()`), `C→S 0x0247` (`u16 BE optionHash16`), `C→S 0x0245` (`u8`), `C→S 0x02a3` (`u8 index`); gem slot is `StrMasterCrafting` (inventory row 16, `0x140bcbd36`).
 
 ### Expedition Logbooks, explosives, and vendors (3.29.3c/d)

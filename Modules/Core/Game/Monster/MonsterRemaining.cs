@@ -48,9 +48,10 @@ public static partial class Game
         {
             int living;
             Player[] recipients;
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || delivery.Holds > 0) return;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                || delivery.Holds > 0 || IsNonCombatHub(player)) return;
             totalLiving = LivingMonstersLocked(player);
-            living = Math.Min(byte.MaxValue, totalLiving);
+            living = Math.Min(InstanceProtocol.MonstersRemainingMoreThan50, totalLiving);
             recipients = [player, .. (player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
                 .Where(p => !ReferenceEquals(p, player))];
             foreach (var recipient in recipients)

@@ -323,10 +323,16 @@ public static partial class Game
     /// <summary>Emits an in-world destruction pair matching retail: mid-frame <c>0x01a8 DestroyObject</c> (running the
     /// client's <c>OnDestroy</c> cleanup while the object is still awake) followed by end-of-frame <c>0x02bd RemoveObject</c>
     /// at <see cref="InstanceProtocol.WorldOrderEnd"/> in the same frame.</summary>
-    public static async Task<bool> SendWorldDestroy(Player player, uint id, string? log = null, Func<bool>? still = null,
-        ushort checkpoint = 0x2000)
+    public static Task<bool> SendWorldDestroy(Player player, uint id, string? log = null, Func<bool>? still = null,
+        ushort checkpoint = 0x2000) =>
+        SendWorldDestroy(player, id, log, still, checkpoint, InstanceProtocol.WorldOrderKey(id));
+
+    /// <summary>Destruction pair with an explicit destroy order key: mid-frame <c>0x01a8 DestroyObject</c> followed by
+    /// end-of-frame <c>0x02bd RemoveObject</c> in the same frame.</summary>
+    public static async Task<bool> SendWorldDestroy(Player player, uint id, string? log, Func<bool>? still,
+        ushort checkpoint, uint orderKey)
     {
-        byte[] destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), checkpoint);
+        byte[] destroy = InstanceProtocol.DestroyObject(id, orderKey, checkpoint);
         byte[] remove = InstanceProtocol.RemoveObject(id, InstanceProtocol.WorldOrderEnd, 0);
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
@@ -350,8 +356,10 @@ public static partial class Game
                 PresentedRecord(target, destroy, null),
                 OutputRecord.Remove(target, WorldOrder.Last, remove, log),
             ]), still);
-        if (admitted && QuestKillCommitOutput is null) await target.Removed;
-        return admitted;
+        if (!admitted) return false;
+        if (QuestKillCommitOutput is not null) return true;
+        await target.Removed;
+        return true;
     }
 
     public static Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>

@@ -253,12 +253,15 @@ public sealed partial class DelveModule
     static async Task CreditRemainingAzuriteShards(IPlayer modPlayer, State state, bool notifyClient)
     {
         (uint Id, int X, int Y, uint Value)[] leftover;
+        uint[] inFlight;
         lock (state.AzuriteShards)
         {
-            if (state.AzuriteShards.Count == 0) return;
-            leftover = [.. state.AzuriteShards];
+            leftover = state.AzuriteShards.Count > 0 ? [.. state.AzuriteShards] : [];
             state.AzuriteShards.Clear();
+            inFlight = state.CollectingAzuriteShards.Count > 0 ? [.. state.CollectingAzuriteShards.Select(static s => s.Id)] : [];
+            state.CollectingAzuriteShards.Clear();
         }
+        if (leftover.Length == 0 && inFlight.Length == 0) return;
         uint totalAdded = 0;
         foreach (var shard in leftover) totalAdded += shard.Value;
         uint finalBalance = 0;
@@ -267,6 +270,7 @@ public sealed partial class DelveModule
         var player = PlayerOf(modPlayer);
         if (notifyClient && !player.Closed && !player.LeavingArea)
         {
+            foreach (uint id in inFlight) await RemoveSceneObject(modPlayer, id);
             foreach (var shard in leftover) await RemoveSceneObject(modPlayer, shard.Id);
             if (totalAdded > 0)
                 await modPlayer.Send(InstanceDelve.AzuriteChanged(finalBalance),

@@ -276,7 +276,7 @@ public static partial class Game
                                 if (!Current || !MonsterPresent(runner, orb.Actor.Id, body)) return null;
                                 body.Walk.Teleport(at.X, at.Y, AreaTime(runner));
                                 return [.. InstanceProtocol.ActionEnded(orb.Actor.Id),
-                                    .. InstanceProtocol.Teleport(orb.Actor.Id, at.X, at.Y)];
+                                    .. InstanceProtocol.Teleport(orb.Actor.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
                             });
                         }
                         else if (orb.DetonateAt > 0 && now >= orb.DetonateAt)

@@ -22,7 +22,7 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
     /// <summary>Base-data script variables available before the object's animation and state callbacks run.</summary>
     public IReadOnlyList<EntityVariable> Variables { get; init => field = Owned.List(value); } = [];
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "HideoutDoodad", "StateMachine", "MinimapIcon", "ItemDisplayCase",
-        "Functions", "ControlZone", "TriggerableBlockage"];
+        "Functions", "ControlZone", "TriggerableBlockage", "Brackets"];
 
     public static bool CanSerialize(IReadOnlyList<string> components) => components.All(Supported.Contains);
 
@@ -47,7 +47,7 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
                 case "MinimapIcon": w.U8(0); break;
                 case "TriggerableBlockage": w.U8(0); break;                       // not blocked (QuestObject's form)
                 case "ItemDisplayCase": (DisplayCase ?? ItemDisplayCaseData.Empty).Write(w); break;
-                // BaseEvents is server-only, Functions and ControlZone carry no data: nothing on the wire.
+                // BaseEvents is server-only; Functions, ControlZone and Brackets (slot 17 0x1400f1180: ret) carry no wire data.
             }
         w.U8(0);                                                                    // tasks
         return w.ToArray();
@@ -81,6 +81,18 @@ public sealed record ItemDisplayCaseData(Item? Item, bool OtherLeague = false)
 /// </summary>
 public static class InstanceMapDevice
 {
+    /// <summary>C→S 0x00e6 (writer <c>0x141f9f1f0</c>, sender <c>0x14216e480</c>): the map device window's current
+    /// selection. <c>u16 BE area HASH16</c> (the open device's +0x7b, 0 without one), <c>u8 slot/option index</c>
+    /// (0xff when no row is selected), <c>u8 mode</c> (0x0d Map1). Client-side selection only: validate against the
+    /// open map device window, never persist it as an opened run (0x00e7 selects an Atlas node, 0x00d8 activates).</summary>
+    public const ushort SelectOptionId = 0x00e6;
+    public const int SelectOptionLength = 6;
+
+    public readonly record struct SelectOption(ushort Area, byte Slot, byte Mode);
+
+    public static SelectOption ReadSelectOption(ReadOnlySpan<byte> m) =>
+        new(BinaryPrimitives.ReadUInt16BigEndian(m[2..]), m[4], m[5]);
+
     public const ushort ActivateId = 0x00d8, SelectMapId = 0x00e7, MoveId = 0x00e8, SocketId = 0x00f6,
         ActivateMemoryLineId = 0x0297, ActivateMavenInvitationId = 0x0298, SelectEldritchAltarId = 0x028e,
         UseItemOnAtlasNodeId = 0x0075, UseItemTypeOnAtlasNodeId = 0x0076, AtlasScryId = 0x01a7,

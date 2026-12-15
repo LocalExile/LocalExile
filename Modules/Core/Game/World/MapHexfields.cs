@@ -140,7 +140,7 @@ public static partial class Game
             {
                 actor.Walk.Teleport(next.X, next.Y, now);
                 at = next;
-                await SendWorldRecord(player, field.Actor, InstanceProtocol.Teleport(field.Actor, at.X, at.Y),
+                await SendWorldRecord(player, field.Actor, InstanceProtocol.Teleport(field.Actor, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                     "[map-content] roaming Hexfield moved");
                 if (field.Visual != 0 && player.Area.Objects.Has(field.Visual))
                     await SendWorldRemoval(player, field.Visual, null);

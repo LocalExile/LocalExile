@@ -225,6 +225,11 @@ public sealed class PortalsModule : IModule
             await ActivateMavenInvitation(player, InstanceMapDevice.ReadActivateMavenInvitation(bytes));
             return true;
         });
+        GameEvents.Packet(InstanceMapDevice.SelectOptionId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            await SelectMapDeviceOption(player, InstanceMapDevice.ReadSelectOption(bytes));
+            return true;
+        });
         GameEvents.Packet(InstanceMapDevice.SelectMapId).Add(module.Manifest.Id, async (player, bytes) =>
         {
             await SelectAtlasMap(player, InstanceMapDevice.ReadSelectMap(bytes));

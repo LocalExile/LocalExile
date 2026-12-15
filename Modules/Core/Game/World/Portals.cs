@@ -584,7 +584,10 @@ public static partial class Game
 
     // SÃ¢â€ ’C 0x8f: the device's portals and where they lead (21-hideouts.md Ã‚§5). Without it the client never draws them; a
     // portal listed with area 0 (one just taken) closes.
-    public static async Task SendMapPortals(Player player, uint deviceId, ushort area, uint closed = 0)
+    public static Task SendMapPortals(Player player, uint deviceId, ushort area, uint closed = 0) =>
+        SendMapPortals(player, deviceId, area, closed, justOpened: false);
+
+    public static async Task SendMapPortals(Player player, uint deviceId, ushort area, uint closed, bool justOpened)
     {
         byte style = player.MapPortalStyle;
         List<(uint Id, int Index)> ids;
@@ -595,13 +598,39 @@ public static partial class Game
             run = player.MapPortalRun;
             area = run?.Area.Hash16 ?? area;
         }
+        // The listing carries the run's remaining uses and original capacity independently of the listed portal objects:
+        // single-portal devices list one portal while the run still has up to six uses.
+        MapDevice.OpenMap? live = run is not null && MapDevice.OpenOf(run.Owner) is { } open && open.Run == run.Run ? open : run;
+        byte? remainingUses = live is null ? null : (byte)Math.Clamp(live.PortalsLeft, 0, byte.MaxValue);
+        byte? maxUses = live is null ? null : (byte)Math.Clamp(live.MaxPortals, 0, byte.MaxValue);
+        byte kind = MapDeviceKindFor(player, deviceId);
+        ushort shuffleSeed = run is null ? (ushort)0 : MapPortalSeed(run.Run);
         string owner = run?.Owner ?? CharacterName(player);
         var list = (closed == 0 ? [] : new List<InstanceMapDevice.Portal> { new(closed, 0) })
             .Concat(ids.Select(p => new InstanceMapDevice.Portal(p.Id, area, owner, style,
                 run is null ? PortalVariation(player, p.Id) : MapPortalVariation(run, p.Index)))).ToList();
         byte areaLevel = (byte)Math.Clamp(run?.Area.Level ?? 0, 0, byte.MaxValue);
-        await Send(player, InstanceMapDevice.Portals(deviceId, list, RunBossKilled(run), areaLevel),
-            $"0x008f map device 0x{deviceId:x} portals: {ids.Count} open to 0x{area:x4} (level {areaLevel}){(closed == 0 ? "" : $", 0x{closed:x} closed")}");
+        await Send(player, InstanceMapDevice.Portals(deviceId, list, RunBossKilled(run), areaLevel,
+                justOpened: justOpened, openPortals: remainingUses, maxUses: maxUses, shuffleSeed: shuffleSeed, kind2e: kind),
+            $"0x008f map device 0x{deviceId:x} portals: {ids.Count} open to 0x{area:x4} (level {areaLevel}, kind {kind}, seed {shuffleSeed}, uses {remainingUses?.ToString() ?? "-"}/{maxUses?.ToString() ?? "-"}){(justOpened ? ", just opened" : "")}{(closed == 0 ? "" : $", 0x{closed:x} closed")}");
+    }
+
+    // Stable per-run seed in S→C 0x008f's u16 shuffle seed field (FNV-1a over the run Guid bytes).
+    public static ushort MapPortalSeed(Guid run)
+    {
+        uint h = 2166136261u;
+        foreach (byte b in run.ToByteArray()) { h ^= b; h *= 16777619u; }
+        return (ushort)(h ^ (h >> 16));
+    }
+
+    // The active hideout device's MapDevices.dat row (+0x2e kind); 0 when no hideout doodad matches (town/campaign).
+    static byte MapDeviceKindFor(Player player, uint deviceId)
+    {
+        if (deviceId == 0) return 0;
+        lock (player.HideoutDoodads)
+            if (player.HideoutDoodads.TryGetValue(deviceId, out var d))
+                return HideoutCatalog.MapDeviceKind(d.Hash, d.Variation) ?? 0;
+        return 0;
     }
 
     static ushort MapPortalVariation(MapDevice.OpenMap run, int index)

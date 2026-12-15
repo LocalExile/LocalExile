@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -427,6 +428,15 @@ public static partial class Game
         return true;
     }
 
+    static ushort? SoundEffectRow(string id)
+    {
+        if (ClientTables.TableOrNull("SoundEffects") is not { } table) return null;
+        foreach (var row in table)
+            if (string.Equals(row.TextOrNull("Id"), id, StringComparison.Ordinal))
+                return (ushort)row.Index;
+        return null;
+    }
+
     // An NPC's Identify Items: every unidentified item in the main inventory (and expanded inventory when granted)
     // becomes identified in one transaction. Removing and adding the same ids in one 0xbf per inventory replaces them
     // on the client (see UseItemOn).
@@ -450,6 +460,13 @@ public static partial class Game
             await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options (nothing to identify)");
             return;
         }
+        // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) on the talking NPC before the inventory
+        // delta: resolve the local SoundEffects row by name (never the 3.30 capture's row number).
+        if (SoundEffectRow("IdentifyAll") is { } identifySound)
+            await Send(player, InstanceProtocol.PlaySoundEffect(player.TalkingTo, identifySound),
+                $"0x01c9 sound IdentifyAll (row {identifySound}) on npc 0x{player.TalkingTo:x}");
+        else
+            Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identify items: SoundEffects IdentifyAll row missing");
         if (mainIdentified.Count > 0)
         {
             uint inventory = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
@@ -464,8 +481,6 @@ public static partial class Game
                 [.. expandedIdentified.Select(i => i.Id)], expandedIdentified),
                 $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {expandedIdentified.Count} expanded item(s)");
         }
-        // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) (SoundEffects row 704) & IdentifyAllClick (705).
-        await Send(player, InstanceProtocol.PlaySoundEffect(0, 704), "0x01c9 sound IdentifyAll");
         foreach (var i in mainIdentified.Concat(expandedIdentified))
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identified item {i.Id}: {string.Join("; ", i.Item.Mods.Select(Items.Mods.Describe))}");
         // ClientStrings IdentifyItemsChatMessage / IdentifyItemsChatMessageSingle, as a chat line (S→C 0x17).

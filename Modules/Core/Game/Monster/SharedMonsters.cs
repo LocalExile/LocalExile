@@ -181,9 +181,9 @@ public static partial class Game
         double now = AreaTime(view);
         var framePlayers = view.Frames.Players();
         if (framePlayers.Length == 0) return;
-        Span<(int X, int Y)> positions = framePlayers.Length <= 16
-            ? stackalloc (int X, int Y)[framePlayers.Length]
-            : new (int X, int Y)[framePlayers.Length];
+        Span<(uint Id, int X, int Y)> positions = framePlayers.Length <= 16
+            ? stackalloc (uint, int, int)[framePlayers.Length]
+            : new (uint Id, int X, int Y)[framePlayers.Length];
         int count = 0;
         for (int i = 0; i < framePlayers.Length; i++)
         {
@@ -191,7 +191,7 @@ public static partial class Game
             if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent)
             {
                 var at = p.Walk.Position(now);
-                positions[count++] = at;
+                positions[count++] = (p.Id, at.X, at.Y);
                 StepGroundView(p, at);
             }
         }
@@ -199,10 +199,14 @@ public static partial class Game
         StepAreaWake(view, positions[..count], now);
     }
 
-    internal static void StepAreaWake(Player view, (int X, int Y)[] players, double now) =>
-        StepAreaWake(view, players.AsSpan(), now);
+    internal static void StepAreaWake(Player view, (int X, int Y)[] players, double now)
+    {
+        var withIds = new (uint Id, int X, int Y)[players.Length];
+        for (int i = 0; i < players.Length; i++) withIds[i] = (view.Id, players[i].X, players[i].Y);
+        StepAreaWake(view, withIds.AsSpan(), now);
+    }
 
-    static void StepAreaWake(Player view, ReadOnlySpan<(int X, int Y)> players, double now)
+    static void StepAreaWake(Player view, ReadOnlySpan<(uint Id, int X, int Y)> players, double now)
     {
         if (players.IsEmpty) return;
         var area = view.Area;
@@ -211,7 +215,7 @@ public static partial class Game
             foreach (var (id, m) in area.DormantMonsters) StepMonsterWake(view, area, id, m, players, now);
     }
 
-    static void StepMonsterWake(Player view, GameArea area, uint id, SpawnedMonster m, ReadOnlySpan<(int X, int Y)> players, double now)
+    static void StepMonsterWake(Player view, GameArea area, uint id, SpawnedMonster m, ReadOnlySpan<(uint Id, int X, int Y)> players, double now)
     {
         if (m.OwnerId is not null || m.WorldHidden || m.CorpseConsumed || m.Ailments.Shattered) return;
         // Corpses join the wake zone too: the official wakes and sleeps them like live monsters, but they get
@@ -221,10 +225,15 @@ public static partial class Game
         bool corpse = m.Dead || m.Life <= 0;
         var at = m.Walk.Position(now);
         int nearest = int.MaxValue;
+        uint orderKey = view.Id;
         for (int i = 0; i < players.Length; i++)
         {
-            int dist = TileDistance(at, players[i]);
-            if (dist < nearest) nearest = dist;
+            int dist = TileDistance(at, (players[i].X, players[i].Y));
+            if (dist < nearest)
+            {
+                nearest = dist;
+                orderKey = players[i].Id;
+            }
         }
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
@@ -246,7 +255,9 @@ public static partial class Game
         {
             m.Asleep = false;
             MonsterBrains.Wake(m, now);
-            area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
+            // The waking player owns the enter transition's order key (retail: local player id, checkpoint 0).
+            area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id, orderKey),
+                $"0x01a9 monster 0x{id:x} enters the area's wake zone");
             if (!corpse)
             {
                 if (EquipmentStancesShown(view).Add(id)

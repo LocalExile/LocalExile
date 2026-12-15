@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -481,6 +483,7 @@ static class PortalsFeature
     static async Task ActivateDeviceSlots(Player player,
         byte inventoryRow, IReadOnlyList<InventoryItem> slots, ushort target, byte bossOptionInput, string logHeader, bool allowCampaign)
     {
+        ClearMapDeviceWindow(player);
         var device = MapDeviceHere(player);
         var items = ItemsOf(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= {logHeader}: " +
@@ -727,6 +730,81 @@ static class PortalsFeature
                 { TransitionType = InstanceTransfer.TransitionMapPortal }, "map portal back to town");
     }
 
+    sealed class MapDeviceWindow
+    {
+        public GameArea? Area;
+        public uint DeviceId;
+        public ulong Instance;
+    }
+
+    static readonly ConditionalWeakTable<Player, MapDeviceWindow> MapDeviceWindows = new();
+
+    const string MapDeviceWindowOwner = "map-device";
+
+    static void NoteMapDeviceWindow(Player player, uint deviceId, int x, int y)
+    {
+        player.StashOpen = false;
+        player.GuildStashOpen = false;
+        player.TradeStashOpen = false;
+        player.BenchOpen = false;
+        player.ModuleWindow = MapDeviceWindowOwner;
+        player.ModuleWindowAnchor = (MapDeviceWindowOwner, x, y);
+        var state = MapDeviceWindows.GetValue(player, _ => new MapDeviceWindow());
+        state.Area = player.Area;
+        state.DeviceId = deviceId;
+        state.Instance = player.InstanceNumber;
+    }
+
+    internal static void ClearMapDeviceWindow(Player player)
+    {
+        MapDeviceWindows.Remove(player);
+        if (player.ModuleWindow == MapDeviceWindowOwner)
+        {
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
+    }
+
+    // C→S 0x00e6: the map device window's selection (u16 BE area HASH16, u8 slot/option, u8 mode 0x0d). Client-side
+    // selection only; validate against the currently admitted map device window in this area and never persist or open a run.
+    // Note: HideoutMapDeviceUi closes locally on Escape without a C→S close packet (unlike Crafting Bench 0x02b1), so the
+    // server clears this window on activation, walk-away, device replacement, opening another window, death or area exit.
+    internal static Task SelectMapDeviceOption(Player player, InstanceMapDevice.SelectOption selection)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return Task.CompletedTask;
+        var here = player.Walk.Position(AreaTime(player));
+        int closeRange = InteractionCloseRange(0);
+        bool open = player.ModuleWindow == MapDeviceWindowOwner
+            && MapDeviceWindows.TryGetValue(player, out var state)
+            && ReferenceEquals(state.Area, player.Area)
+            && state.Instance == player.InstanceNumber
+            && MapDeviceHere(player) is { } device && device.Id == state.DeviceId
+            && (long)(here.X - device.X) * (here.X - device.X) + (long)(here.Y - device.Y) * (here.Y - device.Y)
+                <= (long)closeRange * closeRange;
+        if (!open)
+        {
+            ClearMapDeviceWindow(player);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e6 map device selection ignored: no open map device window");
+            return Task.CompletedTask;
+        }
+        if (selection.Mode != 0x0d)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e6 map device selection ignored: unknown mode 0x{selection.Mode:x2}");
+            return Task.CompletedTask;
+        }
+        bool knownArea = selection.Area == 0
+            || MapDevices.Atlas?.ByHash16(selection.Area) is not null
+            || MapDevices.IsMapArea(selection.Area)
+            || ClientTables.TableOrNull("WorldAreas")?.Any(r => r.IntOrNull("HASH16") == selection.Area) == true;
+        if (!knownArea)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e6 map device selection ignored: unknown area 0x{selection.Area:x4}");
+            return Task.CompletedTask;
+        }
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e6 map device selection: area 0x{selection.Area:x4}, slot/option 0x{selection.Slot:x2}, mode 0x{selection.Mode:x2}");
+        return Task.CompletedTask;
+    }
+
     internal static async Task UseEndgameTownMapDevice(Player player,
         InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt)
     {
@@ -737,8 +815,12 @@ static class PortalsFeature
         if (!PlayerActionCurrent(player, action)) return;
         await global::Game.DeliverCapturedSouls(player, CharacterName(player));
         await GameEvents.RunMapDeviceOpened(player);
-        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.HideoutMapDeviceUi, use.TargetId),
-            "0x007b open the Karui Shores map device window", still: () => PlayerActionCurrent(player, action));
+        bool opened = false;
+        byte[] openPacket = InstanceWaypoints.OpenUi(InstanceWaypoints.HideoutMapDeviceUi, use.TargetId);
+        await Send(player, openPacket, "0x007b open the Karui Shores map device window",
+            still: () => PlayerActionCurrent(player, action),
+            atGate: () => { opened = true; return openPacket; });
+        if (opened) NoteMapDeviceWindow(player, use.TargetId, at.X, at.Y);
     }
 
     // A click on the map device (C→S 0x24): walk there, then S→C 0x7b kind 5 opens the map device window (21-hideouts.md §4).
@@ -753,8 +835,12 @@ static class PortalsFeature
         if (!PlayerActionCurrent(player, action)) return;
         await global::Game.DeliverCapturedSouls(player, CharacterName(player));
         await GameEvents.RunMapDeviceOpened(player);
-        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.HideoutMapDeviceUi, use.TargetId),
-            "0x007b open the map device window", still: () => PlayerActionCurrent(player, action));
+        bool opened = false;
+        byte[] openPacket = InstanceWaypoints.OpenUi(InstanceWaypoints.HideoutMapDeviceUi, use.TargetId);
+        await Send(player, openPacket, "0x007b open the map device window",
+            still: () => PlayerActionCurrent(player, action),
+            atGate: () => { opened = true; return openPacket; });
+        if (opened) NoteMapDeviceWindow(player, use.TargetId, device.X, device.Y);
     }
 
     // C→S 0xe8: Ctrl + click with the Atlas map device open. A map/fragment in the inventory goes into Map1's first

@@ -98,7 +98,8 @@ An object created with 0x2bb exists (position, components, camera follow, telepo
 update** until it is in the wake zone. **0x1a9** (world group, class `0x1435e8238`, object header only: `u16 id, u32
 object id, u32 0, u16 0`) sets object `+0x8d |= 2` and calls `0x141ec7350` ("ObjectInWakeZone"); 0x1aa removes it. The
 Gateway sends 0x1a9 for the player right after 0x21. That alone made the model appear (in the washed-up pose) and let
-actions run.
+actions run. Retail's monster wake transitions carry the waking player's object id as the order key (`EnterWakeZone`
+takes `(objectId, orderKey, checkpoint = 0)`); leave transitions stay at `WorldOrderEnd` checkpoint 0.
 
 A create can wake the object itself: for a 0x2bb whose blob's first byte has bit 0x02, `0x141ec4a40` sets `+0x8d |= 2`
 and the create's handler (`0x14218ddf0`) then calls `0x141ec7350`, as a 0x1a9 does. A 0x1a9 to an object that is awake
@@ -126,6 +127,7 @@ The world handler `0x14218ddf0` looks up `u32 object id` (message `+0x10`) and r
 | 0x2bd | remove object | |
 
 Object header (all these messages): `u16 id, u32 object id (+0x10), u32 (+0x14), u16 (+0x18)`, written by `0x141f98850`.
+`0x1a8 DestroyObject` runs the client's `OnDestroy` while awake and pairs with `0x2bd RemoveObject` in the same frame.
 
 ### 4.1 An actor's current action, and S→C 0x2c8
 

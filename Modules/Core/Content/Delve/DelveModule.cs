@@ -99,17 +99,21 @@ public sealed partial class DelveModule : IModule
         public readonly List<uint> Blockers = [];
         public readonly List<uint> Attachments = [];
         public readonly Dictionary<uint, (int X, int Y)> Checkpoints = [];
+        public uint StartCheckpoint;
+        public uint EndCheckpoint;
         public uint Generator;
         public bool GeneratorOpen;
         public DelveJourney? Journey;
         public VaultEncounter? Vault;
         public uint StartTrigger;
+        public (int X, int Y)? StartTriggerAt;
         public bool GaugePending = true;
         public uint DestinationLight;
         public uint CompletionEffect;
         public bool ResetNeeded;
         public readonly List<uint> Trail = [];
         public readonly List<(uint Id, int X, int Y, uint Value)> AzuriteShards = [];
+        public readonly List<(uint Id, double FinishAt)> CollectingAzuriteShards = [];
         public readonly List<uint> ActiveFlares = [];
         public readonly object LightLock = new();
         public readonly Dictionary<uint, (int X, int Y)> TrailLights = [];
@@ -694,8 +698,6 @@ public sealed partial class DelveModule : IModule
         if (world.AreaHash == InstanceDelve.MineArea && rails is null) { state.RailUnavailable = true; return; }
         bool savedDestination = world.AreaHash == InstanceDelve.MineArea && PlayerOf(player).Instance.HasState(DestinationFlag(player));
         var (x, y) = world.AreaHash == Hub ? CrawlerAt : rails!.Points[savedDestination ? ^1 : 0];
-        const uint id = 0x0d200000;
-        state.Crawler = id;
         await ResetPresentation(player, state);
         state.CrawlerCell = (x, y);
         bool mine = world.AreaHash == InstanceDelve.MineArea;
@@ -706,10 +708,11 @@ public sealed partial class DelveModule : IModule
         if (!mine) await BlockCrawler(module, player, state, x, y, rotation);
         if (mine && rails is { } rail)
         {
-            foreach (var (point, checkpointId, completed) in new[] { (rail.Points[0], id + 5, true), (rail.Points[^1], id + 4, savedDestination) })
+            state.StartCheckpoint = world.NewObjectId();
+            state.EndCheckpoint = world.NewObjectId();
+            foreach (var (point, checkpointId, completed) in new[] { (rail.Points[0], state.StartCheckpoint, true), (rail.Points[^1], state.EndCheckpoint, savedDestination) })
             {
                 state.Checkpoints[checkpointId] = point;
-                await RemoveSceneObject(player, checkpointId, minimapIconComponent: 4);
                 await global::Game.SendWorldCreate(player, checkpointId, InstanceEntities.CreateObject(checkpointId, InstanceEntities.ObjectTypeHash(DelveMapViewerObject.MetadataPath),
                     new DelveCheckpointObject(point.X, point.Y, completed).Blob()), $"Delve checkpoint pad at {point}");
                 await global::Game.SendWorldRecord(player, checkpointId, InstanceProtocol.EnterWakeZone(checkpointId));
@@ -870,15 +873,20 @@ public sealed partial class DelveModule : IModule
 
     static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool roaming)
     {
-        uint id = state.Crawler;
+        var world = WorldOf(player);
         var crawlerPlayer = PlayerOf(player);
         ClearLightSourceAuras(crawlerPlayer, state.CrawlerLight);
         state.CrawlerLight = 0;
-        await RemoveSceneObject(player, id, state.CrawlerMinimapIndex ?? 4);
-        state.CrawlerMinimapIndex = roaming ? (byte)8 : (byte)4;
-        foreach (uint part in Enumerable.Range(1, 3).Select(n => id + (uint)n))
+        if (state.Crawler != 0)
+            await RemoveSceneObject(player, state.Crawler, state.CrawlerMinimapIndex ?? 4);
+        foreach (uint part in state.Attachments)
             await RemoveSceneObject(player, part);
         state.Attachments.Clear();
+        // Allocate fresh entity ids whenever the Crawler body swaps forms: 0x02bd defers awake object removal to tick
+        // end in the 3.29 client (FUN_14218ddf0), so reusing the removed id in the same tick logs "Replacing awake object".
+        uint id = world.NewObjectId();
+        state.Crawler = id;
+        state.CrawlerMinimapIndex = roaming ? (byte)8 : (byte)4;
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(roaming ? DelveRobotObject.MetadataPath : DelveMapViewerObject.MetadataPath),
             roaming ? new DelveRobotObject(x, y, rotation).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
@@ -894,8 +902,7 @@ public sealed partial class DelveModule : IModule
         {
             // The real robot's Wheels component creates and rotates its own meshes from actual displacement.
             if (roaming && !light) continue;
-            uint part = id + 1 + (uint)state.Attachments.Count;
-            await RemoveSceneObject(player, part);
+            uint part = world.NewObjectId();
             state.Attachments.Add(part);
             string type = light ? DelveCrawlerAttachmentObject.LightType : EffectObject.TypePath;
             await global::Game.SendWorldCreate(player, part, InstanceEntities.CreateObject(part, InstanceEntities.ObjectTypeHash(type),
@@ -926,9 +933,7 @@ public sealed partial class DelveModule : IModule
         foreach (int along in new[] { -CrawlerHalfLength, 0, CrawlerHalfLength })
         {
             int bx = x + (int)MathF.Round(along * MathF.Sin(rotation)), by = y - (int)MathF.Round(along * MathF.Cos(rotation));
-            uint id = state.Crawler + 0x10 + (uint)state.Blockers.Count;
-            world.RemoveBlocker(id);
-            await RemoveSceneObject(player, id);
+            uint id = world.NewObjectId();
             state.Blockers.Add(id);
             world.SetBlocker(id, bx, by, ObjectReach);
             await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WalkBlockerObject.MetadataPath),

@@ -87,7 +87,7 @@ static partial class Sirus
                         return null;
                     }
                     storm.Monster.Walk.Teleport(x, y, now);
-                    return InstanceProtocol.Teleport(id, x, y);
+                    return InstanceProtocol.Teleport(id, x, y, worldZ: InstanceProtocol.FollowTerrainZ);
                 });
             }
         }
