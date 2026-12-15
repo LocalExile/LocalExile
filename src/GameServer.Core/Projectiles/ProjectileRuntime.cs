@@ -80,6 +80,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ? new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x4e79da25)) : null;
         var distanceAngleRandom = use.Profile.AngleByAimDistanceDegrees != 0
             ? new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x21ae)) : null;
+        var angleRandom = use.Profile.AngleVarianceDegrees != 0
+            ? new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x1b26)) : null;
         int count = use.Profile.Count;
         double spread = use.Profile.SpreadRadians;
         if (spread is > 0 and < Math.PI && use.Profile.AimSpreadDistance > 0)
@@ -106,6 +108,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     sum += distanceAngleRandom.NextDouble() - .5;
                 angle += sum / samples * width * Math.PI / 180;
             }
+            if (angleRandom is not null)
+                angle += (angleRandom.NextDouble() - .5) * use.Profile.AngleVarianceDegrees * Math.PI / 180;
             var direction = forward.Rotate(angle);
             long group = independentSeries && i > 0 ? ++sequence : emission;
             var projectileUse = use.ProjectilePayloads is { } snapshots

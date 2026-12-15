@@ -141,6 +141,7 @@ public static class GatewayProjectileModifiers
         {
             ZigZags = Math.Max(p.ZigZags, zigZags),
             AngleByAimDistanceDegrees = get(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct),
+            AngleVarianceDegrees = get(Stat.ProjectileAngleVariance),
             SpeedVariationPercent = Math.Clamp(get(Stat.ProjectileSpeedVariationPlusPct)
                 + get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99)
         }, modifiers));
