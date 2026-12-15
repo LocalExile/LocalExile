@@ -423,6 +423,7 @@ public sealed partial class BetrayalEncounter
             if (ready) AdvanceBoard(player, all);
             if (ready || complete) await Investigation.Progress(player, BetrayalBoard.Load(player));
             await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
+            if (complete) BetrayalReceipts.Settled(player);
         }
     }
 

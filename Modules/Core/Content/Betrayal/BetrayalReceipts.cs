@@ -148,8 +148,10 @@ internal static class BetrayalReceipts
     static bool SameLeague(string? a, string? b) =>
         string.Equals(AccountStash.Key("", a), AccountStash.Key("", b), StringComparison.OrdinalIgnoreCase);
 
-    static void Flush(Player player) =>
-        Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+    static void Flush(Player player) => Flush(CharacterName(player), player);
+
+    static void Flush(string owner, Player? online) =>
+        Saves.FlushSession(owner, online?.Character.Account, online?.Character.League);
 
     static string InstanceOwnerName(Player player) =>
         MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player);
@@ -228,7 +230,7 @@ internal static class BetrayalReceipts
                 else list[at] = r with { Drops = [.. next], At = Now };
                 return true;
             }, pruneOtherLeague: online != null);
-            if (changed && online != null) Flush(online);
+            if (changed) Flush(owner, online);
         });
     }
 
@@ -257,9 +259,8 @@ internal static class BetrayalReceipts
         string epoch = Epoch();
         Saves.Atomically(() =>
         {
-            if (Change(owner, online?.Character.League, epoch, list => list.RemoveAll(r => r.Id == id) > 0, pruneOtherLeague: online != null)
-                && online != null)
-                Flush(online);
+            if (Change(owner, online?.Character.League, epoch, list => list.RemoveAll(r => r.Id == id) > 0, pruneOtherLeague: online != null))
+                Flush(owner, online);
         });
         state.TryRemove(new KeyValuePair<string, string>(TokenKey, id));
     }
@@ -481,8 +482,11 @@ internal static class BetrayalReceipts
         await Investigation.Progress(player, board);
         await Investigation.Show(player, board);
         if (!Ready(player, instance)) return true;
-        int left = Redeemable(player, epoch).Sum(r => r.Rows.Length);
+        var remaining = Redeemable(player, epoch).ToList();
+        int left = remaining.Sum(r => r.Rows.Length);
         if (left > 0) await Tell(player, $"{left} captured Syndicate member{(left == 1 ? " still awaits" : "s still await")} your decision. Speak to Jun again.");
+        else if (remaining.Any(r => r.Drops is { Length: > 0 }) && GameEvents.AllowsLoot(player))
+            await Tell(player, "Syndicate bargain rewards still await delivery. Speak to Jun again.");
         return true;
     }
 }
