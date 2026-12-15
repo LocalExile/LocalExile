@@ -196,6 +196,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 
 ### Elemental ailment extensions
 
+- Compare damage ticks across flask cleanses and summon replacement in a party, including overlapping shocks.
 - Check the sent `virtual_action_speed_+%` and the frozen pose with the real client.
   Open items include unique/boss thresholds, each monster variety's immunities and the proliferation radius's area
   scaling
