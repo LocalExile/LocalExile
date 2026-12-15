@@ -105,6 +105,13 @@ public static partial class Game
             valid++;
             foreach (int effect in matchedEffects)
             {
+                // CasterCurseEffect already adds the caster's named modifier on application, including for
+                // curses without a gem. Folding it into the gem's generic curse effect would count it twice.
+                if (gives == Stat.CurseEffectPlusPct && row.Scale == 1 && granted.Row(effect)?.Text("Id") is { } id)
+                {
+                    string family = ItemEffectRules.MarkFamily(id) ?? CurseCatalog.Family(id);
+                    if (CurseCatalog.All.ContainsKey(family) && stat == NamedCurseEffect(family)) continue;
+                }
                 if (!byEffect.TryGetValue(effect, out var list)) byEffect[effect] = list = [];
                 list.Add((stat, gives, row.Scale));
             }
