@@ -38,6 +38,16 @@ static class UniqueBeltsFeature
     static readonly uint[] LifeRegenAuraValues = [240];
     static readonly uint[] ProximityShieldValues = [32];
 
+    const int StolenHasteRadius = 50; // BuffTemplates row 63.
+    static readonly object ReceivedStolenHaste = new();
+    static readonly RuleTable<GameArea, HashSet<uint>> StolenHasteRecipients = new();
+    static readonly IReadOnlyDictionary<uint, int> StolenHasteStats = new Dictionary<uint, int>
+    {
+        [Stat.AttackSpeedPlusPct] = (int)SpeedAuraValues[0],
+        [Stat.BaseCastSpeedPlusPct] = (int)SpeedAuraValues[1],
+        [Stat.BaseMovementVelocityPlusPct] = (int)SpeedAuraValues[2],
+    };
+
     const string StolenAuraStatsKey = "player_stolen_auras";
     const double ChargePulseInterval = 3.0;
     const double ConsecratedGroundInterval = 4.0; // ArchnemesisConsecrate (GrantedEffects 4039)
@@ -506,7 +516,10 @@ static class UniqueBeltsFeature
         var buffs = player.Area.Buffs;
         uint id = player.Id;
 
+        bool hasteWasShown = state.ShownSpeedAuraUntil > 0;
         SyncAlliedAura(SpeedAuraBuffRow, SpeedAuraValues, state.SpeedAuraUntil, ref state.ShownSpeedAuraUntil);
+        bool hasteShown = state.ShownSpeedAuraUntil > 0;
+        if (hasteShown != hasteWasShown) SyncStolenHasteZone(player, hasteShown);
         SyncAlliedAura(PhysicalDamageAuraBuffRow, PhysicalDamageAuraValues, state.PhysicalDamageAuraUntil, ref state.ShownPhysicalDamageAuraUntil);
         SyncAlliedAura(AccuracyCritAuraBuffRow, AccuracyCritAuraValues, state.AccuracyCritAuraUntil, ref state.ShownAccuracyCritAuraUntil);
         SyncAlliedAura(EnergyShieldAuraBuffRow, EnergyShieldAuraValues, state.EnergyShieldAuraUntil, ref state.ShownEnergyShieldAuraUntil);
@@ -631,6 +644,44 @@ static class UniqueBeltsFeature
                 shown = 0;
             }
         }
+    }
+
+    static void SyncStolenHasteZone(Player source, bool active)
+    {
+        var area = source.Area;
+        if (active && global::Game.InTown(source)) return;
+        global::Game.SyncZones(source, source.Id, ZoneKind.StolenHaste,
+            active ? [(SpeedAuraBuffRow, StolenHasteRadius, (0, 0))] : [],
+            new(global::Game.ReachesPlayersBut(source.Id), new EntityId(source.Id), id =>
+            {
+                double now = AreaTime(source);
+                bool inside = StolenHasteActive(source, now)
+                    && global::Game.InZone(source, source.Id, ZoneKind.StolenHaste, SpeedAuraBuffRow, id.Value);
+                if (inside) area.Buffs.Set(id.Value, new(SpeedAuraBuffRow, source.Id, Values: SpeedAuraValues));
+                else area.Buffs.Clear(id.Value, SpeedAuraBuffRow, source.Id);
+                RefreshStolenHasteRecipient(source, area, id.Value, now);
+            }));
+        RefreshStolenHasteRecipient(source, area, source.Id, AreaTime(source));
+    }
+
+    static bool StolenHasteActive(Player player, double now) => !player.Closed && !player.LeavingArea
+        && player.PlayerLife > 0 && Specials.TryGetValue(player, out var state) && state.SpeedAuraUntil > now;
+
+    static void RefreshStolenHasteRecipient(Player source, GameArea area, uint id, double now)
+    {
+        var peers = source.Frames.Players();
+        var recipient = peers.FirstOrDefault(p => p.Id == id);
+        // The wearer's own copy already comes from stolen mod stats. Overlapping monster auras add at most one copy.
+        bool receives = recipient is { PlayerLife: > 0 } && !StolenHasteActive(recipient, now)
+            && peers.Any(p => p.Id != id && StolenHasteActive(p, now)
+                && global::Game.InZone(source, p.Id, ZoneKind.StolenHaste, SpeedAuraBuffRow, id));
+        var applied = StolenHasteRecipients.GetValue(area, _ => []);
+        var entity = new EntityId(id);
+        if (receives)
+        {
+            if (applied.Add(id)) area.SetStatBuff(entity, ReceivedStolenHaste, StolenHasteStats);
+        }
+        else if (applied.Remove(id)) area.RemoveStatBuff(entity, ReceivedStolenHaste);
     }
 
     // Every frame (GameEvents.AreaTick): Mageblood's flasks and the stolen modifiers of Headhunter, Replica
