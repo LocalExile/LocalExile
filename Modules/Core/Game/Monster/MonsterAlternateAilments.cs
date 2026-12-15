@@ -150,8 +150,7 @@ public static partial class Game
         bool tinctured = attack && attacker(Stat.TinctureApplied) != 0;
         bool all = MonsterElementalAilments.AllDamageCan("ignite", attacker)
             || tinctured && attacker(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0;
-        bool fireCanIgnite = attacker(Stat.UniqueFireDamageShocks) == 0 && attacker(Stat.FireDamageCannotIgnite) == 0
-            && attacker(Stat.VirtualFireDamageCannotIgnite) == 0;
+        bool fireCanIgnite = MonsterIgnites.FireIgniteAllowed(attacker);
         bool coldCanIgnite = MonsterIgnites.ColdIgniteAllowed(attacker);
         bool lightningCanIgnite = MonsterIgnites.LightningIgniteAllowed(attacker);
         bool physicalCanIgnite = attacker(Stat.BasePhysicalDamageCanIgnite) != 0;

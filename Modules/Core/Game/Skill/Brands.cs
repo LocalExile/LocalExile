@@ -2295,7 +2295,7 @@ public static partial class Game
         rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
         rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
-            now, playerStats, gem.Stats);
+            now, playerStats, gem.Stats, player);
 
         var pen = Penetration.Of(playerStats, Stats, attack: false, gem.Stats);
         if (extraPenetrationType is { } ep)

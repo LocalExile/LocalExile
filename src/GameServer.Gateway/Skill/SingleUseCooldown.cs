@@ -159,6 +159,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     long nativeRefreshFrame;
     double spentRate;
     int useRecoveryBonusPercent;
+    bool reservationCompleted;
     double? sharedRateOverride;
     SingleUseCooldownState? sharedRateSource;
     List<SingleUseCooldownState>? sharedRateFollowers;
@@ -208,33 +209,37 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         followers.Clear();
     }
 
-    void SyncSharedRate(double now)
+    void SyncSharedRate(double now, bool rebase)
     {
         if (FullyRecovered) { ClearSharedRate(); return; }
         if (sharedRateSource is not { } source) return;
         double next = source.Rate;
         sharedRateOverride = next;
-        bool rateChanged = next != Rate;
         Refresh(now, next);
-        if (!FullyRecovered && rateChanged)
+        if (!FullyRecovered && rebase)
             RebaseTickPaddingForRate(next);
         if (FullyRecovered) ClearSharedRate();
     }
 
-    void NotifySharedRateFollowers(double now)
+    void NotifySharedRateFollowers(double now, bool rebase = false)
     {
         if (notifyingFollowers || sharedRateFollowers is not { Count: > 0 } followers) return;
         notifyingFollowers = true;
         try
         {
             for (int i = followers.Count - 1; i >= 0; i--)
-                followers[i].SyncSharedRate(now);
+                followers[i].SyncSharedRate(now, rebase);
         }
         finally { notifyingFollowers = false; }
     }
 
     // A capacity change never erases recharge debt (including when a support is removed then re-linked).
-    public void Capacity(int uses) => Uses = Math.Max(1, uses);
+    public void Capacity(int uses)
+    {
+        int next = Math.Max(1, uses);
+        if (next != Uses && !FullyRecovered) nativeDirty = true;
+        Uses = next;
+    }
 
     // Equipping a new member of a cooling group cannot grant a fresh pool. Keep the existing recovery fraction.
     public void InheritDebt(SingleUseCooldownState source, double now, SingleUseCooldown plan) =>
@@ -249,10 +254,12 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         SpentUses = Math.Min(Uses, source.SpentUses);
         TotalBaseMilliseconds = plan.BaseMilliseconds;
         double effectiveRate = useSourceRate ? source.Rate : plan.RecoveryRate;
-        double fraction = source.TotalBaseMilliseconds > 0
-            ? Math.Min(1.0, source.RemainingBaseMilliseconds / source.TotalBaseMilliseconds) : 1.0;
-        double inherited = fraction * plan.BaseMilliseconds;
-        SetTickRoundedBudget(inherited, effectiveRate);
+        // Both full budgets include their tick padding. Rounding the remaining part again makes a
+        // newly equipped copy finish later than its identical peer.
+        double sourceBudget = source.TotalBaseMilliseconds + source.tickPaddingBaseMilliseconds;
+        double fraction = sourceBudget > 0 ? Math.Min(1.0, source.RemainingBaseMilliseconds / sourceBudget) : 1.0;
+        SetTickRoundedBudget(plan.BaseMilliseconds, effectiveRate);
+        RemainingBaseMilliseconds *= fraction;
         lastAt = now;
         spentRate = Rate = effectiveRate;
         if (useSourceRate)
@@ -296,6 +303,9 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         }
         lastAt = Math.Max(lastAt, now);
         bool rateChanged = next != Rate;
+        if (Rate == 0 && next > 0 && !FullyRecovered && !RecoveryFrozen && Uses == 1
+            && RemainingBaseMilliseconds == TotalBaseMilliseconds && tickPaddingBaseMilliseconds == 0)
+            SetTickRoundedBudget(TotalBaseMilliseconds, next);
         if (!FullyRecovered && UseVersion > 0 && rateChanged) nativeDirty = true;
         Rate = next;
         if (!FullyRecovered && rateChanged) NotifySharedRateFollowers(now);
@@ -329,7 +339,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         if (!FullyRecovered)
             RebaseTickPaddingForRate(nextRate);
         nativeDirty = true;
-        NotifySharedRateFollowers(now);
+        NotifySharedRateFollowers(now, rebase: true);
     }
 
     /// <summary>Holds the entry at full while its skill is active: the official client shows that as the skill's own
@@ -356,34 +366,34 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     }
 
     public bool Ready => SpentUses < Uses;
-    public double RemainingSeconds => Ready ? 0 : Rate > 0 ? RemainingBaseMilliseconds / (1000 * Rate) : double.PositiveInfinity;
+    // After losing stored uses more than one recharge may be needed before another cast.
+    public double RemainingSeconds => Ready ? 0 : RecoveryFrozen || deferredUseVersion.HasValue && Uses <= 1 || Rate <= 0
+        ? double.PositiveInfinity
+        : (RemainingBaseMilliseconds + (SpentUses - Uses) * (double)TotalBaseMilliseconds) / (1000 * Rate);
 
     public bool TryUse(double now, SingleUseCooldown plan) => TryUse(now, plan, sharedRateSource: null);
 
     public bool TryUse(double now, SingleUseCooldown plan, SingleUseCooldownState? sharedRateSource)
     {
+        // A rejected use must leave the current Blink rate and its followers attached.
+        double planRate = plan.RecoveryRate;
+        RefreshForPlan(now, planRate);
+        Capacity(plan.Uses);
+        if (!Ready) return false;
+        ClearSharedRate();
+        DetachSharedRateFollowers();
         if (sharedRateSource is not null)
         {
             double sourceRate = Math.Max(0, sharedRateSource.Rate);
-            Refresh(now, sourceRate);
-            Capacity(plan.Uses);
-            if (!Ready) return false;
-            ClearSharedRate();
             this.sharedRateSource = sharedRateSource;
             sharedRateOverride = sourceRate;
             (sharedRateSource.sharedRateFollowers ??= []).Add(this);
             Rate = sourceRate;
         }
-        else
-        {
-            ClearSharedRate();
-            DetachSharedRateFollowers();
-            RefreshForPlan(now, plan.RecoveryRate);
-            Capacity(plan.Uses);
-            if (!Ready) return false;
-        }
+        else Rate = Math.Max(0, planRate + useRecoveryBonusPercent / 100.0);
         // A newly accepted use ends any previous deferral on this skill.
         deferredUseVersion = null;
+        reservationCompleted = false;
         if (FullyRecovered) SetTickRoundedBudget(plan.BaseMilliseconds, Rate);
         SpentUses++;
         Held = false;
@@ -425,12 +435,21 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     /// <summary>Adjusts the reservation of a single use that creates one entity per stored charge.</summary>
     public bool CompleteReservedUse(double now, int version, int count)
     {
-        if (UseVersion != version || count < 0) return false;
+        if (version == 0 || UseVersion != version || reservationCompleted || count < 0) return false;
         Refresh(now, Rate);
         int change = count - 1;
         if (change > Math.Max(0, Uses - SpentUses)) return false;
+        reservationCompleted = true;
         SpentUses = Math.Max(0, SpentUses + change);
-        if (SpentUses == 0) RemainingBaseMilliseconds = 0;
+        if (SpentUses == 0)
+        {
+            RemainingBaseMilliseconds = 0;
+            tickPaddingBaseMilliseconds = 0;
+            useRecoveryBonusPercent = 0;
+            deferredUseVersion = null;
+            ClearSharedRate();
+            DetachSharedRateFollowers();
+        }
         if (change > 0 && RemainingBaseMilliseconds == 0) RemainingBaseMilliseconds = TotalBaseMilliseconds;
         if (change != 0 && nativeAcknowledged) nativeDirty = true;
         return true;

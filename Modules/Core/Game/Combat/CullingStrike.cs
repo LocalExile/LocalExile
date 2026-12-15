@@ -227,11 +227,15 @@ public static partial class Game
     // Burning covers the supported non-ignite sources too. Righteous Fire only puts its aura on the monsters in range
     // and ticks their burn; the DoT itself never reaches this hit path, so it cannot cull on its own. `m.Burn` is only
     // the DoT's fractional carry and is never cleared, so it is not a burning signal.
-    static bool BurningTarget(Player player, SpawnedMonster m, double? at = null)
+    static bool BurningTarget(Player player, SpawnedMonster m, double? at = null) =>
+        BurningAt(m, at ?? ProjectileWorldTime(player), player);
+
+    static bool BurningAt(SpawnedMonster m, double now, Player? player)
     {
-        double now = at ?? ProjectileWorldTime(player);
-        if (m.Ignites.IgnitedAt(now) || m.HeraldBurns.IgnitedAt(now) || TrarthusBurning(m, now) || ConflagrationBurning(m, now)
-            || ProjectileSession.OnBurningDamageGround(player.Area, m, now)
+        if (m.Ignites.IgnitedAt(now) || m.HeraldBurns.IgnitedAt(now) || TrarthusBurning(m, now) || ConflagrationBurning(m, now))
+            return true;
+        if (player is null) return false;
+        if (ProjectileSession.OnBurningDamageGround(player.Area, m, now)
             || InfernalLegionFields.TryGetValue(player, out var field) && field.Burning.Contains(m)) return true;
         foreach (var other in player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
             if (other.PlayerLife > 0 && other.Instance == player.Instance

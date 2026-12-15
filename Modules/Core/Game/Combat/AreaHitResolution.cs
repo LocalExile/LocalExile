@@ -35,6 +35,19 @@ public static partial class Game
     static readonly RuleTable<AreaHitExecutionState, PendingMeleeSplash> PendingMeleeSplashes = new();
     static readonly RuleTable<AreaSweepSnapshot, AreaSweepSnapshot> SplashAreaSnapshots = new();
 
+    static Penetration.PerType WithLowManaLightningPenetration(Player player,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
+        Penetration.PerType pen)
+    {
+        long bonus = (long)playerStats.GetValueOrDefault(global::Stat.LightningPenetrationPctWhileOnLowMana)
+            + (skillStats?.GetValueOrDefault(global::Stat.LightningPenetrationPctWhileOnLowMana) ?? 0);
+        if (bonus == 0 || player.Pools.Mana == 0 || (ulong)player.PlayerMana * 2 > player.Pools.Mana
+            || playerStats.GetValueOrDefault(Penetration.ElementalProhibition) != 0
+            || skillStats?.GetValueOrDefault(Penetration.ElementalProhibition) != 0)
+            return pen;
+        return pen with { Lightning = ActorScale.Saturate((long)pen.Lightning + bonus) };
+    }
+
     static void SetPendingMeleeSplash(AreaHitExecutionState state, (int Radius, double More) settings) =>
         PendingMeleeSplashes.AddOrUpdate(state, new(settings));
 
@@ -265,7 +278,8 @@ public static partial class Game
                     extraIncreased: exertedIncreased);
         }
         var blindedProfile = additionalIncreased != 0 ? Profile(exertedIncreased + additionalIncreased) : null;
-        var pen = Penetration.Of(playerStats, Stats, attack: !state.Spell, skillStats, local);
+        var pen = WithLowManaLightningPenetration(player, playerStats, skillStats,
+            Penetration.Of(playerStats, Stats, attack: !state.Spell, skillStats, local));
         if (!state.Spell && state.EffectId == "FrostBlades"
             && playerStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0
             && skillStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0)
@@ -372,8 +386,6 @@ public static partial class Game
             };
 
         bool hasElusiveCrit = skillStats.GetValueOrDefault(global::Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) != 0;
-        bool hasStunnedCritMult = (long)playerStats.GetValueOrDefault(global::Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies)
-            + skillStats.GetValueOrDefault(global::Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies) != 0;
         int heavyStrikeDoubleDamage = state.EffectId == "HeavyStrike"
             ? playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
 
@@ -444,7 +456,6 @@ public static partial class Game
             OverwhelmPhysicalPct = TargetStateModifiers.OverwhelmPhysicalPct(playerStats, skillStats, local, attack: !state.Spell),
             HasTargetStateCritMod = TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, state.Spell, isMeleeSkill,
                 includeFullLifeIncrease: false),
-            HasStunnedCritMultiplier = hasStunnedCritMult,
             IsMeleeSkill = isMeleeSkill,
             IsAttackSkill = isAttackSkill,
             IsStrikeSkill = isStrikeSkill,
@@ -568,7 +579,10 @@ public static partial class Game
                     Projectile: spider.Projectile,
                     Bow: spider.Bow,
                     HasWeapon: spider.Local is not null,
-                    EffectId: state.EffectId);
+                    EffectId: state.EffectId)
+                {
+                    UsesShield = SkillsFor(player).RequiresShield(state.Gem.Effect),
+                };
                 var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
                 var conditionalDamage = ContactDamage(player, m, hitAt, spider.Stats, spider.Local, state.ViperStrike)
                     with { AddedPhysical = addedPhysical };
@@ -771,10 +785,7 @@ public static partial class Game
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, snap.CriticalDoubleDamage, lightningLuck);
             int weaponMultiplier = snap.WeaponLocal is null ? snap.BaseSourceMultiplier
                 : CriticalMultiplierWithWeapon(snap.BaseSourceMultiplier, m, snap.WeaponLocal);
-            int sourceMultiplier = snap.HasStunnedCritMultiplier
-                ? StunnedTargetCriticalMultiplier(m, weaponMultiplier, playerStats, skillStats, at)
-                : weaponMultiplier;
-            int multiplier = CriticalMultiplierOn(m, sourceMultiplier, at, playerStats, skillStats);
+            int multiplier = CriticalMultiplierOn(m, weaponMultiplier, at, playerStats, skillStats, player);
 
             var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods,
                 snap.Penetration.ResolveTarget(blindedAtContact), at);
@@ -881,7 +892,7 @@ public static partial class Game
                 && m.Impale.LiveStacks(at) > 0;
             int directDamage = damage;
             var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                BifurcatedCriticalMultiplier(ActorScale.Saturate((long)sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats)), twiceCritical),
+                BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical),
                 critical ? snap.CriticalImpale : snap.Impale, more);
             damage = impaleResult.Damage;
             ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;

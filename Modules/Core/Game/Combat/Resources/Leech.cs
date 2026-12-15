@@ -120,12 +120,17 @@ public static partial class Game
         int vsShocked = Math.Max(0, Get(Stat.BaseLifeLeechPermyriadVsShockedEnemies));
         int vsCursed = Math.Max(0, Get(Stat.LifeLeechPermyriadVsCursedEnemies));
         int vsFrozen = Math.Max(0, Get(Stat.EnergyShieldLeechPermyriadVsFrozenEnemies));
+        int frozenLife = Math.Max(0, Get(Stat.BaseLifeLeechPermyriadVsFrozenEnemies));
+        int frozenMana = Math.Max(0, Get(Stat.ManaLeechPermyriadVsFrozenEnemies));
+        int criticalLife = Math.Max(0, Get(Stat.LifeLeechPermyriadOnCrit));
         return life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 && vsShocked == 0 && vsCursed == 0 && vsFrozen == 0
+            && frozenLife == 0 && frozenMana == 0 && criticalLife == 0
             ? null : new(life, mana, shield)
             {
                 NoLifeLeechOnCritical = Get(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
                 OverkillLifePct = overkill, LifeLeechVsShocked = vsShocked,
                 LifeLeechVsCursed = vsCursed, EnergyShieldLeechVsFrozen = vsFrozen,
+                LifeLeechVsFrozen = frozenLife, ManaLeechVsFrozen = frozenMana, LifeLeechOnCritical = criticalLife,
             };
     }
 
@@ -142,29 +147,16 @@ public static partial class Game
     {
         if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
         double now = ProjectileWorldTime(player);
-        long extraLife = 0, extraMana = 0, extraEs = 0;
+        var (extraLife, extraMana, extraEs) = sources.TargetBonuses(target, now);
         var gain = sources.GainOnHit;
         if (sources.Attack && target.HasCurses)
         {
             var curses = target.Curses;
-            extraLife = Math.Max(0, curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
-            extraMana = Math.Max(0, curses[Stat.ManaLeechOnAnyDamageWhenHitByAttackPermyriad]);
+            extraLife += Math.Max(0, curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
+            extraMana += Math.Max(0, curses[Stat.ManaLeechOnAnyDamageWhenHitByAttackPermyriad]);
             gain.Life += curses[Stat.LifeGrantedWhenHitByAttacks];
             gain.Mana += curses[Stat.ManaGrantedWhenHitByAttacks];
         }
-        if (sources.LifeLeechVsBleeding > 0 && target.Bleeds.IgnitedAt(now)) extraLife += sources.LifeLeechVsBleeding;
-        if (sources.LifeLeechVsShocked > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0)
-            extraLife += sources.LifeLeechVsShocked;
-        if (sources.LifeLeechVsChilled > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
-            extraLife += sources.LifeLeechVsChilled;
-        if (sources.LifeLeechVsMaimed > 0 && target.MaimedUntil > now) extraLife += sources.LifeLeechVsMaimed;
-        if (sources.LifeLeechVsCursed > 0 && target.HasCurses && target.Curses.HasActive(now))
-            extraLife += sources.LifeLeechVsCursed;
-        if (sources.ManaLeechVsPoisoned > 0 && target.Poisons.Stacks(now) > 0) extraMana += sources.ManaLeechVsPoisoned;
-        if (sources.EnergyShieldLeechVsFrozen > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
-            extraEs += sources.EnergyShieldLeechVsFrozen;
-        if (sources.Spell && sources.EnergyShieldLeechFromSpellPerCurse > 0 && target.HasCurses)
-            extraEs += (long)sources.EnergyShieldLeechFromSpellPerCurse * TargetStateSnapshot.CountActiveCurses(target, now);
         var amounts = sources.Amounts(taken, directDamage, extraLife, extraMana, extraEs);
         if (directDamage > 0 && taken.MinTotal > 0)
         {

@@ -131,7 +131,8 @@ public sealed class MonsterIgnites
                 NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
             {
-                FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
+                FireCannotIgnite = !FireIgniteAllowed(get),
+                DoubleDamageChance = Math.Clamp(get(Stat.IgniteDamagePlus100PctFinalChance), 0, 100),
                 ColdCanIgnite = ColdIgniteAllowed(get),
                 LightningCanIgnite = LightningIgniteAllowed(get),
                 PhysicalCanIgnite = get(Stat.BasePhysicalDamageCanIgnite) != 0,
@@ -140,6 +141,10 @@ public sealed class MonsterIgnites
             };
         }
     }
+
+    public static bool FireIgniteAllowed(Func<uint, int> get) =>
+        get(Stat.UniqueFireDamageShocks) == 0 && get(Stat.FireDamageCannotIgnite) == 0
+        && get(Stat.VirtualFireDamageCannotIgnite) == 0;
 
     public static bool ColdIgniteAllowed(Func<uint, int> get) =>
         get(Stat.ColdDamageCanIgnite) != 0 || get(Stat.VirtualColdDamageCanIgnite) != 0
@@ -157,10 +162,15 @@ public sealed class MonsterIgnites
 
     static double Faster(Func<uint, int> get, bool attack)
     {
-        double faster = (double)get(Stat.FasterBurnPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
+        double faster = (double)get(Stat.FasterBurnPct)
+            + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
             + (attack ? get(Stat.FasterBurnFromAttacksPct) : 0);
-        double code = Math.Max(0, 1 + faster / 100.0);
-        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_faster_multiplier", code, FasterInputs, [faster]);
+        double rate = Math.Max(0, 1 + faster / 100.0);
+        if (Quantities.HasOverrides)
+            rate = Quantities.OfDouble("ignite_faster_multiplier", rate, FasterInputs, [faster]);
+        // Client 3.29 (0x1425e40a0 / 0x142802480): slower burn divides DPS and multiplies duration by (1 + slower / 100).
+        double slower = 1 + get(Stat.IgniteSlowerBurnPct) / 100.0;
+        return slower > 0 ? rate / slower : 0;
     }
 
     /// <summary>The target's base_self_ignite_duration_-% (Fire and Ignite Resistant) on an ignite's duration.</summary>
@@ -485,6 +495,8 @@ public sealed class MonsterIgnites
         if (!Ignites(settings, critical, avoid, immune, random)) return false;
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
+        if (settings.DoubleDamageChance > 0 && RandomRolls.Chance(settings.DoubleDamageChance, 100, random))
+            perSecond *= 2;
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
             settings.Stacks, settings.Loot, settings.Spread > 0 ? spreadOwner : null, malediction);
     }

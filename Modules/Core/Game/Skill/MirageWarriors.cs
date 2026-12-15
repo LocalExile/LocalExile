@@ -163,6 +163,10 @@ public static partial class Game
             ?? Monsters.Find("Metadata/Monsters/MirageWarrior/MirageWarriorDuelist");
     }
 
+    // Weapon trees can trade two warriors for faster cooldown recovery.
+    static int MirageWarriorLimit(int baseMax, int playerBonus, int skillBonus) =>
+        (int)Math.Clamp((baseMax > 0 ? baseMax : 5) + (long)playerBonus + skillBonus, 1, 20);
+
     /// <summary>
     /// Resolves General's Cry when its warcry finishes: counts warcry power from nearby enemies and corpses,
     /// selects up to the allowed number of nearby corpses, and spawns non-blocking Mirage Warriors.
@@ -185,9 +189,8 @@ public static partial class Game
         int Own(uint key) => GolemStat(cryGem.Stats, key);
         int PlayerStat(uint key) => playerStats.GetValueOrDefault(key);
 
-        int maxWarriors = Math.Clamp(
-            (Own(Stat.MaximumNumberOfSpiritualCryWarriors) is > 0 and var baseMax ? baseMax : 5)
-            + Math.Max(0, PlayerStat(Stat.GeneralsCryMaximumWarriorsPlus)), 1, 20);
+        int maxWarriors = MirageWarriorLimit(Own(Stat.MaximumNumberOfSpiritualCryWarriors),
+            PlayerStat(Stat.GeneralsCryMaximumWarriorsPlus), Own(Stat.GeneralsCryMaximumWarriorsPlus));
         int perFive = Own(Stat.SpiritualCryDoublesSummonedPer5MP) is > 0 and var p5 ? p5 : 2;
         double duration = Math.Max(0.5, SkillDurationModifiers.Seconds(
             Own(Stat.BaseSkillEffectDuration) is > 0 and var baseDur ? baseDur : 4000,
@@ -917,7 +920,7 @@ public static partial class Game
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                     rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
-                    int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
+                    int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,
                         PenetrationAgainst(player, id, now, pen),
                         targetRoll.InvertsResistance(AreaRng(player)), AreaRng(player));
@@ -934,7 +937,7 @@ public static partial class Game
                     }
                     int directDamage = damage;
                     var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale);
+                        sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player), critical ? critImpale : impale, splashScale);
                     damage = impaleResult.Damage;
                     ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);

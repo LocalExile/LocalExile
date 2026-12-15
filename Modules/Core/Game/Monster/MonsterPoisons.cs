@@ -147,9 +147,6 @@ public static partial class Game
         double duration = playerOwned && settings.RecentDuration is { } recent
             ? recent.Seconds(RecentPoisonDurationPct(player, recent.PerPoison, now)) : settings.Seconds;
         if (duration <= 0) return false;
-        double phys = mitigated[DamageType.Physical].Min;
-        double chaos = mitigated[DamageType.Chaos].Min;
-
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
         int Get(uint name) => Player(name) + Skill(name);
@@ -157,11 +154,17 @@ public static partial class Game
             && (critical ? vineDamage.CriticalMax : vineDamage.Max) > 0
             && HasMonsterGraspingVinesLocked(target, now, Player(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines));
         bool allDamage = poisonSkill.AllDamage || settings.AllDamageWithTriggeredSpell
-            || poisonAgainstVines || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
-        double elemental = (Get(Stat.BaseFireDamageCanPoison) != 0 ? mitigated[DamageType.Fire].Min : 0)
-            + (Get(Stat.BaseColdDamageCanPoison) != 0 ? mitigated[DamageType.Cold].Min : 0)
-            + (Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0);
-        if ((allDamage ? mitigated.MinTotal : phys + chaos + elemental) <= 0) return false;
+            || poisonAgainstVines || Get(Stat.AllDamageCanPoison) != 0
+            || !spell && !settings.Secondary && (settings.AllDamageWithWeapon
+                || Get(Stat.TinctureApplied) != 0 && Get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0);
+        var limits = MonsterPoisons.SourceLimits.Read(Get);
+        double phys = limits.Allows(DamageType.Physical) ? mitigated[DamageType.Physical].Min : 0;
+        double chaos = limits.ChaosBlocked ? 0 : mitigated[DamageType.Chaos].Min;
+        double elemental = limits.OnlyChaos ? 0
+            : (allDamage || Get(Stat.BaseFireDamageCanPoison) != 0 ? mitigated[DamageType.Fire].Min : 0)
+            + (allDamage || Get(Stat.BaseColdDamageCanPoison) != 0 ? mitigated[DamageType.Cold].Min : 0)
+            + (allDamage || Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0);
+        if (phys + chaos + elemental <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
@@ -173,15 +176,23 @@ public static partial class Game
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
                 : Get(Stat.ChanceToPoisonOnHitWithAttacksPct) + settings.WeaponChance + settings.ProjectileChance);
-        if (!spell && !settings.Secondary && settings.MeleeAttack) chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
+        if (!spell && !settings.Secondary && settings.MeleeAttack)
+        {
+            chance += Get(Stat.ChanceToPoisonOnMeleeHitPct);
+            if (critical) chance += Get(Stat.PoisonOnMeleeCriticalStrikePct);
+        }
         if (!spell && !settings.Secondary && critical) chance += settings.WeaponCriticalChance;
-        if (chaos > 0) chance += Get(Stat.ChaosDamageChanceToPoisonPct);
+        if (chaos > 0)
+        {
+            chance += Get(Stat.ChaosDamageChanceToPoisonPct);
+            if (Get(Stat.ChaosDamagePoisons) != 0) chance = Math.Max(100, chance);
+        }
         bool cursed = cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now));
         if (cursed)
             chance += (long)Get(Stat.ChanceToPoisonPctVsCursedEnemies)
                 + Get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
 
-        if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines
+        if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines && !(cursed && Get(Stat.PoisonCursedEnemiesOnHit) != 0)
             && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
         if (target.Mods.Effects[Stat.CannotBePoisoned] != 0) return false;
         int avoid = target.Mods.Effects[Stat.AvoidPoisonPct];

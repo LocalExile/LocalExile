@@ -237,7 +237,7 @@ public static partial class Game
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                     rolled, critical, attack: false, now, mods, PenetrationAgainst(Player, id, now, penetration),
                     invert, rng, trapOrMine: device is not null, spell: false);
-                int criticalMultiplier = critical ? CriticalMultiplierOn(monster, SupportedCriticalMultiplier(Player, skill), now, caster, own) : 100;
+                int criticalMultiplier = critical ? CriticalMultiplierOn(monster, SupportedCriticalMultiplier(Player, skill), now, caster, own, Player) : 100;
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 uint lifeBefore = monster.Life;

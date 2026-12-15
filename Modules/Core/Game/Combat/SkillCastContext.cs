@@ -189,7 +189,6 @@ public static partial class Game
         public int PerChill { get; init; }
         public int OverwhelmPhysicalPct { get; init; }
         public bool HasTargetStateCritMod { get; init; }
-        public bool HasStunnedCritMultiplier { get; init; }
         public bool IsMeleeSkill { get; init; }
         public bool IsAttackSkill { get; init; }
         public bool IsStrikeSkill { get; init; }

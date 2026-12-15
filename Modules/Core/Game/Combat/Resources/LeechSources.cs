@@ -20,6 +20,9 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int LifeAndManaLeechAfterKill { get; init; }
     public int LifeLeechVsShocked { get; init; }
     public int LifeLeechVsChilled { get; init; }
+    public int LifeLeechVsTaunted { get; init; }
+    public int LifeLeechVsFrozen { get; init; }
+    public int ManaLeechVsFrozen { get; init; }
     public int EnergyShieldLeechVsFrozen { get; init; }
     public int LifeLeechVsMaimed { get; init; }
     public int LifeLeechVsCursed { get; init; }
@@ -118,6 +121,9 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             LifeAndManaLeechAfterKill = attack ? Math.Max(0, get(Stat.LifeAndManaLeechFromAttackDamagePermyriadIfKilledRecently)) : 0,
             LifeLeechVsShocked = Math.Max(0, get(Stat.BaseLifeLeechPermyriadVsShockedEnemies)),
             LifeLeechVsChilled = attack ? Math.Max(0, get(Stat.BaseLifeLeechFromAttackDamagePermyriadVsChilledEnemies)) : 0,
+            LifeLeechVsTaunted = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsTauntedEnemies)) : 0,
+            LifeLeechVsFrozen = Math.Max(0, get(Stat.BaseLifeLeechPermyriadVsFrozenEnemies)),
+            ManaLeechVsFrozen = Math.Max(0, get(Stat.ManaLeechPermyriadVsFrozenEnemies)),
             EnergyShieldLeechVsFrozen = Math.Max(0, get(Stat.EnergyShieldLeechPermyriadVsFrozenEnemies)),
             LifeLeechVsMaimed = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsMaimedEnemies)) : 0,
             LifeLeechVsCursed = Math.Max(0, get(Stat.LifeLeechPermyriadVsCursedEnemies)),
@@ -132,6 +138,32 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         };
 
         static int Positive(long amount) => (int)Math.Clamp(amount, 0, int.MaxValue);
+    }
+
+    // Player and totem hits read target conditions at contact, before those conditions expire.
+    public (long Life, long Mana, long EnergyShield) TargetBonuses(SpawnedMonster target, double now)
+    {
+        long life = 0, mana = 0, shield = 0;
+        if (LifeLeechVsTaunted > 0 && (target.TauntedUntil > now || target.DecoyTaunt is { } taunt && taunt.Until > now))
+            life += LifeLeechVsTaunted;
+        if ((LifeLeechVsFrozen > 0 || ManaLeechVsFrozen > 0 || EnergyShieldLeechVsFrozen > 0)
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
+        {
+            life += LifeLeechVsFrozen;
+            mana += ManaLeechVsFrozen;
+            shield += EnergyShieldLeechVsFrozen;
+        }
+        if (LifeLeechVsBleeding > 0 && target.Bleeds.IgnitedAt(now)) life += LifeLeechVsBleeding;
+        if (LifeLeechVsShocked > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0)
+            life += LifeLeechVsShocked;
+        if (LifeLeechVsChilled > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+            life += LifeLeechVsChilled;
+        if (LifeLeechVsMaimed > 0 && target.MaimedUntil > now) life += LifeLeechVsMaimed;
+        if (LifeLeechVsCursed > 0 && target.HasCurses && target.Curses.HasActive(now)) life += LifeLeechVsCursed;
+        if (ManaLeechVsPoisoned > 0 && target.Poisons.Stacks(now) > 0) mana += ManaLeechVsPoisoned;
+        if (Spell && EnergyShieldLeechFromSpellPerCurse > 0 && target.HasCurses)
+            shield += (long)EnergyShieldLeechFromSpellPerCurse * TargetStateSnapshot.CountActiveCurses(target, now);
+        return (life, mana, shield);
     }
 
     // Preserve the existing whole direct-hit total while retaining its post-mitigation type proportions.

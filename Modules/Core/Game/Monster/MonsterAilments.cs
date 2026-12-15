@@ -914,7 +914,7 @@ public static partial class Game
         }
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
-        bool meleeKnockback = ownMeleeHit && (Player(Stat.MeleeKnockback) != 0
+        bool meleeKnockback = ownMeleeHit && (Player(Stat.MeleeKnockback) != 0 || Skill(Stat.MeleeKnockback) != 0
             || (Player(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0 || Skill(Stat.StrikeSkillsKnockbackOnMeleeHit) != 0)
                 && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsStrike(sourceEffect)));
         bool shockedCriticalKnockback = critical
@@ -999,7 +999,10 @@ public static partial class Game
             if (name == Stat.VirtualAlwaysInflictSapped && prismaticSap) return 1;
             int value = Player(name) + PanelStats.Of(name, skillStat);
             if (name == Stat.ChillMinimumSlowPct)
+            {
                 value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromMastery) + Skill(Stat.ChillMinimumSlowPctFromMastery));
+                value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromSkill) + Skill(Stat.ChillMinimumSlowPctFromSkill));
+            }
             if (name == Stat.AlwaysShock && targetLowLifeBeforeHit
                 && (Player(Stat.AlwaysShockLowLifeEnemies) != 0 || Skill(Stat.AlwaysShockLowLifeEnemies) != 0))
                 return 1;
@@ -1173,7 +1176,8 @@ public static partial class Game
                 CaptureEquippedHitExplosionLocked(m, playerStats);
             // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
             // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
-            bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
+            bool shatterByState = Skill(Stat.ShatterOnKillingBlow) != 0
+                || (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
                     && m.Bleeds.IgnitedAt(now)
                 || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
                     && m.Poisons.Stacks(now) > 0
@@ -1272,8 +1276,11 @@ public static partial class Game
             && effectivePoison.Seconds > 0 && (effectivePoison.Max > 0 || effectivePoison.CriticalMax > 0))
         {
             double poisonScale = 1;
-            if (poisonStacksBefore == 0
-                && (long)Player(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) + Skill(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) is long freshPct and not 0)
+            long conditionalIncrease = poisonStacksBefore == 0
+                ? (long)Player(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) + Skill(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0;
+            if (m.Bleeds.IgnitedAt(now))
+                conditionalIncrease += (long)Player(Stat.PoisonDamagePlusPctVsBleedingEnemies) + Skill(Stat.PoisonDamagePlusPctVsBleedingEnemies);
+            if (conditionalIncrease != 0)
             {
                 long baseIncreased = 100L + Player(Stat.DamagePlusPct) + Skill(Stat.DamagePlusPct)
                     + Player(Stat.OnWeaponGlobalDamagePlusPct) + Skill(Stat.OnWeaponGlobalDamagePlusPct)
@@ -1284,7 +1291,7 @@ public static partial class Game
                     + Player(Stat.BasePoisonDamagePlusPct) + Skill(Stat.BasePoisonDamagePlusPct)
                     + (!spell ? (long)Player(Stat.AttackAilmentDamagePlusPct) + Skill(Stat.AttackAilmentDamagePlusPct) : 0);
                 if (baseIncreased > 0)
-                    poisonScale *= Math.Max(0, (baseIncreased + freshPct) / (double)baseIncreased);
+                    poisonScale *= Math.Max(0, (baseIncreased + conditionalIncrease) / (double)baseIncreased);
             }
             double nonCritScale = poisonScale, critScale = poisonScale;
             if (m.Bleeds.IgnitedAt(now) && Player(Stat.KeystoneAilmentCrit) == 0 && Skill(Stat.KeystoneAilmentCrit) == 0
