@@ -463,6 +463,8 @@ public static partial class Game
         long blockLuck = (long)m.Effects[Stat.BaseBlockLuck]
             + m.Effects[attack.Spell ? Stat.SpellBlockLuck : Stat.AttackBlockLuck]
             + m.Effects[attack.Spell ? Stat.BaseSpellBlockLuck : Stat.BaseAttackBlockLuck];
+        bool glancing = m.Effects[Stat.KeystoneGlancingBlows] != 0;
+        int chance = (int)Math.Clamp(glancing ? 2L * block : block, 0, maxBlock);
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(chance, blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100,
                 blockLuck > 0, blockLuck < 0);
@@ -486,7 +488,7 @@ public static partial class Game
                     + (fromArmour > 0 ? CompanionArmour(m.Effects) * fromArmour / 100 : 0);
                 if (recovery >= 1) recoverShield(player, (uint)Math.Min(recovery, uint.MaxValue));
             }
-            return false;
+            if (!glancing) return false;
         }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
@@ -531,6 +533,7 @@ public static partial class Game
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
             }
+            if (blocked) value = (int)Math.Round(value * (PlayerDamageTaken.BlockedPct(type, stat => m.Effects[stat]) / 100d));
             value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, !attack.Spell && !attack.Secondary,
                 stat => effects[stat]), 0, int.MaxValue);
             value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * fortificationFactor
@@ -621,14 +624,14 @@ public static partial class Game
             };
             m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
         }
-        EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+        if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.
         if (!actorSource) return true;
         var from = source.Walk.Position(now);
         var to = m.Walk.Position(now);
         player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(attacker, 0xffff, comp.EntityId,
-            flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
+            flags: MonsterHitFlags(blocked, critical), kind: 0x03, code: HitCode(mitigated),
             angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, comp.EntityId, m, WorldId: attacker));
         return true;
     }
