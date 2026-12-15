@@ -377,6 +377,7 @@ public sealed partial class BetrayalEncounter
         foreach (var (log, message) in EnterMessages(player)) await Send(player, message, log);
         if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
+        await Investigation.SyncEntry(player);
         // Unlike the JunMission flags, BetrayalOwner is absent from SessionQuestFlags.
         // Clear a previous instance's ownership even when this area has no encounter.
         bool owner = all.Length > 0 && Owner(player) == player;

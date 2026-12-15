@@ -88,16 +88,20 @@ internal static partial class Safehouses
     static bool Eligible(BetrayalBoard board, Job job) => board.Intelligence.GetValueOrDefault(job) >= 100
         && board.Free(board.Leaders.GetValueOrDefault(job));
 
-    // 0x1421bb9a0 reads five native u32 values. The board looks up the job row, including row 0.
-    internal static async ValueTask<byte[]> Availability(Player player, BetrayalBoard board)
+    // 0x1421bb9a0 reads five raw little-endian u32 values. Row 0 has the -1 sentinel; rows 1..4 are the divisions.
+    internal static async ValueTask<uint[]> AvailabilityValues(Player player, BetrayalBoard board)
     {
         var location = await Location(player);
-        var data = new BlobWriter().U32((uint)Access.Locked);
+        var results = new uint[5];
+        results[0] = uint.MaxValue;
         for (var job = Job.Fortification; job <= Job.Research; job++)
-            data.U32((uint)(location != Access.Ready ? location : !Eligible(board, job) ? Access.Insufficient
-                : Area(job) is null ? Access.Locked : Access.Ready));
-        return new LoginWriter().U16(0x0252).Fixed(data.ToArray(), data.Length).ToArray();
+            results[(int)job] = (uint)(location != Access.Ready ? location : !Eligible(board, job) ? Access.Insufficient
+                : Area(job) is null ? Access.Locked : Access.Ready);
+        return results;
     }
+
+    internal static async ValueTask<byte[]> Availability(Player player, BetrayalBoard board) =>
+        InstanceBetrayal.Availability(await AvailabilityValues(player, board));
 
     // The native button sends a BetrayalJobs row. Keep the earned intelligence until the leader is actually dealt with.
     public static async Task<bool> Open(Player player, byte[] bytes)
