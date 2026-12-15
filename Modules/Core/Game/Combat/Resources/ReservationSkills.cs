@@ -425,6 +425,7 @@ public static partial class Game
                     if (thunder)
                         CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, own, playerStats,
                             playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);
+                    if (m.Life == 0) KillIgnitedLocked(player, m, profile.Ignite, critical, now);
                     if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
                         && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now) is { } packets)
                         (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, now));
