@@ -397,6 +397,8 @@ public static partial class Game
                     + (effects.PhysicalReduction - CrushReduction(m, now)
                         + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
+                if (source.Variety?.Category == 4)
+                    value = (int)Math.Clamp((long)value + effects[Stat.PhysicalDamageTakenPlusVsBeasts], 0, int.MaxValue);
                 if (!attack.Spell && !attack.Secondary)
                     value = WardBreakEffects.RangedPhysical(
                         (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue),
