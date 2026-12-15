@@ -487,6 +487,7 @@ public static partial class Game
             ClearEnsnares();
             ClearElectrocutionArrows();
             ClearVenomGyre();
+            CancelLandings();
             ClearStormRain();
             ClearTotemStormCalls();
             ClearStormOrbs();
@@ -1183,7 +1184,9 @@ public static partial class Game
                 if (rampageBlockPct > 0)
                 {
                     ApplyMonsterBlockedDamageLocked(Player, target, rampageBlockPct, ownedDamage, 0, contactTime,
-                        allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin), byMinion: true);
+                        allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin),
+                        cannotKill: shot.Spell && Cull.Of(CharacterPlayerStats(Player), shot.SkillStats, crit, spell: true).PreventsKill(target, contactTime),
+                        byMinion: true);
                     return ProjectileHitResult.Blocked;
                 }
                 var ownerStats = CharacterPlayerStats(Player);
@@ -1206,7 +1209,7 @@ public static partial class Game
                         killerId: contact.Projectile.Use.Emitter.Id);
                     if (shot.RampageSkill?.Get(Stat.ExplodeOnKillPctFireDamageToDeal) is int pct and > 0)
                         Enqueue(() => RampageKillExplosion(Player, ownedEpoch,
-                            contact.Target.Id, target, pct));
+                            contact.Projectile.Use.Emitter.Id, contact.Target.Id, target, pct));
                 }
                 else if (stun is not null)
                     Enqueue(() => SendRampageStun(Player, stun));
@@ -1532,7 +1535,7 @@ public static partial class Game
                         MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules), at,
                         allyAt: owned ? RoundCell(contact.Projectile.Use.Origin) : null, bypassesShell: shot.BypassesSomaticShell,
                         cannotKill: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
-                            bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal).CannotKill,
+                            bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal).PreventsKill(target, at),
                         byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats);
                 }
                 return ProjectileHitResult.Blocked;

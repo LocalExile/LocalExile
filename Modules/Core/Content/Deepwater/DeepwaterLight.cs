@@ -151,8 +151,7 @@ internal sealed class DeepwaterLight
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.Immune) return;
         player.PlayerLife = 0;
         player.EnergyShield.Empty();
-        uint reserved = player.PlayerReservedLife;
-        await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, 0, reserved), "player life 0 (drowned)");
+        await global::Game.SendWorldRecord(player, player.Id, PlayerLifeUpdate(player), "player life 0 (drowned)");
         await PlayerDied(player, "drowned in the Fathomless Depths");
     }
 }

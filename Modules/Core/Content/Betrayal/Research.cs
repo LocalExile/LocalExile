@@ -42,14 +42,32 @@ public sealed partial class BetrayalEncounter
             positions.Remove(point);
             uint agent = await SpawnMonster(player, scientist, run.Level, MonsterRarity.Normal, point.X, point.Y,
                 rotation: point.Rotation, placement: MonsterPlacement.Established);
-            targets.Add(new(id, agent));
+            targets.Add(new(id, agent, (kind - 1) % 6));
             if (agent != 0 && scientist.GrantedEffects?.Contains(ReflectionSkill) == true) conduits.Add((agent, point));
         }
         if (targets.Count == 0) return;
         if (conduits.Count > 0) live.Beams = await PlaceReflectors(player, conduits, level.RoomObjects);
         run.Research = new(AreaTime(player), [.. targets], 0);
+        await SyncResearchHud(player, run);
         Console.WriteLine($"[betrayal] Research: {targets.Count} evidence caches, {live.Beams?.Paths.Length ?? 0} reflection paths");
     }
+
+    // 0x024e drives the Research evidence HUD (0x14038f8b0 / 0x140390540): primary is the minimum surviving
+    // caches required (1), and values are 0..5 LabEvidence icon indices; an empty list clears the slots.
+    static Task SyncResearchHud(Player player, BetrayalRun run, Player? only = null)
+    {
+        uint[] icons = run.Research is { } lab && !run.Failed
+            ? [.. lab.Targets
+                .Where(t => player.Area.Monsters.TryGetValue(t.Id, out var body) && !body.Dead && body.Life > 0)
+                .Select(t => (uint)Math.Clamp(t.Icon, 0, 5))]
+            : [];
+        byte[] packet = InstanceBetrayal.StateList(icons.Length > 0 ? 1u : 0u, icons);
+        string log = $"0x024e Research evidence HUD ({icons.Length} surviving)";
+        return only is not null ? Send(only, packet, log) : Broadcast(player, packet, log);
+    }
+
+    static Task ClearResearchHud(Player player) =>
+        Broadcast(player, InstanceBetrayal.StateList(0, []), "0x024e Research evidence HUD cleared");
 
     // BetrayalEvidence.ot has four damaged effects before destruction. Each scientist
     // destroys its assigned evidence over five pulses, unless killed. The interval and
@@ -61,7 +79,7 @@ public sealed partial class BetrayalEncounter
         if (damage <= lab.Damage) return false;
         run.Research = lab with { Damage = damage };
         int lost = 0;
-        foreach (var (id, agent) in lab.Targets)
+        foreach (var (id, agent, _) in lab.Targets)
         {
             if (player.Area.Monsters.GetValueOrDefault(agent) is not { Dead: false, Life: > 0, Hostile: true }
                 || player.Area.Monsters.GetValueOrDefault(id) is not { Variety: { } variety } body) continue;
@@ -89,6 +107,9 @@ public sealed partial class BetrayalEncounter
                 await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)index, body.States), "Betrayal damaged evidence");
             }
         }
-        return lost == lab.Targets.Length;
+        bool allLost = lost == lab.Targets.Length;
+        // When all evidence is lost, Retreat clears the Research HUD once.
+        if (lost > 0 && !allLost) await SyncResearchHud(player, run);
+        return allLost;
     }
 }

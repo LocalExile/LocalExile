@@ -106,6 +106,9 @@ public sealed class GemSupports
         return effects.Count > 0 ? effects[0] : null;
     }
 
+    /// <summary>All support effects named by an IndexableSupportGems index.</summary>
+    public IReadOnlyList<int> RandomSupportEffects(int index) => _indexable.Effects(index);
+
     /// <summary>The primary effect for an IndexableNonActiveSupportGems index, or null for a missing index.</summary>
     public int? NonActiveSupportEffect(int index)
     {

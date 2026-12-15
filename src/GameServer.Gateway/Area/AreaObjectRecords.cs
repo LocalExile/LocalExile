@@ -200,6 +200,33 @@ public sealed class AreaObjectRecords(GameArea area)
 
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
 
+    /// <summary>Replaces the retained create packet for <paramref name="entity"/> and strips component updates now folded
+    /// into that create (keeping non-component records such as <c>EnterWakeZone</c>), so later joiners and returning
+    /// players instantiate the entity directly in its current state without replaying one-shot transitions.</summary>
+    public void ReplaceCreate(uint entity, byte[] createBytes, string? log = null)
+    {
+        if (createBytes.Length < 18
+            || BinaryPrimitives.ReadUInt16BigEndian(createBytes) != InstanceEntities.CreateObjectId
+            || BinaryPrimitives.ReadUInt32BigEndian(createBytes.AsSpan(2)) != entity) return;
+        lock (objects)
+        {
+            if (!objects.TryGetValue(entity, out var records) || records.Count == 0) return;
+            var prev = records[0].Bytes;
+            var copy = createBytes.ToArray();
+            if (prev.Length >= 19 && copy.Length >= 19
+                && BinaryPrimitives.ReadUInt16BigEndian(prev) == InstanceEntities.CreateObjectId
+                && BinaryPrimitives.ReadUInt16BigEndian(prev.AsSpan(16)) > 0
+                && BinaryPrimitives.ReadUInt16BigEndian(copy.AsSpan(16)) > 0)
+                copy[18] |= (byte)(prev[18] & 0x02);
+            BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(6), uint.MaxValue);
+            BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(10), 0);
+            records[0] = new AreaDelta.Record(entity, copy, log ?? records[0].Log, WorldOrder.Last, AreaDelta.Kind.Create);
+            for (int i = records.Count - 1; i >= 1; i--)
+                if (BinaryPrimitives.ReadUInt16BigEndian(records[i].Bytes) == InstanceEntities.ComponentUpdateId)
+                    records.RemoveAt(i);
+        }
+    }
+
     /// <summary>Forgets a departing player so long-lived areas (towns, hideouts) do not retain closed sessions.</summary>
     public void RemoveRecipient(Player player)
     {

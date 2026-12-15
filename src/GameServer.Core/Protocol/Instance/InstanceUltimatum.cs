@@ -66,6 +66,12 @@ public static class InstanceUltimatum
         return InstanceRulesets.Data(RulesetRow, w.ToArray());
     }
 
+    /// <summary>Ruleset 114 sub 3 (0x141760b30:120-133): mode byte 3 then one signed byte stored at +0x1f4
+    /// and dispatched to 0x1417658a0 when it changes. 3.29 retail sends only 0 at trial entry and end; do not
+    /// guess a nonzero meaning.</summary>
+    public static byte[] RuleMode3(sbyte value = 0) =>
+        InstanceRulesets.Data(RulesetRow, new BlobWriter().U8(3).U8(unchecked((byte)value)).ToArray());
+
     /// <summary>S→C 0x170 (0x1421a6f10): u8 count and raw 8-byte records, u32 LE offer index, u8 confirmed,
     /// three padding bytes. 0x140697900 tallies selections and confirmations by index. The offer count itself
     /// represents withdrawal (0x1406acc80, 0x1417608b0).</summary>

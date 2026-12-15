@@ -35,6 +35,49 @@ public static class SanctumRelicSlots
     public static Task OnMinibossRoomCompleted(Player player, int floor) =>
         floor < 0 || floor >= MinibossSlots.Length ? Task.CompletedTask : Grant(player, [MinibossSlots[floor]]);
 
+    /// <summary>Whether the Special Relic slot (<c>SanctumSpecialRelic1</c>, row 78) is unlocked on this character.</summary>
+    public static bool IsSpecialRelicSlotUnlocked(Player player) =>
+        player.Character.LeagueQuestFlags.Contains(SpecialRelicSlot);
+
+    /// <summary>Whether one Relic Altar grid cell (<c>Relics1</c>, row 76) exists in <c>RelicInventoryLayout</c> and its required flag is unlocked.</summary>
+    public static bool IsAltarCellUnlocked(Player player, int x, int y) =>
+        SanctumTables.RelicAltarCellFlags.TryGetValue((x, y), out int flag)
+        && player.Character.LeagueQuestFlags.Contains(flag);
+
+    /// <summary>Whether every cell covered by an item of size <paramref name="width"/>×<paramref name="height"/> at (<paramref name="x"/>, <paramref name="y"/>) is unlocked in the Relic Altar.</summary>
+    public static bool IsAltarRectUnlocked(Player player, int x, int y, int width, int height)
+    {
+        if (width <= 0 || height <= 0 || x < 0 || y < 0) return false;
+        for (int cy = y; cy < y + height; cy++)
+            for (int cx = x; cx < x + width; cx++)
+                if (!IsAltarCellUnlocked(player, cx, cy))
+                    return false;
+        return true;
+    }
+
+    /// <summary>Finds a free, unlocked cell in <c>Relics1</c> (5×4) that fits <paramref name="shape"/> without overlapping existing relics.</summary>
+    public static (byte X, byte Y)? FindFreeUnlockedAltarCell(Player player, PlayerInventories inv,
+        PlayerInventories.Shape shape, Func<Item, PlayerInventories.Shape?> shapeOf)
+    {
+        if (shape.Width <= 0 || shape.Height <= 0) return null;
+        var taken = inv.Items(SanctumRelics.RelicAltarInventoryId)
+            .Select(i => (i, s: shapeOf(i.Item) ?? new(1, 1, "")))
+            .ToList();
+        const int gridWidth = 5, gridHeight = 4;
+        for (int x = 0; x + shape.Width <= gridWidth; x++)
+        {
+            for (int y = 0; y + shape.Height <= gridHeight; y++)
+            {
+                if (!IsAltarRectUnlocked(player, x, y, shape.Width, shape.Height)) continue;
+                if (taken.Any(t => t.i.X < x + shape.Width && x < t.i.X + t.s.Width
+                    && t.i.Y < y + shape.Height && y < t.i.Y + t.s.Height))
+                    continue;
+                return ((byte)x, (byte)y);
+            }
+        }
+        return null;
+    }
+
     static async Task Grant(Player player, int[] flags)
     {
         var missing = flags.Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToArray();

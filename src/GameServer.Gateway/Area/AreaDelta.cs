@@ -25,6 +25,7 @@ public sealed class AreaDelta(GameArea area)
     public readonly record struct Record(uint Entity, byte[] Bytes, string? Log, WorldOrder Order, Kind Kind,
         Player? Except = null, Player? Only = null)
     {
+        internal QueuedActionHit? Hit { get; init; }
         public bool For(Player player) => !ReferenceEquals(Except, player) && (Only is null || ReferenceEquals(Only, player));
     }
 

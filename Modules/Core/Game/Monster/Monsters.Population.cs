@@ -192,6 +192,8 @@ public static partial class Game
         points.AddRange(AreaPopulation.SpawnerPoints(area, objects, row => Monsters.Find(row.ToString())?.Id));
         if (layout.Level?.TileBossSpawners is { Count: > 0 } tileSpawners)
             points.AddRange(AreaPopulation.SpawnerPoints(area, tileSpawners, row => Monsters.Find(row.ToString())?.Id));
+        // Feature sub-areas (the Sacred Grove, an Incursion past room, a Breach Hive) are filled by their own module.
+        points.RemoveAll(p => layout.InFeatureArea(p.X, p.Y));
         // Whakawairua Tuahu has a ring of spawners in the arena, not a named mapboss point.
         if (layout.Id == "MapWorldsStrandUnique" && layout.Level is { } strand)
             foreach (var obj in strand.RoomObjects)
@@ -210,7 +212,7 @@ public static partial class Game
         int extraShrinePackChance = earlyMapMods?.Get(Stat.MapShrinesAdditionalPackChancePct) ?? 0;
         var shrineGuards = allowRandomLeagues && ServerLevels.For(layout.Id, player.Seed) is { } shrineLevel
             ? MapShrines.Plan(shrineLevel.RoomObjects, walkable, player.Seed, earlyMapMods)
-                .Where(p => !ShrineGuards.TooNearEntrance((p.X, p.Y), (layout.SpawnX, layout.SpawnY),
+                .Where(p => !layout.InFeatureArea(p.X, p.Y) && !ShrineGuards.TooNearEntrance((p.X, p.Y), (layout.SpawnX, layout.SpawnY),
                     safePoints, AreaPopulation.TransitionClearance))
                 .SelectMany(p =>
                 {
@@ -230,21 +232,9 @@ public static partial class Game
         var trialRooms = placedRooms.Where(r => r.Objects.Any(o => LabyrinthTrials.IsPlaque(o.Type) || o.Type == LabyrinthTrials.IntroDoor)).ToList();
         // Any other room of a generated layout places its pack points the same way: the rooms the layout gives a magic
         // or rare pack of their own (The Chamber of Innocence: twelve magic packs).
-        // A sub-area an ExtraTerrainFeatures row adds is that row's world area; the map's population stays out (the
-        // Sacred Grove beside a map: ServerLevels.Level.FeatureAreas).
-        var featureAreas = layout.Level?.FeatureAreas ?? [];
-        bool InFeatureArea(int x, int y)
-        {
-            for (int i = 0; i < featureAreas.Count; i++)
-            {
-                var a = featureAreas[i];
-                if (x >= a.X0 && y >= a.Y0 && x < a.X1 && y < a.Y1) return true;
-            }
-            return false;
-        }
         var layoutPacks = (layout.Level?.PackRooms ?? [])
             .Where(r => !trialRooms.Any(t => t.Path.Equals(r.Path, StringComparison.OrdinalIgnoreCase)))
-            .SelectMany(r => r.Points).Where(p => !InFeatureArea(p.X, p.Y));
+            .SelectMany(r => r.Points).Where(p => !layout.InFeatureArea(p.X, p.Y));
         // Rooms placed by the generated level that room_point_areas did not index (e.g. Imperial Gardens open_*_boss.arm
         // for Thistlesage's mapboss + %area%-bosspack, and campaign rooms with pre-placed Metadata/Monsters/* guards).
         var capturedSet = new HashSet<string>(capturedRooms, StringComparer.OrdinalIgnoreCase);
@@ -262,7 +252,7 @@ public static partial class Game
             {
                 // The captured room index has no directly named pack points, so a captured room still gives those.
                 bool captured = ep.Room is { } cr && capturedSet.Contains(cr) && !NamedPack(ep.Name);
-                if (InFeatureArea(ep.X, ep.Y) || captured || ep.Room is { } r && trialSet.Contains(r)) continue;
+                if (layout.InFeatureArea(ep.X, ep.Y) || captured || ep.Room is { } r && trialSet.Contains(r)) continue;
                 if (!points.Any(existing => existing.Name == ep.Name && Math.Abs(existing.X - ep.X) <= 3 && Math.Abs(existing.Y - ep.Y) <= 3))
                     points.Add(precinct && ep.Name == "mapbossexilepack" ? ep with { Name = "mapboss" } : ep);
             }
@@ -313,10 +303,10 @@ public static partial class Game
         var localTransitions = layout.AreaTransitions
             .Where(t => t.Transition.TeleportTo is { } target
                 && t.Transition.Feature is null
-                && !InFeatureArea(target.X, target.Y))
+                && !layout.InFeatureArea(target.X, target.Y))
             .Select(t => (From: layout.Near((t.Transition.GridX, t.Transition.GridY)),
                 To: layout.Near(t.Transition.TeleportTo!.Value)))
-            .Where(t => !InFeatureArea(t.To.X, t.To.Y))
+            .Where(t => !layout.InFeatureArea(t.To.X, t.To.Y))
             .ToList();
         // Dedicated boss subgraphs reached only across a local teleport transition (e.g. Act 1 Warden's Quarters in
         // 1_1_7_2, Merveil's Lair, Vaal Apex, Dominus rooftop): they hold a boss spawn point and zero generic pack
@@ -351,8 +341,8 @@ public static partial class Game
             }
             return false;
         }
-        Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0 && bossOnlySubgraphs.Count == 0 ? null
-            : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y) && !InBossOnlySubgraph(x, y);
+        Func<int, int, bool>? scatterable = trapClear.Count == 0 && (layout.Level?.FeatureAreas.Count ?? 0) == 0 && bossOnlySubgraphs.Count == 0 ? null
+            : (x, y) => !trapClear.Contains((x, y)) && !layout.InFeatureArea(x, y) && !InBossOnlySubgraph(x, y);
         // Sub-area records embedded inside a parent zone (e.g. HideoutForest_Claim inside 1_2_13): reserve any
         // mapboss* points inside their bounds for the sub-area's own WorldAreas.Bosses (Nadia & Aidan) rather than
         // letting the parent zone's boss planner claim them.
@@ -447,13 +437,13 @@ public static partial class Game
             }
         }
         if (isMapArea) spawns = MapAllflame.ReplacePacks(spawns, mapMods, player.Seed,
-            (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0), notes);
+            (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0) && !layout.InFeatureArea(x, y), notes);
         // "Area is inhabited by …" and "Area contains …" map stats (MapInhabitants, AdditionalMonstersFromMapStats).
         if (isMapArea) spawns = MapStatMonsters.Apply(spawns, mapMods, player.Seed, (layout.SpawnX, layout.SpawnY),
-            (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0), notes);
+            (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0) && !layout.InFeatureArea(x, y), notes);
         // The Synthesis mods' pack upgrades and duplicated rares (MapModExtras.cs).
         if (isMapArea) spawns = MapSynthesisPacks(spawns, mapMods, player.Seed,
-            (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0));
+            (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0) && !layout.InFeatureArea(x, y));
         // Twinned doubles the area's own bosses, not the shrines' Atlas guards.
         spawns = WithTwinBosses(spawns, mapMods).ToList();
         if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash) && mapMods != null)
@@ -462,14 +452,15 @@ public static partial class Game
         if (isMapArea)
         {
             spawns = MapScarabBosses.ReplacePacks(spawns, mapMods, player.Seed,
-                (x, y, clearance) => layout.WalkableFor(x, y, clearance), notes);
+                (x, y, clearance) => layout.WalkableFor(x, y, clearance) && !layout.InFeatureArea(x, y), notes);
             MapStatMonsters.AddUnstableTentacleFiends(spawns, mapMods, player.Seed,
                 (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
                     && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
             MapStatMonsters.AddTotems(spawns, mapMods, player.Seed,
                 (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
                     && layout.WalkableFor(x, y, 0) && (scatterable is null || scatterable(x, y)));
-            MapStatMonsters.AddSynthesisBoss(spawns, area.Bosses, mapMods, player.Seed, layout.WalkableFor);
+            MapStatMonsters.AddSynthesisBoss(spawns, area.Bosses, mapMods, player.Seed,
+                (x, y, clearance) => layout.WalkableFor(x, y, clearance) && !layout.InFeatureArea(x, y));
         }
         else if (mapMods?.Get(Stat.MapPacksAreMechanicalTotems) > 0)
             MapStatMonsters.AddTotems(spawns, mapMods, player.Seed,
@@ -478,7 +469,8 @@ public static partial class Game
         spawns.AddRange(MapInfluence.Accompany(player, layout, spawns));
         if (allowRandomLeagues && mapMods?.Get(Stat.MapShrinesHaveStandaloneMapBoss) > 0 && ServerLevels.For(layout.Id, player.Seed) is { } shrineRooms)
             spawns.AddRange(MapScarabBosses.Guards(player,
-                [.. MapShrines.Plan(shrineRooms.RoomObjects, walkable, player.Seed, mapMods).Select(p => (p.X, p.Y))], spawns, layout));
+                [.. MapShrines.Plan(shrineRooms.RoomObjects, walkable, player.Seed, mapMods)
+                    .Where(p => !layout.InFeatureArea(p.X, p.Y)).Select(p => (p.X, p.Y))], spawns, layout));
         spawns.AddRange(nests);
         if (vinktar is not null)
         {
@@ -517,7 +509,7 @@ public static partial class Game
             var roomDirectPackIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var (roomPath, p) in preplacedCandidates)
             {
-                if (InFeatureArea(p.X, p.Y)) continue;
+                if (layout.InFeatureArea(p.X, p.Y)) continue;
                 MonsterRarity rarity;
                 if (mapRoomMonsters is not null)
                 {

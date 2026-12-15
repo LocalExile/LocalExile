@@ -479,6 +479,16 @@ public static partial class Game
         return Math.Max(0, 1 + perWarcry / 100d * warcries) * Math.Max(0, 1 + ifExerted / 100d);
     }
 
+    /// <summary>Returns leech sources with WeaponLifeLeechInstant = true for exerted attacks (or ambush).</summary>
+    static LeechSources WithExertedAttackLeech(LeechSources leech, int warcries, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool ambush = false)
+    {
+        if (!leech.Attack || (warcries <= 0 && !ambush)) return leech;
+        bool instant = playerStats.GetValueOrDefault(Stat.LifeLeechIsInstantForExertedAttacks) != 0
+            || (skillStats?.GetValueOrDefault(Stat.LifeLeechIsInstantForExertedAttacks) ?? 0) != 0;
+        return instant ? leech with { WeaponLifeLeechInstant = true } : leech;
+    }
+
     static DamagePacket WithExertedAttackDamage(DamagePacket hit, IReadOnlyDictionary<uint, int>? skill, bool exerted,
         int otherWarcries = 0, int? rallyingDamage = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool ambush = false)
     {

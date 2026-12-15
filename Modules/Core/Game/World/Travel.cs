@@ -1468,6 +1468,7 @@ public static partial class Game
             t.Done?.Invoke(new() { Ok = false, Error = "area change refused" });
             return;
         }
+        await Program.CancelActionHits(player);
         await GameEvents.RunPlayerLeaving(player, "left the area");
         // Remove outstanding visuals while the old world still exists, before 0x2b4. If Auth refuses the transfer,
         // their canceled tasks must not leave permanent projectile/explosion objects in the retained world.

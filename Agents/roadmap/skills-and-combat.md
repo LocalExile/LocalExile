@@ -230,6 +230,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Known:** the [framework](../docs/game/projectile-framework.md) owns production routing and the only simulator;
   [registered skills](../docs/game/projectile-skills.md) add special behaviour.
 - **Open:**
+  - Verify rain and Kinetic Blast confirmations during movement and transfer with two viewers.
+    Check Kirmes geyser replacement and the Hellscape screech event in both networking modes.
   - Profile catch-up and simultaneous releases with the original character and mods if available (#2134).
     Sweeps can skip repeat checks outside the shared Flame Wall bounds.
     In double-Legion Dunes with Flame Wall and AI off, holding down Tornado Shot with Returning Projectiles

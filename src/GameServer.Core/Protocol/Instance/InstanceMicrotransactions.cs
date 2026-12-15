@@ -45,7 +45,13 @@ public static class InstanceMicrotransactions
     /// <paramref name="Flags8"/>/<paramref name="Flags9"/> at +0x08/+0x09 (unknown).
     /// </summary>
     public sealed record Record(uint MtxTypeHash, uint Id, string Name = "", string Description = "",
-        ulong Qword = 0, byte Flags8 = 0, byte Flags9 = 0);
+        ulong Qword = 0, byte Flags8 = 0, byte Flags9 = 0)
+    {
+        /// <summary>The record's tracked-statistic slots (<c>StatisticTrackingMicrotransactionsStatistics.__col1</c>
+        /// order): up to 20 little-endian u32 counter values carried in the optional +0x120 record block (variant 1).
+        /// A non-null list makes the block present even when every value is zero.</summary>
+        public IReadOnlyList<uint>? TrackerStats { get; init; }
+    }
 
     /// <summary>Bit 0 of <see cref="Record.Flags8"/>: the cosmetic record is currently equipped / in use (retail 3.30
     /// capture: S→C 0x0204 toggles <c>Flags8</c> between 1 and 0 on equip/unequip).</summary>
@@ -173,12 +179,12 @@ public static class InstanceMicrotransactions
         new LoginWriter().U16(ReclaimQueryResultId).U16(0).U16(0).U16(0).ToArray();
 
     /// <summary>S→C 0x210 (vtable 0x1435e6d08, write 0x1421b2940, read 0x1421b29c0, case 0x9e): update one record's stat counter value.</summary>
-    public static byte[] RecordStatUpdate(uint recordId, ulong value) =>
-        new LoginWriter().U16(RecordStatUpdateId).U32(recordId).RawU64(value).ToArray();
+    public static byte[] RecordStatUpdate(uint mtxTypeHash, ulong value) =>
+        new LoginWriter().U16(RecordStatUpdateId).U32(mtxTypeHash).RawU64(value).ToArray();
 
     /// <summary>S→C 0x211 (vtable 0x1431767e8, write 0x140911210, read 0x140911270, case 0x9f): clear one record's stat counter.</summary>
-    public static byte[] RecordStatReset(uint recordId) =>
-        new LoginWriter().U16(RecordStatResetId).U32(recordId).ToArray();
+    public static byte[] RecordStatReset(uint mtxTypeHash) =>
+        new LoginWriter().U16(RecordStatResetId).U32(mtxTypeHash).ToArray();
 
     /// <summary>S→C 0x006a (vtable 0x1435e73e0, write 0x1421a6430, read 0x1421a64f0, case 0x15): full cosmetic target
     /// (mannequin) snapshot synced into session +0xd678. Wire: u32 BE targetId, vec8 records, vec8 worn slots, vec8 extra
@@ -223,7 +229,8 @@ public static class InstanceMicrotransactions
     public static byte[] TargetWeaponClasses(uint targetId, uint mainWeaponClass, uint offWeaponClass) =>
         new LoginWriter().U16(TargetWeaponClassesId).U32(targetId).RawU32(mainWeaponClass).RawU32(offWeaponClass).ToArray();
 
-    static void WriteRecord(LoginWriter w, Record r) =>
+    static void WriteRecord(LoginWriter w, Record r)
+    {
         w.U8(r.Flags8)
             .U32(r.MtxTypeHash)
             .U32(r.Id)
@@ -231,8 +238,29 @@ public static class InstanceMicrotransactions
             .WStr(r.Name)
             .WStr(r.Description)
             .U8(r.Flags9)
-            .U8(0)   // no list at +0x58 (+0x118 = 0)
-            .U8(0);  // no variant at +0x120 (+0x188 = 0)
+            .U8(0);  // no list at +0x58 (+0x118 = 0)
+        if (r.TrackerStats is { Count: > 0 } stats)
+        {
+            // Optional +0x120 block: variant 1 is a 32-bit bitmask followed by (highest set bit + 1) raw LE u32
+            // values; the client reads the mask and values with memcpy into the record's tracker state (0x141fae090).
+            w.U8(1).U8(1);
+            int count = Math.Min(stats.Count, 20);
+            uint mask = 0;
+            int highest = -1;
+            for (int i = 0; i < count; i++)
+                if (stats[i] != 0)
+                {
+                    mask |= 1u << i;
+                    highest = i;
+                }
+            w.RawU32(mask);
+            for (int i = 0; i <= highest; i++) w.RawU32(stats[i]);
+        }
+        else
+        {
+            w.U8(0); // no variant at +0x120 (+0x188 = 0)
+        }
+    }
 
     /// <summary>
     /// The 0x1f4 flags byte: which of the hub's three lists the message replaces. Dispatcher case 0x93
@@ -434,6 +462,18 @@ public static class InstanceMicrotransactions
     public const ushort ReclaimQueryId = 0x20b;
     public const int ReclaimQueryLength = 6;
 
+    /// <summary>C→S 0x20d (7 bytes, write 0x141fa3350, senders 0x14091cff0/0x14091ce70/0x140933ce0): reset tracker statistics
+    /// for one owned MTX record for a <c>StatisticTrackingMicrotransactionCounterType</c> row (0 = Global, 1 = CurrentLeagueCategoryOnly, 0xff = All).</summary>
+    public const ushort ResetTrackerStatsId = 0x20d;
+    public const int ResetTrackerStatsLength = 7;
+
+    public static (uint RecordId, byte CounterTypeRow) ReadResetTrackerStats(ReadOnlySpan<byte> m)
+    {
+        if (m.Length < ResetTrackerStatsLength || BinaryPrimitives.ReadUInt16BigEndian(m) != ResetTrackerStatsId)
+            throw new InvalidDataException("invalid 0x020d reset tracker stats packet");
+        return (BinaryPrimitives.ReadUInt32BigEndian(m[2..]), m[6]);
+    }
+
     /// <summary>C→S 0x20e (2 bytes, sender 0x140933e00) and C→S 0x20f (6 bytes, sender 0x140933d70): global / per-record MTX stat counter reset.</summary>
     public const ushort ResetAllStatsId = 0x20e, ResetRecordStatsId = 0x20f;
     public const int ResetAllStatsLength = 2, ResetRecordStatsLength = 6;
@@ -555,9 +595,21 @@ public static class InstanceMicrotransactions
             string description = r.WStr();
             byte flags9 = r.U8();
             if (r.U8() != 0) throw new InvalidDataException($"record {i} carries a variation list; 23-microtransactions.md §1");
-            if (r.U8() != 0) throw new InvalidDataException($"record {i} carries a +0x120 variant; 23-microtransactions.md §1");
+            uint[]? trackerStats = null;
+            if (r.U8() != 0)
+            {
+                byte tag = r.U8();
+                if (tag != 1) throw new InvalidDataException($"record {i} carries an unsupported +0x120 variant {tag}");
+                uint mask = r.RawU32();
+                int highest = -1;
+                for (int bit = 31; bit >= 0; bit--)
+                    if ((mask & (1u << bit)) != 0) { highest = bit; break; }
+                if (highest >= 20) throw new InvalidDataException($"record {i} tracker stats have {highest + 1} slots, at most 20 are supported");
+                trackerStats = new uint[20];
+                for (int slot = 0; slot <= highest; slot++) trackerStats[slot] = r.RawU32();
+            }
             if (r.Short) break;
-            records.Add(new Record(typeHash, id, name, description, qword, flags8, flags9));
+            records.Add(new Record(typeHash, id, name, description, qword, flags8, flags9) { TrackerStats = trackerStats });
         }
         int worn = r.U8();
         var equipped = new List<Equipped>(worn);

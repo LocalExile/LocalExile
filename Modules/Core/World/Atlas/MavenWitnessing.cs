@@ -122,6 +122,8 @@ public static class MavenWitnessing
     /// <summary>Loads <c>MavenDialog</c>, <c>WorldAreas</c> boss mappings, and <c>Void1..6</c> witness hashes.</summary>
     public static void LoadData()
     {
+        var environment = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.Text("Id") == "MavenBossFight");
+        fightEnvironment = environment.Table is not null ? checked((ushort)environment.Index) : null;
         var dialogs = new Dictionary<string, int?[]>(StringComparer.OrdinalIgnoreCase);
         if (ClientTables.Has("MavenDialog"))
         {
@@ -306,11 +308,10 @@ public static class MavenWitnessing
             .ToArray();
     }
 
-    /// <summary>S→C 0x02c9 Ruleset 112 (<c>MavenBossFightRules</c>) sub-id 0: arena ring/memory-game visual state
-    /// (<c>u8 0, u8 state, f32 LE x, f32 LE y, f32 LE z, f32 LE w</c>).</summary>
-    public static byte[] MavenBossRingStatePacket(byte state, float x, float y, float z, float w)
+    // FUN_141731a60 / 1417318d0: the last four floats are coefficients and time, in radians and seconds.
+    public static byte[] MavenBossRingStatePacket(byte state, float angle, float speed, float acceleration, float elapsedSeconds)
     {
-        var payload = new BlobWriter().U8(0).U8(state).F32(x).F32(y).F32(z).F32(w).ToArray();
+        var payload = new BlobWriter().U8(0).U8(state).F32(angle).F32(speed).F32(acceleration).F32(elapsedSeconds).ToArray();
         return InstanceRulesets.Data(MavenBossRulesetRow, payload);
     }
 
@@ -1150,12 +1151,68 @@ public static class MavenWitnessing
 
     // ---- MavenBoss ("The Maven's Game", Ruleset 112) -----------------------------------------------------------------
 
+    static ushort? fightEnvironment;
+    static readonly RuleTable<InstanceState, RingMotion> Rings = new();
+
+    // Count stepped frames. The world's stopwatch can advance while nobody is in the instance.
+    sealed class RingMotion(long frame)
+    {
+        const double Rate = Math.PI / 16;
+        const double Ramp = 5;
+        long since = frame;
+        double angle, speed;
+        bool spinning;
+        double Elapsed(long current) => Math.Max(0, current - since) * (FrameMs / 1000d);
+
+        public bool Turn(long current, bool on)
+        {
+            if (spinning == on) return false;
+            (angle, speed) = At(Elapsed(current));
+            since = current;
+            spinning = on;
+            return true;
+        }
+
+        (double Angle, double Speed) At(double seconds)
+        {
+            double end = spinning ? Rate : 0;
+            double t = Math.Min(seconds, Ramp);
+            double v = speed + (end - speed) * t / Ramp;
+            return ((angle + (speed + v) * t / 2 + (seconds - t) * end) % Math.Tau, v);
+        }
+
+        public byte[] Snapshot(long current)
+        {
+            double elapsed = Elapsed(current);
+            double end = spinning ? Rate : 0;
+            if (speed == end)
+                return MavenBossRingStatePacket((byte)(spinning ? 1 : 0), (float)angle, (float)speed, 0, (float)elapsed);
+            if (elapsed >= Ramp)
+                return MavenBossRingStatePacket((byte)(spinning ? 1 : 0), (float)At(Ramp).Angle, (float)end, 0, (float)(elapsed - Ramp));
+
+            // A join in a five-second transition: solve the constant angular speed whose line hits both the
+            // exact unwrapped current angle at t=elapsed and final angle at t=Ramp (client switches at t=5, 141731710).
+            var (_, velocity) = At(elapsed);
+            double currentAngle = angle + (speed + velocity) * elapsed / 2;
+            double finalAngle = angle + (speed + end) * Ramp / 2;
+            double w = (finalAngle - currentAngle) / (Ramp - elapsed);
+            double theta0 = (currentAngle - w * elapsed) % Math.Tau;
+            return MavenBossRingStatePacket((byte)(spinning ? 2 : 3), (float)theta0, (float)w, 0, (float)elapsed);
+        }
+    }
+
+    static RingMotion Motion(Player player) => Rings.GetValue(player.Instance, _ => new(player.Area.Frame));
+
     static async Task EnterMavenBoss(Player player)
     {
         if (!ClientHasQuestFlag(player, "SeenMavenBoss"))
             await SetQuestFlags(player, ["SeenMavenBoss"]);
-        await Send(player, MavenBossRingStatePacket(0, player.Layout.SpawnX, player.Layout.SpawnY, 0f, 0f),
-            "0x02c9 MavenBossFightRules (112) sub-id 0 initial ring state");
+        await Send(player, Motion(player).Snapshot(player.Area.Frame), "0x02c9 MavenBossFightRules ring motion");
+        if (fightEnvironment is ushort row)
+        {
+            AreaEnvironments.EnsureState(player, MavenBossAreaId, (row, 2f));
+            await AreaEnvironments.Sync(player, "0x00df MavenBossFight");
+        }
     }
 
     /// <summary>Handles kills inside <c>MavenHub</c>, <c>MavenBoss</c>, and off-Atlas <c>Void1..6</c> boss areas.</summary>
@@ -1169,7 +1226,7 @@ public static class MavenWitnessing
 
         if (player.Layout.Id == MavenBossAreaId)
         {
-            if (monster.VarietyId == MavenBossVariety)
+            if (monster.VarietyId == MavenBossVariety && Motion(player).Turn(player.Area.Frame, true))
             {
                 foreach (var peer in InstancePeers(player))
                 {
@@ -1181,6 +1238,7 @@ public static class MavenWitnessing
             }
             else if (monster.VarietyId == MavenBrainBossVariety)
             {
+                Motion(player).Turn(player.Area.Frame, false);
                 foreach (var peer in InstancePeers(player))
                 {
                     await Send(peer, RulesetEventPacket(0, "maven_boss_stop_rings"),

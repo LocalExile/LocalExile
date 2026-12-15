@@ -1211,7 +1211,7 @@ public static partial class Game
         if (blocked)
         {
             ApplyMonsterBlockedDamageLocked(player, target, MonsterBlockedDamagePct(target), damage, chaosDamage, now,
-                allyAt: from, cannotKill: cull.CannotKill, byMinion: true);
+                allyAt: from, cannotKill: cull.PreventsKill(target, now), byMinion: true);
             return false;
         }
         bool physicalAttack = !a.Attack.Spell && !a.Attack.Secondary && !target.Effects.IsImmuneTo(DamageType.Physical) && rolled[DamageType.Physical].Min > 0;

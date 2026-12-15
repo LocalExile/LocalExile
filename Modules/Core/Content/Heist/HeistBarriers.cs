@@ -74,10 +74,20 @@ static class HeistBarriers
     static StateMachineData Extra(StateMachineData states, string name, int value) =>
         new([.. states.SharedStates, value], 0, [.. states.Names!, name]);
 
-    static StateMachineData Machine(Shape shape, bool alarm, bool closed)
+    static StateMachineData Machine(Player p, HeistContractPlan plan, Shape shape, bool alarm, bool closed)
     {
         var machine = shape.States.Set("heist_alert", alarm ? 2 : 0);
-        if (shape.Security && alarm) machine = machine.Set("door_has_closed", 1);
+        if (shape.Security && alarm)
+        {
+            machine = machine.Set("door_has_closed", 1);
+            int slot = HeistCrew.Slot(plan, shape.Job);
+            if (slot >= 0 && slot < plan.Wing.Crew.Count)
+            {
+                byte hired = plan.Wing.Crew[slot];
+                int ms = HeistJobs.NominalMs(shape.Job, shape.TimeMs, true, key => HeistCrew.Bonus(p, plan, key, hired), true);
+                machine = machine.Set("heist_pick_time", ms);
+            }
+        }
         return closed ? machine : machine.Set("open", 1).Set("opened", 1).Set("heist_locked", 0).Set("pickable", 0);
     }
 
@@ -171,7 +181,7 @@ static class HeistBarriers
                     var obj = new QuestObject(tile.X, tile.Y, shape.Components, tile.Rotation, tile.Z, tile.Model, Blocked: closed)
                     {
                         InteractionFlags = 1,
-                        StateMachine = Machine(shape, alarm, closed),
+                        StateMachine = Machine(p, plan, shape, alarm, closed),
                     };
                     id = instance.World.TakeObjectId();
                     if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(tile.Type), obj.Blob()),
@@ -189,7 +199,7 @@ static class HeistBarriers
         await HeistSecurity.Show(p, plan);
     }
 
-    static async Task Update(Player p, Site site, bool alarm, bool closed)
+    static async Task Update(Player p, HeistContractPlan plan, Site site, bool alarm, bool closed)
     {
         if (site.Blocks)
         {
@@ -198,7 +208,7 @@ static class HeistBarriers
         }
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
-        await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed)),
+        await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(p, plan, site.Shape, alarm, closed)),
             $"Heist door {site.Id} {(closed ? "closed" : "opened")}");
     }
 
@@ -211,7 +221,7 @@ static class HeistBarriers
         if (!Areas.TryGetValue(p.Instance, out area)) return;
         foreach (var site in area.Sites.Values)
             if (site.Wing == plan.WingIndex && site.Shape.Security && !p.Instance.HasState(site.Key))
-                await Update(p, site, true, true);
+                await Update(p, plan, site, true, true);
     }
 
     public static void Register(IModuleContext module, HeistMissionController missions)
@@ -229,7 +239,7 @@ static class HeistBarriers
         if (!Areas.TryGetValue(p.Instance, out var area)) return;
         foreach (var site in area.Sites.Values)
             if (site.Wing == plan.WingIndex && site.Room == room && !site.Shape.Security && p.Instance.SetState(site.Key))
-                await Update(p, site, false, false);
+                await Update(p, plan, site, false, false);
     }
 
     static async Task<bool> Use(Player p, uint id, double at, HeistMissionController missions)
@@ -252,19 +262,20 @@ static class HeistBarriers
             && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex && !instance.HasState(site.Key);
         if (!Current()) return true;
         if (site.Shape.Job >= 0)
-            await HeistJobs.Begin(p, plan, site.Shape.Job, id, site.Tile.X, site.Tile.Y, site.Shape.TimeMs, mission.LockdownFinished, Complete);
+            await HeistJobs.Begin(p, plan, site.Shape.Job, id, site.Tile.X, site.Tile.Y, site.Shape.TimeMs,
+                mission.LockdownFinished, Complete, securityDoor: site.Shape.Security);
         else await Complete(p);
         return true;
 
         async Task Complete(Player player)
         {
             if (!Current() || !instance.SetState(site.Key)) return;
-            await Update(player, site, mission.LockdownFinished, false);
+            await Update(player, plan, site, mission.LockdownFinished, false);
             if (site.Room > 0) await HeistHazards.DoorOpened(player, site.Wing, site.Room);
             if (site.Shape.Components == Dial)
                 foreach (var door in area.Sites.Values)
                     if (door.Wing == site.Wing && door.Shape.Components == Vault && instance.SetState(door.Key))
-                        await Update(player, door, mission.LockdownFinished, false);
+                        await Update(player, plan, door, mission.LockdownFinished, false);
         }
     }
 }

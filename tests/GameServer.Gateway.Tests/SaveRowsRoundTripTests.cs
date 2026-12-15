@@ -84,6 +84,7 @@ public sealed class SaveRowsRoundTripTests : IDisposable
             SkillBarGemId = Guid.Parse("0123456789abcdef0123456789abcdef"),
             ContentData = new Dictionary<string, string> { ["k"] = "v" },
             MapKey = new MapKeyData(123u, 456, 7),
+            SupportGemIndex = 42,
         };
 
         var startWeapon = new CharacterSaves.SavedItem(0x55556666u, ItemLevel: 2);

@@ -123,7 +123,7 @@ public static partial class Game
     }
 
     static bool ApplyUniqueFireIndirectDamageLocked(Player player, uint id, SpawnedMonster enemy, (int X, int Y) centre,
-        double rawFire, double now, string reason, DamageType? singleType = null, DamageType? dotType = null)
+        double rawFire, double now, string reason, DamageType? singleType = null, DamageType? dotType = null, uint killerId = 0)
     {
         if (rawFire <= 0 || enemy.Effects.IsImmuneTo(DamageType.Fire)) return false;
         var resisted = DamageModel.Mitigate(DamagePacket.Of(DamageType.Fire, rawFire, rawFire),
@@ -134,13 +134,21 @@ public static partial class Game
             breakdown: resisted, singleType: singleType, damageOverTimeType: dotType) is not { } hit)
             return false;
         var session = ProjectilesFor(player);
-        var order = HitOrder(player, player.Id);
+        uint actor = killerId == 0 ? player.Id : killerId;
+        var order = HitOrder(player, actor);
+        if (dotType is null)
+        {
+            var target = enemy.Walk.Position(now);
+            session.World(actor, SecondaryHitFeedback(actor, id, HitAngle(target.X - centre.X, target.Y - centre.Y),
+                hit.Life == 0, order.Key, order.Hit, HitCode(resisted)));
+        }
         if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
             $"{reason} on monster 0x{id:x} for {damage}");
         long at = ProjectileRuntime.Time(now);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
-        if (hit.Life == 0) CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill: dotType is not null);
+        if (hit.Life == 0) CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill: dotType is not null,
+            skillStats: null, meleeKill: false, killerId: killerId);
         return true;
     }
 
@@ -160,7 +168,7 @@ public static partial class Game
         if (targets is null) return;
         foreach (var (id, enemy) in targets)
             ApplyUniqueFireIndirectDamageLocked(player, id, enemy, totem.At, rawFire, now,
-                "totem hit fire burst", singleType: DamageType.Fire);
+                "totem hit fire burst", singleType: DamageType.Fire, killerId: totem.Id);
     }
 
     /// <summary>Arcane Retaliation: records when player is stunned while casting.</summary>

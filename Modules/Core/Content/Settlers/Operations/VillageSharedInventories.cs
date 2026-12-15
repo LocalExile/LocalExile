@@ -209,6 +209,19 @@ public static class VillageSharedInventories
         }
     }
 
+    // Settle the old queue before changing the grid. Save the new queue and inventory together,
+    // before any network sends allow another character to tick or move the same item.
+    static void ChangeSharedRow(Player player, byte row, IOperationsHost host, VillageDisenchantingService disenchanting, Action change)
+    {
+        var (account, league) = VillageStore.ScopeOf(player);
+        host.WithTownTransaction(account, league, () =>
+        {
+            if (row == DisenchantRow) host.SimulateToNow(account, league);
+            change();
+            if (row == DisenchantRow) disenchanting.ReconcileQueue(player);
+        });
+    }
+
     /// <summary>Handles C→S <c>0x0028</c> PickUpItem on shared rows 87/88 atomically between account+league storage and the player's cursor.</summary>
     public static async Task<bool> HandlePickUpAsync(
         Player player,
@@ -228,7 +241,7 @@ public static class VillageSharedInventories
         var catalog = ItemsFor(player);
         InventoryItem? picked = null;
 
-        host.WithTownTransaction(account, league, () =>
+        ChangeSharedRow(player, row, host, disenchanting, () =>
         {
             if (inv.Items(PlayerInventories.Cursor).Count > 0) return;
             picked = host.MutateSharedInventory<InventoryItem?>(account, league, row, catalog, (items, _) =>
@@ -257,7 +270,7 @@ public static class VillageSharedInventories
             inv.NextRevision(PlayerInventories.Cursor), [], [picked]),
             $"0x00bf cursor: add item {picked.Id} (from shared village row {row})");
 
-        if (row == DisenchantRow) await disenchanting.OnInventoryChangedAsync(player);
+        if (row == DisenchantRow) await host.SyncFullVillageStateAsync(player);
         else if (row == MappingRow) await mapping.OnInventoryChangedAsync(player);
         return true;
     }
@@ -339,7 +352,7 @@ public static class VillageSharedInventories
             if (row == MappingRow && device + ih > hMax) return true;
             InventoryItem? placed = null;
 
-            host.WithTownTransaction(account, league, () =>
+            ChangeSharedRow(player, row, host, disenchanting, () =>
             {
                 placed = host.MutateSharedInventory<InventoryItem?>(account, league, row, catalog, (items, nextId) =>
                 {
@@ -369,7 +382,7 @@ public static class VillageSharedInventories
                 : [PlayerInventories.MainInventory];
             IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
 
-            host.WithTownTransaction(account, league, () =>
+            ChangeSharedRow(player, row, host, disenchanting, () =>
             {
                 stacked = host.MutateSharedInventory<IReadOnlyDictionary<byte, PlayerInventories.Stacking>?>(account, league, row, catalog, (items, _) =>
                 {
@@ -395,7 +408,7 @@ public static class VillageSharedInventories
                         $"0x00bf row {to}: quick-moved item {itemId} from shared village row {row}");
         }
 
-        if (row == DisenchantRow) await disenchanting.OnInventoryChangedAsync(player);
+        if (row == DisenchantRow) await host.SyncFullVillageStateAsync(player);
         else await mapping.OnInventoryChangedAsync(player);
         return true;
     }
@@ -443,7 +456,7 @@ public static class VillageSharedInventories
         InventoryItem? placed = null;
         InventoryItem? displaced = null;
 
-        host.WithTownTransaction(account, league, () =>
+        ChangeSharedRow(player, row, host, disenchanting, () =>
         {
             var cursor = inv.Items(PlayerInventories.Cursor);
             if (cursor.Count == 0) return;
@@ -501,7 +514,7 @@ public static class VillageSharedInventories
             [heldBefore.Id], displaced is null ? [] : [displaced]),
             $"0x00bf cursor: remove item {heldBefore.Id}" + (displaced is null ? "" : $", hold item {displaced.Id}"));
 
-        if (row == DisenchantRow) await disenchanting.OnInventoryChangedAsync(player);
+        if (row == DisenchantRow) await host.SyncFullVillageStateAsync(player);
         else if (row == MappingRow) await mapping.OnInventoryChangedAsync(player);
     }
 

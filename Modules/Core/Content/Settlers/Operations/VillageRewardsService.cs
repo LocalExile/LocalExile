@@ -187,12 +187,8 @@ public sealed class VillageRewardsService(IOperationsHost host)
         if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
 
-        // Atomically claim entry BEFORE modifying player inventory so duplicate clicks cannot dupe.
-        RewardEntry? entry;
-        lock (session.Gate)
-        {
-            if (!session.ByItemId.Remove(cmd.ItemId, out entry)) return true;
-        }
+        // PageIndex addresses the list sent in 09/0a, not a manager-1 inventory ID.
+        if (!TryPopRewardEntry(player, session, cmd.PageIndex, cmd.ItemId, out var entry)) return true;
 
         var items = ItemsOf(player);
         var targetRows = ExpandedInventoryGranted(player)
@@ -232,11 +228,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
 
-        RewardEntry? entry;
-        lock (session.Gate)
-        {
-            if (!session.ByItemId.Remove(cmd.ItemId, out entry)) return true;
-        }
+        if (!TryPopRewardEntry(player, session, cmd.U8Param, cmd.ItemId, out var entry)) return true;
 
         uint maskedInv = cmd.DstInventoryId & 0xc01fffffu;
         if (PlayerInventories.Row(maskedInv) is not byte row)
@@ -358,11 +350,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
 
-        RewardEntry? entry;
-        lock (session.Gate)
-        {
-            if (!session.ByItemId.Remove(cmd.OfferItemId, out entry)) return true;
-        }
+        if (!TryPopRewardEntry(player, session, cmd.Tab, cmd.OfferItemId, out var entry)) return true;
 
         uint maskedInv = cmd.DstInventoryId & 0xc01fffffu;
         if (PlayerInventories.Row(maskedInv) is not byte targetRow)
@@ -421,6 +409,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         List<RewardEntry> candidates;
         lock (session.Gate)
         {
+            if (!IsCurrentSessionLocked(player, session)) return true;
             candidates = session.ByItemId.Values
                 .Where(e => cmd.BaseItemTypeHash32 == 0 || e.InvItem.Item.TypeHash == cmd.BaseItemTypeHash32)
                 .OrderBy(e => e.PageInventoryId).ThenBy(e => e.InvItem.Y).ThenBy(e => e.InvItem.X)
@@ -481,6 +470,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         List<RewardEntry> all;
         lock (session.Gate)
         {
+            if (!IsCurrentSessionLocked(player, session)) return true;
             all = session.ByItemId.Values.ToList();
             session.ByItemId.Clear();
         }
@@ -513,6 +503,28 @@ public sealed class VillageRewardsService(IOperationsHost host)
     {
         await SyncRewardVisibilityAsync(player, activeNoticeValue: null);
         return true;
+    }
+
+    bool IsCurrentSessionLocked(Player player, OpenRewardSession session) =>
+        _sessions.TryGetValue(player, out var current) && current == session
+        && VillageStore.ScopeOf(player) == (session.Account, session.League);
+
+    bool TryPopRewardEntry(Player player, OpenRewardSession session, uint pageIndex, uint itemId, out RewardEntry entry)
+    {
+        lock (session.Gate)
+        {
+            if (pageIndex >= session.PageInventoryIds.Count
+                || !session.ByItemId.TryGetValue(itemId, out var found)
+                || found.PageInventoryId != session.PageInventoryIds[(int)pageIndex]
+                || !IsCurrentSessionLocked(player, session))
+            {
+                entry = default!;
+                return false;
+            }
+            session.ByItemId.Remove(itemId);
+            entry = found;
+            return true;
+        }
     }
 
     static void RestoreEntry(OpenRewardSession session, RewardEntry entry)

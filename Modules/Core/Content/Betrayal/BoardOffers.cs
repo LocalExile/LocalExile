@@ -72,10 +72,15 @@ internal sealed partial class BetrayalBoard
     {
         var pool = Reserves().ToArray();
         if (pool.Length == 0 || !Free(row)) return false;
+        EnsureSlotOrder();
+        int replacement = pool[rng.Next(pool.Length)].Row;
         Roster.Remove(row);
         foreach (int key in Relationships.Keys.Where(k => (k & 255) == row || (k >> 8) == row).ToArray())
             Relationships.Remove(key);
-        Roster.Add(pool[rng.Next(pool.Length)].Row, new(0, Job.Unassigned));
+        Roster.Add(replacement, new(0, Job.Unassigned));
+        int slot = SlotOrder.IndexOf(row);
+        if (slot >= 0) SlotOrder[slot] = replacement;
+        else SlotOrder.Add(replacement);
         return true;
     }
 }

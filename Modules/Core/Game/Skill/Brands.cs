@@ -1005,7 +1005,9 @@ public static partial class Game
                     int physical = PoachersAddedPhysical(m, now).Roll(AreaRng(player));
                     int damage = physical == 0 ? chaos : ActorScale.Saturate((long)chaos + MonsterTakesMitigated(m,
                         DamagePacket.Of(DamageType.Physical, physical, physical), spell: false, now));
-                    if (damage <= 0 || ApplyTypedMonsterHitLocked(player, m, damage, chaos) is not { } hit) continue;
+                    if (damage <= 0 || ApplyTypedMonsterHitLocked(player, m, damage, chaos,
+                        cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+                        { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 }) is not { } hit) continue;
                     CommitAcceptedHitLocked(player, id, m, hit, damage, now, "branded enemy explosion", playerKill: true);
                 }
             }
@@ -1360,7 +1362,9 @@ public static partial class Game
                 if (player.PlayerMana < cap)
                 {
                     player.PlayerMana = Math.Min(cap, player.PlayerMana + gain);
-                    bytes.World(player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerMana, (uint)ReservedMana(player), pool: ManaPool));
+                    var (flat, bp) = ReservedManaWire(player);
+                    bytes.World(player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerMana, flat, pool: ManaPool, u2a: bp,
+                        u2c: InstanceProtocol.LifeReasonCost));
                 }
             }
         }
@@ -2311,6 +2315,13 @@ public static partial class Game
             additionalElementalTakenPct: playerHit ? witheredElemental : 0);
         if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(critMult, twiceCritical));
         if (damage <= 0) return;
+        var cull = playerHit ? Cull.Of(playerStats, gem.Stats, critical, spell: true)
+            : totem is not null ? Cull.Of(null, gem.Stats, critical, spell: true) with
+            {
+                RecoverLifePct = 0,
+                OnlyKillsFrozen = caster.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0,
+            }
+            : Cull.Of(inputs.Caster, gem.Stats, critical, spell: true) with { RecoverLifePct = 0 };
         if (blocked)
         {
             var blockedStun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
@@ -2318,7 +2329,7 @@ public static partial class Game
             if (MonsterBlockedDamagePct(m) is > 0 and var pct)
                 ApplyMonsterBlockedDamageLocked(player, m, pct, damage, MonsterHitChaosDamage(m, mitigated, true, now, damage, takenRules),
                     now, allyAt: totem?.At ?? placement?.Device.At, byMinion: !playerHit, byTotem: totem is not null,
-                    cannotKill: Cull.Of(playerHit ? playerStats : null, gem.Stats, critical, spell: true).CannotKill,
+                    cannotKill: cull.PreventsKill(m, now),
                     skillStats: gem.Stats);
             return;
         }
@@ -2336,9 +2347,6 @@ public static partial class Game
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
         uint lifeBefore = m.Life;
-        var cull = playerHit ? Cull.Of(playerStats, gem.Stats, critical, spell: true)
-            : totem is not null ? Cull.Of(null, gem.Stats, critical, spell: true) with { RecoverLifePct = 0 }
-            : Cull.Of(inputs.Caster, gem.Stats, critical, spell: true) with { RecoverLifePct = 0 };
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: totem?.At ?? placement?.Device.At,
                 cull: cull, cullPlayer: playerHit ? playerStats : null,
                 chaosDamage: chaosDamage, critical: critical, breakdown: mitigated)

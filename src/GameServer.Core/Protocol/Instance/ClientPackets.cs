@@ -215,6 +215,7 @@ public static class ClientPackets
         P(InstanceMicrotransactions.SlotTierId, InstanceMicrotransactions.SlotTierLength),
         P(InstanceMicrotransactions.ExtraTierId, InstanceMicrotransactions.ExtraTierLength),
         P(InstanceMicrotransactions.ReclaimQueryId, InstanceMicrotransactions.ReclaimQueryLength),
+        P(InstanceMicrotransactions.ResetTrackerStatsId, InstanceMicrotransactions.ResetTrackerStatsLength),
         P(InstanceMicrotransactions.ResetAllStatsId, InstanceMicrotransactions.ResetAllStatsLength),
         P(InstanceMicrotransactions.ResetRecordStatsId, InstanceMicrotransactions.ResetRecordStatsLength),
         P(InstanceMicrotransactions.TargetSlotId, InstanceMicrotransactions.TargetSlotLength),
@@ -287,12 +288,10 @@ public static class ClientPackets
         P(InstanceExpedition.RogDealDecisionId, InstanceExpedition.RogDealDecisionLength),
         P(InstanceExpedition.VendorRefreshId, InstanceExpedition.VendorRefreshLength),
         P(InstanceExpedition.HaggleOfferId, InstanceExpedition.HaggleOfferLength),
-        // Fixed lengths read from the client writers themselves (c2s.json lists these three as minima, exact:false):
+        // Fixed lengths read from the client writers themselves (c2s.json lists these two as minima, exact:false):
         // 0x00e6 (0x141f9f1f0): u16 id, u16 (+0x7b of the open map device, 0 without one), u8 row index, u8.
-        // 0x020d (0x141fa3350): u16 id, u32, u8 row index.
         // 0x0290 (0x141fa4ce0): u16 id, u8, u32, u32, u32, u8 row index.
         P(0x00e6, 6),
-        P(0x020d, 7),
         P(0x0290, 16),
         // Remaining exact fixed-length C→S instance opcodes from 3.29.3c (Agents/docs/protocol/c2s.json), excluding
         // plaintext opening 0x000e/0x000f and 0x001a (ExitToLoginId above).

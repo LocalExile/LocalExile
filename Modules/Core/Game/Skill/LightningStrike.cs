@@ -250,7 +250,7 @@ static partial class Game
         {
             var actor = proxyActor ?? (player.Id, player.Walk.Position(now));
             var order = HitOrder(player, actor.Id);
-            ushort flags = (ushort)(0x4201 | (critical ? 0x20 : 0));
+            ushort flags = (ushort)(0x4200 | HitTypeFlag(hitCode) | (critical ? 0x20 : 0));
             byte kind = 3, angle = HitAngle(target.X - actor.At.X, target.Y - actor.At.Y);
             ApplyNativeKnockback(knockback ?? TakeNativeKnockbackLocked(monster), ref flags, ref kind, ref angle,
                 out ushort u3c, out ushort u3e);
@@ -270,7 +270,7 @@ static partial class Game
             session.Enqueue(() => MaybeCreateProfaneGround(player, target));
         }
         if (settleKill && hit.Life == 0)
-            CommitProjectileKill(session, id, monster, session.Runtime.Now, AreaRng(player), playerKill, skillStats, meleeKill);
+            CommitProjectileKill(session, id, monster, session.Runtime.Now, AreaRng(player), playerKill, skillStats, meleeKill, proxyActor?.Id ?? 0);
         if (monster.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, monster));
     }
 }

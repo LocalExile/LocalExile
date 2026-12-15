@@ -23,6 +23,9 @@ public static partial class UltimatumTables
     static readonly Dictionary<ushort, RuneConfig> lightningRunes = [];
     public static RuneConfig? LightningRune(ushort hash) => lightningRunes.GetValueOrDefault(hash);
     public static IReadOnlyList<MonsterCatalog.Variety> Monsters { get; private set; } = [];
+    /// <summary>Elemental Golem population for UltimatumEncounters row 12 (TimedSurvivalWavesGolems):
+    /// GolemFire, GolemCold and GolemLightning_ from MonsterVarieties.</summary>
+    public static IReadOnlyList<MonsterCatalog.Variety> GolemMonsters { get; private set; } = [];
     public static IReadOnlyList<MonsterCatalog.Variety> RuinGuards { get; private set; } = [];
     static readonly Dictionary<ushort, (int Types, int Multiplier)> ruinTiers = [];
     static readonly HashSet<int> ruinStrikes = [];
@@ -63,11 +66,25 @@ public static partial class UltimatumTables
     internal static bool UsesGuards(Encounter encounter) =>
         encounter.Id is "BasicWavesVaal" or "TimedSurvivalWavesVaal" or "DefenseVaal" or "CaptureVaal";
 
-    /// <summary>Matching Vaal encounter rows use the implemented Vaal Guard population.</summary>
+    /// <summary>Row 12 (TimedSurvivalWavesGolems) has its own elemental Golem population; never mix it with Guards.</summary>
+    internal static bool UsesGolems(Encounter encounter) => encounter.Id == "TimedSurvivalWavesGolems";
+
+    internal static bool Supported(Encounter encounter) => UsesGuards(encounter) || UsesGolems(encounter) && GolemMonsters.Count > 0;
+
+    /// <summary>Monsters spawned by the encounter's wave: the Vaal Guard pool or row 12's elemental Golems.</summary>
+    public static IReadOnlyList<MonsterCatalog.Variety> MonstersFor(byte encounter)
+    {
+        var row = Encounters.FirstOrDefault(e => e.Row == encounter);
+        return row is not null && UsesGolems(row) ? GolemMonsters : Monsters;
+    }
+
+    /// <summary>Supported Vaal Guard and Golem encounter rows use their own populations.
+    /// Ruinous Wager excludes row 12 (TimedSurvivalWavesGolems) until elemental Ruin Golems are supported.</summary>
     public static Encounter? PickEncounter(Random rng, Func<string, int> stat)
     {
         string[] names = ["exterminate", "survival", "defense", "conquer"];
-        var pool = Encounters.Where(UsesGuards)
+        bool wager = stat("map_ultimatum_always_ruin_monsters") > 0;
+        var pool = Encounters.Where(e => Supported(e) && (!wager || !UsesGolems(e)))
             .Select(e => (Encounter: e, Weight: Math.Clamp(100L + stat($"map_ultimatum_{names[e.Kind]}_encounter_chance_+%"), 0, int.MaxValue))).ToArray();
         long total = pool.Sum(e => e.Weight);
         if (total == 0) return null;
@@ -103,6 +120,12 @@ public static partial class UltimatumTables
                 (id.Contains("Ruin", StringComparison.Ordinal) ? ruin : guards).Add(guard);
         Monsters = guards;
         RuinGuards = ruin;
+        GolemMonsters = [.. new[]
+        {
+            "Metadata/Monsters/LeagueUltimatum/Golem/GolemFire",
+            "Metadata/Monsters/LeagueUltimatum/Golem/GolemCold",
+            "Metadata/Monsters/LeagueUltimatum/Golem/GolemLightning_",
+        }.Select(id => global::Game.Monsters.Find(id)).OfType<MonsterCatalog.Variety>().Where(v => v.Supported)];
         ruinStrikes.Clear();
         foreach (var guard in ruin.Where(g => g.Id.EndsWith("/GuardDaggersRuin", StringComparison.Ordinal)))
             foreach (int effect in guard.GrantedEffects ?? [])
@@ -222,7 +245,7 @@ public static partial class UltimatumTables
     {
         if (Encounters.FirstOrDefault(e => e.Row == encounter) is not { } row) return [];
         var types = row.ModTypes.ToHashSet();
-        if (UsesGuards(row)) types.Add(potentialRuin);
+        if (UsesGuards(row)) types.Add(potentialRuin); // Golem row 12 has no Ruin modifier types.
         if (faridun && Modifiers.FirstOrDefault(m => m.Id == "EnableFaridunModifiers") is { } enabled)
             types.UnionWith(enabled.Types);
         var requiredTypes = types.ToHashSet();

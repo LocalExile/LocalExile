@@ -344,6 +344,7 @@ public static partial class MapHarbinger
             if (Monsters.Find(vid) is not { Supported: true } variety) continue;
             double angle = Math.Tau * i / KingHelperCount;
             var cell = player.Layout.Near(((int)Math.Round(h.X + 10 * Math.Cos(angle)), (int)Math.Round(h.Y + 10 * Math.Sin(angle))));
+            if (player.Layout.InFeatureArea(cell.X, cell.Y)) continue;
             uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique,
                 cell.X, cell.Y, name: null, alone: true, unrisen: false,
                 owned: (_, m) => { m.EncounterStats = InvulnerableStats; m.NoRewards = true; },

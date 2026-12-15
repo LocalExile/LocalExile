@@ -357,7 +357,7 @@ public static class ValdoMaps
             player.EnergyShield.Empty();
         }
         await SendLethalMessage(player, LethalDeath);
-        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, 0, player.PlayerReservedLife),
+        await SendWorldRecord(player, player.Id, PlayerLifeUpdate(player),
             "0x02bc player life 0 (Valdo lethal timer)");
         await SendPlayerEnergyShield(player);
         await PlayerDiedAtEpoch(player, "Valdo map became lethal", epoch);
