@@ -207,7 +207,7 @@ public static partial class Game
         internal void ReleaseVortexProjection((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) origin, (int X, int Y) aim, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
             SkillCriticalRoll? critical, SacrificeUse sacrifice, Func<bool> current, ushort sequence, int repeat,
-            double damageMore, SpawnedMonster? brandedTarget, double dotMore)
+            double damageMore, SpawnedMonster? brandedTarget, double dotMore, bool extraUnnerveOnHit = false)
         {
             var area = SkillAreaStats(Player, own, gem.Effect, caster);
             int Get(uint key) => area.GetValueOrDefault(key);
@@ -226,22 +226,30 @@ public static partial class Game
                 .Select(p => (p.Id, At: ((int)Math.Round(p.Position.X), (int)Math.Round(p.Position.Y))))
                 .Where(p => Dist(aim, p.At) <= Math.Max(60, radius + 30))
                 .OrderBy(p => Dist(aim, p.At)).ThenBy(p => p.Id).Take(maximum).ToArray();
-            if (bolts.Length == 0) { At(fallbackCentre, 1, 1); return; }
-            double radiusMore = SkillArea.RadiusMultiplier(Own(Stat.ActiveSkillAreaOfEffectPlusPctFinalWhenCastOnFrostbolt));
+            if (bolts.Length == 0) { At(fallbackCentre, radius, groundRadius, 1); return; }
+            double areaMore = Math.Max(0, 1 + Own(Stat.ActiveSkillAreaOfEffectPlusPctFinalWhenCastOnFrostbolt) / 100d);
+            int frostboltArea = Own(Stat.VortexAreaOfEffectPlusPctWhenCastOnFrostbolt);
+            int hitRadius = frostboltArea != 0
+                ? SkillArea.Radius(SkillArea.BaseRadius(SkillsFor(Player).EffectId(gem.Effect), Get),
+                    key => Get(key) + (key == SkillArea.BaseIncreased ? frostboltArea : 0), spell: true, areaMore)
+                : (int)Math.Floor(radius * SkillArea.RadiusMultiplier(Own(Stat.ActiveSkillAreaOfEffectPlusPctFinalWhenCastOnFrostbolt)));
+            int dotRadius = frostboltArea != 0
+                ? SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)),
+                    key => Get(key) + (key == SkillArea.BaseIncreased ? frostboltArea : 0), spell: true, areaMore)
+                : (int)Math.Floor(groundRadius * SkillArea.RadiusMultiplier(Own(Stat.ActiveSkillAreaOfEffectPlusPctFinalWhenCastOnFrostbolt)));
             double boltMore = Math.Max(0, 1 + Own(Stat.ActiveSkillIfUsedThroughFrostboltDamagePlusPctFinal) / 100d);
             bool detonated = false;
             foreach (var bolt in bolts)
-                if (Runtime.Consume(bolt.Id)) { detonated = true; At(bolt.At, radiusMore, boltMore); }
-            if (!detonated) At(fallbackCentre, 1, 1);
+                if (Runtime.Consume(bolt.Id)) { detonated = true; At(bolt.At, hitRadius, dotRadius, boltMore); }
+            if (!detonated) At(fallbackCentre, radius, groundRadius, 1);
 
-            void At((int X, int Y) centre, double areaMore, double more)
+            void At((int X, int Y) centre, int effectiveHitRadius, int effectiveDotRadius, double more)
             {
-                int hitRadius = (int)Math.Floor(radius * areaMore);
-                int dotRadius = (int)Math.Floor(groundRadius * areaMore);
                 Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true, sequence: sequence,
-                    repeat: repeat, damageMore: damageMore * more, radiusOverride: hitRadius, criticalRoll: critical,
-                    sacrifice: sacrifice, triggeredCurrent: current, brandedTarget: brandedTarget));
-                PlaceDamageGround(Vector(centre), dotRadius, duration, DamageType.Cold, dps * damageMore * more * dotMore,
+                    repeat: repeat, damageMore: damageMore * more, radiusOverride: effectiveHitRadius, criticalRoll: critical,
+                    sacrifice: sacrifice, triggeredCurrent: current, brandedTarget: brandedTarget,
+                    extraUnnerveOnHit: extraUnnerveOnHit));
+                PlaceDamageGround(Vector(centre), effectiveDotRadius, duration, DamageType.Cold, dps * damageMore * more * dotMore,
                     Runtime.Now, chillStats: area, loot: KillLootSupport.Read(own));
             }
         }

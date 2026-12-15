@@ -63,6 +63,9 @@ public static partial class Game
         int range = Math.Max(1, GolemStat(skill.Stats, Stat.SmiteLightningTargetRange));
         int count = Math.Max(1, GolemStat(skill.Stats, Stat.BaseSmiteNumberOfTargets));
         if (!vaal) count += GolemStat(CharacterPlayerStats(player), Stat.BaseSmiteNumberOfTargets);
+        int extraChance = GolemStat(skill.Stats, Stat.SmiteChanceForLightingToStrikeExtraTargetPct);
+        if (extraChance > 0 && GameServer.Core.World.RandomRolls.Chance(extraChance, 100, AreaRng(player)))
+            count++;
         var centres = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
             .Select(p => (Id: p.Key, At: p.Value.Walk.Position(now)))
             .Where(p => Dist(from, p.At) <= range)

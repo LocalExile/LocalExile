@@ -93,6 +93,8 @@ public static partial class Game
         double radius, double count, double now)
     {
         var result = new List<RuleEnemyTarget>();
+        if ((e is AreaEnterEvent or IntervalEvent) && InGracePeriod(player))
+            return result;
         if (to == "enemy")
         {
             if (e.Monster is { Dead: false, Life: > 0, Hostile: true } m
