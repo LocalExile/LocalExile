@@ -16,6 +16,10 @@ public sealed class CosmeticsModule : IModule
         LocalShopFeature.LoadData();
         var apparitions = new Apparitions();
         module.Lifetime.Own(apparitions);
+        var trackerUpdates = new MtxTrackerUpdates();
+        module.Lifetime.Own(trackerUpdates);
+        GameEvents.TrackerStatsChanged.Add(module.Manifest.Id, trackerUpdates.Changed);
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(trackerUpdates.Tick));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(apparitions.Tick));
         GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) => apparitions.Stop(player));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player =>
@@ -369,14 +373,19 @@ public static class CosmeticsFeature
 
     // Retail sends S→C 0x0204 RecordUpsert (justReceived = false) before 0x01ff/0x0200/0x0202/0x0203 whenever a
     // cosmetic is equipped (Flags8 = 1) or unequipped (Flags8 = 0), keeping the MTX panel's in-use badge in sync.
+    internal static InstanceMicrotransactions.Record WithTrackerStats(Player player, InstanceMicrotransactions.Record record) =>
+        global::MtxStatisticTracking.RecordStats(player, record.Id) is { } stats
+            ? record with { TrackerStats = stats }
+            : record;
+
     static async Task SyncCosmeticRecordUse(Player player, InstanceMicrotransactions.Record? previous, InstanceMicrotransactions.Record? current)
     {
         if (previous is not null && previous.Id != (current?.Id ?? 0) && !RecordStillEquipped(player, previous.Id))
-            await Send(player, InstanceMicrotransactions.RecordUpsert(previous with { Flags8 = 0 },
+            await Send(player, InstanceMicrotransactions.RecordUpsert(WithTrackerStats(player, previous) with { Flags8 = 0 },
                     isStore: false, isGuild: false, justReceived: false),
                 $"0x0204 cosmetic record {previous.Id} unequipped");
         if (current is not null)
-            await Send(player, InstanceMicrotransactions.RecordUpsert(current with { Flags8 = InstanceMicrotransactions.RecordFlagInUse },
+            await Send(player, InstanceMicrotransactions.RecordUpsert(WithTrackerStats(player, current) with { Flags8 = InstanceMicrotransactions.RecordFlagInUse },
                     isStore: false, isGuild: false, justReceived: false),
                 $"0x0204 cosmetic record {current.Id} equipped");
     }
@@ -390,6 +399,7 @@ public static class CosmeticsFeature
         IReadOnlyList<InstanceMicrotransactions.Record> records)
     {
         if (records.Count == 0) return records;
+        records = global::MtxStatisticTracking.AttachRecordStats(player, records);
         HashSet<uint>? equipped = null;
         foreach (var w in WornCosmetics(player)) if (w.Id != 0) (equipped ??= []).Add(w.Id);
         foreach (var s in player.Character.SkillSlots.Values) if (s.RecordId != 0) (equipped ??= []).Add(s.RecordId);
@@ -458,10 +468,15 @@ public static class CosmeticsFeature
     {
         if (player.Closed || player.LeavingArea) return;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x020e reset all MTX stat counters");
-        foreach (var worn in WornCosmetics(player))
-            if (worn.Id != 0)
-                await Send(player, InstanceMicrotransactions.RecordStatReset(worn.Id),
-                    $"0x0211 reset MTX stat counter for record {worn.Id}");
+        foreach (uint recordId in global::MtxStatisticTracking.ResetAll(player))
+        {
+            if (LocalShopFeature.FindRecord(player, recordId) is not { } record) continue;
+            await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
+                $"0x0211 reset MTX stat display for record {record.Id} (hash 0x{record.MtxTypeHash:x8})");
+            await SendTrackerRecordUpsert(player, record with { Qword = 0 }, "after stat reset");
+        }
+        await Send(player, InstanceEntities.MapDeviceStatsReply(global::MtxStatisticTracking.MapDeviceEntries(player)),
+            "0x0091 map device tracker stats after reset");
     }
 
     internal static async Task ResetRecordStats(Player player, uint recordId)
@@ -469,12 +484,31 @@ public static class CosmeticsFeature
         if (player.Closed || player.LeavingArea) return;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x020f reset MTX stat counter for record {recordId}");
         if (LocalShopFeature.FindRecord(player, recordId) is not { } record) return;
-        await Send(player, InstanceMicrotransactions.RecordStatReset(record.Id),
-            $"0x0211 reset MTX stat counter for record {record.Id}");
-        byte flags8 = RecordStillEquipped(player, record.Id) ? InstanceMicrotransactions.RecordFlagInUse : (byte)0;
-        await Send(player, InstanceMicrotransactions.RecordUpsert(record with { Qword = 0, Flags8 = flags8 },
+        var affected = global::MtxStatisticTracking.ResetRecord(player, recordId);
+        if (affected.Count == 0)
+        {
+            await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
+                $"0x0211 reset MTX stat display for record {record.Id} (hash 0x{record.MtxTypeHash:x8})");
+            await SendTrackerRecordUpsert(player, record with { Qword = 0 }, "after stat reset");
+            return;
+        }
+        foreach (uint affectedId in affected)
+        {
+            if (LocalShopFeature.FindRecord(player, affectedId) is not { } updated) continue;
+            if (affectedId == recordId)
+                await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
+                    $"0x0211 reset MTX stat display for record {record.Id} (hash 0x{record.MtxTypeHash:x8})");
+            await SendTrackerRecordUpsert(player, affectedId == recordId ? updated with { Qword = 0 } : updated,
+                "after stat reset");
+        }
+    }
+
+    internal static Task SendTrackerRecordUpsert(Player player, InstanceMicrotransactions.Record record, string why)
+    {
+        record = WithEquippedFlags(player, [record])[0];
+        return Send(player, InstanceMicrotransactions.RecordUpsert(record,
                 isStore: false, isGuild: false, justReceived: false),
-            $"0x0204 upsert MTX record {record.Id} after stat reset");
+            $"0x0204 upsert MTX record {record.Id} {why}");
     }
 
     static bool IsPlacedMannequin(Player player, uint targetId, out HideoutCatalog.Doodad? doodad)

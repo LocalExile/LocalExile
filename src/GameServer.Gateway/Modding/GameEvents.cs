@@ -401,6 +401,17 @@ public static class GameEvents
     /// <summary>The player changed a cosmetic slot or skill-gem cosmetic.</summary>
     public static readonly GameEvent<Func<CosmeticChange, Task>> CosmeticChanged = new();
 
+    /// <summary>Tracked microtransaction statistics changed for the player's account: the owned MTX record ids whose
+    /// displayed counter values should be sent again. Runs on the kill/pickup path, so subscribers only mark work.</summary>
+    public static readonly GameEvent<Action<Player, IReadOnlyList<uint>>> TrackerStatsChanged = new();
+
+    public static void RunTrackerStatsChanged(Player player, IReadOnlyList<uint> recordIds)
+    {
+        if (!TrackerStatsChanged.Any || recordIds.Count == 0) return;
+        foreach (var (owner, run) in TrackerStatsChanged.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(TrackerStatsChanged), () => run(player, recordIds));
+    }
+
     /// <summary>A new character was created on Auth, before S→C 0x15 / 0x13 and first area assignment.
     /// Subscribers may override <see cref="CharacterCreatedContext.StartingAreaId"/>, <see cref="CharacterCreatedContext.StartingLevel"/>,
     /// or <see cref="CharacterCreatedContext.SuppressStartKit"/>.</summary>
@@ -657,6 +668,17 @@ public static class GameEvents
     /// to for a while, and for how long, or null to leave it free for all. The first subscriber that answers decides.
     /// Runs once per drop, so keep it cheap.</summary>
     public static readonly GameEvent<Func<Player, WorldItemObject, GroundAllocation?>> GroundItemAllocating = new();
+
+    /// <summary>A ground item or gold pile was picked up: the item and how many units went into the player's inventory.
+    /// Raised after the pickup commits; listeners must not block the pickup.</summary>
+    public static readonly GameEvent<Func<Player, Item, int, Task>> GroundItemPicked = new();
+
+    public static async Task RunGroundItemPicked(Player player, Item item, int quantity)
+    {
+        if (!GroundItemPicked.Any) return;
+        foreach (var (owner, run) in GroundItemPicked.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(GroundItemPicked), () => run(player, item, quantity));
+    }
 
     public static GroundAllocation? AllocateGroundItem(Player player, WorldItemObject item)
     {

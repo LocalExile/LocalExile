@@ -92,6 +92,26 @@ public static class InstanceEntities
 
     public static byte[] AtlasWindowReply() => [0x00, 0x91, 0x00];
 
+    /// <summary>One map-device tracker row: a name and four little-endian u16 counters (the four ledger columns in
+    /// order; old kill-rarity devices sum Normal/Magic/Rare/Unique kills, newer leaderboard devices map the same four
+    /// columns to their <c>LeaderboardMapDeviceLabel</c> rows).</summary>
+    public sealed record MapDeviceStatEntry(string Name, ushort Normal, ushort Magic, ushort Rare, ushort Unique);
+
+    /// <summary>S��'C 0x91 with map-device tracker rows: CompactUInt count, then each (WStr, 4 raw little-endian u16).
+    /// An empty list is <see cref="AtlasWindowReply"/>.</summary>
+    public static byte[] MapDeviceStatsReply(IReadOnlyList<MapDeviceStatEntry> entries)
+    {
+        var w = new LoginWriter().U16(AtlasWindowReplyId);
+        InstanceProtocol.CompactUInt(w, (uint)entries.Count);
+        foreach (var e in entries)
+        {
+            w.WStr(e.Name ?? "");
+            w.RawU32(e.Normal | ((uint)e.Magic << 16));
+            w.RawU32(e.Rare | ((uint)e.Unique << 16));
+        }
+        return w.ToArray();
+    }
+
     /// <summary>
     /// C→S 0x3e (7 bytes): the Atlas tree's allocate click. u8 preset index (0..2), u32 BE PassiveSkillGraphId. The
     /// client's active preset is at Atlas tree +0xc2f0 (sender 0x1403cc9a0).
