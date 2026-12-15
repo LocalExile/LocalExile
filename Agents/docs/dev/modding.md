@@ -298,6 +298,7 @@ unloads, sets null if the property still holds it:
 | `QuestStaticRewards.BookPointsHook`, `AtlasPointRules.PointsHook` | the passive points a Book of Skill gives, and the Atlas points each source gives |
 | `UniqueCatalog.ValueRollHook`, `ItemCatalog.DefenceRollHook` | a unique's modifier value within its range, and an armour item's base defence roll (0-31), when made or rerolled |
 | `BreachGenesisTree.NodeStatsHook`, `BreachGenesisTree.PointsHook` | a Genesis Tree node's stats, and each sub-tree's earned points and cap |
+| `Game.UsedCurrencyBitsHook` | which currencies count as used for the Cosmetics tab's orb effects |
 
 Switches are plain Gateway members, held under the owner's id until it unloads:
 
