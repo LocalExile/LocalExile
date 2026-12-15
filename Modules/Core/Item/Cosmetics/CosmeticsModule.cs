@@ -374,7 +374,7 @@ public static class CosmeticsFeature
     // Retail sends S→C 0x0204 RecordUpsert (justReceived = false) before 0x01ff/0x0200/0x0202/0x0203 whenever a
     // cosmetic is equipped (Flags8 = 1) or unequipped (Flags8 = 0), keeping the MTX panel's in-use badge in sync.
     internal static InstanceMicrotransactions.Record WithTrackerStats(Player player, InstanceMicrotransactions.Record record) =>
-        global::MtxStatisticTracking.RecordStats(player, record.Id) is { } stats
+        global::MtxStatisticTracking.RecordStats(player, record.Id, record.MtxTypeHash) is { } stats
             ? record with { TrackerStats = stats }
             : record;
 
@@ -484,7 +484,7 @@ public static class CosmeticsFeature
         if (player.Closed || player.LeavingArea) return;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x020f reset MTX stat counter for record {recordId}");
         if (LocalShopFeature.FindRecord(player, recordId) is not { } record) return;
-        var affected = global::MtxStatisticTracking.ResetRecord(player, recordId);
+        var affected = global::MtxStatisticTracking.ResetRecord(player, recordId, record.MtxTypeHash);
         if (affected.Count == 0)
         {
             await Send(player, InstanceMicrotransactions.RecordStatReset(record.MtxTypeHash),
@@ -505,8 +505,11 @@ public static class CosmeticsFeature
 
     internal static Task SendTrackerRecordUpsert(Player player, InstanceMicrotransactions.Record record, string why)
     {
-        record = WithEquippedFlags(player, [record])[0];
-        return Send(player, InstanceMicrotransactions.RecordUpsert(record,
+        var withStats = WithTrackerStats(player, record);
+        byte flags8 = RecordStillEquipped(player, withStats.Id)
+            ? (byte)(withStats.Flags8 | InstanceMicrotransactions.RecordFlagInUse)
+            : (byte)(withStats.Flags8 & ~InstanceMicrotransactions.RecordFlagInUse);
+        return Send(player, InstanceMicrotransactions.RecordUpsert(withStats with { Flags8 = flags8 },
                 isStore: false, isGuild: false, justReceived: false),
             $"0x0204 upsert MTX record {record.Id} {why}");
     }

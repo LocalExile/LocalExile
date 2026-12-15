@@ -46,9 +46,9 @@ panel takes a moment to build its tiles the first time.
 Tracker statistics: a record can carry the optional +0x120 block after its flags; variant 1 is a raw LE u32 bitmask
 followed by raw LE u32 slot values up to the highest set bit (at most 20 slots). `StatisticTrackingMicrotransactions`
 names the tracker records and `StatisticTrackingMicrotransactionsStatistics` maps their slots to account/league counters
-(`__col2`). S?C 0x0204 record upserts send the values; S?C 0x0210/0x0211 carry the tracker's MtxTypeGameSpecific HASH32
+(`__col2`). S→C 0x0204 record upserts send the values; S→C 0x0210/0x0211 carry the tracker's MtxTypeGameSpecific HASH32
 (not the record id) for one stat update/reset. The server counts kills (counter 52, unique kills 36), deaths (53), map
-kills by rarity for the old S?C 0x0091 map-device reply, gold picked up (54) and ground currency pickups (the Pilfering
+kills by rarity for the old S→C 0x0091 map-device reply, gold picked up (54) and ground currency pickups (the Pilfering
 Ring and Exotic Items Scroll rows), stored per account in the stash's module data.
 
 ## 2. The Cosmetics tab (K)

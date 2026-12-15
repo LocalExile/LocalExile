@@ -8,9 +8,11 @@ using static Program;
 
 /// <summary>
 /// Account-wide statistic counters for the cosmetic tracking records
-/// (<c>StatisticTrackingMicrotransactions</c> / <c>StatisticTrackingMicrotransactionsStatistics</c>) and the old
-/// map-device kill counters served in S→C 0x91. Counters live in memory and are persisted lazily (at most once per
-/// few seconds on hot paths, always when a player leaves) in the account stash's module data.
+/// (<c>StatisticTrackingMicrotransactions</c> / <c>StatisticTrackingMicrotransactionsStatistics</c>) and per-run
+/// map-device kill counters served in S→C 0x91. Account counters live in memory and are persisted lazily on the area
+/// tick when dirty (at most once per few seconds, and always flushed on leave/map completion/reset/unload) in the
+/// account stash's module data. Map-device kill counters live per active map run/instance in memory so co-op party
+/// members share live per-character rows and characters/leagues never bleed into each other.
 /// </summary>
 public static class MtxStatisticTracking
 {
@@ -18,6 +20,8 @@ public static class MtxStatisticTracking
     const long PersistIntervalMs = 5000;
     const long MapDevicePushIntervalMs = 250;
     const int MaxSlots = 20;
+    const int MaxTrackedRuns = 256;
+    const int MaxCountedMonstersPerRun = 16384;
     const int CounterUniqueKills = 36;
     const int CounterKills = 52;
     const int CounterDeaths = 53;
@@ -27,7 +31,6 @@ public static class MtxStatisticTracking
     {
         public Dictionary<uint, ulong>? Global { get; set; }
         public Dictionary<string, Dictionary<uint, ulong>>? Leagues { get; set; }
-        public ulong[]? MapKills { get; set; }
     }
 
     sealed class AccountStats(string account)
@@ -36,15 +39,32 @@ public static class MtxStatisticTracking
         public readonly object Lock = new();
         public readonly Dictionary<uint, ulong> Global = [];
         public readonly Dictionary<string, Dictionary<uint, ulong>> Leagues = new(StringComparer.OrdinalIgnoreCase);
-        public readonly ulong[] MapKills = new ulong[4];
         public bool Dirty;
         public long LastPersistMs;
         public int Saving;
-        public int MapDevicePushPending;
-        public long MapDeviceLastPushMs;
-        public bool HasMapDeviceArea;
-        public ushort MapDeviceArea;
-        public ulong MapDeviceInstance;
+    }
+
+    readonly record struct RunKey(Guid Run, ushort Area, ulong Instance)
+    {
+        public bool IsEmpty => Run == Guid.Empty && Area == 0 && Instance == 0;
+        public static RunKey ForRun(Guid run) => new(run, 0, 0);
+        public static RunKey ForInstance(ushort area, ulong instance) => new(Guid.Empty, area, instance);
+    }
+
+    sealed class RunKillTracker
+    {
+        public readonly object Lock = new();
+        public readonly Dictionary<string, ulong[]> ByCharacter = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<uint> CountedMonsters = [];
+        public long Version;
+        public long LastTouchedMs = Environment.TickCount64;
+    }
+
+    sealed class PlayerPushState
+    {
+        public RunKey LastRun;
+        public long LastVersion = -1;
+        public long LastPushMs;
     }
 
     sealed record SlotDef(byte Slot, uint CounterId, byte Scope);
@@ -58,6 +78,7 @@ public static class MtxStatisticTracking
     sealed class TrackerCatalog
     {
         public readonly Dictionary<uint, TrackerDef> ByRecordId = [];
+        public readonly Dictionary<uint, TrackerDef> ByHash = [];
         public readonly List<TrackerDef> All = [];
         public readonly Dictionary<uint, uint[]> CounterRecords = [];
         public readonly Dictionary<ushort, uint> PickupVisualToCounter = [];
@@ -66,19 +87,12 @@ public static class MtxStatisticTracking
     }
 
     static readonly ConcurrentDictionary<string, AccountStats> Accounts = new(StringComparer.Ordinal);
+    static readonly ConcurrentDictionary<RunKey, RunKillTracker> Runs = new();
     static readonly ConcurrentDictionary<ushort, bool> MapAreaCache = new();
-    static readonly Lock CatalogLock = new();
-    static TrackerCatalog? _catalog;
+    static readonly Store<Player, PlayerPushState> PlayerPushes = new();
+    static TrackerCatalog _catalog = new();
 
-    static TrackerCatalog Definitions
-    {
-        get
-        {
-            var catalog = Volatile.Read(ref _catalog);
-            if (catalog is not null) return catalog;
-            lock (CatalogLock) return _catalog ??= BuildCatalog();
-        }
-    }
+    static TrackerCatalog Definitions => Volatile.Read(ref _catalog);
 
     static TrackerCatalog BuildCatalog()
     {
@@ -107,6 +121,7 @@ public static class MtxStatisticTracking
             trackerSlots[row] = [];
             catalog.All.Add(def);
             catalog.ByRecordId[def.RecordId] = def;
+            catalog.ByHash[def.Hash] = def;
         }
 
         var ivHashes = Hash16s("ItemVisualIdentity");
@@ -163,6 +178,9 @@ public static class MtxStatisticTracking
     static string LeagueOf(Player player) =>
         (player.Character.League ?? GameServer.Core.Accounts.LeagueCatalog.Standard).Trim();
 
+    static bool IsMapArea(ushort areaHash) =>
+        MapAreaCache.GetOrAdd(areaHash, static hash => MapDevices.IsMapArea(hash));
+
     static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -201,8 +219,6 @@ public static class MtxStatisticTracking
                     foreach (var (counter, value) in values) map[counter] = value;
                     state.Leagues[league] = map;
                 }
-            if (saved.MapKills is { Length: 4 } kills)
-                Array.Copy(kills, state.MapKills, 4);
         }
         catch (JsonException e)
         {
@@ -237,14 +253,13 @@ public static class MtxStatisticTracking
             AddCounter(state, league, counter, amount);
             state.Dirty = true;
         }
-        MaybePersist(player, state);
         if (Definitions.CounterRecords.TryGetValue(counter, out var records))
             GameEvents.RunTrackerStatsChanged(player, records);
     }
 
     static void MaybePersist(Player player, AccountStats state, bool force = false)
     {
-        if (!state.Dirty) return;
+        if (!Volatile.Read(ref state.Dirty)) return;
         long now = Environment.TickCount64;
         if (!force && now - Volatile.Read(ref state.LastPersistMs) < PersistIntervalMs) return;
         if (Interlocked.CompareExchange(ref state.Saving, 1, 0) != 0) return;
@@ -255,12 +270,11 @@ public static class MtxStatisticTracking
             {
                 if (!state.Dirty) return;
                 state.Dirty = false;
-                state.LastPersistMs = now;
+                Volatile.Write(ref state.LastPersistMs, now);
                 json = JsonSerializer.Serialize(new SavedStats
                 {
                     Global = state.Global.Count == 0 ? null : new Dictionary<uint, ulong>(state.Global),
                     Leagues = state.Leagues.Count == 0 ? null : state.Leagues.ToDictionary(p => p.Key, p => new Dictionary<uint, ulong>(p.Value)),
-                    MapKills = state.MapKills.Any(k => k != 0) ? (ulong[])state.MapKills.Clone() : null,
                 }, JsonOpts);
             }
             if (json is null) return;
@@ -290,48 +304,73 @@ public static class MtxStatisticTracking
         if (Accounts.TryGetValue(account, out var state)) MaybePersist(player, state, force: true);
     }
 
+    /// <summary>The active map run key for <paramref name="player"/> (their current map instance, or the live device
+    /// run with remaining portals in their current hideout/endgame town), or empty when none is active.</summary>
+    static RunKey ActiveRunKey(Player player)
+    {
+        if (IsMapArea(player.Layout.Hash))
+        {
+            if (MapDevice.ForInstance(player) is { } map) return RunKey.ForRun(map.Run);
+            return player.InstanceNumber != 0 ? RunKey.ForInstance(player.Layout.Hash, player.InstanceNumber) : default;
+        }
+        // In a hideout (owner or visiting party member): the shared map device run at this entrance.
+        if (MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) is { PortalsLeft: > 0 } shared)
+            return RunKey.ForRun(shared.Run);
+        // Personal endgame-town map device (Karui Shores): the character's own open run at this entrance.
+        if (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0 } own
+            && (own.Entrance ?? own.ReturnTo) is { } at
+            && at.Area == player.Layout.Hash && at.Instance == player.InstanceNumber)
+            return RunKey.ForRun(own.Run);
+        return default;
+    }
+
+    static RunKillTracker GetOrAddRun(RunKey key)
+    {
+        if (Runs.TryGetValue(key, out var existing)) return existing;
+        if (Runs.Count >= MaxTrackedRuns) PruneOldRuns();
+        return Runs.GetOrAdd(key, static _ => new RunKillTracker());
+    }
+
+    static void PruneOldRuns()
+    {
+        foreach (var pair in Runs.OrderBy(p => Volatile.Read(ref p.Value.LastTouchedMs)).Take(Runs.Count / 2))
+            Runs.TryRemove(pair.Key, out _);
+    }
+
     /// <summary>Preload the account's counters when a client starts an area and push the map-device tracker HUD
-    /// values (reset for a newly entered map) once the area is ready.</summary>
+    /// values once the area is ready.</summary>
     static async Task Prepare(Player player)
     {
-        _ = Definitions;
-        var state = StateFor(player);
-        bool inMap = MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash));
-        bool reset = false;
-        if (inMap)
-        {
-            lock (state.Lock)
-            {
-                if (!state.HasMapDeviceArea || state.MapDeviceArea != player.Layout.Hash
-                    || state.MapDeviceInstance != player.InstanceNumber)
-                {
-                    Array.Clear(state.MapKills);
-                    state.HasMapDeviceArea = true;
-                    state.MapDeviceArea = player.Layout.Hash;
-                    state.MapDeviceInstance = player.InstanceNumber;
-                    state.Dirty = true;
-                    reset = true;
-                }
-                state.MapDevicePushPending = 0;
-            }
-            if (reset) MaybePersist(player, state, force: true);
-        }
+        _ = StateFor(player);
         if (player.Closed || player.LeavingArea) return;
+        var key = ActiveRunKey(player);
+        long version = !key.IsEmpty && Runs.TryGetValue(key, out var run) ? Volatile.Read(ref run.Version) : 0;
+        var push = PlayerPushes.GetValue(player, static _ => new PlayerPushState());
+        push.LastRun = key;
+        push.LastVersion = version;
+        push.LastPushMs = Environment.TickCount64;
         var entries = MapDeviceEntries(player);
         await Send(player, InstanceEntities.MapDeviceStatsReply(entries),
             $"0x0091 map device tracker on entry: {entries.Count} row(s)");
     }
 
-    static Task TickMapDevice(Player player, double _)
+    static Task Tick(Player player, double _)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
-        if (!MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash))) return Task.CompletedTask;
-        var state = StateFor(player);
-        if (Volatile.Read(ref state.MapDevicePushPending) == 0) return Task.CompletedTask;
+        string account = AccountOf(player);
+        if (Accounts.TryGetValue(account, out var state) && Volatile.Read(ref state.Dirty))
+            MaybePersist(player, state);
+
+        var key = ActiveRunKey(player);
+        if (key.IsEmpty || !Runs.TryGetValue(key, out var run)) return Task.CompletedTask;
+        long version = Volatile.Read(ref run.Version);
+        var push = PlayerPushes.GetValue(player, static _ => new PlayerPushState());
+        if (push.LastRun == key && push.LastVersion == version) return Task.CompletedTask;
         long now = Environment.TickCount64;
-        if (now - Volatile.Read(ref state.MapDeviceLastPushMs) < MapDevicePushIntervalMs) return Task.CompletedTask;
-        if (Interlocked.Exchange(ref state.MapDevicePushPending, 0) == 0) return Task.CompletedTask;
-        Volatile.Write(ref state.MapDeviceLastPushMs, now);
+        if (now - push.LastPushMs < MapDevicePushIntervalMs) return Task.CompletedTask;
+        push.LastRun = key;
+        push.LastVersion = version;
+        push.LastPushMs = now;
         var entries = MapDeviceEntries(player);
         return Send(player, InstanceEntities.MapDeviceStatsReply(entries),
             $"0x0091 map device tracker update: {entries.Count} row(s)");
@@ -354,22 +393,39 @@ public static class MtxStatisticTracking
         var player = kill.Player;
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return Task.CompletedTask;
         bool unique = kill.Monster.Rarity == MonsterRarity.Unique;
-        bool inMap = MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash));
         var state = StateFor(player);
         string league = LeagueOf(player);
-        long now = Environment.TickCount64;
         lock (state.Lock)
         {
             AddCounter(state, league, CounterKills, 1);
             if (unique) AddCounter(state, league, CounterUniqueKills, 1);
-            if (inMap)
-            {
-                state.MapKills[(int)kill.Monster.Rarity] = AddSaturated(state.MapKills[(int)kill.Monster.Rarity], 1);
-                Volatile.Write(ref state.MapDevicePushPending, 1);
-            }
             state.Dirty = true;
         }
-        MaybePersist(player, state);
+        int rarity = (int)kill.Monster.Rarity;
+        if ((uint)rarity < 4 && IsMapArea(player.Layout.Hash))
+        {
+            var key = ActiveRunKey(player);
+            if (!key.IsEmpty)
+            {
+                var run = GetOrAddRun(key);
+                string character = CharacterName(player);
+                long now = Environment.TickCount64;
+                lock (run.Lock)
+                {
+                    // Deduplicate Gravebind party kill-shares by monster object id so one death counts once on the device HUD.
+                    if (kill.Monster.ObjectId == 0
+                        || run.CountedMonsters.Count >= MaxCountedMonstersPerRun
+                        || run.CountedMonsters.Add(kill.Monster.ObjectId))
+                    {
+                        if (!run.ByCharacter.TryGetValue(character, out var counts))
+                            run.ByCharacter[character] = counts = new ulong[4];
+                        counts[rarity] = AddSaturated(counts[rarity], 1);
+                        Volatile.Write(ref run.Version, run.Version + 1);
+                        Volatile.Write(ref run.LastTouchedMs, now);
+                    }
+                }
+            }
+        }
         var catalog = Definitions;
         var records = unique ? catalog.UniqueKillRecords : catalog.KillRecords;
         if (records.Length != 0) GameEvents.RunTrackerStatsChanged(player, records);
@@ -399,9 +455,9 @@ public static class MtxStatisticTracking
     /// <summary>Subscribes the tracker's game events for a loaded module.</summary>
     internal static void Register(string owner)
     {
-        _ = Definitions;
+        Volatile.Write(ref _catalog, BuildCatalog());
         GameEvents.ClientReady.Add(owner, Prepare);
-        GameEvents.AreaTick.Add(owner, GameEvents.Always(TickMapDevice));
+        GameEvents.AreaTick.Add(owner, GameEvents.Always(Tick));
         GameEvents.PlayerLeaving.Add(owner, OnPlayerLeaving);
         GameEvents.MapCompleted.Add(owner, OnMapCompleted);
         GameEvents.MonsterKilled.Add(owner, OnMonsterKilled);
@@ -416,7 +472,7 @@ public static class MtxStatisticTracking
         {
             foreach (var state in Accounts.Values)
             {
-                if (!state.Dirty) continue;
+                if (!Volatile.Read(ref state.Dirty)) continue;
                 try
                 {
                     string? json;
@@ -428,7 +484,6 @@ public static class MtxStatisticTracking
                         {
                             Global = state.Global.Count == 0 ? null : new Dictionary<uint, ulong>(state.Global),
                             Leagues = state.Leagues.Count == 0 ? null : state.Leagues.ToDictionary(p => p.Key, p => new Dictionary<uint, ulong>(p.Value)),
-                            MapKills = state.MapKills.Any(k => k != 0) ? (ulong[])state.MapKills.Clone() : null,
                         }, JsonOpts);
                     }
                     if (json is not null) AccountStash.For(state.Account, items).ChangeModuleData(SaveKey, _ => json);
@@ -440,9 +495,32 @@ public static class MtxStatisticTracking
             }
         }
         Accounts.Clear();
+        Runs.Clear();
         MapAreaCache.Clear();
-        lock (CatalogLock) _catalog = null;
+        Volatile.Write(ref _catalog, new TrackerCatalog());
     }
+
+    static TrackerDef? FindTracker(TrackerCatalog catalog, uint recordId, uint mtxTypeHash) =>
+        catalog.ByRecordId.TryGetValue(recordId, out var def) ? def
+        : mtxTypeHash != 0 && catalog.ByHash.TryGetValue(mtxTypeHash, out def) ? def
+        : null;
+
+    static uint[] BuildSlotsLocked(TrackerDef def, AccountStats state, Dictionary<uint, ulong>? leagueMap)
+    {
+        var slots = new uint[MaxSlots];
+        foreach (var slot in def.Slots)
+        {
+            ulong value = slot.Scope == 1
+                ? leagueMap?.GetValueOrDefault(slot.CounterId) ?? 0
+                : state.Global.GetValueOrDefault(slot.CounterId);
+            slots[slot.Slot] = (uint)Math.Min(value, uint.MaxValue);
+        }
+        return slots;
+    }
+
+    /// <summary>The tracker's <c>MtxTypeGameSpecific</c> HASH32 for a catalog tracker record id, or 0.</summary>
+    public static uint TrackerHash(uint recordId) =>
+        Definitions.ByRecordId.TryGetValue(recordId, out var def) ? def.Hash : 0;
 
     /// <summary>Attach the account's current tracker slot values to the owned MTX records the client will list.</summary>
     public static IReadOnlyList<InstanceMicrotransactions.Record> AttachRecordStats(Player player, IReadOnlyList<InstanceMicrotransactions.Record> records)
@@ -451,152 +529,183 @@ public static class MtxStatisticTracking
         if (records.Count == 0 || catalog.All.Count == 0) return records;
         var state = StateFor(player);
         string league = LeagueOf(player);
-        Dictionary<uint, uint[]> values;
+        Dictionary<uint, uint[]>? byHash = null;
+        var result = new List<InstanceMicrotransactions.Record>(records.Count);
         lock (state.Lock)
         {
-            values = new Dictionary<uint, uint[]>(catalog.All.Count);
-            foreach (var def in catalog.All)
+            state.Leagues.TryGetValue(league, out var leagueMap);
+            foreach (var record in records)
             {
-                var slots = new uint[MaxSlots];
-                state.Leagues.TryGetValue(league, out var leagueMap);
-                foreach (var slot in def.Slots)
+                if (FindTracker(catalog, record.Id, record.MtxTypeHash) is not { } def)
                 {
-                    ulong value = slot.Scope == 1
-                        ? leagueMap?.GetValueOrDefault(slot.CounterId) ?? 0
-                        : state.Global.GetValueOrDefault(slot.CounterId);
-                    slots[slot.Slot] = (uint)Math.Min(value, uint.MaxValue);
+                    result.Add(record);
+                    continue;
                 }
-                values[def.RecordId] = slots;
+                byHash ??= [];
+                if (!byHash.TryGetValue(def.Hash, out var slots))
+                    byHash[def.Hash] = slots = BuildSlotsLocked(def, state, leagueMap);
+                result.Add(record with { TrackerStats = slots });
             }
         }
-        var result = new List<InstanceMicrotransactions.Record>(records.Count);
-        foreach (var record in records)
-            result.Add(values.TryGetValue(record.Id, out var slots) ? record with { TrackerStats = slots } : record);
         return result;
     }
 
     /// <summary>One MTX record's tracker slots for S→C 0x204, or null when the record has no statistics.</summary>
-    public static uint[]? RecordStats(Player player, uint recordId)
+    public static uint[]? RecordStats(Player player, uint recordId) =>
+        RecordStats(player, recordId, 0);
+
+    /// <summary>One MTX record's tracker slots by record id or <c>MtxTypeGameSpecific</c> hash (supporting both catalog
+    /// and locally granted/mod-owned records), or null when the record has no statistics.</summary>
+    public static uint[]? RecordStats(Player player, uint recordId, uint mtxTypeHash)
     {
         var catalog = Definitions;
-        if (!catalog.ByRecordId.TryGetValue(recordId, out var def)) return null;
+        if (FindTracker(catalog, recordId, mtxTypeHash) is not { } def) return null;
         var state = StateFor(player);
         string league = LeagueOf(player);
-        var slots = new uint[MaxSlots];
         lock (state.Lock)
         {
             state.Leagues.TryGetValue(league, out var leagueMap);
-            foreach (var slot in def.Slots)
-            {
-                ulong value = slot.Scope == 1
-                    ? leagueMap?.GetValueOrDefault(slot.CounterId) ?? 0
-                    : state.Global.GetValueOrDefault(slot.CounterId);
-                slots[slot.Slot] = (uint)Math.Min(value, uint.MaxValue);
-            }
+            return BuildSlotsLocked(def, state, leagueMap);
         }
-        return slots;
     }
 
-    /// <summary>Clears every stat counter of one tracker record and returns the record ids that share a counter.</summary>
-    public static IReadOnlyList<uint> ResetRecord(Player player, uint recordId)
+    /// <summary>Clears every stat counter of one tracker record and returns the catalog record ids that share a counter.</summary>
+    public static IReadOnlyList<uint> ResetRecord(Player player, uint recordId) =>
+        ResetRecord(player, recordId, 0);
+
+    /// <summary>Clears every stat counter of one tracker record (matching catalog or locally granted records via
+    /// <paramref name="mtxTypeHash"/>) and returns the catalog record ids that share a counter.</summary>
+    public static IReadOnlyList<uint> ResetRecord(Player player, uint recordId, uint mtxTypeHash)
     {
         var catalog = Definitions;
-        if (!catalog.ByRecordId.TryGetValue(recordId, out var def)) return [];
+        if (FindTracker(catalog, recordId, mtxTypeHash) is not { } def) return [];
         var counters = def.Slots.Select(s => s.CounterId).Distinct().ToArray();
         var state = StateFor(player);
+        bool changed = false;
         lock (state.Lock)
         {
             foreach (uint counter in counters)
             {
-                state.Global.Remove(counter);
-                foreach (var map in state.Leagues.Values) map.Remove(counter);
+                if (state.Global.Remove(counter)) changed = true;
+                foreach (var map in state.Leagues.Values)
+                    if (map.Remove(counter)) changed = true;
             }
-            state.Dirty = true;
+            if (changed) state.Dirty = true;
         }
-        MaybePersist(player, state, force: true);
-        var affected = new HashSet<uint> { recordId };
+        if (changed) MaybePersist(player, state, force: true);
+        var affected = new HashSet<uint> { def.RecordId };
+        if (recordId != 0) affected.Add(recordId);
         foreach (uint counter in counters)
             if (catalog.CounterRecords.TryGetValue(counter, out var records)) affected.UnionWith(records);
         return [.. affected.Order()];
     }
 
-    /// <summary>Clears every tracker counter and the map-device kills, returning every tracker record id.</summary>
+    /// <summary>Clears every tracker counter and the active map run's kills, returning every catalog tracker record id.</summary>
     public static IReadOnlyList<uint> ResetAll(Player player)
     {
         var state = StateFor(player);
+        bool changed;
         lock (state.Lock)
         {
+            changed = state.Global.Count > 0 || state.Leagues.Count > 0;
             state.Global.Clear();
             state.Leagues.Clear();
-            Array.Clear(state.MapKills);
-            Volatile.Write(ref state.MapDevicePushPending, 0);
-            state.Dirty = true;
+            if (changed) state.Dirty = true;
         }
-        MaybePersist(player, state, force: true);
+        if (changed) MaybePersist(player, state, force: true);
+        ClearActiveRun(player);
         return [.. Definitions.All.Select(t => t.RecordId)];
     }
 
-    /// <summary>The S→C 0x91 map-device tracker entries: one named row carrying the four rarity kill totals (split
-    /// across rows when a total exceeds the wire's u16 column), or one zero row when there are no kills yet.</summary>
-    /// <summary>Reset the map-device kills when a new map is opened at the device and send the cleared values.</summary>
+    static void ClearActiveRun(Player player)
+    {
+        var key = ActiveRunKey(player);
+        if (key.IsEmpty || !Runs.TryGetValue(key, out var run)) return;
+        lock (run.Lock)
+        {
+            run.ByCharacter.Clear();
+            run.CountedMonsters.Clear();
+            Volatile.Write(ref run.Version, run.Version + 1);
+            Volatile.Write(ref run.LastTouchedMs, Environment.TickCount64);
+        }
+    }
+
+    /// <summary>Resets the map-device kills when a new map is opened at the device and sends the cleared values to the
+    /// opener (and any party members standing in the same hideout instance).</summary>
     public static async Task ResetMapForOpen(Player player)
     {
-        var state = StateFor(player);
-        lock (state.Lock)
-        {
-            Array.Clear(state.MapKills);
-            state.HasMapDeviceArea = false;
-            Volatile.Write(ref state.MapDevicePushPending, 0);
-            state.Dirty = true;
-        }
-        MaybePersist(player, state, force: true);
+        ClearActiveRun(player);
         if (player.Closed || player.LeavingArea) return;
+        var key = ActiveRunKey(player);
+        long now = Environment.TickCount64;
         var entries = MapDeviceEntries(player);
-        await Send(player, InstanceEntities.MapDeviceStatsReply(entries),
-            $"0x0091 map device tracker after opening map: {entries.Count} row(s)");
-    }
-
-    static bool HasActiveMapDevice(Player player)
-    {
-        if (MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash))) return true;
-        var open = MapDevice.OpenOf(CharacterName(player));
-        return open is { PortalsLeft: > 0 } && (open.Entrance ?? open.ReturnTo) is { } at
-            && at.Area == player.Layout.Hash && at.Instance == player.InstanceNumber;
-    }
-
-    /// <summary>The S->C 0x91 map-device tracker entries: one named row carrying the four rarity kill totals (split
-    /// across rows when a total exceeds the wire's u16 column), or one zero row when there are no kills yet or no map
-    /// is open on the device.</summary>
-    public static IReadOnlyList<InstanceEntities.MapDeviceStatEntry> MapDeviceEntries(Player player)
-    {
-        var state = StateFor(player);
-        ulong normal, magic, rare, unique;
-        if (!HasActiveMapDevice(player))
-            normal = magic = rare = unique = 0;
-        else
+        var packet = InstanceEntities.MapDeviceStatsReply(entries);
+        void MarkSent(Player target)
         {
-            lock (state.Lock)
+            var push = PlayerPushes.GetValue(target, static _ => new PlayerPushState());
+            push.LastRun = key;
+            push.LastVersion = !key.IsEmpty && Runs.TryGetValue(key, out var r) ? Volatile.Read(ref r.Version) : 0;
+            push.LastPushMs = now;
+        }
+        MarkSent(player);
+        await Send(player, packet, $"0x0091 map device tracker after opening map: {entries.Count} row(s)");
+        if (player.Instance is { } instance)
+        {
+            foreach (var peer in instance.Presence.PlayersExcept(player.Id))
             {
-                normal = state.MapKills[0];
-                magic = state.MapKills[1];
-                rare = state.MapKills[2];
-                unique = state.MapKills[3];
+                if (peer is not { Closed: false, LeavingArea: false, Connection.PlayerSent: true }) continue;
+                var peerEntries = MapDeviceEntries(peer);
+                MarkSent(peer);
+                await Send(peer, InstanceEntities.MapDeviceStatsReply(peerEntries),
+                    $"0x0091 map device tracker after opening map: {peerEntries.Count} row(s)");
             }
         }
-        string name = CharacterName(player);
-        if (normal == 0 && magic == 0 && rare == 0 && unique == 0)
-            return [new(name, 0, 0, 0, 0)];
-        var entries = new List<InstanceEntities.MapDeviceStatEntry>();
-        while (normal != 0 || magic != 0 || rare != 0 || unique != 0)
+    }
+
+    /// <summary>The S→C 0x91 map-device tracker entries: one row per killer in the active map run carrying the four
+    /// rarity kill totals (split across rows when a total exceeds the wire's u16 column), or one zero row when there
+    /// are no kills yet or no map is open on the device.</summary>
+    public static IReadOnlyList<InstanceEntities.MapDeviceStatEntry> MapDeviceEntries(Player player)
+    {
+        string viewer = CharacterName(player);
+        var key = ActiveRunKey(player);
+        if (key.IsEmpty || !Runs.TryGetValue(key, out var run))
+            return [new(viewer, 0, 0, 0, 0)];
+
+        List<(string Name, ulong Normal, ulong Magic, ulong Rare, ulong Unique)> rows = [];
+        lock (run.Lock)
         {
-            ushort n = (ushort)Math.Min(normal, ushort.MaxValue);
-            ushort m = (ushort)Math.Min(magic, ushort.MaxValue);
-            ushort r = (ushort)Math.Min(rare, ushort.MaxValue);
-            ushort u = (ushort)Math.Min(unique, ushort.MaxValue);
-            entries.Add(new(name, n, m, r, u));
-            normal -= n; magic -= m; rare -= r; unique -= u;
+            foreach (var (name, counts) in run.ByCharacter)
+            {
+                if (counts[0] == 0 && counts[1] == 0 && counts[2] == 0 && counts[3] == 0) continue;
+                rows.Add((name, counts[0], counts[1], counts[2], counts[3]));
+            }
+        }
+        if (rows.Count == 0)
+            return [new(viewer, 0, 0, 0, 0)];
+
+        rows.Sort((a, b) =>
+        {
+            bool aViewer = string.Equals(a.Name, viewer, StringComparison.OrdinalIgnoreCase);
+            bool bViewer = string.Equals(b.Name, viewer, StringComparison.OrdinalIgnoreCase);
+            if (aViewer != bViewer) return aViewer ? -1 : 1;
+            return StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+        });
+
+        var entries = new List<InstanceEntities.MapDeviceStatEntry>(rows.Count);
+        foreach (var (name, n0, m0, r0, u0) in rows)
+        {
+            ulong normal = n0, magic = m0, rare = r0, unique = u0;
+            while (normal != 0 || magic != 0 || rare != 0 || unique != 0)
+            {
+                ushort n = (ushort)Math.Min(normal, ushort.MaxValue);
+                ushort m = (ushort)Math.Min(magic, ushort.MaxValue);
+                ushort r = (ushort)Math.Min(rare, ushort.MaxValue);
+                ushort u = (ushort)Math.Min(unique, ushort.MaxValue);
+                entries.Add(new(name, n, m, r, u));
+                normal -= n; magic -= m; rare -= r; unique -= u;
+            }
         }
         return entries;
     }
 }
-

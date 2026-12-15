@@ -39,12 +39,20 @@ public sealed class MtxTrackerUpdates : IDisposable
             pending.Records.Clear();
         }
         Volatile.Write(ref pending.LastSentMs, now);
+        HashSet<uint>? sent = null;
         foreach (uint id in ids)
         {
-            if (LocalShopFeature.FindRecord(player, id) is not { } record) continue;
-            await CosmeticsFeature.SendTrackerRecordUpsert(player, record, "tracker stats changed");
+            if (LocalShopFeature.FindRecord(player, id) is { } record && (sent ??= []).Add(record.Id))
+                await CosmeticsFeature.SendTrackerRecordUpsert(player, record, "tracker stats changed");
+            uint hash = global::MtxStatisticTracking.TrackerHash(id);
+            if (hash == 0) continue;
+            foreach (var worn in global::Game.WornCosmetics(player))
+                if (worn.Id != 0 && worn.MtxTypeHash == hash && (sent ??= []).Add(worn.Id))
+                    await CosmeticsFeature.SendTrackerRecordUpsert(player,
+                        new InstanceMicrotransactions.Record(worn.MtxTypeHash, worn.Id, Qword: worn.Qword),
+                        "tracker stats changed");
         }
     }
 
-    public void Dispose() { }
+    public void Dispose() => _pending.Clear();
 }

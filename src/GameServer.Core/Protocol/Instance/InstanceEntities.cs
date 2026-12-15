@@ -97,7 +97,7 @@ public static class InstanceEntities
     /// columns to their <c>LeaderboardMapDeviceLabel</c> rows).</summary>
     public sealed record MapDeviceStatEntry(string Name, ushort Normal, ushort Magic, ushort Rare, ushort Unique);
 
-    /// <summary>S��'C 0x91 with map-device tracker rows: CompactUInt count, then each (WStr, 4 raw little-endian u16).
+    /// <summary>S→C 0x91 with map-device tracker rows: CompactUInt count, then each (WStr, 4 raw little-endian u16).
     /// An empty list is <see cref="AtlasWindowReply"/>.</summary>
     public static byte[] MapDeviceStatsReply(IReadOnlyList<MapDeviceStatEntry> entries)
     {

@@ -157,7 +157,8 @@ public static partial class Game
         }
         else
             stats = ComposeMapAreaStats(request.Map?.Mods, request.Map?.Area is { TierStats: true } tiered ? tiered.Tier : 0,
-                new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater, mapDeviceType: request.Map?.MapDeviceType ?? 1);
+                new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater, bossOption: 0, spawnEnvoy: 0,
+                mapDeviceType: request.Map?.MapDeviceType ?? 1);
         // Any map's Synthesis extra mods, as MapAreaDisplayStats shows them, Atlas run or not.
         if (request.Map is { } anyMap) AddSynthesisExtraMods(stats, anyMap.Area.Level, request.Seed);
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
@@ -371,9 +372,14 @@ public static partial class Game
         return stats;
     }
 
+    // Kept with its earlier signature for compiled mods.
     public static Dictionary<uint, int> ComposeMapAreaStats(MapMods? mods, int tier, IReadOnlyDictionary<uint, int> atlas,
-        IReadOnlySet<string> families, int preset, bool deepwater = false, byte bossOption = 0, int spawnEnvoy = 0,
-        int mapDeviceType = 1)
+        IReadOnlySet<string> families, int preset, bool deepwater = false, byte bossOption = 0, int spawnEnvoy = 0) =>
+        ComposeMapAreaStats(mods, tier, atlas, families, preset, deepwater, bossOption, spawnEnvoy, mapDeviceType: 1);
+
+    public static Dictionary<uint, int> ComposeMapAreaStats(MapMods? mods, int tier, IReadOnlyDictionary<uint, int> atlas,
+        IReadOnlySet<string> families, int preset, bool deepwater, byte bossOption, int spawnEnvoy,
+        int mapDeviceType)
     {
         var stats = new Dictionary<uint, int>();
         void Add(uint name, int value)

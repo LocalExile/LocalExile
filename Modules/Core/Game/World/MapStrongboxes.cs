@@ -1140,6 +1140,7 @@ public static partial class MapStrongboxes
             {
                 var pack = PickPack();
                 var (x, y) = player.Layout.Near(Around(6));
+                if (player.Layout.InFeatureArea(x, y)) (x, y) = (box.X, box.Y);
                 singles.Add(new(pack.PickVariety(random), x, y, rarity, pack.Id));
             }
         }

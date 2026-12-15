@@ -1512,7 +1512,8 @@ public static partial class Game
                 return;
             }
             await SendPickup(player, id, pickup);
-            await GameEvents.RunGroundItemPicked(player, ground.Item, pickup.Quantity);
+            if (!ground.PlayerDropped && pickup.Quantity > 0)
+                await GameEvents.RunGroundItemPicked(player, ground.Item, pickup.Quantity);
             return;
         }
         InventoryItem? placed = null;
@@ -1612,7 +1613,8 @@ public static partial class Game
             : row is PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory
                 ? $"0x00bf inventory {inventoryId}: add item {placed.Id} at ({cell.X}, {cell.Y})"
             : $"0x00bf inventory {inventoryId}: auto-equip item {placed.Id} at ({cell.X}, {cell.Y})");
-        await GameEvents.RunGroundItemPicked(player, ground.Item, Math.Max(1, (int)placed.Item.StackSize));
+        if (!ground.PlayerDropped)
+            await GameEvents.RunGroundItemPicked(player, ground.Item, Math.Max(1, (int)placed.Item.StackSize));
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         if (row == PlayerInventories.Flask)
         {
@@ -1914,7 +1916,10 @@ public static partial class Game
             $"0x02bb re-drop world item 0x{redroppedId:x} at ({ground.GridX}, {ground.GridY}) (inventory full)", justDropped: true);
     }
 
-    public sealed record GroundPickup(byte[] Update, string Log, uint RestId = 0, WorldItemObject? Rest = null, int Quantity = 0);
+    public sealed record GroundPickup(byte[] Update, string Log, uint RestId = 0, WorldItemObject? Rest = null)
+    {
+        public int Quantity { get; init; }
+    }
 
     public static async Task SendPickup(Player player,
         uint id, GroundPickup pickup)
@@ -1944,8 +1949,10 @@ public static partial class Game
             if (player.Instance.Ground.Take(id, ground) is null) return null;
             uint total = KeepOnGroundIfNotSaved(player, ground,
                 () => PersonalStashOf(player).AddGold(ground.Item.StackSize), id, origin, heldGold);
-            return new(InstanceEntities.Gold(total), $"0x02aa gold: {total} (+{ground.Item.StackSize})",
-                Quantity: Math.Max(1, (int)ground.Item.StackSize));
+            return new(InstanceEntities.Gold(total), $"0x02aa gold: {total} (+{ground.Item.StackSize})")
+            {
+                Quantity = Math.Max(1, (int)ground.Item.StackSize),
+            };
         }
         var items = ItemsOf(player);
         byte[] rows = ExpandedInventoryGranted(player)
@@ -1973,7 +1980,10 @@ public static partial class Game
         return new([.. stacked.Where(p => p.Value.Any).SelectMany(p =>
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(p.Key),
                 items.NextRevision(p.Key), p.Value.RemovedIds, p.Value.AddedItems))],
-            "pickup inventory", restId, rest, moved);
+            "pickup inventory", restId, rest)
+        {
+            Quantity = moved,
+        };
     }
 
     /// <summary>Whether <paramref name="player"/> may claim ground item <paramref name="id"/> (alive, exists, visible by
