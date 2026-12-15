@@ -17,14 +17,34 @@ public sealed class HeistContractDrops
         : this(Game.ItemsFor(player), level, player.Instance?.KeptAreaStats ?? Game.AreaLeagueStats(player)) { }
 
     public HeistContractDrops(ItemCatalog catalog, int level, IReadOnlyDictionary<uint, int>? atlas)
+        : this(catalog, level, atlas, belowFloor: false) { }
+
+    /// <param name="belowFloor">Below the lowest contract's drop level (48), offer the contracts of that lowest level
+    /// instead of none. The contract still takes <paramref name="level"/> as its own.</param>
+    public HeistContractDrops(ItemCatalog catalog, int level, IReadOnlyDictionary<uint, int>? atlas, bool belowFloor)
     {
         this.level = Math.Clamp(level, 1, 100);
         this.atlas = atlas;
-        contracts = atlas?.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0
-            ? [] : Eligible(catalog, this.level);
+        if (atlas?.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) > 0) { contracts = []; return; }
+        contracts = Eligible(catalog, this.level, this.level);
+        if (contracts.Length == 0 && belowFloor && Floor(catalog) is int floor && floor > this.level)
+            contracts = Eligible(catalog, this.level, floor);
     }
 
-    static Contract[] Eligible(ItemCatalog catalog, int level)
+    /// <summary>The lowest drop level of a regular contract base (48: Bunker and Underbelly).</summary>
+    static int? Floor(ItemCatalog catalog)
+    {
+        var areas = ClientTables.TableOrEmpty("HeistAreas");
+        int? floor = null;
+        foreach (var row in ClientTables.TableOrEmpty("HeistContracts"))
+            if (areas.Row(row.Int("HeistAreasKey"))?.IntOrNull("Contract_BaseItemTypesKey") == row.Int("BaseItemTypesKey")
+                && catalog.Row(row.Int("BaseItemTypesKey")) is { Class: "HeistContract" } type
+                && (floor is null || type.DropLevel < floor)) floor = type.DropLevel;
+        return floor;
+    }
+
+    /// <summary>The bases that drop at <paramref name="dropLevel"/>, with the jobs that have a tier at <paramref name="level"/>.</summary>
+    static Contract[] Eligible(ItemCatalog catalog, int level, int dropLevel)
     {
         if (!ClientTables.Has("HeistObjectives") || !ClientTables.Has("HeistObjectiveValueDescriptions")) return [];
         var areas = ClientTables.TableOrEmpty("HeistAreas");
@@ -38,11 +58,11 @@ public sealed class HeistContractDrops
             if (areas.Row(row.Int("HeistAreasKey")) is not { } area
                 || area.IntOrNull("Contract_BaseItemTypesKey") != item
                 || catalog.Row(item) is not { Class: "HeistContract" } type
-                || type.DropLevel > level || !Item.CanSerializeContract(type.Components)) continue;
+                || type.DropLevel > dropLevel || !Item.CanSerializeContract(type.Components)) continue;
             // The client sets the hard level floor. Older or partial snapshots
             // keep the published default for missing entries, including new areas.
             var entry = weights?.FirstOrDefault(r => r.EntryId == type.Id);
-            if (entry is { Enabled: false } || entry?.MinLevel > level) continue;
+            if (entry is { Enabled: false } || entry?.MinLevel > dropLevel) continue;
             double weight = entry?.Weight ?? 20;
             if (weight <= 0 || !double.IsFinite(weight)) continue;
             var allowed = area.Ints("HeistJobsKeys").Where(j => j >= 0 && j < jobs.Count && j <= byte.MaxValue
@@ -50,6 +70,30 @@ public sealed class HeistContractDrops
             if (allowed.Length > 0) result.Add(new(type, allowed, tiers, weight));
         }
         return [.. result];
+    }
+
+    static readonly Lazy<int[]> Targets = new(() => [.. ClientTables.TableOrEmpty("HeistObjectives")
+        .Where(o => o.Index <= byte.MaxValue && o.Real("ValueMulti") > 0 && !string.IsNullOrEmpty(o.TextOrNull("Client")))
+        .Select(o => o.Index)]);
+
+    /// <summary>A fresh unsigned regular contract for a bare base (<c>GameEvents.NewItemContent</c>, e.g. a dev command),
+    /// at the base's drop level: a job of its area that has a tier at that level, one of the job's tiers there, and a
+    /// target with a client and value. The client tables give no weights, so each is equally likely.</summary>
+    public static IReadOnlyDictionary<string, string>? Fresh(ItemCatalog.BaseType type, Random random)
+    {
+        if (type.ContractArea is not int areaRow) return null;
+        byte level = (byte)Math.Clamp(type.DropLevel, 1, 83);
+        var tiers = HeistJobTiers.At(level);
+        int[] jobs = [.. ClientTables.Table("HeistAreas")[areaRow].Ints("HeistJobsKeys")
+            .Where(j => j is >= 0 and <= byte.MaxValue && tiers.ContainsKey(j))];
+        int[] targets = Targets.Value;
+        if (jobs.Length == 0 || targets.Length == 0) return null;
+        int job = jobs[random.Next(jobs.Length)];
+        int tier = tiers[job][random.Next(tiers[job].Length)];
+        uint seed = (uint)random.NextInt64(1, 1L << 32);
+        var bytes = new BlobWriter().U32(seed).U8(level).U8((byte)targets[random.Next(targets.Length)])
+            .U8(1).U8(0).U8((byte)job).U8((byte)tier);
+        return new Dictionary<string, string> { [Item.HeistContractContentKey] = Convert.ToHexString(bytes.ToArray()) };
     }
 
     Contract Pick(Random rng)
@@ -113,7 +157,7 @@ public sealed class HeistContractDrops
         // The unsigned item carries one job and no assigned rogue.
         uint seed = (uint)rng.NextInt64(1, 1L << 32);
         var bytes = new BlobWriter().U32(seed).U8(areaLevel).U8((byte)target).U8(1).U8(0).U8((byte)job).U8((byte)required);
-        var item = ItemCatalog.Create(contract.Type, random: rng) with
+        var item = ItemCatalog.CreateWithoutContract(contract.Type, random: rng) with
         {
             ItemLevel = (byte)level,
             ContentData = new Dictionary<string, string> { [Item.HeistContractContentKey] = Convert.ToHexString(bytes.ToArray()) },

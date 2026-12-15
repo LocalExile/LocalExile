@@ -1038,7 +1038,8 @@ public static class CharacterSaves
             Console.WriteLine($"[saves] {t.Name} 0x{t.Hash:x8} without its original item loads as {standIn.Name} 0x{standIn.Hash:x8}");
             t = standIn;
         }
-        var item = ItemCatalog.Create(t, defenceBaseRoll: s.DefenceBaseRoll) with
+        var created = ItemCatalog.Create(t, defenceBaseRoll: s.DefenceBaseRoll);
+        var item = created with
         {
             VisualIdentity = (fragmentUpgrade is not null || standIn is not null ? null : s.Visual) ?? t.VisualIdentity,
             DefenceBaseRoll = s.DefenceBaseRoll,
@@ -1052,7 +1053,9 @@ public static class CharacterSaves
             SkinTransferSource = s.SkinTransferSource is not { } source ? null : source.SkinTransferSource is null
                 ? FromSaved(source, catalog) : throw new InvalidDataException("Nested skin transfers are not supported"),
             Influences = s.Influences, Split = s.Split, Synthesised = s.Synthesised, Vestigial = s.Vestigial, Foulborn = s.Foulborn,
-            HeistBlueprint = s.HeistBlueprint, Chart = s.Chart, RitualEncounter = s.RitualEncounter, UltimatumTrial = s.UltimatumTrial,
+            // A Blueprint saved without wings (made before every new one got them) keeps the fresh roll: the client
+            // asserts "Heist: No wings" on the empty one.
+            HeistBlueprint = s.HeistBlueprint is { Wings.Count: > 0 } ? s.HeistBlueprint : created.HeistBlueprint ?? s.HeistBlueprint, Chart = s.Chart, RitualEncounter = s.RitualEncounter, UltimatumTrial = s.UltimatumTrial,
             IncursionTemple = s.IncursionTemple, ExpeditionSaga = s.ExpeditionSaga, BrequelFruitLevel = s.BrequelFruitLevel,
             MercenaryContract = s.MercenaryContract, MercenaryLocked = s.MercenaryLocked,
             Foreseeing = s.Foreseeing, ForeseeSeed = s.ForeseeSeed, AlternateQualityType = s.AlternateQualityType,

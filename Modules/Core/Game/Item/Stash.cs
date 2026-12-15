@@ -988,10 +988,17 @@ public static partial class Game
     static async Task QuickMoveHeistNpcEquipmentCore(Player player, byte slot, uint itemId, bool intoTarget, bool fromExpanded, string opcode)
     {
         var items = ItemsOf(player);
-        if (ItemMoves.MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, ShapeOf,
-            canEquip: (row, item, x) => GameEvents.FirstInventoryRefusal(player, row, item, null, x, 0) is null) is not { } moved)
+        string? objection = null;
+        if (ItemMoves.MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, ShapeOf, out var why,
+            refusal: (row, item, x) => objection = GameEvents.FirstInventoryRefusal(player, row, item, null, x, 0),
+            expandedAllowed: ExpandedInventoryGranted(player)) is not { } moved)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {opcode} Heist NPC slot {slot} item {itemId} ({(intoTarget ? "into" : "out")}): refused");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {opcode} Heist NPC slot {slot} item {itemId} ({(intoTarget ? "into" : "out")}): refused ({why})");
+            // No room plays the InvFull voice line, as a ground pickup does; a placement guard's objection goes to chat, as
+            // a refused gem level-up's does (no ClientStrings row carries these texts).
+            if (why == ItemMoves.NoRoom)
+                await Send(player, InstanceItems.InventoryFull(), $"0x0117 inventory full ({opcode} Heist NPC slot {slot})");
+            else if (objection is not null && player.Commands is { } chat) await chat.Reply(objection);
             return;
         }
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.From),

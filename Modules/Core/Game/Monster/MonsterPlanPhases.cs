@@ -123,7 +123,7 @@ public static partial class Game
         if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
             && GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
         if (!m.Aggro && (distance <= MonsterNoticeRange(m) * playerNoticeFactor
-            || (MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
+            || (playerNoticeFactor > 0 && MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
         {
             MonsterBrains.SetAggro(m, true);
             MonsterBrains.SetReturningHome(m, false, now);
@@ -188,11 +188,13 @@ public static partial class Game
             }
             return false;
         }
-        // A flee walk is not cut short. A minion or temporary ally keeps its own target policy.
+        // A flee walk is not cut short. A minion or temporary ally keeps its own target policy, and so does a
+        // friendly fighter (a Heist rogue, Einhar): it pursues no player, and its fight with a monster near its
+        // leader must not end every tick it trails the player by more than its aggro range.
         // Retail leash: break pursuit when the player (and any targetable ordinary totem) pulls beyond
         // MonsterLeashRange OR when an ordinary monster is dragged beyond 2 × AggroRange from its SpawnAnchor,
         // then walk back to SpawnAnchor.
-        if (!(decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
+        if (!(decoy is null && m.Hostile && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
             && ((MonsterCanTargetOrdinaryTotem(m)
                     ? Math.Min(distance, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
                     : distance) > MonsterLeashRange(m)
@@ -387,6 +389,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         var (player, id, m, plan, cadence, now, at, _) = step;
         var (mx, my) = at;
         var (px, py) = step.PlayerAt;
+        if (m.ContentFollows) return null;
         // Bodies take distinct surround slots. A negative footprint does not collide with living actors, but still
         // chases: retain its direct approach without reserving space in the surround.
         if (LivingCollision.Size(m) < 0)

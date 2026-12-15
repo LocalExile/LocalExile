@@ -4584,6 +4584,13 @@ public static partial class Game
         double hitNow = ProjectileWorldTime(player);
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0 || MapPlayerRadiusBlocksDamage(player, m, hitNow)) return null;
         bool dot = damageOverTimeType is not null;
+        // A closed door between the player and the monster stops the player's own hits, whatever the skill (a minion's hit
+        // comes from its own place, allyAt). Damage over time already running and reflected damage go on.
+        if (!dot && !reflected && playerSource && allyAt is null && player.SightBarrier.Count > 0)
+        {
+            double doorNow = ProjectileWorldTime(player);
+            if (DoorSides.Separated(player, player.Walk.Position(doorNow), m.Walk.Position(doorNow))) return null;
+        }
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         // Damage over time bypasses hit-only guards (proximity shield, hit avoidance, Somatic Shell, monster Ward).
         if (!dot && !ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)

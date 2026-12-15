@@ -9,6 +9,9 @@ namespace GameServer.Modules.Heist;
 static class HeistExtraction
 {
     const byte Bag = PlayerInventories.MainInventory;
+    // A target picked up from the ground lands in whichever bag has room. Quest items too: the 3.29 client has no
+    // quest inventory (Inventories.dat), so a picked-up Quest-component item goes to the main inventory like any other.
+    static readonly byte[] Bags = [Bag, PlayerInventories.ExpandedInventory, PlayerInventories.Cursor];
     static string Choice(HeistContractPlan plan) => $"Heist.choice.{plan.WingIndex}";
     static string Lost(HeistContractPlan plan) => $"Heist.lost.{plan.WingIndex}";
     static string Secured(HeistContractPlan plan) => $"Heist.secured.{plan.WingIndex}";
@@ -45,14 +48,24 @@ static class HeistExtraction
 
     // Once the inventory save commits the wing must consume the display and
     // charge lockdown even if the owner misses the inventory update.
-    internal readonly record struct Acquisition(InventoryItem? Carried)
+    internal readonly record struct Acquisition(InventoryItem? Carried, (uint Id, WorldItemObject Item)? Dropped = null)
     {
-        public Task Present(Player p, HeistContractPlan plan) => Carried is null ? Task.CompletedTask
-            : PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), ItemsOf(p).NextRevision(Bag),
-                [], [Carried]), $"Heist wing {plan.WingIndex} target carried");
+        public Task Present(Player p, HeistContractPlan plan)
+        {
+            if (Dropped is var (id, ground))
+                return ChestAnimations.DropAfterOpen(p, ChestAnimations.ChestDropDelaySeconds, viewer => SendGroundItem(viewer, id, ground,
+                    $"Heist wing {plan.WingIndex} target {ItemsFor(p).ByHash(ground.Item.TypeHash)?.Name} falls from its display", justDropped: true),
+                    personal: true);
+            return Carried is null ? Task.CompletedTask
+                : PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), ItemsOf(p).NextRevision(Bag),
+                    [], [Carried]), $"Heist wing {plan.WingIndex} target carried");
+        }
     }
 
-    public static async Task<Acquisition?> Take(Player p, HeistContractPlan plan, int index, bool again = false)
+    /// <summary>With <paramref name="drop"/>, a display's target falls on the ground there as contraband for the
+    /// owner to pick up, so a full inventory never stops the take. A quest item falls private to the owner, and its
+    /// pickup sets its grant flag. Without <paramref name="drop"/> it goes straight into the bag.</summary>
+    public static async Task<Acquisition?> Take(Player p, HeistContractPlan plan, int index, bool again = false, (int X, int Y)? drop = null)
     {
         if (!HeistTrip.IsOwner(p) || p.Closed || p.LeavingArea || p.PlayerLife == 0 || Taken(p, plan)) return null;
         var instance = p.Instance;
@@ -63,8 +76,8 @@ static class HeistExtraction
         {
             target = Reward(p, plan, index);
             if (target is null || ShapeOf(target) is not { } shape) return null;
-            cell = items.FreeCell(Bag, shape.Width, shape.Height, ShapeOf);
-            if (cell is null)
+            cell = drop is null ? items.FreeCell(Bag, shape.Width, shape.Height, ShapeOf) : null;
+            if (cell is null && drop is null)
             {
                 // Some quest objectives are proximity triggers checked every frame.
                 if (index >= 0 || instance.SetState($"Heist.full.{plan.WingIndex}"))
@@ -92,11 +105,17 @@ static class HeistExtraction
                 carried = items.Add(Bag, at.X, at.Y, target.WithStolen(true, claim));
             return true;
         })) return null;
+        (uint, WorldItemObject)? dropped = null;
+        if (target is not null && drop is var (x, y))
+        {
+            var ground = new WorldItemObject(x, y, target.WithStolen(true, claim));
+            dropped = (instance.Ground.Add(ground, p, shared: false), ground);
+        }
         foreach (var peer in p.Frames.Players())
             if (peer.PlayerLife > 0 && !peer.LeavingArea && !peer.Closed && HeistTrip.WingAt(peer)?.WingIndex == plan.WingIndex)
                 instance.SetState(Member(plan, peer));
         instance.SetState(Member(plan, p));
-        return new(carried);
+        return new(carried, dropped);
     }
 
     public static bool Forfeit(Player p)
@@ -112,6 +131,9 @@ static class HeistExtraction
         return false;
     }
 
+    /// <summary>The owner has the wing's target in hand: taken and, when it is an item, picked up.</summary>
+    public static bool Holding(Player p, HeistContractPlan plan) => Taken(p, plan) && CanCollect(p, plan) && Carrying(p, plan);
+
     static Item? Reward(Player p, HeistContractPlan plan, int index) =>
         index < 0 ? HeistRewards.ContractTarget(p, plan) : HeistWingEncounter.Target(p, plan, index);
 
@@ -119,21 +141,32 @@ static class HeistExtraction
         p.Instance.ContentState.ContainsKey(Choice(plan)) && !p.Instance.HasState(Lost(plan))
             && p.Instance.HasState(Member(plan, p));
 
+    // A reserved target left on the ground (or lost on death) is not carried, and the wing is not secured without it.
+    static bool Carrying(Player p, HeistContractPlan plan) =>
+        !HeistTrip.IsOwner(p) || !HeistQuest.GrantsItem(plan) || !p.Instance.ContentState.TryGetValue(Choice(plan), out var list)
+        || list.Split(',', StringSplitOptions.RemoveEmptyEntries).Where(c => c.Contains(':'))
+            .All(c => Find(ItemsOf(p), c) is not null);
+
+    static (byte Row, InventoryItem Item)? Find(PlayerInventories items, string reservation) =>
+        Bags.SelectMany(row => items.Items(row).Where(it => it.Item.Stolen && it.Item.Reservation == reservation)
+            .Select(it => ((byte, InventoryItem)?)(row, it))).FirstOrDefault();
+
     // Reaching the gate secures the target, even if the connection drops while
     // sending inventory or crew updates before the extraction save.
     public static void SecureTargets(Player p, HeistContractPlan run)
     {
         if (!HeistTrip.IsOwner(p)) return;
         foreach (var plan in run.Wings)
-            if (CanCollect(p, plan)) p.Instance.SetState(Secured(plan));
+            if (CanCollect(p, plan) && Carrying(p, plan)) p.Instance.SetState(Secured(plan));
     }
 
     // A save can fail between reaching safety and releasing the reservation. If the leader
     // disconnects then, leave the already secured choice claimable after removing the bag copy.
-    public static void RestoreSecuredChoice(Player p, string reservation)
+    public static bool RestoreSecuredChoice(Player p, string reservation)
     {
         int separator = reservation.IndexOf(':');
-        if (separator < 1 || !HeistTrip.IsOwner(p) || HeistTrip.Current(p) is not { } run) return;
+        if (separator < 1 || !HeistTrip.IsOwner(p) || HeistTrip.Current(p) is not { } run) return false;
+        bool restored = false;
         foreach (var plan in run.Wings)
         {
             if (!p.Instance.HasState(Secured(plan)) || p.Instance.HasState(Paid(plan)) || p.Instance.HasState(Lost(plan))
@@ -142,8 +175,9 @@ static class HeistExtraction
             int i = Array.IndexOf(choices, reservation);
             if (i < 0) continue;
             choices[i] = reservation[..separator];
-            p.Instance.ContentState.TryUpdate(Choice(plan), string.Join(',', choices), list);
+            restored |= p.Instance.ContentState.TryUpdate(Choice(plan), string.Join(',', choices), list);
         }
+        return restored;
     }
 
     // The 3.29 contract UI compares the area with the character's reveal threshold (0x1404bea40).
@@ -185,7 +219,8 @@ static class HeistExtraction
         if (plan.Wing.Crew.Contains((byte)7)) data.GiannaReveals = Add(data.GiannaReveals);
     }
 
-    public static async Task<bool> Collect(Player p, HeistContractPlan run)
+    /// <summary><paramref name="leaving"/>: the owner is taking the exit portal, so a target not carried out is lost.</summary>
+    public static async Task<bool> Collect(Player p, HeistContractPlan run, bool leaving = false)
     {
         if (p.PlayerLife == 0 || p.LeavingArea || p.Closed || HeistTrip.WingAt(p) is not null) return false;
         bool complete = true;
@@ -194,12 +229,20 @@ static class HeistExtraction
             var instance = p.Instance;
             if (!CanCollect(p, plan)) continue;
             bool owner = HeistTrip.IsOwner(p);
+            if (owner && !instance.HasState(Secured(plan)) && !Carrying(p, plan))
+            {
+                if (!leaving) continue;
+                instance.SetState(Lost(plan));
+                if (plan.Quest != null) HeistQuest.Clear(instance);
+                continue;
+            }
             if (owner) instance.SetState(Secured(plan));
             string claim = Claim(p, plan);
             if (instance.HasState(claim)) continue;
             var items = ItemsOf(p);
             bool needsItem = owner && HeistQuest.GrantsItem(plan);
-            List<InventoryItem> carried = [];
+            List<(byte Row, InventoryItem Item)> carried = [];
+            List<(byte Row, InventoryItem Item)> secured = [];
             List<Item> restore = [];
             List<string?> names = [];
             PlayerInventories.Stacking? change = null;
@@ -220,9 +263,8 @@ static class HeistExtraction
                         }
                         else
                         {
-                            var item = items.Items(Bag).SingleOrDefault(it => it.Item.Stolen && it.Item.Reservation == choice);
-                            if (item is null) { complete = false; return; }
-                            carried.Add(item);
+                            if (Find(items, choice) is not { } held) { complete = false; return; }
+                            carried.Add(held);
                         }
                     }
                 }
@@ -243,15 +285,13 @@ static class HeistExtraction
                 }
                 if (carried.Count > 0)
                 {
-                    List<InventoryItem> secured = [];
-                    foreach (var held in carried)
+                    foreach (var (row, held) in carried)
                     {
-                        var next = items.Change(Bag, held.Id, item => item.Reservation == held.Item.Reservation
+                        var next = items.Change(row, held.Id, item => item.Reservation == held.Item.Reservation
                             ? item.WithStolen(false) : throw new InvalidOperationException("Heist reservation changed during extraction"));
-                        secured.Add(next ?? throw new InvalidOperationException("Heist reservation disappeared during extraction"));
+                        secured.Add((row, next ?? throw new InvalidOperationException("Heist reservation disappeared during extraction")));
                         names.Add(ItemsFor(p).ByHash(held.Item.TypeHash)?.Name);
                     }
-                    change = change is null ? new(secured, [], 0) : change with { Changed = [.. change.Changed, .. secured] };
                 }
                 progress = HeistProgress.Update(p, data => Grant(p, plan, data, gains));
             });
@@ -264,6 +304,10 @@ static class HeistExtraction
                 if (change is not null)
                     await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), items.NextRevision(Bag),
                         change.RemovedIds, change.AddedItems), $"Heist extracted wing {plan.WingIndex}: {string.Join(", ", names)}");
+                foreach (var row in secured.GroupBy(c => c.Row))
+                    await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row.Key), items.NextRevision(row.Key),
+                        [.. row.Select(c => c.Item.Id)], [.. row.Select(c => c.Item)]),
+                        $"Heist extracted wing {plan.WingIndex}: {string.Join(", ", names)}");
             }
             finally
             {

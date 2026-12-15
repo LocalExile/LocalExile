@@ -744,10 +744,14 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   job controls. Send the crew (subtype 0, LE ids, `0x14168e730`), clear the actor, then bind the player.
   Regular contracts use `0x015f` quest 125 with the objective's zero-based base item row as argument type 10.
   A click on a job icon or the league hotkey sends C→S `0x027a` with the target's `u32 BE` id.
-  A hit on the working rogue can interrupt the job. Equipment can prevent the interruption.
+  A hit on the working rogue does not stop the job: the client's `HeistLockPick` action (ctor `0x141af41c0`) adds
+  2 s to its remaining time, up to the full time, in the hit callback `0x141af5d10` it puts on the rogue's Actor
+  (`+0x3e8`, fired by S→C `0x1af` with hit data at `0x141e98098`), and the bar shows `lock_pick_progress` falling.
+  The callback first rolls `heist_interruption_resistance_%` as the chance to lose nothing. The server makes that
+  roll and sends `0x1af` only for a hit that costs time (Estimated: retail's rogue may carry the stat on the client).
   The estimated 25 s base countdown takes crew and contract modifiers. Further chests cost three seconds.
   Taking the target cancels the timer before the full gauge. Escape lockpicking doors take 2.5× the base
-  time before job speed, unless Aplomb cancels the penalty.
+  time before job speed, unless Aplomb cancels the penalty. Five job rows expose an Aplomb stat.
 - Extraction resets alert and sends `0x0277` (`0x1421b51c0`) once per committed claim. A u8 count precedes
   (rogue, job, u16 BE XP gained, level-up byte) entries. `0x01c8` lists Adiyah then the hired rogue in
   audio order (Karst row 75). The observed trailing byte is 2. The 3.29 world handler ignores it.
