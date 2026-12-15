@@ -222,8 +222,12 @@ public static partial class Game
         bool bypassByBlock = effects[Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked] != 0;
         bool glancing = effects[Stat.KeystoneGlancingBlows] != 0;
         uint shieldBeforeBlock = g.Shield;
+        long blockLuck = (long)effects[Stat.BaseBlockLuck]
+            + effects[attack.Spell ? Stat.SpellBlockLuck : Stat.AttackBlockLuck]
+            + effects[attack.Spell ? Stat.BaseSpellBlockLuck : Stat.BaseAttackBlockLuck];
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
-            && random.Next(100) < GolemBlockChance(player, g, attack.Spell, protective, now);
+            && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now),
+                blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
         if (blocked)
         {
             g.BlockedAt = now;
