@@ -248,7 +248,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Crafting bench close (`0x02b1`) and Horticrafting quick-move (`0x00f8`) update bench balance and slot state.
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
-  and drop fully revealed Blueprints. Open caches stay open on re-entry.
+  and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
+  on re-entry.
   Every cache drops at least one regular contract; Atlas and league scaling only add more (not checked live).
   From level 50 each of those contracts can be a blueprint instead, not beside it (the 15% chance is ESTIMATED).
   ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
@@ -265,11 +266,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Rogue gear drops from mission monsters at an ESTIMATED 5% of the currency drop rate (no published figure).
   Whakano sells ten regular contracts and nothing else, at the character's level up to 83, refreshed on level-up.
   Ctrl + click (C→S `0x00fa`) moves a contract into Adiyah's empty contract slot and back (not checked live).
-  and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
-  on re-entry.
-- Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
-  once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
-  Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
   Offline checks cover Heist planning packets, wing stats, lockdown timing and extraction dialogue.
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
@@ -285,7 +281,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
   A wing starts with its map revealed. The alert bar keeps its level at the entrance and is hidden outside wings.
   Chests open in place and drop their loot at their model's drop_loot event.
-  Chest item counts, unidentified gear, gem quality and essence/oil stacks: Estimated from retail samples (not checked live).
+  Chest item counts, unidentified gear, gem quality and essence/oil stacks: Estimated from retail samples
+  (not checked live).
   Rogues sit at their max job levels (3.27+); contracts grant no rogue job XP and send no 0x0277 line.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
