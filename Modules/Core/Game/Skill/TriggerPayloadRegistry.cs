@@ -31,7 +31,7 @@ public static partial class Game
         Hextouch = 1 << 7,
         MarkOnHit = 1 << 8,
         ItemGrant = 1 << 9,
-        // Item grants can release any Triggerable spell route plus explicit worn/implicit grant routes.
+        // Item grants can release any route a Triggerable spell uses (item trigger supports) plus worn/implicit grants.
         SpellOrItem = Spell | ItemGrant,
     }
 
@@ -94,7 +94,36 @@ public static partial class Game
         public uint PreferredTarget;
         public bool AllowDead;
         public bool TriggerbotsMayReplaceOrigin;
+        public TriggerPayloadOptions Options = DefaultTriggerPayloadOptions;
     }
+
+    public sealed class TriggeredActionToken
+    {
+        public ushort Sequence;
+        public bool HasAction;
+        public void Bind(ushort sequence) { Sequence = sequence; HasAction = true; }
+    }
+
+    public sealed record TriggerPayloadOptions
+    {
+        public static readonly TriggerPayloadOptions Default = new();
+        public TriggeredActionToken? ActionToken { get; init; }
+        public Func<SkillCriticalRoll>? CriticalRollFactory { get; init; }
+        public Action<bool>? ReleaseCompleted { get; init; }
+        public SpawnedMonster? CurseTarget { get; init; }
+        public bool CurseFromPlacement { get; init; }
+        public (int X, int Y)? CurseCascadeFrom { get; init; }
+        public double? At { get; init; }
+        public bool WrapTriggerbots { get; init; } = true;
+        public Func<ProjectileOffense, ProjectileOffense>? OffenseTransform { get; init; }
+        public bool ClientDrawnVolley { get; init; } = true;
+        public bool UseSacrifice { get; init; } = true;
+        public bool ImmediateProjectileRelease { get; init; }
+        public double ArrowRainPodDamageFactor { get; init; } = 1;
+        public Action<int>? FrostblinkRecovery { get; init; }
+    }
+
+    static readonly TriggerPayloadOptions DefaultTriggerPayloadOptions = TriggerPayloadOptions.Default;
 
     internal sealed record TriggerPayloadRoute(
         string Name,
@@ -111,21 +140,27 @@ public static partial class Game
     }
 
     // One capability registry for every trigger source. A route declares the release family and the source
-    // families that may use it. Data/code exclusions enforced before route matching (explicit reasons):
-    //  - spell trigger supports: only Spell, Triggerable (ActiveSkillType 31) without DisallowTriggerSupports (122),
+    // families that may use it; no driver keeps a payload-availability list. Data/code exclusions before route match:
+    //  - Spell (trigger supports): only Spell, Triggerable (ActiveSkillType 31) without DisallowTriggerSupports (122),
     //    not Retaliation/Channel/trap-or-mine PlacedKind, exactly one support adding Triggered (36), no reservation
     //    (SupportedReservation), no Vaal (type Vaal / VaalBudget), no SummonsTotem (Searing Bond / of Detonation),
     //    and no unrouted InbuiltTrigger/Triggered effect row (e.g. Combust);
-    //  - Automation: SupportAutomation, exactly one Triggered support, instant non-attack Spell with a cooldown, not
-    //    placed/totem, no reservation/Vaal/Retaliation; routes must be Automation-capable (self-buffs, RF, guards,
-    //    mine detonation, Brand Recall, Frostblink, banners, Bladefall of Trarthus, Minion Utility);
-    //  - Autoexertion: SupportAutoexertion warcries with a cooldown (warcries are not Triggerable in client data);
-    //  - bow-attack triggers (Manaforged Arrows, Maloney's Mechanism, Snipe): their support/stat gates, attack/ranged,
-    //    non-channelled, not placed/totem, no Vaal, and only ArrowRain / projectile / summon-or-clone attack routes
-    //    where the specific trigger family accepted them before (no melee attack executor; InbuiltTrigger rows fall
-    //    through to an explicit reason);
-    //  - socketed warcry trigger (Eternal Apple): UniqueSocketedWarcryTriggered and exactly one Triggered support;
-    //  - Hextouch/Mark on Hit: curse/mark support stats on the linked curse gem.
+    //  - Automation/Autoexertion: support + one Triggered support, cooldown, not placed/totem, no Vaal/Retaliation;
+    //    Automation = instant non-attack Spell only (self-buffs, RF, guards, mine detonation, Brand Recall, Frostblink,
+    //    banners, Bladefall of Trarthus, Minion Utility); Autoexertion = warcries only;
+    //  - bow attacks (Manaforged Arrows, Maloney's Mechanism, Snipe): their support/stat gates, attack/ranged,
+    //    non-channelled, not placed/totem, no Vaal, and only ArrowRain/projectile/summon-or-clone routes
+    //    (no melee attack executor; unrouted attacks return an explicit reason);
+    //  - WarcryItem (Eternal Apple): UniqueSocketedWarcryTriggered + exactly one Triggered support + warcry;
+    //  - Hextouch/MarkOnHit: linked curse/mark support stats; Hextouch = non-mark curses, MarkOnHit = marks only;
+    //  - ItemGrant (worn/implicit item triggers and item-support triggers): one Triggered support must satisfy the
+    //    Spell rules for spells or the item-trigger checks for attacks; without one, the effect must be a worn/implicit
+    //    grant whose client row is Triggerable or InbuiltTrigger/Triggered, not placed/totem/Vaal/Retaliation/Channel/
+    //    reservation. A Trigger/ItemGrant matrix representative must carry its trigger support/stat or WornGrant.
+    // Route coverage: every Spell route is also tagged SpellOrItem because an item trigger support can release any
+    // Triggerable spell route; non-spell families use only their tagged routes (Automation/Autoexertion/WarcryItem,
+    // bow routes, Hextouch/MarkOnHit curse). Worn triggers use the explicit ItemGrant-tagged payload route.
+    // Unmatched effects return an explicit no-executor reason (totem type, inbuilt trigger row, bow attack, or effect).
     static readonly TriggerPayloadRoute[] TriggerPayloadRoutes =
     [
         new("jun-blood-rage", TriggerPayloadKind.JunBloodRageGrant, TriggerPayloadSources.SpellOrItem,
@@ -399,7 +434,7 @@ public static partial class Game
                     return "Manaforged Arrows is not linked to this skill";
                 if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect))
                     return "Manaforged Arrows supports non-channelled attacks only";
-                if (PlacedKind(gem) is not (false, false) || IsTotemSkill(player, skillId))
+                if (PlacedKind(gem) is not (false, false) || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0)
                     return "placed or totem attacks cannot be triggered by Manaforged Arrows";
                 if (gem.Supports.Count(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)) != 1)
                     return "this trigger payload needs exactly one Triggered support";

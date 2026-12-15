@@ -19,6 +19,9 @@ public sealed class PlacedSkills
         double Armed, double Until, DamagePacket Damage, IReadOnlyDictionary<uint, int> Own,
         int Flat, int Percent, bool ReservesLife, int Efficiency)
     {
+        // A placed proxy movement skill relocates the device; update the live placement in place so every
+        // range/cleanup/rearm path sees the landing cell.
+        public (int X, int Y) At { get; set; } = At;
         public DamageSnapshot? Offense { get; init; }
         public GemSourceLifetimes.SourceLifetime? Source { get; init; }
         public double EffectDurationSeconds { get; init; }

@@ -4,6 +4,9 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    internal static bool IsReservationMinionEffect(string? effect) =>
+        effect is "HeraldOfAgony" or "HeraldOfPurity" or "SummonSkitterbots";
+
     static GolemState.Golem? OwnedFighter(Player player, uint id) =>
         player.Golems.All.GetValueOrDefault(id) ?? player.Reservations.Fighters.GetValueOrDefault(id) ?? player.Summons.Fighters.GetValueOrDefault(id);
 
