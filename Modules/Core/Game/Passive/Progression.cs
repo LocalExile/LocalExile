@@ -584,6 +584,8 @@ public static partial class Game
         var measured = player.RecentEvents.Amounts(conditionNow);
         measured.TryAdd(StatConditions.KilledEnemy, 0);
         measured.TryAdd(StatConditions.SpentMana, 0);
+        measured.TryAdd(StatConditions.SpentLife, 0);
+        measured.TryAdd(OpenedChest, 0);
         measured.TryAdd(StatConditions.UsedWarcry, 0);
         measured[StatConditions.ActiveNonVaalSkillMinionCount] =
             ActiveNonVaalSkillMinionCountLocked(player, conditionNow);
@@ -1821,6 +1823,7 @@ public static partial class Game
                     && catalog.ByHash(equipped.Item.TypeHash)?.Class is "Dagger" or "Rune Dagger")
                     sources[Stat.BaseSpellSuppressionChancePct] = ActorScale.Saturate(
                         (long)sources.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct) + perDagger);
+        ApplyRecentItemBonuses(sources, recentAmounts);
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
@@ -1870,6 +1873,33 @@ public static partial class Game
     // These limits apply once to the combined coefficient, before adding other sources of the plain stat.
     internal static bool CappedManaCoefficient(string name) => name is "spell_damage_+%_per_200_mana_spent_recently"
         or "arcane_surge_effect_+%_per_200_mana_spent_recently_up_to_50%";
+
+    const string OpenedChest = "opened_chest";
+
+    internal static void RecordOpenedChest(Player player) =>
+        player.RecentEvents.RecordAmount(OpenedChest, AreaTime(player));
+
+    static void ApplyRecentItemBonuses(Dictionary<uint, int> sources, IReadOnlyDictionary<string, long> amounts)
+    {
+        int Get(uint key) => sources.GetValueOrDefault(key);
+        void Add(uint target, int coefficient, long groups)
+        {
+            if (groups != 0)
+                sources[target] = ActorScale.Saturate(Get(target) + coefficient * (long)ActorScale.Saturate(groups));
+        }
+        if (Get(Stat.BlockChancePlusPctPer100LifeSpentRecently) is int block and not 0)
+            Add(Stat.BlockChancePlusPct, block, amounts.GetValueOrDefault(StatConditions.SpentLife) / 100);
+        if (Get(Stat.MovementSpeedPlusPctPerChestOpenedRecently) is int speed and not 0)
+            Add(Stat.BaseMovementVelocityPlusPct, speed, amounts.GetValueOrDefault(OpenedChest));
+        if (Get(Stat.ItemFoundQuantityPlusPctPerChestOpenedRecently) is int quantity and not 0)
+            Add(Stat.BaseItemFoundQuantityPlusPct, quantity, amounts.GetValueOrDefault(OpenedChest));
+
+        // Only unconditional player modifiers count here, before kill, monster and map loot bonuses.
+        if (Get(Stat.MaximumLifePer2PctIncreasedItemFoundRarity) is int life and not 0)
+            Add(Stat.BaseMaximumLife, life, Math.Max(0L, (long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)) / 2);
+        if (Get(Stat.DamagePlusPctPer1PctIncreasedItemFoundQuantity) is int damage and not 0)
+            Add(Stat.DamagePlusPct, damage, (long)Get(Stat.BaseItemFoundQuantityPlusPct) + Get(Stat.ItemFoundQuantityPlusPct));
+    }
 
     internal static void ApplyCappedManaStats(Dictionary<uint, int> sources, IReadOnlyDictionary<string, long> amounts)
     {

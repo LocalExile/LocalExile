@@ -823,7 +823,7 @@ public static partial class Game
         {
             player.PlayerLife -= (uint)life;
             lifeCost = (uint)life;
-            player.RecentEvents.Record(StatConditions.SpentLife, ProjectileWorldTime(player));
+            player.RecentEvents.RecordAmount(StatConditions.SpentLife, ProjectileWorldTime(player), lifeCost);
         }
         ManaSpentLocked(player, cost, playerStats);
         return true;
