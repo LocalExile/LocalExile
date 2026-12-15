@@ -8,6 +8,7 @@ public static partial class Game
         MonsterPoisons.Settings Poison, int PoisonChance, int AdditionalPoisons, Penetration.PerType Penetration,
         DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null)
     {
+        public GolemState.Ability? AgainstBlinded { get; init; }
         public GolemState.Ability? AgainstAbyssal { get; init; }
         public Func<DamageRange, DamageRange, DamageRange, int, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
     }

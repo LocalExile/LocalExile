@@ -893,6 +893,7 @@ public static partial class Game
                 }
                 return (modified, versusIgnited);
             }
+            int blindedIncrease = golem.Definition.Kind == "Clone" ? mods[Stat.DamagePlusPctVsBlindedEnemies] : 0;
             var (modified, versusIgnited) = ResolveDamage(rawDamage, ignitedIncrease);
             damage = spell ? modified : Volatility.Apply(modified, name => mods[name] + Raw(name));
             string id = catalog.EffectId(effect) ?? "";
@@ -953,16 +954,27 @@ public static partial class Game
                 : DamagePacket.Empty;
             bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
             var profile = BuildHitProfile(0);
-            GolemState.Ability? Alternative(int increase, DamagePacket packet, GolemState.Ability? ignited = null)
+            GolemState.Ability? Alternative(int increase, DamagePacket packet, GolemState.Ability? ignited = null, bool blinded = false)
             {
                 if (increase == 0 || (modified.MaxTotal <= 0 && packet.MaxTotal <= 0)) return null;
                 var alternative = ability with { Attack = attack with
                 {
                     Damage = spell ? packet : Volatility.Apply(packet, name => mods[name] + Raw(name)),
                 }};
-                MinionHitProfiles.Add(alternative, BuildHitProfile(increase) with { AgainstIgnited = ignited });
+                MinionHitProfiles.Add(alternative, BuildHitProfile(increase) with
+                {
+                    AgainstIgnited = ignited,
+                    AgainstBlinded = blinded ? null : BlindedAlternative(increase),
+                });
                 return alternative;
             }
+            GolemState.Ability? BlindedAlternative(int increase)
+            {
+                if (blindedIncrease == 0) return null;
+                int total = ActorScale.Saturate((long)increase + blindedIncrease);
+                return Alternative(total, ResolveDamage(rawDamage, total).Item2, blinded: true);
+            }
+            if (blindedIncrease != 0) profile = profile with { AgainstBlinded = BlindedAlternative(0) };
             if (ignitedIncrease != 0)
                 profile = profile with { AgainstIgnited = Alternative(ignitedIncrease, versusIgnited) };
             if (abyssalIncrease != 0)

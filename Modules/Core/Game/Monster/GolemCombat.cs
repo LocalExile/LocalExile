@@ -1056,6 +1056,9 @@ public static partial class Game
         if (MinionHitProfiles.TryGetValue(current, out baseProfile)
             && baseProfile.AgainstIgnited is { } againstIgnited && target.Ignites.IgnitedAt(now))
             current = againstIgnited;
+        if (MinionHitProfiles.TryGetValue(current, out var currentProfile)
+            && currentProfile.AgainstBlinded is { } againstBlinded && Blinded(player, id, now))
+            current = againstBlinded;
         if (releasedByShattering is null) a = CurrentMinionHit(a, current);
         if (target.HasCurses)
         {
