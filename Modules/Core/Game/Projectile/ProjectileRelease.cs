@@ -323,6 +323,10 @@ public static partial class Game
                                 + GolemStat(own, Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
                             captured = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
                                 sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                            captured = captured with { Profile = captured.Profile with
+                            {
+                                ContactCells = SkillsFor(player).ProjectileContactCells(captured.Profile.Id) ?? 3,
+                            }};
                         }
                         var direction = (captured.Aim - captured.Origin).Unit.Rotate(turn * degrees * Math.PI / 180);
                         return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
