@@ -706,12 +706,11 @@ public static partial class Game
             int Get(uint name) => GetIn(stats, name);
             double statsAt = AreaTime(player);
             // Altar choices contribute their coefficient after charge sources have already been expanded.
-            if (Get(Stat.LifeManaEsRecoveryRatePlusPctPerEnduranceCharge) is int recoveryPerCharge and not 0
-                && !Charges.Converted(ChargeType.Endurance, Get))
+            if (Get(Stat.LifeManaEsRecoveryRatePlusPctPerEnduranceCharge) is int recoveryPerCharge and not 0)
             {
                 int count = ChargeScaling.CountsAsMaximum(ChargeType.Endurance, Get)
                     ? ChargeMaxima.Of(ChargeType.Endurance, Get)
-                    : Get(Stat.ActualCurrentEnduranceCharges);
+                    : Charges.Converted(ChargeType.Endurance, Get) ? 0 : Get(Stat.ActualCurrentEnduranceCharges);
                 if (count > 0)
                 {
                     long recoveryAdjustment = (long)recoveryPerCharge * count;
