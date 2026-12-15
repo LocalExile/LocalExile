@@ -76,8 +76,7 @@ public static partial class Game
         double oldLastStep = g.LastStep;
         double elapsed = Math.Max(0, now - oldLastStep);
         double recoveryRate = MinionLifeRecoveryMultiplier(m);
-        double recovery = Math.Max(0, Math.Min(now, g.RecallUntil) - oldLastStep) * m.MaxLife * g.RecallRate / 6000d
-            + HolyRelicRecoveryBetween(g, oldLastStep, now)
+        double recovery = HolyRelicRecoveryBetween(g, oldLastStep, now)
             + AdvanceMinionRecoveryFlasksLocked(player, g, oldLastStep, now);
         g.LastStep = Math.Max(oldLastStep, now);
         int Own(uint n) => GolemStat(g.Own, n);
@@ -96,7 +95,8 @@ public static partial class Game
             + (m.Walk.Moving(now) ? RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) / 60d : 0)
             + (m.Life < m.MaxLife ? RejuvenationMinionRegeneration(player, m, now) : 0));
         double proportionalRegen = elapsed * (regen
-            + (now - g.BlockedAt <= 4 ? RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently) / 6000d : 0));
+            + (now - g.BlockedAt <= 4 ? RecoveryStat(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently) / 6000d : 0))
+            + Math.Max(0, Math.Min(now, g.RecallUntil) - oldLastStep) * g.RecallRate / 6000d;
         if (GolemSaneRegeneration.TryGetValue(g, out var saneRecovery))
         {
             if (RecoveryStat(SaneHitRecovery) > 0) proportionalRegen += saneRecovery.Take(now);
