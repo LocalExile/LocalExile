@@ -794,7 +794,7 @@ public static partial class Game
             if (coldSplash)
                 rolled = DamagePacket.Empty.Add(DamageType.Cold, rolled[DamageType.Cold]);
             int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
-            bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats);
+            bool cannotSuppress = TargetStateModifiers.CannotSuppressSpell(m, at, player.Id, playerStats, skillStats);
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical,
                 attack: !state.Spell, at, resonance.Mods, PenetrationAgainst(player, id, at, resonance.Penetration),
                 !state.Spell && OffHandInvertsElementalResistance(state.Hand, playerStats)

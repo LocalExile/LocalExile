@@ -682,7 +682,9 @@ public static partial class Game
                 lifeBasis = Own(Stat.NoManaCost) != 0 ? 0
                     : playerStats.GetValueOrDefault(Stat.BaseManaCost, Own(Stat.ManaCost));
             }
-            petrifiedLife = Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0 ? 0 : PetrifiedBlood.LifeCost(player, lifeBasis);
+            petrifiedLife = Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0
+                || NoManaCostFor(player, Read(Stat.NoManaCost))
+                ? 0 : PetrifiedBlood.LifeCost(player, lifeBasis);
         }
         if (nativeLife > 0 && BloodCharges.Uses(Own))
             nativeLife = (int)Math.Min(int.MaxValue, Math.Round(nativeLife
@@ -882,6 +884,7 @@ public static partial class Game
             + ElementSpeed("Fire", Stat.CastSpeedForFireSkillsPlusPct)
             + ElementSpeed("Cold", Stat.CastSpeedForColdSkillsPlusPct)
             + ElementSpeed("Lightning", Stat.CastSpeedForLightningSkillsPlusPct)
+            + ElementSpeed("Minion", Stat.CastSpeedForMinionSkillsPlusPct)
             + JewelRound5CastSpeedBonusPct(skills, effect, playerStat, own)
             + (Supports.Of(effect)?.Types.Contains(120) == true ? Total(Stat.RetaliationSkillSpeedPlusPct) : 0)
             + TaggedAttackAndCastSpeedPct(skills, effect, playerStat, own);

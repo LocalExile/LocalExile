@@ -246,7 +246,8 @@ public static partial class Game
 
     public static int SkitterAilmentStat(GolemState.Golem fighter, uint name)
     {
-        int Get(uint n) => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n));
+        int Get(uint n) => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n))
+            + (n == Stat.NonDamagingAilmentEffectPlusPct ? GolemStat(fighter.Player, Stat.SummonedSkitterbotsNonDamagingAilmentEffectPlusPct) : 0);
         return name switch {
             Stat.VirtualChillEffectPlusPct => Get(name) + Get(Stat.ChillEffectPlusPct) + Get(Stat.ColdAilmentEffectPlusPct) + Get(Stat.NonDamagingAilmentEffectPlusPct),
             Stat.VirtualShockEffectPlusPct => Get(name) + Get(Stat.ShockEffectPlusPct) + Get(Stat.LightningAilmentEffectPlusPct) + Get(Stat.NonDamagingAilmentEffectPlusPct),

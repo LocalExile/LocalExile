@@ -193,10 +193,10 @@ public static partial class Game
         bool lifeFull = player.PlayerLife >= LifeCap(player);
         if (amounts.Life > 0 && session.LifeLeechReflectionPercent is > 0 and var reflectedPct)
             ApplyLifeLeechReflectionLocked(player, target, targetId, now, reflectedPct,
-                session.LifeLeechReflection(amounts.Life, lifeFull, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant));
+                session.LifeLeechReflection(amounts.Life, lifeFull, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant, critical));
         var instant = session.HitWithWeapon(now, amounts, lifeFull,
             player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum,
-            sources.Attack, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant);
+            sources.Attack, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant, sources.WeaponManaLeechInstant, critical);
         if (instant.Life > 0 && RecoverVampiricRecipients(player, instant.Life, now)) instant.Life = 0;
         if (sources.ChanceToGain200LifeOnAttackHit > 0 && !session.LifeGainOnHitBlocked
             && RandomRolls.Chance(sources.ChanceToGain200LifeOnAttackHit, 100, AreaRng(player)))
@@ -208,6 +208,8 @@ public static partial class Game
             gain.Life = ActorScale.Saturate((long)gain.Life + cursedGain.Life);
             gain.Mana = ActorScale.Saturate((long)gain.Mana + cursedGain.Mana);
         }
+        if (sources.ManaOnTauntedHit > 0 && (target.TauntedUntil > now || target.DecoyTaunt is { } taunt && taunt.Until > now))
+            gain.Mana = ActorScale.Saturate((long)gain.Mana + sources.ManaOnTauntedHit);
         if (sources.LifeOnBleedingHit > 0 && target.Bleeds.IgnitedAt(now))
             gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnBleedingHit);
         if (sources.LifeOnIgnitedHit > 0 && target.Ignites.IgnitedAt(now))

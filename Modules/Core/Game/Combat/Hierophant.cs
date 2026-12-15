@@ -72,6 +72,8 @@ public static class Hierophant
         Add(Stat.DamagePlusPct, DamageFromMana(Get));
         if (!States.TryGetValue(player, out var state)) return stats;
         Add(ActiveTotems, state.Totems);
+        Add(Stat.TotemElementalResistancePct, (long)Get(Stat.TotemsResistAllElementsPlusPctPerActiveTotem) * state.Totems);
+        Add(Stat.TotemSkillCastSpeedPlusPct, (long)Get(Stat.TotemsSpellsCastSpeedPlusPctPerActiveTotem) * state.Totems);
         Add(Stat.LifeRegenerationRatePerMinutePct, (long)Get(LifeRegenPerTotem) * state.Totems);
         Add(Stat.ManaRegenerationRatePerMinutePct, (long)Get(ManaRegenPerTotem) * state.Totems);
         // Joins the base form, which the panel's total and every skill read (as Impact's and Rampage's do).

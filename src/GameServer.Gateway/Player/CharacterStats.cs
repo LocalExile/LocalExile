@@ -94,6 +94,7 @@ public static class CharacterStats
         public int EnemyRegenerationOnHitPct { get; init; }
         public int RecentlyHitEnemyEvasionPct { get; init; }
         public int ArmourPctPer50ReservedMana { get; init; }
+        public int ArmourPctPer100ReservedMana { get; init; }
         public int ArmourPctFromReservedMana { get; init; }
         public int VsBlindedCriticalPct { get; init; }
         public int VsPoisonedCriticalPct { get; init; }

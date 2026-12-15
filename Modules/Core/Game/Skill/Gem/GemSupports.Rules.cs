@@ -241,7 +241,7 @@ public static partial class Game
             && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
             && CrueltyDotStat is var crueltyKey)
             own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
-        MasteryMechanics.ApplyChaosSkillDuration(player, selected.Effect, own);
+        MasteryMechanics.ApplyTaggedSkillStats(player, selected.Effect, own, supports);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
         ApplyStanceMeleeBleed(player, selected.Effect, own);
         if (SkillsFor(player).IsAura(selected.Effect, supports.Select(s => s.Effect.Row)))
@@ -456,7 +456,7 @@ public static partial class Game
             && CrueltyActivePct(player, 0) is int crueltyPct and > 0
             && CrueltyDotStat is var crueltyKey)
             own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
-        MasteryMechanics.ApplyChaosSkillDuration(player, grant.Effect, own);
+        MasteryMechanics.ApplyTaggedSkillStats(player, grant.Effect, own, supports);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
@@ -779,13 +779,14 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256, Retaliation = 512, Warcry = 1024, TotemAura = 2048 }
+    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256, Retaliation = 512, Warcry = 1024, TotemAura = 2048, Movement = 4096 }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
     {
         var placed = PlacedKind(skill);
         return (skills.IsSpell(skill.Effect) ? SkillCostScope.Spell : SkillCostScope.None)
             | (skills.IsAttack(skill.Effect) ? SkillCostScope.Attack : SkillCostScope.None)
+            | (skills.IsMovement(skill.Effect) ? SkillCostScope.Movement : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
             | (skills.IsRetaliation(skill.Effect) ? SkillCostScope.Retaliation : SkillCostScope.None)
@@ -875,6 +876,9 @@ public static partial class Game
             write(Stat.SkillCostLifeInsteadOfMana, 1);
         if ((scope & SkillCostScope.Attack) != 0 && read(Stat.AttacksUseLifeInPlaceOfMana) != 0)
             write(Stat.SkillCostLifeInsteadOfMana, 1);
+        if (((scope & SkillCostScope.Attack) != 0 && read(Stat.AttacksDoNotCostMana) != 0)
+            || ((scope & SkillCostScope.Movement) != 0 && read(Stat.MovementSkillsCostNoMana) != 0))
+            write(Stat.NoManaCost, 1);
         if ((scope & SkillCostScope.TotemAura) != 0 && read(Stat.ManaCostPlusPctOnTotemifiedAuraSkills) is int auraCost and not 0)
             write(Stat.BaseCostPlusPct, ActorScale.Saturate((long)read(Stat.BaseCostPlusPct) + auraCost));
         long conditionalEfficiency = ((scope & SkillCostScope.Spell) != 0 ? (long)read(Stat.BaseSpellManaCostEfficiencyPlusPct) : 0)
@@ -893,12 +897,16 @@ public static partial class Game
                 ActorScale.Saturate(read(Stat.BaseSkillCostEfficiencyPlusPct) + conditionalSkillEfficiency));
         if (Stat.ManaCost is var mana && own.TryGetValue(mana, out int baseCost))
         {
+            // Split payments and Focused Channelling recalculate from these merged inputs.
             long scopedCost = ((scope & SkillCostScope.Spectre) != 0 ? (long)read(Stat.RaiseSpectreManaCostPlusPct) : 0)
-                + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0);
-            int ManaInput(uint name) => name == Stat.ManaCostPlusPct
-                ? ActorScale.Saturate(read(name) + scopedCost) : read(name);
+                + ((scope & SkillCostScope.Minion) != 0 ? read(Stat.MinionSkillManaCostPlusPct) : 0)
+                + ((scope & SkillCostScope.Attack) != 0 ? read(Stat.AttackManaCostPlusPct) : 0)
+                + ((scope & SkillCostScope.Movement) != 0 ? read(Stat.MovementSkillsManaCostPlusPct) : 0)
+                + ((scope & SkillCostScope.Mark) != 0 ? read(Stat.MarkSkillManaCostPlusPct) : 0);
+            if (scopedCost != 0)
+                write(Stat.ManaCostPlusPct, ActorScale.Saturate(read(Stat.ManaCostPlusPct) + scopedCost));
             double manaMore = ScopedManaCostMore(costMore, (scope & SkillCostScope.Lightning) != 0, read, shocked);
-            write(mana, ManaRecoveryRules.Cost(baseCost, ManaInput, channelled, manaMore));
+            write(mana, ManaRecoveryRules.Cost(baseCost, read, channelled, manaMore));
         }
         // "Socketed Movement Skills Cost no Mana": the item's support grants no_mana_cost to the skills it supports.
         if (own.GetValueOrDefault(Stat.NoManaCost) != 0) write(Stat.ManaCost, 0);
@@ -1522,7 +1530,8 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.ManaCost) is var manaCost && manaCost <= 0) return false;
         return Lifetap.ConvertsCostToLife(gem.Stats, stats)
             || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
-            || PetrifiedBlood.LifeCost(player, manaCost) > 0;
+            || (!NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost))
+                && PetrifiedBlood.LifeCost(player, manaCost) > 0);
     }
 
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
@@ -1892,7 +1901,8 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + (double)frenzyMore * Get(Stat.CurrentFrenzyCharges) / 100));
         // Manaforged Arrows: "Supported Skills deal 1% more Damage with Hits and Ailments per 1 Mana Cost".
         if (Get(Stat.SupportManaforgedArrowsDamagePlusPctFinalPerManaSpent) is int manaforgedPerMana and not 0
-            && !Lifetap.ConvertsCostToLife(gem.Stats, stats))
+            && !Lifetap.ConvertsCostToLife(gem.Stats, stats)
+            && !NoManaCostFor(player, Get(Stat.NoManaCost)))
         {
             int manaCost = Math.Max(0, Get(Stat.ManaCost));
             int split = Math.Clamp(Get(Stat.BaseSkillCostLifeInsteadOfManaPct)
@@ -2261,6 +2271,10 @@ public static partial class Game
             && CurseNoReservationStat(effectId) is uint noReservation && Get(noReservation) != 0)
             manaFlat = manaPercent = 0;
         decimal factor = gem.Supports.Aggregate(1m, (v, support) => v * support.CostMultiplier / 100m);
+        // The paired output is base_reservation_+%, including after the reservation moves to life.
+        // Apply before rounding and leave efficiency and fixed reservation to their own paths.
+        if (skills.ReservationIncreaseInput(gem.Effect) is uint increase)
+            factor *= Math.Max(0m, 1m + Get(increase) / 100m);
         if (!lifeInstead && (manaFlat != 0 || manaPercent != 0) && HasFixedManaReservation(effectId, Get))
             return new(0, 4500, (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor))
                 { FixedMana = true };

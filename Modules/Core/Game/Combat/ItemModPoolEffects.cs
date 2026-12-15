@@ -90,6 +90,8 @@ public static partial class Game
     /// <summary>Rare mod: elemental resistance cannot be penetrated by enemy hits.</summary>
     public static bool PlayerResistanceCannotBePenetrated(IReadOnlyDictionary<uint, int> stats, DamageType type) => type switch
     {
+        DamageType.Fire or DamageType.Cold or DamageType.Lightning
+            when stats.GetValueOrDefault(Stat.ElementalResistanceCannotBePenetrated) != 0 => true,
         DamageType.Fire => stats.GetValueOrDefault(Stat.FireResistanceCannotBePenetrated) != 0,
         DamageType.Cold => stats.GetValueOrDefault(Stat.ColdResistanceCannotBePenetrated) != 0,
         DamageType.Lightning => stats.GetValueOrDefault(Stat.LightningResistanceCannotBePenetrated) != 0,

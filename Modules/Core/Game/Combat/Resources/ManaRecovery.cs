@@ -16,7 +16,7 @@ public static class ManaRecoveryRules
         // 2. Resource-specific %_final (0x377e/0x377f) -> generic CostPlusPctFinal (0x3780) -> Fanaticism/more/etc.
         // 3. Cost Efficiency (Skill + Mana/Life efficiency according to converted resource)
         // 4. Flat total cost (0x1ca5/0x3794, and fixed-cost overrides in callers)
-        decimal scaled = ModifiedCost(IncreasedCost(supportedBase, player), player, channelled, more, applyManaEfficiency, focusedPercent);
+        decimal scaled = ModifiedCost(IncreasedCost(supportedBase, player, channelled), player, channelled, more, applyManaEfficiency, focusedPercent);
         // Flat total-cost modifiers apply after support multipliers, percentage modifiers, and Cost Efficiency. The skill's
         // type, rather than whether the actor is presently channelling, selects the channel-specific term.
         return (int)Math.Clamp(scaled + FlatManaCost(player, channelled), 0m, int.MaxValue);
@@ -41,8 +41,12 @@ public static class ManaRecoveryRules
     static readonly string[] s_costAfterEfficiencyInputs = ["scaled", "efficiency"];
     static readonly string[] s_manaCostLifeSplitPctInputs = ["base_split", "attack_split"];
 
-    static decimal IncreasedCost(int supportedBase, Func<uint, int> player)
+    static decimal IncreasedCost(int supportedBase, Func<uint, int> player, bool? channelled = null)
     {
+        // These are base changes, unlike the flat "Total Mana Cost" modifiers applied after efficiency.
+        if (channelled is bool channel)
+            supportedBase = ActorScale.Saturate((long)supportedBase + player(channel
+                ? Stat.BaseManaCostPlusWithChannellingSkills : Stat.BaseManaCostPlusWithNonChannellingSkills));
         // The published cost takes a floored reduction off the base, not a floored product: base 55 with 47% less and a
         // flat -14 publishes 16 (flooring the product gives 15), 50% less publishes 14 (13). Those samples carry no
         // increase, so a reduction together with an increased mana cost is not measured: the increase keeps its own floor.
@@ -159,7 +163,7 @@ public static class ManaRecoveryRules
         int supportedBase, Func<uint, int> player, bool? channelled, double more, int splitPercent, int focusedPercent)
     {
         int split = Math.Clamp(splitPercent, 0, 100);
-        decimal increased = IncreasedCost(supportedBase, player);
+        decimal increased = IncreasedCost(supportedBase, player, channelled);
         long flat = FlatManaCost(player, channelled);
 
         // Split base-increased cost conservatively before resource-specific efficiency and % total cost modifiers.
