@@ -134,7 +134,9 @@ public static partial class Game
         SetSteelShards(player, state, state.Shards - spent);
         var stats = CharacterPlayerStats(player);
         if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.RecoverEnergyShieldPctOnConsumingSteelShard)
-            is int recovery and > 0)
+            is int recovery and > 0
+            && stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
+            && stats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)
         {
             double amount = (double)player.EnergyShield.Maximum * spent * recovery / 100;
             player.EnergyShield.Gain(amount, EnergyShieldGainCeiling(player, stats));

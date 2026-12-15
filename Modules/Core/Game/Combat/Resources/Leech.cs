@@ -18,12 +18,17 @@ public static partial class Game
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
         if (onslaught > 0 && RandomRolls.Chance(onslaught, 100, AreaRng(player))
             && KillOnslaughtOf(player).Gain(now, 4))
+        {
             MarkPlayerStats(player, PlayerStatStep.Onslaught);
+            PresentStats(player);
+        }
         if (adrenaline > 0 && RandomRolls.Chance(adrenaline, 100, AreaRng(player))
             && player.WardBreak.GrantAdrenaline(now, 2000, Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct))
         {
             ApplyOnGainAdrenalineEffectsLocked(player, now, PlayerStatValues(player));
+            EnsureWardBreakPools(player);
             MarkPlayerStats(player, PlayerStatStep.Sources);
+            PresentStats(player);
         }
     }
 

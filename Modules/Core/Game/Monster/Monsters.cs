@@ -5553,9 +5553,10 @@ public static partial class Game
             if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
                 AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
             RecordUniqueTriggerStunnedLocked(player, stats, now);
-            if (Get(Stat.DamageTakenPctRecoveredAsEnergyShieldFromStunningHits) is > 0 and var recoverPct)
+            if (Get(Stat.DamageTakenPctRecoveredAsEnergyShieldFromStunningHits) is > 0 and var recoverPct
+                && Get(Stat.CannotRecoverEnergyShield) == 0 && Get(Stat.NoEnergyShieldRecovery) == 0)
             {
-                player.EnergyShield.Gain((long)stunDamage * recoverPct / 100, EnergyShieldGainCeiling(player, stats));
+                player.EnergyShield.Gain((double)stunDamage * recoverPct / 100, EnergyShieldGainCeiling(player, stats));
                 TrimLeechLocked(player);
             }
             stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
