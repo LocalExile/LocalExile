@@ -34,14 +34,20 @@ public static partial class Game
         double seconds = castMs / 1000d;
         double release = Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         int repeats = SpellRepeats(player, id, parent.Effect);
-        for (int repeat = 0; repeat <= repeats; repeat++)
-            session.ScheduleContact(ProjectileRuntime.Time(start + seconds * (release + repeat)), Current,
-                () => ReleaseQueensDemand(player, session, grant, aim));
+        int seals = UnleashSeals(player, id, parent, ProjectileWorldTime(player), spend: true);
+        double sealMore = Math.Max(0, 1 + GolemStat(parent.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);
+        for (int i = 0; i <= repeats + seals; i++)
+        {
+            double offset = Math.Min(i, seals) * .1 + Math.Max(0, i - seals);
+            double more = i > 0 && i <= seals ? sealMore : 1;
+            session.ScheduleContact(ProjectileRuntime.Time(start + seconds * (release + offset)), Current,
+                () => ReleaseQueensDemand(player, session, grant, aim, more));
+        }
         return true;
     }
 
     static void ReleaseQueensDemand(Player player, ProjectileSession session, WornGrantedSkills.Grant parent,
-        (int X, int Y) aim)
+        (int X, int Y) aim, double more)
     {
         if (!QueensDemandState.TryGetValue(player, out var state) || state.Grant != parent)
             QueensDemandState.AddOrUpdate(player, state = new(parent));
@@ -84,7 +90,7 @@ public static partial class Game
         {
             var hit = AreaSkillHitForUse(null, player, child.Id, gem, centre, centre, immediate: true, sequence: sequence,
                 melee: false, criticalRoll: critical, radiusOverride: radius, triggeredCurrent: Current,
-                nearbyOnly: true, triggeredSpellSource: source, scheduledSession: session);
+                nearbyOnly: true, triggeredSpellSource: source, scheduledSession: session, hitAndAilmentMore: more);
             if (!hit.IsCompleted) throw new InvalidOperationException("A Judgement marker contact must not yield.");
             hit.GetAwaiter().GetResult();
         });
