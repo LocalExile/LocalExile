@@ -1065,7 +1065,7 @@ public static partial class Game
                 {
                     DevourOnKill(player, m, skillStats);
                     if (snap.IsAttackSkill)
-                        CaptureAttackKillExplosionLocked(m, playerStats,
+                        CaptureAttackKillEffectsLocked(m, playerStats,
                             wand: snap.SweepWeaponClass == "Wand" || snap.SecondSweepWeaponClass == "Wand");
                 }
                 int ignitedBleedChance = IgnitedBleedChance(m, at, snap.WeaponLocal);

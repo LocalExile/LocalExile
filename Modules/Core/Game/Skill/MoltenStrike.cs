@@ -556,7 +556,7 @@ public static partial class Game
                 if (hit.Life == 0)
                 {
                     DevourOnKill(player, m, skillStats);
-                    CaptureAttackKillExplosionLocked(m, playerStats);
+                    CaptureAttackKillEffectsLocked(m, playerStats);
                 }
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                     AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,

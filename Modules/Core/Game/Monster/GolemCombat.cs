@@ -1178,7 +1178,9 @@ public static partial class Game
         });
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, random, a.Stats, currentPlayer);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
-        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random);
+        int overwhelm = MinionOverwhelmPhysicalPct(effects, a.Stats, currentPlayer, !a.Attack.Spell && !a.Attack.Secondary);
+        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random,
+            overwhelmPhysicalReduction: overwhelm);
         bool melee = MinionMelee(player, a);
         if (blocked)
         {
@@ -1224,8 +1226,8 @@ public static partial class Game
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
-        if (a.Attack.Spell && !a.Attack.Secondary)
-            MinionUnholyMightOnSpellHitLocked(player, g, true,
+        if (!a.Attack.Secondary)
+            MinionUnholyMightOnSpellHitLocked(player, g, a.Attack.Spell,
                 currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
         if (attackHit && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a, target);
@@ -1391,6 +1393,12 @@ public static partial class Game
             + target.Curses[Stat.LifeGrantedWhenHitByAttacks];
         RecoverMinionLifeLocked(player, minion, gain);
     }
+
+    static int MinionOverwhelmPhysicalPct(MonsterModEffects effects, IReadOnlyDictionary<uint, int> skill,
+        IReadOnlyDictionary<uint, int> owner, bool attack) =>
+        (int)Math.Clamp((long)effects[Stat.EnemyPhysReductionPctPenaltyVsHit]
+            + skill.GetValueOrDefault(Stat.EnemyPhysReductionPctPenaltyVsHit)
+            + (attack ? owner.GetValueOrDefault(Stat.MinionsAttacksOverwhelmPctPhysicalDamageReduction) : 0), 0, 100);
 
     static bool MinionIgnoresPhysicalReduction(DamagePacket hit, MonsterModEffects effects, SpawnedMonster target, Random random,
         IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? ownerStats = null)

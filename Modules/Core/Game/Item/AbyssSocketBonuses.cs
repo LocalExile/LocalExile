@@ -47,6 +47,10 @@ static class AbyssSocketBonuses
                         Add(Stat.AttacksIntimidateOnHitPct, 100); break;
                     case Stat.LocalGainFortifyOnMeleeHitChancePctWithMeleeAbyssJewelSocketed when melee != 0:
                         Add(Stat.ChanceToFortifyOnMeleeHitPlusPct, value); break;
+                    case Stat.LocalGainXRageOnAttackHitWithMeleeAbyssJewelSocketed when melee != 0:
+                        Add(Stat.GainXRageOnMeleeHit, value); break;
+                    case Stat.LocalAttacksGrantOnslaughtOnKillChancePctWithRangedAbyssJewelSocketed when ranged != 0:
+                        Add(Stat.ChanceToGainOnslaughtOnKillWithAttacksPct, value); break;
                     case Stat.LocalAttacksMaimOnHitFor4SecondsWithRangedAbyssJewelSocketed when ranged != 0:
                         Add(Stat.LocalMaimOnHit, 1); break;
                     case Stat.LocalBlindEnemiesOnAttackHitsWithRangedAbyssJewelSocketed when ranged != 0:

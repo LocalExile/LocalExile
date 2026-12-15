@@ -1012,7 +1012,7 @@ public static partial class Game
                 }
                 CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: true, playerStats);
                 CaptureEquippedHitExplosionLocked(m, playerStats);
-                CaptureAttackKillExplosionLocked(m, playerStats, wand: weapon.ItemClass == "Wand");
+                CaptureAttackKillEffectsLocked(m, playerStats, wand: weapon.ItemClass == "Wand");
                 if (stageStarts)
                 {
                     CommitBossStage(player, targetId, m, ProjectileWorldTime(player));
@@ -5487,7 +5487,7 @@ public static partial class Game
             if (MapDeathMarkDuration(player, m) is > 0 and var markMs)
                 await ApplyMapDeathMarkOnKill(player, markMs);
             await GameEvents.RunMonsterKilled(new(player, monster));
-            if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
+            if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath, m)) await SendKillOnslaught(player);
             GainChaoticMightOnKill(player, AreaTime(player));
             double killNow = AreaTime(player);
             if (m.TauntedAtDeath) RecordTauntedKillLocked(player, killNow);

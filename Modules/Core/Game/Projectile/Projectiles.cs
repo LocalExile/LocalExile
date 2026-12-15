@@ -1685,7 +1685,7 @@ public static partial class Game
             if (!immune && hit.Value.Life == 0 && !shot.Spell && shot.ActualCaster is null
                 && !shot.FromTrapOrMine && !shot.FromTotem && !shot.Mirage
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
-                CaptureAttackKillExplosionLocked(target, player, wand: shot.WeaponClass == "Wand");
+                CaptureAttackKillEffectsLocked(target, player, wand: shot.WeaponClass == "Wand");
             if (ownHit && !immune && target.Hostile)
             {
                 bool secondary = (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary) ?? shot.Secondary;

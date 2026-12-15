@@ -223,7 +223,7 @@ public static partial class Game
             if (chargeBatch is not null) chargeBatch.Add(charge);
             else killEvent = CommitAcceptedChargeBatchLocked(player, [charge], CharacterPlayerStats(player), afterKillRecovery: false);
             if (monster.TauntedAtDeath) RecordTauntedKillLocked(player, now);
-            if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
+            if (OnslaughtOnKill(player, now, monster.TauntedAtDeath, monster))
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
             if (GrantKillBuffsLocked(player, monster, meleeKill: false, now, AreaRng(player)))
