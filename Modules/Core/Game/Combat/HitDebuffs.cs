@@ -820,9 +820,17 @@ public static partial class Game
     /// wither_expire_speed_+% (the Eldritch gloves' "Withered you Inflict expires X% slower").</summary>
     public static double WitherRoll(Func<uint, int> get, Random random)
     {
-        if (!RandomRolls.Chance(get(Stat.WitheredOnHitFor2SecondsPctChance) + get(Stat.WitheredOnHitChancePct), 100, random)) return 0;
+        if (!RandomRolls.Chance(ActorScale.Saturate((long)get(Stat.WitheredOnHitFor2SecondsPctChance)
+            + get(Stat.WitheredOnHitChancePct)), 100, random)) return 0;
         double seconds = get(Stat.SupportWitheredBaseDurationMs) is > 0 and var ms ? ms / 1000.0 : 2;
         return WitherDurationSeconds(seconds, get);
+    }
+
+    static double WitheredStackTaken(int effect)
+    {
+        double pct = WitheredPct * Math.Max(0, 1 + effect / 100d);
+        return !Quantities.HasOverrides ? pct : Quantities.OfDouble("withered_stack_chaos_taken_pct", pct,
+            WitheredStackChaosInputs, [WitheredPct, effect]);
     }
 
     // A hit that landed on a living monster, in the area's frame: one more Withered stack, with withered_effect_+%.
@@ -942,14 +950,10 @@ public static partial class Game
     {
         if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
-        double reflectedSeconds = seconds * Math.Max(0, 1 + get(Stat.SelfWitherDurationPlusPct) / 100d);
+        double reflectedSeconds = seconds; // The player's own duration modifier is applied on receipt.
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
-        int effectIncPct = get(Stat.WitheredEffectPlusPct);
-        double pct = WitheredPct * Math.Max(0, 1 + effectIncPct / 100.0);
-        if (Quantities.HasOverrides)
-            pct = Quantities.OfDouble("withered_stack_chaos_taken_pct", pct, WitheredStackChaosInputs,
-                [WitheredPct, effectIncPct]);
+        double pct = WitheredStackTaken(get(Stat.WitheredEffectPlusPct));
         int resistances = applyResistances ? Math.Min(0, get(Stat.EnemiesYouWitherHaveAllResistancesPct)) : 0;
         PruneTimedWitherLocked(m, now);
         if (random is not null && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random))
@@ -1038,6 +1042,11 @@ public static partial class Game
                     latest = Math.Max(latest, pod.Until);
                     if (count == WitheredMaxStacks) break;
                 }
+        if (count > 0)
+        {
+            if (m.Effects[Stat.ImmuneToWither] != 0) return default;
+            taken *= Math.Max(0, 1 + m.Effects[Stat.WitheredEffectOnSelfPlusPct] / 100d);
+        }
         return (count, taken, latest, own, resistances);
     }
 
