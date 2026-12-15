@@ -16,6 +16,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? ChillStats;
     }
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
+    static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
     static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> GolemSaneRegeneration = new();
@@ -905,7 +906,13 @@ public static partial class Game
         }
         if (a.Effect == 4839)
         {
-            if (g.Abilities.FirstOrDefault(a => a.Effect == 5026) is { } nova) GolemLaunch(player, g, nova, at, now, nova: true, releasedByShattering: SupportedSkill(player, g.Source));
+            if (g.Abilities.FirstOrDefault(a => a.Effect == 5026) is { } nova)
+            {
+                // The released nova outlives its caster. Keep its supports on this cast alone.
+                var release = nova with { };
+                ShatteringReleases.Add(release, SupportedSkill(player, g.Source));
+                GolemLaunch(player, g, release, at, now, nova: true);
+            }
             GolemDieLocked(player, g, now);
         }
         if (a.Effect == 10800) g.CorpseEmpowered = false;
@@ -992,10 +999,11 @@ public static partial class Game
         ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked, double? projectileDistance = null,
-        SupportedGem? releasedByShattering = null)
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked, double? projectileDistance = null)
     {
         blocked = false;
+        SupportedGem? releasedByShattering = null;
+        if (a.Effect == 5026) ShatteringReleases.TryGetValue(a, out releasedByShattering);
         if (InGracePeriod(player) || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || releasedByShattering is null && !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
             || target.WorldHidden || ArenaHazards.Untargetable(player, target)
@@ -1487,7 +1495,7 @@ public static partial class Game
             || roll < GolemCriticalChanceCore(ability, mods, additionalIncrease, additionalBaseChance) + additionalChance);
 
     static void GolemLaunch(Player player, GolemState.Golem g,
-        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, SupportedGem? releasedByShattering = null)
+        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false)
     {
         if (a.Projectile is not { } p) return;
         var session = ProjectilesFor(player); var from = ProjectileSession.Vector(g.Monster.Walk.Position(now));
@@ -1573,7 +1581,7 @@ public static partial class Game
             double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
             bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
                 fireOnlySplash: false, out bool blocked,
-                projectileDistance: contact.IsArea ? null : contact.Projectile.Distance, releasedByShattering: releasedByShattering);
+                projectileDistance: contact.IsArea ? null : contact.Projectile.Distance);
             if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));
             return hit || blocked ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         })
