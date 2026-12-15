@@ -97,6 +97,7 @@ public sealed class MonsterElementalAilments
         expiryRate = rate;
     }
     // The strongest of each kind another enemy's proliferation puts on this one, set again on every AI tick.
+    Dictionary<Kind, double>? preventionUntil;
     readonly Dictionary<Kind, Effect> spread = [];
     Effect? coldTakenSpread;
     // What the client was last sent: each kind's magnitude, the action speed stat and the factor its walk speed carries.
@@ -124,6 +125,8 @@ public sealed class MonsterElementalAilments
     {
         if (ReferenceEquals(this, target)) return;
         target.effects.AddRange(effects);
+        target.preventionUntil = preventionUntil;
+        preventionUntil = null;
         target.spread.Clear();
         foreach (var (kind, effect) in spread) target.spread[kind] = effect;
         target.coldTakenSpread = coldTakenSpread;
@@ -868,6 +871,7 @@ public sealed class MonsterElementalAilments
     {
         if (Grace) return null;
         var (kind, now) = (effect.Kind, effect.From);
+        if (preventionUntil is not null && now < preventionUntil.GetValueOrDefault(kind, double.NegativeInfinity)) return null;
         double seconds = effect.Until - now;
         int buildup = kind == Kind.Freeze && now < freezeBuildupUntil ? freezeBuildupStacks : 0;
         if (!effect.FixedGroundExpiry && !double.IsPositiveInfinity(seconds))
@@ -939,6 +943,13 @@ public sealed class MonsterElementalAilments
             && e.AuraSource == effect.AuraSource);
         if (effect.ShockStackLimit > 0) ReplaceOldestStackingShockAtCap(effect.ShockStackLimit);
         effects.Add(effect);
+        int preventionMs = target(kind switch
+        {
+            Kind.Chill => Stat.ChillPreventionMsWhenChilled,
+            Kind.Freeze => Stat.FreezePreventionMsWhenFrozen,
+            _ => Stat.ShockPreventionMsWhenShocked,
+        });
+        if (preventionMs > 0) (preventionUntil ??= [])[kind] = now + preventionMs / 1000d;
         Interlocked.Increment(ref anyAdded);
         if (effect.Spread > 0) Interlocked.Increment(ref spreadsAdded);
         return effect;
