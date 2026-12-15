@@ -684,7 +684,8 @@ public static partial class Game
         // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
         // value") holds against freeze, chill, and every other slow, including petrification.
         // Looked up only when slowed below base, so unslowed monsters pay nothing.
-        double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0;
+        double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1
+            : m.Effects[Stat.ActionSpeedIsAtLeast90Pct] != 0 ? .9 : 0;
         if (factor < 1 && BossMods.ActionFloor(m.Variety) is double actionFloor) floor = Math.Max(floor, actionFloor);
         double code = Math.Max(floor, factor);
         if (!Quantities.HasOverrides) return code;
