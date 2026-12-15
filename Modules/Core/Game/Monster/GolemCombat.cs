@@ -1356,6 +1356,9 @@ public static partial class Game
         var appliedAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
             coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
+        if (target.Hostile && effects[Stat.DamagePlusPctIfYouHaveShockedRecently] != 0
+            && appliedAilments.Any(ailment => ailment.Kind == MonsterElementalAilments.Kind.Shock))
+            g.LastShockedEnemyAt = now;
         if (attackHit && Golem(Stat.GainEnduranceChargeIfAttackFreezes) != 0
             && appliedAilments.Any(ailment => ailment.Kind == MonsterElementalAilments.Kind.Freeze))
             GrantMinionChargeLocked(player, g, ChargeType.Endurance, 1, now);

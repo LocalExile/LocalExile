@@ -80,6 +80,9 @@ public static partial class Game
     static bool MinionRecentlySummonedImmune(GolemState.Golem g, double now) =>
         MinionCreatedRecently(g, now) && GolemStat(g.Player, Stat.MinionSummonedRecentlyCannotBeDamaged) != 0;
 
+    static bool MinionShockedRecently(GolemState.Golem golem, double now) =>
+        now >= golem.LastShockedEnemyAt && now - golem.LastShockedEnemyAt < RecentEvents.WindowSeconds;
+
     static bool OwnerUsedMinionSkillRecently(Player player, IReadOnlyDictionary<uint, int> stats, double now) =>
         GolemStat(stats, Stat.MinionDamagePlusPctIfHaveUsedAMinionSkillRecently) != 0
         && player.RecentEvents.Happened(StatConditions.UsedMinionSkill, now);
@@ -286,6 +289,8 @@ public static partial class Game
         }
         if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } guardian && MonsterOnLowLife(guardian))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
+        if (MinionShockedRecently(golem, at))
+            AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently));
         if (golem.Monster is { Life: > 0 } fighter && fighter.Life == fighter.MaxLife)
         {
             AddStat(Stat.BaseEvasionRating, GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife));
@@ -1241,6 +1246,8 @@ public static partial class Game
                 || (Stats.Name(p.Key) ?? "").Contains("golem", StringComparison.Ordinal)
                 || (Stats.Name(p.Key) ?? "").Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
+        if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
+            hash.Add(MinionShockedRecently(golem, now));
         if (GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0)
             hash.Add(golem.Monster is { Life: > 0 } full && full.Life == full.MaxLife);
