@@ -1348,6 +1348,7 @@ public sealed partial class MercenaryModule
             {
                 ExpireCompanionChargesLocked(player.Area, activeCompanion, now);
                 LeaveCompanionBootGroundLocked(player, activeCompanion, now);
+                TickCompanionBootScorchLocked(player, activeCompanion, now);
             }
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
             bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);

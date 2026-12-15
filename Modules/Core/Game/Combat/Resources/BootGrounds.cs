@@ -2,6 +2,50 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    static readonly RuleTable<ActiveCompanion, HashSet<SpawnedMonster>> CompanionScorchContacts = new();
+
+    public static void TickCompanionBootScorchLocked(Player player, ActiveCompanion companion, double now)
+    {
+        CompanionScorchContacts.TryGetValue(companion, out var previous);
+        var monster = companion.Monster;
+        bool active = !monster.Dead && monster.Life > 0 && monster.Effects[Stat.LocalDisplayNearbyEnemiesScorched] != 0;
+        if (!active && previous is null) return;
+        var nearby = RefreshNearbyBootScorchLocked(player, companion.EntityId, monster.Walk.Position(now), now,
+            active ? monster.Effects.Stats : null, previous);
+        if (nearby.Count == 0) CompanionScorchContacts.Remove(companion);
+        else CompanionScorchContacts.AddOrUpdate(companion, nearby);
+    }
+
+    static HashSet<SpawnedMonster> RefreshNearbyBootScorchLocked(Player player, uint source, (int X, int Y) at, double now,
+        IReadOnlyDictionary<uint, int>? stats, HashSet<SpawnedMonster>? previous)
+    {
+        int kind = (int)AlternateKind.Scorch;
+        HashSet<SpawnedMonster> nearby = [];
+        if (stats is not null)
+        {
+            const int radius = 30;
+            var ailment = AlternateAilmentOf(AlternateKind.Scorch);
+            if (!CannotInflictAlternate(ailment, stats.GetValueOrDefault))
+                foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
+                {
+                    if (monster is not { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false }
+                        || Dist(at, monster.Walk.Position(now)) > radius) continue;
+                    int Target(uint stat) => monster.Effects[stat];
+                    if (AlternateImmune(ailment, Target)) continue;
+                    double magnitude = Math.Min(ailment.Cap,
+                        Math.Floor(ailment.WithoutHit * AlternateEffectModifier(ailment, stats.GetValueOrDefault, Target)));
+                    if (magnitude <= 0) continue;
+                    // The deadline also removes the effect if the source disconnects and stops ticking.
+                    monster.RuleAilments.Hold(kind, source, now, now + .5, magnitude);
+                    nearby.Add(monster);
+                }
+        }
+        if (previous is not null)
+            foreach (var monster in previous)
+                if (!nearby.Contains(monster)) monster.RuleAilments.Release(kind, source);
+        return nearby;
+    }
+
     static readonly (uint Duration, AlternateKind? Ailment, string Ground)[] BootGroundKinds =
     [
         (Stat.BootsImplicitGroundScorchedDurationMs, AlternateKind.Scorch, "Scorch"),

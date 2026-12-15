@@ -658,6 +658,13 @@ public static class MercenaryEquipment
                 const uint polaricFrost = Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy;
                 AddRingStat(item, polaricFrost, polaricFrost);
             }
+            if (equipRow == PlayerInventories.Boots)
+            {
+                const uint nearbyScorch = Stat.LocalDisplayNearbyEnemiesScorched;
+                const int nearbyScorchTemplate = 471;
+                int scorch = ItemModStats.LocalAuraParameter(item, Program.Items.Mods, nearbyScorchTemplate, nearbyScorch);
+                if (scorch != 0) stats[nearbyScorch] = scorch;
+            }
             if (!hasActionSpeedFloorAura
                 && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
                 hasActionSpeedFloorAura = true;
