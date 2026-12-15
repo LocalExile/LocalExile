@@ -346,7 +346,26 @@ Neuroses uses the existing boss kits and places both bosses in the first spawned
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
 
+## Buried Sentinels
+
+The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
+clears InteractionAction on 3 and records one open attempt on HeistRewardDisplay at 7.
+`SentinelRandomEncounterRules` accepts deployment through C→S `0x02ca` mode 0. Its 3.29 reader (`0x14175b630`)
+takes S→C `0x02c9` mode 0 with two bytes for availability and state, or mode 1 with a little-endian u32 drone ID.
+Modes 2 and 3 clear the ID and set state to spent and idle respectively.
+Drone2 has shared states `tags_remaining`, `drone_total_lifetime` and one `drone_lifetime` timer.
+The non-crafted base with the largest tag limit and the pulse interval are local choices.
+
+## Wild Eagon
+
+EagonWild's component 6 orders its fields as `siphon, activated, targetable`. The idle state is `0,1,0`.
+Approach or tear use starts siphoning with `1,1,0` and a private `0x01c7` line. Dismissal hides him with `1,0,0`.
+The first quest allows targeting between tear use and the Thread Coordinates dialogue (NPCTalk 3672).
+
 ## Essence Adaptation
+
+Monolith.ot disables targeting and hides the icon when Transitionable (component 4) reaches stage 4.
+The three clicks advance stages 2, 3 and 4. Component 6 carries the targetable state on creation.
 
 The client flag `map_essence_imprisoned_monsters_enhanced_for_each_essence` enhances the released rare for every
 essence it currently holds, including transfers and corruption. One additional roll of each essence's native common
