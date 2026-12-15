@@ -202,7 +202,9 @@ public static partial class Game
                 // The stealth-reduced notice range is needed only for a hostile monster that has not noticed the
                 // player yet and is inside the raw notice range. An aggroed crowd must not pay for a stat build every
                 // pass (PerfBench planner: 262 KB/step against upstream's 80 KB when it did).
-                double playerNoticeFactor = m.Hostile && !m.Aggro && d <= MonsterNoticeRange(m) ? NoticeFactor() : 1;
+                // A closed door hides the player entirely (factor 0) until it opens, whichever side of it either stands on.
+                double playerNoticeFactor = m.Hostile && !m.Aggro && d <= MonsterNoticeRange(m)
+                    ? DoorSides.Separated(player, playerAt, (mx, my)) ? 0 : NoticeFactor() : 1;
                 // Leash, target ownership, aggro, and the brain mirror.
                 var step = new MonsterPlanStep(player, id, m, plan, cadence, now, (mx, my), playerAt);
                 var targetPhase = PlanMonsterTarget(step, runner, d, playerNoticeFactor);

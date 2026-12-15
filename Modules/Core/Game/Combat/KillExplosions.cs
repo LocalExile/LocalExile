@@ -138,9 +138,11 @@ public static partial class Game
     internal static bool WasWarcryTaunted(SpawnedMonster monster, uint caster, double now) =>
         WarcryTauntedUntil.TryGetValue(monster, out var taunt) && taunt.Caster == caster && now < taunt.Until;
 
-    static void CaptureAttackKillExplosionLocked(SpawnedMonster victim, IReadOnlyDictionary<uint, int> stats, bool wand = false)
+    static void CaptureAttackKillEffectsLocked(SpawnedMonster victim, IReadOnlyDictionary<uint, int> stats, bool wand = false)
     {
         if (victim.Life != 0 || !victim.Hostile) return;
+        if (stats.GetValueOrDefault(Stat.ChanceToGainOnslaughtOnKillWithAttacksPct) is int chance and > 0)
+            AttackKillOnslaughts.AddOrUpdate(victim, new(chance));
         int physical = stats.GetValueOrDefault(Stat.EnemiesExplodeOnDeathByAttackFor10PctLifeAsPhysicalDamage);
         int chaos = wand ? stats.GetValueOrDefault(Stat.EnemiesExplodeOnDeathByWandHitFor25PctLifeAsChaosDamagePctChance) : 0;
         if (physical > 0 || chaos > 0)

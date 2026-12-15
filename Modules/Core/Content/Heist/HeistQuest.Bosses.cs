@@ -71,6 +71,9 @@ static partial class HeistQuest
     public static void RegisterArenas(IModuleContext module)
     {
         module.Lifetime.Own(MonsterKitHooks.AddComboBindings(ArenaCombos));
+        // A boss restored on an instance reload gets this same kit back, not one rebuilt from its bare effects.
+        module.Lifetime.Own(MonsterKitHooks.AddOwnedKitProvider((p, type, level, _) =>
+            HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) ? BossActions(p, type, level) : null));
         var stopping = module.Lifetime.Stopping;
         module.Lifetime.Own(MonsterKitHooks.AddContactOwner((p, id, m, attack) => OwnContact(p, id, m, attack, stopping)));
         GameEvents.AreaTick.Add(module.Manifest.Id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash)

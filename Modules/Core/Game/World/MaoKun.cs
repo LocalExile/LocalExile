@@ -164,6 +164,7 @@ internal static class MaoKun
     static async Task OpenChest(Player player, InstanceState instance, Encounter encounter, Treasure chest)
     {
         chest.Opened = true;
+        RecordOpenedChest(player);
         if (encounter.Chests.All(c => c.Opened)) encounter.LastChest = chest.Id;
         else chest.Due = AreaTime(player) + 2;
         Save(instance, encounter);

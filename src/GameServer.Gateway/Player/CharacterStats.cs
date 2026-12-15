@@ -16,6 +16,24 @@ using GameServer.Core;
 /// </summary>
 public static class CharacterStats
 {
+    public readonly record struct ResistanceScaling(int Fire, int Cold, int Lightning, int Chaos, bool DoubleChaos)
+    {
+        public int Apply(DamageType type, int raw)
+        {
+            int increase = type switch
+            {
+                DamageType.Fire => Fire,
+                DamageType.Cold => Cold,
+                DamageType.Lightning => Lightning,
+                DamageType.Chaos => Chaos,
+                _ => 0,
+            };
+            int more = type == DamageType.Chaos && DoubleChaos ? 2 : 1;
+            if (increase == 0 && more == 1) return raw;
+            return (int)Math.Clamp((decimal)raw * Math.Max(0L, 100L + increase) * more / 100m, int.MinValue, int.MaxValue);
+        }
+    }
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadGameData()
     {
@@ -75,6 +93,7 @@ public static class CharacterStats
         public (int? Fire, int? Cold, int? Lightning) FixedElementalResistances { get; init; }
         public bool ZeroElementalResistance { get; init; }
         public bool ZeroChaosResistance { get; init; }
+        public ResistanceScaling ResistanceModifiers { get; init; }
         public bool IgnoreLightningResistance { get; init; }
         public int ChaosResistancePerLightningResistance { get; init; }
         public bool ImmuneToAllyBuffAuras { get; init; }
@@ -192,6 +211,7 @@ public static class CharacterStats
         public int EvasionPerTenMaximumLife { get; init; }
         public int ArmourStrengthDivisor { get; init; }
         public int ManaStrengthDivisor { get; init; }
+        public decimal ManaMoreFactor { get; init; } = 1m;
         public int EnergyShieldStrengthDivisor { get; init; }
         public decimal HelmetGlovesArmour { get; init; }
         public decimal GlovesArmour { get; init; }
@@ -356,8 +376,8 @@ public static class CharacterStats
                 1m, int.MaxValue);
         int manaPct = ActorScale.Saturate((long)b.ManaPct + (b.ManaStrengthDivisor > 0 ? str / b.ManaStrengthDivisor : 0));
         uint mana = b.ManaPerFourStrength == 0
-            ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m), 0m, int.MaxValue)
-            : StrengthMana.Maximum(flatMana, str, b.ManaPerFourStrength, manaPct);
+            ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m * b.ManaMoreFactor), 0m, int.MaxValue)
+            : StrengthMana.Maximum(flatMana, str, b.ManaPerFourStrength, manaPct, b.ManaMoreFactor);
         if (hasOverrides && b.ManaPerFourStrength == 0)
             mana = (uint)Math.Clamp(Quantities.Of("maximum_mana", mana, s_maximumManaInputs,
                 [c.BaseMaxMana, level, intel, b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 1m : 0m, extraMana, manaPct]),

@@ -131,10 +131,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         bool always = weaponLocal.GetValueOrDefault(Stat.LocalDoubleDamageWithAttacks) > 0;
         bool chilled = weaponLocal.GetValueOrDefault(Stat.LocalDoubleDamageToChilledEnemies) > 0;
         bool invertElemental = weaponLocal.GetValueOrDefault(Stat.LocalTreatEnemyResistancesAsNegatedOnElementalDamageHit) > 0;
-        if (!always && !chilled && !invertElemental) return this;
+        int chance = weaponLocal.GetValueOrDefault(Stat.LocalDoubleDamageWithAttacksChancePct);
+        if (!always && !chilled && !invertElemental && chance == 0) return this;
         return this with
         {
-            DoubleDamageChance = always ? 100 : DoubleDamageChance,
+            DoubleDamageChance = always ? 100 : ActorScale.Saturate((long)DoubleDamageChance + chance),
             DoubleDamageToChilled = DoubleDamageToChilled || chilled,
             InvertElementalResistanceChance = invertElemental ? 100 : InvertElementalResistanceChance,
         };

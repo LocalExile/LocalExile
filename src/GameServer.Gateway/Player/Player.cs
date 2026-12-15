@@ -565,6 +565,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public ((int X, int Y) At, double Radius)? AlliedCombatAnchor;
     /// <summary>An allied companion bound to a player (distinct from summoned minions and shrine allies).</summary>
     public bool IsAlliedCompanion;
+    /// <summary>Content walks this ally while it has no target (its own follow): the AI's surround of the player leaves
+    /// it out, so the two do not order it back and forth. It still fights as before.</summary>
+    public bool ContentFollows;
     /// <summary>True when this allied companion is a permanent follower (eligible for permanent-companion passives and links).</summary>
     public bool IsPermanentCompanion;
     public int Overkill;
@@ -1018,7 +1021,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool CorpseConsumed;
     public int HitFireExplosionPercent;
     public bool CursedAtDeath;
-    public bool? ShockedAtDeath, FrozenAtDeath;
+    public bool? ShockedAtDeath, FrozenAtDeath, MaimedAtDeath;
     public IReadOnlyList<uint>? BleedSourcesAtDeath;
     public IReadOnlyDictionary<uint, int>? CurseStatsAtDeath;
     public IReadOnlySet<uint>? MarkCastersAtDeath;

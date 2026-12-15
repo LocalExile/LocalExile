@@ -291,6 +291,7 @@ public static partial class Game
     {
         monster.ShockedAtDeath = monster.Ailments.ShockedAtDeath(now);
         monster.FrozenAtDeath = monster.Ailments.FrozenAtDeath(now);
+        monster.MaimedAtDeath = EnemyMaimed(monster, now);
         monster.BleedSourcesAtDeath ??= AilmentOn(monster, AilmentType.Bleed, now)
             ? monster.SourceMarks(InflictedKeys[(int)AilmentType.Bleed])
                 .Where(mark => mark.Until > now).Select(mark => mark.Source).ToArray()
@@ -337,10 +338,14 @@ public static partial class Game
             && (monster.Ailments.Shattered || (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(ProjectileWorldTime(player))));
         bool shocked = monster is not null
             && (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(ProjectileWorldTime(player)));
+        bool maimed = monster is not null
+            && (monster.MaimedAtDeath ?? EnemyMaimed(monster, ProjectileWorldTime(player)));
         int rawPlayerIiq = ActorScale.Saturate((long)Get(Stat.BaseItemFoundQuantityPlusPct) + Get(Stat.ItemFoundQuantityPlusPct)
+            + (maimed ? Get(Stat.QuantityOfItemsDroppedByMaimedEnemiesPlusPct) : 0)
             + (monster?.Rarity == MonsterRarity.Normal ? Get(Stat.NormalMonsterDroppedItemQuantityPlusPct) : 0)
             + (frozen ? Get(Stat.KilledMonsterDroppedItemQuantityPlusPctWhenFrozen) : 0));
         int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
+            + (maimed ? Get(Stat.RarityOfItemsDroppedByMaimedEnemiesPlusPct) : 0)
             + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
             + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0)
             + (monster?.Rarity is MonsterRarity.Rare or MonsterRarity.Unique ? Get(Stat.RareOrUniqueMonsterDroppedItemRarityPlusPct) : 0)

@@ -1,0 +1,79 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using GameServer.Data.Ggpk;
+using GameServer.Data.Terrain;
+
+namespace GameServer.Modules.Heist;
+
+/// <summary>Event times of a Heist object's animations, from its .ao's AnimationController (e.g. a door's
+/// <c>remove_blocking</c>, a chest's <c>drop_loot</c>): the moment the server applies what the event stands for.</summary>
+static partial class HeistAnimations
+{
+    static readonly ConcurrentDictionary<string, Dictionary<(string Animation, string Event), int>> Events =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The time (ms) of <paramref name="name"/> in the model's <paramref name="animation"/>; null when the
+    /// model, the animation or the event is not in the data.</summary>
+    public static int? EventMs(string? model, string animation, string name) =>
+        !string.IsNullOrEmpty(model) && Events.GetOrAdd(model, Load).TryGetValue((animation, name), out int ms) ? ms : null;
+
+    static readonly ConcurrentDictionary<string, Dictionary<string, int>> Clips = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The length (ms) of the model's <paramref name="animation"/> clip in its rig (the .amd its
+    /// AnimationController names); null when the model, the rig or the clip is not in the data.</summary>
+    public static int? ClipMs(string? model, string animation) =>
+        !string.IsNullOrEmpty(model) && Clips.GetOrAdd(model, LoadClips).TryGetValue(animation, out int ms) ? ms : null;
+
+    static Dictionary<string, int> LoadClips(string model)
+    {
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (Controller(model) is not { } controller || Rig().Match(controller) is not { Success: true } rig) return result;
+        string amd = rig.Groups["amd"].Value;
+        // A game pack extracted before it held .amd files (game-pack 10) lacks the rig: callers fall back to the events.
+        if (!GamePack.Covers(amd) || GamePack.Default.TryRead(amd) is not { } data)
+        {
+            Console.WriteLine($"[heist] {amd} is not in {GamePack.DefaultFile} (re-run scripts/dev/extract-data.ps1): {model}'s clip lengths are unknown");
+            return result;
+        }
+        // An .amd lists each clip as its quoted name, once/loop and its length in ms.
+        foreach (Match clip in Clip().Matches(TerrainText.Decode(data)))
+            result.TryAdd(clip.Groups["name"].Value, int.Parse(clip.Groups["ms"].Value, CultureInfo.InvariantCulture));
+        return result;
+    }
+
+    // The .ao's AnimationController section, or null.
+    static string? Controller(string model)
+    {
+        if (GamePack.Default.TryRead(model) is not { } data) return null;
+        string text = TerrainText.Decode(data);
+        int start = text.IndexOf("\nAnimationController", StringComparison.Ordinal);
+        if (start < 0) return null;
+        int end = text.IndexOf("\n}", start + 1, StringComparison.Ordinal);
+        return end < 0 ? text[start..] : text[start..end];
+    }
+
+    static Dictionary<(string, string), int> Load(string model)
+    {
+        var result = new Dictionary<(string, string), int>();
+        if (Controller(model) is not { } controller) return result;
+        foreach (Match anim in Animation().Matches(controller))
+            foreach (Match hit in Event().Matches(anim.Groups["events"].Value))
+                result.TryAdd((anim.Groups["name"].Value, hit.Groups["name"].Value),
+                    (int)Math.Round(double.Parse(hit.Groups["t"].Value, CultureInfo.InvariantCulture) * 1000));
+        return result;
+    }
+
+    [GeneratedRegex(@"""name""\s*:\s*""(?<name>[^""]+)""\s*,\s*""events""\s*:\s*\[(?<events>[^\]]*)\]")]
+    private static partial Regex Animation();
+
+    // A melee trail event has an end_time between its time and its name.
+    [GeneratedRegex(@"""time""\s*:\s*(?<t>[0-9.eE+-]+)\s*,\s*(?:""end_time""\s*:\s*[0-9.eE+-]+\s*,\s*)?""name""\s*:\s*""(?<name>[^""]+)""")]
+    private static partial Regex Event();
+
+    [GeneratedRegex(@"\bmetadata\s*=\s*""(?<amd>[^""]+\.amd)""")]
+    private static partial Regex Rig();
+
+    [GeneratedRegex(@"""(?<name>[^""]+)""\s+(?:once|loop)\s+(?<ms>\d+)")]
+    private static partial Regex Clip();
+}

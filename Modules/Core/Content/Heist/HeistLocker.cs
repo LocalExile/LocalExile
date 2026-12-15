@@ -30,6 +30,7 @@ public static class HeistLocker
         var itemClasses = ClientTables.TableOrEmpty("ItemClasses");
         var areas = ClientTables.TableOrEmpty("HeistAreas");
         var regions = new Dictionary<uint, Region>();
+        var contractTabByArea = new Dictionary<int, Region>();
         Region? firstContract = null, firstBlueprint = null;
         foreach (var r in ClientTables.TableOrEmpty("HeistStorageLayout"))
         {
@@ -56,22 +57,37 @@ public static class HeistLocker
                 regions[InstanceEntities.ObjectTypeHash(baseId)] = region;
                 if (classId == "HeistContract" && firstContract is null) firstContract = region;
                 if (classId == "HeistBlueprint" && firstBlueprint is null) firstBlueprint = region;
+                if (classId == "HeistContract" && r.IntOrNull("HeistJobsKey") is int tabArea) contractTabByArea.TryAdd(tabArea, region);
             }
         }
-        // Include any remaining HeistContract / HeistBlueprint base types (such as Unique/Repeatable contracts) in the first tab.
-        foreach (var b in bases)
+        // Remaining HeistContract bases (the six unique repeatable finales) go to the tab of their own
+        // HeistContracts.HeistAreasKey. Estimated: inferred from HeistStorageLayout keying each contract tab by ItemClass
+        // + HeistAreas row (its HeistJobsKey column); the client's locker tab check has no RE address yet. A contract base
+        // with no HeistContracts row, and any remaining HeistBlueprint base, falls back to the first tab.
+        var contractsByBase = ClientTables.TableOrEmpty("HeistContracts").By("BaseItemTypesKey");
+        for (int row = 0; row < bases.Count; row++)
         {
+            var b = bases[row];
             if (b.Text("Id") is not { Length: > 0 } baseId) continue;
             if (b.IntOrNull("ItemClassesKey") is not int clsRow || clsRow < 0 || clsRow >= itemClasses.Count) continue;
             uint hash = InstanceEntities.ObjectTypeHash(baseId);
             if (regions.ContainsKey(hash)) continue;
             string? cls = itemClasses[clsRow].Text("Id");
-            if (cls == "HeistContract" && firstContract is { } cReg) regions[hash] = cReg;
+            if (cls == "HeistContract" && OwnAreaTab(row) is { } own) regions[hash] = own;
+            else if (cls == "HeistContract" && firstContract is { } cReg) regions[hash] = cReg;
             else if (cls == "HeistBlueprint" && firstBlueprint is { } bReg) regions[hash] = bReg;
         }
         DefaultContractRegion = firstContract;
         DefaultBlueprintRegion = firstBlueprint;
         Regions = regions;
+
+        Region? OwnAreaTab(int baseRow)
+        {
+            foreach (var contract in contractsByBase[baseRow])
+                if (contract.IntOrNull("HeistAreasKey") is int area && contractTabByArea.TryGetValue(area, out var tab))
+                    return tab;
+            return null;
+        }
     }
 
     public static Region? RegionOf(uint typeHash) =>

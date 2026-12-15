@@ -227,6 +227,11 @@ public sealed record WaypointObject(int GridX, int GridY, string? Model = null, 
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/Waypoint";
 
+    /// <summary>The object type created: <see cref="MetadataPath"/> or a type that extends it with the same components (the
+    /// Rogue Harbour's Gondolier, <c>Heist/Hub/Objects/DogTraderHub</c>); a property so the constructor published mods
+    /// call stays.</summary>
+    public string Type { get; init; } = MetadataPath;
+
     public byte[] Blob()
     {
         var w = new BlobWriter();

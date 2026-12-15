@@ -2190,7 +2190,8 @@ public static partial class Game
             || cascade is not null || ruinSession is not null;
         bool resolveHit = targetedSpell || placed.Own.GetValueOrDefault(Stat.HitsIgnoreAllEnemyMonsterResistances) != 0
             || placed.Own.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction) != 0;
-        var mods = resolveHit ? HitResistMods(playerStats, placed.Own) : default;
+        resolveHit |= attack && offenseSnapshot?.WeaponLocal?.GetValueOrDefault(Stat.LocalTreatTreatEnemyChaosResistancesAsNegatedOnHit) > 0;
+        var mods = resolveHit ? HitResistMods(playerStats, placed.Own, offenseSnapshot?.WeaponLocal) : default;
         var penetration = targetedSpell
             ? WithLowManaLightningPenetration(player, playerStats, placed.Own, Penetration.Of(playerStats, Stats, attack, placed.Own))
             : new Penetration.PerType { FireVsBlinded = ActorScale.Saturate((long)owner.GetValueOrDefault(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)
@@ -2304,7 +2305,7 @@ public static partial class Game
                     ignorePhysicalReduction: false, AreaRng(player), overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 takenRules = new(BearTrapDamageTaken(m, now), 0, false, overwhelmPhys);
             }
-            int hitMultiplier = critical ? CriticalMultiplierOn(m, multiplier, now, owner, placed.Own, player) : 100;
+            int hitMultiplier = critical ? CriticalMultiplierOn(m, multiplier, now, owner, placed.Own, player, offenseSnapshot?.WeaponLocal) : 100;
             int criticalDamageMultiplier = BifurcatedCriticalMultiplier(hitMultiplier, twiceCritical);
             if (critical) damage = DamageModel.CriticalDamage(damage, criticalDamageMultiplier);
             if (perChill > 0)

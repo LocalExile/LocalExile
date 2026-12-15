@@ -14,15 +14,21 @@ public sealed class PlayerElementalAilments
         int ChillEffectFinalPct, int ShockDurationFinalPct, int IgniteDamageFinalPct)
     {
         public bool NeverIgnite { get; init; }
+        public bool NeverChill { get; init; }
         public bool NeverFreeze { get; init; }
+        public bool NeverShock { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
         public bool AllDamageCanChill { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
+        public double ColdThreshold { get; init; }
         public bool AllDamageCanShock { get; init; }
         public int IgniteDamageIncreasedPct { get; init; }
         public int IgniteDurationPlusPct { get; init; }
         public int FreezeDurationPlusPct { get; init; }
+        public int ChillEffectPlusPct { get; init; }
+        public int ChillDurationPlusPct { get; init; }
+        public int ShockDurationPlusPct { get; init; }
         public int ShockEffectPlusPct { get; init; }
         public int MinimumChill { get; init; }
         public int MinimumShock { get; init; }
@@ -422,22 +428,26 @@ public sealed class PlayerElementalAilments
                         * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.IgniteDurationPlusPct) ?? 0) + (long)settings.IgniteDurationPlusPct) / 100d));
             }
             if (maxLife == 0) return;
-            double cold = taken[DamageType.Cold].Min / maxLife;
-            double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / maxLife : cold;
+            double coldThreshold = settings.ColdThreshold > 0 ? settings.ColdThreshold : maxLife;
+            double cold = taken[DamageType.Cold].Min / coldThreshold;
+            double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / coldThreshold : cold;
             double lightning = (settings.AllDamageCanShock ? taken.MinTotal : taken[DamageType.Lightning].Min) / maxLife;
             // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
             double chilling = settings.AllDamageCanChill || get(Stat.AllDamageTakenCanChill) != 0
-                ? taken.MinTotal / maxLife
-                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / maxLife : 0);
-            int chillSelfPct = EffectOnSelfPct(Kind.Chill, get);
+                ? taken.MinTotal / coldThreshold
+                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / coldThreshold : 0);
+            long chillSelfPct = EffectOnSelfPct(Kind.Chill, get)
+                + (long)(settings.SourceStats?.Invoke(Stat.ChillEffectPlusPct) ?? 0)
+                + settings.ChillEffectPlusPct;
             double chillMod = Math.Max(0, 1 + chillSelfPct / 100.0)
                 * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0);
             if (hasOverrides)
                 chillMod = Quantities.OfDouble("player_ailment_chill_mod", chillMod, s_playerAilmentChillModInputs,
                     [chillSelfPct, settings.ChillEffectFinalPct]);
             double chill = MonsterElementalAilments.Effectiveness(chilling, 1, chillMod, 30, settings.MinimumChill);
-            if (chill >= 5) Add(Kind.Chill, chill, MonsterElementalAilments.ChillBaseSeconds
-                * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
+            if (!settings.NeverChill && chill >= 5) Add(Kind.Chill, chill, MonsterElementalAilments.ChillBaseSeconds
+                * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal)
+                * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.ChillDurationPlusPct) ?? 0) + (long)settings.ChillDurationPlusPct) / 100d));
             if (!settings.NeverFreeze && (forced || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
                     * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.FreezeDurationPlusPct) ?? 0) + (long)settings.FreezeDurationPlusPct) / 100d));
@@ -450,9 +460,10 @@ public sealed class PlayerElementalAilments
                 shockMod = Quantities.OfDouble("player_ailment_shock_mod", shockMod, s_playerAilmentShockModInputs,
                     [shockSelfPct, shockSkillFinalPct]);
             double shock = MonsterElementalAilments.Effectiveness(lightning, 1, shockMod, ShockCap(get), settings.MinimumShock);
-            if (shock >= 5 && (forced || RandomRolls.Chance(settings.ShockChance, 100, random)))
+            if (!settings.NeverShock && shock >= 5 && (forced || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, MonsterElementalAilments.ShockBaseSeconds
-                    * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
+                    * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0)
+                    * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.ShockDurationPlusPct) ?? 0) + (long)settings.ShockDurationPlusPct) / 100d));
         }
     }
 

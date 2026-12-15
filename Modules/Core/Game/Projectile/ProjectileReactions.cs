@@ -288,7 +288,7 @@ public static partial class Game
             if (GameEvents.MonsterKilled.Any)
                 session.EnqueueLater(() => GameEvents.RunMonsterKilled(new(PlayerOf(killer), modMonster)));
             if (monster.TauntedAtDeath) RecordTauntedKillLocked(player, now);
-            if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
+            if (OnslaughtOnKill(player, now, monster.TauntedAtDeath, monster))
                 session.EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
             if (GrantKillBuffsLocked(player, monster, meleeKill, now, random))

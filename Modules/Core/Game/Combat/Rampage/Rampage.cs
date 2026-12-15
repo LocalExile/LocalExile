@@ -68,6 +68,7 @@ public static partial class Game
                 m.NonAuraHexUntilAtDeath = Math.Max(m.NonAuraHexUntilAtDeath, curse.Until);
         }
         RampageOnKillLocked(player, m, rampageSource, playerStats);
+        KillstreakOnKillLocked(player, m);
     }
 
     // Smoke and Rampage apply the same Blind; overlapping sources do not multiply its penalty twice.

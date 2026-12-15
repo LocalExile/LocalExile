@@ -466,7 +466,7 @@ public static partial class Game
                 rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 int sourceMultiplier = CriticalMultiplierWithWeapon(
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
-                int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player);
+                int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player, local);
                 var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now);
                 rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
@@ -556,7 +556,7 @@ public static partial class Game
                 if (hit.Life == 0)
                 {
                     DevourOnKill(player, m, skillStats);
-                    CaptureAttackKillExplosionLocked(m, playerStats);
+                    CaptureAttackKillEffectsLocked(m, playerStats);
                 }
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                     AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,

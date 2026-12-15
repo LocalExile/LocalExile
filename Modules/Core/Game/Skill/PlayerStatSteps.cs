@@ -127,6 +127,16 @@ public static partial class Game
                 AddTo(stats, Stat.AreaDamagePlusPct, twoHandArea);
             if (MapModsOf(player) is { } map)
             {
+                int attackSpeed = GetIn(stats, Stat.AttackSpeedPlusPctPerExplicitMapModAffectingArea);
+                int attackDamage = GetIn(stats, Stat.AttackDamagePlusPctPerExplicitMapModAffectingArea);
+                if (attackSpeed != 0 || attackDamage != 0)
+                {
+                    // Reconstituted area stats can lack the per-mod list. Fragments and quality never count.
+                    int count = map.Get(Stat.MapNumberOfExplicitMods);
+                    if (count == 0) count = MapRunOf(player)?.Mods.ExplicitMods.Count ?? 0;
+                    if (count > 0 && attackSpeed != 0) AddTo(stats, Stat.AttackSpeedPlusPct, (long)attackSpeed * count);
+                    if (count > 0 && attackDamage != 0) AddTo(stats, Stat.AttackDamagePlusPct, (long)attackDamage * count);
+                }
                 if (MapSkillCostPerUse(player) is int costPerUse and not 0)
                     AddTo(stats, Stat.BaseCostPlusPct, (long)ActorScale.Saturate(player.RecentEvents.Amount(StatConditions.UsedSkill, now)) * costPerUse);
                 if (map.Get(Stat.MapPlayersDamagePlusPctFinalPerEquippedItem) is int damagePerItem and not 0)
