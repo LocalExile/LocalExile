@@ -1007,6 +1007,7 @@ public sealed partial class MercenaryModule
                     if (player.Companion is { } ac && ac.EntityId == entityId)
                     {
                         ac.EquippedUniqueCount = computed.EquippedUniqueCount;
+                        ac.Ward.SetMaximum(computed.MaxWard);
                         if (ac.ActionSpeedFloorAura != computed.HasActionSpeedFloorAura)
                         {
                             ac.ActionSpeedFloorAura = computed.HasActionSpeedFloorAura;

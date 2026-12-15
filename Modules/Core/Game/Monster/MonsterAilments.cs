@@ -445,17 +445,8 @@ public static partial class Game
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         // Before Within the Tempest's, which comes after the death.
-        if (Get(Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy) != 0 && m.Ailments.ShockAtDeath(now) is { } shock)
-        {
-            var at = m.Walk.Position(now);
-            foreach (var other in player.Area.Monsters.Values)
-                if (!ReferenceEquals(other, m) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
-                {
-                    other.Ailments.Equivalent(m.Ailments, shock, now, name => other.Effects[name]);
-                    InflictedLocked(player, other, AilmentType.Shock, shock.Until);
-                    player.ProjectileRuntime?.GalvanicOnShock(other, now);
-                }
-        }
+        if (Get(Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy) != 0)
+            SpreadShockOnKillLocked(player, m, now, playerKill: true);
         if (Get(Stat.EnemyShockOnKill) != 0
             && m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
                 AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)) is { } killShock)
@@ -473,6 +464,19 @@ public static partial class Game
             if (target is { Hostile: true, Life: > 0, Dead: false, EntranceGrace: false, Invulnerable: false }
                 && Dist(target.Walk.Position(now), here) <= radius)
                 yield return target;
+    }
+
+    static void SpreadShockOnKillLocked(Player player, SpawnedMonster killed, double now, bool playerKill = false)
+    {
+        if (killed.Ailments.ShockAtDeath(now) is not { } shock) return;
+        var at = killed.Walk.Position(now);
+        foreach (var other in player.Area.Monsters.Values)
+            if (!ReferenceEquals(other, killed) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
+            {
+                other.Ailments.Equivalent(killed.Ailments, shock, now, name => other.Effects[name]);
+                InflictedLocked(player, other, AilmentType.Shock, shock.Until);
+                if (playerKill) player.ProjectileRuntime?.GalvanicOnShock(other, now);
+            }
     }
 
     /// <summary>The chills and shocks without damage (MonsterElementalAilments.WithoutDamage) a monster hit that lands on
@@ -684,7 +688,8 @@ public static partial class Game
         // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
         // value") holds against freeze, chill, and every other slow, including petrification.
         // Looked up only when slowed below base, so unslowed monsters pay nothing.
-        double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0;
+        double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1
+            : m.Effects[Stat.ActionSpeedIsAtLeast90Pct] != 0 ? .9 : 0;
         if (factor < 1 && BossMods.ActionFloor(m.Variety) is double actionFloor) floor = Math.Max(floor, actionFloor);
         double code = Math.Max(floor, factor);
         if (!Quantities.HasOverrides) return code;
@@ -959,7 +964,7 @@ public static partial class Game
         if (playerHit && spell) ArcaneSurgeOnSpellHitLocked(player, playerStats, now, random);
         // "on Critical Strike against Marked Unique Enemy" (Loyalty Tattoo of Rakiata).
         if (playerHit && critical) LoyaltyCritVsMarkedUniqueLocked(player, m, playerStats);
-        if (playerHit && !spell && !secondaryHit && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
+        if (playerHit && !spell && !secondaryHit && (sourceEffect < 0 || SkillsFor(player).IsAttack(sourceEffect)) && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
             HolyRelicsOnHitLocked(player, targetId, m, now);
         if (playerHit && !spell && m.Hostile && skill?.GetValueOrDefault(Stat.GainVaalSoulOnHitCooldownMs) is int soulInterval and > 0
             && skill.GetValueOrDefault(Stat.PreventVaalSoulsOnHit) == 0)

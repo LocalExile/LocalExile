@@ -1058,7 +1058,7 @@ public static partial class Game
         {
             int attackLevel = effect < 0 ? 1 : catalog.MonsterEffectLevel(effect, level);
             double effectiveness = catalog.DamageCoefficients(effect, attackLevel).Added / 10000d;
-            FriendlyAttackDamageInputs.Add(attack, new(baseDamage, mods.Effects, level, effectiveness));
+            TrackFriendlyAttackDamage(attack, baseDamage, mods.Effects, level, effectiveness);
         }
         if (!friendly && !scripted)
             attack = WithOrdinaryWeaponShot(player, variety, level, attack, mods.Effects.AdditionalProjectiles);

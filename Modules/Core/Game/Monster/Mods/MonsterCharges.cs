@@ -362,7 +362,8 @@ public static partial class Game
                 state = GetOrCreateChargeState(m);
             }
 
-            EnsureChargeModFlags(m, state!);
+            if (state is null) continue;
+            EnsureChargeModFlags(m, state);
 
             ExpireMonsterChargeCounts(state!, now);
 

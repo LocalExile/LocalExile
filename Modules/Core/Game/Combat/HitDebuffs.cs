@@ -95,7 +95,12 @@ public static partial class Game
         int seconds = Math.Max(PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
             Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy),
             CharacterPlayerStats(player).GetValueOrDefault(Stat.CoverInFrostForXSecondsWhenFreezingEnemy));
-        if (seconds <= 0) return false;
+        return ApplyPolaricFrostOnFreezeLocked(m, now, seconds);
+    }
+
+    static bool ApplyPolaricFrostOnFreezeLocked(SpawnedMonster m, double now, int seconds)
+    {
+        if (seconds <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return false;
         m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate);
         m.PresentationChanged?.Invoke();
         return true;
@@ -448,7 +453,8 @@ public static partial class Game
         if (unnerve) { m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + HitDebuffSeconds); m.PresentationChanged?.Invoke(); }
         if (RandomRolls.Chance(get(Stat.ChanceToCrushOnHitPct), 100, random))
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds); m.PresentationChanged?.Invoke(); }
-        int maim = !spell && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
+        int maim = get(Stat.GlobalMaimOnHit) != 0
+            || !spell && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
             : ActorScale.Saturate((long)get(Stat.MaimOnHitPct)
                 + (spell ? 0 : (long)get(Stat.LocalMaimOnHitPct) + (minionAttack ? get(Stat.MinionMaimOnHitPct) : 0)
                     + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)

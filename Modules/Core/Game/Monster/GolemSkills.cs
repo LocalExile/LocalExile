@@ -106,7 +106,7 @@ public static partial class Game
 
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
-        GolemOwnerResistances? ownerResistances = null)
+        GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
     {
         var values = new Dictionary<uint, int>(golem.InheritedMods.Effects.Stats);
         foreach (var (key, value) in playerStats)
@@ -435,6 +435,10 @@ public static partial class Game
             Inherit("fire", owner.Fire); Inherit("cold", owner.Cold);
             Inherit("lightning", owner.Lightning); Inherit("chaos", owner.Chaos);
         }
+        if (values.GetValueOrDefault(Stat.MovementVelocityPlus1PctPerXEvasionRating) is > 0 and var evasionStep)
+            AddStat(Stat.BaseMovementVelocityPlusPct, Math.Min(75,
+                GolemEvasion(golem.Monster?.Level ?? spawnLevel, golem.Monster is { } body && MonsterOnLowLife(body),
+                    values.GetValueOrDefault) / evasionStep));
         if (values.GetValueOrDefault(Stat.MinionsHaveNoArmourOrEnergyShield) != 0)
             values.Remove(Stat.BasePhysicalDamageReductionRating);
         if (!golem.Definition.IsGolem)
@@ -757,6 +761,7 @@ public static partial class Game
             }
             if (golem.Definition.Kind == "HolyArmament")
                 conversion.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
+            var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);
             var rawDamage = damage;
             double more = Math.Max(0, 1 + mods[Stat.MonsterRarityDamagePlusPctFinal] / 100d)
                 * Math.Max(0, 1 - mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d)
@@ -805,7 +810,8 @@ public static partial class Game
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
                         increase += mods[Stat.ProjectileDamagePlusPct] + Raw(Stat.ProjectileDamagePlusPct);
                     foreach (var type in DamageTypes.ConversionOrder)
-                        if ((path.History & DamageTypes.HistoryOf(type)) != 0) increase += mods[Stat.Of(type.ToString().ToLowerInvariant() + "_damage_+%")];
+                        if ((path.History & DamageTypes.HistoryOf(type)) != 0)
+                            increase += weaponDamageStat(Stat.Of(type.ToString().ToLowerInvariant() + "_damage_+%"));
                     if ((path.History & DamageTypeHistory.Elemental) != 0) increase += mods[Stat.ElementalDamagePlusPct];
                     if (types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
                         increase += mods[Stat.MeleePhysicalDamagePlusPct];
@@ -1136,6 +1142,7 @@ public static partial class Game
                 || (Stats.Name(p.Key) ?? "").Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0)
             hash.Add(golem.Monster is { } lowLifeSelf && MonsterOnLowLife(lowLifeSelf));
         if (MinionAliveBonus(golem, playerStats, now) is var alive && alive != (0, 0)) hash.Add(alive);

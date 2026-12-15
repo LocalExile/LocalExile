@@ -432,6 +432,8 @@ public static partial class Game
             appliedSelfFinalEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal);
             stats = ScalePlayerCurseStats(stats, appliedSelfEffect, appliedSelfFinalEffect, casterIncreased, casterMore);
         }
+        if (row == MaimedBuffRow && holder is null)
+            seconds /= RecipientEffectTime.Rate(2, PlayerStatValues(player).GetValueOrDefault);
         var set = DebuffsOf.GetValue(player, _ => new());
         var info = BuffRows.Of(row);
         List<PlayerDebuff> replaced = [];

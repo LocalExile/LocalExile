@@ -16,6 +16,10 @@ public static partial class Game
     sealed record FriendlyAttackDamage(DamagePacket Raw, MonsterModEffects Mods, byte Level, double Effectiveness);
     static readonly RuleTable<MonsterAttack, FriendlyAttackDamage> FriendlyAttackDamageInputs = new();
 
+    internal static void TrackFriendlyAttackDamage(MonsterAttack attack, DamagePacket raw, MonsterModEffects mods,
+        byte level, double effectiveness) =>
+        FriendlyAttackDamageInputs.Add(attack, new(raw, mods, level, effectiveness));
+
     static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
         double now, DamageRange addedFire = default, int damageIncrease = 0)
     {
@@ -254,7 +258,9 @@ public static partial class Game
         var rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
             ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
             : offense.Roll(random);
-        rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(rolled, random);
+        int doubleDamage = beast is null ? 0 : ActorScale.Saturate((long)effects[Stat.ChanceToDealDoubleDamagePct]
+            + (m.Life >= m.MaxLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0));
+        rolled = new HitRollModifiers(DoubleDamageChance: doubleDamage).Against(t, now).ApplyDamageMultiplier(rolled, random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
         var ownerStats = beast is not null || player.Minions.Owns(id, m) ? CharacterPlayerStats(player) : null;

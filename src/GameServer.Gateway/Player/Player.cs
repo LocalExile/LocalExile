@@ -1196,6 +1196,8 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public SpawnedMonster Monster { get; } = monster;
     public bool IsPermanent { get; } = isPermanent;
     public double WarcryOnslaughtUntil { get; set; } = double.NegativeInfinity;
+    public double AttackBlockedAt { get; set; } = double.NegativeInfinity;
+    public double SpellBlockedAt { get; set; } = double.NegativeInfinity;
 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }
@@ -1211,6 +1213,12 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <summary>Optional typed damage handler taking <c>bypassEnergyShield</c> (e.g. Chaos damage) inside a locked
     /// combat frame; returns actual life damage taken.</summary>
     public Func<Player, int, bool, double, int>? ApplyTypedDamageLocked { get; init; }
+    /// <summary>Optional hit-only typed damage handler (enables hit-only recoup on the companion); falls back to
+    /// <see cref="ApplyTypedDamageLocked"/> when unset.</summary>
+    public Func<Player, int, bool, double, int>? ApplyHitTypedDamageLocked { get; init; }
+    public WardState Ward { get; } = new();
+    public Func<uint>? CurrentEnergyShield { get; init; }
+    public Func<bool>? EnergyShieldFull { get; init; }
 
     /// <summary>Asynchronous damage handler for out-of-frame callers; returns actual life damage taken.</summary>
     public Func<Player, int, double, Task<int>>? ApplyDamageAsync { get; init; }

@@ -528,7 +528,9 @@ public static class BossKits
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
             if (variety.Row == 8637 && ErsiVolatileRing.IsChild(effect)) continue;
             if (variety.Row == 9413 && (BeidatProjectiles.IsAxeChild(effect) || effect == BeidatProjectiles.SnipeImpact)) continue;
-            bool kept = kit.Count == 0 && keepFirst;
+            // The companion creates its shield on release without a damage payload.
+            bool kept = kit.Count == 0 && keepFirst
+                || keepUnshaped && catalog.EffectId(effect) == "FrostShieldMercenary";
             if (NamharimAttacks.IsNamharim(variety) && effect is (NamharimAttacks.Entangle or NamharimAttacks.AmbushImpact
                 or NamharimAttacks.ProwlTrigger or NamharimAttacks.ProwlSpike)) continue;
             if (JanaarAttacks.IsDashChild(variety, effect) || JanaarAttacks.IsScreechChild(variety, effect)) continue;

@@ -156,8 +156,8 @@ public static partial class Game
     }
 
     public static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source, MonsterAttack attack, double now, bool area = false,
-        bool actorSource = true) =>
-        GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical: false, actorSource);
+        bool actorSource = true, bool projectileContact = false) =>
+        GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical: false, actorSource, projectileContact);
 
     sealed class GolemBlockHistory
     {
@@ -181,9 +181,11 @@ public static partial class Game
         }
         int chance = spell
             ? GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
+                + (MonsterOnLowLife(golem.Monster) ? effects[Stat.SpellBlockPctWhileOnLowLife] : 0)
                 + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
                     ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
             : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
+                + (Math.Max(0, effects[Stat.Strength]) / 50) * effects[Stat.BlockChancePctPer50Strength]
                 + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
                     ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
         if (GolemBlocks.TryGetValue(golem, out var history)
@@ -194,7 +196,7 @@ public static partial class Game
     }
 
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
-        MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true)
+        MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
@@ -211,11 +213,7 @@ public static partial class Game
             && attack.Projectile is null;
         if (!attack.Spell && !attack.Secondary && !unwavering)
         {
-            int lowLifeEvasion = MonsterOnLowLife(m) ? effects[Stat.EvasionRatingPlusPctWhenOnLowLife] : 0;
-            int baseEvasion = (Monsters.BaseEvasion(m.Level) ?? 0) + effects[Stat.BaseEvasionRating];
-            double scaledEvasion = Math.Round(baseEvasion * (1 + (effects[Stat.EvasionRatingPlusPct] + (double)lowLifeEvasion) / 100));
-            int evasion = (int)Math.Max(0, scaledEvasion
-                * (1 + effects[Stat.GraceAuraEvasionRatingPlusPctFinal] / 100.0));
+            int evasion = GolemEvasion(m.Level, MonsterOnLowLife(m), key => effects[key]);
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
         }
@@ -224,8 +222,12 @@ public static partial class Game
         bool bypassByBlock = effects[Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked] != 0;
         bool glancing = effects[Stat.KeystoneGlancingBlows] != 0;
         uint shieldBeforeBlock = g.Shield;
+        long blockLuck = (long)effects[Stat.BaseBlockLuck]
+            + effects[attack.Spell ? Stat.SpellBlockLuck : Stat.AttackBlockLuck]
+            + effects[attack.Spell ? Stat.BaseSpellBlockLuck : Stat.BaseAttackBlockLuck];
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
-            && random.Next(100) < GolemBlockChance(player, g, attack.Spell, protective, now);
+            && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now),
+                blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
         if (blocked)
         {
             g.BlockedAt = now;
@@ -268,13 +270,16 @@ public static partial class Game
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
+        int CriticalReduction() => effects.NoExtraCriticalDamage ? 100
+            : ActorScale.Saturate((long)effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct]
+                - (source.Poisons.Stacks(now) > 0 ? effects[Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy] : 0));
         bool critical = false;
         int baseCrit = attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
             : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random, BoneFeederHitUnlucky(source, now) ? -1 : 0),
             m.Life, m.MaxLife, random, out critical,
-            selfCriticalReduction: effects.NoExtraCriticalDamage ? static () => 100 : null,
+            selfCriticalReduction: CriticalReduction,
             now: now, cannotCrit: effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
             additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
@@ -304,7 +309,9 @@ public static partial class Game
             + effects[Stat.ReflectDamageTakenPlusPct] + Player(Stat.MinionsReflectedDamageTakenPlusPct)
             + Player(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
             + Player(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct)) : 0;
-        double shock = effects[Stat.UnaffectedByShock] == 0 ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0;
+        bool unaffectedByShock = effects[Stat.UnaffectedByShock] != 0
+            || effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(g, now);
+        double shock = unaffectedByShock ? 0 : m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
         double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
             + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
         double taken = MinionFortificationHitFactor(player, g, now)
@@ -354,7 +361,9 @@ public static partial class Game
                     + (effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
                 if (!attack.Spell && !attack.Secondary)
-                    value = (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue);
+                    value = WardBreakEffects.RangedPhysical(
+                        (int)Math.Clamp((long)value + effects[Stat.PhysicalAttackDamageTakenPlus], 0, int.MaxValue),
+                        projectileContact, key => effects[key]);
             }
             else if (type == DamageType.Chaos && effects[Stat.BaseArmourAppliesToChaosDamage] != 0)
             {
@@ -495,7 +504,7 @@ public static partial class Game
             {
                 var sourceEffects = source.Effects;
                 var settings = MergeMonsterModAilments(attack.Ailments, source);
-                double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, effects.NoExtraCriticalDamage ? 100 : 0) : 1;
+                double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction()) : 1;
                 GolemHostileAilmentsLocked(player, g, attacker, source, rolled, critical, !attack.Spell && !attack.Secondary, now,
                     settings, (100 - prevented) / 100d, multiplier);
                 if (!attack.Secondary && mitigated.MinTotal > 0)
@@ -600,6 +609,15 @@ public static partial class Game
         };
     }
 
+    static int GolemEvasion(int level, bool onLowLife, Func<uint, int> get)
+    {
+        int lowLife = onLowLife ? get(Stat.EvasionRatingPlusPctWhenOnLowLife) : 0;
+        int onslaught = get(Stat.CurrentlyHasOnslaught) != 0 ? get(Stat.EvasionRatingPlusPctWhileOnslaughtIsActive) : 0;
+        int basis = (Monsters.BaseEvasion(level) ?? 0) + get(Stat.BaseEvasionRating);
+        double scaled = Math.Round(basis * (1 + (get(Stat.EvasionRatingPlusPct) + (double)lowLife + onslaught) / 100));
+        return (int)Math.Max(0, scaled * (1 + get(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0));
+    }
+
     static double GolemArmour(GolemState.Golem minion, double now)
     {
         var effects = minion.Monster.Effects;
@@ -608,7 +626,8 @@ public static partial class Game
             + (minion.Definition.IsGolem ? GolemStat(minion.Player, Stat.GolemPhysicalDamageReductionRating) : 0)
             + effects[Stat.BasePhysicalDamageReductionRating]
             + (minion.Monster.Walk.Moving(now) ? 0 : effects[Stat.ArmourWhileStationary]))
-            * Math.Max(0, 1 + effects[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)
+            * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct]
+                + (minion.Shield <= 0 ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
             * Math.Max(0, 1 + effects[Stat.BasaltFlaskArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.ArmourPlusPctFinalFromSeismicCryBuff] / 100.0);

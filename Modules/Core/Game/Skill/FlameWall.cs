@@ -63,11 +63,11 @@ public static partial class Game
                 Burn(Stat.SecondaryBaseFireDamageToDealPerMinute, secondaryDuration), addedFire);
         }
 
-        internal void ReleaseFlameWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
-            IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) target, double more)
+        public void ReleaseFlameWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) target, double more, uint limitSource = 0)
         {
             if (CaptureFlameWall(effect, own, caster) is { } pattern)
-                ReleaseFlameWall(actor, Player.Id, pattern, from, target, more);
+                ReleaseFlameWall(actor, limitSource == 0 ? Player.Id : limitSource, pattern, from, target, more);
         }
 
         long ReleaseFlameWall(uint actor, uint capacityOwner, FlameWallPattern pattern,

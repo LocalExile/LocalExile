@@ -139,7 +139,7 @@ public readonly record struct TargetStateSnapshot(
             CurseCount: curseCount)
         {
             Abyssal = Game.IsAbyssalMonster(target),
-            ImpaleStacks = target.Impale.Stacks,
+            ImpaleStacks = target.Impale.LiveStacks(now),
             MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
             ShockMagnitude = shockMagnitude,
         };
