@@ -333,7 +333,11 @@ public static class InstanceVillage
     public sealed record PayMapperRansomCommand() : VillageCommand(ClientOp.PayMapperRansom);
     public sealed record AbandonKidnappedMappersCommand() : VillageCommand(ClientOp.AbandonKidnappedMappers);
     public sealed record OpenRewardInventoryCommand(byte SourceKind, byte SlotIndex) : VillageCommand(ClientOp.OpenRewardInventory);
-    public sealed record TakeRewardCtrlClickCommand(uint ItemId, uint FlagsOrTab, uint Extra) : VillageCommand(ClientOp.TakeRewardCtrlClick);
+    public sealed record TakeRewardCtrlClickCommand(uint PageIndex, uint ItemId, uint Extra) : VillageCommand(ClientOp.TakeRewardCtrlClick)
+    {
+        // Keep the original second-word accessor (including its init setter) for compiled mods.
+        public uint FlagsOrTab { get => ItemId; init => ItemId = value; }
+    }
     public sealed record TakeRewardToSlotCommand(uint U8Param, uint ItemId, uint DstInventoryId, uint X, uint Y, uint Extra) : VillageCommand(ClientOp.TakeRewardToSlot);
     public sealed record TakeRewardAndSocketCommand(uint Tab, uint OfferItemId, uint DstInventoryId, uint TargetItemId, uint SocketIndex) : VillageCommand(ClientOp.TakeRewardAndSocket);
     public sealed record TakeAllRewardsCommand(uint BaseItemTypeHash32) : VillageCommand(ClientOp.TakeAllRewards);
@@ -396,9 +400,9 @@ public static class InstanceVillage
                 command = new OpenRewardInventoryCommand(args[0], args[1]); return true;
             case ClientOp.TakeRewardCtrlClick when args.Length >= 12:
                 command = new TakeRewardCtrlClickCommand(
-                    BinaryPrimitives.ReadUInt32LittleEndian(args),
-                    BinaryPrimitives.ReadUInt32LittleEndian(args[4..]),
-                    BinaryPrimitives.ReadUInt32LittleEndian(args[8..])); return true;
+                    PageIndex: BinaryPrimitives.ReadUInt32LittleEndian(args),
+                    ItemId: BinaryPrimitives.ReadUInt32LittleEndian(args[4..]),
+                    Extra: BinaryPrimitives.ReadUInt32LittleEndian(args[8..])); return true;
             case ClientOp.TakeRewardToSlot when args.Length >= 24:
                 command = new TakeRewardToSlotCommand(
                     BinaryPrimitives.ReadUInt32LittleEndian(args),
