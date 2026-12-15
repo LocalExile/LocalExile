@@ -100,8 +100,23 @@ public sealed partial class AccountStash
         // A Breach page (AccountStash.Breach): its grid is not in the client data; 12 × 8 fills the panel's frame (run
         // 20261208-142814: a 12 × 12 grid ran four rows past it), ESTIMATED.
         public (byte W, byte H) Grid => Saved is { Type: StashRules.Breach, UniqueCategory: not 0 } ? ((byte)12, (byte)8)
-            : Types.TryGetValue(Saved.Type, out var t) ? (t.Width, t.Height) : ((byte)12, (byte)12);
+            : GridOf(Saved.Type);
     }
+
+    /// <summary>A tab type's grid: its <see cref="Types"/> size, as <see cref="GameEvents.StashTabGrid"/>'s subscribers
+    /// change it (kept until a subscriber is added or removed: the grid is read for every cell a search tries).</summary>
+    public static (byte Width, byte Height) GridOf(byte type)
+    {
+        var grid = Types.TryGetValue(type, out var t) ? (t.Width, t.Height) : ((byte)12, (byte)12);
+        if (!GameEvents.StashTabGrid.Any) return grid;
+        long revision = GameEvents.StashTabGrid.Revision;
+        var cache = Volatile.Read(ref _grids);
+        if (cache.Revision != revision) Volatile.Write(ref _grids, cache = new(revision, new()));
+        return cache.Sizes.GetOrAdd(type, static (type, grid) => GameEvents.WithStashTabGrid(type, grid), grid);
+    }
+
+    sealed record GridCache(long Revision, ConcurrentDictionary<byte, (byte Width, byte Height)> Sizes);
+    static GridCache _grids = new(-1, new());
 
     static readonly ConcurrentDictionary<string, AccountStash> ByAccount = new(StringComparer.OrdinalIgnoreCase);
     static readonly JsonSerializerOptions Opts = CharacterSaves.Opts;

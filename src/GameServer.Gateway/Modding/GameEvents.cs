@@ -1355,6 +1355,24 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, string?, ushort, (int X, int Y), Func<bool>, bool?>> SkillCast = new();
     /// <summary>A currency used; true when it was this module's.</summary>
     public static readonly GameEvent<Func<Player, byte, InventoryItem, ItemCatalog.BaseType, Task<bool>>> ItemUse = new();
+    /// <summary>How many of an item type one cell of a slotted stash tab holds (the currency, essence, fragment, delve,
+    /// blight, delirium, ultimatum… tabs): the StashType row, the item type's HASH32 and the limit so far
+    /// (CurrencyItems.CurrencyTab_StackSize, else <see cref="StashRules.SlotStack"/>). A subscriber returns the limit it
+    /// wants, at most 65,535 (the item's stack size is a u16 on the wire). A stash belongs to an account, not a
+    /// connection: every subscriber runs, whatever its leagues. Stacks saved above a lowered limit stay as they are.
+    /// It may run while the stash is locked, so a subscriber only computes the limit.</summary>
+    public static readonly GameEvent<Func<byte, uint, ushort, ushort>> StashStackLimit = new();
+    /// <summary>A stash tab type's grid: the StashType row and its size so far (<see cref="AccountStash.Types"/>). The
+    /// client is sent the grid with the tab (S→C 0xc0), and an item outside it is moved to a normal tab when the stash
+    /// loads. Only for tabs without a slot per item type (the Flask and Gem tabs): a slotted tab's slots are cells of its
+    /// grid. Every subscriber runs, whatever its leagues; a change applies from the next time a tab's grid is read.
+    /// It may run while the stash is locked, so a subscriber only computes the grid.</summary>
+    public static readonly GameEvent<Func<byte, (byte Width, byte Height), (byte Width, byte Height)>> StashTabGrid = new();
+    /// <summary>Tabs a Ctrl + click deposit tries first for an item, before the tab the client chose: the affinity tab it
+    /// named (C→S 0xe1) or the tab shown (0xe0). The player, the stash it goes into and the item; a subscriber returns the
+    /// tabs, each with the StashTabAffinityId row it matched (the client is told it in S→C 0xd5), or null for none. The
+    /// tabs of every subscriber are tried in turn; one without room is passed over, and the client's choice comes last.</summary>
+    public static readonly GameEvent<Func<Player, AccountStash, Item, IReadOnlyList<(int Tab, byte Affinity)>?>> StashDepositTabs = new();
     /// <summary>A warcry with open_nearby_chests_on_warcry went off: a module opens its chests within the radius (cells).</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), int, Task>> ChestsOpened = new();
     /// <summary>A player's skill hit or projectile landed at a point: the breakables (barrels, pots, urns) within the
@@ -1628,6 +1646,20 @@ public static class GameEvents
     {
         foreach (var run in PlayerStatSources.For(player)) sources = run(player, sources);
         return sources;
+    }
+
+    /// <summary>A slotted stash tab's stack limit after <see cref="StashStackLimit"/>'s subscribers, at least 1.</summary>
+    public static ushort WithStashStackLimit(byte tabType, uint itemType, ushort limit)
+    {
+        foreach (var subscriber in StashStackLimit.Snapshot) limit = subscriber.Run(tabType, itemType, limit);
+        return Math.Max((ushort)1, limit);
+    }
+
+    /// <summary>A stash tab type's grid after <see cref="StashTabGrid"/>'s subscribers, at least 1 × 1.</summary>
+    public static (byte Width, byte Height) WithStashTabGrid(byte tabType, (byte Width, byte Height) grid)
+    {
+        foreach (var subscriber in StashTabGrid.Snapshot) grid = subscriber.Run(tabType, grid);
+        return (Math.Max((byte)1, grid.Width), Math.Max((byte)1, grid.Height));
     }
 
     public static DamagePacket WithAttackHit(DamagePacket hit, Func<uint, int> get)
@@ -2379,6 +2411,19 @@ public static class GameEvents
                 return answer;
         }
         return "";
+    }
+
+    /// <summary>The tabs <see cref="StashDepositTabs"/>'s subscribers put first for this deposit, in order.</summary>
+    public static IReadOnlyList<(int Tab, byte Affinity)> DepositTabsFor(Player player, AccountStash stash, Item item)
+    {
+        List<(int Tab, byte Affinity)>? tabs = null;
+        foreach (var (owner, run) in StashDepositTabs.Subscribers(player))
+        {
+            IReadOnlyList<(int Tab, byte Affinity)>? some = null;
+            if (GameEventOwners.Guard(owner, nameof(StashDepositTabs), () => some = run(player, stash, item)) && some is { Count: > 0 })
+                (tabs ??= []).AddRange(some);
+        }
+        return tabs ?? [];
     }
 
     public static bool CanManageGuildStash(Player player)

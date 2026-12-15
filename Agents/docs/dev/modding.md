@@ -252,6 +252,8 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `ChestDrops` | a chest, strongbox, or corrupted strongbox finishes rolling drops, before stacking and ground publication | add, edit, or remove `ItemDrops.Drop` entries in the list |
 | `InstancePacks` | before the instance draws its map pool | return changed packs, including for empty combat areas |
 | `Gambles` | a gamble window as it opens (an NPC whose shop is the black market, window kind 10), with `CharacterLevel` and `PriceLevel` | `Offers` (add, remove or reprice offers) |
+| `StashStackLimit`, `StashTabGrid` | a slotted stash tab's stack limit, or a tab type's grid, is read (every subscriber, whatever its leagues) | the most one cell holds (up to 65,535), or the grid's width and height |
+| `StashDepositTabs` | an item is Ctrl + clicked into the stash | tabs to try before the one the client chose |
 | `FeatureFilled` | asked with an `ExtraTerrainFeatures` row's Id when a map links that row's sub-area to it (the Sacred Grove) | `true`: this owner fills it; without one the gates into it are not shown |
 | `InventorySlot` | each of the player's inventories as it is registered with the client on entering an area (S→C 0xc0) | another kind or flags for the row; the first answer wins |
 | `InventoryRefusal`, `InventoryPlacementRefusal` | the held item about to go into an inventory row (C→S 0x2a, 0x4a); `InventoryPlacementRefusal` also carries `Replaced`, the single item swapped onto the cursor if any | a reason refuses it; the first one wins |
