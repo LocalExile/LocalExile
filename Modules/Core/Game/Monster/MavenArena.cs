@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using static Game;
 
@@ -8,10 +9,62 @@ sealed class MavenArena
     const string Middle = "Metadata/MiscellaneousObjects/ArenaMiddle";
     const string Surrogate = "Metadata/MiscellaneousObjects/SpecificLootSurrogate";
     const string Platform = "Metadata/Terrain/EndGame/MapAtlasMaven/Objects/MavenPlatform_";
+    const string StateKey = "MavenArena.state";
     static readonly RuleTable<InstanceState, MavenArena> Arenas = new();
 
-    internal static MavenArena? Of(Player player) =>
-        player.Layout.Id == MavenNucleus.Area && Arenas.TryGetValue(player.Instance, out var arena) ? arena : null;
+    sealed record PersistedState(uint Middle, uint[] Rings, int BodyX, int BodyY, int CentreX, int CentreY,
+        int Round, bool Memory, bool Exposed, bool Emerged, bool Finished);
+
+    internal static MavenArena? Of(Player player)
+    {
+        if (player.Layout.Id != MavenNucleus.Area) return null;
+        if (Arenas.TryGetValue(player.Instance, out var arena)) return arena;
+        return TryRehydrate(player);
+    }
+
+    static MavenArena? TryRehydrate(Player player)
+    {
+        if (!player.Instance.ContentState.TryGetValue(StateKey, out var raw)) return null;
+        PersistedState? saved;
+        try { saved = JsonSerializer.Deserialize<PersistedState>(raw); }
+        catch { return null; }
+        if (saved is null || saved.Rings is not { Length: 3 }) return null;
+        var restored = new MavenArena
+        {
+            middle = saved.Middle,
+            bodySpawn = (saved.BodyX, saved.BodyY),
+            Centre = (saved.CentreX, saved.CentreY),
+            Round = saved.Round,
+            Memory = saved.Memory,
+            Exposed = saved.Exposed,
+            emerged = saved.Emerged,
+            finished = saved.Finished,
+        };
+        Array.Copy(saved.Rings, restored.rings, 3);
+        foreach (var m in player.Area.Monsters.Values)
+        {
+            if (m.Variety?.Id == MavenNucleus.Nucleus) restored.brain = m;
+            else if (m.Variety?.Id == MavenNucleus.Maven && (!m.Dead || restored.body is null)) restored.body = m;
+        }
+        return Arenas.GetValue(player.Instance, _ => restored);
+    }
+
+    void Persist(InstanceState instance) => instance.ContentState[StateKey] = JsonSerializer.Serialize(
+        new PersistedState(middle, [.. rings], bodySpawn.X, bodySpawn.Y, Centre.X, Centre.Y,
+            Round, Memory, Exposed, emerged, finished));
+
+    internal static void CleanupOnUnload()
+    {
+        foreach (var (instance, arena) in Arenas)
+        {
+            if (arena.adds.Count == 0) continue;
+            var ids = arena.adds.ToArray();
+            arena.adds.Clear();
+            var area = instance.World.Area;
+            if (area.Driven && !area.Owned) area.Defer(_ => CampaignBossHelpers.RetireMonsters(area, instance.World, ids));
+            else CampaignBossHelpers.RetireMonsters(area, instance.World, ids);
+        }
+    }
 
     readonly uint[] rings = new uint[3];
     readonly HashSet<uint> adds = [];
@@ -68,7 +121,7 @@ sealed class MavenArena
             string[] components = i == 2 ? ["Positioned", "BaseEvents", "Animated", "StateMachine"]
                 : ["Positioned", "BaseEvents", "Animated", "StateMachine", "TriggerableBlockage"];
             arena.rings[i] = await Create(player, Platform + (i + 1),
-                new(x + 1, y + 1, components, Blocked: i == 0) { StateMachine = new([0], 0) });
+                new(x + 1, y + 1, components, Blocked: false) { StateMachine = new([0], 0) });
         }
 
         await arena.SpawnBody(player, level);
@@ -82,6 +135,7 @@ sealed class MavenArena
                 m.EntranceGrace = true;
                 m.RestoreAtEntry = true;
             });
+        arena.Persist(player.Instance);
         if (arena.body is { } maven)
             await arena.SpawnRing(player, maven, MavenNucleus.Phase1Orbs, spawn, MavenNucleus.Phase1Radius);
     }
@@ -112,7 +166,11 @@ sealed class MavenArena
         await SpawnMonster(player, Monsters.Find(MavenNucleus.Maven)!, level, MonsterRarity.Unique, bodySpawn.X, bodySpawn.Y,
             alone: false, unrisen: false, shape: o => o with
             {
-                StateMachine = o.StateMachine?.Set("zoom", 1).Set("pre_emerge_fx", 0).Set("recreating", Memory ? 1 : 0),
+                // Round 0 keeps 3.29 TheCollector's 7-state defaults (zoom=0, pre_emerge_fx=1, recreating=0);
+                // only recreated bodies during memory rounds set zoom=1, pre_emerge_fx=0, recreating=1.
+                StateMachine = Memory
+                    ? o.StateMachine?.Set("zoom", 1).Set("pre_emerge_fx", 0).Set("recreating", 1)
+                    : o.StateMachine,
                 Variables = [EntityVariable.Entity(0xb350ac3a, flags: 1, middle)],
             },
             owned: (_, m) =>
@@ -131,6 +189,7 @@ sealed class MavenArena
         if (brain.Dead || brain.Life == 0)
         {
             finished = true;
+            Persist(player.Instance);
             await ClearRing(player);
             await Platforms(player, false, false);
             return;
@@ -139,12 +198,14 @@ sealed class MavenArena
         {
             if (brain.Asleep || !player.AiEnabled || CampaignBossHelpers.NearestLivingTarget(player, Centre, now) is null) return;
             emerged = true;
+            Persist(player.Instance);
             await SetMonsterStateAsync(player, id, brain, "emerged", 1);
             await Platforms(player, true, false);
         }
         if (Exposed || (!body.Dead && body.Life > 0)) return;
 
         Exposed = true;
+        Persist(player.Instance);
         brain.LifePhases?.Finish();
         var to = CampaignBossHelpers.WalkableNear(player, (Centre.X + 1, Centre.Y + 1));
         brain.Walk.Teleport(to.X, to.Y, now);
@@ -171,12 +232,14 @@ sealed class MavenArena
         await Platforms(player, true, false);
         await ClearRing(player);
         await SpawnBody(player, nucleus.Level);
+        Persist(player.Instance);
     }
 
     internal async Task FinishMemory(Player player, SpawnedMonster maven)
     {
         if (body != maven) return;
         Memory = false;
+        Persist(player.Instance);
         maven.EntranceGrace = false;
         await SetMonsterStateAsync(player, maven.ObjectId, maven,
             [("recreating", 0), ("boss_life_bar", 1), ("global_first_aggro", 1)]);
@@ -188,7 +251,9 @@ sealed class MavenArena
         {
             uint id = rings[i];
             await SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 3, new([field ? 1 : 0], 0)), null);
-            if (i < 2) await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, i == 0 ? !outer && field : outer), null);
+            // Retail polarity: MavenPlatform_1 (i=0) blocks only when outer/brain-exposed (outer=true);
+            // MavenPlatform_2 (i=1) blocks during forcefield body phase (!outer && field).
+            if (i < 2) await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, i == 0 ? outer : !outer && field), null);
         }
     }
 }

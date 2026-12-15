@@ -125,6 +125,8 @@ static class HunterCitadel
             if (blocker != 0) ArenaBarriers.Retire([blocker]);
             ArenaHazards.RetireObjects(world.Area, [.. new[] { blocker, pit, table }.Where(id => id != 0)]);
             CampaignBossHelpers.RetireMonsters(world.Area, world, extras);
+            if (human is not null)
+                CampaignBossHelpers.RetireMonsters(world.Area, world, [human.ObjectId]);
             if (boss is not null && boss.ScriptHeld)
                 CampaignBossHelpers.RetireMonsters(world.Area, world, [boss.ObjectId]);
             extras.Clear();
@@ -259,12 +261,11 @@ static class HunterCitadel
             if (await SpawnMonster(player, Monsters.Find(Hunter)!, level, MonsterRarity.Unique, spawn.X, spawn.Y,
                 scripted: true, nonBlocking: true, alone: false, unrisen: false,
                 shape: o => o with { StateMachine = o.StateMachine?.Set("encounter", 5).Set("intro", 1) },
-                owned: (id, m) =>
+                owned: (_, m) =>
                 {
                     human = m;
                     Hold(m);
                     m.NoRewards = m.ExcludedFromRemaining = true;
-                    extras.Add(id);
                 }) == 0) return false;
             if (await SpawnMonster(player, Monsters.Find(Apparition)!, level, MonsterRarity.Unique, spawn.X, spawn.Y,
                 alone: false, unrisen: false, shape: o => o with { StateMachine = o.StateMachine?.Set("visible", 0) },
@@ -360,6 +361,9 @@ static class HunterCitadel
             await SendWorldRecord(player, blocker, InstanceEntities.TransitionableUpdate(blocker, 3, 1), null);
             await SendWorldRemoval(player, blocker);
             await SetMonsterStateAsync(player, human.ObjectId, human, "visible", 1);
+            human.Life = 0;
+            if (player.Instance.World.MonsterOrigins.TryGetValue(human.ObjectId, out var origin))
+                player.Instance.World.MonsterOrigins[human.ObjectId] = origin with { Object = origin.Object with { Life = 0 } };
             await SendWorldRecord(player, human.ObjectId, InstanceProtocol.LifeUpdate(human.ObjectId, 0), null);
             await CampaignBossHelpers.RetireMonsters(player, extras);
         }

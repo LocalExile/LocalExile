@@ -15,6 +15,7 @@ public static class DaressoKaomEncounters
     public const string DaressosDream = "1_4_5_1";
     public const string GrandArena = "1_4_5_2";
     internal const string Colosseum = "MapWorldsColosseum";
+    internal const string AtlasColosseum = "MapAtlasColosseum";
     const string MapDaresso = "Metadata/Monsters/Daresso/DaressoMapBoss";
     const string Part2 = "Metadata/Monsters/Daresso/Daresso_Part2.ao";
     const string Part3 = "Metadata/Monsters/Daresso/Daresso_Part3.ao";

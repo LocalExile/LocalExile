@@ -44,6 +44,8 @@ public static partial class Game
         }
 
         // The Writ controls emergence. Standalone invitation copies have no arena to wake them.
+        public static StateMachineData? StartStates(MonsterCatalog.Variety variety) => StartStates(variety, string.Empty);
+
         public static StateMachineData? StartStates(MonsterCatalog.Variety variety, string area) =>
             variety.Id == Nucleus ? variety.StateMachine?.Set("emerged", area == Area ? 0 : 1) : null;
 

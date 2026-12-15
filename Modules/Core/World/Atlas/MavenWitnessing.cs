@@ -1190,12 +1190,14 @@ public static class MavenWitnessing
             if (elapsed >= Ramp)
                 return MavenBossRingStatePacket((byte)(spinning ? 1 : 0), (float)At(Ramp).Angle, (float)end, 0, (float)(elapsed - Ramp));
 
-            // A join in a five-second transition: match the current and final angles with constant speed.
-            // The client switches states 2/3 to 1/0 at t=5 (141731710).
-            var (position, velocity) = At(elapsed);
-            double mean = (velocity + end) / 2;
-            return MavenBossRingStatePacket((byte)(spinning ? 2 : 3), (float)(position - mean * elapsed),
-                (float)mean, 0, (float)elapsed);
+            // A join in a five-second transition: solve the constant angular speed whose line hits both the
+            // exact unwrapped current angle at t=elapsed and final angle at t=Ramp (client switches at t=5, 141731710).
+            var (_, velocity) = At(elapsed);
+            double currentAngle = angle + (speed + velocity) * elapsed / 2;
+            double finalAngle = angle + (speed + end) * Ramp / 2;
+            double w = (finalAngle - currentAngle) / (Ramp - elapsed);
+            double theta0 = (currentAngle - w * elapsed) % Math.Tau;
+            return MavenBossRingStatePacket((byte)(spinning ? 2 : 3), (float)theta0, (float)w, 0, (float)elapsed);
         }
     }
 
