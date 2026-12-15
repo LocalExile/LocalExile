@@ -301,6 +301,12 @@ public static partial class Game
                 Add(Stat.VirulentArrowAdditionalSporesAtMaxStages, raw.GetValueOrDefault(Stat.VirulentArrowAdditionalSporesAtMaxStages));
                 Add(Stat.VirulentArrowChanceToPoisonPctPerStage, raw.GetValueOrDefault(Stat.VirulentArrowChanceToPoisonPctPerStage));
             }
+            if (Read(Stat.ScorchOnCriticalStrikeWithFireSkills) != 0 && skills.HasType(effect, "Fire"))
+                own[Stat.ScorchOnCriticalStrike] = 1;
+            if (Read(Stat.FrostburnOnCriticalStrikeWithColdSkills) != 0 && skills.HasType(effect, "Cold"))
+                own[Stat.FrostburnOnCriticalStrike] = 1;
+            if (Read(Stat.SapOnCriticalStrikeWithLightningSkills) != 0 && skills.HasType(effect, "Lightning"))
+                own[Stat.SapOnCriticalStrike] = 1;
             if (Read(Stat.ArcanistBrandUnnerveOnHit) != 0 && skills.IsSpell(effect)
                 && supports.Any(s => s.Effect.Id == ArcanistBrandSupportEffect))
                 Add(Stat.ChanceToUnnerveOnHitWithSpellsPct, 100);
