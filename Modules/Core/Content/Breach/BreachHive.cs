@@ -1448,7 +1448,8 @@ public sealed class BreachHive
             }
             foreach (uint targetId in removedTargets)
             {
-                hive.AuraShown.Remove((viewer.Id, targetId));
+                bool wasShown = hive.AuraShown.Remove((viewer.Id, targetId));
+                if (!wasShown && !memberIds.Contains(targetId)) continue;
                 await SendPrivateTask(viewer, targetId,
                     InstanceEntities.RemoveTask(targetId, BurningAuraTaskId),
                     $"0x02c5 BrequelDoodadBurningAura task removed from 0x{targetId:x}");

@@ -318,13 +318,10 @@ static class PortalsFeature
     // C→S 0x00d8, the map device window's Activate (21-hideouts.md §5): one map (its affixes and the scarabs/fragments)
     // or a MapDeviceRecipes set with no map. Then one item from each slot's stack is consumed, the area opens (the first
     // portal taken makes its instance) and its portals appear around the device, replacing any open before. Otherwise the chat says why.
-    internal static Task ActivateMapDevice(Player player, (ushort Target, byte Index) activate)
-    {
-        ClearMapDeviceWindow(player);
-        return ActivateDeviceSlots(player, PlayerInventories.MapDevice, ItemsOf(player).Items(PlayerInventories.MapDevice),
+    internal static Task ActivateMapDevice(Player player, (ushort Target, byte Index) activate) =>
+        ActivateDeviceSlots(player, PlayerInventories.MapDevice, ItemsOf(player).Items(PlayerInventories.MapDevice),
             activate.Target, activate.Index, $"0x00d8 activate the map device (target 0x{activate.Target:x4}, index {activate.Index})",
             allowCampaign: true);
-    }
 
     /// <summary>Returns a short label (e.g. <c>"Open: Incandescent Invitation"</c>) when the player is at a Map Device
     /// and has a standalone non-Atlas invitation, boss key, Reliquary Key, or fragment set sitting in its slots (including
@@ -475,6 +472,7 @@ static class PortalsFeature
     static async Task ActivateDeviceSlots(Player player,
         byte inventoryRow, IReadOnlyList<InventoryItem> slots, ushort target, byte bossOptionInput, string logHeader, bool allowCampaign)
     {
+        ClearMapDeviceWindow(player);
         var device = MapDeviceHere(player);
         var items = ItemsOf(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= {logHeader}: " +
