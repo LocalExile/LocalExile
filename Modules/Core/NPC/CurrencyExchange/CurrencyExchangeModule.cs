@@ -292,8 +292,8 @@ public sealed class CurrencyExchangeModule : IModule
 
     static Wire.Order ToWire(ExchangeOrder o, ExchangeMarket? market)
     {
-        // A completed order stays claimable in the book. Its first withdrawal changes only the window's state.
-        var state = o.State == Wire.OrderState.Completed && o.ClaimWant < o.Bought ? Wire.OrderState.Removed : o.State;
+        // A completed order stays claimable in the book. Its first withdrawal (from either side) switches the row's wire state to Removed.
+        var state = o.State == Wire.OrderState.Completed && (o.Claimed || o.ClaimWant < o.Bought) ? Wire.OrderState.Removed : o.State;
         uint balance = state == Wire.OrderState.Completed ? o.GoldPaid : o.Remaining;
         var (give, get) = state == Wire.OrderState.Listed && market?.Trade(o.Have, o.Want) is { } quote
             ? quote : ((ushort)0, (ushort)0);

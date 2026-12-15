@@ -36,9 +36,11 @@ public static class InstanceCurrencyExchange
     public enum OrderState : byte { Listed = 0, Completed = 1, Cancelled = 3, Removed = 4 }
 
     /// <summary>An order as the window holds it. The counts of a side are in its item; a ratio is want : have.</summary>
-    public sealed record Order(uint Id, string League, uint Have, uint Want, uint HaveTotal, uint ClaimHave, uint ClaimWant, uint Balance,
+    public sealed record Order(uint Id, string League, uint Have, uint Want, uint HaveTotal, uint ClaimHave, uint ClaimWant, uint Remaining,
         ushort RatioHave, ushort RatioWant, ushort MarketHave, ushort MarketWant, OrderState State)
     {
+        /// <summary>Alias for <see cref="Remaining"/>: holds escrow while listed and the charged gold fee once completed.</summary>
+        public uint Balance => Remaining;
         public long PlacedAt { get; init; }
     }
 
