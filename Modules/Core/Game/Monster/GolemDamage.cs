@@ -173,7 +173,7 @@ public static partial class Game
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
         effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
 
-    static int GolemBlockChance(Player player, GolemState.Golem golem, bool spell, bool protective, double now, bool projectileContact = false)
+    static int GolemBlockChance(Player player, GolemState.Golem golem, bool spell, bool protective, double now, bool projectileContact = false, SpawnedMonster? attacker = null)
     {
         var effects = golem.Monster.Effects;
         if (!spell && effects[Stat.CannotBlockAttacks] != 0) return 0;
@@ -191,6 +191,7 @@ public static partial class Game
                     ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
             : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
                 + (projectileContact ? effects[Stat.AdditionalBlockChanceAgainstProjectilesPct] : 0)
+                + (attacker?.Curses.HasActive(now) == true ? effects[Stat.BlockChancePctVsCursedEnemies] : 0)
                 + (Math.Max(0, effects[Stat.Strength]) / 50) * effects[Stat.BlockChancePctPer50Strength]
                 + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
                     ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
@@ -234,7 +235,7 @@ public static partial class Game
             + effects[attack.Spell ? Stat.SpellBlockLuck : Stat.AttackBlockLuck]
             + effects[attack.Spell ? Stat.BaseSpellBlockLuck : Stat.BaseAttackBlockLuck];
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
-            && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now, projectileContact),
+            && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now, projectileContact, source),
                 blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
         if (blocked)
         {
