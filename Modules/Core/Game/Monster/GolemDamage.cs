@@ -594,7 +594,11 @@ public static partial class Game
                 angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, g.Id, m, WorldId: attacker));
         player.Minions.OutputQueue.Add(new([], "golem takes damage", g.Id, m, PlayerMinions.OutputKind.Life));
         if (meleeThornsContact)
-            ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
+        {
+            int reflectPct = Math.Max(0, effects[Stat.MeleePhysicalDamageTakenPctToDealToAttacker]);
+            int reflected = ActorScale.Saturate((long)mitigated[DamageType.Physical].Min * reflectPct / 100);
+            ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true, reflectedPhysical: reflected);
+        }
         if (m.Life == 0)
         {
             if (source.Hostile && g.Definition.Id == MistyReflectionEffect) MistyReflectionKilled(player, g, now);
