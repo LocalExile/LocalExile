@@ -134,8 +134,13 @@ public static class SupportedAttackDamage
         if (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw")
             || WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Dagger") || weapon.ItemClass == "Rune Dagger")
             increased += get(Stat.ProjectileAttackDamagePlusPctWithClawOrDagger);
-        return increased == 0 ? get : name => name == Stat.ProjectileDamagePlusPct
-            ? ActorScale.Saturate(get(name) + increased) : get(name);
+        int unarmedPhysical = WeaponAttributeDamage.Armed(weapon) ? 0 : get(Stat.UnarmedMeleePhysicalDamagePlusPct);
+        return increased == 0 && unarmedPhysical == 0 ? get : name => name switch
+        {
+            Stat.ProjectileDamagePlusPct => ActorScale.Saturate(get(name) + increased),
+            Stat.MeleePhysicalDamagePlusPct => ActorScale.Saturate((long)get(name) + unarmedPhysical),
+            _ => get(name),
+        };
     }
 
     /// <summary>The weapon's own damage (its local packet, or its base physical plus any local added components a
