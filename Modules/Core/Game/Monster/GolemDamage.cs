@@ -241,6 +241,10 @@ public static partial class Game
         if (blocked)
         {
             g.BlockedAt = now;
+            if (effects[Stat.PermanentlyIntimidateEnemyOnBlock] != 0
+                && source is { Hostile: true, Dead: false, Life: > 0 }
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+                ApplyIntimidateLocked(source, now, double.PositiveInfinity, effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
             if (GolemTracksBlockTypes(effects))
             {
                 var history = GolemBlocks.GetOrCreateValue(g);
