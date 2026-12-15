@@ -390,6 +390,11 @@ public static partial class Game
         {
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
+            if (golem.Definition.Kind == ArbalistFamily)
+            {
+                GolemAdd(values, Stat.AttackSpeedPlusPct, GolemStat(golem.Own, Stat.SummonArbalistAttackSpeedPlusPct));
+                GolemAdd(values, Stat.NumberOfAdditionalProjectiles, GolemStat(golem.Own, Stat.SummonArbalistNumberOfAdditionalProjectiles));
+            }
             if (golem.Definition.Kind == "Spectre")
             {
                 GolemAdd(values, Stat.CriticalStrikeChancePlusPct, Get(Stat.SpectresCriticalStrikeChancePlusPct));

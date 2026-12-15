@@ -1001,7 +1001,7 @@ public static partial class Game
             ? FreshMeatSeconds(gem.Stats, SummonDuration(player, definition, gem)) : 0;
         var fighter = new GolemState.Golem(0, null!, native, source,
             definition.Family == "Spectre" ? gemSource : null)
-        { GemLevel = gem.Level, Quality = gem.Quality, Own = new(gem.Stats), Player = new(playerStats), Limit = limit,
+        { GemLevel = gem.Level, Quality = gem.Quality, Own = SummonOwnStats(player, definition.Family, gem), Player = new(playerStats), Limit = limit,
             SummonedAt = replacement?.SummonedAt ?? reformingSpectre?.SummonedAt ?? AreaTime(player),
             RestoredInArea = replacement?.Old.RestoredInArea ?? reformingSpectre?.RestoredInArea ?? arrival,
             FreshMeatUntil = replacingOld?.FreshMeatUntil ?? (freshMeat > 0 ? AreaTime(player) + freshMeat : 0),
@@ -1726,7 +1726,8 @@ public static partial class Game
                         fighter.Monster.Walk.Position(now)));
                     continue;
                 }
-                fighter.Own = new(gem.Stats); fighter.GemLevel = gem.Level; fighter.Quality = gem.Quality;
+                fighter.Own = SummonOwnStats(player, fighter.Definition.Kind, gem);
+                fighter.GemLevel = gem.Level; fighter.Quality = gem.Quality;
                 ApplyMinionRadiantFaith(player, fighter, now);
                 RefreshGolemLocked(player, fighter, playerStats, now);
                 PresentPhantasmalMightLocked(player, fighter, playerStats, now);
