@@ -122,10 +122,12 @@ public sealed class AreaDelta(GameArea area)
             lock (viewers) snapshot = viewers.TryGetValue(record.Entity, out var all) ? all.ToArray() : null;
             if (snapshot is not null)
             {
-                foreach (var viewer in snapshot) Add(record with { Only = viewer, Except = null });
+                foreach (var viewer in snapshot)
+                    if (record.For(viewer)) Add(record with { Only = viewer, Except = null });
                 return;
             }
         }
+        bool stillViewed = false;
         if (record.Kind == Kind.Remove && record.Only is { } gone)
         {
             lock (viewers)
@@ -133,6 +135,7 @@ public sealed class AreaDelta(GameArea area)
                 {
                     left.Remove(gone);
                     if (left.Count == 0) viewers.Remove(record.Entity);
+                    else stillViewed = true;
                 }
         }
         area.Objects.Written(record);
@@ -144,7 +147,11 @@ public sealed class AreaDelta(GameArea area)
         // An object removed takes its components with it (its id may come back as another object).
         else if (record.Kind == Kind.Remove)
         {
-            area.Buffs.Removed(record.Entity); area.Stats.Removed(record.Entity); area.Life.Removed(record.Entity);
+            // Private quest views can share a fixed id. Only the last removal retires its components.
+            if (!stillViewed)
+            {
+                area.Buffs.Removed(record.Entity); area.Stats.Removed(record.Entity); area.Life.Removed(record.Entity);
+            }
             // A removal in the same frame as the object's create waits for the next frame so it never precedes
             // or drops below any AfterBirth/World records held for that frame (matching WorldOutput).
             if (HoldForCreate(record)) return;
