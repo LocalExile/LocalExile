@@ -393,14 +393,14 @@ public static partial class Game
             int pct = (int)Math.Clamp(Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
             if (pct <= 0) continue;
             var hinders = monster.WitherHinders ??= [];
-            double until = now + HinderSeconds;
+            double until = now + HinderSeconds / monster.RecipientDebuffRate;
             int same = hinders.FindIndex(h => h.Pct == pct);
             if (same < 0) hinders.Add((until, pct));
             else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
             if (regeneration < 0)
                 HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
             if (chaosTaken > 0)
-                RecordHinderChaosTakenLocked(monster, now, HinderSeconds, chaosTaken);
+                RecordHinderChaosTakenLocked(monster, now, until - now, chaosTaken);
             monster.PresentationChanged?.Invoke();
         }
     }

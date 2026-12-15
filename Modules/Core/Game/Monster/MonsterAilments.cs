@@ -816,7 +816,7 @@ public static partial class Game
             if (maximum > 0 && (charges.Effective(ChargeType.Endurance) >= maximum
                 || ChargeScaling.CountsAsMaximum(ChargeType.Endurance, playerStats.GetValueOrDefault))
                 && RandomRolls.Chance(intimidateChance, 100, random))
-                ApplyIntimidateLocked(m, now, now + 4, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), playerStats.GetValueOrDefault);
+                ApplyIntimidateLocked(m, now, now + HitDebuffSeconds / m.RecipientDebuffRate, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), playerStats.GetValueOrDefault);
         }
         if (owned && !spell && m.Hostile && skill is not null
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
@@ -854,20 +854,23 @@ public static partial class Game
             + Skill(Stat.ChanceToSapPctVsEnemiesInChillingAreas);
         long coldSnapSap = (long)Player(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas)
             + Skill(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas);
+        bool allColdSkillDamageCanSap = Player(Stat.CreepingFrostColdSnapAllDamageCanSap) != 0
+            || Skill(Stat.CreepingFrostColdSnapAllDamageCanSap) != 0;
+        if (allColdSkillDamageCanSap || coldSnapSap != 0)
+        {
+            int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
+            string? id = effect >= 0 ? SkillsFor(player).EffectId(effect) : null;
+            if (!IsColdSnap(id) && !IsCreepingFrost(id))
+            {
+                coldSnapSap = 0;
+                allColdSkillDamageCanSap = false;
+            }
+        }
         long extraSapChance = 0;
         if ((sapChilling != 0 || coldSnapSap != 0)
             && (ProjectileSession.OnChillingDamageGround(player.Area, m, now)
                 || InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, targetId)))
-        {
-            extraSapChance = sapChilling;
-            if (coldSnapSap != 0)
-            {
-                int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
-                if (effect >= 0 && SkillsFor(player).EffectId(effect) is { } effectId
-                    && (IsColdSnap(effectId) || IsCreepingFrost(effectId)))
-                    extraSapChance += coldSnapSap;
-            }
-        }
+            extraSapChance = sapChilling + coldSnapSap;
         HitSummonsOnHitLocked(player, m, skill, sourceSkill, now, random);
         if (playerHit) QueueLivingLightningLocked(player, targetId, m, sourceSkill, skill, mitigated, now);
         if (playerHit && !spell && !meleeSplashHit
@@ -1058,6 +1061,7 @@ public static partial class Game
             if (preCursed && name == Stat.VirtualFreezeDurationPlusPct)
                 value = ActorScale.Saturate((long)value + Player(Stat.FreezeDurationAgainstCursedEnemiesPlusPct)
                     + Skill(Stat.FreezeDurationAgainstCursedEnemiesPlusPct));
+            if (allColdSkillDamageCanSap && name == Stat.AllDamageCanSap) return 1;
             if (extraSapChance != 0 && name == Stat.ChanceToInflictSappedPct)
                 value = ActorScale.Saturate((long)value + extraSapChance);
             if (playerAilmentOwned && name is Stat.VirtualChillDurationPlusPct or Stat.VirtualFreezeDurationPlusPct
@@ -1131,10 +1135,15 @@ public static partial class Game
                 if (player.RuleAilments.RemoveActive((int)ailment.Kind, now))
                     MarkPlayerAlternateAilmentStats(player, ailment.Kind);
         }
-        if (owned && (!spell && playerStats.GetValueOrDefault(Stat.AttacksCorrosionOnHitPct) > 0
-            || critical && playerStats.GetValueOrDefault(Stat.InflictMalignantMadnessOnCriticalStrikePct) > 0))
-            UniqueEffectsOnHit(player, m, playerStats, !spell && (defaultWeaponAttack
-                || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)), critical, now, random);
+        if (owned)
+        {
+            uint corrosion = spell ? Stat.SpellsCorrosionOnHitPct : Stat.AttacksCorrosionOnHitPct;
+            int chance = secondaryHit ? 0 : ActorScale.Saturate((long)Player(corrosion) + Skill(corrosion));
+            if (chance > 0 && !spell && !defaultWeaponAttack && (sourceEffect < 0 || !SkillsFor(player).IsAttack(sourceEffect)))
+                chance = 0;
+            if (chance > 0 || critical && Player(Stat.InflictMalignantMadnessOnCriticalStrikePct) > 0)
+                UniqueEffectsOnHit(player, m, playerStats, chance, critical, now, random);
+        }
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
         if (playerHit)
         {
@@ -1245,9 +1254,11 @@ public static partial class Game
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable
             && RandomRolls.Chance(ActorScale.Saturate(chanceToTaunt), 100, random))
             ApplyPlayerTauntLocked(player, m, now, TauntSeconds(Attacker));
-        int chaosEffect = spell && (sourceEffect >= 0 || sourceSkill != 0)
+        int fullWitherSeconds = !secondaryHit && playerAilmentOwned
+            ? ActorScale.Saturate((long)Player(Stat.ApplyMaximumWitherForXsOnChaosSkillHit) + Skill(Stat.ApplyMaximumWitherForXsOnChaosSkillHit)) : 0;
+        int chaosEffect = (spell || fullWitherSeconds > 0) && (sourceEffect >= 0 || sourceSkill != 0)
             ? (sourceEffect >= 0 ? sourceEffect : SupportedSkill(player, sourceSkill).Effect) : -1;
-        bool chaosSpell = chaosEffect >= 0 && SkillsFor(player).HasType(chaosEffect, "Chaos");
+        bool chaosSkill = chaosEffect >= 0 && SkillsFor(player).HasType(chaosEffect, "Chaos");
         int ContactStat(uint name)
         {
             int value = Player(name) + Skill(name);
@@ -1262,7 +1273,7 @@ public static partial class Game
                 ? ActorScale.Saturate((long)value + BurningAshChance(player, playerStats, now)) : value;
         }
         HitDebuffsOnHitLocked(m, ContactStat, spell, critical, now, random,
-            targetWasFullLife: false, minionAttack: false, chaosSpell: chaosSpell);
+            targetWasFullLife: false, minionAttack: false, chaosSpell: spell && chaosSkill);
         // Retaliation Mastery: "Retaliation Skills Debilitate Enemies for 3 seconds on Hit".
         if (Player(Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and int debilitateMs && (ownHit ?? playerHit)
             && m is { Hostile: true, Invulnerable: false } && (sourceEffect >= 0 || sourceSkill != 0)
@@ -1299,7 +1310,11 @@ public static partial class Game
             + (preCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? witherAgainstCursed : 0)
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
         uint? witherSource = owned ? player.Id : null;
-        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned, reflectTo: owned ? player : null);
+        if (chaosSkill && fullWitherSeconds > 0)
+            ApplyWitherStacksLocked(m, WitheredMaxStacks, WitherDurationSeconds(fullWitherSeconds, WitherStat),
+                WitherStat, now, witherSource, AreaRng(player), playerAilmentOwned, owned ? player : null);
+        else
+            WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned, reflectTo: owned ? player : null);
         if (playerHit) CorruptingFeverOnHitLocked(player, targetId, m, playerStats, now, random);
         int poisonStacksBefore = m.Poisons.Stacks(now);
         if (!spell && (ownHit ?? playerHit) && sourceEffect >= 0 && poisonStacksBefore > 0

@@ -1253,7 +1253,9 @@ public static partial class Game
                     GolemReserveLocked(player, fighter, fall, 0, null, aim, AreaTime(player));
                 if (!pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" } && definition.Family == "VaalAbsolution")
                     BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
-                player.Minions.StatRevision++; MarkPlayerStats(player, PlayerStatStep.Golems);
+                player.Minions.StatRevision++;
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+                MarkPlayerStats(player, PlayerStatStep.Golems);
                 if (!pools.Fatal)
                 {
                     if (definition == ItemTauntingContraption)
@@ -1339,6 +1341,8 @@ public static partial class Game
         player.Summons.Definitions.Remove(fighter.Id); player.Summons.Weapons.Remove(fighter.Id);
         RemoveGolemBodyLocked(player, fighter, now, reconcileBlessing, diesHere);
         player.Minions.StatRevision++;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        MarkPlayerStats(player, PlayerStatStep.Golems);
     }
 
     static SupportedGem? SpectreRecoverySourceLocked(Player player, GolemState.Golem spectre)
@@ -1808,6 +1812,40 @@ public static partial class Game
             stats[Stat.DamagePlusPct] = ActorScale.Saturate((long)GolemStat(stats, Stat.DamagePlusPct) + (long)amount * live);
     }
 
+    static (int Minions, int Permanent, double EarliestExpiry) ActiveMinionCounts(Player player, double now)
+    {
+        // The living minions the client's minion roster draws from (SentinelOwnershipPresentation), each source once: a
+        // summon, a golem, a reservation minion, an elemental relic. A permanent one has no duration.
+        int minions = 0, permanent = 0;
+        double earliestExpiry = double.PositiveInfinity;
+        foreach (var (id, fighter) in player.Summons.Fighters)
+            if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && player.Summons.Until.TryGetValue(id, out double until) && now < until)
+            {
+                minions++;
+                if (double.IsPositiveInfinity(until)) permanent++;
+                else earliestExpiry = Math.Min(earliestExpiry, until);
+            }
+        foreach (var (id, fighter) in player.Reservations.Fighters)
+            if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && player.Reservations.Until.TryGetValue(id, out double until) && now < until)
+            {
+                minions++;
+                if (double.IsPositiveInfinity(until)) permanent++;
+                else earliestExpiry = Math.Min(earliestExpiry, until);
+            }
+        foreach (var golem in player.Golems.All.Values)
+            if (!golem.Monster.Dead && golem.Monster.Life > 0) { minions++; permanent++; }
+        foreach (var relic in player.Minions.All)
+            if (ElementalRelicNativeType(relic.Kind) is not null && !relic.Monster.Dead && relic.Monster.Life > 0 && now < relic.Until
+                && !player.Summons.Fighters.ContainsKey(relic.Id) && !player.Golems.All.ContainsKey(relic.Id)
+                && !player.Reservations.Fighters.ContainsKey(relic.Id))
+            {
+                minions++;
+                if (double.IsPositiveInfinity(relic.Until)) permanent++;
+                else earliestExpiry = Math.Min(earliestExpiry, relic.Until);
+            }
+        return (minions, permanent, earliestExpiry);
+    }
+
     static void AddSummonCounts(Player player, StatMap stats)
     {
         foreach (var (rarity, count) in new[] { (MonsterRarity.Normal, Stat.NumberOfDominatedNormalMonsters),
@@ -1819,23 +1857,7 @@ public static partial class Game
             stats[dominated] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) && !g.Monster.Dead);
         foreach (var (kind, key) in SummonCountNames)
             stats[key] = player.Summons.Fighters.Values.Count(g => g.Definition.Kind == kind && !g.Monster.Dead && g.Monster.Life > 0);
-        // The living minions the client's minion roster draws from (SentinelOwnershipPresentation), each source once: a
-        // summon, a golem, a reservation minion, an elemental relic. A permanent one has no duration.
-        double now = AreaTime(player);
-        int minions = 0, permanent = 0;
-        foreach (var (id, fighter) in player.Summons.Fighters)
-            if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && player.Summons.Until.TryGetValue(id, out double until) && now < until)
-            { minions++; if (double.IsPositiveInfinity(until)) permanent++; }
-        foreach (var (id, fighter) in player.Reservations.Fighters)
-            if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && player.Reservations.Until.TryGetValue(id, out double until) && now < until)
-            { minions++; if (double.IsPositiveInfinity(until)) permanent++; }
-        foreach (var golem in player.Golems.All.Values)
-            if (!golem.Monster.Dead && golem.Monster.Life > 0) { minions++; permanent++; }
-        foreach (var relic in player.Minions.All)
-            if (ElementalRelicNativeType(relic.Kind) is not null && !relic.Monster.Dead && relic.Monster.Life > 0 && now < relic.Until
-                && !player.Summons.Fighters.ContainsKey(relic.Id) && !player.Golems.All.ContainsKey(relic.Id)
-                && !player.Reservations.Fighters.ContainsKey(relic.Id))
-            { minions++; if (double.IsPositiveInfinity(relic.Until)) permanent++; }
+        var (minions, permanent, _) = ActiveMinionCounts(player, AreaTime(player));
         stats[Stat.NumberOfActiveMinions] = minions;
         stats[Stat.NumberOfActivePermanentMinions] = permanent;
     }
