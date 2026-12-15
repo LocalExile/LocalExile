@@ -845,7 +845,7 @@ static class UniqueBeltsFeature
         const double sIn2 = ManaSiphonInnerRadius * ManaSiphonInnerRadius;
         const double sOut2 = ManaSiphonOuterRadius * ManaSiphonOuterRadius;
 
-        List<(uint Id, SpawnedMonster Monster, int Damage)>? siphonHits = null;
+        List<(uint Id, SpawnedMonster Monster, int Damage)>? siphonTicks = null;
         double baseSiphonDps = siphon ? (Monsters.BaseDamage(player.Pools.Level) ?? 10) * 1.5 : 0;
 
         using (global::Game.ProjectileMutation(player, advance: false))
@@ -903,12 +903,11 @@ static class UniqueBeltsFeature
 
                 if (inSiphonRing)
                 {
-                    double mitigated = baseSiphonDps * dt * DamageModel.Mitigate(1.0,
-                        m.Effects.Resistance(DamageType.Lightning), MonsterModEffects.MaxResistance);
+                    double mitigated = baseSiphonDps * dt * global::Game.MonsterDotTaken(m, DamageType.Lightning, now);
                     double total = mitigated + state.SiphonCarry.GetValueOrDefault(m);
                     int whole = (int)Math.Truncate(total);
                     state.SiphonCarry[m] = total - whole;
-                    if (whole > 0) (siphonHits ??= []).Add((id, m, whole));
+                    if (whole > 0) (siphonTicks ??= []).Add((id, m, whole));
                 }
                 else if (state.SiphonCarry.Count > 0)
                 {
@@ -925,10 +924,9 @@ static class UniqueBeltsFeature
             if (!siphon && state.SiphonCarry.Count > 0) state.SiphonCarry.Clear();
         }
 
-        if (siphonHits is not null)
-            foreach (var (id, m, dmg) in siphonHits)
-                if (!m.Dead && m.Life > 0)
-                    await HitMonster(player, id, m, dmg, "Siphoning Lightning DoT", log: false);
+        if (siphonTicks is not null)
+            foreach (var (id, m, damage) in siphonTicks)
+                await global::Game.ApplyPlayerAuraDot(player, id, m, damage, DamageType.Lightning);
     }
 
     /// <summary>Stolen on-hit monster mods triggered when the player hits a monster (Grasping Vines, Corrupted Blood).</summary>
