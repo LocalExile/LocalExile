@@ -2716,14 +2716,6 @@ public static partial class Game
             (int)RawAccuracy(PlayerAccuracyModifiers.BootsMore), blindLess: 0, areaMorePct: areaAccuracy,
             weaponMorePct: weaponAccuracy, chargeMorePct: chargeAccuracyMore, globalMorePct: globalAccuracyMore);
         var pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
-        if (EquipmentInput(Stat.MaximumManaPlusPctPer2PctSpellBlockChance) is int manaPerBlock and not 0)
-        {
-            // Resolve capped spell block before mana contributes to reservation, armour and Energy Shield.
-            ApplyBlock();
-            long increase = (long)(pools.SpellBlockChance / 2) * manaPerBlock;
-            bonus = bonus with { ManaPct = ActorScale.Saturate(bonus.ManaPct + increase) };
-            pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
-        }
         int tribunalReservation = EquipmentInput(Stat.ManaReservationEfficiencyPlusPctPer250TotalAttributes);
         if (tribunalReservation != 0)
         {
@@ -2731,6 +2723,14 @@ public static partial class Game
             int efficiency = ActorScale.Saturate(bonus.ManaReservationEfficiencyPct + attributes / 250 * tribunalReservation);
             bonus = bonus with { ManaReservationEfficiencyPct = efficiency };
             pools = pools with { ManaReservationEfficiencyPct = efficiency };
+        }
+        if (EquipmentInput(Stat.MaximumManaPlusPctPer2PctSpellBlockChance) is int manaPerBlock and not 0)
+        {
+            // Resolve capped spell block before mana contributes to reservation, armour and Energy Shield.
+            ApplyBlock();
+            long increase = (long)(pools.SpellBlockChance / 2) * manaPerBlock;
+            bonus = bonus with { ManaPct = ActorScale.Saturate(bonus.ManaPct + increase) };
+            pools = CharacterStats.For(classInfo, level, bonus, ResolveAccuracy);
         }
         // Life-derived defences use the completed maximum Life. Their flat grants cannot feed back into it.
         int itemReservationPercent = EquipmentStat(LifeReservation.ItemPercentStat);
