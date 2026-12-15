@@ -412,8 +412,9 @@ public sealed class RitualEncounter
         }
 
         foreach (var cell in cells) state.Altars.Add(MakeAltar(cell, rune, level, rng));
-        RitualFavours.TickDeferredCooldowns(player);
-        RitualFavours.EnsureOffers(player, state);
+        bool isOwner = IsOwner(player, state);
+        if (isOwner) RitualFavours.TickDeferredCooldowns(player);
+        RitualFavours.EnsureOffers(player, state, includeDeferred: isOwner);
         _states.AddOrUpdate(instance, state);
         Console.WriteLine($"[ritual] {layout.Id}: {roll} gave {count}; level {level}, {state.Altars.Count} altar(s), rune {rune.Id}, offers {state.Offers.Count}"
             + (state.VesselCount > 0 ? $", {state.VesselCount} vessel(s) ({state.VesselMonsters.Count} captured monsters)" : ""));
@@ -919,10 +920,13 @@ public sealed class RitualEncounter
             || items.Items(row).FirstOrDefault(i => i.Id == use.ItemId) is not { } stack
             || ItemsFor(player).ByHash(stack.Item.TypeHash) is not { Id: RitualTables.RitualVesselId })
             return false;
+        if (row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory))
+            return true;
 
         await state.Gate.WaitAsync();
         try
         {
+            if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
             if (state.OpenedWithBloodVessel)
             {
                 await Send(player, InstanceChat.ChatLine("Ritual Vessels cannot be used in a map opened with a Blood-filled Vessel"),
