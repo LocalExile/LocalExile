@@ -148,35 +148,37 @@ public static partial class Game
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         bool linked = linkedOnly && minion.Monster is not null && ActiveMinionLink(player, minion, AreaTime(player)) is not null;
         int ownMinionEffect = StatSourceValues(player).GetValueOrDefault(Stat.MinionsHaveNonCurseAuraEffectPlusPctFromParentSkills);
-        var values = AllyAuraValues(player, minion.Id, minion.Monster, linkedOnly, linked, ownMinionEffect, out var at, out double auraTime);
+        var values = AllyAuraValues(player, minion.Id, minion.Monster, linkedOnly, linked, ownMinionEffect,
+            out var at, out double auraTime, minion: true);
+        if (minion.Monster is not null)
+            Add(Stat.LifeRegenerationRatePerMinutePct, CollectAllyPassiveAuras(player, auraTime, null, at).ReplenishingLifeRegenPerMin);
         void Add(uint name, decimal raw)
         {
             int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);
             if (value != 0) values[name] = values.GetValueOrDefault(name) + value;
-        }
-        if (minion.Monster is { } monster && MinionWarcryGrants.TryGetValue(monster, out var cries))
-        {
-            double now = AreaTime(player);
-            for (int i = cries.Count - 1; i >= 0; i--)
-            {
-                var cry = cries[i];
-                if (cry.Area == player.Area && cry.Until > now && !monster.Dead) continue;
-                if (cry.Area == player.Area) player.Area.Buffs.Clear(minion.Id, cry.Row, cry.Source);
-                cries.RemoveAt(i);
-            }
-            if (cries.Count == 0) MinionWarcryGrants.Remove(monster);
-            else AddWarcryStats(cries, player.Area, now, values);
         }
         if (MinionIntimidatingCryMovement(player, minion.Monster) is > 0 and var cryMovement)
             values[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + cryMovement);
         if (minion.Monster is not null)
         {
+            if (minion.Definition.Kind == "AnimatedGuardian")
+            {
+                int speed = GolemStat(minion.Gear, Stat.MovementSpeedPlusPctPerNearbyCorpse);
+                int regen = GolemStat(minion.Gear, Stat.LifeRegenerationPerMinutePerNearbyCorpse);
+                if (speed != 0 || regen != 0)
+                {
+                    int count = NearbyCorpsewalkerCorpses(player, at, auraTime);
+                    Add(Stat.BaseMovementVelocityPlusPct, (long)speed * count);
+                    Add(Stat.BaseLifeRegenerationRatePerMinute, (long)regen * count);
+                }
+            }
             AddMinionNecromancerCorpseAuras(player, minion, values, auraTime);
             AddSpectreSkeletonDamage(player, minion, values, auraTime);
         }
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
+        Add(Stat.BaseItemFoundRarityPlusPct, fortAlly.KingmakerIir);
         uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, minion, at, auraTime);
         if (actionFloorSource is not null)
             values[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
@@ -215,6 +217,15 @@ public static partial class Game
                 if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id))
                     icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
         var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
+        AddMinionSigilLightning(player, at, auraTime, values);
+        if (player.Companion is { } companion && companion.EntityId == id && companion.IsPermanent)
+        {
+            var (armour, shield) = RadiantFaithForAlly(player, at, auraTime);
+            if (armour > 0) values[Stat.BasePhysicalDamageReductionRating] =
+                ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + armour);
+            if (shield > 0) values[Stat.BaseMaximumEnergyShield] =
+                ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + shield);
+        }
         uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, golem: null, at, auraTime, excludeEntityId: id);
         if (actionFloorSource is uint floorSource)
         {
@@ -229,7 +240,7 @@ public static partial class Game
     // with its owner, so all of his), the other players', their raw and temporary stats, the selected minion-aura stats, the
     // aura bonuses and the owner's Commander of Darkness when near.
     static Dictionary<uint, int> AllyAuraValues(Player player, uint id, SpawnedMonster? body, bool linkedOnly, bool linked,
-        int ownEffect, out (int X, int Y) at, out double auraTime)
+        int ownEffect, out (int X, int Y) at, out double auraTime, bool minion = false)
     {
         bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
         var skills = SkillsFor(player);
@@ -251,6 +262,27 @@ public static partial class Game
             .ToList();
         var shared = SelectMinionAuras(player, id, auras, 0);
         var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+        if (minion)
+        {
+            var aspects = auras.Where(a => a.EffectId is "AvianMightShared" or "AvianFlightShared").ToArray();
+            if (aspects.Length > 0)
+            {
+                var sharedAvian = AuraCatalog.RawStats(aspects, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+                var ownerAvian = AvianRawStatsLocked(player, StatSourceValues(player), includeReceived: true)
+                    .ToDictionary(p => p.Key, p => p.Value);
+                void MergeAvian(uint ordinary, uint inherited)
+                {
+                    int bodyEffect = sharedAvian.GetValueOrDefault(ordinary);
+                    int bodyMinionEffect = sharedAvian.GetValueOrDefault(inherited);
+                    if (bodyEffect == 0 && bodyMinionEffect == 0) return;
+                    int remainingEffect = Math.Max(0, Math.Max(bodyEffect, bodyMinionEffect) - ownerAvian.GetValueOrDefault(inherited));
+                    values[ordinary] = values.GetValueOrDefault(ordinary) - bodyEffect + remainingEffect;
+                    values[inherited] = values.GetValueOrDefault(inherited) - bodyMinionEffect;
+                }
+                MergeAvian(Stat.ChanceToDealDoubleDamagePct, Stat.MinionChanceToDealDoubleDamagePct);
+                MergeAvian(Stat.BaseMovementVelocityPlusPct, Stat.MinionMovementSpeedPlusPct);
+            }
+        }
         WithTemporaryAuraStats(auras, 0, values);
         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
             if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;
@@ -279,6 +311,18 @@ public static partial class Game
         Add(Stat.DeterminationAuraArmourPlusPctFinal, bonus.ArmourMorePct);
         Add(Stat.BaseEvasionRating, bonus.Evasion); Add(Stat.GraceAuraEvasionRatingPlusPctFinal, bonus.EvasionMorePct);
         auraTime = AreaTime(player);
+        if (body is { } monster && MinionWarcryGrants.TryGetValue(monster, out var cries))
+        {
+            for (int i = cries.Count - 1; i >= 0; i--)
+            {
+                var cry = cries[i];
+                if (cry.Area == player.Area && cry.Until > auraTime && !monster.Dead) continue;
+                if (cry.Area == player.Area) player.Area.Buffs.Clear(id, cry.Row, cry.Source);
+                cries.RemoveAt(i);
+            }
+            if (cries.Count == 0) MinionWarcryGrants.Remove(monster);
+            else AddWarcryStats(cries, player.Area, auraTime, values);
+        }
         if (body is not null && HasSpectreOvercharge(body, auraTime))
         {
             Add(Stat.DamagePlusPct, SpectreOverchargeDamagePct);

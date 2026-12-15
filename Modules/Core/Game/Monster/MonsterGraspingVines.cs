@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    const ushort MonsterGraspingVinesBuffRow = 1992;
+    const ushort MonsterGraspingVinesBuffRow = 1992, AstralChainsBuffRow = 2030;
     const double GraspingVineSlow = .05;
     // Movement breaks vines one by one. The client rows do not specify the interval.
     const double GraspingVineBreakSeconds = .25;
@@ -25,6 +25,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterGraspingVines> MonsterVines = new();
+    static readonly RuleTable<SpawnedMonster, MonsterGraspingVines> MonsterAstralChains = new();
 
     const int InextricableFateBuffTemplate = 454;
     sealed class InextricableFatePulse
@@ -91,31 +92,41 @@ public static partial class Game
     }
 
     public static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now) =>
-        AddMonsterGraspingVineLocked(monster, now, BuffRows.Of(MonsterGraspingVinesBuffRow) is { Limit: > 0 } row ? row.Limit : 5);
+        AddMonsterVineLocked(MonsterVines, monster, now,
+            BuffRows.Of(MonsterGraspingVinesBuffRow) is { Limit: > 0 } row ? row.Limit : 5);
 
-    static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now, int limit)
+    static void AddMonsterAstralChainLocked(SpawnedMonster monster, double now) =>
+        AddMonsterVineLocked(MonsterAstralChains, monster, now, 3);
+
+    static void AddMonsterVineLocked(RuleTable<SpawnedMonster, MonsterGraspingVines> states,
+        SpawnedMonster monster, double now, int limit)
     {
-        if (monster.EntranceGrace) return;
-        if (!MonsterVines.TryGetValue(monster, out var vines))
-            MonsterVines.AddOrUpdate(monster, vines = new(now));
+        if (monster.EntranceGrace || monster.Dead || monster.Life == 0) return;
+        if (!states.TryGetValue(monster, out var vines))
+            states.AddOrUpdate(monster, vines = new(now));
         vines.Advance(monster, now);
         if (vines.Stacks < limit) vines.Stacks++;
     }
 
-    static double StepMonsterGraspingVinesLocked(GameArea area, uint id, SpawnedMonster monster, double now)
+    static double StepMonsterGraspingVinesLocked(GameArea area, uint id, SpawnedMonster monster, double now) =>
+        StepMonsterVinesLocked(MonsterVines, MonsterGraspingVinesBuffRow, area, id, monster, now)
+        * StepMonsterVinesLocked(MonsterAstralChains, AstralChainsBuffRow, area, id, monster, now);
+
+    static double StepMonsterVinesLocked(RuleTable<SpawnedMonster, MonsterGraspingVines> states,
+        ushort buffRow, GameArea area, uint id, SpawnedMonster monster, double now)
     {
-        if (!MonsterVines.TryGetValue(monster, out var vines)) return 1;
+        if (!states.TryGetValue(monster, out var vines)) return 1;
         if (monster.Dead || monster.Life == 0) vines.Stacks = 0;
         else vines.Advance(monster, now);
         if (vines.Stacks == 0)
         {
-            if (vines.ShownStacks > 0) area.Buffs.Clear(id, MonsterGraspingVinesBuffRow, id);
-            MonsterVines.Remove(monster);
+            if (vines.ShownStacks > 0) area.Buffs.Clear(id, buffRow, id);
+            states.Remove(monster);
             return 1;
         }
         if (vines.ShownStacks != vines.Stacks)
         {
-            area.Buffs.Set(id, BuffRows.Spec(MonsterGraspingVinesBuffRow, id, null)
+            area.Buffs.Set(id, BuffRows.Spec(buffRow, id, null)
                 with { Stacks = (ushort)vines.Stacks });
             vines.ShownStacks = vines.Stacks;
         }

@@ -2453,6 +2453,13 @@ public static partial class Game
                         if (ownerStats.GetValueOrDefault(Stat.PctChanceToGainRandomChargeOnTrapTriggeredByAnEnemy) is > 0 and var chance
                             && ChargeGains.Rolls(chance, AreaRng(player)))
                             ChargesOf(player).Enqueue(new ChargeEvent.Grant((ChargeType)AreaRng(player).Next(3), 1, "Slavedriver's Hand"));
+                        if (ownerStats.GetValueOrDefault(Stat.PhasingPctFor3SecondsOnTrapTriggeredByAnEnemy) is > 0 and var phasingChance
+                            && RandomRolls.Chance(phasingChance, 100, AreaRng(player)))
+                        {
+                            int trapMs = ownerStats.GetValueOrDefault(Stat.PhasingOnTrapTriggeredByAnEnemyMs);
+                            double phasingSeconds = trapMs > 0 ? trapMs / 1000.0 : 3.0;
+                            GainPhasing(player, phasingSeconds);
+                        }
                     }
                     double warpDelay = 0;
                     if (placed.Mine && effect == SmokeMineEffect)

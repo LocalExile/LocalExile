@@ -288,6 +288,8 @@ public static partial class Game
         if (flaskSources.Count > 0 || hasOnslaught)
             foreach (var (stat, value) in UtilityFlasks.Strongest(utility))
                 AddStat(stat, value);
+        if (values.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0)
+            AddStat(Stat.BaseAvoidChillPct, values.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught));
         if (golem.CombatCharges is { } charges)
         {
             int frenzy = charges.Held(ChargeType.Frenzy);
@@ -307,8 +309,29 @@ public static partial class Game
         }
         if (golem.Definition.Kind == "AnimatedGuardian")
         {
+            int life = GolemStat(golem.Gear, Stat.LifePlusPctWithNoCorruptedEquippedItems);
+            int regen = GolemStat(golem.Gear, Stat.LifeRegenerationPerMinuteWithNoCorruptedEquippedItems);
+            if ((life != 0 || regen != 0) && !golem.Equipment.Values.Any(item => item.Corrupted))
+            {
+                AddStat(Stat.MaximumLifePlusPct, life);
+                AddStat(Stat.BaseLifeRegenerationRatePerMinute, regen);
+            }
             int frenzy = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
             int endurance = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+            if (frenzy > 0 && GolemStat(golem.Gear, Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is > 0 and var poisonChance)
+            {
+                int? inheritedMaximum = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                    ? ChargeMaxima.Of(ChargeType.Frenzy, Get) : null;
+                var limits = Charges.LimitsOf(ChargeType.Frenzy, key => GolemStat(values, key), frenzy, inheritedMaximum);
+                if (limits.Maximum > 0 && frenzy >= limits.Maximum) AddStat(Stat.ChanceToPoisonOnHitWithAttacksPct, poisonChance);
+            }
+            if (endurance > 0 && GolemStat(golem.Gear, Stat.CannotBeShockedWhileAtMaximumEnduranceCharges) != 0)
+            {
+                int? inheritedMaximum = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                    ? ChargeMaxima.Of(ChargeType.Endurance, Get) : null;
+                var limits = Charges.LimitsOf(ChargeType.Endurance, key => GolemStat(values, key), endurance, inheritedMaximum);
+                if (limits.Maximum > 0 && endurance >= limits.Maximum) AddStat(Stat.BaseImmuneToShock, 1);
+            }
             AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)frenzy
                 * GolemStat(golem.Gear, Stat.MovementVelocityPlusPctPerFrenzyCharge)));
             AddStat(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate((long)endurance
@@ -394,6 +417,11 @@ public static partial class Game
         {
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
+            if (golem.Definition.Kind == ArbalistFamily)
+            {
+                GolemAdd(values, Stat.AttackSpeedPlusPct, GolemStat(golem.Own, Stat.SummonArbalistAttackSpeedPlusPct));
+                GolemAdd(values, Stat.NumberOfAdditionalProjectiles, GolemStat(golem.Own, Stat.SummonArbalistNumberOfAdditionalProjectiles));
+            }
             if (golem.Definition.Kind == "Spectre")
             {
                 GolemAdd(values, Stat.CriticalStrikeChancePlusPct, Get(Stat.SpectresCriticalStrikeChancePlusPct));
@@ -529,7 +557,8 @@ public static partial class Game
 
     public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
-        GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire)
+        GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire,
+        DamageType? randomAddedElement = null)
     {
         if (golem.Definition.Id == MistyReflectionEffect) return [];
         var catalog = SkillsFor(player); var result = new List<GolemState.Ability>();
@@ -554,6 +583,8 @@ public static partial class Game
             ? Math.Max(0, 1 + GolemStat(playerStats, Stat.ZombiePhysicalDamagePlusPctFinal) / 100d) : 1;
         int? ownerAttackCrit = MinionOwnerAttackCritical(player, playerStats);
         int Own(uint name) => GolemStat(golem.Own, name);
+        int shieldLeechIncrease = Own(Stat.DamagePlusPctWhileEsLeeching);
+        if (shieldLeechIncrease != 0 && !MinionShieldLeeching(golem, now)) shieldLeechIncrease = 0;
         int abyssalIncrease = GolemStat(playerStats, Stat.MinionDamagePlusPctVsAbyssalMonsters);
         int ignitedIncrease = GolemStat(playerStats, Stat.MinionDamageAgainstIgnitedEnemiesPlusPct)
             + Own(Stat.MinionDamageAgainstIgnitedEnemiesPlusPct);
@@ -573,6 +604,8 @@ public static partial class Game
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
             projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
+            if (effect == SpectreSpiderMortar && projectile is not null)
+                projectile = projectile with { Count = Math.Max(1, 1 + Raw(Stat.NumberOfAdditionalProjectiles)) };
             // Hostile monster profiles use Count as a simultaneous volley. Only the minion launcher
             // expands a spiral into separately timed shots.
             if (projectile is { SpiralAngle: not 0 } && Raw(Stat.NumberOfProjectilesOverride) <= 0
@@ -687,6 +720,8 @@ public static partial class Game
             {
                 conversion.AddGain(DamageType.Physical, DamageType.Fire, mods[Stat.AttackPhysicalDamagePctToAddAsFire]);
                 conversion.AddGain(DamageType.Physical, DamageType.Lightning, mods[Stat.AttackPhysicalDamagePctToAddAsLightning]);
+                conversion.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
+                if (randomAddedElement is { } element) conversion = conversion.WithRandomElement(element);
             }
             if (golem.Definition.Kind == "HolyArmament")
                 conversion.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
@@ -731,7 +766,7 @@ public static partial class Game
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
-                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage
+                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
@@ -803,7 +838,8 @@ public static partial class Game
                     + Own(Stat.HolyRelicCooldownRecoveryPlusPct);
             double cd = catalog.CooldownMs(effect, skillLevel) / 1000.0 / Math.Max(.01, 1 + cooldownRecovery / 100.0);
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
-                Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit);
+                Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit)
+            { RandomAddedElement = !spell ? randomAddedElement : null };
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
                 && GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite) != 0;
@@ -851,7 +887,7 @@ public static partial class Game
                     {
                         Stat.BaseChanceToIgnitePct when spiritAlwaysIgnites => Math.Max(100, value),
                         Stat.CriticalAilmentDotMultiplierPlus => value + 30,
-                        Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage),
+                        Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage + shieldLeechIncrease),
                         _ => value,
                     };
                 }
@@ -935,6 +971,7 @@ public static partial class Game
         529 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherArrow"),
         1858 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherShatterProjectile"),
         6525 or 6526 or 6527 => NamedProjectile(skills, "Metadata/Projectiles/BetrayalSecretPoliceDagger"),
+        SpectreSpiderMortar => NamedProjectile(skills, "Metadata/Projectiles/AzmeriSpiderBloodMortar", lobbed: true),
         9992 or 9994 => NamedProjectile(skills, "Metadata/Projectiles/AtlasExileBasiliskShoulderSnakeMortar", lobbed: true),
         9427 or 9428 => NamedProjectile(skills, "Metadata/Projectiles/SummonPhantasmFadingProjectile"),
         _ => null,
@@ -1016,6 +1053,7 @@ public static partial class Game
         hash.Add(now < golem.UnholyMightUntil);
         hash.Add(HearsWhispers(golem, now));
         hash.Add(now - golem.LastDevouredCorpseAt < 4);
+        if (GolemStat(golem.Own, Stat.DamagePlusPctWhileEsLeeching) != 0) hash.Add(MinionShieldLeeching(golem, now));
         EndMinionUtilityFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now);
         foreach (var flaskSource in MinionUtilityFlaskSources(player, golem, now)) hash.Add(flaskSource);

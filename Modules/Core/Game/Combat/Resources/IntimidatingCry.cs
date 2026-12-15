@@ -191,10 +191,7 @@ public static partial class Game
         var at = player.Walk.Position(now);
         int radius = radiusOverride ?? SkillArea.Radius(WarcryRadius,
             n => ActorScale.Saturate((long)Player(n) + Own(n)), spell: false);
-        var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && !m.Dead && m.Life > 0
-            && Dist(m.Walk.Position(now), at) <= radius).ToArray();
-        int power = Player(Stat.WarcriesHaveInfinitePower) != 0 ? InfiniteWarcryPower
-            : enemies.Sum(m => WarcryPower(m.Rarity));
+        int power = WarcryPowerAt(player, at, radius, now, "IntimidatingCry", playerStats, nearbyAllies: 0, own: own);
         double taunt = TauntSeconds(key => ActorScale.Saturate((long)Player(key) + Own(key)));
         int taunted = TauntLocked(player, at, radius, now, taunt, Own(Stat.EnemiesTauntedByYourWarciesAreIntimidated) != 0,
             Player(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), fromWarcry: true);

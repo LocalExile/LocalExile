@@ -1,5 +1,7 @@
 public static partial class Game
 {
+    const int SpectreSpiderMortar = 5566;
+
     sealed record SpectreChildPlan(string Family, string Variety, int Count, int Limit, double Lifetime);
     sealed record SpectreChildSummon(GolemState.Golem Parent, SpectreChildPlan Plan, (int X, int Y) Aim);
     static Dictionary<int, SpectreChildPlan> SpectreChildPlans = [];
@@ -13,6 +15,7 @@ public static partial class Game
         {
             ("AzmeriGoddessSummonSkeletonGhostflame", "SpectreSkeleton"),
             ("SSMAzmeriRobotArgusItsRainingMannequins", "SpectreConstruct"),
+            ("AzmeriSpiderLeaderMortar", "SpectreWidowHatchling"),
             ("AzmeriWanderingEnfeebleGeofriHexproof", "SpectreEnfeebleGround"),
             ("AzmeriWanderingVulnerabilityGeofriHexproof", "SpectreVulnerabilityGround"),
             ("AzmeriWanderingTemporalChainsGeofriHexproof", "SpectreTemporalChainsGround"),
@@ -27,7 +30,14 @@ public static partial class Game
             int repeats = Skills.EffectStats(effect, 1).FirstOrDefault(stat => stat.Item1 == Stat.SkillRepeatCount).Item2;
             int count = (int)Math.Clamp((long)summon.Count * (1L + Math.Max(0, repeats)), 1, 200);
             // A new brood replaces the oldest of this parent's children once the native cast batch is full.
-            SpectreChildPlans.Add(effect, new(family, variety.Id, count, summon.Limit > 0 ? summon.Limit : count, summon.Lifetime));
+            int limit = summon.Limit > 0 ? summon.Limit : count;
+            double lifetime = summon.Lifetime;
+            if (effect == SpectreSpiderMortar)
+            {
+                limit = count * (1 + Skills.EffectStats(effect, 1).FirstOrDefault(stat => stat.Item1 == Stat.NumberOfAdditionalProjectiles).Item2);
+                lifetime = 14; // Widow's Hatchling uses SpiderDisappear14sec.
+            }
+            SpectreChildPlans.Add(effect, new(family, variety.Id, count, limit, lifetime));
         }
     }
 
@@ -40,11 +50,11 @@ public static partial class Game
             && child.Definition.Kind == plan.Family && !child.Monster.Dead && child.Monster.Life > 0) < plan.Limit;
     }
 
-    static void QueueSpectreChildrenLocked(Player player, GolemState.Golem parent, GolemState.Action action)
+    static void QueueSpectreChildrenLocked(Player player, GolemState.Golem parent, int effect, (int X, int Y) at)
     {
-        if (SpectreChildPlans.TryGetValue(action.Ability.Effect, out var plan)
+        if (SpectreChildPlans.TryGetValue(effect, out var plan)
             && GolemCurrent(player, parent) && !parent.Monster.Dead && parent.Monster.Life > 0)
-            PendingSpectreChildren.GetOrCreateValue(player).Enqueue(new(parent, plan, action.Aim));
+            PendingSpectreChildren.GetOrCreateValue(player).Enqueue(new(parent, plan, at));
     }
 
     static Task SpectreChildrenTick(Player player)

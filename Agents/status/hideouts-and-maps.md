@@ -435,6 +435,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Alva stays interactive at spent sites. The kill bar clears on return, death or area transfer.
   Players can leave through the return portal by the landing. The last player to use it ends the timed room.
 - All four Betrayal map missions use the member choice flow ([league encounters](../docs/game/league-encounters.md)).
+  Choices left in an area that is gone, after a Gateway restart or its expiry, are made at Jun in a town or hideout.
   Act 9 requests a fort with breakable walls, turrets and healing totems. Siege, convoy and assassination
   reinforcements use level-based groups. A party death during a field ambush, destroyed evidence
   or a convoy's escape fails the mission. Carts stop when the last defender falls. In Dunes,

@@ -164,6 +164,18 @@ public static partial class Game
     static readonly RuleTable<Player, VoidSpawnIntervalState> VoidSpawnTimers = new();
     static readonly RuleTable<Player, VoidSpawnIntervalState> CeaselessFleshTimers = new();
 
+    static Dictionary<uint, int> SummonOwnStats(Player player, string family, SupportedGem gem)
+    {
+        var stats = new Dictionary<uint, int>(gem.Stats);
+        if (family != ArbalistFamily || gem.WornGrant is not { } grant
+            || ItemsOf(player).EquipmentSnapshot().FirstOrDefault(entry => entry.Item.Id == grant.Host).Item is not { } boots)
+            return stats;
+        var modifiers = PlainItemSum(boots.Item, ItemsFor(player).Mods);
+        foreach (uint stat in (uint[])[Stat.SummonArbalistAttackSpeedPlusPct, Stat.SummonArbalistNumberOfAdditionalProjectiles])
+            if (modifiers.TryGetValue(stat, out int value)) stats[stat] = value;
+        return stats;
+    }
+
     // S-435: SummonTauntingContraption triggered on flask use.
     internal static int TriggerTauntingContraptionOnFlaskUseLocked(Player player, double now)
     {
@@ -177,7 +189,6 @@ public static partial class Game
         if (!hasContraption) return 0;
 
         int triggered = 0;
-        var at = player.Walk.Position(now);
         foreach (var row in GemSkillEffects(player))
         {
             var gem = SupportedSkill(player, row.Id);
@@ -191,7 +202,6 @@ public static partial class Game
                 continue;
             WeaponMinionTriggers.GetOrCreateValue(player).Enqueue(new(row.Id, grant, ItemTauntingContraption,
                 NextToPlayer(player), player.ProjectileEpoch, CombatLifetime));
-            TauntLocked(player, at, 40, now, 3.0);
             triggered++;
         }
         return triggered;
