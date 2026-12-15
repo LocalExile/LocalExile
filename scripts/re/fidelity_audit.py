@@ -21,6 +21,7 @@ Usage:
 
 import os
 import sys
+from pathlib import Path
 
 # scripts/re/dis.py shadows stdlib `dis` (imported by inspect/dataclasses); remove script dir from sys.path first.
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -376,7 +377,7 @@ class EntityContract:
 
 class ClientGroundTruth:
     def __init__(self, db_path: str, zip_path: str):
-        self.conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        self.conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
         self.conn.row_factory = sqlite3.Row
         self.zf = zipfile.ZipFile(zip_path, "r")
         self.zip_index: dict[str, str] = {n.lower(): n for n in self.zf.namelist()}

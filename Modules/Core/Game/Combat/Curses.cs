@@ -583,7 +583,8 @@ public static partial class Game
 
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
-        bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false)
+        bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false,
+        bool secondaryHit = false)
     {
         bool secondary = player.Reservations.Secondary;
         if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
@@ -602,7 +603,7 @@ public static partial class Game
                     now, hitStats, ignoresLimit: true);
         }
         if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
-        bool markOnHit = !secondary && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
+        bool markOnHit = !secondary && !secondaryHit && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         bool mayHextouch = sourceSkill != 0
             && (sourceStats is null || GolemStat(sourceStats, Stat.ApplyLinkedCursesOnHitPct) > 0);
         if (!mayHextouch && !markOnHit) return;
@@ -618,10 +619,10 @@ public static partial class Game
             var gem = SupportedSkill(player, skill.Id);
             if (!gem.RequirementsMet) continue;
             if (!curse.Mark && hextouch && source!.Host != 0 && gem.Host == source.Host && gem.Group == source.Group
-                && GolemStat(gem.Stats, Stat.CurseTriggeredByHextouch) != 0)
+                && TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.Hextouch))
                 ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats, 0, 1, fromPlacement: !ownHit);
             if (curse.Mark && markOnHit
-                && GolemStat(gem.Stats, Stat.TriggerOnAttackHitAgainstRareOrUnique) != 0)
+                && TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.MarkOnHit))
             {
                 int markKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
                 if (now < player.SkillReadyAt.GetValueOrDefault(markKey) - 1e-9) continue;

@@ -120,7 +120,7 @@ public static partial class Game
         public int Level;
         public int TriggerAction;
         public double Until, Seconds, TriggerUntil;
-        public int LifeDegenPctPerMinute, ShieldDegenPctPerMinute;
+        public double LifeDegenPctPerMinute, ShieldDegenPctPerMinute;
         public readonly Dictionary<uint, int> Stats = [];
     }
     sealed class SelfBuffSet
@@ -300,13 +300,18 @@ public static partial class Game
     // attack speed, its physical attack life leech and Frenzy Charge chance on kill, and physical degeneration of its
     // base_physical_damage_%_of_maximum_life/energy_shield_to_deal_per_minute (lethal, as the trial traps' is; energy
     // shield first). A kill while it lasts refreshes its duration (ActiveSkills blood_rage); a new cast restarts it.
-    // shortcut: increased buff effect and the degeneration's damage-over-time modifiers are not applied.
+    // Increased Buff Effect (skill_buff_effect_+% from the skill and character, buff_effect_on_self_+%) scales every
+    // buff stat including the degeneration percentage, as PoB scales Blood Rage's buff mod list.
     internal static async Task StartBloodRage(Player player, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
         var own = gem.Stats;
         var playerStats = CharacterPlayerStats(player);
         int Own(uint key) => GolemStat(own, key);
+        long buffEffectPct = Math.Max(0L, 100L + GolemStat(own, Stat.SkillBuffEffectPlusPct)
+            + GolemStat(playerStats, Stat.SkillBuffEffectPlusPct) + GolemStat(playerStats, Stat.BuffEffectOnSelfPlusPct));
+        int Scaled(uint key) => ActorScale.Saturate(Own(key) * buffEffectPct / 100L);
+        double ScaledFraction(uint key) => Own(key) * buffEffectPct / 100d;
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => GolemStat(playerStats, key), Own);
         var buff = SelfBuffs.GetValue(player, _ => new()).BloodRage ??= new();
         buff.Level = gem.Level;
@@ -314,11 +319,11 @@ public static partial class Game
         buff.Seconds = seconds;
         buff.Until = AreaTime(player) + seconds;
         buff.Stats.Clear();
-        buff.Stats[Stat.AttackSpeedPlusPct] = Own(Stat.AttackSpeedPlusPctGrantedFromSkill);
-        buff.Stats[Stat.LifeLeechFromPhysicalAttackDamagePermyriad] = Own(Stat.LifeLeechFromPhysicalAttackDamagePermyriad);
-        buff.Stats[Stat.AddFrenzyChargeOnKillPctChance] = Own(Stat.AddFrenzyChargeOnKillPctChance);
-        buff.LifeDegenPctPerMinute = Own(Stat.BasePhysicalDamagePctOfMaximumLifeToDealPerMinute);
-        buff.ShieldDegenPctPerMinute = Own(Stat.BasePhysicalDamagePctOfMaximumEnergyShieldToDealPerMinute);
+        buff.Stats[Stat.AttackSpeedPlusPct] = Scaled(Stat.AttackSpeedPlusPctGrantedFromSkill);
+        buff.Stats[Stat.LifeLeechFromPhysicalAttackDamagePermyriad] = Scaled(Stat.LifeLeechFromPhysicalAttackDamagePermyriad);
+        buff.Stats[Stat.AddFrenzyChargeOnKillPctChance] = Scaled(Stat.AddFrenzyChargeOnKillPctChance);
+        buff.LifeDegenPctPerMinute = ScaledFraction(Stat.BasePhysicalDamagePctOfMaximumLifeToDealPerMinute);
+        buff.ShieldDegenPctPerMinute = ScaledFraction(Stat.BasePhysicalDamagePctOfMaximumEnergyShieldToDealPerMinute);
         UpdateBloodRageDegen(player, buff);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Blood Rage: {seconds:0.###} s, +{buff.Stats[Stat.AttackSpeedPlusPct]}% attack speed, "
             + $"{player.Degens[buff]:0.#} physical damage per second");
@@ -342,6 +347,24 @@ public static partial class Game
 
     static double BloodRageDegen(Player player) =>
         SelfBuffs.TryGetValue(player, out var buffs) && buffs.BloodRage is { } rage ? player.Degens[rage] : 0;
+
+    // The player's Blood Rage degeneration is physical damage over time. All % increased/reduced damage taken
+    // modifiers sum in one additive bucket (including generic BaseDamageTakenPlusPct and DegenEffectPlusPct) before
+    // applying physical DoT final taken; caller multiplies by final over-time taken multipliers only once.
+    internal static double BloodRageTakenFactor(Player player, IReadOnlyDictionary<uint, int> stats, double now,
+        Func<uint, int>? incomingStat = null)
+    {
+        int Get(uint key) => incomingStat is not null ? incomingStat(key) : stats.GetValueOrDefault(key);
+        long increased = (long)Get(Stat.BaseDamageTakenPlusPct)
+            + Get(Stat.DegenEffectPlusPct)
+            + stats.GetValueOrDefault(Stat.PhysicalDamageTakenPlusPct)
+            + stats.GetValueOrDefault(Stat.BasePhysicalDamageOverTimeTakenPlusPct)
+            + stats.GetValueOrDefault(Stat.PhysicalDamageOverTimeTakenPlusPct)
+            + (player.Walk.Moving(now) ? stats.GetValueOrDefault(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0);
+        double factor = Math.Max(0, 1 + increased / 100d);
+        int final = stats.GetValueOrDefault(Stat.PhysicalDamageTakenOverTimePlusPctFinal);
+        return final == 0 ? factor : factor * Math.Max(0, 1 + final / 100d);
+    }
     static void QueueBloodRageOnKillLocked(Player player, SpawnedMonster victim, EquipmentKillSource[] sources)
     {
         if (sources.Length == 0 || KingInMists.IsFetish(victim.Variety)) return;
@@ -369,7 +392,7 @@ public static partial class Game
                 var session = ProjectilesFor(player);
                 bool Current() => CanTrigger() && session.Active && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
                 TryReleaseAutomaticPayload(player, session, skill.Id, gem, null, player.Walk.Position(now), Current, now,
-                    "Blood Rage on kill", out _);
+                    "Blood Rage on kill", out _, family: TriggerSourceFamily.ItemGrant);
             });
         }
     }

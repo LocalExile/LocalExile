@@ -3,9 +3,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    static bool EnduranceLossWarcryExecutable(SupportedGem gem) =>
-        GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0
-        && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1;
+    static bool EnduranceLossWarcryExecutable(Player player, ushort skillId, SupportedGem gem) =>
+        TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.WarcryItem);
 
     static void ApplyTrapTriggerHexesLocked(Player player, SpawnedMonster enemy, double now,
         IReadOnlyDictionary<uint, int> playerStats)
@@ -96,7 +95,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         var cries = GemSkillEffects(player).Where(skill => skills.IsWarcry(skill.Effect))
             .Select(skill => (skill.Id, Gem: SupportedSkill(player, skill.Id)))
-            .Where(skill => skill.Gem.Host == shield.Id && EnduranceLossWarcryExecutable(skill.Gem)).ToArray();
+            .Where(skill => skill.Gem.Host == shield.Id && EnduranceLossWarcryExecutable(player, skill.Id, skill.Gem)).ToArray();
         var key = (shield.Id, -1, "EnduranceLossWarcry");
         int next = state.Rotation.GetValueOrDefault(key).Next;
         for (int i = 0; i < cries.Length; i++)
@@ -469,7 +468,8 @@ public static partial class Game
     }
 
     static bool TryReleaseStoredItemSpell(Player player, ProjectileSession session, SocketedItemTriggerSpell source,
-        (int X, int Y) aim, string label, uint targetId = 0, bool announce = false)
+        (int X, int Y) aim, string label, uint targetId = 0, bool announce = false,
+        TriggerSourceFamily family = TriggerSourceFamily.ItemGrant)
     {
         using (ProjectileMutation(player, advance: false))
         {
@@ -480,7 +480,8 @@ public static partial class Game
                 && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill));
             if (!Current() || GemSkillInstanceDisabled(player, spell.Gem.Effect, spell.Skill, triggered: true) is not null
                 || CooldownForSkill(player, spell.Skill) is not { } cooldown) return false;
-            var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, triggerTarget: targetId);
+            var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, triggerTarget: targetId,
+                family: family);
             if (release is null || !TryBeginCooldownUseCore(player, spell.Gem.Effect, cooldown, instant: true, () => { },
                     out var ticket, null, true, null, spell.Skill, Current,
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
@@ -508,7 +509,8 @@ public static partial class Game
     }
 
     static void ReleaseRotatingStoredItemSpell(Player player, ProjectileSession session, uint host,
-        SocketedItemTriggerSpell[] spells, string family, (int X, int Y) aim)
+        SocketedItemTriggerSpell[] spells, string family, (int X, int Y) aim,
+        TriggerSourceFamily sourceFamily = TriggerSourceFamily.Spell)
     {
         using (ProjectileMutation(player, advance: false))
         {
@@ -522,7 +524,8 @@ public static partial class Game
             for (int i = 0; i < spells.Length; i++)
             {
                 int index = (next + i) % spells.Length;
-                if (!TryReleaseStoredItemSpell(player, session, spells[index], aim, label)) continue;
+                if (!TryReleaseStoredItemSpell(player, session, spells[index], aim, label,
+                    family: sourceFamily)) continue;
                 rotation[key] = (linked, (index + 1) % spells.Length);
                 session.Enqueue(() => SendNativeCooldownRefresh(player));
                 return;

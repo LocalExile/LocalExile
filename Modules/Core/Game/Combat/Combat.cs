@@ -2501,7 +2501,7 @@ public static partial class Game
                 : Own(key));
         var crit = criticalRoll ?? CaptureSkillCriticalRoll(player, gem.Id);
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggeredCurrent is not null);
-        if (use?.Current(player) != true) return;
+        if (use is not null ? !use.Current(player) : triggeredCurrent is null || !triggeredCurrent()) return;
         if (ChillingAreaIncreasesColdTaken(groundStats))
         {
             using var mutation = ProjectileMutation(player);

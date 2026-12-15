@@ -2030,11 +2030,20 @@ public static partial class Game
             {
                 end.Ended = true;
                 // A lobbed shot's landing is its impact too (the mortar's "end" clip plays where it comes down).
-                end.StaysAfterEnd = (presentation.ImpactClip is not null || presentation.StayOnImpact)
-                    && (value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Landing
-                        || value.Reason == ProjectileEndReason.Lifetime && p.Profile.EndArea is not null
-                            && p.Profile.EndAreaReasons?.Contains(ProjectileEndReason.Lifetime) == true)
-                    || presentation.StayAtEndOfRange && value.Reason is ProjectileEndReason.Distance or ProjectileEndReason.Terrain;
+                bool arrowTerrainAttached = false, arrowTerrainBlocked = false;
+                if (value.Reason == ProjectileEndReason.Terrain
+                    && presentation.TerrainArrowAttachmentChancePercent is int arrowAttachmentChance)
+                {
+                    arrowTerrainAttached = ArrowTerrainAttachmentRoll(arrowAttachmentChance, p);
+                    arrowTerrainBlocked = !arrowTerrainAttached;
+                }
+                bool stayOnImpact = presentation.StayOnImpact && !arrowTerrainBlocked || arrowTerrainAttached;
+                end.StaysAfterEnd = (presentation.ImpactClip is not null || stayOnImpact)
+                        && (value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Landing
+                            || value.Reason == ProjectileEndReason.Lifetime && p.Profile.EndArea is not null
+                                && p.Profile.EndAreaReasons?.Contains(ProjectileEndReason.Lifetime) == true)
+                    || presentation.StayAtEndOfRange
+                        && value.Reason is ProjectileEndReason.Distance or ProjectileEndReason.Terrain;
                 var height = end.Arc is { } arc ? arc.Height(arc.Fraction(p.Distance))
                     : endRay is { } ray ? ray.MarkerAt(value.Position)
                     : end.Height != ProjectileHeight.Terrain && TerrainHeightAt(value.Position) is int stopGround

@@ -16,6 +16,12 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Predictive rain can outlast mana exhaustion.
 
 - Verify passive summon retirement on refund and competing spectral companion sources at the family limit.
+- **Skill synergy follow-ups:** live-verify unified trigger payloads, proxy execution and temporary-aura propagation;
+  add complete Vaal non-minion proxy executors and movement-skill proxy semantics; finish direct-release parity for
+  Hextouch, Mark on Hit, Snipe, Vixen's Entrapment and Eternal Apple; verify triggered Flame Dash ground-segment
+  packets and Frostblink cooldown recovery live; record the Infernal Cry wave-delay policy decision.
+- **Fidelity queue:** rank the 55 approximation/parity caveats by support/synergy impact, then player-facing
+  damage/geometry/timing, then art polish.
 
 - Verify minion and owner damage with both transfer rates while crossing a five-Dexterity boundary.
 
@@ -119,7 +125,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Passive enemy auras other than the implemented ones (the Occultist's) need consumers for their stats first (§10e).
 - **Start:** the auras' 3D effects (BuffVisuals EPKs of the `IsSkillBuff` rows do not render, unlike Righteous Fire's);
   enemy aura executors, the other Vaal auras and unsupported conditional effects.
-  Vaal auras: allies do not receive them.
+  Verify temporary Vaal aura sharing and flags, and the other Vaal auras.
   Verify the herald combat matrix, retail Virulence decay, trap and mine payloads beyond Frost Shield and
   Sigil of Power, and the skill-bar indicator's buff association (0x1c1 bit3) live.
 - **Done when:** the standard auras reserve correctly, their effects match PoB, and the character panel and HUD show

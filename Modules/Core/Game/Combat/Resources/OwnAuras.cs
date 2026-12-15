@@ -512,9 +512,10 @@ public static partial class Game
         int auraAreaPct = player.Auras.Count == 0 ? 0
             : StatSourceValues(player).GetValueOrDefault(Stat.BaseAuraAreaOfEffectPlusPct);
         var skills = SkillsFor(player);
+        FlushTemporaryAuraRenewalsLocked(player);
         player.Area.Buffs.Replace(player.Id, b => b.Source == player.Id
                 && (b.Tag is 0 or (ushort)BuffTag.BloodAndSand or (ushort)BuffTag.VaalAura || b.Row == AuraCatalog.BuffRow(SpellslingerEffect))
-                && (AuraCatalog.IsAuraRow(b.Row) || TimedVaalAuraBuffRows.ContainsValue(b.Row)),
+                && (AuraCatalog.IsAuraRow(b.Row) || IsTemporaryAuraBuffRow(b.Row)),
             player.Auras.Values.SelectMany(aura => AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
                 auraRadius: (byte)Math.Clamp(AuraRadius.Of(aura, auraAreaPct, skills, Stats), 1, 255))));
         PresentAvianPhaseLocked(player);

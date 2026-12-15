@@ -1732,14 +1732,11 @@ public static partial class Game
         }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
+        if (!triggered && SkillProxyCapabilityRefusal(player, effect, skillId) is { } proxyRefusal) return proxyRefusal;
         if ((AllTravelSkillsDisabled(player, effect) ?? TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
         if (gem.Supports.Any(s => s.Effect.Added.Contains(36))
-            && !TriggeredSpellExecutable(player, skillId, gem)
-            && !CooldownTriggerExecutable(player, gem)
-            && !SnipeTriggeredAttackExecutable(player, skillId, gem)
-            && !ManaforgedAttackExecutable(player, skillId, gem)
-            && !MaloneyAttackExecutable(player, gem)
-            && !EnduranceLossWarcryExecutable(gem)) return "this trigger payload has no server executor";
+            && !TriggerPayloadExecutableForGem(player, skillId, gem))
+            return TriggerPayloadExclusionReason(player, skillId, gem) ?? "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {
             if (triggered) return "Energy Blade must be used directly";

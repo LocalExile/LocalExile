@@ -96,8 +96,9 @@ public static partial class Game
             scaledBase = Quantities.OfDouble("bleed_base_duration_seconds", scaledBase, BleedDurationInputs, [baseSeconds, durInc]);
         double seconds = scaledBase / faster * MonsterIgnites.DurationMultiplier(get);
         // Rupture Support: a critical strike of the supported skill that inflicts bleeding also ruptures the target.
-        int rupture = get(Stat.CriticalStrikesThatInflictBleedingAlsoRupture) != 0
-            ? Math.Max(0, get(Stat.SupportRuptureBleedingDamageTakenPlusPctFinal)) : 0;
+        bool ruptures = get(Stat.CriticalStrikesThatInflictBleedingAlsoRupture) != 0;
+        int rupture = ruptures ? Math.Max(0, get(Stat.SupportRuptureBleedingDamageTakenPlusPctFinal)) : 0;
+        int ruptureTimePassed = ruptures ? Math.Max(0, get(Stat.SupportRuptureBleedingTimePassedPlusPctFinal)) : 0;
         return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
             Row("minimum", "critical"), Row("maximum", "critical"), seconds, (int)Math.Clamp(critical, 0, 100),
             stacks, aggravate, criticalAggravate,
@@ -108,6 +109,7 @@ public static partial class Game
             Loot = KillLootSupport.Read(get),
             AggravateOlderThanMs = aggravateOlderMs,
             DoubleDamageChance = Math.Clamp(Local(Stat.LocalChanceForBleedingDamagePlus100PctFinalInflictedWithThisWeapon), 0, 100),
+            RuptureTimePassedPercent = ruptureTimePassed,
         };
     }
 
@@ -247,7 +249,7 @@ public static partial class Game
         if (critical && settings.RupturePercent > 0)
         {
             target.Ruptures.SetExpiryRate(now, target.RecipientDebuffRate);
-            target.Ruptures.Add(now, settings.RupturePercent);
+            target.Ruptures.Add(now, settings.RupturePercent, settings.RuptureTimePassedPercent);
             SetBleedingExpiryRate(target, now);
         }
         if (reflect)
@@ -357,7 +359,7 @@ public static partial class Game
     // Rupture changes the target's running bleed clocks, including the bleed from the hit that applied it.
     // GGG's mechanics Q&A: https://www.pathofexile.com/forum/view-thread/3123794
     public static double BleedingExpiryRate(SpawnedMonster target, double now) =>
-        target.RecipientDebuffRate * (1 + .25 * target.Ruptures.Stacks(now));
+        target.RecipientDebuffRate * target.Ruptures.TimePassedMultiplier(now);
 
     static void SetBleedingExpiryRate(SpawnedMonster target, double now)
     {

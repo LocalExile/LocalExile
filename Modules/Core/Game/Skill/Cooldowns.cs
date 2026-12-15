@@ -427,6 +427,8 @@ public static partial class Game
                 || requestedAt is double asked && PlayerActionBlocked(player, asked, AreaTime(player), instant)
                 || actionToken is int original && player.ActionCount != original) return false;
             // Covers object/self and instant routes before creating or spending cooldown state or a new action.
+            if (!triggered && skillId is ushort proxySkill && SkillProxyCapabilityRefusal(player, effect, proxySkill) is not null)
+                return false;
             if ((skillId is ushort id ? ActorSkillInstanceDisabled(player, effect, id)
                     ?? TravelSkillsExceptDashDisabled(player, effect, id)
                 : ActorSkillDisabled(player, effect)) is not null) return false;

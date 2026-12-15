@@ -18,6 +18,15 @@ public static partial class Game
     internal static bool DetonateDeadUsable(SpawnedMonster m, string? effect) => IsCorpse(m) && m.Hostile && !m.Ailments.Shattered
         && (effect != "DetonateDeadAltX" || !m.CreatedAsCorpse);
 
+    internal static bool TotemDetonateDeadCorpseNearLocked(Player player, (int X, int Y) centre, string? effect,
+        double range, double now) =>
+        player.Area.SyncDeadMonsters().Any(entry => DetonateDeadUsable(entry.Monster, effect)
+            && Dist(entry.Monster.Walk.Position(now), centre) <= range);
+
+    internal static bool PlacedCremationCorpseNearLocked(Player player, (int X, int Y) centre, double now) =>
+        player.Area.Monsters.Values.Any(monster => IsCorpse(monster) && monster.Hostile && !monster.Ailments.Shattered
+            && Dist(monster.Walk.Position(now), centre) <= PlacedCorpseSearchRadius);
+
     static bool DetonateDeadCorpseNearLocked(Player player, (int X, int Y) centre, string? effect, double now)
     {
         foreach (var (_, m) in player.Area.SyncDeadMonsters())
@@ -50,8 +59,8 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        const int DetonateDeadChainLimit = 8;
-        static double DetonateDeadChainGap(int index) => Math.Max(.04, .22 - .023 * index);
+        internal const int DetonateDeadChainLimit = 8;
+        internal static double DetonateDeadChainGap(int index) => Math.Max(.04, .22 - .023 * index);
 
         const string DetonateDeadArt = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
 
@@ -97,7 +106,7 @@ public static partial class Game
             });
         }
 
-        int DetonateDeadCorpseCount(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster)
+        internal int DetonateDeadCorpseCount(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster)
         {
             const uint key = Stat.DetonateDeadPctChanceToDetonateAdditionalCorpse;
             int chance = (int)Math.Clamp((long)skill.GetValueOrDefault(key) + caster.GetValueOrDefault(key), 0, 100);
