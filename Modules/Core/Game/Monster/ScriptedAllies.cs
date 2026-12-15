@@ -105,6 +105,10 @@ public static partial class Game
         {
             onKill?.Invoke();
         }
+        bool destroyCorpse = hit.Life == 0 && player.Companion?.EntityId == sourceId
+            && source.Effects[Stat.IgnitedEnemiesExplodeOnKill] != 0 && target.Ignites.IgnitedAt(now);
+        CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source,
+            slayer: sourceId, destroyCorpse: destroyCorpse);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
         {
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled))
