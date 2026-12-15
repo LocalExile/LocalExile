@@ -58,7 +58,7 @@ public static partial class Game
         double faster = MonsterIgnites.Faster(attacker);
         double seconds = faster > 0 ? ignite.RemainingSeconds * Math.Max(0, 1 + (attacker(Stat.IgniteDurationPlusPct)
             + UnappliedAilmentDurationPct(player ?? Program.ActingPlayer.Value, StatConditions.IgnitedEnemy, attacker)) / 100.0)
-            * MonsterIgnites.SelfDuration(name => m.Mods.Effects[name]) / faster : 0;
+            * MonsterIgnites.SelfDuration(name => m.Effects[name]) / faster : 0;
         return ignite.DamagePerSecond > 0 && seconds > 0
             ? ignite with { DamagePerSecond = ignite.DamagePerSecond * faster, RemainingSeconds = seconds } : null;
     }
