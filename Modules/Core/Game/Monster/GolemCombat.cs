@@ -1332,6 +1332,18 @@ public static partial class Game
             MinionGrantsNearbyChargesOnHitLocked(player, g, from, now, random);
             MinionMapThornsOnHitLocked(player, g, a, id, target, rolled, critical, now);
         }
+        if (target.Hostile && !target.Invulnerable && !a.Attack.Spell && !a.Attack.Secondary
+            && effects[Stat.MinimumPhysicalDamageToReflectToSelfOnAttack] is > 0 and var selfDamage
+            && effects[Stat.DamageCannotBeReflected] == 0
+            && GolemStat(supported.Stats, Stat.DamageCannotBeReflected) == 0
+            && GolemStat(g.Player, Stat.MinionsDamageCannotBeReflected) == 0
+            && (!critical || effects[Stat.CriticalStrikeDamageCannotBeReflected] == 0
+                && GolemStat(supported.Stats, Stat.CriticalStrikeDamageCannotBeReflected) == 0))
+        {
+            var selfHit = new MonsterAttack(0, 0, 0, DamagePacket.Of(DamageType.Physical, selfDamage, selfDamage))
+                { Secondary = true };
+            GolemTakeHitLocked(player, g, g.Id, g.Monster, selfHit, now, area: false, reflectedPhysical: true);
+        }
         if (critical && GolemCurrent(player, g) && !g.Monster.Dead)
             GolemLoseResourcesOnCritLocked(player, g, now);
         return true;
