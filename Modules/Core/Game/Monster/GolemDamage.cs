@@ -468,7 +468,10 @@ public static partial class Game
                 Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
                 _ => sourceEffects[stat],
             };
-            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
+            bool ignitedImmunity = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now;
+            int Defender(uint stat) => ignitedImmunity && stat is (Stat.ImmuneToChill or Stat.ImmuneToFreeze)
+                ? 1 : effects[stat];
+            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
         }
         if (EqualisingPercent(player, source) is > 0 and var equalising)
         {
