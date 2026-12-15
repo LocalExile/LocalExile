@@ -1729,7 +1729,9 @@ public static partial class Game
                     // The influenced body armour suffix: its id says ten seconds, its text "Every 4 seconds".
                     int periodic = RecoveryStat(Stat.VirtualGainLifeRegenerationPerMinutePctFor1SecondEvery4Seconds)
                         + RecoveryStat(Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds);
-                    periodicRegenStart = periodic > 0 && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
+                    int defencesAsLife = RecoveryStat(Stat.Every4SecondsRegeneratePctOfArmourAndEvasionAsLifeOver1Second);
+                    periodicRegenStart = (periodic > 0 || defencesAsLife > 0) && player.PlayerLife > 0
+                        ? periodicRegenStart ?? now : null;
                     cleanseAilments = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
                         || RecoveryStat(Stat.GuardianEvery4SecondsRemoveElementalAilmentsOnYou) > 0;
                     cleanseCurses = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
@@ -1772,6 +1774,23 @@ public static partial class Game
                     {
                         periodicLifePerSecond = 0;
                         periodicEsPerSecond = 0;
+                    }
+                    if (defencesAsLife > 0 && !lifeBlocked)
+                    {
+                        double flat = ((double)player.Pools.Armour + PlayerEvasion(player, recoveryStats)) * defencesAsLife / 100;
+                        if (convertLifeRegen)
+                            periodicEsPerSecond += flat * EnergyShield.RegenerationMultiplier(RecoveryStat);
+                        else if (!zealotsOath)
+                        {
+                            periodicLifePerSecond += flat * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor;
+                            if (esAllowed && PanelStats.PiousPathActive(RecoveryStat))
+                                periodicEsPerSecond += flat * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100.0)
+                                    * lifeRegenFactor * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
+                                    * PanelStats.MapRecoveryMultiplier(RecoveryStat)
+                                    * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
+                            if (esAllowed && RecoveryStat(Stat.XPctLifeRegenerationAppliesToEnergyShield) is > 0 and var share)
+                                periodicEsPerSecond += flat * Math.Min(share, 100) / 100 * EnergyShield.RegenerationMultiplier(RecoveryStat);
+                        }
                     }
                     int shieldFromEvasion = RecoveryStat(Stat.RegenerateEnergyShieldEqualToPctEvasionRatingOver1SecondEvery4Seconds);
                     periodicShieldRegenStart = shieldFromEvasion > 0 && player.PlayerLife > 0
