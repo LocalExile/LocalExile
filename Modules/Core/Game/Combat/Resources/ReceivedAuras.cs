@@ -149,7 +149,8 @@ public static partial class Game
         bool linked = linkedOnly && minion.Monster is not null && ActiveMinionLink(player, minion, AreaTime(player)) is not null;
         int ownMinionEffect = StatSourceValues(player).GetValueOrDefault(Stat.MinionsHaveNonCurseAuraEffectPlusPctFromParentSkills);
         var values = AllyAuraValues(player, minion.Id, minion.Monster, linkedOnly, linked, ownMinionEffect,
-            out var at, out double auraTime, minion: true);
+            out var at, out double auraTime, minion: true,
+            immuneToAllyBuffs: GolemStat(minion.Gear, Stat.ImmuneToAllyBuffAuras) != 0);
         if (minion.Monster is not null)
             Add(Stat.LifeRegenerationRatePerMinutePct, CollectAllyPassiveAuras(player, auraTime, null, at).ReplenishingLifeRegenPerMin);
         void Add(uint name, decimal raw)
@@ -244,12 +245,13 @@ public static partial class Game
     // with its owner, so all of his), the other players', their raw and temporary stats, the selected minion-aura stats, the
     // aura bonuses and the owner's Commander of Darkness when near.
     static Dictionary<uint, int> AllyAuraValues(Player player, uint id, SpawnedMonster? body, bool linkedOnly, bool linked,
-        int ownEffect, out (int X, int Y) at, out double auraTime, bool minion = false)
+        int ownEffect, out (int X, int Y) at, out double auraTime, bool minion = false, bool immuneToAllyBuffs = false)
     {
-        bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
+        bool Reaches(uint owner, ushort skill) => !immuneToAllyBuffs
+            && (body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id));
         var skills = SkillsFor(player);
         bool active = player.PlayerLife > 0 && !InTown(player);
-        bool sharesSkillBuffs = active && !player.Pools.BuffAurasDoNotReachAllies;
+        bool sharesSkillBuffs = active && !immuneToAllyBuffs && !player.Pools.BuffAurasDoNotReachAllies;
         int sharedEffect = active && player.Auras.Count > 0 ? SharedSkillAuraEffect(player) : 0;
         var own = !sharesSkillBuffs ? [] : player.Auras.Values
             .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
