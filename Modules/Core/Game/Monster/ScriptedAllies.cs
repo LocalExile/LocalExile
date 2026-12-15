@@ -27,7 +27,9 @@ public static partial class Game
     public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
         SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
         int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, bool cannotCrit = false,
-        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false)
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
+        MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
+        MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default)
     {
         hitCode = 0;
         blocked = false;
@@ -79,8 +81,12 @@ public static partial class Game
         }
         CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
+        {
+            if (ignite.Seconds > 0 && ignite.CanIgnite(rolled))
+                IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false);
             target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, name => MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
+        }
         return true;
     }
 

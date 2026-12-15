@@ -207,6 +207,10 @@ public sealed partial class MercenaryModule
         bool IgnoreEvasion,
         bool IgnorePhysicalReduction,
         bool CannotInflictAilments,
+        MonsterIgnites.Settings Ignite,
+        MonsterIgnites.Settings Bleed,
+        MonsterPoisons.Settings Poison,
+        IReadOnlyDictionary<uint, int>? WeaponLocal,
         int WitherChancePct,
         int CoverInAshChancePct,
         int CrushChancePct,
@@ -760,6 +764,9 @@ public sealed partial class MercenaryModule
         }
 
         // 2. Flat Added Damage from gear, quivers, rings, amulets, gloves, supports, skill stats, Battlemage, and Flame Link
+        var ignite = MonsterIgnites.Settings.None;
+        var bleed = MonsterIgnites.Settings.None;
+        var poison = MonsterPoisons.Settings.None;
         if (!damage.IsZero)
         {
             foreach (var type in DamageTypes.ConversionOrder)
@@ -848,6 +855,17 @@ public sealed partial class MercenaryModule
                     .AddGain(DamageType.Lightning, DamageType.Chaos, eleAsChaos);
             }
 
+            if (target is not null)
+            {
+                string ailmentHand = isSpell ? "spell" : useOffHand ? "off_hand" : "main_hand";
+                var context = new AilmentPanelStats.Context(ailmentHand, isSpell, isMelee)
+                    { WeaponStats = effect == 1087 ? hand?.LocalStats : null };
+                int AilmentStat(uint key) => key == Stat.CriticalAilmentDotMultiplierPlus
+                    ? ActorScale.Saturate((long)Get(key) + 50) : Get(key);
+                var rows = AilmentPanelStats.Compute(context, damage, conversion, AilmentStat);
+                if (Get(Stat.DealNoElementalDamage) == 0 && Get(Stat.ApplyScorchInsteadOfIgnite) == 0)
+                    ignite = MonsterIgnites.Settings.From(rows, ailmentHand, AilmentStat);
+            }
             damage = damage.Convert(conversion);
 
             int nonChaosAsChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);
@@ -1146,6 +1164,10 @@ public sealed partial class MercenaryModule
             IgnoreEvasion: rt,
             IgnorePhysicalReduction: ignorePhys,
             CannotInflictAilments: Get(Stat.CannotInflictStatusAilments) != 0,
+            Ignite: ignite,
+            Bleed: bleed,
+            Poison: poison,
+            WeaponLocal: isAttack && !baseAttack.Secondary ? hand?.LocalStats : null,
             WitherChancePct: Get(Stat.WitheredOnHitChancePct),
             CoverInAshChancePct: Get(Stat.CoverInAshOnHitPct),
             CrushChancePct: Get(Stat.ChanceToCrushOnHitPct),
@@ -3104,11 +3126,12 @@ public sealed partial class MercenaryModule
                 projectile: isProjectile,
                 baseCritPermyriad: offence.BaseCritPermyriad,
                 penetration: offence.Penetration,
-                hitCode: out byte hitCode,
+                hitCode: out byte hitCode, blocked: out _,
                 cannotCrit: offence.CannotCrit,
                 ignoreEvasion: offence.IgnoreEvasion,
                 ignorePhysicalReduction: offence.IgnorePhysicalReduction,
-                cannotInflictAilments: offence.CannotInflictAilments);
+                cannotInflictAilments: offence.CannotInflictAilments, ignite: offence.Ignite,
+                weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison);
             code = hitCode;
         }
         finally
