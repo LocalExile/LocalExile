@@ -40,7 +40,7 @@ public static partial class Game
 
     public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
     {
-        if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune
+        if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
         var m = minion.Monster;
         double factor = MonsterDotTaken(m, type, now) * MinionLinkDamageTaken(player, minion, now);
