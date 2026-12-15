@@ -5,8 +5,8 @@ public static partial class Game
     // Skill-specific stats (fx_skill_stats): a character stat that acts as a general stat for one skill ("40% increased
     // Fireball Damage"). Where a skill's own stats are assembled (GemSupports.Rules and PassiveGrantedSkills.Rules) the
     // character's value is added to the skill's own stat so any downstream consumer reads it uniformly.
-    sealed record SkillStatTable(object Rows, object ClientKey, Dictionary<int, (uint Stat, uint Gives, double Scale)[]> ByEffect);
-    static readonly SkillStatTable EmptySkillStats = new(new object(), new object(), []);
+    sealed record SkillStatTable(object Rows, object ClientKey, StatCatalog? Stats, Dictionary<int, (uint Stat, uint Gives, double Scale)[]> ByEffect);
+    static readonly SkillStatTable EmptySkillStats = new(new object(), new object(), null, []);
     static SkillStatTable _skillStats = EmptySkillStats;
     static readonly RuleTable<LeagueRuntime, SkillStatTable> _leagueSkillStats = new();
 
@@ -19,12 +19,14 @@ public static partial class Game
     static Dictionary<int, (uint Stat, uint Gives, double Scale)[]> BuildSkillStats(LeagueRuntime? league, bool logSummary)
     {
         var rows = GameData.FxSkillStatsFor(league);
-        if (rows.Count == 0 || !ClientTables.Has("GrantedEffects") || !ClientTables.Has("ActiveSkills"))
+        var stats = Program.Stats;
+        if (rows.Count == 0 || stats is null || stats.Names.Count == 0 || !ClientTables.Has("GrantedEffects") || !ClientTables.Has("ActiveSkills"))
             return EmptySkillStats.ByEffect;
         var clientKey = ClientTables.CacheKey;
         bool perLeague = GameData.HasFxOverlays && league is not null;
         var cached = perLeague && _leagueSkillStats.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref _skillStats);
-        if (ReferenceEquals(cached.Rows, rows) && ReferenceEquals(cached.ClientKey, clientKey)) return cached.ByEffect;
+        if (ReferenceEquals(cached.Rows, rows) && ReferenceEquals(cached.ClientKey, clientKey) && ReferenceEquals(cached.Stats, stats))
+            return cached.ByEffect;
 
         var active = ClientTables.Table("ActiveSkills");
         var granted = ClientTables.Table("GrantedEffects");
@@ -127,7 +129,7 @@ public static partial class Game
             Console.WriteLine($"[rules] {valid} skill-specific stat(s) for {byEffect.Count} skill(s) from the fx tables"
                 + (unknown > 0 ? $"; {unknown} left out (unknown stat or skill)" : ""));
 
-        var worked = new SkillStatTable(rows, clientKey, byEffect.ToDictionary(p => p.Key, p => p.Value.ToArray()));
+        var worked = new SkillStatTable(rows, clientKey, stats, byEffect.ToDictionary(p => p.Key, p => p.Value.ToArray()));
         if (perLeague) _leagueSkillStats.AddOrUpdate(league!, worked);
         else Volatile.Write(ref _skillStats, worked);
         return worked.ByEffect;

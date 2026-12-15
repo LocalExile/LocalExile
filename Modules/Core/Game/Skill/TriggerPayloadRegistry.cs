@@ -122,6 +122,7 @@ public static partial class Game
         public bool ImmediateProjectileRelease { get; init; }
         public double ArrowRainPodDamageFactor { get; init; } = 1;
         public Action<int>? FrostblinkRecovery { get; init; }
+        public bool UnnerveOnHit { get; init; }
     }
 
     static readonly TriggerPayloadOptions DefaultTriggerPayloadOptions = TriggerPayloadOptions.Default;

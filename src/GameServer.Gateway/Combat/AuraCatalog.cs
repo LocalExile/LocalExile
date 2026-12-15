@@ -209,7 +209,7 @@ public static class AuraCatalog
 
     static IReadOnlyDictionary<string, uint[]> _tableEffectStats = new Dictionary<string, uint[]>(StringComparer.Ordinal);
     static IReadOnlyList<(string Family, string Stat)>? _loadedEffectRows;
-    sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, IReadOnlyDictionary<string, uint[]> Table);
+    sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, StatCatalog? Stats, IReadOnlyDictionary<string, uint[]> Table);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, AuraOverlayCache> _leagueAuraCache = new();
     static AuraOverlayCache? _globalAuraCache;
 
@@ -225,18 +225,21 @@ public static class AuraCatalog
     static IReadOnlyDictionary<string, uint[]> AuraEffectTableFor(LeagueRuntime? league)
     {
         var rows = GameData.FxAuraEffectsFor(league);
+        var stats = Program.Stats;
         if (league is null)
         {
             var cached = Volatile.Read(ref _globalAuraCache);
-            if (cached is not null && ReferenceEquals(cached.Rows, rows)) return cached.Table;
+            if (cached is not null && ReferenceEquals(cached.Rows, rows) && ReferenceEquals(cached.Stats, stats))
+                return cached.Table;
             var built = BuildEffectTable(rows);
-            Volatile.Write(ref _globalAuraCache, new(rows, built));
+            Volatile.Write(ref _globalAuraCache, new(rows, stats, built));
             return built;
         }
-        if (_leagueAuraCache.TryGetValue(league, out var lCached) && ReferenceEquals(lCached.Rows, rows))
+        if (_leagueAuraCache.TryGetValue(league, out var lCached)
+            && ReferenceEquals(lCached.Rows, rows) && ReferenceEquals(lCached.Stats, stats))
             return lCached.Table;
         var lBuilt = BuildEffectTable(rows);
-        _leagueAuraCache.AddOrUpdate(league, new(rows, lBuilt));
+        _leagueAuraCache.AddOrUpdate(league, new(rows, stats, lBuilt));
         return lBuilt;
     }
 

@@ -70,7 +70,7 @@ public static partial class Game
                     if (CaptureBladeVortex(source, CharacterPlayerStats(Player)) is not { } pattern) return;
                     int art = SkillArtVariation(Player, gem.Gem);
                     ReleaseBladeVortex(Player.Id, gem.Id, art, source, pattern, RollVortexBlades(pattern), Current,
-                        (radius, scale, critIncrease) =>
+                        (radius, scale, critIncrease, critMulti) =>
                         {
                             var at = Player.Walk.Position(ProjectileWorldTime(Player));
                             // Repeats add blades to the same vortex. Its subsequent hits use the blade count.
@@ -78,7 +78,8 @@ public static partial class Game
                                 radiusOverride: radius + BladeVortexSizeReach,
                                 targetFilter: (id, p) => BladeVortexReaches(Player, at, radius, id, p),
                                 sacrifice: sacrifice, triggeredCurrent: Current, scheduledSession: this,
-                                extraCriticalIncrease: critIncrease, hitAndAilmentMore: scale);
+                                extraCriticalIncrease: critIncrease, hitAndAilmentMore: scale,
+                                extraCriticalMultiplier: critMulti);
                             if (!task.IsCompleted) throw new InvalidOperationException("Blade Vortex contact must not yield.");
                             task.GetAwaiter().GetResult();
                         });

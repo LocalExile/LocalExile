@@ -252,6 +252,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
   bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
   guard), and 183 active built effect rules, including Energy Shield recovery from Evasion on block.
+- Supporting fx table audit (`fx_aliases`, `fx_item_local`, `fx_aura_effects`, `fx_per_attribute`, `fx_skill_stats`):
+  wired live consumers for Lab skill enchants (Vortex Frostbolt AoE, Steelskin absorb, RF spell damage, Rallying Cry
+  buff effect, Lancing Steel pierce, Blade Vortex crit multi, Incinerate stage damage, Shock Nova ring damage,
+  Skeleton spawn chance, Bladestorm sandstorm speed, Shattering Steel close Fortify, Smite extra target, Soulrend
+  variable Hinder, Arcanist Brand Unnerve, Rune Blast 150ms), added `unaffected_by_damaging_ailments` aliases, and
+  extended `ModFxData` (`fx_rules.json`) + `GameData.AddFx*` overloads with atomic rollback and cache invalidation.
 - Map stats now cover monster ailments and conversion, player fire conversion and four-second Onslaught on kill.
 - Skill modifiers extend Frost Bomb debuffs and Viper Strike poisons and scale Lightning Trap shock and sap.
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.

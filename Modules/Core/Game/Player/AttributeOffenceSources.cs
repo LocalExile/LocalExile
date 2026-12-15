@@ -29,30 +29,31 @@ public static class AttributeOffenceSources
         (Stat.ProjectileDamagePlusPctPer16Dexterity, Stat.ProjectileDamagePlusPct, 1, 16),
     ];
 
-    sealed record Table(object Rows, (uint Input, uint Output, int Attribute, int Group, double Scale)[] Rules);
-    static Table _table = new(new object(), []);
+    sealed record Table(object Rows, StatCatalog? Stats, (uint Input, uint Output, int Attribute, int Group, double Scale)[] Rules);
+    static Table _table = new(new object(), null, []);
     static readonly RuleTable<LeagueRuntime, Table> _leagueTables = new();
 
     static (uint Input, uint Output, int Attribute, int Group, double Scale)[] FromTable(LeagueRuntime? league)
     {
         var rows = GameData.FxPerAttributeFor(league);
-        if (rows.Count == 0) return [];
+        var stats = Program.Stats;
+        if (rows.Count == 0 || stats is null || stats.Names.Count == 0) return [];
         bool perLeague = GameData.HasFxOverlays && league is not null;
         var cached = perLeague && _leagueTables.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref _table);
-        if (ReferenceEquals(cached.Rows, rows)) return cached.Rules;
+        if (ReferenceEquals(cached.Rows, rows) && ReferenceEquals(cached.Stats, stats)) return cached.Rules;
         var rules = new List<(uint, uint, int, int, double)>();
         int unknown = 0;
         foreach (var row in rows)
         {
             int attribute = row.Attribute switch { "strength" => 0, "dexterity" => 1, "intelligence" => 2, _ => -1 };
-            if (attribute >= 0 && row.Every > 0 && double.IsFinite(row.Scale) && Program.Stats.Key(row.Stat) is uint input && Program.Stats.Key(row.CountsAs) is uint output)
+            if (attribute >= 0 && row.Every > 0 && double.IsFinite(row.Scale) && stats.Key(row.Stat) is uint input && stats.Key(row.CountsAs) is uint output)
                 rules.Add((input, output, attribute, row.Every, row.Scale));
             else unknown++;
         }
         if (!perLeague && rows.Count > 0)
             Console.WriteLine($"[rules] {rules.Count} per-attribute stat(s) from the fx tables" +
                 (unknown > 0 ? $"; {unknown} left out" : ""));
-        var built = new Table(rows, [.. rules]);
+        var built = new Table(rows, stats, [.. rules]);
         if (perLeague) _leagueTables.AddOrUpdate(league!, built);
         else Volatile.Write(ref _table, built);
         return built.Rules;

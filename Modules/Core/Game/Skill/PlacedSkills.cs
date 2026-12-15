@@ -572,6 +572,7 @@ public static partial class Game
             WeaponLocal = inputs.Attack ? inputs.WeaponStats : null,
             NormalWithBaseChaos = paid => Profile(0, paid),
             BlindedWithBaseChaos = paid => Profile(additionalIncreased, paid),
+            RecomputeProfile = (blinded, paid, extra) => Profile((blinded ? additionalIncreased : 0) + extra, paid),
         };
     }
 
@@ -2112,7 +2113,8 @@ public static partial class Game
         PlacedShockNova? shockNova = null, PlacedCascade? cascade = null, ProjectileSession? ruinSession = null,
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         bool spatialSpell = false, IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, double? ailmentDamageMore = null,
-        int extraCriticalIncrease = 0, bool spellImpale = false, bool includeTargetSize = false, long baseChaos = 0)
+        int extraCriticalIncrease = 0, bool spellImpale = false, bool includeTargetSize = false, long baseChaos = 0,
+        int extraCriticalMultiplier = 0, long extraDamageIncreased = 0)
     {
         using var statScope = new PlayerStatScope(player, fresh: selected is null);
         using var distillerScope = PlacedDistillers.TryGetValue(placed, out var distiller) ? new MasterDistillerScope(distiller) : null;
@@ -2155,7 +2157,7 @@ public static partial class Game
             SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0),
             SupportedCriticalChanceVsGround(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0));
         var normalCritical = currentSkill ? CriticalChances(extraCriticalIncrease) : default;
-        int multiplier = currentSkill ? SupportedCriticalMultiplier(player, placed.Skill) : 100;
+        int multiplier = currentSkill ? ActorScale.Saturate((long)SupportedCriticalMultiplier(player, placed.Skill) + extraCriticalMultiplier) : 100;
         var criticalRoll = currentSkill ? sharedCritical ?? new SkillCriticalRoll(CriticalExtraRollsFor(player, owner, placed.Own)) : null;
         bool Critical(uint id, SpawnedMonster monster, out bool twiceCritical)
         {
@@ -2228,11 +2230,13 @@ public static partial class Game
             if (blockedPct == 0) continue;
             bool blinded = Blinded(player, id, now);
             var profile = offenseSnapshot is { } captured
-                ? blinded
-                    ? (blindedProfile ??= baseChaos > 0 && captured.BlindedWithBaseChaos is { } blindedChaos
-                        ? blindedChaos(baseChaos) : captured.Blinded)
-                    : (normalProfile ??= baseChaos > 0 && captured.NormalWithBaseChaos is { } normalChaos
-                        ? normalChaos(baseChaos) : captured.Normal)
+                ? extraDamageIncreased != 0 && captured.RecomputeProfile is { } recompute
+                    ? recompute(blinded, baseChaos, extraDamageIncreased)
+                    : blinded
+                        ? (blindedProfile ??= baseChaos > 0 && captured.BlindedWithBaseChaos is { } blindedChaos
+                            ? blindedChaos(baseChaos) : captured.Blinded)
+                        : (normalProfile ??= baseChaos > 0 && captured.NormalWithBaseChaos is { } normalChaos
+                            ? normalChaos(baseChaos) : captured.Normal)
                 : new PlacedSkills.DamageProfile(placed.Damage, MonsterIgnites.Settings.None,
                     MonsterIgnites.Settings.None, MonsterPoisons.Settings.None);
             var addedPhysical = PoachersAddedPhysical(m, now);

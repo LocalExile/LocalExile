@@ -16,6 +16,7 @@ public sealed class MonsterContagion
     {
         public int SpreadOnHitChance { get; init; }
         public KillLootSupport Loot { get; init; }
+        public int HinderSlowPct { get; init; }
     }
 
     // Each application counts from Start (when it landed) to Until.

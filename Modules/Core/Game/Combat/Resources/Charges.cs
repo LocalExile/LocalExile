@@ -536,7 +536,10 @@ public static partial class Game
             * SkillDurationModifiers.CallToArmsMore(Player);
         bool suppressBuffs = Own(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0
             || Player(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0;
-        double buffEffect = Math.Max(0, 1 + ((long)Player(Stat.WarcryBuffEffectPlusPct) + Own(Stat.WarcryBuffEffectPlusPct)) / 100d);
+        double buffEffect = Math.Max(0, 1 + ((long)Player(Stat.WarcryBuffEffectPlusPct) + Own(Stat.WarcryBuffEffectPlusPct)
+            + Own(Stat.SkillBuffEffectPlusPct)
+            + Own(Stat.SkillBuffEffect1PctPer3StatValue) / 3
+            + Own(Stat.SkillBuffEffect1PctPer5StatValue) / 5) / 100d);
         _ = AreaFrames.Start(async () =>
         {
             // A triggered warcry has no cast windup. Ordinary casts still release on the area clock.

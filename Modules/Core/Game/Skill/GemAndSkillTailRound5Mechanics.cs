@@ -1,6 +1,7 @@
 public static partial class Game
 {
     const double StormbindRuneBlastTeleportCooldownSeconds = 0.1;
+    const double StormbindRuneBlastTeleportLongCooldownSeconds = 0.15;
 
     readonly record struct SupportedGemLevelRule(uint StatKey, string? Tag1, string? Tag2 = null, string? Tag3 = null);
 
@@ -60,12 +61,21 @@ public static partial class Game
     /// <summary>Returns whether Rune Blast teleports to detonated runes via stat or native transfigured effect.</summary>
     public static bool StormbindRuneBlastTeleports(IReadOnlyDictionary<uint, int> skillStats, string? effectId) =>
         skillStats.GetValueOrDefault(Stat.RuneBlastTeleportsToDetonatedRuneWith100MsCooldown) != 0
+        || skillStats.GetValueOrDefault(Stat.RuneBlastTeleportsToDetonatedRuneWith150MsCooldown) != 0
         || effectId == "RuneBlastAltX";
 
-    /// <summary>Checks the 100 ms cooldown guard for Rune Blast teleportation with finite-time validation.</summary>
-    public static bool CanStormbindRuneBlastTeleport(double now, double lastDetonationAt, bool teleports) =>
+    /// <summary>Returns the teleport cooldown in seconds for Rune Blast (<c>0.1</c>s for 100ms or <c>0.15</c>s for 150ms).</summary>
+    public static double StormbindRuneBlastTeleportCooldown(IReadOnlyDictionary<uint, int> skillStats) =>
+        skillStats.GetValueOrDefault(Stat.RuneBlastTeleportsToDetonatedRuneWith100MsCooldown) == 0
+        && skillStats.GetValueOrDefault(Stat.RuneBlastTeleportsToDetonatedRuneWith150MsCooldown) != 0
+            ? StormbindRuneBlastTeleportLongCooldownSeconds
+            : StormbindRuneBlastTeleportCooldownSeconds;
+
+    /// <summary>Checks the cooldown guard for Rune Blast teleportation with finite-time validation.</summary>
+    public static bool CanStormbindRuneBlastTeleport(double now, double lastDetonationAt, bool teleports,
+        double cooldownSeconds = StormbindRuneBlastTeleportCooldownSeconds) =>
         teleports && double.IsFinite(now)
-        && (!double.IsFinite(lastDetonationAt) || now - lastDetonationAt >= StormbindRuneBlastTeleportCooldownSeconds);
+        && (!double.IsFinite(lastDetonationAt) || now - lastDetonationAt >= cooldownSeconds);
 
     /// <summary>Returns whether an expired trap dissipates without triggering via <c>traps_do_not_explode_on_timeout</c>.</summary>
     public static bool TrapSkipsTimeoutExplosion(IReadOnlyDictionary<uint, int> ownStats, string? effectId) =>

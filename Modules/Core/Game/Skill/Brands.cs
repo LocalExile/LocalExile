@@ -2109,6 +2109,7 @@ public static partial class Game
                             StoreBrandReadyAt(TriggeredReadyAt(now, (int)Math.Min(int.MaxValue, brandCdMs), brandRate,
                                 reset: false, bonus));
                     },
+                    UnnerveOnHit = liveBrand.Stats.GetValueOrDefault(Stat.ArcanistBrandUnnerveOnHit) != 0,
                 });
             if (release is null) continue;
             int extraMs = TriggeredSpellCastTimeCooldown(player, spellSkillId, spellGem);

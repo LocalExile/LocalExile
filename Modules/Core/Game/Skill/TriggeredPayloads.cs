@@ -460,6 +460,14 @@ public static partial class Game
                 use = use with { CanEmit = Valid };
             var offense = (ProjectileOffense)use.Payload!;
             if (ctx.Options.OffenseTransform is { } transform) offense = transform(offense);
+            if (ctx.Options.UnnerveOnHit)
+            {
+                var updated = new Dictionary<uint, int>(offense.SkillStats)
+                {
+                    [Stat.ChanceToUnnerveOnHitPct] = 100,
+                };
+                offense = offense with { SkillStats = updated };
+            }
             return use with
             {
                 Payload = offense with
@@ -494,7 +502,7 @@ public static partial class Game
         return () => ctx.Session.ScheduleSpatialSpell(ctx.Skill,
             ctx.BrandOrigin ?? ctx.Player.Walk.Position(AreaTime(ctx.Player)), ctx.Aim, 0,
             ctx.Current, sacrifice, critical, brandedTarget: ctx.BrandedTarget, targetId: ctx.PreferredTarget,
-            allowDead: ctx.AllowDead);
+            allowDead: ctx.AllowDead, extraUnnerveOnHit: ctx.Options.UnnerveOnHit);
     }
 
     static Action? PrepareDarkBargainRoute(TriggerPayloadContext ctx)
@@ -531,7 +539,8 @@ public static partial class Game
                 ? AreaSkillHitForUse(null, player, ctx.SkillId, ctx.Skill,
                     origin, ctx.Aim, immediate: true,
                     targetId: IsBloodTendrils(effect) ? ctx.PreferredTarget : 0,
-                    triggeredCurrent: ctx.Current, brandedTarget: ctx.BrandedTarget)
+                    triggeredCurrent: ctx.Current, brandedTarget: ctx.BrandedTarget,
+                    extraUnnerveOnHit: ctx.Options.UnnerveOnHit)
                 : Task.CompletedTask);
         return () => session.Enqueue(() => ctx.Current() && ctx.Skill.Name is not null
             ? AreaSkillHit(player, ctx.SkillId, ctx.Skill,

@@ -1294,7 +1294,8 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         SupportedGem? capturedGem = null,
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
-        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, IncinerateWave? incinerateWave = null, bool forceCritical = false)
+        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, IncinerateWave? incinerateWave = null, bool forceCritical = false,
+        int extraCriticalMultiplier = 0, long extraDamageIncreased = 0)
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
@@ -1313,7 +1314,7 @@ public static partial class Game
         var caster = TotemCasterStats(ownerStats);
         bool attack = SkillsFor(player).IsAttack(skill.Effect);
         var damageContext = new SkillDamageContext(attack ? SkillHitKind.Attack : SkillHitKind.Spell, caster);
-        var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false));
+        var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false, additionalIncreased: extraDamageIncreased));
         if (damageMore != 1) hit = hit.Scale(damageMore);
         if (hit.IsZero) return;
         var accuracy = attack ? SupportedAccuracy(player, totem.SkillId) : default;
@@ -1382,7 +1383,7 @@ public static partial class Game
             var contactHit = hit;
             if (!addedPhysical.IsZero || !ReferenceEquals(hitInputs, inputs))
             {
-                contactHit = damageContext.Hit(SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical));
+                contactHit = damageContext.Hit(SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical, additionalIncreased: extraDamageIncreased));
                 if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
@@ -1409,7 +1410,7 @@ public static partial class Game
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
                 cannotSuppress: TargetStateModifiers.CannotSuppressSpell(m, now, player.Id, caster, skill.Stats));
-            int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
+            int sourceMultiplier = crit ? ActorScale.Saturate((long)SupportedCriticalMultiplier(player, totem.SkillId) + extraCriticalMultiplier) : 100;
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats, player, weaponLocal) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
