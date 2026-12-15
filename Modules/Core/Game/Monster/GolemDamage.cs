@@ -634,11 +634,18 @@ public static partial class Game
     {
         var effects = minion.Monster.Effects;
         if (effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0) return 0;
+        int fireOvercap = 0;
+        if (effects[Stat.ArmourIncreasedByOvercappedFireResistance] != 0)
+        {
+            var fire = MonsterHitResistance(minion.Monster, DamageType.Fire, default, now);
+            int uncapped = fire.Value + (MonsterOnLowLife(minion.Monster) ? effects[Stat.FireDamageResistancePctWhenOnLowLife] : 0);
+            fireOvercap = DamageModel.Overcap(uncapped, fire.Maximum + effects[Stat.BaseMaximumFireDamageResistancePct]);
+        }
         return Math.Max(0L, (long)GolemStat(minion.Player, Stat.MinionPhysicalDamageReductionRating)
             + (minion.Definition.IsGolem ? GolemStat(minion.Player, Stat.GolemPhysicalDamageReductionRating) : 0)
             + effects[Stat.BasePhysicalDamageReductionRating]
             + (minion.Monster.Walk.Moving(now) ? 0 : effects[Stat.ArmourWhileStationary]))
-            * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct]
+            * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct] + (double)fireOvercap
                 + (minion.Shield <= 0 ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
             * Math.Max(0, 1 + effects[Stat.BasaltFlaskArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0)
