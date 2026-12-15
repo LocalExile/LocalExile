@@ -19,6 +19,7 @@ public sealed partial class MercenaryModule
         /// does, and only joins the fight when the duel starts (<see cref="StartDuel"/>); a Rogue Exile's wild one fights at once.</summary>
         public bool Escort { get; set; }
         public string Name { get; set; } = "";
+        public List<MercenaryTables.RolledSkill> Skills { get; set; } = [];
         public int Difficulty { get; set; }
         /// <summary>An escort that has joined the duel as a fighter (<see cref="JoinEscorts"/>).</summary>
         public bool Joined { get; set; }
@@ -131,19 +132,27 @@ public sealed partial class MercenaryModule
             // "Party Member idle", not the pre-duel state 1 the main one talks in; it joins the duel in state 2 (JoinEscorts).
             var effects = MercenaryEquipment.EncounterShrine(player, stats, run.Wilds.Count + 1,
                 escort ? MonsterModSet.None : MercenaryEquipment.Effects(equipment, difficulty, stats));
+            var kit = MercenaryActorSkills.RemapKit(
+                KitOf(player, variety, pick.Build, area.Level, area.Seed, wildIdentity.Skills, stats) ?? [],
+                wildIdentity.Skills, encounter: true);
+            var actorSkills = MercenaryActorSkills.Build(player, variety, area.Level, wildIdentity.Skills, encounter: true,
+                kit, effects.Effects);
             uint id = escort
-                ? await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, friendly: true, instanceOwned: true,
-                    scripted: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects, shape: o => o with
+                ? await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
+                    friendly: true, instanceOwned: true, scripted: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback),
+                    extraMods: effects, extraStats: [(Stat.IsEncounterMercenary, 1)],
+                    ownedSkills: WithPortalOut(player, variety, area.Level, actorSkills), shape: o => o with
                     {
                         Name = wildName, Team = MercenaryWire.MercenaryTeam, MercenaryBuild = pick.Build.Hash16,
                         StateMachine = States(variety, MercenaryWire.PartyIdleStates), HasDialogue = false, NpcFlags = 0, InteractionFlags = 0,
                         // An escort is no encounter of its own: without this the client draws Mercenary.ot's default map icon.
                         HideMinimapIcon = true,
-                        Skills = WithPortalOut(player, variety, area.Level, o.Skills),
                     })
-                : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                    ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects,
-                    ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed, area: stats), shape: o => o with
+                : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
+                    instanceOwned: true, ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: effects,
+                    extraStats: [(Stat.IsEncounterMercenary, 1)],
+                    ownedSkills: WithPortalOut(player, variety, area.Level, actorSkills), ownedKit: kit.Count > 0 ? kit : null,
+                    shape: o => o with
                     {
                         Name = wildName, MercenaryBuild = pick.Build.Hash16, StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     });
@@ -151,7 +160,7 @@ public sealed partial class MercenaryModule
             if (escort && player.Area.Monsters.TryGetValue(id, out var idle) && States(variety, MercenaryWire.PartyIdleStates) is { } waiting)
                 idle.States = waiting;
             lock (run) run.Wilds.Add(new Wild { Body = id, Class = pick.Kind.Row, Build = pick.Build.Row, X = at.X, Y = at.Y, Equipment = equipment,
-                Escort = escort, Name = wildName, Difficulty = difficulty });
+                Escort = escort, Name = wildName, Skills = wildIdentity.Skills, Difficulty = difficulty });
         }
         context.Log($"{player.Layout.Id}: {run.Wilds.Count}/{points.Count} wild mercenaries, {difficulty}% increased difficulty");
     }

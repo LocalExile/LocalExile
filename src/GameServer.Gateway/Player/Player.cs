@@ -336,7 +336,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     }
 
     /// <summary>An actor whose actions a controller plays (KingInMists.cs): every skill starts at once, none walks it up.</summary>
-    public bool Scripted { get; init; }
+    public bool Scripted { get; set; }
 
     /// <summary>A kit skill that is no plain hit (<see cref="MonsterSkillUse"/>): a travel, a buff on its user, a curse.</summary>
     public MonsterSkillUse? Use { get; init; }
@@ -461,9 +461,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public MonsterAttack? Attack { get; set; }
     /// <summary>The rest of a boss's skills (BossKits): the effect each one comes from, its action and its cooldown.
     /// Empty for every monster that swings one attack.</summary>
-    public IReadOnlyList<MonsterKitSkill> Kit { get; init; } = [];
-    public MonsterKitSource? KitSource { get; init; }
-    public IReadOnlyList<int>? OwnedSkillEffects { get; init; }
+    public IReadOnlyList<MonsterKitSkill> Kit { get; set; } = [];
+    public MonsterKitSource? KitSource { get; set; }
+    public IReadOnlyList<int>? OwnedSkillEffects { get; set; }
     /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
     /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
     public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; set; } = [];
@@ -482,14 +482,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly Dictionary<int, double> KitDamageTaken = [];
     bool originallyHostile = true;
     public bool OriginallyHostile => originallyHostile;
-    public bool Hostile { get => originallyHostile && !TemporarilyAllied; init => originallyHostile = value; }
+    public bool Hostile { get => originallyHostile && !TemporarilyAllied; set => originallyHostile = value; }
     /// <summary>The area's time when a temporary ally returns to its original allegiance.</summary>
     public double TemporaryAllyUntil;
     public bool TemporarilyAllied => TemporaryAllyUntil > 0 && !Dead && Life > 0;
     public bool FightsForPlayers => AlliedFighter || TemporarilyAllied;
 
     /// <summary>A controller drives every action (a Survivors gate boss): the ordinary AI neither chases nor swings.</summary>
-    public bool Scripted { get; init; }
+    public bool Scripted { get; set; }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
     public bool NonBlocking { get; set; }
