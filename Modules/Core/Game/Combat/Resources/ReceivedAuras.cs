@@ -180,7 +180,7 @@ public static partial class Game
                     Add(Stat.BaseLifeRegenerationRatePerMinute, (long)regen * count);
                 }
             }
-            AddMinionNecromancerCorpseAuras(player, minion, values, auraTime);
+            AddMinionNecromancerCorpseAuras(player, minion.Monster, values, auraTime);
             AddSpectreFamilyDamage(player, minion, values, auraTime, JudgementSkeletonAura, 10241, 10242,
                 SpectreAidRadius, JudgementAttackDamage, minion.Definition.Kind is "Skeleton" or "VaalSkeleton" or "SpectreSkeleton");
             AddSpectreFamilyDamage(player, minion, values, auraTime, SpiderMatriarchBuff, 10259, 10260,
@@ -232,6 +232,7 @@ public static partial class Game
                     icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
         var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
         AddMinionSigilLightning(player, at, auraTime, values);
+        AddMinionNecromancerCorpseAuras(player, body, values, auraTime);
         if (player.Companion is { } companion && companion.EntityId == id && companion.IsPermanent)
         {
             var (armour, shield) = RadiantFaithForAlly(player, at, auraTime);
