@@ -94,8 +94,14 @@ public sealed class ImpaleState
     public void AfterHit(double now = 0)
     {
         Expire(now);
+        SpendHits(-1);
+    }
+
+    void SpendHits(int preserved)
+    {
         for (int i = _stacks.Count - 1; i >= 0; i--)
         {
+            if (i == preserved) continue;
             var stack = _stacks[i];
             int nextHits = stack.HitsLeft - 1;
             if (Quantities.HasOverrides)
@@ -160,22 +166,33 @@ public sealed class ImpaleState
     }
 
     /// <summary>Collects live stacks into <paramref name="into"/> before stepping or consuming remaining hits.</summary>
-    public void Trigger(double now, bool consumeAll, bool consumeHit, List<ReflectedStack> into)
+    public void Trigger(double now, bool consumeAll, bool consumeHit, List<ReflectedStack> into) =>
+        Trigger(now, consumeAll, consumeHit, into, preserveStrongest: false);
+
+    public void Trigger(double now, bool consumeAll, bool consumeHit, List<ReflectedStack> into, bool preserveStrongest)
     {
         into.Clear();
         Expire(now);
         if (_stacks.Count == 0) return;
+        int preserved = -1;
+        double strongest = double.NegativeInfinity;
         for (int i = 0; i < _stacks.Count; i++)
         {
             var stack = _stacks[i];
             double stored = stack.StoredAt(now);
+            // Compare damage at contact, including any matured bonus. A tie preserves only the oldest stack.
+            if (preserveStrongest && stored > strongest)
+            {
+                strongest = stored;
+                preserved = i;
+            }
             double amount = consumeAll ? stored * stack.HitsLeft : stored;
             if (Quantities.HasOverrides)
                 amount = Quantities.OfDouble("impale_reflected_amount", amount, ReflectedInputs, [stored, stack.HitsLeft, consumeAll ? 1 : 0]);
             into.Add(new(amount, stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct));
         }
         if (consumeAll) _stacks.Clear();
-        else if (consumeHit) AfterHit(now);
+        else if (consumeHit) SpendHits(preserved);
     }
 
     public (double Reflected, bool Applied) OnHit(double physicalDamage, double now, ImpaleStats.Settings settings, Random random,

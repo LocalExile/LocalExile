@@ -31,6 +31,7 @@ public static partial class Game
         public readonly StormbindSource Source = source;
         public readonly int Generation = generation, Action = action, Interruption = interruption, Epoch = epoch;
         public readonly bool Blast = blast, Teleports = teleports;
+        public readonly double TeleportCooldown = StormbindRuneBlastTeleportCooldown(source.Gem.Stats);
         public readonly uint InitialMana = initialMana;
         public readonly double StartedAt = startedAt;
         public (int X, int Y) Aim = aim;
@@ -108,7 +109,8 @@ public static partial class Game
         bool releases = channel.Blast && StormbindChannelCurrent(player, channel) && !PlayerActionBlocked(player, at, at);
         RetireStormbind(player, channel.Generation);
         if (releases && player.ProjectileRuntime is ProjectileSession { Active: true } session)
-            channel.Landing = session.DetonateStormbindRunes(channel.Aim, channel.Teleports, at);
+            channel.Landing = session.DetonateStormbindRunes(channel.Aim, channel.Teleports, at,
+                teleportCooldown: channel.TeleportCooldown);
         return channel.Landing;
     }
 
@@ -277,7 +279,7 @@ public static partial class Game
             && rune.Source.Current(Player) && StormbindLine(Player, originOverride ?? Player.Walk.Position(now), StormbindPoint(rune.Cell)) ? rune : null;
 
         internal (int X, int Y)? DetonateStormbindRunes((int X, int Y) aim, bool teleports, double now,
-            (int X, int Y)? originOverride = null)
+            (int X, int Y)? originOverride = null, double? teleportCooldown = null)
         {
             if (stormbindArea is not { } area || StormbindAt(aim, now, originOverride) is not { } first) return null;
             var pending = new Queue<(StormbindRune Rune, int Wave)>();
@@ -307,7 +309,8 @@ public static partial class Game
                 }
             }
 
-            bool canTeleport = CanStormbindRuneBlastTeleport(now, lastStormbindDetonation, teleports);
+            bool canTeleport = CanStormbindRuneBlastTeleport(now, lastStormbindDetonation, teleports,
+                teleportCooldown ?? StormbindRuneBlastTeleportCooldownSeconds);
             lastStormbindDetonation = now;
             var landing = StormbindPoint(first.Cell);
             if (!teleports || !canTeleport || !StormbindWalkable(landing)

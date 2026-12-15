@@ -27,6 +27,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   temporary-aura party propagation; add dedicated Vaal projectile special-shape proxy wrappers (Vaal Fireball,
   Spark, Lightning Arrow, Power Siphon), Withering Step spell-totem Elusive/Phasing proxy state, Earthbreaker Vaal
   slam recipes, and checks for proxy corpse/Cremation/Dark Bargain behavior; record Infernal Cry wave-delay policy.
+- Compare shield skill timings and life costs after gear swaps, then verify debuff expiry on a second client
+  while the recipient changes effect duration.
 - **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,
   supports, Vaal/movement proxies or refusal policies land; live-verify the new proxy/trigger packet recipes.
 - **Trigger cleanup:** route trap hexes, Lioneye's Paws and Triggered Starfall through the registry and deduplicate
