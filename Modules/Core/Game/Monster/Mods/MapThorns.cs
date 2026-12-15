@@ -47,6 +47,30 @@ public static partial class Game
         }, source: CombatLifetime);
     }
 
+    static readonly RuleTable<TotemState.Totem, MapThornsWindow> TotemMapThornsReceived = new();
+
+    static void TotemElementalMapThornsOnHitLocked(Player player, TotemState.Totem totem, uint enemy,
+        SpawnedMonster monster, DamagePacket hit, Func<uint, int> stats, bool critical, double now)
+    {
+        int basis = monster.Effects[Stat.ElementalThornsBaseDamage];
+        if (monster.Rarity != MonsterRarity.Rare || basis <= 0 || MapThornsElement(hit) is not { } type) return;
+        var activated = MapThornsActivated.GetOrCreateValue(monster);
+        var received = TotemMapThornsReceived.GetOrCreateValue(totem);
+        if (!MapThornsActiveLocked(player, enemy, monster, 2760, now, ref activated.ElementalAt, received.ElementalAt)
+            || !totem.Alive(now) || stats(Stat.DamageCannotBeReflected) != 0 || stats(Stat.ElementalDamageCannotBeReflected) != 0
+            || critical && stats(Stat.CriticalStrikeDamageCannotBeReflected) != 0) return;
+        int resistance = Monsters.Find(totem.VarietyId) is { } variety
+            ? Monsters.BaseResistance(variety, totem.Level, type) ?? 0 : 0;
+        resistance += TotemElementalResistanceBonus(CharacterPlayerStats(player));
+        int damage = (int)Math.Round(basis * .2 * (1 - DamageModel.Capped(resistance, DamageModel.DefaultMaxResistance) / 100d));
+        if (damage <= 0) return;
+        received.ElementalAt = now;
+        totem.Life = (uint)Math.Max(0, (long)totem.Life - damage);
+        if (totem.Life != 0) return;
+        totem.DiedAt = now;
+        TotemsDiedLocked(player, now, CharacterPlayerStats(player));
+    }
+
     static void CompanionMapThornsOnHitLocked(Player player, ActiveCompanion companion, uint enemy,
         SpawnedMonster monster, DamagePacket hit, bool critical, double now)
     {
