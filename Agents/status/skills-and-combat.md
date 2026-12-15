@@ -5,6 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
+
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
 - Retail combat/buff/stat parity: `0x01b4` zero-clear stat deltas, `0x01b1` change reasons and basis-point reservation,
