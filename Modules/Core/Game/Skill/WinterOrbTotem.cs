@@ -29,8 +29,7 @@ static partial class Game
         range = Math.Min(range, SystemSettings.Default.ProjectileMaximumRangeCells);
         var target = PickSpellTotemTarget(player, totem, range, now, preferSight: true);
         if (TotemCastSeconds(player, totem, now) is not double castSeconds) return;
-        if (target.Monster is not null && ProjectilesFor(player).TraceTerrain(ProjectileSession.Vector(totem.At),
-                ProjectileSession.Vector(target.Pos)) is not null)
+        if (target.Monster is not null && !WinterOrbTerrainClear(player, ProjectilesFor(player), totem.At, target.Pos))
             target = default;
         if (target.Monster is null && !WinterOrbTotems.TryGetValue(totem, out _)) return;
 
@@ -123,7 +122,7 @@ static partial class Game
             var critical = CaptureSkillCriticalRoll(Player, totem.SkillId);
             foreach (var landing in WinterOrbVolleyLandings(from, anchor, caster, own))
             {
-                var at = WinterOrbTerrainStop(this, from, landing);
+                var at = WinterOrbTerrainStop(Player, this, from, landing);
                 double seconds = WinterOrbFlightSeconds(speed, from, at);
                 uint id = Player.TakeObjectId();
                 Player.TrackProjectileObject(id);
@@ -146,8 +145,7 @@ static partial class Game
                     TotemNovaLocked(Player, this, totem, at, radius, sequence, sharedCritical: critical, capturedGem: spell,
                         targetFilter: (targetId, targetAt) => Player.Area.Monsters.TryGetValue(targetId, out var monster)
                             && SpellTotemTargetable(Player, targetId, monster)
-                            && MeleeArcSight(Player, at, targetAt)
-                            && TraceTerrain(ProjectileSession.Vector(at), ProjectileSession.Vector(targetAt)) is null);
+                            && WinterOrbTerrainClear(Player, this, at, targetAt));
                 });
             }
         }

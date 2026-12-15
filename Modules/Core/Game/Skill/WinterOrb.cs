@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -458,10 +459,9 @@ static partial class Game
         if (targets.Count == 0) return;
         if (runtime.Stages <= 0) return;
         var session = ProjectilesFor(player);
-        var origin = ProjectileSession.Vector(from);
         (int X, int Y)? anchor = null;
         foreach (var target in targets)
-            if (session.TraceTerrain(origin, ProjectileSession.Vector(target.At)) is null)
+            if (WinterOrbTerrainClear(player, session, from, target.At))
             {
                 anchor = target.At;
                 break;
@@ -477,7 +477,7 @@ static partial class Game
         double damageMore = runtime.PactDamageMore * WinterOrbFocusedMore(runtime, source.Stats, AreaTime(player));
         foreach (var landing in landings)
         {
-            var at = WinterOrbTerrainStop(session, from, landing);
+            var at = WinterOrbTerrainStop(player, session, from, landing);
             double seconds = WinterOrbFlightSeconds(cellsPerSecond, from, at);
             uint projectile = await WinterOrbProjectile(player, from, at, seconds);
             if (projectile == 0) continue;
@@ -519,17 +519,25 @@ static partial class Game
     /// animates the shot itself once the object names this metadata.</summary>
     const string WinterOrbProjectileArt = "Metadata/Projectiles/FrostFuryMortar";
 
+    static bool WinterOrbTerrainClear(Player player, ProjectileSession session, (int X, int Y) from, (int X, int Y) to) =>
+        MeleeArcSight(player, from, to)
+        && session.TraceTerrain(ProjectileSession.Vector(from), ProjectileSession.Vector(to)) is null;
+
     /// <summary>
     /// Stops a mortar's landing cell just before the first terrain cell between the launch cell and
     /// <paramref name="landing"/>: the shot hits the wall instead of crossing it.
     /// </summary>
-    static (int X, int Y) WinterOrbTerrainStop(ProjectileSession session, (int X, int Y) from, (int X, int Y) landing)
+    static (int X, int Y) WinterOrbTerrainStop(Player player, ProjectileSession session, (int X, int Y) from, (int X, int Y) landing)
     {
         var start = ProjectileSession.Vector(from);
         var end = ProjectileSession.Vector(landing);
-        if (session.TraceTerrain(start, end) is not { } wall) return landing;
+        var wall = session.TraceTerrain(start, end);
+        if (wall is null && player.Layout.Sight is { } sight
+            && ProjectileGrid.Of(player.Layout.Id, player.Seed) is null)
+            wall = ProjectileGeometry.TraceGrid(start, end, (x, y) => sight(x, y) < 1);
+        if (wall is not { } hit) return landing;
         var direction = end - start;
-        var contact = start + direction * wall.Fraction - direction.Unit * .01;
+        var contact = start + direction * hit.Fraction - direction.Unit * .01;
         if ((contact - start).Dot(direction) <= 0) contact = start;
         return ((int)Math.Round(contact.X), (int)Math.Round(contact.Y));
     }
@@ -593,11 +601,9 @@ static partial class Game
             await WinterOrbImpact(player, at);
             if (!player.ProjectileActive(epoch) || !SameTriggerSource(source, SupportedSkill(player, skillId))) return;
             var session = ProjectilesFor(player);
-            var impact = ProjectileSession.Vector(at);
             await AreaSkillHitForUse(null, player, skillId, gem, from, at, immediate: true, sequence: sequence,
                 hitAndAilmentMore: damageMore, projectileImpact: true,
-                targetFilter: (_, target) => MeleeArcSight(player, at, target)
-                    && session.TraceTerrain(impact, ProjectileSession.Vector(target)) is null);
+                targetFilter: (_, target) => WinterOrbTerrainClear(player, session, at, target));
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
