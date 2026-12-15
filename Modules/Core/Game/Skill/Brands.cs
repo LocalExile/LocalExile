@@ -1815,10 +1815,11 @@ public static partial class Game
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)
-            + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct)
+            + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0);
         double more = WintertideDotSupportMore.Aggregate(
-            DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
+            DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
+                * Math.Max(0, 1 + gem.Stats.GetValueOrDefault(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal) / 100d),
             (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Cold);
@@ -1846,7 +1847,8 @@ public static partial class Game
             more *= Math.Max(0, 1 + eo / 100.0);
         int perStage = Math.Max(0, GolemStat(gem.Stats, Stat.ImmolationBrandBurnDamagePlusPctFinalPerStage));
         more *= 1.0 + Math.Max(0, stages) * perStage / 100.0;
-        double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)) / 100.0);
+        double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0);
         double dps = baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult
             * Game.SupportedDotMore(DamageType.Cold, Get, lifetap: false);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, 1)).DamagePerSecond;
@@ -2013,14 +2015,21 @@ public static partial class Game
 
     // ---- 5. Arcanist Brand (Linked Spell Triggering) --------------------------------------------------------------------
 
-    static List<(ushort Id, SupportedGem Gem)> ArcanistBrandLinkedSpellsLocked(Player player, SupportedGem brand)
+    const string ArcanistBrandSupportEffect = "SupportBrandSupport";
+
+    static List<(ushort Id, SupportedGem Gem)> ArcanistBrandLinkedSpellsLocked(Player player, ushort brandSkill, SupportedGem brand)
     {
         var result = new List<(ushort, SupportedGem)>();
-        foreach (var source in PlayerSkillSourcesLocked(player).Where(s => s.Active && s.SourceGem is not null
+        var sources = PlayerSkillSourcesLocked(player);
+        int? brandSocket = sources.FirstOrDefault(s => s.Id == brandSkill && s.Active && s.SourceGem is not null)?.Identity.Socket;
+        foreach (var source in sources.Where(s => s.Active && (s.SourceGem is not null || s.WornGrant is not null)
             && s.Identity.Host == brand.Host && s.Effect != brand.Effect).OrderBy(s => s.Identity.Socket))
         {
             var linked = SupportedSkill(player, source.Id);
-            if (linked.Group == brand.Group && linked.RequirementsMet && linked.Supports.Any(s => s.Effect.Id == "SupportBrandSupport")
+            if (!linked.RequirementsMet || (source.WornGrant is null && linked.Group != brand.Group)) continue;
+            // For a worn grant the real brand socket applies throughout the granting item.
+            if (linked.Supports.Any(s => s.Effect.Id == ArcanistBrandSupportEffect
+                    && (source.WornGrant is null || s.Gem.Socket == brandSocket))
                 && TriggeredSpellExecutable(player, source.Id, linked))
                 result.Add((source.Id, linked));
         }
@@ -2032,7 +2041,7 @@ public static partial class Game
     {
         var liveBrand = SupportedSkill(player, brand.SkillId);
         if (!liveBrand.RequirementsMet || !SameTriggerSource(brand.Gem, liveBrand)) return;
-        var linked = ArcanistBrandLinkedSpellsLocked(player, liveBrand);
+        var linked = ArcanistBrandLinkedSpellsLocked(player, brand.SkillId, liveBrand);
         if (linked.Count == 0) return;
 
         var catalog = SkillsFor(player);
@@ -2298,13 +2307,12 @@ public static partial class Game
         uint lifeBefore = m.Life;
         var cull = playerHit ? Cull.Of(playerStats, gem.Stats, critical, spell: true)
             : totem is not null ? Cull.Of(null, gem.Stats, critical, spell: true) with { RecoverLifePct = 0 }
-            : default;
+            : Cull.Of(inputs.Caster, gem.Stats, critical, spell: true) with { RecoverLifePct = 0 };
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: totem?.At ?? placement?.Device.At,
-                cull: cull, cullPlayer: totem is null ? playerStats : null,
+                cull: cull, cullPlayer: playerHit ? playerStats : null,
                 chaosDamage: chaosDamage, critical: critical, breakdown: mitigated)
             is not { } applied) return;
-        if ((playerHit || totem is not null)
-            && ElementalOverloadCritLocked(player, skillId, SkillsFor(player).EffectId(gem.Effect), playerStats, critical) is { } eoPacket)
+        if (ElementalOverloadCritLocked(player, skillId, SkillsFor(player).EffectId(gem.Effect), playerStats, critical) is { } eoPacket)
             player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from brand crit", WorldId: player.Id));
         if (totem is not null && gem.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
         {

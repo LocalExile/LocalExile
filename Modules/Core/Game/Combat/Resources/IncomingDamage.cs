@@ -232,10 +232,10 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
+        out (DamagePacket? Taken, int Damage, double LifeLeech, int PhysicalBeforeResources) report, DamagePacket? lifeAndShieldRecoup = null,
         bool recoupSuppressed = false, bool blocked = false, bool recoupCritical = false)
     {
-        report = (reportHit ? DamagePacket.Empty : null, 0, 0);
+        report = (reportHit ? DamagePacket.Empty : null, 0, 0, 0);
         uint lifeBefore = player.PlayerLife;
         if (player.Immune) return 0;
         // "You cannot be Damaged or Killed": base_cannot_be_damaged (BuffDefinitions 261 shrine_godmode, the Divine
@@ -329,6 +329,7 @@ public static partial class Game
             }
         }
         (physical, other, chaos) = InterceptSoulLinkHit(player, physical, other, chaos, at);
+        report.PhysicalBeforeResources = physical;
         CrabPhysicalHitLocked(player, physical, at, playerStats);
         if (HasSacrificeOfBlood(Get)) AbsorbBloodBarrier(player, ref physical, ref other, ref chaos);
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;

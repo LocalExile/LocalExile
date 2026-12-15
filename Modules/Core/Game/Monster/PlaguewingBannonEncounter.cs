@@ -431,7 +431,7 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
                 if (!causticExposures.TryGetValue(p, out var exp))
                     causticExposures[p] = exp = new();
                 await ArenaHazards.Ground(p, exp, now, (pt, _) =>
-                    pools.Any(pool => Distance(pt, pool.At) <= pool.Radius)
+                    boss.ExcommunicatedUntil <= now && pools.Any(pool => Distance(pt, pool.At) <= pool.Radius)
                         ? DamagePacket.Of(DamageType.Chaos, chaosDps, chaosDps)
                         : DamagePacket.Empty,
                     () => !stopped && !cleaned);

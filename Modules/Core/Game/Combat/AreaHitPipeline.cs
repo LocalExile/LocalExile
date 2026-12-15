@@ -450,8 +450,8 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!state.Current() || state.Sacrifice is { Current: false }) return false;
             if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
-            if (state.EffectId == VaalReapEffect && context.Repeat == 0)
-                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now);
+            if (state.EffectId == VaalReapEffect)
+                ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now, firstUse: context.Repeat == 0);
             if (state.EffectId == VaalDoubleStrikeEffect && overlay.RetainedAttack is null
                 && context.TriggeredCurrent is null && state.PaidVaal is { Executed: true })
                 QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From);
@@ -623,6 +623,7 @@ public static partial class Game
                 {
                     var slam = CommitTectonicSlamLocked(player, skillId, gem.Effect, cataclysm, state.SkillStat, now);
                     state.Radius = (int)Math.Floor(state.Radius * slam.RadiusFactor);
+                    state.TectonicSlamMore = slam.HitFactor;
                     state.DamageMore *= slam.HitFactor;
                     if (state.AreaAction == TectonicFissures.Action)
                     {

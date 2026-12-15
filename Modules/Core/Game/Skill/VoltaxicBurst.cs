@@ -27,7 +27,7 @@ public static partial class Game
     }
 
     internal sealed record VoltaxicBurstMark(ProjectileSession Owner, double Until, int Radius, int LifePercent,
-        IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports,
+        IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports, double DamageMore = 1,
         ushort SkillId = 0, int Effect = -1, int BaseCriticalChance = 0);
 
     internal sealed record VoltaxicBurstDeath(VoltaxicBurstMark Mark, uint Entity, SpawnedMonster Corpse,
@@ -159,7 +159,7 @@ public static partial class Game
     }
 
     static void MarkVoltaxicBurstHit(Player player, uint monsterId, ushort skillId, int effect, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyList<GemSupports.Applied> supports, double now, int radius)
+        IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore = 1)
     {
         int percent = own.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePctLightning);
         if (percent <= 0 || !player.Area.Monsters.TryGetValue(monsterId, out var monster)) return;
@@ -168,7 +168,7 @@ public static partial class Game
         var supported = skillId == 0 ? null : SupportedSkill(player, skillId);
         int baseCrit = effect >= 0 ? SkillsFor(player).SpellCritChance(effect, supported?.Level ?? 1) ?? 0 : 0;
         VoltaxicBurstMarks.AddOrUpdate(monster, new(session, now + VoltaxicBurstDebuffSeconds, radius, percent, own, supports,
-            skillId, effect, baseCrit));
+            damageMore, skillId, effect, baseCrit));
     }
 
     /// <summary>Queues Voltaxic Burst's corpse explosion when an enemy killed by or shortly after its hit dies.</summary>
@@ -230,6 +230,7 @@ public static partial class Game
             if (!Active || !current()) return;
             var initialSpell = SupportedSkill(Player, totem.SkillId);
             var initialCaster = TotemCasterStats(CharacterPlayerStats(Player));
+            var lifetime = CombatLifetime;
             double delay = VoltaxicBurstDelaySeconds(Player, gem.Effect, initialSpell.Stats, initialCaster);
             long due = Runtime.Now + ProjectileRuntime.Time(delay);
             ulong castId = RegisterVoltaxicBurstCast(Player, totem.Id, gem.Id, gem.Effect, Runtime.Now, due, syncClient: true);
@@ -238,7 +239,9 @@ public static partial class Game
                 if (!TryConsumeVoltaxicBurstCast(Player, totem.Id, gem.Id, gem.Effect, castId, Runtime.Now,
                         syncClient: true, out int remainingStacks))
                     return;
-                if (!Active || !current()) return;
+                // A finished cast still bursts from the totem's last position after the body dies.
+                if (!Active || !ReferenceEquals(lifetime, CombatLifetime)
+                    || !SpellTotemSourceCurrent(Player, totem, requireLivingTotem: false)) return;
                 var spell = SupportedSkill(Player, totem.SkillId);
                 var caster = TotemCasterStats(CharacterPlayerStats(Player));
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : totem.At;
@@ -248,7 +251,8 @@ public static partial class Game
                 double now = ProjectileWorldTime(Player);
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
-                    onHit: id => MarkVoltaxicBurstHit(Player, id, totem.SkillId, gem.Effect, spell.Stats, spell.Supports, now, radius));
+                    onHit: id => MarkVoltaxicBurstHit(Player, id, totem.SkillId, gem.Effect, spell.Stats, spell.Supports, now, radius,
+                        damageMore: Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)));
             });
         }
 
@@ -306,8 +310,9 @@ public static partial class Game
             var supports = mark.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value));
             var damage = new WarcryCorpseDamage(StatValue, conversion, supports, reusePhysicalOrigin: false);
             var basis = damage.Raw(DamageType.Lightning, new DamageRange(raw, raw));
+            DamagePacket Resolve(DamagePacket rawPacket) => damage.Resolve(rawPacket).Scale(mark.DamageMore);
             ReleaseSkillCorpseExplosion(this, death.Entity, corpse, death.At, now, mark.Radius,
-                basis, damage.Resolve, stats,
+                basis, Resolve, stats,
                 Penetration.Of(stats, Stats, attack: false, skill: mark.Stats),
                 StatValue(Stat.CannotPenetrateOrIgnoreElementalResistances), "Voltaxic Burst",
                 source: mark.SkillId == 0 ? null : new(mark.Effect, stats, mark.Stats, true, mark.SkillId),

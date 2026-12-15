@@ -257,6 +257,7 @@ public sealed class AtlasModule : IModule
         GameEvents.MessagesHandled.Add(module.Manifest.Id, MavenWitnessing.OnMessagesHandled);
         GameEvents.Stats.Add(module.Manifest.Id, EldritchAltars.ApplyPlayerStats);
         GameEvents.IncomingDamage.Add(module.Manifest.Id, EldritchAltars.AdjustIncomingDamage);
+        GameEvents.MonsterHitPlayer.Add(module.Manifest.Id, EldritchAltars.DropGroundOnPlayerHit);
         GameEvents.Drops.Add(module.Manifest.Id, EldritchAltars.ApplyDrops);
         GameEvents.ItemUse.Add(module.Manifest.Id, AtlasFeature.UseAtlasSkillBook);
         GameEvents.MapDeviceOpened.Add(module.Manifest.Id, AtlasFeature.AttachCarriedMapDeviceAlterations);

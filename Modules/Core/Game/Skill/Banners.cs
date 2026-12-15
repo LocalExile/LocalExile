@@ -299,7 +299,7 @@ public static partial class Game
                 {
                     if (player.ElementalAilments.Remove(now, kind) && kind == PlayerElementalAilments.Kind.Freeze)
                     {
-                        player.FreezeHeldUntil = Math.Min(player.FreezeHeldUntil, now);
+                        player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
                         player.ApplyMovementSpeedAt(now);
                     }
                 });

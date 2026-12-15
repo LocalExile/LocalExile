@@ -178,10 +178,13 @@ public static partial class Game
             payload[weaponType] = WeaponTypeStats.Of(ActiveMainHand(player)?.Type?.Class);
     }
 
-    public static bool SpellTotemCurrent(Player player, TotemState.Totem totem)
+    public static bool SpellTotemCurrent(Player player, TotemState.Totem totem) =>
+        SpellTotemSourceCurrent(player, totem, requireLivingTotem: true);
+
+    static bool SpellTotemSourceCurrent(Player player, TotemState.Totem totem, bool requireLivingTotem)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
-            || !totem.Alive(AreaTime(player))) return false;
+            || requireLivingTotem && !totem.Alive(AreaTime(player))) return false;
         var source = GemSkillEffects(player).FirstOrDefault(g => g.Id == totem.SkillId);
         return source.Name is not null && source.Effect == totem.Effect && source.Gem == totem.SourceGem
             && SupportedSkill(player, totem.SkillId) is var supported && supported.Host == totem.SourceHost

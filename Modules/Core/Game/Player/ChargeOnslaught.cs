@@ -23,6 +23,7 @@ public static partial class Game
         bool source = CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0
             && (Get(Stat.BaseShouldHaveOnslaughtFromStat) != 0
                 || mapFlaskOnslaught
+                || (player.Frames.Area?.StatBuffValue(new EntityId(player.Id), Stat.BaseShouldHaveOnslaughtFromStat) ?? 0) != 0
                 || SourceOnslaughtPredicates.Any(row => Get(row.Stat) != 0 && captured.GetValueOrDefault(row.Condition)));
         bool onslaught = source || captured.GetValueOrDefault("independent_onslaught");
         return WithFlags(captured,

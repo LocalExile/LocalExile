@@ -744,7 +744,8 @@ public static class InstanceProtocol
 
     /// <summary>Highest 1-based <c>BackendErrors.dat</c> id carried unshifted in S→C 0x18 (reader <c>0x1421a3b07</c>:
     /// values &lt;= 0x2d2 select <c>BackendErrors</c>, values &gt; 0x2d2 subtract 0x2d3 for <c>ClientStrings2</c>,
-    /// and bit 15 (<c>0x8000</c>) selects <c>ClientStrings</c>).</summary>
+    /// and bit 15 (<c>0x8000</c>) selects <c>ClientStrings</c> by 1-based id, i.e. 0-based row + 1: live 2026-12-10,
+    /// 0x8000 | 8009 showed row 8008 "Foulborn {0}" and 0x8000 | 2911 showed row 2910 KitavaWeaken1).</summary>
     public const ushort BackendErrorMaxId = 0x02d2;
 
     /// <summary>Text table selected by the encoded id word in S→C 0x18 (<c>0x1421a3ab0</c>).</summary>
@@ -778,6 +779,8 @@ public static class InstanceProtocol
     /// ChestLocked, ClientStrings notices) and leaves it 0 only on the PlayerSlain announcement (<see cref="DeathMessage"/>).
     /// Numeric argument slots seen there: 7 = <c>WorldAreas</c> row, 9 = item error (<c>ClientStrings</c> row + 1).
     /// </summary>
+    /// <param name="id">Per <paramref name="source"/>: a 1-based <c>BackendErrors</c> id, a 1-based <c>ClientStrings</c>
+    /// id (0-based row + 1, see <see cref="BackendErrorMaxId"/>), or the <c>ClientStrings2</c> id sent shifted by 0x2d3.</param>
     public static byte[] GameMessage(
         GameMessageSource source,
         ushort id,

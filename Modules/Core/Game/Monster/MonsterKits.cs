@@ -974,6 +974,23 @@ public static class MonsterKits
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
         if (BossMods.NoRewards(variety)) return;
 
+        var instance = player.Instance;
+        bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
+
+        if (m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
+            && RandomRolls.Chance(chilledChance, 100, AreaRng(player))
+            && GroundKindOf("Ice") is { ArtCells: > 0 } ice)
+            await PlaceHostileGround(player, id, ice,
+                new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = 10 }, at, ice.ArtCells, 3);
+
+        if (!Still()) return;
+        if (m.Effects[Stat.ShockedGroundOnDeathPct] is > 0 and var shockedChance
+            && RandomRolls.Chance(shockedChance, 100, AreaRng(player))
+            && GroundKindOf("Lightning") is { ArtCells: > 0 } lightning)
+            await PlaceHostileGround(player, id, lightning,
+                new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, lightning.ArtCells, 3);
+
+        if (!Still()) return;
         if (m.Effects[Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute] is > 0 and var rate
             && m.Effects[Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius] is > 0 and var fireRadius
             && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var fireMs
@@ -989,9 +1006,7 @@ public static class MonsterKits
         if (variety.Row == 10658)
             await LaunchPitWalkerDeathMortar(player, id, m, at);
         var template = TemplateFor(player, variety, m.Level);
-        if (template.DeathSkills.Count == 0) return;
-        var instance = player.Instance;
-        bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
+        if (template.DeathSkills.Count == 0 || !Still()) return;
 
         bool anyLivingPlayer = false;
         foreach (var peer in player.Frames.Players())

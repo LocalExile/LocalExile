@@ -1267,6 +1267,14 @@ public static partial class Game
             { TransitionType = transitionType }, $"{why}: {hideout.Name}");
     }
 
+    // The World panel opens only from the area's waypoint (Travel.UseWaypoint sends its object id with 0x7b kind 0);
+    // the Hideout pin is accepted while that waypoint is still in reach, not from anywhere in the area.
+    static bool AtWaypoint(Player player, uint waypointObject)
+    {
+        if (waypointObject != WaypointCatalog.ObjectId || player.Layout.Waypoint is not { } waypoint) return false;
+        return PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (waypoint.GridX, waypoint.GridY), WaypointObjectSize);
+    }
+
     // C→S 0x17a: visit a named character's hideout (self, same party, friend, or invited via 0x179).
     public static async Task WarpToPlayerHideout(Player player, string rawTarget, string why)
     {
@@ -1607,6 +1615,8 @@ public static partial class Game
                     if (resumeVitals) ResumeVitalsAfterFailedTransfer(player);
                     player.ResumeAfterFailedTransfer();
                     await SendCancelChangeArea(player);
+                    if (failure.Error == ControlResponse.SinglePlayerInstanceFull)
+                        await player.Commands!.Reply(ControlResponse.SinglePlayerInstanceFull);
                     await GameEvents.RunTransferFailed(player);
                 }
                 foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
@@ -1642,12 +1652,12 @@ public static partial class Game
             r = await call(new ControlRequest
             {
                 Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = join != 0 ? join : t.Instance, New = t.New, Seed = t.Seed,
-                Owner = t.InstanceOwner,
+                Owner = t.InstanceOwner, SinglePlayer = t.Map?.Mods.Get(Stat.MapSoloMode) > 0,
             }).ConfigureAwait(false);
-            // The party member's instance may be gone or closed to this player: the default choice then.
-            if (join != 0 && !r.Ok)
+            // A vanished or inaccessible party instance falls back to the default destination. A full Valdo map refuses entry.
+            if (join != 0 && !r.Ok && r.Error != ControlResponse.SinglePlayerInstanceFull)
                 r = await call(new ControlRequest { Op = "transfer", Ticket = sourceTicket, Area = t.Area, Instance = t.Instance, New = t.New, Seed = t.Seed, Owner = t.InstanceOwner }).ConfigureAwait(false);
-            else if (join != 0) Console.WriteLine($"[gateway] {remote} transfer: joins party instance {join}");
+            else if (join != 0 && r.Ok) Console.WriteLine($"[gateway] {remote} transfer: joins party instance {join}");
         }
         catch (Exception ex)
         {

@@ -121,6 +121,21 @@ public static partial class MapTorment
         return surround;
     }
 
+    /// <summary>The native Grip an architect receives before its life, movement and active skills are built.</summary>
+    public static MonsterModSet? RollArchitectPossession(Player player, byte level, int chance, Random random)
+    {
+        if (!RandomRolls.Chance(chance, 100, random)) return null;
+        var pool = TormentCatalog.Pool(level, AreaStat(player, Stat.MapTormentedSpiritsRareVarieties) > 0);
+        if (TormentCatalog.Pick(pool, random, AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0) is not { } spirit) return null;
+        var (mods, stats) = RollGrip(player, spirit, random);
+        return new(mods, [], new MonsterModEffects(stats));
+    }
+
+    internal static void RegisterSpawnedPossession(Player player, uint id, SpawnedMonster monster)
+    {
+        if (Of(player) is { } area) Remark(player, area, id, monster);
+    }
+
     /// <summary>Spirits that come with a map boss (Unrelenting Torment), waiting where they are put.</summary>
     static async Task AddSpirits(Player player, Area area, IReadOnlyList<(int X, int Y)> cells)
     {

@@ -10,7 +10,7 @@ using static Game;
 /// <para>Damage comes from the effects' own stat sets at the area's level, the pacing from each clip's cast time
 /// (the tentacles 5 s, the siphon 8.5 s, the nova 3.83 s), the same way <see cref="ShaperFight"/> does it.</para>
 /// </summary>
-sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+sealed partial class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
 {
     protected override string Name => "[Elder]";
     protected override ushort ImmunityRow => AtlasBosses.ElderImmunityRow;
@@ -245,6 +245,12 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
 
     protected override async Task Intermission(Player player, double now)
     {
+        if (UsesShaperEscort(player.Layout.Id, Variety))
+        {
+            await ShaperEscort(player, now);
+            return;
+        }
+
         if (!intermission)
         {
             intermission = true;
@@ -283,6 +289,7 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
 
     protected override async Task OnIntermissionAborted(Player player)
     {
+        await ClearEscort(player);
         intermission = false;
         waves = 0;
         await ClearZanaBubble();
@@ -292,6 +299,7 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
 
     protected override async Task OnCleanup(Player player)
     {
+        await ClearEscort(player);
         await ClearZanaBubble();
         await RemoveEffect(zanaChannelFx);
         zanaChannelFx = 0;

@@ -59,7 +59,7 @@ public static partial class Game
         await Send(player, [], "0x01d1 player frozen", atGate: () =>
         {
             if (!CurrentGameWork || player.Closed || player.FreezeShown == player.FreezeGeneration) return null;
-            double now = AreaTime(player), left = player.ElementalAilments.FreezeUntil(now) - now;
+            double now = AreaTime(player), left = player.ElementalAilments.ActionHeldUntil(now) - now;
             if (left <= 0 || player.PlayerLife == 0 || player.LeavingArea || player.Paused) return null;
             player.FreezeShown = player.FreezeGeneration;
             bool shieldCharging = IsShieldChargeActive(player);

@@ -240,6 +240,7 @@ public static partial class Game
         ForgetMonsterAction(area, m);
         if (m.Variety?.Row == 7783) SanctusShatterShield.Retire(m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
+        UnionOfSoulsDeathLocked(area, id, m);
         MaimDotTaken.Remove(m);
         TimedWitherResistances.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
