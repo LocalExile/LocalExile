@@ -1166,7 +1166,10 @@ public static partial class Game
         var result = new Dictionary<Quests.ChestRule, GlyphQuest.Placement>();
         var layout = player.Layout;
         if (rules.Count == 0 || layout.Walkable is not { } walkable || layout.GridW <= 0 || layout.GridH <= 0) return result;
-        var cells = ScatterCells(walkable, layout.GridW, layout.GridH, (layout.SpawnX, layout.SpawnY), rules.Count, HashCode.Combine(layout.Hash, player.Seed, 0x7f1a));
+        // Quest chests never go inside a feature sub-area (an Incursion past room, the Sacred Grove): those rooms hold
+        // their own mechanic, not the parent area's quest items.
+        var cells = ScatterCells((x, y) => !layout.InFeatureArea(x, y) && walkable(x, y), layout.GridW, layout.GridH,
+            (layout.SpawnX, layout.SpawnY), rules.Count, HashCode.Combine(layout.Hash, player.Seed, 0x7f1a));
         for (int i = 0; i < cells.Count; i++)
             result[rules[i]] = new GlyphQuest.Placement(rules[i].ChestType, QuestChestModel(rules[i].ChestType) ?? "", cells[i].X, cells[i].Y, 0, null, 0);
         return result;

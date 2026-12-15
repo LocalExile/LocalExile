@@ -443,7 +443,7 @@ public static class EldritchInfluence
                 var variety = global::Game.Monsters.Find(varRow.ToString());
                 if (variety is not { Supported: true }) continue;
                 var cell = layout.Near((center.X + rng.Next(-4, 5), center.Y + rng.Next(-4, 5)));
-                if (!walkable(cell.X, cell.Y)) continue;
+                if (!walkable(cell.X, cell.Y) || layout.InFeatureArea(cell.X, cell.Y)) continue;
                 uint id = await global::Game.SpawnMonster(player, variety, monsterLevel, rarity, cell.X, cell.Y,
                     alone: false, instanceOwned: true, bulk: true, log: false);
                 if (id != 0)
@@ -462,7 +462,7 @@ public static class EldritchInfluence
                 if (bossVariety is { Supported: true })
                 {
                     var cell = layout.Near((center.X, center.Y));
-                    if (walkable(cell.X, cell.Y))
+                    if (walkable(cell.X, cell.Y) && !layout.InFeatureArea(cell.X, cell.Y))
                     {
                         uint id = await global::Game.SpawnMonster(player, bossVariety, monsterLevel, MonsterRarity.Rare,
                             cell.X, cell.Y, alone: false, instanceOwned: true, bulk: true, log: false);
@@ -495,7 +495,7 @@ public static class EldritchInfluence
         {
             int x = rng.Next(4, Math.Max(5, w - 4));
             int y = rng.Next(4, Math.Max(5, h - 4));
-            if (!walkable(x, y)) continue;
+            if (!walkable(x, y) || layout.InFeatureArea(x, y)) continue;
             long dxSpawn = x - layout.SpawnX, dySpawn = y - layout.SpawnY;
             if (dxSpawn * dxSpawn + dySpawn * dySpawn < 20 * 20) continue;
             bool tooClose = false;
@@ -513,7 +513,7 @@ public static class EldritchInfluence
             for (int i = 0; i < taken.Count && centers.Count < count; i += step)
             {
                 var cell = layout.Near((taken[i].X + 3, taken[i].Y + 3));
-                if (walkable(cell.X, cell.Y)) centers.Add(cell);
+                if (walkable(cell.X, cell.Y) && !layout.InFeatureArea(cell.X, cell.Y)) centers.Add(cell);
             }
         }
         return centers;

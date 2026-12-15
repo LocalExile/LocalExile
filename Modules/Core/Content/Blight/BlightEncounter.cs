@@ -516,7 +516,8 @@ public sealed class BlightEncounter
     Run? Place(Player player)
     {
         if (player.Instance is null) return null;
-        var pumps = player.Layout.Level?.RoomObjects.Where(o => o.Type == PumpObject).Select(o => (o.X, o.Y, o.Rotation)).ToList() ?? [];
+        var pumps = player.Layout.Level?.RoomObjects.Where(o => o.Type == PumpObject && !player.Layout.InFeatureArea(o.X, o.Y))
+            .Select(o => (o.X, o.Y, o.Rotation)).ToList() ?? [];
         var stats = AreaStats(player);
         bool blighted = stats.GetValueOrDefault(Stat.IsUberBlightedMap) > 0 || stats.GetValueOrDefault(Stat.IsBlightedMap) > 0;
         if (pumps.Count == 0)
