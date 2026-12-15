@@ -3307,6 +3307,15 @@ public sealed partial class MercenaryModule
                     if (m.Effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
                         && RandomRolls.Chance(frenzyChance, 100, rng))
                         GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);
+                    if (m.Effects[Stat.GainAdrenalineForXSecondsOnKill] is > 0 and var seconds
+                        && !m.Dead && !comp.ActiveSelfBuffs.Any(b => b.BuffRow == WardBreakEffects.AdrenalineDefinition && now < b.Until))
+                    {
+                        var stats = WardBreakEffects.AdrenalineStats;
+                        ushort row = WardBreakEffects.AdrenalineDefinition, tag = player.NextBuff++;
+                        comp.ActiveSelfBuffs.Add(new(-1, row, tag, stats, now + seconds));
+                        RebuildCompanionBuffStatsLocked(comp);
+                        player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
+                    }
                 });
             code = hitCode;
         }
