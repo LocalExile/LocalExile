@@ -5647,10 +5647,13 @@ public static partial class Game
     static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e,
         bool hostile, bool hasInnatePenalties)
     {
-        bool guaranteed = e[Stat.AlwaysCauseElementalStatusAilment] > 0;
-        int ignite = guaranteed || e[Stat.AlwaysIgnite] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToIgnitePct]);
-        int freeze = guaranteed || e[Stat.AlwaysFreeze] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToFreezePct]);
-        int shock = guaranteed || e[Stat.AlwaysShock] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToShockPct]);
+        bool guaranteed = e[Stat.AlwaysCauseElementalStatusAilment] != 0;
+        int combined = e[Stat.ChanceToFreezeShockIgnitePct];
+        int Chance(uint always, uint basis, uint chance) => guaranteed || e[always] != 0 ? 100
+            : ActorScale.Saturate((long)e[basis] + e[chance] + combined);
+        int ignite = Chance(Stat.AlwaysIgnite, Stat.BaseChanceToIgnitePct, Stat.ChanceToIgnitePct);
+        int freeze = Chance(Stat.AlwaysFreeze, Stat.BaseChanceToFreezePct, Stat.ChanceToFreezePct);
+        int shock = Chance(Stat.AlwaysShock, Stat.BaseChanceToShockPct, Stat.ChanceToShockPct);
         bool all = e[Stat.AllDamageCanIgniteFreezeShock] != 0;
         bool prohibit = e[Stat.CannotInflictStatusAilments] != 0 || e[Stat.NeverIgniteChillFreezeShock] != 0;
         bool prohibitCold = prohibit || e[Stat.NeverFreezeOrChill] != 0;
@@ -5659,6 +5662,7 @@ public static partial class Game
             + (hostile && !hasInnatePenalties ? MonsterModEffects.InnateIgniteDamageFinalPct : 0));
         return skill with
         {
+            SourceEffects = e,
             NeverIgnite = skill.NeverIgnite || prohibit || e[Stat.NeverIgnite] != 0,
             NeverChill = skill.NeverChill || prohibitCold || e[Stat.NeverChill] != 0,
             NeverFreeze = skill.NeverFreeze || prohibitCold || e[Stat.NeverFreeze] != 0,

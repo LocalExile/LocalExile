@@ -10,10 +10,14 @@ public static partial class Game
     public static double LetheShadeAilmentDuration(Func<uint, int> get) =>
         get(Stat.KeystoneLetheShade) != 0 ? 2 : 1;
 
+    static int IncomingChance(Func<uint, int> get, uint always, uint basis, uint chance) =>
+        get(Stat.AlwaysCauseElementalStatusAilment) != 0 || get(always) != 0 ? 100
+            : ActorScale.Saturate((long)get(basis) + get(chance) + get(Stat.ChanceToFreezeShockIgnitePct));
+
     public static PlayerElementalAilments.HitSettings IncomingAilmentSettings(Func<uint, int> get) => new(
-        get(Stat.AlwaysIgnite) != 0 ? 100 : get(Stat.BaseChanceToIgnitePct),
-        get(Stat.AlwaysFreeze) != 0 ? 100 : get(Stat.BaseChanceToFreezePct),
-        get(Stat.AlwaysShock) != 0 ? 100 : get(Stat.BaseChanceToShockPct),
+        IncomingChance(get, Stat.AlwaysIgnite, Stat.BaseChanceToIgnitePct, Stat.ChanceToIgnitePct),
+        IncomingChance(get, Stat.AlwaysFreeze, Stat.BaseChanceToFreezePct, Stat.ChanceToFreezePct),
+        IncomingChance(get, Stat.AlwaysShock, Stat.BaseChanceToShockPct, Stat.ChanceToShockPct),
         get(Stat.ActiveSkillChillEffectPlusPctFinal), get(Stat.ActiveSkillShockDurationPlusPctFinal),
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {

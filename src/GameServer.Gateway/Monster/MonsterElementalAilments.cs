@@ -816,7 +816,7 @@ public sealed class MonsterElementalAilments
             Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal],
     };
 
-    static double AsThough(Kind kind, Func<uint, int> attacker)
+    internal static double AsThough(Kind kind, Func<uint, int> attacker)
     {
         double more = 1;
         foreach (uint name in AsThoughStats[kind]) more *= Math.Max(0, 1 + attacker(name) / 100.0);
