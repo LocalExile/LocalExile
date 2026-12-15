@@ -373,7 +373,8 @@ public static partial class Game
     // Rupture changes the target's running bleed clocks, including the bleed from the hit that applied it.
     // GGG's mechanics Q&A: https://www.pathofexile.com/forum/view-thread/3123794
     public static double BleedingExpiryRate(SpawnedMonster target, double now) =>
-        target.RecipientDebuffRate * target.Ruptures.TimePassedMultiplier(now);
+        target.RecipientDebuffRate * target.Ruptures.TimePassedMultiplier(now)
+        * (target.Walk.Moving(now) ? Math.Max(.25, 1 + target.Effects[Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving] / 100d) : 1);
 
     static void SetBleedingExpiryRate(SpawnedMonster target, double now)
     {

@@ -160,7 +160,20 @@ public static partial class Game
                 + bleedTakenAsFire * shiftedFire * (moving ? MovingBleedMultiplier : 1);
             aggravation = aggravation * (1 - bleedTakenAsFire) + bleedTakenAsFire * shiftedFire * AggravatedExtra(m, to);
         }
-        int bleed = m.Bleeds.Advance(to, bleedFactor, aggravation, out double? bleedAt);
+        int bleed = 0;
+        double? bleedAt = null;
+        double step = from;
+        do
+        {
+            SetBleedingExpiryRate(m, step);
+            double end = m.Effects[Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving] != 0
+                && m.Walk.MovingChangesIn(step) is double duration && step + duration > step
+                ? Math.Min(to, step + duration) : to;
+            bleed = ActorScale.Saturate((long)bleed + m.Bleeds.Advance(end, bleedFactor, aggravation, out var damageAt));
+            bleedAt = damageAt ?? bleedAt;
+            step = end;
+        } while (step < to);
+        SetBleedingExpiryRate(m, to);
         double chaosFactor = ignoresDots ? 0 : MonsterDotTaken(m, DamageType.Chaos, to) * supportReduction * linkDamageTaken
             * GolemSaneDamageFactor(m.Effects, DamageType.Chaos);
         int poison = m.Poisons.Advance(to, chaosFactor, out double? poisonAt);
