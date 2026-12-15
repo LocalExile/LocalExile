@@ -916,7 +916,7 @@ public static partial class Game
         // The type supplies the animated object; Game_MONSTER_AO=1 also sends the variety's first AOFiles path (Animated
         // bit0), which is not needed.
         string? ao = Environment.GetEnvironmentVariable("Game_MONSTER_AO") == "1" ? variety.AnimatedObject : null;
-        ushort team = friendly ? (ushort)0 : (ushort)1;
+        ushort team = friendly ? (ushort)0 : MapScarabPacks.IsTraitor(variety) ? (ushort)2 : (ushort)1;
         // Its attack: the variety's first granted effect (Hungry Corpse: Melee) at its level, with the variety's attack time,
         // reach and the level's damage as the skill's final stats (11-skills.md §7).
         // The mods' damage and speed: the rarity's more damage per hit and faster attacks with that much less damage, the
@@ -4766,8 +4766,9 @@ public static partial class Game
             : RollModifiedMonsterHit(hitDamage, player.IncomingHitRandom, hitRolls,
                 ActorScale.Saturate(lightningRolls), unlucky);
         int baseCritPermyriad = MonsterAttackCriticalBase(player, m, a);
-        long enemyCritAgainstSelf = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
+        long increasedMonsterCrit = (long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
             + 20L * StatOf(Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue);
+        if (spellHit) increasedMonsterCrit += m.Effects[Stat.SpellCriticalStrikeChancePlusPct];
         var rolledBeforeModHit = rolled;
         bool cannotCrit = MonsterAttackCannotCrit(player, m, a)
             // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds
@@ -4777,7 +4778,7 @@ public static partial class Game
             || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.HasPoisonFrom(player, now));
         int additionalCritical = ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
             + (a.Secondary ? 0 : StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf)));
-        int increasedCritical = ActorScale.Saturate(enemyCritAgainstSelf + a.ProjectileFormCriticalIncreasePct
+        int increasedCritical = ActorScale.Saturate(increasedMonsterCrit + a.ProjectileFormCriticalIncreasePct
             + BlindedEnemyModifier(player, m, now, Stat.EnemiesYouBlindHaveCriticalStrikeChancePlusPct, reduction: true));
         bool forceCritical = !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0;
         rolled = MonsterModHitAgainstTarget(m, rolledBeforeModHit, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
@@ -4833,6 +4834,12 @@ public static partial class Game
         // "when you Suppress Spell Damage from a Unique Enemy" (Loyalty Tattoo of Ahuana).
         if (suppressed && m.Rarity == MonsterRarity.Unique && player.PlayerLife > 0)
             LoyaltySuppressedHitLocked(player, stats);
+        // Excommunicate restricts damage the monster deals, before the player shifts damage taken.
+        if (m.ExcommunicatedUntil > now)
+        {
+            rolled = rolled.Select((type, range) => type == DamageType.Chaos ? default : range);
+            baseHit = baseHit.Select((type, range) => type == DamageType.Chaos ? default : range);
+        }
         var shifted = PlayerDamageTaken.Shift(rolled, StatOf);
         // Projectile avoidance already ran before the hit; roll only per-type/Elusive damage avoidance here.
         var taken = PlayerDamageTaken.Avoid(shifted, StatOf, player.IncomingHitRandom, out var avoided, ElusiveAvoidPct(player));
@@ -4932,8 +4939,6 @@ public static partial class Game
                 value = DamageModel.Suppress(value, suppression.Effect);
                 if (blocked) unblockedValue = DamageModel.Suppress(unblockedValue, suppression.Effect);
             }
-            // Excommunicate Support: an excommunicated enemy cannot deal chaos damage.
-            if (type == DamageType.Chaos && m.ExcommunicatedUntil > now) value = unblockedValue = 0;
             ailmentTaken = ailmentTaken.Add(type, new(value, value));
             if (type == DamageType.Chaos) chaosDamage += value;
             if (type == DamageType.Physical)
@@ -5041,6 +5046,7 @@ public static partial class Game
                 if (GameServer.Core.World.RandomRolls.Chance(m.Effects[Stat.RemoveFlaskEffectsOnHitPct], 100, player.IncomingHitRandom))
                     EndFlaskEffectsOnMonsterHitLocked(player, now);
                 QueueMonsterFlaskChargeLossLocked(player, m);
+                ApplyMonsterFlaskDrainLocked(player, m, now);
             }
         }
         if (spellHit && StatOf(Stat.SpellHitsAgainstYouInflictPoisonPct) is int spellPoison and not 0)
@@ -5582,12 +5588,12 @@ public static partial class Game
 
     static double MonsterBuffedSkillSeconds(SpawnedMonster m, MonsterAttack attack, double seconds, int extra = 0)
     {
-        uint stat = attack.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
         var effects = m.Effects;
         var mods = m.Mods.Effects;
-        int baseline = mods[stat] + mods[Stat.AttackAndCastSpeedPlusPct];
+        int baseline = attack.Spell ? mods.CastSpeedPct : mods[Stat.AttackSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct];
+        int effective = attack.Spell ? effects.CastSpeedPct : effects[Stat.AttackSpeedPlusPct] + effects[Stat.AttackAndCastSpeedPlusPct];
         int frenzy = MonsterChargesOf(m).Frenzy;
-        int bonus = effects[stat] + effects[Stat.AttackAndCastSpeedPlusPct] - baseline
+        int bonus = effective - baseline
             + frenzy * attack.FrenzyAttackSpeedPerCharge + extra;
         return bonus == 0 ? seconds
             : seconds * Math.Max(.1, 1 + baseline / 100d) / Math.Max(.1, 1 + (baseline + bonus) / 100d);
@@ -5623,8 +5629,9 @@ public static partial class Game
                 if (m.SwingSecondsSent is not null) { m.SwingSecondsSent = null; (retired ??= []).Add(mid); }
                 return;
             }
-            uint speedStat = a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
-            if (m.SwingSecondsSent is null && m.Effects[speedStat] == m.Mods.Effects[speedStat]
+            bool sameSpeed = a.Spell ? m.Effects.CastSpeedPct == m.Mods.Effects.CastSpeedPct
+                : m.Effects[Stat.AttackSpeedPlusPct] == m.Mods.Effects[Stat.AttackSpeedPlusPct];
+            if (m.SwingSecondsSent is null && sameSpeed
                 && (a.Spell ? m.Ailments.ShockSpeedModifiers(now).Cast == 0 : !slows || now - hitAt > RecentlySeconds)
                 && m.Effects[Stat.AttackAndCastSpeedPlusPct] == m.Mods.Effects[Stat.AttackAndCastSpeedPlusPct]
                 && MonsterChargesOf(m).Frenzy == 0

@@ -50,19 +50,21 @@ public static partial class Game
             .OrderBy(s => s.Identity.Socket))
         {
             var gem = SupportedSkill(player, source.Id);
-            if (GloveCurseTrigger(gem) is null || !TriggeredSpellExecutable(player, source.Id, gem)
+            if (GloveCurseTrigger(gem) is null
                 || GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null
                 || CooldownForSkill(player, source.Id) is not { } cooldown) continue;
             var definition = CurseCatalog.All[SkillsFor(player).EffectId(gem.Effect)!];
             uint marked = definition.Mark && target == 0
                 ? PlacedSpellTarget(player, aim, 60, now).Key : target;
             if (definition.Mark && marked == 0) continue;
+            var release = PrepareTriggeredPayload(player, session, source.Id, aim, () => true, triggerTarget: marked,
+                options: new() { CurseCascadeFrom = origin, At = now, WrapTriggerbots = false });
+            if (release is null) continue;
             if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
                     null, true, null, source.Id, null, reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, gem.Effect) != true) continue;
             ticket.CommitNativeUse(player, source.Id);
-            ApplyCurseTargetsLocked(player, source.Id, gem, definition, aim, marked, now, CharacterPlayerStats(player),
-                cascadeFrom: origin);
+            release();
 
             var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
                 targetObjectId: definition.Mark ? marked : null,
@@ -82,8 +84,8 @@ public static partial class Game
 
     static void TriggerEnduranceLossWarcryLocked(Player player, double now)
     {
-        if (!CurrentGameRules || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-            || player.Paused || player.PlayerLife == 0 || InTown(player)) return;
+        if (!CurrentGameWork || !CurrentGameRules || player.Closed || player.LeavingArea
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)) return;
         var session = ProjectilesFor(player);
         if (!session.Active) return;
         var shield = ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault();
@@ -104,8 +106,14 @@ public static partial class Game
             var (id, gem) = cries[index];
             if (gem.Supports.FirstOrDefault(s => SupportHas(s, Stat.UniqueSocketedWarcryTriggered)) is not { } source
                 || GemSkillInstanceDisabled(player, gem.Effect, id, triggered: true) is not null
-                || CooldownForSkill(player, id) is not { } cooldown
-                || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                || CooldownForSkill(player, id) is not { } cooldown) continue;
+
+            bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && !player.Paused
+                && player.PendingTransfer is null && player.PlayerLife > 0;
+            var release = PrepareTriggeredPayload(player, session, id, player.Walk.Position(now), Current,
+                options: new() { WrapTriggerbots = false, At = now }, family: TriggerSourceFamily.WarcryItem);
+            if (release is null) continue;
+            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
                     null, true, null, id, null, reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, gem.Effect) != true) continue;
 
@@ -113,7 +121,7 @@ public static partial class Game
             state.EnduranceLossWarcryReadyAt = now + supportCooldown / 1000.0;
             state.Rotation[key] = (null, (index + 1) % cries.Length);
             ticket.CommitNativeUse(player, id);
-            UseWarcry(player, gem.Effect, gem.Stats, id, triggered: true);
+            release();
 
             var (x, y) = player.Walk.Position(now);
             var action = InstanceProtocol.InstantAction(player.Id, id, x, y,
@@ -480,10 +488,22 @@ public static partial class Game
                 && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill));
             if (!Current() || GemSkillInstanceDisabled(player, spell.Gem.Effect, spell.Skill, triggered: true) is not null
                 || CooldownForSkill(player, spell.Skill) is not { } cooldown) return false;
+            CooldownUseTicket? ticket = null;
+            // announce is true for worn Consecrate/StormCascade triggers (0x01ce action record); other stored item
+            // triggers stay silent. The token binds that sequence for action-matched segment routes (Flame Dash 0x02c8).
+            var actionToken = new TriggeredActionToken();
             var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, triggerTarget: targetId,
-                family: family);
+                family: family,
+                options: new()
+                {
+                    ActionToken = actionToken,
+                    FrostblinkRecovery = bonus =>
+                    {
+                        if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, spell.Skill, use, bonus);
+                    },
+                });
             if (release is null || !TryBeginCooldownUseCore(player, spell.Gem.Effect, cooldown, instant: true, () => { },
-                    out var ticket, null, true, null, spell.Skill, Current,
+                    out ticket, null, true, null, spell.Skill, Current,
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
             bool lockstep = player.Connection.LockstepClient;
@@ -492,6 +512,7 @@ public static partial class Game
             {
                 ushort sequence = NextLockstepSequence(player);
                 if (!lockstep) sequence &= 0x7fff;
+                actionToken.Bind(sequence);
                 session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
                     $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}");

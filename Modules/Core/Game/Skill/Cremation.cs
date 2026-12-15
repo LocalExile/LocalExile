@@ -89,7 +89,7 @@ public static partial class Game
             if (duration <= 0 || interval <= 0) return;
 
             var at = aim;
-            int radius = SkillRadius(Player, gem.Stats, spell: true, gem.Effect);
+            int radius = SkillRadius(Player, gem.Stats, spell: true, gem.Effect, stats);
             if (!volcano)
             {
                 var corpse = target == 0 ? PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, now).FirstOrDefault()
@@ -171,20 +171,25 @@ public static partial class Game
                     capturedGem: source, casterStats: caster, placement: placement));
         }
 
-        internal void ScheduleTotemCremation(TotemState.Totem totem, ushort sequence, (int X, int Y) aim, bool volcano,
-            double now, Func<bool> current, double more)
+        internal void ScheduleTotemCremation(TotemState.Totem totem, ushort sequence, (int X, int Y) aim,
+            double now, Func<bool> current)
         {
             var lifetime = CombatLifetime;
-            var source = SupportedSkill(Player, totem.SkillId);
-            var caster = TotemCasterStats(CharacterPlayerStats(Player));
             bool Current() => Active && ReferenceEquals(lifetime, CombatLifetime) && current()
                 && SpellTotemCurrent(Player, totem);
-            // Corpse Cremation keeps its corpse search around the totem; corpse-free Volcano casts at the aimed point.
-            var target = volcano ? aim : totem.At;
             ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
+            {
+                if (!Current()) return;
+                var source = SupportedSkill(Player, totem.SkillId);
+                var caster = TotemCasterStats(CharacterPlayerStats(Player));
+                double totemMore = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+                bool volcano = SkillsFor(Player).EffectId(source.Effect) == "CremationAltY";
+                // Corpse Cremation keeps its corpse search around the totem; corpse-free Volcano casts at the aimed point.
+                var target = volcano ? aim : totem.At;
                 ReleaseCremation(totem.SkillId, target, 0, volcano, ProjectileWorldTime(Player), Current,
                     (at, radius, time) => TotemNovaLocked(Player, this, totem, at, radius, sequence),
-                    more, capturedGem: source, casterStats: caster, totem: true));
+                    totemMore, capturedGem: source, casterStats: caster, totem: true);
+            });
         }
 
         void ClearCremationGeysers()

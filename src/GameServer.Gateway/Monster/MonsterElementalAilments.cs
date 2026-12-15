@@ -42,6 +42,7 @@ public sealed class MonsterElementalAilments
     public readonly record struct FreezeRules(int BuildupDurationIncrease, double BuildupSeconds, int ThawChillMagnitude)
     {
         public int DamageTakenPct { get; init; }
+        public bool BypassHitDurationThreshold { get; init; }
     }
 
     public readonly record struct HitRules(ShockRules Shock, FreezeRules Freeze);
@@ -882,7 +883,7 @@ public sealed class MonsterElementalAilments
         if (kind == Kind.Freeze)
         {
             bool canBuildUp = rules.Freeze.BuildupDurationIncrease > 0 && rules.Freeze.BuildupSeconds > 0;
-            if (seconds < .3 || canBuildUp && seconds <= .3)
+            if (!rules.Freeze.BypassHitDurationThreshold && (seconds < .3 || canBuildUp && seconds <= .3))
             {
                 if (canBuildUp && seconds >= .001)
                 {

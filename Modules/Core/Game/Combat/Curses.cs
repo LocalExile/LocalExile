@@ -618,23 +618,34 @@ public static partial class Game
             if (!CurseCatalog.All.TryGetValue(effect, out var curse)) continue;
             var gem = SupportedSkill(player, skill.Id);
             if (!gem.RequirementsMet) continue;
-            if (!curse.Mark && hextouch && source!.Host != 0 && gem.Host == source.Host && gem.Group == source.Group
-                && TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.Hextouch))
-                ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats, 0, 1, fromPlacement: !ownHit);
-            if (curse.Mark && markOnHit
-                && TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.MarkOnHit))
+            if (!curse.Mark && hextouch && source!.Host != 0 && gem.Host == source.Host && gem.Group == source.Group)
+            {
+                if (!CurrentGameWork || !TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.Hextouch)) continue;
+                var release = PrepareTriggeredPayload(player, ProjectilesFor(player), skill.Id, target.Walk.Position(now),
+                    () => true, triggerTarget: target.ObjectId,
+                    options: new() { CurseTarget = target, CurseFromPlacement = !ownHit, At = now, WrapTriggerbots = false },
+                    family: TriggerSourceFamily.Hextouch);
+                release?.Invoke();
+            }
+            if (curse.Mark && markOnHit)
             {
                 int markKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
                 if (now < player.SkillReadyAt.GetValueOrDefault(markKey) - 1e-9) continue;
+                if (!CurrentGameWork || !TriggerPayloadExecutable(player, skill.Id, gem, TriggerSourceFamily.MarkOnHit)) continue;
+                var release = PrepareTriggeredPayload(player, ProjectilesFor(player), skill.Id, target.Walk.Position(now),
+                    () => true, triggerTarget: target.ObjectId,
+                    options: new() { CurseTarget = target, At = now, WrapTriggerbots = false },
+                    family: TriggerSourceFamily.MarkOnHit);
+                if (release is null) continue;
                 if (!PayMana(player, skill.Id, out uint manaCost, out uint lifeCost, 100, triggered: true)) continue;
                 if (lifeCost > 0 || manaCost > 0)
                 {
                     player.Frames.Area?.Life.Resend(player);
-                    if (player.ProjectileRuntime is { Active: true } session)
-                        session.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
+                    if (player.ProjectileRuntime is { Active: true } runtime)
+                        runtime.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
                 }
                 player.SkillReadyAt[markKey] = now + MarkOnHitCooldownSeconds(player, gem, playerStats);
-                ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats);
+                release();
             }
         }
     }
@@ -711,6 +722,23 @@ public static partial class Game
             if (gap <= 6 && gap < bestGap) { best = m; bestGap = gap; }
         }
         return best;
+    }
+
+    // Shared curse release entry used by the trigger registry's Curse route (Hextouch/Mark on Hit hit target and
+    // Vixen's socketed curse cast/wave path); direct casts use the same ApplyCurse*/ApplyCurseTargetsLocked helpers.
+    static void ReleaseCursePayloadLocked(Player player, ushort skill, SupportedGem gem, string effect,
+        (int X, int Y) aim, uint targetId, SpawnedMonster? target, double now, bool fromPlacement,
+        (int X, int Y)? cascadeFrom)
+    {
+        if (!CurseCatalog.All.TryGetValue(effect, out var curse)) return;
+        var playerStats = CharacterPlayerStats(player);
+        if (target is not null)
+        {
+            ApplyCurseLocked(player, target, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
+            return;
+        }
+        ApplyCurseTargetsLocked(player, skill, gem, curse, aim, targetId, now, playerStats,
+            cascadeFrom: cascadeFrom, fromPlacement: fromPlacement);
     }
 
     static void ApplyCurseTargetsLocked(Player player, ushort skill, SupportedGem gem, CurseCatalog.Definition curse,

@@ -31,7 +31,8 @@ public static partial class Game
             session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
 
-        ApplyWeaponAreaTriggerHitLocked(player, session, skillId, gem, hitAt, baseRadius: 22, now, hand, "Fiery Impact");
+        ApplyWeaponAreaTriggerHitLocked(player, session, skillId, gem, hitAt, baseRadius: 22, now, hand, "Fiery Impact",
+            useSkillCoefficients: true);
 
         var action = InstanceProtocol.InstantAction(player.Id, skillId, hitAt.X, hitAt.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,

@@ -2087,7 +2087,25 @@ public static partial class Game
                 && SameTriggerSource(liveBrand, SupportedSkill(player, brand.SkillId))
                 && SameTriggerSource(spellGem, SupportedSkill(player, spellSkillId));
 
-            var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster);
+            CooldownUseTicket? ticket = null;
+            double brandRate = 0;
+            long brandCdMs = 0;
+            void StoreBrandReadyAt(double value) => triggerState.ReadyAt[spellGem.Effect] = value;
+            var release = PrepareTriggeredPayload(player, session, spellSkillId, aim, Current, origin, brand.AttachedMonster,
+                options: new()
+                {
+                    FrostblinkRecovery = bonus =>
+                    {
+                        if (ticket is { } use)
+                        {
+                            ApplyFrostblinkCooldownRecovery(player, spellSkillId, use, bonus);
+                            return;
+                        }
+                        if (brandCdMs > 0)
+                            StoreBrandReadyAt(TriggeredReadyAt(now, (int)Math.Min(int.MaxValue, brandCdMs), brandRate,
+                                reset: false, bonus));
+                    },
+                });
             if (release is null) continue;
             int extraMs = TriggeredSpellCastTimeCooldown(player, spellSkillId, spellGem);
             uint mana, life;
@@ -2096,7 +2114,7 @@ public static partial class Game
                 plan = plan with { BaseMilliseconds = ActorScale.Saturate((long)plan.BaseMilliseconds + extraMs) };
                 // On a delayed frame the brand still uses each scheduled activation time for recovery.
                 if (!TryBeginCooldownUseCore(player, spellGem.Effect, plan, instant: true, () => { },
-                        out var ticket, null, true, null, spellSkillId, Current, reserveAttack: false, triggered: true, advanceProjectiles: true, cooldownAt: now))
+                        out ticket, null, true, null, spellSkillId, Current, reserveAttack: false, triggered: true, advanceProjectiles: true, cooldownAt: now))
                 {
                     if (CanPaySkillCost(player, spellSkillId)) continue;
                     brand.TriggerRotation = (idx + 1) % linked.Count;
@@ -2115,12 +2133,12 @@ public static partial class Game
                     brand.TriggerRotation = (idx + 1) % linked.Count;
                     return;
                 }
-                long cdMs = (long)catalog.CooldownMs(spellGem.Effect, spellGem.Level) + extraMs;
-                if (cdMs > 0)
+                brandCdMs = (long)catalog.CooldownMs(spellGem.Effect, spellGem.Level) + extraMs;
+                if (brandCdMs > 0)
                 {
-                    double rate = Math.Max(0.05, 1 + (BrandStat(playerStats, "virtual_cooldown_speed_+%")
+                    brandRate = Math.Max(0.05, 1 + (BrandStat(playerStats, "virtual_cooldown_speed_+%")
                         + BrandStat(playerStats, "base_spell_cooldown_speed_+%") + BrandStat(spellGem.Stats, "base_cooldown_speed_+%")) / 100.0);
-                    triggerState.ReadyAt[spellGem.Effect] = now + SingleUseCooldown.EffectiveSeconds((int)Math.Min(int.MaxValue, cdMs), rate, uses: 1);
+                    StoreBrandReadyAt(now + SingleUseCooldown.EffectiveSeconds((int)Math.Min(int.MaxValue, brandCdMs), brandRate, uses: 1));
                 }
             }
             brand.TriggerRotation = (idx + 1) % linked.Count;

@@ -27,14 +27,23 @@ public static partial class Game
         return ApplyVaalSoulsOnFlaskUseLocked(player, local, spent, now);
     }
 
-    static void AccrueUtilityFlaskDamage(Player player, double now)
+    static void AccrueUtilityFlaskDamage(Player player, double now, int? flaskChaosPerMinute = null)
     {
         var effects = player.UtilityFlaskEffects;
         var progress = effects.SelfDamage;
         double from = progress.Through;
         if (now <= from) return;
         progress.Through = now;
-        if (double.IsNaN(from) || !effects.HasSelfDamage) return;
+        if (double.IsNaN(from)) return;
+        if ((effects.Any || HasLinkedPeerFlasks(player))
+            && (flaskChaosPerMinute ?? PlayerStat(player, Stat.ChaosDamagePerMinuteWhileAffectedByFlask)) > 0)
+        {
+            if (effects.Any)
+                foreach (var effect in effects.All())
+                    progress.CoverFlaskInterval(Math.Max(from, effect.Started), Math.Min(now, effect.Ends));
+            CoverLinkedPeerFlasks(player, from, now, progress);
+        }
+        if (!effects.HasSelfDamage) return;
         var active = effects.SelfDamageEffects();
         // Equal flask effects overlap at their strongest rate. Every start and expiry splits the elapsed interval.
         while (from < now)
@@ -63,13 +72,16 @@ public static partial class Game
         var progress = player.UtilityFlaskEffects.SelfDamage;
         progress.Through = now;
         progress.Pending = progress.TakenCarry = progress.BypassCarry = 0;
+        progress.ClearFlaskCoverage();
     }
 
     static void AdvanceUtilityFlaskChaosDamageLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
-        AccrueUtilityFlaskDamage(player, now);
+        int flaskChaosPerMinute = stats.GetValueOrDefault(Stat.ChaosDamagePerMinuteWhileAffectedByFlask);
+        AccrueUtilityFlaskDamage(player, now, flaskChaosPerMinute);
         var progress = player.UtilityFlaskEffects.SelfDamage;
-        double raw = progress.Pending;
+        // The character's penalty applies once whenever at least one flask effect is active.
+        double raw = progress.Pending + progress.TakeFlaskSeconds() * Math.Max(0, flaskChaosPerMinute) / 60;
         progress.Pending = 0;
         const DamageType type = DamageType.Chaos;
         if (raw <= 0 || player.Closed || player.LeavingArea || player.Immune || InGracePeriod(player) || InTown(player)

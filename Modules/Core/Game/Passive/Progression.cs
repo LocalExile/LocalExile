@@ -1094,7 +1094,7 @@ public static partial class Game
         foreach (var (key, value) in scalingStats.Concat(copiedSmallStats).Concat(classJewelStats.Select(pair => new KeyValuePair<uint, int>(pair.Key, pair.Value))))
             if (AttributeModifiers.IsInput(key))
                 passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
-        foreach (var (key, value) in MasteryCounts.Apply(passives, nodes, tree))
+        foreach (var (key, value) in MasteryCounts.Apply(passives, nodes, tree, deferRecharge: true))
             passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
         Item? omniAmulet = null;
         foreach (var (row, entry) in equipment)
@@ -1331,6 +1331,7 @@ public static partial class Game
         var equippedActive = active;
         var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
             LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
+        MasteryCounts.ApplyRecharge(passives, nodes, tree);
         // Bound By Destiny counts the reflected ring's influence as well as the original's.
         if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
             active = [.. active, reflectedRing];

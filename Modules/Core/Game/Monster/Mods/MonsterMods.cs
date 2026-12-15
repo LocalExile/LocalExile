@@ -285,7 +285,6 @@ public static partial class Game
             foreach (var (_, value) in m.SourceValues(TyrantCrownResistance)) tyrant = Math.Min(tyrant, value);
         return resistance with { Value = resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now) + tyrant
                 + ScorchedResistance(m, type, now)
-                + (type == DamageType.Fire ? SolarisAspectFireExposurePct(m, now) : 0)
                 + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
                 + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)),
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
@@ -851,9 +850,7 @@ public static partial class Game
                 reduced = Math.Min(0, source.Pools.RecentlyHitEnemyEvasionPct);
         }
         if (sources.Count == 0) HitEvasionSources.Remove(monster);
-        if (reduced == 0) return AfterCorrosion(monster, effects.Evasion(basis), 1000);
-        long increased = (long)effects[Stat.EvasionRatingPlusPct] + reduced;
-        return AfterCorrosion(monster, ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d))), 1000);
+        return AfterCorrosion(monster, effects.Evasion(basis, reduced), 1000);
     }
 
     static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)
@@ -1013,11 +1010,13 @@ public static partial class Game
             if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
         }
         long perMinute = 0;
+        long flatPerMinute = 0;
         int regenerationIncrease = effects[Stat.LifeRegenerationRatePlusPct];
         if (!PanelStats.ZealotsOath(key => effects[key]))
         {
             perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
                 + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
+            flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute];
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)
@@ -1026,7 +1025,8 @@ public static partial class Game
             rejuvenation = null;
         }
         double recovery = 0, periodicRecovery = 0;
-        if (seconds > 0 && (perMinute > 0 || Quantities.HasOverrides || periodic > 0 || rejuvenation is not null))
+        if (seconds > 0 && (perMinute > 0 || flatPerMinute > 0 || Quantities.HasOverrides
+            || periodic > 0 || rejuvenation is not null))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);
@@ -1037,9 +1037,10 @@ public static partial class Game
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
             int nearbyPct = DarkReaperRegenerationTaken(m, nearbyRegeneration?.Invoke(m) ?? 0);
-            if (perMinute > 0 || Quantities.HasOverrides && !PanelStats.ZealotsOath(key => effects[key]))
+            if (perMinute > 0 || flatPerMinute > 0
+                || Quantities.HasOverrides && !PanelStats.ZealotsOath(key => effects[key]))
                 recovery = Integrate(static (first, last) => Math.Max(0, last - first),
-                    rate => MonsterModEffects.LifeRegenPerSecond(m.MaxLife, perMinute, rate));
+                    rate => MonsterModEffects.LifeRegenPerSecond(m.MaxLife, perMinute, rate, flatPerMinute));
             if (rejuvenation is { } pulse)
                 recovery += (double)m.MaxLife * pulse.PerMinute / 6000 * Integrate((first, last) =>
                     Math.Max(0, Math.Min(last, pulse.End) - Math.Max(first, pulse.Start)));
