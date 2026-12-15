@@ -159,7 +159,7 @@ public sealed partial class MercenaryModule
     }
     sealed record CompanionStrikePulse(string Art, int Exposure, int Recovery, double Seconds);
     sealed class CompanionTrap(uint id, MonsterAttack payload, int effect, (int X, int Y) at,
-        double armedAt, double expiresAt, double triggerRadius, bool hasVisual)
+        double armedAt, double expiresAt, double triggerRadius, bool hasVisual, bool expiresToTrigger)
     {
         public readonly uint Id = id;
         public readonly MonsterAttack Payload = payload;
@@ -169,6 +169,7 @@ public sealed partial class MercenaryModule
         public readonly double ExpiresAt = expiresAt;
         public readonly double TriggerRadius = triggerRadius;
         public readonly bool HasVisual = hasVisual;
+        public readonly bool ExpiresToTrigger = expiresToTrigger;
     }
     sealed class CompanionGround(MonsterAttack attack, int effect, (int X, int Y) at, double radius,
         double expiresAt, double nextTickAt)
@@ -1708,13 +1709,15 @@ public sealed partial class MercenaryModule
         for (int i = comp.ActiveTraps.Count - 1; i >= 0; i--)
         {
             var trap = comp.ActiveTraps[i];
-            if (now >= trap.ExpiresAt)
+            bool expired = now >= trap.ExpiresAt;
+            bool smokeMine = SkillsFor(player).EffectId(trap.Effect) == "SmokeMineMercenary";
+            if (expired && !trap.ExpiresToTrigger)
             {
                 comp.ActiveTraps.RemoveAt(i);
                 if (trap.HasVisual) (removals ??= []).Add(trap.Id);
                 continue;
             }
-            if (now < trap.ArmedAt) continue;
+            if (now < trap.ArmedAt || trap.ExpiresToTrigger && !expired) continue;
 
             SpawnedMonster? trigger = null;
             uint triggerId = 0;
@@ -1731,7 +1734,7 @@ public sealed partial class MercenaryModule
                     break;
                 }
             }
-            if (trigger is null) continue;
+            if (trigger is null && !expired) continue;
 
             comp.ActiveTraps.RemoveAt(i);
             if (trap.HasVisual)
@@ -1756,7 +1759,7 @@ public sealed partial class MercenaryModule
                 ApplyCompanionAreaDamageLocked(player, comp, trap.Effect, payload, trap.At, Math.Max(payload.AreaRadius, radius), now,
                     useOffHand: false, useOverrideBase: true);
             }
-            else
+            else if (trigger is not null)
             {
                 var off = EvaluateForEffectLocked(player, comp, trap.Effect, payload, trigger, now, useOffHand: false, useOverrideBase: true);
                 CommitCompanionSingleHitLocked(player, comp, triggerId, trigger, off, now, isProjectile: false);
@@ -3065,7 +3068,7 @@ public sealed partial class MercenaryModule
                 byte[] wake = InstanceProtocol.EnterWakeZone(trapId);
                 (spawns ??= []).Add((trapId, create, wake));
             }
-            comp.ActiveTraps.Add(new CompanionTrap(trapId, payload, effect, land, now + 0.35, now + lifetime, triggerRadius, trapSkill is not null));
+            comp.ActiveTraps.Add(new CompanionTrap(trapId, payload, effect, land, now + 0.35, now + lifetime, triggerRadius, trapSkill is not null, expiresToTrigger));
         }
     }
 
