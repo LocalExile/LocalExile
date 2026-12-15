@@ -103,17 +103,38 @@ public static partial class Game
 
     sealed class TimedEnemyModifier
     {
-        readonly List<(double From, double Until, int Percent)> effects = [];
+        readonly List<(double From, double Until, int Percent, uint Source)> effects = [];
         double firstStart = double.PositiveInfinity, lastEnd = double.NegativeInfinity;
 
-        public void Add(double from, double until, int percent)
+        public void Add(double from, double until, int percent, uint source = 0)
         {
             if (until <= from || percent <= 0) return;
             firstStart = Math.Min(firstStart, from);
             lastEnd = Math.Max(lastEnd, until);
-            int i = effects.FindIndex(effect => effect.Percent == percent && effect.Until >= from && until >= effect.From);
-            if (i < 0) effects.Add((from, until, percent));
-            else effects[i] = (Math.Min(effects[i].From, from), Math.Max(effects[i].Until, until), percent);
+            int i = effects.FindIndex(effect => effect.Source == source && effect.Percent == percent
+                && effect.Until >= from && until >= effect.From);
+            if (i < 0) effects.Add((from, until, percent, source));
+            else effects[i] = (Math.Min(effects[i].From, from), Math.Max(effects[i].Until, until), percent, source);
+        }
+
+        public void EndSource(uint source, double now)
+        {
+            int index = effects.FindLastIndex(effect => effect.Source == source && effect.Until > now);
+            if (index < 0) return;
+            var entry = effects[index];
+            effects[index] = (entry.From, Math.Max(entry.From, now), entry.Percent, source);
+            lastEnd = effects.Max(effect => effect.Until);
+        }
+
+        public void Retime(double now, double oldRate, double rate)
+        {
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var entry = effects[i];
+                effects[i] = (entry.From, RecipientEffectTime.RetimedDeadline(entry.Until, now, oldRate, rate),
+                    entry.Percent, entry.Source);
+            }
+            if (effects.Count > 0) lastEnd = effects.Max(effect => effect.Until);
         }
 
         public int Strongest(double at)
