@@ -1814,6 +1814,11 @@ public sealed partial class MercenaryModule
                         useOffHand: false, useOverrideBase: true);
                 continue;
             }
+            if (SkillsFor(player).EffectId(trap.Effect) == "BladeTrapMercenary")
+            {
+                StartCompanionBladeTrapLocked(player, comp, trap, now);
+                continue;
+            }
             if (IsLightningSpireTrap(SkillsFor(player).EffectId(trap.Effect)))
             {
                 StartCompanionLightningSpireLocked(player, comp, trap, now);

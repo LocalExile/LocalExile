@@ -43,6 +43,55 @@ public sealed partial class MercenaryModule
         });
     }
 
+    void StartCompanionBladeTrapLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
+    {
+        var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
+        int Read(uint key) => own.GetValueOrDefault(key) + comp.Monster.Effects[key];
+        bool dual = comp.Computed.Weapons.IsDualWielding;
+        double turns = (Read(Stat.BaseWeaponTrapTotalRotationPct)
+            + (dual ? Read(Stat.WeaponTrapTotalRotationPctIfDualWielding) : 0)) / 100d;
+        double speed = 2 * (1 + (Read(Stat.BaseWeaponTrapRotationSpeedPlusPct)
+            + (dual ? Read(Stat.WeaponTrapRotationSpeedPlusPctIfDualWielding) : 0)) / 100d);
+        double radius = EvaluateForEffectLocked(player, comp, trap.Effect, trap.Payload, null, now,
+            useOffHand: false, useOverrideBase: true).Attack.AreaRadius;
+        if (radius <= 0) radius = SkillArea.Radius(14, Read, spell: false);
+        if (turns <= 0 || speed <= 0 || radius <= 0) return;
+        var session = ProjectilesFor(player);
+        var runtime = session.Runtime;
+        long start = Math.Max(runtime.Now, ProjectileRuntime.Time(now));
+        long end = start + ProjectileRuntime.Time(turns / speed);
+        long step = ProjectileRuntime.Time(.1);
+        long previous = start;
+        var ready = new Dictionary<uint, long>();
+        runtime.Schedule(Math.Min(end, start + step), Sweep);
+
+        void Sweep()
+        {
+            if (!session.Active || comp.Closed || comp.Monster.Dead || player.PlayerLife == 0) return;
+            long at = runtime.Now;
+            double time = at / (double)ProjectileRuntime.QuantaPerSecond;
+            double angle = -Math.PI / 2 - (previous - start) * speed * Math.Tau / ProjectileRuntime.QuantaPerSecond;
+            double travelled = (at - previous) * speed * Math.Tau / ProjectileRuntime.QuantaPerSecond;
+            foreach (var (id, target) in player.Area.MonstersNear(trap.At, radius).ToArray())
+            {
+                if (!MinionMayTarget(target) || ready.GetValueOrDefault(id) > at) continue;
+                var position = target.Walk.Position(time);
+                if (Dist(position, trap.At) > radius) continue;
+                double fromBlade = (angle - Math.Atan2(position.Y - trap.At.Y, position.X - trap.At.X)) % Math.Tau;
+                if (fromBlade < 0) fromBlade += Math.Tau;
+                bool second = fromBlade > travelled && fromBlade >= Math.PI && fromBlade - Math.PI <= travelled;
+                if (position != trap.At && fromBlade > travelled && !second) continue;
+                ready[id] = at + ProjectileRuntime.Time(.2);
+                var offense = EvaluateForEffectLocked(player, comp, trap.Effect, trap.Payload, target, time,
+                    useOffHand: dual && second, useOverrideBase: true);
+                CommitCompanionSingleHitLocked(player, comp, id, target, offense, time, isProjectile: false);
+            }
+            session.Enqueue(() => PublishMinionOutcomes(player));
+            previous = at;
+            if (at < end) runtime.Schedule(Math.Min(end, at + step), Sweep);
+        }
+    }
+
     void StartCompanionLightningSpireLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
     {
         var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
