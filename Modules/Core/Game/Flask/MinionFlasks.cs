@@ -79,8 +79,10 @@ public static partial class Game
                 var utility = catalog.UtilityFlaskOf(type);
                 if (utility is not null && stats.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0) continue;
                 var recovery = catalog.FlaskOf(type);
-                if (utility is null && (recovery is not { LifePerUse: > 0 } || !CanUseMinionLifeFlask(minion, GetOwner))) continue;
                 var local = ItemModStats.Local(flask.Item, catalog.Mods);
+                int worms = local.GetValueOrDefault(Stat.LocalNumberOfBloodwormsToSpawnOnFlaskUse);
+                if (utility is null && (recovery is not { LifePerUse: > 0 }
+                    || worms <= 0 && !CanUseMinionLifeFlask(minion, GetOwner))) continue;
                 var cost = FlaskCharges.Of(native, local, GetCharges);
                 if (flask.Item.Charges < cost.ChargesPerUse) continue;
                 bool accepted = false;
@@ -92,6 +94,7 @@ public static partial class Game
                 });
                 if (!accepted || paid is null) continue;
                 spent.Add(paid);
+                QueueWrithingWorms(player, worms, now, minion.Monster.Walk.Position(now));
                 if (utility is not null)
                     ApplyMinionUtilityFlaskLocked(player, minion, paid, type, utility, local, GetOwner, now);
                 else if (recovery is not null)
