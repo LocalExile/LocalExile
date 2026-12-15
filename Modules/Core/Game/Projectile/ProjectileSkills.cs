@@ -163,6 +163,9 @@ public static partial class Game
             .Where(at => (at - caster).Length <= use.Profile.Range && (at - caster).X * aim.X + (at - caster).Y * aim.Y >= 0)
             .OrderBy(at => (at - caster).Length).Take(most).Select(at => at - use.Origin).ToArray();
         if (targets.Length == 0) return use with { Profile = use.Profile with { Count = 0, NativeVolley = null } };
+        if (context.Get(Stat.RandomProjectileDirection) != 0)
+            return use with { Profile = NativeVolley(use.Profile with { Count = targets.Length },
+                context.Get, use.Sequence, use.Aim - use.Origin, use.Emitter.Id, use.RepeatsLeft) };
         double along = Math.Atan2(use.Aim.Y - use.Origin.Y, use.Aim.X - use.Origin.X);
         return use with { Profile = use.Profile with { Count = targets.Length,
             NativeVolley = new() { Angles = [.. targets.Select(to => Math.Atan2(to.Y, to.X) - along)] } } };
