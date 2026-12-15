@@ -415,6 +415,8 @@ public static partial class Game
         if (lifeDamage > 0)
             player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonHit);
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
+        if (shieldBefore > 0 && player.EnergyShield.Current == 0 && lifeDamage < lifeBefore)
+            GameEvents.RunPlayerHitEnergyShieldDepleted(player, at);
         return lifeDamage;
     }
 

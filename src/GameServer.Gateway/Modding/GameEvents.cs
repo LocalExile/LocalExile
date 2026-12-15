@@ -1424,6 +1424,9 @@ public static class GameEvents
     public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> PlayerHitMonster = new();
     /// <summary>Fired under the combat lock when a monster hit lands on a player: (player, attackerId, attacker, now).</summary>
     public static readonly GameEvent<Action<Player, uint, SpawnedMonster, double>> MonsterHitPlayer = new();
+    /// <summary>A survivable hit took the player's energy shield from a positive value to zero: (player, now).
+    /// Runs under the combat lock once the hit's resource costs have been calculated.</summary>
+    public static readonly GameEvent<Action<Player, double>> PlayerHitEnergyShieldDepleted = new();
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
@@ -1498,6 +1501,19 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
+    }
+
+    public static void RunPlayerHitEnergyShieldDepleted(Player player, double now)
+    {
+        var snapshot = PlayerHitEnergyShieldDepleted.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { subscriber.Run(player, now); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerHitEnergyShieldDepleted), ex); }
         }
     }
 

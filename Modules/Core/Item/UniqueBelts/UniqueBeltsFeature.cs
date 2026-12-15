@@ -19,6 +19,7 @@ static class UniqueBeltsFeature
     const ushort LifeRegenAuraBuffRow = 90;      // monster_aura_life_regen ("Life Regen Aura", of Recovery)
     const string MagmaBarrierShieldAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield.ao";
     const string MagmaBarrierExplodeAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield_explode.ao";
+    const string ArcaneBufferBurstAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/arcane_guarded_es_burst.ao";
     const ushort BenevolentAuraBuffRow = 135;    // monster_aura_cannot_die (Benevolent Guardian aura visual)
     const ushort HinderAuraSourceBuffRow = 1521; // generic_buff_aura (BuffTemplates 382 MonsterModHinderAura)
     const ushort HinderAuraVisualRow = 1725;     // archnemesis_oppressor (aura_oppressor.epk)
@@ -38,6 +39,9 @@ static class UniqueBeltsFeature
     static readonly uint[] LifeRegenAuraValues = [240];
     static readonly uint[] ProximityShieldValues = [32];
 
+    const int ArcaneBufferBurstRadius = 30;       // GeometryAttack 891, Id 914
+    const int ArcaneBufferStunDurationPct = 200;  // GrantedEffectStatSets row 7375
+    const double ArcaneBufferBurstCooldown = 2.5; // GrantedEffectsPerLevel row 49255
     const int StolenHasteRadius = 50; // BuffTemplates row 63.
     static readonly object ReceivedStolenHaste = new();
     static readonly RuleTable<GameArea, HashSet<uint>> StolenHasteRecipients = new();
@@ -109,6 +113,7 @@ static class UniqueBeltsFeature
         public double DroughtUntil;
         public double MagmaBarrierUntil;
         public double ArcaneBufferUntil;
+        public double NextArcaneBufferBurstAt;
         public double BenevolentUntil;
         public double CyclingUntil;
         public double ChilledTrailUntil;
@@ -160,6 +165,7 @@ static class UniqueBeltsFeature
             SpeedAuraUntil = PhysicalDamageAuraUntil = AccuracyCritAuraUntil = EnergyShieldAuraUntil = 0;
             EnragingUntil = ChargedUntil = RecoveryUntil = ConsecratedUntil = HinderUntil = TemporalUntil = ManaSiphonUntil = 0;
             SoulEaterUntil = ShroudWalkerUntil = ExecutionerUntil = DroughtUntil = MagmaBarrierUntil = ArcaneBufferUntil = BenevolentUntil = CyclingUntil = ChilledTrailUntil = 0;
+            NextArcaneBufferBurstAt = 0;
             LightningMirageUntil = InfernoBoltUntil = SnowBoltUntil = ExplodingCrystalsUntil = GraspingVinesUntil = CorruptedBloodUntil = 0;
             CorruptingHit = CorruptingRetaliation = null;
         }
@@ -928,6 +934,41 @@ static class UniqueBeltsFeature
             global::Game.ApplyStolenCorruptedBloodLocked(player, targetId, m, state.CorruptingHit);
     }
 
+    internal static void OnPlayerHitEnergyShieldDepleted(Player player, double now)
+    {
+        if (!Specials.TryGetValue(player, out var state) || state.ArcaneBufferUntil <= now
+            || state.NextArcaneBufferBurstAt > now) return;
+
+        state.NextArcaneBufferBurstAt = now + ArcaneBufferBurstCooldown;
+        var area = player.Area;
+        var origin = player.Walk.Position(now);
+
+        _ = AreaFrames.Start(async () =>
+        {
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !ReferenceEquals(player.Area, area)) return;
+            var targets = new List<(uint Id, SpawnedMonster Target)>();
+            using (global::Game.ProjectileMutation(player, advance: false))
+            {
+                double knockbackAt = AreaTime(player);
+                var stats = global::Game.PlayerStatValues(player);
+                var random = AreaRng(player);
+                foreach (var (id, target) in area.Monsters)
+                {
+                    if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.EntranceGrace) continue;
+                    var at = target.Walk.Position(knockbackAt);
+                    double dx = at.X - origin.X, dy = at.Y - origin.Y;
+                    if (dx * dx + dy * dy > ArcaneBufferBurstRadius * ArcaneBufferBurstRadius) continue;
+                    global::Game.KnockbackOnHitLocked(player, target, stats, null, knockbackAt, random, origin, guaranteed: true);
+                    targets.Add((id, target));
+                }
+            }
+            // A positive stun input selects the guaranteed recovery without applying life damage.
+            var stun = new StunHit(1, DurationPct: ArcaneBufferStunDurationPct, Guaranteed: true);
+            var effect = ShowStolenBurst(player, origin, ArcaneBufferBurstAo, "Stolen Arcane Energy", 0.35);
+            await Task.WhenAll(targets.Select(t => global::Game.SendMonsterFlinch(player, t.Id, t.Target, stun, log: false)).Append(effect));
+        });
+    }
+
     /// <summary>Stolen when-hit retaliation mods triggered when an enemy hits the player (Lightning Mirage, Inferno Bolt,
     /// Snow Bolt, Living Crystals, Magma Barrier eruption, Corrupted Blood).</summary>
     internal static void OnMonsterHitPlayer(Player player, uint attackerId, SpawnedMonster attacker, double now)
@@ -975,17 +1016,7 @@ static class UniqueBeltsFeature
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         double now = AreaTime(player);
         if (effectAo is not null)
-        {
-            uint fxId = player.TakeObjectId();
-            var fx = new EffectObject(center.X, center.Y, effectAo);
-            if (await global::Game.SendWorldCreate(player, fxId,
-                InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
-                $"0x02bb {label} effect"))
-            {
-                await global::Game.SendWorldRecord(player, fxId, InstanceProtocol.EnterWakeZone(fxId), $"{label} wake");
-                global::Game.RemoveAfterDelay(player, fxId, 1.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove {label} effect");
-            }
-        }
+            await ShowStolenBurst(player, center, effectAo, label, 1.5);
         double r2 = radius * radius;
         var hits = new List<(uint Id, SpawnedMonster Monster, int Damage)>();
         using (global::Game.ProjectileMutation(player, advance: false))
@@ -1004,5 +1035,16 @@ static class UniqueBeltsFeature
         foreach (var (id, m, dmg) in hits)
             if (!m.Dead && m.Life > 0)
                 await HitMonster(player, id, m, dmg, label, log: false);
+    }
+
+    static async Task ShowStolenBurst(Player player, (int X, int Y) center, string effectAo, string label, double duration)
+    {
+        uint fxId = player.TakeObjectId();
+        var fx = new EffectObject(center.X, center.Y, effectAo);
+        if (!await global::Game.SendWorldCreate(player, fxId,
+            InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
+            $"0x02bb {label} effect")) return;
+        await global::Game.SendWorldRecord(player, fxId, InstanceProtocol.EnterWakeZone(fxId), $"{label} wake");
+        global::Game.RemoveAfterDelay(player, fxId, duration, $"0x{InstanceProtocol.RemoveObjectId:x4} remove {label} effect");
     }
 }
