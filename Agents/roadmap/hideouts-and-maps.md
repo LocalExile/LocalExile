@@ -45,6 +45,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
 
 - Live checks remaining for a party entering the Depths from a completed pit, a fresh Polaric Void with
   Twice Tempted and Paranormal Meeting, and Inspired Learning after a Mirage Archer kills a rare monster.
+- Flask meteors passed a solo Ziggurat run with a mercenary. Party coverage for companion hits remains open.
 - **Boss placement** now follows the markers in Precinct, Whakawairua Tuahu, Olmec's Sanctum and The Coward's Trial.
   See [map encounters](../docs/game/maps.md#in-this-server-today). The Ancient Seal interaction remains to be checked.
 

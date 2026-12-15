@@ -283,7 +283,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([maps](../docs/game/maps.md)); checked live.
   Multifarious maps add three pack kinds to the area.
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
-- Nightmare map flask uses schedule meteors in the map instance.
+- Nightmare map flask meteors can damage companions without sending an ActionHit from an effect with no Actor.
+  A live Ziggurat run with a mercenary completed after 57 meteor warnings.
 
 - Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) (#1092).
   They are world.db `unique_items` on their 3.29 base (`MapStashUniqueMapInfo`) with poewiki's fixed mods, which act.
