@@ -613,30 +613,14 @@ public static partial class Game
             var playerStats = CharacterPlayerStats(player);
             int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
             randomExtra = vaalUse?.PlacedCopies is null ? AdditionalPlacedCopies(Get, admission.Mine, AreaRng(player)) : 0;
+            if (admission.Mine)
+            {
+                int count = vaalUse?.PlacedCopies ?? (PlacedSkillCount(player, gem, true) + randomExtra);
+                admittedMines = ReservableMineCount(player, admission.Skill, gem, count, PlacedSkillLimit(player, gem, true));
+                if (admittedMines == 0) return false;
+            }
             seconds = PlacedThrowActionSeconds(player, gem.Effect, Get, admission.Mine);
         }
-        // The oldest traps or mines over the limit go when the throw starts, in a packet of their own. Removed in the
-        // packet that created the new one, the client showed the old object moving to the new place (live 2026-11-17).
-        await SendWorldBatch(player, [], worldAdmission =>
-        {
-            if (!PlacedCastStructuralOwnerCurrentLocked(player, admission, recovery)) return null;
-            using var scope = new PlayerStatScope(player, fresh: true);
-            var gem = SupportedSkill(player, admission.Skill);
-            if (!PlacedCastAdmissionCurrentLocked(player, admission, gem, recovery)) return null;
-            var bytes = new WorldRecordBuilder(player, worldAdmission);
-            int count = vaalUse?.PlacedCopies ?? (PlacedSkillCount(player, gem, admission.Mine) + randomExtra);
-            int limit = PlacedSkillLimit(player, gem, admission.Mine);
-            if (admission.Mine && (count = admittedMines = ReservableMineCount(player, admission.Skill, gem, count, limit)) == 0)
-                return null;
-            while (limit > 0 && player.Placed.All.Values.Count(p => p.Mine == admission.Mine) + count > limit
-                && player.Placed.All.Values.Where(p => p.Mine == admission.Mine).MinBy(p => p.Id) is { } oldest)
-                RemovePlacedLocked(player, oldest, bytes);
-            if (bytes.Count == 0) return null;
-            ClampReservedResources(player);
-            PlacedResourcesLocked(player, bytes);
-            return bytes.Build();
-        });
-        if (admission.Mine && admittedMines == 0) return false;
         double started = AreaTime(player);
         double contact = seconds * PlacedThrowContactFraction(player);
         double release = started + contact;
@@ -662,7 +646,16 @@ public static partial class Game
         // A replaced throw is no longer the current action, so it is held to its source and area, not to the action.
         int? action = replaced ? null : recovery;
         bool accepted = false;
-        var born = new List<(uint Id, double Land, (int X, int Y) At)>();
+        bool splitBirths = false;
+        var born = new List<(uint Id, double Land, (int X, int Y) At, byte[]? DeferredCreate)>();
+        void PublishBirth(WorldRecordBuilder bytes, uint id, (int X, int Y) point, double flight, byte[] create)
+        {
+            bytes.Create(id, create);
+            bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
+            if (!player.Connection.LockstepClient)
+                foreach (var record in PlacedThrowRecords(player, id, from, point, flight)) bytes.Presentation(id, record);
+        }
+                if (admission.Mine)
         await SendWorldBatch(player, [], worldAdmission =>
         {
             {
@@ -676,11 +669,13 @@ public static partial class Game
                 var playerStats = CharacterPlayerStats(player);
                 int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
                 int count = vaalUse?.PlacedCopies ?? (PlacedSkillCount(player, gem, admission.Mine) + randomExtra);
-                if (admission.Mine) count = Math.Min(count, admittedMines);
                 int circle = Get(Stat.ThrowTrapsInCircleRadius);
                 int sunblastRadius = admission.Mine ? 0 : Get(Stat.UniqueSunblastThrowTrapsInCircleRadius);
                 bool enemiesCanTrigger = Get(Stat.TrapsCannotBeTriggeredByEnemies) == 0;
                 int limit = PlacedSkillLimit(player, gem, admission.Mine);
+                count = admission.Mine
+                    ? ReservableMineCount(player, admission.Skill, gem, Math.Min(count, admittedMines), limit)
+                    : Math.Min(count, limit);
                 if (count <= 0 || limit <= 0) return null;
                 var context = ReservationContext(player, admission.Skill);
                 var reserve = admission.Mine ? SupportedReservation(player, admission.Skill) : null;
@@ -745,6 +740,13 @@ public static partial class Game
                 var stats = PlacedObjectStats(admission.Mine, flight);
                 AddPlacedInvulnerableStats(playerStats, admission.Mine, stats);
                 var bytes = new WorldRecordBuilder(player, worldAdmission);
+                if (!admission.Mine && !ReservationBudgetFits(player)) return null;
+                // Replace only placements for which the throw actually reached contact.
+                int excess = player.Placed.All.Values.Count(p => p.Mine == admission.Mine) + count - limit;
+                while (excess-- > 0 && player.Placed.All.Values.Where(p => p.Mine == admission.Mine)
+                    .MinBy(p => (p.Armed, p.Id)) is { } oldest)
+                    RemovePlacedLocked(player, oldest, bytes);
+                splitBirths = bytes.Count > 0;
                 bool committed = false;
                 bool spectralTrap = !admission.Mine
                     && (GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effectId) || effectId == SpectralHelixTrapEffect);
@@ -784,25 +786,6 @@ public static partial class Game
                     if (flamethrower is not null) FlamethrowerTraps.Add(placement, flamethrower);
                     if (lightningSpire is not null) LightningSpireTraps.Add(placement, lightningSpire);
                     if (seismic is not null) SeismicTraps.Add(placement, seismic);
-                    if (!ReservationBudgetFits(player))
-                    {
-                        player.Placed.All.Remove(id);
-                        break;
-                    }
-                    while (player.Placed.All.Values.Count(p => p.Mine == admission.Mine) > limit)
-                    {
-                        var trim = player.Placed.All.Values.Where(p => p.Mine == admission.Mine).MinBy(p => p.Id)!;
-                        if (trim.Id == id)
-                        {
-                            // This object has not published a create in this packet yet. Removing it is local state
-                            // cleanup, not a native RemoveObject for an entity the client never saw.
-                            player.Placed.All.Remove(id);
-                            player.Placed.Dirty = true;
-                            player.Minions.StatRevision++;
-                        }
-                        else RemovePlacedLocked(player, trim, bytes);
-                    }
-                    if (!player.Placed.All.ContainsKey(id)) continue;
                     // Register the zone during flight so the movement phase finds targets before the mine arms.
                     if (admission.Mine) KeepEnemyMineAura(player, placement, pyroclast: false);
                     if (spectralTrap)
@@ -811,12 +794,10 @@ public static partial class Game
                         SpectralTrapHands.Add(placement, new(AttackHands.Choose(spectralHands.Main, spectralHands.Off,
                             doubleHits: false, sequence: roll)));
                     }
-                    bytes.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path),
-                        new TrapMineObject(from.X, from.Y, admission.Mine, [proxy], stats).Blob()));
-                    bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
-                    if (!player.Connection.LockstepClient)
-                        foreach (var record in PlacedThrowRecords(player, id, from, point, flight)) bytes.Presentation(id, record);
-                    born.Add((id, land, point));
+                    byte[] create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(path),
+                        new TrapMineObject(from.X, from.Y, admission.Mine, [proxy], stats).Blob());
+                    if (!splitBirths) PublishBirth(bytes, id, point, flight, create);
+                    born.Add((id, land, point, splitBirths ? create : null));
                     committed = true;
                 }
                 if (!committed) return null;
@@ -829,20 +810,40 @@ public static partial class Game
                 player.Placed.Dirty = true;
                 player.Minions.StatRevision++;
                 ClampReservedResources(player);
-                PlacedResourcesLocked(player, bytes);
-                bool detonation = CanDetonateMines(player);
-                var rosterAdded = new MinionOwnershipChange[born.Count];
-                ushort minionType = PlacedMinionType(admission.Mine);
-                for (int i = 0; i < born.Count; i++)
-                    rosterAdded[i] = new(born[i].Id, admission.Skill, minionType);
-                bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, rosterAdded, detonation));
-                RecordDetonationPublished(player, detonation);
+                if (!splitBirths) PublishRoster(bytes);
                 accepted = true;
                 return bytes.Build();
             }
         });
+        void PublishRoster(WorldRecordBuilder bytes)
+        {
+            PlacedResourcesLocked(player, bytes);
+            bool detonation = CanDetonateMines(player);
+            var added = new List<MinionOwnershipChange>(born.Count);
+            foreach (var birth in born)
+                if (player.Placed.All.ContainsKey(birth.Id))
+                    added.Add(new(birth.Id, admission.Skill, PlacedMinionType(admission.Mine)));
+            if (added.Count == 0) return;
+            bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, [.. added], detonation));
+            RecordDetonationPublished(player, detonation);
+        }
+        // Publish replacements after the old objects' packet. Sending them together made the client move an old
+        // object to the new mine's position instead (live 2026-11-17).
+        if (splitBirths)
+            await SendWorldBatch(player, [], worldAdmission =>
+            {
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, admission.Area)
+                    || !ReferenceEquals(CombatLifetime, admission.Lifetime)) return null;
+                var bytes = new WorldRecordBuilder(player, worldAdmission);
+                double now = AreaTime(player);
+                foreach (var (id, land, point, create) in born)
+                    if (create is not null && player.Placed.All.ContainsKey(id))
+                        PublishBirth(bytes, id, point, Math.Max(0, land - now), create);
+                PublishRoster(bytes);
+                return bytes.Build();
+            });
         if (player.Connection.LockstepClient)
-            foreach (var (id, landsAt, point) in born)
+            foreach (var (id, landsAt, point, _) in born)
                 await SendWorldRecords(player, id, () =>
                 {
                     if (player.Closed || player.LeavingArea || !player.Placed.All.ContainsKey(id)) return null;
