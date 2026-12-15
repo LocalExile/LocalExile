@@ -1157,6 +1157,7 @@ public static partial class Game
             if (witherHinders.Count == 0) m.WitherHinders = null;
             else hinderUntil = Math.Max(hinderUntil, witherHinders.Max(h => h.Until));
         }
+        if (m.TemporaryStats.Values.Any(Hinders)) hinderUntil = double.PositiveInfinity;   // no countdown while the source is near
         if (!Timed(ref hinderUntil, ref m.HinderShownUntil, ref m.HinderBuff, HinderedBuffRow, null))
             m.HinderedUntil = m.TotemHinderedUntil = double.NegativeInfinity;
         PresentCoveredInAshLocked(player.Area, id, m, now, counts);

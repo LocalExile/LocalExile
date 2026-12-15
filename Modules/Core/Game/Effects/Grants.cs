@@ -438,6 +438,8 @@ public static partial class Game
             if (hasEnemyGrants)
             {
                 HashSet<SpawnedMonster>?[]? cappedSets = null;
+                bool hinders = Array.Exists(all, g => g.To is "enemies_area" or "enemies_near" && Hinders(g.Stats));
+                var hinderModifiers = hinders ? HinderModifiers.Of(CharacterPlayerStats(player)) : default;
                 for (int i = 0; i < all.Length; i++)
                 {
                     var grant = all[i];
@@ -454,6 +456,7 @@ public static partial class Game
                     if (m.Dead) continue;   // a corpse keeps what it had
                     bool enemy = m.Hostile && m.Life > 0 && !m.EntranceGrace && !BanditChoices.IsProtectedLeader(player, m);
                     double away = -1;   // worked out once, for the first grant that has a radius
+                    bool hindered = false;
                     for (int i = 0; i < all.Length; i++)
                     {
                         var grant = all[i];
@@ -461,10 +464,13 @@ public static partial class Game
                         bool want = on[i] && enemy && (cappedSets?[i] is { } capped
                             ? capped.Contains(m)
                             : grant.Radius <= 0 || (away < 0 ? away = Dist(at, m.Walk.Position(now)) : away) <= grant.Radius);
+                        if (want && hinders && Hinders(grant.Stats)) hindered |= want = !CannotBeHindered(m);
                         if (want == m.TemporaryStats.ContainsKey(grant.Key)) continue;
                         ChangeGrantLocked(player, id, m, grant.Key, want ? grant.Stats : null, grant.Shows, bundle: want ? grant.Bundle : null);
                         if (want) gained[i]++;
                     }
+                    if (hinders)
+                        HoldHinderModifiersLocked(m, now, GrantedHinderHold, hindered ? hinderModifiers : default, uint.MaxValue - player.Id);
                 }
             }
 
@@ -557,6 +563,7 @@ public static partial class Game
     static void ChangeGrantLayer(GameArea area, uint id, SpawnedMonster m, string key,
         IReadOnlyDictionary<uint, int>? stats, StatBundle? bundle, LeagueRuntime? league, bool tell = true, bool followLife = true)
     {
+        bool hinder = Hinders(stats ?? m.TemporaryStats.GetValueOrDefault(key));
         // One follow-up per build, from the stats as they were before the first change of the frame: two layers
         // changed in one frame are one step from before to after.
         var follows = followLife ? GrantLifeFollows.GetOrCreateValue(m) : null;
@@ -572,6 +579,7 @@ public static partial class Game
             m.SetTemporaryStats(key, stats);
             AttachProjectedBundleRules(area, m, key, bundle, league);
         }
+        if (hinder) m.PresentationChanged?.Invoke();
         if (was is null) return;
         follows!.Value = true;
         uint baseline = m.MaxLife;

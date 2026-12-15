@@ -274,19 +274,46 @@ public static partial class Game
             ? StormbindHinderModifiers(area, monster, now).Strongest(VoidSphereHinderModifiers(area, monster, now))
                 .Strongest(TornadoHinderModifiers(area, monster, now))
             : default;
+        HoldHinderModifiersLocked(monster, now, GroundHinderHold, modifiers, GroundHinderSource);
+    }
+
+    /// <summary>The modifiers of a Hinder that lasts as long as its source is near: held until the next step, ended by a
+    /// step that gives none.</summary>
+    static void HoldHinderModifiersLocked(SpawnedMonster monster, double now, double hold, HinderModifiers modifiers, uint source)
+    {
         if (modifiers.RegenerationReduction > 0 || HinderRegeneration.TryGetValue(monster, out _))
         {
             var regeneration = HinderRegeneration.GetOrCreateValue(monster);
-            regeneration.EndSource(GroundHinderSource, now);
-            regeneration.Add(now, now + GroundHinderHold, modifiers.RegenerationReduction, GroundHinderSource);
+            regeneration.EndSource(source, now);
+            regeneration.Add(now, now + hold, modifiers.RegenerationReduction, source);
         }
         if (modifiers.ChaosTaken > 0 || HinderChaosTaken.TryGetValue(monster, out _))
         {
             var chaosTaken = HinderChaosTaken.GetOrCreateValue(monster);
             chaosTaken.ForgetEnded(now);
-            chaosTaken.EndSource(GroundHinderSource, now);
-            chaosTaken.Add(now, now + GroundHinderHold, modifiers.ChaosTaken, GroundHinderSource);
+            chaosTaken.EndSource(source, now);
+            chaosTaken.Add(now, now + hold, modifiers.ChaosTaken, source);
         }
+    }
+
+    // A grant to nearby enemies that Hinders (Singularity) is a temporary stat source with is_hindered and its own slow.
+    const double GrantedHinderHold = 2 * GrantStepMs / 1000d;
+
+    static bool Hinders(IReadOnlyDictionary<uint, int>? stats) => stats is not null && stats.GetValueOrDefault(Stat.IsHindered) != 0;
+
+    /// <summary>The slows of the granted Hinders on the monster, in %: the strongest one and their sum.</summary>
+    static (int Strongest, int Sum) GrantedHinder(SpawnedMonster monster)
+    {
+        int strongest = 0, sum = 0;
+        if (monster.Effects[Stat.IsHindered] == 0) return (0, 0);
+        foreach (var stats in monster.TemporaryStats.Values)
+        {
+            if (!Hinders(stats)) continue;
+            int slow = -stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
+            strongest = Math.Max(strongest, slow);
+            sum += slow;
+        }
+        return (strongest, sum);
     }
 
     /// <summary>Advances and reads the Grasping Vines movement factor on a monster.</summary>
