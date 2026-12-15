@@ -262,6 +262,7 @@ public static partial class Game
                 }
                 player.Beasts.Pending = null;
                 m.Aggro = true;
+                if (summon.Source.EffectId == SummonBeastialUrsaEffect) m.DamageImmune = true;
                 player.Minions.Add(new(id, m, summon.Skill, summon.MinionKind)
                     { Until = double.PositiveInfinity, Fights = true });
                 player.Beasts.Active = new(id, m, summon.Source, summon.Skill, summon.Variety, summon.MinionKind,
