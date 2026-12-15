@@ -158,10 +158,22 @@ public static class MemoryTears
     {
         public uint TearObjectId;
         public int TearX, TearY;
-        public uint EagonNpcId;
+        public readonly SemaphoreSlim Gate = new(1, 1);
         public bool TearUsed;
         public int Stage; // 1, 2, 3, or 4 (repeatable)
     }
+
+    // The tear belongs to the area. SpawnNpc gives each player a private speaker and dialogue.
+    enum WildPhase { Idle, Siphoning, Coordinates, Dismissed }
+    sealed class WildEagon(uint id, byte component, TearInstanceState tear, int x, int y)
+    {
+        public readonly uint Id = id;
+        public readonly byte Component = component;
+        public readonly TearInstanceState Tear = tear;
+        public readonly (int X, int Y) Cell = (x, y);
+        public WildPhase Phase;
+    }
+    static readonly Store<Player, WildEagon> Speakers = new();
 
     // Per-instance Colourful Roses state inside MapWorldsMemoryBoss3
     public sealed class ColourfulRosesState
@@ -374,7 +386,13 @@ public static class MemoryTears
             player.Layout.Id is MomentOfReverenceArea or "MapWorldsMemoryBoss3_Uber"
                 ? (p, _) => TickColourfulRoses(p)
                 : null);
-        GameEvents.PlayerLeaving.Add(owner, (player, _) => ReleaseRoses(player, leaving: true));
+        GameEvents.AreaTick.Add(owner, player => MapDevice.ForInstance(player)?.ContentData?.ContainsKey("memory.tearStage") == true
+            ? (p, _) => TickWildEagon(p) : null);
+        GameEvents.PlayerLeaving.Add(owner, (player, _) =>
+        {
+            Speakers.Remove(player);
+            return ReleaseRoses(player, leaving: true);
+        });
         GameEvents.RulesetEvent.Add(owner, OnRulesetEvent);
         GameEvents.NpcOptionPicked.Add(owner, OnNpcOptionPicked);
     }
@@ -833,43 +851,87 @@ public static class MemoryTears
     {
         if (player.Instance is not { } instance) return;
         var state = TearInstances.GetOrCreateValue(instance);
-        state.Stage = stage;
-        if (state.TearObjectId != 0) return;
-
-        var (ex, ey) = player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY + 6));
-        var (tx, ty) = player.Layout.Near((ex + 8, ey));
-
-        // Spawn EagonWild (NPC 709) with StateMachine activated=1, targetable=1 so he is visible & interactive
-        if (global::Game.Npcs.Find(EagonWildPath) is { Supported: true } eagonNpc)
+        await state.Gate.WaitAsync();
+        try
         {
-            var sm = (eagonNpc.StateMachine ?? new StateMachineData([0, 0, 0], 0, ["siphon", "activated", "targetable"]))
-                .Set("activated", 1)
-                .Set("targetable", 1);
-            state.EagonNpcId = await global::Game.SpawnNpc(player, eagonNpc with { StateMachine = sm }, ex, ey, 0f);
-            if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
-                await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
-        }
-
-        // Spawn BeginMemoryLineObject (Memory Tear rift)
-        if (QuestObjectTypes.Find(BeginMemoryLineObjectPath) is { } tearInfo)
-        {
-            var tearSm = new StateMachineData([1, 1], 0, ["active", "targetable"]);
-            if (QuestObject.CanSerialize(tearInfo.Components, haveStateMachine: true))
+            state.Stage = stage;
+            var (ex, ey) = player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY + 6));
+            var (tx, ty) = player.Layout.Near((ex + 8, ey));
+            if ((!state.TearUsed || NeedsCoordinates(player, state)) && !Speakers.TryGetValue(player, out _)
+                && global::Game.Npcs.Find(EagonWildPath) is { Supported: true, Components: { } components } npc
+                && components.ToList().IndexOf("StateMachine") is int index and >= 0)
             {
-                uint tearId = player.TakeObjectId();
-                var obj = new QuestObject(tx, ty, tearInfo.Components, Rotation: 0f)
+                uint id = await global::Game.SpawnNpc(player, npc with { StateMachine = WildStates(WildPhase.Idle) }, ex, ey, 0f);
+                var speaker = new WildEagon(id, (byte)index, state, ex, ey);
+                Speakers.AddOrUpdate(player, speaker);
+                if (state.TearUsed) await SetWildPhase(player, speaker, WildPhase.Coordinates);
+            }
+            if (state.TearObjectId != 0) return;
+
+            // Spawn BeginMemoryLineObject (Memory Tear rift)
+            if (QuestObjectTypes.Find(BeginMemoryLineObjectPath) is { } tearInfo)
+            {
+                var tearSm = new StateMachineData([1, 1], 0, ["active", "targetable"]);
+                if (QuestObject.CanSerialize(tearInfo.Components, haveStateMachine: true))
                 {
-                    StateMachine = tearSm,
-                    Model = tearInfo.AnimatedModel,
-                };
-                await global::Game.SendWorldCreate(player, tearId,
-                    () => InstanceEntities.CreateObject(tearId, InstanceEntities.ObjectTypeHash(BeginMemoryLineObjectPath), obj.Blob()),
-                    $"0x02bb create Memory Tear 0x{tearId:x} at ({tx}, {ty})", wake: true);
-                state.TearObjectId = tearId;
-                state.TearX = tx;
-                state.TearY = ty;
+                    uint tearId = player.TakeObjectId();
+                    var obj = new QuestObject(tx, ty, tearInfo.Components, Rotation: 0f)
+                    {
+                        StateMachine = tearSm,
+                        Model = tearInfo.AnimatedModel,
+                    };
+                    if (!await global::Game.SendWorldCreate(player, tearId,
+                        () => InstanceEntities.CreateObject(tearId, InstanceEntities.ObjectTypeHash(BeginMemoryLineObjectPath), obj.Blob()),
+                        $"0x02bb create Memory Tear 0x{tearId:x} at ({tx}, {ty})", wake: true)) return;
+                    state.TearObjectId = tearId;
+                    state.TearX = tx;
+                    state.TearY = ty;
+                }
             }
         }
+        finally { state.Gate.Release(); }
+    }
+
+    static bool NeedsCoordinates(Player player, TearInstanceState tear) => tear.Stage == 1
+        && player.Character.LeagueQuestFlags.Contains(LqfMemoryTearUsed)
+        && !player.Character.LeagueQuestFlags.Contains(LqfEagonHideoutUnlocked);
+
+    static StateMachineData WildStates(WildPhase phase) => new(
+        [phase == WildPhase.Idle ? 0 : 1, phase == WildPhase.Dismissed ? 0 : 1, phase == WildPhase.Coordinates ? 1 : 0],
+        0, ["siphon", "activated", "targetable"]);
+
+    static async Task SetWildPhase(Player player, WildEagon speaker, WildPhase phase)
+    {
+        if (speaker.Phase == phase || speaker.Phase == WildPhase.Dismissed) return;
+        speaker.Phase = phase;
+        var previous = ViewOf.Value;
+        ViewOf.Value = player;
+        try
+        {
+            await global::Game.SendWorldRecord(player, speaker.Id,
+                InstanceEntities.StateMachineUpdate(speaker.Id, speaker.Component, WildStates(phase)), $"EagonWild {phase}");
+        }
+        finally { ViewOf.Value = previous; }
+        if (phase != WildPhase.Siphoning) return;
+        if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
+            await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
+        string line = speaker.Tear.Stage == 1 ? "EagonWildApproachTear" : "EagonApproachTear_Random";
+        await VoiceLines.Play(PlayerOf(player), EagonWildPath, line, speaker.Id);
+    }
+
+    static async Task TickWildEagon(Player player)
+    {
+        if (!Speakers.TryGetValue(player, out var speaker) || speaker.Phase is WildPhase.Coordinates or WildPhase.Dismissed
+            || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var tear = speaker.Tear;
+        if (!tear.TearUsed && (speaker.Phase != WildPhase.Idle
+            || global::Game.Dist(player.Walk.Position(AreaTime(player)), speaker.Cell) > 15)) return;
+        if (!tear.Gate.Wait(0)) return;
+        try
+        {
+            await SetWildPhase(player, speaker, tear.TearUsed ? WildPhase.Dismissed : WildPhase.Siphoning);
+        }
+        finally { tear.Gate.Release(); }
     }
 
     static async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -883,21 +945,30 @@ public static class MemoryTears
             if (!TryBeginObjectWalk(player, requestedAt, tear.TearX, tear.TearY, 4, out var walk)) return true;
             var (action, now, _, _, arrive) = walk;
             if (arrive > now) await AreaDelay(player, arrive - now);
-            if (!PlayerActionCurrent(player, action) || tear.TearUsed) return true;
-            tear.TearUsed = true;
-
-            if (QuestObjectTypes.Find(BeginMemoryLineObjectPath) is { } tearInfo)
+            await tear.Gate.WaitAsync();
+            try
             {
-                int smIdx = tearInfo.Components.ToList().IndexOf("StateMachine");
-                if (smIdx >= 0)
+                if (!PlayerActionCurrent(player, action) || tear.TearUsed || player.PlayerLife == 0) return true;
+                if (Speakers.TryGetValue(player, out var speaker))
+                    await SetWildPhase(player, speaker, WildPhase.Siphoning);
+                if (await ActivateMemoryTearChain(player, tear.Stage) is null) return true;
+                tear.TearUsed = true;
+                if (QuestObjectTypes.Find(BeginMemoryLineObjectPath) is { } tearInfo)
                 {
-                    var opened = new StateMachineData([2, 0], 0, ["active", "targetable"]);
-                    await global::Game.SendWorldRecord(player, tear.TearObjectId,
-                        InstanceEntities.StateMachineUpdate(tear.TearObjectId, (byte)smIdx, opened),
-                        $"0x02bc Memory Tear 0x{tear.TearObjectId:x} opened (active=2)");
+                    int smIdx = tearInfo.Components.ToList().IndexOf("StateMachine");
+                    if (smIdx >= 0)
+                    {
+                        var opened = new StateMachineData([2, 0], 0, ["active", "targetable"]);
+                        await global::Game.SendWorldRecord(player, tear.TearObjectId,
+                            InstanceEntities.StateMachineUpdate(tear.TearObjectId, (byte)smIdx, opened),
+                            $"0x02bc Memory Tear 0x{tear.TearObjectId:x} opened (active=2)");
+                    }
                 }
+                // The first tear unlocks Thread Coordinates. Its conversation dismisses him.
+                if (speaker is not null)
+                    await SetWildPhase(player, speaker, NeedsCoordinates(player, tear) ? WildPhase.Coordinates : WildPhase.Dismissed);
             }
-            await ActivateMemoryTearChain(player, tear.Stage);
+            finally { tear.Gate.Release(); }
             return true;
         }
 
@@ -1004,6 +1075,8 @@ public static class MemoryTears
                 await ActivateMemoryTearChain(player, 1);
             if (!player.Character.LeagueQuestFlags.Contains(LqfEagonHideoutUnlocked))
                 await SetLeagueQuestFlags(player, [LqfEagonHideoutUnlocked]);
+            if (Speakers.TryGetValue(player, out var speaker))
+                await SetWildPhase(player, speaker, WildPhase.Dismissed);
         }
         // EagonFragmentedMemory finale interaction inside MapWorldsMemoryTear
         if (player.Layout.Id == MemoryTearArea && talk.Npc is 712 or 713 or 720
