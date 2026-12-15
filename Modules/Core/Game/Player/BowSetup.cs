@@ -29,7 +29,10 @@ public static class BowSetup
     /// <paramref name="quiverType"/> is a worn quiver's type (its ItemClasses row + 1): a skin with a model per weapon
     /// type (Balefire Weapon) is drawn by the entry's type, and as "no weapon" (0x68, the default quiver's, live
     /// 2026-10-25) the client drew the skin's bow model on the back instead of its quiver (ItemVisualIdentity AOFile2).
-    public static VisibleItem[] Entries(ItemCatalog.BaseType bow, ushort bowArt, ushort arrowArt, ushort quiverArt, byte quiverType = NoWeaponType) =>
+    public static VisibleItem[] Entries(ItemCatalog.BaseType bow, ushort arrowArt, ushort quiverArt, byte quiverType = NoWeaponType) =>
+        Entries(bow, bow.VisualIdentity, arrowArt, quiverArt, quiverType);
+
+    public static VisibleItem[] Entries(ItemCatalog.BaseType bow, ushort bowArt, ushort arrowArt, ushort quiverArt, byte quiverType) =>
     [
         // slot 0 is the main hand: its weapon type and stance, the art of what that hand draws (an arrow for a bow).
         new(0, arrowArt) { Type = bow.ClassRow is >= 0 and < 255 ? (byte)(bow.ClassRow + 1) : (byte)14, Stance = bow.Stance },
