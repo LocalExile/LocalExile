@@ -211,11 +211,7 @@ public static partial class Game
             && attack.Projectile is null;
         if (!attack.Spell && !attack.Secondary && !unwavering)
         {
-            int lowLifeEvasion = MonsterOnLowLife(m) ? effects[Stat.EvasionRatingPlusPctWhenOnLowLife] : 0;
-            int baseEvasion = (Monsters.BaseEvasion(m.Level) ?? 0) + effects[Stat.BaseEvasionRating];
-            double scaledEvasion = Math.Round(baseEvasion * (1 + (effects[Stat.EvasionRatingPlusPct] + (double)lowLifeEvasion) / 100));
-            int evasion = (int)Math.Max(0, scaledEvasion
-                * (1 + effects[Stat.GraceAuraEvasionRatingPlusPctFinal] / 100.0));
+            int evasion = GolemEvasion(m.Level, MonsterOnLowLife(m), key => effects[key]);
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
         }
