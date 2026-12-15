@@ -37,7 +37,8 @@ public static partial class Game
             void Heal(Player recipient)
             {
                 if (recipient.PlayerLife > 0 && recipient.PlayerLife < recipient.PlayerUnreservedLife
-                    && Dist(recipient.Walk.Position(now), at) <= SpectreAidRadius)
+                    && Dist(recipient.Walk.Position(now), at) <= SpectreAidRadius
+                && !LifeRecovery.NonLeechBlocked(PlayerStatValues(recipient).GetValueOrDefault))
                 {
                     double carry = 0;
                     recipient.PlayerLife = PetrifiedBlood.RecoverLife(recipient, recipient.PlayerLife, healing, ref carry);

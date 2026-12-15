@@ -28,7 +28,7 @@ public static partial class Game
         // Every native Ruthless Support level has a positive more multiplier on its Ruthless Blow.
         if (ruthlessMore <= 1 || playerStats.GetValueOrDefault(Stat.RuthlessHitsIntimidateEnemiesFor4Seconds) == 0
             || !monster.Hostile || monster.Dead || monster.Life == 0) return;
-        ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds,
+        ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds / monster.RecipientDebuffRate,
             playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), playerStats.GetValueOrDefault);
     }
 
@@ -103,17 +103,42 @@ public static partial class Game
 
     sealed class TimedEnemyModifier
     {
-        readonly List<(double From, double Until, int Percent)> effects = [];
+        readonly List<(double From, double Until, int Percent, uint Source)> effects = [];
         double firstStart = double.PositiveInfinity, lastEnd = double.NegativeInfinity;
 
-        public void Add(double from, double until, int percent)
+        public void Add(double from, double until, int percent, uint source = 0)
         {
             if (until <= from || percent <= 0) return;
             firstStart = Math.Min(firstStart, from);
             lastEnd = Math.Max(lastEnd, until);
-            int i = effects.FindIndex(effect => effect.Percent == percent && effect.Until >= from && until >= effect.From);
-            if (i < 0) effects.Add((from, until, percent));
-            else effects[i] = (Math.Min(effects[i].From, from), Math.Max(effects[i].Until, until), percent);
+            int i = effects.FindIndex(effect => effect.Source == source && effect.Percent == percent
+                && effect.Until >= from && until >= effect.From);
+            if (i < 0) effects.Add((from, until, percent, source));
+            else effects[i] = (Math.Min(effects[i].From, from), Math.Max(effects[i].Until, until), percent, source);
+        }
+
+        public void EndSource(uint source, double now)
+        {
+            bool changed = false;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var entry = effects[i];
+                if (entry.Source != source || entry.Until <= now) continue;
+                effects[i] = (entry.From, Math.Max(entry.From, now), entry.Percent, source);
+                changed = true;
+            }
+            if (changed) lastEnd = effects.Max(effect => effect.Until);
+        }
+
+        public void Retime(double now, double oldRate, double rate)
+        {
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var entry = effects[i];
+                effects[i] = (entry.From, RecipientEffectTime.RetimedDeadline(entry.Until, now, oldRate, rate),
+                    entry.Percent, entry.Source);
+            }
+            if (effects.Count > 0) lastEnd = effects.Max(effect => effect.Until);
         }
 
         public int Strongest(double at)
@@ -384,7 +409,8 @@ public static partial class Game
                 double baseSeconds = get(Stat.SupportWitheredBaseDurationMs) is > 0 and var ms ? ms / 1000.0 : seconds;
                 uint? source = who == CombatActors.Self ? player.Id : null;
                 bool applyResistances = who is CombatActors.Self or CombatActors.Totem or CombatActors.Trap or CombatActors.Mine;
-                ApplyWitherStacksLocked(m, 1, WitherDurationSeconds(baseSeconds, get), get, now, source, null, applyResistances);
+                ApplyWitherStacksLocked(m, 1, WitherDurationSeconds(baseSeconds, get), get, now, source, null, applyResistances,
+                    reflectTo: who == CombatActors.Self ? player : null);
                 return true;
             case "fire_exposure" or "cold_exposure" or "lightning_exposure":
                 int element = debuff[0] switch { 'f' => 0, 'c' => 1, _ => 2 };
@@ -493,11 +519,16 @@ public static partial class Game
         double until = now + seconds;
         if (fromTotem) monster.TotemHinderedUntil = Math.Max(monster.TotemHinderedUntil, until);
         else monster.HinderedUntil = Math.Max(monster.HinderedUntil, until);
-        if (regeneration < 0)
-            HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
+        RecordHinderRegeneration(monster, now, until, regeneration);
         if (chaosTaken > 0)
             RecordHinderChaosTakenLocked(monster, now, seconds, chaosTaken);
         monster.PresentationChanged?.Invoke();
+    }
+
+    static void RecordHinderRegeneration(SpawnedMonster monster, double now, double until, int regeneration)
+    {
+        if (regeneration < 0)
+            HinderRegeneration.GetOrCreateValue(monster).Add(now, until, -Math.Max(-100, regeneration));
     }
 
     /// <summary>The shared Maim application for a surviving hostile hit. RandomRolls.Chance returns false without drawing
@@ -756,7 +787,8 @@ public static partial class Game
             : NearbyExposureOn(m, type);
         foreach (var ((t, magnitude), until) in m.Exposures)
             if (t == type && until > now) strongest = Math.Min(strongest, magnitude);
-        return strongest != 0 && m.Effects[Stat.ImmuneToExposure] != 0 ? 0 : strongest;
+        if (strongest == 0 || m.Effects[Stat.ImmuneToExposure] != 0) return 0;
+        return ActorScale.Saturate((long)strongest * (100L + SunscaldEffect(m, now)) / 100);
     }
 
     // Its Exposure of this type ended (EnemyDebuffsTick: it ran out, or it or the player died).
@@ -795,7 +827,7 @@ public static partial class Game
         WitherOnHitLocked(m, get, now, random, source, applyResistances: source is not null);
 
     internal static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random, uint? source,
-        bool applyResistances)
+        bool applyResistances, Player? reflectTo = null)
     {
         if (m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
@@ -806,7 +838,7 @@ public static partial class Game
         if (get(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) is > 0 and var poisonMin
             && m.Poisons.Stacks(now) >= poisonMin)
             seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
-        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, applyResistances);
+        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, applyResistances, reflectTo);
     }
 
     sealed record WitherExpiryFloor(double Until);
@@ -900,10 +932,11 @@ public static partial class Game
             applyResistances: source is not null);
 
     internal static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now,
-        uint? source, Random? random, bool applyResistances)
+        uint? source, Random? random, bool applyResistances, Player? reflectTo = null)
     {
         if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
+        double reflectedSeconds = seconds * Math.Max(0, 1 + get(Stat.SelfWitherDurationPlusPct) / 100d);
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
         int effectIncPct = get(Stat.WitheredEffectPlusPct);
@@ -932,6 +965,18 @@ public static partial class Game
             var stack = (now + seconds, pct, source);
             m.Withered.Add(stack);
             timedResistances?.Add(new(stack, resistances));
+        }
+        if (reflectTo is not null && get(Stat.WitheredReflectedToSelf) != 0
+            && get(Stat.ImmuneToWither) == 0 && reflectedSeconds > 0)
+        {
+            var debuff = new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = (int)Math.Round(pct) };
+            int count = Math.Min(stacks, WitheredMaxStacks);
+            var area = reflectTo.Area;
+            int epoch = reflectTo.ProjectileEpoch;
+            _ = AreaFrames.Start(() => CurrentGameWork && !reflectTo.Closed && !reflectTo.LeavingArea
+                && reflectTo.PlayerLife > 0 && ReferenceEquals(reflectTo.Area, area) && reflectTo.ProjectileEpoch == epoch
+                ? AddPlayerDebuffStacks(reflectTo, WitheredBuffRow, reflectTo.Id, debuff, reflectedSeconds, count, endsOnDeath: true)
+                : Task.CompletedTask);
         }
         if (timedResistances is not null && !timedResistances.Exists(static wither => wither.Percent < 0))
             TimedWitherResistances.Remove(m);

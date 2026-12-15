@@ -425,7 +425,10 @@ public static partial class Game
                     && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
                 bool illusoryWarp = moveEffect == IllusoryWarpEffect;
                 AmbushTarget? ambushTarget = null;
-                bool flameDash = IsFlameDashEffect(moveEffect);
+                // A trap, mine or totem owns its travel. Leave the throw aim intact for the placement pipeline.
+                bool landsAtAim = moveEffect is not null && LandsAtAim(player, gem.Effect)
+                    && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
+                bool flameDash = landsAtAim && IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
                 (int X, int Y)? travelTo = null;
                 LeapSlam.Use? leap = null;
@@ -481,7 +484,7 @@ public static partial class Game
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
                     }
-                    else if (chargeBonus == 0 && gem.Name is not null && !IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)) && LandsAtAim(player, gem.Effect))
+                    else if (landsAtAim && !IsDashMovementEffect(moveEffect))
                     {
                         var landing = MovementLanding(player, gem.Effect, (px, py), (use.X, use.Y), use.SkillId, use.Flags);
                         player.Walk.TeleportForSkill(landing.X, landing.Y, at);
@@ -685,7 +688,7 @@ public static partial class Game
                 if (leap is { } jump)
                     ResyncAfter(player,
                         Math.Max(0, jump.At + jump.Timing.End - AreaTime(player)), gem.Name!);
-                else if (cast && gem.Name is not null && chargeBonus == 0 && LandsAtAim(player, gem.Effect))
+                else if (landsAtAim && gem.Name is not null)
                     ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level, use.SkillId), gem.Name);
                 if (!PlayerActionCurrent(player, action)) continue;
                 if (MoveMode == "teleport")

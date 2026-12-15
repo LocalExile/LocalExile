@@ -29,6 +29,7 @@ public static partial class Game
         public (double Moving, int Teleports) Observed = player.Walk.ObserveTravel(now);
         public double Accrued;
         public double NextUnseenAt;
+        public ushort UnseenSequence;
 
         public bool Matches(Player owner) => ReferenceEquals(owner.Walk, Walk) && owner.ProjectileEpoch == Epoch;
     }
@@ -99,7 +100,8 @@ public static partial class Game
         if (hasUnseen && now >= state.NextUnseenAt)
         {
             state.NextUnseenAt = now + 0.5;
-            TriggerUnseenStrikeWhilePhasingLocked(player, now);
+            if (TriggerUnseenStrikeWhilePhasingLocked(player, now, state.UnseenSequence) > 0)
+                state.UnseenSequence++;
         }
     }
 
@@ -171,7 +173,7 @@ public static partial class Game
     }
 
     // S-433: UnseenStrike (The Hidden Blade) — fires a weapon attack nova every 0.5 s while Phasing.
-    internal static int TriggerUnseenStrikeWhilePhasingLocked(Player player, double now)
+    internal static int TriggerUnseenStrikeWhilePhasingLocked(Player player, double now, ushort handSequence = 0)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.Paused || player.PlayerLife == 0 || InTown(player))
@@ -212,7 +214,8 @@ public static partial class Game
 
             ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
             var use = CaptureGemProjectile(player, session, source.Id, source, aim,
-                CaptureSkillCriticalRoll(player, source.Id), sequence, from: origin, capturedSkill: gem);
+                CaptureSkillCriticalRoll(player, source.Id), SelectAttackHand(player, source.Id, handSequence),
+                sequence, from: origin, capturedSkill: gem);
             var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y, sequence: sequence,
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
             session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce UnseenStrike triggered"));
@@ -269,11 +272,13 @@ public static partial class Game
         int chance = gem.Stats.GetValueOrDefault(Stat.TriggerOnBlockPctChance, 100);
         if (chance <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return false;
 
-        var offhand = ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault();
-        int quality = Math.Max(1, (int)(offhand?.Item.Quality ?? 0));
+        if (gem.WornGrant is not { } grant) return false;
+        var shield = ItemsOf(player).EquipmentSnapshot().FirstOrDefault(entry => entry.Item.Id == grant.Host).Item;
+        if (shield is null) return false;
+        int quality = shield.Item.Quality;
         int minPerQ = Math.Max(1, gem.Stats.GetValueOrDefault(Stat.SpellMinimumBasePhysicalDamagePerShieldQuality, 20));
         int maxPerQ = Math.Max(minPerQ, gem.Stats.GetValueOrDefault(Stat.SpellMaximumBasePhysicalDamagePerShieldQuality, 30));
-        int physMin = (int)Math.Clamp((long)minPerQ * quality, 1L, int.MaxValue);
+        int physMin = (int)Math.Clamp((long)minPerQ * quality, 0L, int.MaxValue);
         int physMax = (int)Math.Clamp((long)maxPerQ * quality, physMin, int.MaxValue);
 
         var playerStats = CharacterPlayerStats(player);
@@ -309,6 +314,7 @@ public static partial class Game
             player.Area?.Buffs.Clear(player.Id, ShatteredShieldBuffRow, player.Id);
             return;
         }
+        StatsChangeAt(state.ShatteredUntil, () => AreaTime(player));
         stats[Stat.CannotBlockAttacks] = 1;
         stats[Stat.CannotBlockSpells] = 1;
         stats[Stat.GainNoDefencesFromEquippedShield] = 1;

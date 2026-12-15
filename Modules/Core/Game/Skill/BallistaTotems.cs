@@ -1,12 +1,22 @@
 public static partial class Game
 {
-    public static bool BallistaEffect(Player player, int effect) => SkillsFor(player).IsAttack(effect)
-        && !SkillsFor(player).IsTravel(effect)
-        && (IsChannelledScourgeArrow(effect) || Supports.Of(effect)?.Types.Contains(47) != true)
-        && (BallistaRain(player, effect) || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null);
+    public static bool BallistaEffect(Player player, int effect)
+    {
+        var skills = SkillsFor(player);
+        if (!skills.IsAttack(effect)) return false;
+        string? id = skills.EffectId(effect);
+        // Blink/Mirror Arrow are travel attacks, but SupportBallistaTotem's RangedAttack+Totemable allow list
+        // admits them; they use the dedicated clone-arrow totem recipe rather than a rain/projectile shot.
+        if (skills.IsTravel(effect) && !IsCloneArrowEffectId(id)) return false;
+        if (Supports.Of(effect)?.Types.Contains(47) == true && !IsChannelledScourgeArrow(effect)) return false;
+        return IsCloneArrowEffectId(id) || BallistaRain(player, effect)
+            || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null;
+    }
 
     static bool BallistaRain(Player player, int effect) =>
-        SkillsFor(player).EffectId(effect) is var id && (id is "RainOfArrows" or TrarthusBlastRain or ConflagrationEffect || IsRainOfArrowsVariant(id) || IsBlastRain(id) || IsToxicRain(id) || IsArtilleryBallista(id) || IsStormRain(id));
+        SkillsFor(player).EffectId(effect) is var id && (id is "RainOfArrows" or TrarthusBlastRain or ConflagrationEffect
+            or VaalRainOfArrowsEffect || IsRainOfArrowsVariant(id) || IsBlastRain(id) || IsToxicRain(id)
+            || IsArtilleryBallista(id) || IsStormRain(id));
 
     public static bool BallistaPathAvailable(Player player, ushort skill)
     {

@@ -517,7 +517,8 @@ public static partial class Game
     readonly record struct AllyPassiveAuras(bool HasTailwind, int TailwindActionSpeedMinusPct,
         int ImpaleMinPhys, int ImpaleMaxPhys, int ReplenishingLifeRegenPerMin, int ImpaledArmour);
 
-    static AllyPassiveAuras CollectAllyPassiveAuras(Player player, double now, IReadOnlyDictionary<uint, int>? selfSources)
+    static AllyPassiveAuras CollectAllyPassiveAuras(Player player, double now, IReadOnlyDictionary<uint, int>? selfSources,
+        (int X, int Y)? recipient = null)
     {
         if (player.PlayerLife == 0) return default;
         bool hasTailwind = false;
@@ -581,8 +582,8 @@ public static partial class Game
             }
         }
 
-        var pos = player.Walk.Position(now);
-        FoldFrom(player, isSelf: true, pos);
+        var pos = recipient ?? player.Walk.Position(now);
+        FoldFrom(player, isSelf: recipient is null, pos);
         if (player.Instance is { } instance)
             foreach (var peer in instance.PlayersExcept(player.Id))
                 FoldFrom(peer, isSelf: false, pos);
@@ -764,7 +765,7 @@ public static partial class Game
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable || m.EntranceGrace) continue;
             if (Dist(here, m.Walk.Position(now)) > WitheringPresenceRadius) continue;
-            ApplyWitherStacksLocked(m, 1, seconds, playerStats.GetValueOrDefault, now, player.Id, rng);
+            ApplyWitherStacksLocked(m, 1, seconds, playerStats.GetValueOrDefault, now, player.Id, rng, applyResistances: true, reflectTo: player);
             withered++;
         }
         return withered;

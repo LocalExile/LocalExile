@@ -20,7 +20,7 @@ public static partial class Game
         GrantNearbyChargesLocked(player, at, now, ability.Radius, new(type, amount, ability.Id), includeOwner: true);
     }
 
-    static void GrantNearbyChargesLocked(Player player, (int X, int Y) at, double now, double radius,
+    public static void GrantNearbyChargesLocked(Player player, (int X, int Y) at, double now, double radius,
         ChargeEvent.Grant grant, bool includeOwner, uint exceptFighter = 0)
     {
         void Grant(Player recipient, (int X, int Y) playerAt, double recipientTime)
@@ -160,8 +160,14 @@ public static partial class Game
         if (fighter.CombatCharges is not { } charges) return;
         bool Due(ChargeType type) => charges.Held(type) > 0 && now >= charges.ExpiresAt(type);
         if (!Due(ChargeType.Endurance) && !Due(ChargeType.Frenzy) && !Due(ChargeType.Power)) return;
+        int endurance = charges.Held(ChargeType.Endurance);
         foreach (var expired in charges.Expire(now))
+        {
             PublishMinionChargeLocked(owner, fighter, expired, 0, 0, now);
+            if (expired == ChargeType.Endurance)
+                RecoverMinionLifeLocked(owner, fighter, (long)endurance
+                    * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+        }
         if (charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0 && charges.Held(ChargeType.Power) == 0)
             fighter.CombatCharges = null;
     }

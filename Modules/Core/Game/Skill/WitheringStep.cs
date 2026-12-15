@@ -12,7 +12,6 @@ public static partial class Game
         public ushort Skill;
         public int Effect, CooldownKey, CooldownVersion, Epoch;
         public object? Rules;
-        public double PhasingUntil;
         public SupportedGem? Gem;
         public GemSourceLifetimes.SourceLifetime? Source;
         public readonly HashSet<uint> WitheredTargets = [];
@@ -40,11 +39,19 @@ public static partial class Game
         player.SkillReadyAt[cooldownKey] = now + state.RemainingSeconds;
     }
 
-    static bool WitheringStepLive(Player player, WitheringStepState state) =>
+    static bool WitheringStepLiveAt(Player player, WitheringStepState state, double now) =>
         state.Active && CurrentGameWork && state.Epoch == player.ProjectileEpoch && ReferenceEquals(state.Rules, CombatLifetime)
         && !player.Closed && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
         && GemSourceLifetimeCurrentLocked(player, state.Skill, state.Effect, state.Source)
-        && ElusiveOf(player).Effect(ResourceEffectsTime(player)) > 0;
+        && ElusiveOf(player).Effect(now) > 0;
+
+    static bool WitheringStepLive(Player player, WitheringStepState state) =>
+        WitheringStepLiveAt(player, state, ResourceEffectsTime(player));
+
+    // Read-only gate at an explicit time (prepare may run before the projectile runtime is advanced).
+    internal static bool CanUseWitheringStepAt(Player player, double now) =>
+        !(WitheringSteps.TryGetValue(player, out var state) && WitheringStepLiveAt(player, state, now))
+        && ElusiveOf(player).Effect(now) <= 0;
 
     internal static bool WitheringStepActiveLocked(Player player, double now)
     {
@@ -88,8 +95,7 @@ public static partial class Game
         state.WitheredTargets.Clear();
         HoldSkillCooldownLocked(player, skillId, gem.Effect, now, out state.CooldownKey, out state.CooldownVersion);
 
-        state.PhasingUntil = player.ElusiveUntil;
-        player.PhasingUntil = Math.Max(player.PhasingUntil, state.PhasingUntil);
+        player.WitheringStepPhasingUntil = player.ElusiveUntil;
         var activeSkill = SkillsFor(player).ActionHash(gem.Effect) is ushort action ? (skillId, action) : ((ushort, ushort)?)null;
         player.Area.Buffs.Set(player.Id, new(WitheringStepBuffRow, player.Id, skillId, ActiveSkill: activeSkill));
         ApplyWitheringStepWitherLocked(player, state, now, playerStats);
@@ -119,7 +125,7 @@ public static partial class Game
                 || monster.WorldHidden || monster.Invulnerable || ArenaHazards.Untargetable(player, monster)
                 || Dist(centre, monster.Walk.Position(now)) > radius) continue;
             state.WitheredTargets.Add(id);
-            ApplyWitherStacksLocked(monster, stacks, witherSeconds, Get, now, player.Id);
+            ApplyWitherStacksLocked(monster, stacks, witherSeconds, Get, now, player.Id, random: null, applyResistances: true, reflectTo: player);
         }
     }
 
@@ -128,9 +134,7 @@ public static partial class Game
         if (!state.Active) return;
         state.Active = false;
         state.WitheredTargets.Clear();
-        if (state.PhasingUntil > 0 && Math.Abs(player.PhasingUntil - state.PhasingUntil) < 1e-9)
-            player.PhasingUntil = now;
-        state.PhasingUntil = 0;
+        player.WitheringStepPhasingUntil = 0;
         player.Area.Buffs.Clear(player.Id, WitheringStepBuffRow, player.Id);
         if (clearElusive || ElusiveOf(player).FromWitheringStep && ElusiveOf(player).Effect(ResourceEffectsTime(player)) <= 0)
             ClearElusiveLocked(player);

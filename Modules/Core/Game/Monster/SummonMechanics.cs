@@ -68,7 +68,8 @@ public static partial class Game
 
     public static void HolyRelicRegenerationLocked(Player player, GolemState.Golem relic, GolemState.Ability nova, double now)
     {
-        double duration = GolemStat(nova.Stats, Stat.BaseSkillEffectDuration) / 1000d;
+        double duration = SkillDurationModifiers.Seconds(GolemStat(nova.Stats, Stat.BaseSkillEffectDuration),
+            _ => 0, key => GolemStat(nova.Stats, key) + GolemStat(relic.Own, key));
         if (duration <= 0) return;
         var centre = relic.Monster.Walk.Position(now);
         double effect = Math.Max(0, 1 + GolemStat(relic.Own, Stat.SkillBuffEffectPlusPct) / 100d);

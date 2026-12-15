@@ -9,6 +9,7 @@ public static class JewelPathEffects
     {
         Graph = PassiveGraphs.Links(AscendancyCatalog.NormalGraph);
         Starts = LoadStarts();
+        PureTalentWord = RadiusJewelCatalogue.WordHash("Pure Talent", "data");
     }
 
     public const uint EffectStat = Stat.LocalJewelPlusPctEffectPerPassiveBetweenJewelAndClassStart;
@@ -16,6 +17,27 @@ public static class JewelPathEffects
     // The ordinary graph; another family's comes from its loaded module.
     static Dictionary<ushort, HashSet<ushort>> Graph = default!;
     static Dictionary<int, ushort> Starts = default!;
+    static uint? PureTalentWord;
+
+    // Classes use Characters.IntegerId. The Mods IDs also supply the fixed rolls for jewels saved before
+    // the catalog included their explicit modifiers.
+    static readonly (int Class, uint Local, uint Granted, string Mod)[] PureTalentEffects =
+    [
+        (0, Stat.LocalUniqueJewelAdditionalAllAttributesWithPassiveTreeConnectedToScionStart,
+            Stat.AdditionalAllAttributes, "StarterPassiveTreeJewelUnique__6"),
+        (1, Stat.LocalUniqueJewelMeleeSkillsAreaOfEffectPlusPctWithPassiveTreeConnectedToMarauderStart,
+            Stat.MeleeSkillsAreaOfEffectPlusPct, "StarterPassiveTreeJewelUnique__7"),
+        (2, Stat.LocalUniqueJewelMovementSpeedPlusPctWithPassiveTreeConnectedToRangerStart,
+            Stat.BaseMovementVelocityPlusPct, "StarterPassiveTreeJewelUnique__2"),
+        (3, Stat.LocalUniqueJewelManaRegenerationRatePerMinutePctWithPassiveTreeConnectedToWitchStart,
+            Stat.ManaRegenerationRatePerMinutePct, "StarterPassiveTreeJewelUnique__4"),
+        (4, Stat.LocalUniqueJewelLifeLeechFromAttackDamagePermyriadWithPassiveTreeConnectedToDuelistStart,
+            Stat.BaseLifeLeechFromAttackDamagePermyriad, "StarterPassiveTreeJewelUnique__1_"),
+        (5, Stat.LocalUniqueJewelElementalPenetrationPctWithPassiveTreeConnectedToTemplarStart,
+            Stat.BasePenetrateElementalResistancesPct, "StarterPassiveTreeJewelUnique__5"),
+        (6, Stat.LocalUniqueJewelAdditionalCriticalStrikeChancePermyriadWithPassiveTreeConnectedToShadowStart,
+            Stat.AdditionalBaseCriticalStrikeChance, "StarterPassiveTreeJewelUnique__3"),
+    ];
 
     static Dictionary<int, ushort> LoadStarts() =>
         ClientTables.Table("PassiveSkills")
@@ -59,6 +81,43 @@ public static class JewelPathEffects
         var scaled = targets.ToDictionary(t => t.Jewel.Id, t => Scale(t.Jewel.Item, catalog.Mods,
             (long)t.Percent * counts.GetValueOrDefault(t.Jewel.X)));
         return [.. active.Select(j => scaled.TryGetValue(j.Id, out var item) ? j with { Item = item } : j)];
+    }
+
+    internal static IReadOnlyList<(uint Key, int Value)> PureTalentStats(PassiveTree tree, ModCatalog mods,
+        AscendancyFamily family, int cls, IReadOnlySet<ushort> allocated, IReadOnlyList<InventoryItem> jewels)
+    {
+        if (PureTalentWord is not uint word || !Starts.TryGetValue(cls, out ushort start)
+            || jewels.FirstOrDefault(j => j.Item.Rarity == ItemRarity.Unique && j.Item.NameWords.Contains(word)) is not { } jewel)
+            return [];
+
+        var links = family == AscendancyFamily.Normal ? Graph : AscendancyPolicies.Tree(family)?.Links ?? [];
+        var reached = new HashSet<ushort> { start };
+        foreach (ushort node in allocated)
+            if (tree.Find(node) is { IsAscendancy: true } ascendancy)
+                foreach (var (key, value) in ascendancy.Stats)
+                    if (key == Stat.DisplayCanTakeCharacterStartPoint && Starts.TryGetValue(value, out ushort granted))
+                        reached.Add(granted);
+
+        var queue = new Queue<ushort>(reached);
+        while (queue.TryDequeue(out ushort node))
+            if (links.TryGetValue(node, out var neighbors))
+                foreach (ushort next in neighbors)
+                    if (allocated.Contains(next) && tree.Find(next) is { IsAscendancy: false, IsStart: false,
+                        IsMastery: false, IsProxy: false, IsExpansion: false } && reached.Add(next))
+                        queue.Enqueue(next);
+
+        var local = ItemModStats.Local(jewel.Item, mods);
+        var result = new List<(uint Key, int Value)>();
+        foreach (var (characterClass, input, output, mod) in PureTalentEffects)
+        {
+            if (!Starts.TryGetValue(characterClass, out ushort classStart) || !links.TryGetValue(classStart, out var neighbors)
+                || !neighbors.Any(node => reached.Contains(node) && tree.Find(node) is { IsStart: false, IsNotable: false,
+                    IsKeystone: false, IsJewelSocket: false }))
+                continue;
+            int value = local.TryGetValue(input, out int roll) ? roll : mods.ById(mod)?.Stats.FirstOrDefault()?.Min ?? 0;
+            if (value != 0) result.Add((output, value));
+        }
+        return result;
     }
 
     public static Dictionary<int, int> Counts(PassiveTree tree, AscendancyFamily family, int cls,
