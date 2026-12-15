@@ -1287,6 +1287,8 @@ public static partial class Game
                 AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now, Golem, random);
             HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player),
                 targetWasFullLife: false, minionAttack: !a.Attack.Spell && !a.Attack.Secondary);
+            if (g.Definition.Kind == "AnimatedGuardian")
+                StealMonsterChargesOnHitLocked(player, target, now, Golem(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random, g);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
                 Golem(Stat.CurseOnHitPctTemporalChains), random, g.Id);
             if (g.Definition.Kind == "AnimatedGuardian") ItemHexesOnHitLocked(player, target, effects.Stats, now, g.Id);

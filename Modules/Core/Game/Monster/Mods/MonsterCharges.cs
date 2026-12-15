@@ -289,7 +289,8 @@ public static partial class Game
         }
     }
 
-    static void StealMonsterChargesOnHitLocked(Player player, SpawnedMonster monster, double now, int chance, Random random)
+    static void StealMonsterChargesOnHitLocked(Player player, SpawnedMonster monster, double now, int chance, Random random,
+        GolemState.Golem? minion = null)
     {
         if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
             || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
@@ -297,23 +298,18 @@ public static partial class Game
         bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
         bool power = source.Power > 0 && source.PowerUntil > now;
         if (!(endurance || frenzy || power) || !RandomRolls.Chance(chance, 100, random)) return;
-        var recipient = ChargesOf(player);
-        if (endurance)
-        {
-            source.Endurance--;
-            recipient.Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, 1, "stolen from a monster"));
-        }
-        if (frenzy)
-        {
-            source.Frenzy--;
-            recipient.Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "stolen from a monster"));
-        }
-        if (power)
-        {
-            source.Power--;
-            recipient.Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1, "stolen from a monster"));
-        }
+        if (minion is { ChargesFollowOwner: true }) return;
+        if (endurance) Steal(ChargeType.Endurance, ref source.Endurance);
+        if (frenzy) Steal(ChargeType.Frenzy, ref source.Frenzy);
+        if (power) Steal(ChargeType.Power, ref source.Power);
         SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
+
+        void Steal(ChargeType type, ref int held)
+        {
+            held--;
+            if (minion is null) ChargesOf(player).Enqueue(new ChargeEvent.Grant(type, 1, "stolen from a monster"));
+            else GrantMinionChargeLocked(player, minion, type, 1, now);
+        }
     }
 
     /// <summary>Player hits with stolen <c>remove_charges_on_hit_%</c> ("of Enervation"): removes one Endurance, Frenzy
