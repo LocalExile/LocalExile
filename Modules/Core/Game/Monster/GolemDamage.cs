@@ -321,7 +321,8 @@ public static partial class Game
             || effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(g, now);
         double shock = unaffectedByShock ? 0 : m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
         double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
-            + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now);
+            + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now)
+            + (actorSource && !reflectedPhysical ? DamageTakenFromMonster(source, effects.Stats) : 0);
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
