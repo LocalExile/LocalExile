@@ -1573,6 +1573,7 @@ public static partial class Game
         double speed = ProjectileSpeed.CellsPerSecond(p.Speed,
             key => key == Stat.ProjectileSpeedPlusPct ? mods[Stat.ProjectileSpeedPlusPct] + mods[Stat.BaseProjectileSpeedPlusPct] : 0, SpeedStat);
         double maxRange = p.Lobbed ? distance : Math.Max(SystemSettings.Default.ProjectileMaximumRangeCells, distance + 10);
+        bool spectreFireball = g.Definition.Kind == "Spectre" && a.Effect is >= 35 and <= 40;
         bool arrows = !a.Attack.Spell && g.Weapon is { Bow: true } && GolemStat(a.Stats, Stat.SkillCanFireArrows) != 0;
         var profile = GatewayProjectileDefaults.Create(p.Metadata, k => mods[k], speed, arrows) with
         {
@@ -1584,7 +1585,8 @@ public static partial class Game
             DirectDamage = !p.Lobbed,
             Pierce = a.Effect == 2378 || GolemStat(a.Stats, Stat.AlwaysPierce) != 0 ? -1 : 0,
             ContactArea = a.Effect == ElementalHitCloneShot ? ElementalHitBurst(a.Radius) : null,
-            EndArea = p.Lobbed ? new("golem mortar", a.Radius) : null,
+            EndArea = p.Lobbed ? new("golem mortar", a.Radius)
+                : spectreFireball ? new("spectre fireball explosion", a.Radius) : null,
             EndAreaReasons = p.Lobbed ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
         };
         // The profile already contains the native skill's quantity; the minion's own modifiers add to it once,
