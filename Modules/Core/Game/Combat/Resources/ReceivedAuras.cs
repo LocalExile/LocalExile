@@ -154,19 +154,6 @@ public static partial class Game
             int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);
             if (value != 0) values[name] = values.GetValueOrDefault(name) + value;
         }
-        if (minion.Monster is { } monster && MinionWarcryGrants.TryGetValue(monster, out var cries))
-        {
-            double now = AreaTime(player);
-            for (int i = cries.Count - 1; i >= 0; i--)
-            {
-                var cry = cries[i];
-                if (cry.Area == player.Area && cry.Until > now && !monster.Dead) continue;
-                if (cry.Area == player.Area) player.Area.Buffs.Clear(minion.Id, cry.Row, cry.Source);
-                cries.RemoveAt(i);
-            }
-            if (cries.Count == 0) MinionWarcryGrants.Remove(monster);
-            else AddWarcryStats(cries, player.Area, now, values);
-        }
         if (MinionIntimidatingCryMovement(player, minion.Monster) is > 0 and var cryMovement)
             values[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + cryMovement);
@@ -290,6 +277,18 @@ public static partial class Game
         Add(Stat.DeterminationAuraArmourPlusPctFinal, bonus.ArmourMorePct);
         Add(Stat.BaseEvasionRating, bonus.Evasion); Add(Stat.GraceAuraEvasionRatingPlusPctFinal, bonus.EvasionMorePct);
         auraTime = AreaTime(player);
+        if (body is { } monster && MinionWarcryGrants.TryGetValue(monster, out var cries))
+        {
+            for (int i = cries.Count - 1; i >= 0; i--)
+            {
+                var cry = cries[i];
+                if (cry.Area == player.Area && cry.Until > auraTime && !monster.Dead) continue;
+                if (cry.Area == player.Area) player.Area.Buffs.Clear(id, cry.Row, cry.Source);
+                cries.RemoveAt(i);
+            }
+            if (cries.Count == 0) MinionWarcryGrants.Remove(monster);
+            else AddWarcryStats(cries, player.Area, auraTime, values);
+        }
         if (body is not null && HasSpectreOvercharge(body, auraTime))
         {
             Add(Stat.DamagePlusPct, SpectreOverchargeDamagePct);
