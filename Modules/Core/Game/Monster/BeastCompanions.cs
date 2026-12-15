@@ -277,8 +277,10 @@ public static partial class Game
             || monster.Variety is not { } variety) return null;
         combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
+        var ownerStats = CharacterPlayerStats(player);
+        combat.Player = new(ownerStats);
         combat.Auras = MinionAuraStats(player, combat);
-        var abilities = GolemAbilities(player, variety, monster.Level, combat, CharacterPlayerStats(player), now);
+        var abilities = GolemAbilities(player, variety, monster.Level, combat, ownerStats, now);
         return (attack.Effect is int effect ? abilities.FirstOrDefault(a => a.Effect == effect) : null)
             ?? abilities.FirstOrDefault(a => a.Skill == attack.SkillId)
             ?? abilities.FirstOrDefault(a => a.Attack.Spell == attack.Spell);

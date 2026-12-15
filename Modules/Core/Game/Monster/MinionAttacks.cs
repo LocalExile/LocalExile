@@ -231,7 +231,7 @@ public static partial class Game
         var effects = m.Effects;
         if (supported is not null && beast is not null)
         {
-            ailmentFactor = MeatShieldDamage(player, beast.Own, t, now);
+            ailmentFactor = MinionTacticsDamage(player, beast, id, t, now);
             int powerCharges = BeastChargeCount(player, id, m, now, ChargeType.Power);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
