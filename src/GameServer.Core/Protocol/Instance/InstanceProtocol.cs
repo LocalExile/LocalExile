@@ -454,7 +454,44 @@ public static class InstanceProtocol
         new LoginWriter().U16(ActionResultFlagId).U32(objectId).U32(orderKey).U16(checkpoint)
             .U16(sequence).U8(actionByte).U8(skillIndex).U32(targetObjectId).U8(flag ? (byte)1 : (byte)0).ToArray();
 
-    public const ushort InstantActionId = 0x1ce;
+    public const ushort InstantActionId = 0x1ce, AnimationEventActionId = 0x1cf, DetachedActionUpdateId = 0x1d0;
+
+    /// <summary>S→C 0x1d0 (0x141fe50c0). Actor case 10 can clone a missing detached action and calls
+    /// slot +0x2a0. The existing-action update (0x2c8) calls +0x300 and takes a different class payload.</summary>
+    public static byte[] DetachedActionUpdate(uint objectId, ushort actionTypeHash, ushort skillId, ushort sequence,
+        byte detachId, ReadOnlySpan<byte> payload, uint orderKey = 0, ushort checkpoint = 0)
+    {
+        if (payload.Length > ushort.MaxValue) throw new ArgumentOutOfRangeException(nameof(payload));
+        return new LoginWriter().U16(DetachedActionUpdateId).U32(objectId).U32(orderKey).U16(checkpoint)
+            .U16(actionTypeHash).U16(skillId).U16(sequence).U8(detachId).U16((ushort)payload.Length).Bytes(payload).ToArray();
+    }
+
+    /// <summary>The optional 0x10 body read by 0x1419e7ee0. Field names identify mask bits, not inferred
+    /// game semantics. A present zero (including a zero-length array) differs from an absent field.</summary>
+    public readonly record struct ActionOptions(bool Bit01 = false, bool Bit02 = false, uint? Field04 = null,
+        uint? Field08 = null, uint? Field10 = null, uint? Field20 = null, uint? Field40 = null,
+        ReadOnlyMemory<uint>? Entries = null)
+    {
+        internal void Write(LoginWriter w)
+        {
+            w.U8((byte)((Bit01 ? 1 : 0) | (Bit02 ? 2 : 0) | (Field04.HasValue ? 4 : 0) | (Field08.HasValue ? 8 : 0)
+                | (Field10.HasValue ? 16 : 0) | (Field20.HasValue ? 32 : 0) | (Field40.HasValue ? 64 : 0)
+                | (Entries.HasValue ? 128 : 0)));
+            if (Field04 is uint a) w.U32(a);
+            if (Field08 is uint b) w.U32(b);
+            if (Field10 is uint c) w.U32(c);
+            if (Field20 is uint d) w.U32(d);
+            if (Field40 is uint e) w.U32(e);
+            if (Entries is { } entries)
+            {
+                CompactUInt(w, (uint)entries.Length);
+                foreach (uint entry in entries.Span) w.RawU32(entry);
+            }
+        }
+    }
+
+    /// <summary>Clip index, event time in seconds, event key and rig-local point (0x141fe4d50, 0x141db6f00).</summary>
+    public readonly record struct ActionAnimationEvent(uint Clip, float Seconds, ushort Key, float X, float Y, float Z);
 
     /// <summary>
     /// S→C 0x1ce (class 0x1435ccd40, read 0x141fe4970; Actor handler 0x14219aa10 → 0x14219c1f0): an instant or triggered
@@ -474,13 +511,46 @@ public static class InstanceProtocol
     /// <c>targetX/targetY</c>), used by S3 triggered combo children whose clip event carries a local 3D offset.
     /// </summary>
     public static byte[] InstantAction(uint objectId, ushort skillId, int targetX, int targetY, (int X, int Y)? origin,
-        uint? targetObjectId = null, ushort sequence = 0xffff, ushort flags = 0, bool triggered = false)
+        uint? targetObjectId = null, ushort sequence = 0xffff, ushort flags = 0, bool triggered = false) =>
+        WriteTriggeredAction(objectId, skillId, targetX, targetY, origin, targetObjectId, sequence, flags, triggered,
+            null, null, 0, 0);
+
+    public static byte[] InstantAction(uint objectId, ushort skillId, int targetX, int targetY, ActionOptions options,
+        (int X, int Y)? origin = null, uint? targetObjectId = null, ushort sequence = 0xffff, ushort flags = 0,
+        bool triggered = false, uint orderKey = 0, ushort checkpoint = 0) =>
+        WriteTriggeredAction(objectId, skillId, targetX, targetY, origin, targetObjectId, sequence, flags, triggered,
+            options, null, orderKey, checkpoint);
+
+    public static byte[] AnimationEventAction(uint objectId, ushort skillId, int targetX, int targetY,
+        ActionAnimationEvent animation, (int X, int Y)? origin = null, uint? targetObjectId = null,
+        ushort sequence = 0xffff, ushort flags = 0, bool triggered = true, ActionOptions? options = null,
+        uint orderKey = 0, ushort checkpoint = 0) =>
+        WriteTriggeredAction(objectId, skillId, targetX, targetY, origin, targetObjectId, sequence, flags, triggered,
+            options, animation, orderKey, checkpoint);
+
+    static byte[] WriteTriggeredAction(uint objectId, ushort skillId, int targetX, int targetY, (int X, int Y)? origin,
+        uint? targetObjectId, ushort sequence, ushort flags, bool triggered, ActionOptions? options,
+        ActionAnimationEvent? animation, uint orderKey, ushort checkpoint)
     {
-        ushort wireFlags = (ushort)(flags | (triggered ? 0x80 : 0) | (targetObjectId is null ? 0 : 0x20) | (origin is null ? 0 : 0x2000));
-        var w = new LoginWriter().U16(InstantActionId).U32(objectId).U32(0).U16(0)
-            .U16(skillId).U16(sequence).U16(wireFlags);
+        if ((flags & 0x10) != 0 && options is null || (flags & 0x20) != 0 && targetObjectId is null
+            || (flags & 0x2000) != 0 && origin is null)
+            throw new ArgumentException("Action flags require the corresponding fields.", nameof(flags));
+        ushort wireFlags = (ushort)(flags | (triggered ? 0x80 : 0) | (options is null ? 0 : 0x10)
+            | (targetObjectId is null ? 0 : 0x20) | (origin is null ? 0 : 0x2000));
+        var w = new LoginWriter().U16(animation is null ? InstantActionId : AnimationEventActionId)
+            .U32(objectId).U32(orderKey).U16(checkpoint).U16(skillId).U16(sequence).U16(wireFlags);
         if (targetObjectId is { } t) w.U32(t);
+        if (animation is { } ev)
+        {
+            if (ev.Clip == uint.MaxValue || ev.Seconds < 0 || !float.IsFinite(ev.Seconds)
+                || !float.IsFinite(ev.X) || !float.IsFinite(ev.Y) || !float.IsFinite(ev.Z))
+                throw new ArgumentOutOfRangeException(nameof(animation));
+            w.U32(ev.Clip).U32(BitConverter.SingleToUInt32Bits(ev.Seconds)).U16(ev.Key)
+                .U32(BitConverter.SingleToUInt32Bits(ev.X)).U32(BitConverter.SingleToUInt32Bits(ev.Y))
+                .U32(BitConverter.SingleToUInt32Bits(ev.Z));
+        }
         if (origin is { } o) { CompactInt(w, o.X); CompactInt(w, o.Y); }
+        options?.Write(w);
         CompactInt(w, targetX); CompactInt(w, targetY);
         return w.ToArray();
     }
@@ -671,10 +741,8 @@ public static class InstanceProtocol
     public const ushort ActorOnKillId = 0x261;
 
     /// <summary>S→C 0x261 (world group, class 0x1435e8518, read 0x141fe56c0 → Actor 0x141e9c0f0; 21 bytes): the actor in
-    /// the header killed something. Object header (retail: the killer, order key = its id), u32 victim (+0x24), u32
-    /// killer (+0x20), u8 flag (+0x28). The Actor counts the kill (+0x150) and tells its observers (the on-kill
-    /// effects, ActorObserver +0x90). Retail: 7 958 in the 3.30 capture, <c>026e 00000573 00000573 9006 000001f0
-    /// 00000573 00</c>.</summary>
+    /// the header receives credit. The body carries u32 victim (+0x24), u32 actual killer (+0x20), u8 flag
+    /// (+0x28). A proxy can kill on behalf of its owner. Finisher records reuse the entire credited header.</summary>
     public static byte[] ActorOnKill(uint creditedObjectId, uint victimId, uint killerId, bool flag = false,
         uint orderKey = 0, ushort checkpoint = 0) =>
         new LoginWriter().U16(ActorOnKillId).U32(creditedObjectId).U32(orderKey).U16(checkpoint)
