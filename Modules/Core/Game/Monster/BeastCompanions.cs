@@ -130,9 +130,15 @@ public static partial class Game
 
     static int BeastChargeCount(Player player, uint id, SpawnedMonster monster, double now, ChargeType type)
     {
-        return player.Beasts.Active is { } beast && beast.Id == id && ReferenceEquals(beast.Monster, monster)
-            && BeastCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0
-            ? charges.Held(type) : 0;
+        if (player.Beasts.Active is not { } beast || beast.Id != id || !ReferenceEquals(beast.Monster, monster)) return 0;
+        if (PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0)
+        {
+            var limits = ChargeMaxima.LimitsOf(type, key => PlayerStat(player, key));
+            var owner = player.PlayerChargeState;
+            int held = owner.ExpiresAt(type) > now ? Math.Min(owner.Held(type), limits.Maximum) : 0;
+            return Math.Max(held, limits.Minimum);
+        }
+        return BeastCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0 ? charges.Held(type) : 0;
     }
 
     static bool BeastGrantCurrent(Player player, WornGrantedSkills.Grant grant)
