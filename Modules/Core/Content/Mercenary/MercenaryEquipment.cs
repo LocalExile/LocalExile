@@ -664,6 +664,8 @@ public static class MercenaryEquipment
                 const int nearbyScorchTemplate = 471;
                 int scorch = ItemModStats.LocalAuraParameter(item, Program.Items.Mods, nearbyScorchTemplate, nearbyScorch);
                 if (scorch != 0) stats[nearbyScorch] = scorch;
+                const uint deathWalk = Stat.LocalDisplayTriggerDeathWalkOnEquipLevel;
+                AddRingStat(item, deathWalk, deathWalk);
             }
             if (!hasActionSpeedFloorAura
                 && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
