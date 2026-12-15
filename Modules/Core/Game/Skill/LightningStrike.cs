@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using GameServer.Core.Projectiles;
+using GameServer.Core.World;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Protocol.Instance;
 
@@ -62,6 +63,8 @@ static partial class Game
         bool Valid() => session.Active && player.ActionInterruptionGeneration == recoveryGeneration
             && (ticket?.Current(player) ?? PlayerStateAllowsAction(player))
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
+        DamageType? wildStrikeElement = null;
+        DamageType? WildStrikeElement() => wildStrikeElement ??= SelectWildStrikeElement(player, gem.Effect, CharacterPlayerStats(player));
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int index = repeat;
@@ -83,7 +86,7 @@ static partial class Game
             if (wildStrike)
                 session.Schedule(contactAt, RepeatValid, () =>
                     aimedRepeat && swingAim.Target == 0 ? null : ReleaseWildStrike(player, session, skillId, gem, swingFrom, swingAim.At, swingAim.Target,
-                        criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, traumaUse));
+                        criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, WildStrikeElement, traumaUse));
             else
                 session.ScheduleContact(contactAt, RepeatValid, () =>
                     ReleaseProjectileStrike(player, session, skillId, gem, swingFrom, swingAim.At, swingAim.Target,
