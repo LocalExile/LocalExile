@@ -1223,7 +1223,7 @@ public static partial class Game
                     var inv = ItemsOf(player);
                     if (inv.SetItemNote(PlayerInventories.Cursor, req.ItemId, req.Note) is { } updatedCursor)
                     {
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01a1 cursor item {req.ItemId} note \"{req.Note}\": saved");
+                        Console.WriteLine($"[gateway] 0x01a1 cursor item {req.ItemId} note saved");
                         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                             inv.NextRevision(PlayerInventories.Cursor), [updatedCursor.Id], [updatedCursor]),
                             $"0x00bf cursor: item {updatedCursor.Id} note updated");
@@ -1241,7 +1241,7 @@ public static partial class Game
                 if (targetStash is not null && targetStash.TabOf(req.InventoryId) is int noteTab)
                 {
                     var updated = targetStash.SetItemNote(noteTab, req.ItemId, req.Note);
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01a1 stash tab {noteTab} item {req.ItemId} note \"{req.Note}\": {(updated is not null ? "saved" : "refused")}");
+                    Console.WriteLine($"[gateway] 0x01a1 stash tab {noteTab} item {req.ItemId} note {(updated is not null ? "saved" : "refused")}");
                     if (updated is not null)
                         await SendTabChange(player, targetStash, noteTab, [updated.Id], [updated],
                             $"0x00bf stash tab {noteTab}: item {updated.Id} note updated");

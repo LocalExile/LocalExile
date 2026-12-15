@@ -37,7 +37,12 @@ public static class InstanceCurrencyExchange
 
     /// <summary>An order as the window holds it. The counts of a side are in its item; a ratio is want : have.</summary>
     public sealed record Order(uint Id, string League, uint Have, uint Want, uint HaveTotal, uint ClaimHave, uint ClaimWant, uint Remaining,
-        ushort RatioHave, ushort RatioWant, ushort MarketHave, ushort MarketWant, OrderState State);
+        ushort RatioHave, ushort RatioWant, ushort MarketHave, ushort MarketWant, OrderState State)
+    {
+        /// <summary>Alias for <see cref="Remaining"/>: holds escrow while listed and the charged gold fee once completed.</summary>
+        public uint Balance => Remaining;
+        public long PlacedAt { get; init; }
+    }
 
     /// <summary>A step of a market: <paramref name="Give"/> of what its side sells for <paramref name="Get"/> of the other item.</summary>
     public sealed record MarketLevel(ushort Give, ushort Get, ulong Stock);
@@ -113,9 +118,13 @@ public static class InstanceCurrencyExchange
         foreach (var level in levels) w.U16(level.Give).U16(level.Get).RawU64(level.Stock);
     }
 
-    // Read by 0x1429adaf0. The first 8 bytes and the raw u32 after the league have no reader in the window; the id goes in
-    // the first so that it stays unique.
-    static void Write(LoginWriter w, Order o) => w.RawU64(o.Id).U32(o.Id).WStr(o.League).RawU32(0).Bool(true)
-        .U32(o.Have).U32(o.Want).U32(o.HaveTotal).U32(o.ClaimHave).U32(o.ClaimWant).U32(o.Remaining)
-        .U16(o.RatioHave).U16(o.RatioWant).U16(o.MarketHave).U16(o.MarketWant).U8((byte)o.State);
+    // 0x1429adaf0 reads a raw u64 before the BE id. 0x140b86970 keeps state 4 until all three balances are zero.
+    static void Write(LoginWriter w, Order o)
+    {
+        bool tombstone = o.State == OrderState.Removed && o.ClaimHave == 0 && o.ClaimWant == 0 && o.Balance == 0;
+        if (tombstone) o = new(o.Id, "", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, OrderState.Removed);
+        w.RawU64((ulong)o.PlacedAt).U32(o.Id).WStr(o.League).RawU32(0).Bool(!tombstone)
+            .U32(o.Have).U32(o.Want).U32(o.HaveTotal).U32(o.ClaimHave).U32(o.ClaimWant).U32(o.Balance)
+            .U16(o.RatioHave).U16(o.RatioWant).U16(o.MarketHave).U16(o.MarketWant).U8((byte)o.State);
+    }
 }
