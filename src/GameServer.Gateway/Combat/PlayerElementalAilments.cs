@@ -253,7 +253,8 @@ public sealed class PlayerElementalAilments
     /// <summary>When the freeze on the player ends; <paramref name="now"/> without one.</summary>
     public double FreezeUntil(double now)
     {
-        lock (effects) return unaffectedByFreeze ? now : FreezeStatusUntil(now);
+        lock (effects) return unaffectedByFreeze || Magnitude(Kind.Freeze, now) * freezeEffect < 100
+            ? now : FreezeStatusUntil(now);
     }
 
     /// <summary>When the hold on every action ends: the freeze's, or a <see cref="HoldActionStop"/>'s if later;
@@ -368,7 +369,8 @@ public sealed class PlayerElementalAilments
             if (effects.RemoveAll(e => Immune(e.Kind, get)) > 0) changed = true;
             for (int i = 0; i < immune.Length; i++)
                 immune[i] = Immune((Kind)i, get);
-            freezeEffect = Math.Max(0, 1 + get(Stat.BaseFrozenEffectOnSelfPlusPct) / 100.0);
+            freezeEffect = Math.Max(0, 1 + ((double)get(Stat.BaseFrozenEffectOnSelfPlusPct)
+                + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf)) / 100);
             unaffectedByChill = get(Stat.UnaffectedByChill) != 0 || get(Stat.VirtualUnaffectedByChill) != 0;
             unaffectedByFreeze = get(Stat.UnaffectedByFreeze) != 0;
             unaffectedByShock = get(Stat.UnaffectedByShock) != 0 || get(Stat.VirtualUnaffectedByShock) != 0;
