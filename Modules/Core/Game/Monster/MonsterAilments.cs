@@ -299,6 +299,22 @@ public static partial class Game
         }
     }
 
+    static void ApplyShockManaLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int percent = stats.GetValueOrDefault(Stat.RecoverPctMaximumManaWhenEnemyShocked);
+        if (percent == 0 || player.PlayerLife == 0 || player.Pools.Mana == 0) return;
+        if (percent > 0 && (stats.GetValueOrDefault(Stat.NoManaRecovery) != 0 || ManaRecoveryBlocked(player, now)))
+            return;
+
+        var leech = LeechOf(player);
+        uint before = player.PlayerMana;
+        player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player),
+            player.Pools.Mana * (double)percent / 100, ref leech.ManaInstantCarry);
+        if (player.PlayerMana == before) return;
+        leech.InstantManaChanged = true;
+        if (player.PlayerMana > before) TrimLeechLocked(player);
+    }
+
     static void RecoverLifeOnNewChillLocked(Player player, SpawnedMonster monster, MonsterElementalAilments.Effect effect,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
@@ -1142,6 +1158,7 @@ public static partial class Game
             else if (effect.Kind == Kind.Shock)
             {
                 player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                if (owned && playerAilmentOwned && m.Hostile) ApplyShockManaLocked(player, playerStats, now);
                 if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
                 if (owned && stormrider > 0 && chilledBeforeHit)
                     OnShockEnemyLocked(player, m, stormrider, chilledBeforeHit, random);
