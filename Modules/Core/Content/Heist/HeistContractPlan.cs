@@ -33,14 +33,19 @@ sealed record HeistContractPlan(string Area, byte AreaLevel, uint Seed, int Cont
     // A rogue hired in several wings contributes once to each of those wings.
     public IReadOnlyDictionary<uint, int>[]? WingStats()
     {
-        if (Layout.Rogues is not { } rogues || !rogues.Any(r => r.Stats.Count > 0)) return null;
+        if (Wings.Count == 0 || Layout.Rogues is not { } rogues || !rogues.Any(r => r.Stats.Count > 0)) return null;
         var groups = Enumerable.Range(0, Wings.Max(w => w.Record) + 1).Select(_ => new Dictionary<uint, int>()).ToArray();
         foreach (var wing in Wings)
         {
             var group = groups[wing.Record];
             foreach (var rogue in rogues)
                 if (wing.Wing.Crew.Contains(rogue.Row))
-                    foreach (var (key, value) in rogue.Stats) group[key] = group.GetValueOrDefault(key) + value;
+                    foreach (var (key, value) in rogue.Stats)
+                    {
+                        int next = group.GetValueOrDefault(key) + value;
+                        if (next == 0) group.Remove(key);
+                        else group[key] = next;
+                    }
         }
         return groups;
     }

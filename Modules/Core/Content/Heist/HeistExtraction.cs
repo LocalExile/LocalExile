@@ -99,15 +99,17 @@ static class HeistExtraction
         return new(carried);
     }
 
-    public static void Forfeit(Player p)
+    public static bool Forfeit(Player p)
     {
-        if (HeistTrip.WingAt(p) is not { } plan || !p.Instance.ContentState.ContainsKey(Choice(plan))) return;
+        if (HeistTrip.WingAt(p) is not { } plan || !p.Instance.ContentState.ContainsKey(Choice(plan))) return false;
         p.Instance.ClearState(Member(plan, p));
         if (HeistTrip.IsOwner(p) && !p.Instance.HasState(Secured(plan)))
         {
-            p.Instance.SetState(Lost(plan));
+            bool lost = p.Instance.SetState(Lost(plan));
             if (plan.Quest != null) HeistQuest.Clear(p.Instance);
+            return lost;
         }
+        return false;
     }
 
     static Item? Reward(Player p, HeistContractPlan plan, int index) =>
@@ -168,7 +170,7 @@ static class HeistExtraction
             uint after = (uint)Math.Min(cap, before + Math.Floor(gain));
             if (before == after) continue;
             data.JobXp[index] = after;
-            gains.Add(new(crew, job, checked((ushort)(after - before)),
+            gains.Add(new(crew, job, (ushort)Math.Min(ushort.MaxValue, after - before),
                 HeistTables.JobLevelFromXp(job, after, maxLevel) > HeistTables.JobLevelFromXp(job, before, maxLevel)));
         }
         if (plan.Blueprint || !HeistTrip.IsOwner(p)) return;

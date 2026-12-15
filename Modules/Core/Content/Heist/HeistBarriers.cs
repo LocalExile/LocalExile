@@ -79,9 +79,14 @@ static class HeistBarriers
         var machine = shape.States.Set("heist_alert", alarm ? 2 : 0);
         if (shape.Security && alarm)
         {
-            byte hired = plan.Wing.Crew[HeistCrew.Slot(plan, shape.Job)];
-            int ms = HeistJobs.NominalMs(shape.Job, shape.TimeMs, true, key => HeistCrew.Bonus(p, plan, key, hired), true);
-            machine = machine.Set("door_has_closed", 1).Set("heist_pick_time", ms);
+            machine = machine.Set("door_has_closed", 1);
+            int slot = HeistCrew.Slot(plan, shape.Job);
+            if (slot >= 0 && slot < plan.Wing.Crew.Count)
+            {
+                byte hired = plan.Wing.Crew[slot];
+                int ms = HeistJobs.NominalMs(shape.Job, shape.TimeMs, true, key => HeistCrew.Bonus(p, plan, key, hired), true);
+                machine = machine.Set("heist_pick_time", ms);
+            }
         }
         return closed ? machine : machine.Set("open", 1).Set("opened", 1).Set("heist_locked", 0).Set("pickable", 0);
     }

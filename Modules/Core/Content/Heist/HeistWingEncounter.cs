@@ -135,8 +135,9 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         {
             if (HeistTrip.Current(p) is not { } plan) return Task.CompletedTask;
             var prompt = died && plan.Quest != null ? HeistQuest.RestorePrompt(p) : Task.CompletedTask;
-            HeistExtraction.Forfeit(p);
-            return died && plan.Quest is null ? HeistContractTracker.Refresh(p, plan) : prompt;
+            bool lost = HeistExtraction.Forfeit(p);
+            return (died || lost) && plan.Quest is null
+                ? HeistContractTracker.RefreshAll(p, plan, includeSelf: died) : prompt;
         }
     }
 

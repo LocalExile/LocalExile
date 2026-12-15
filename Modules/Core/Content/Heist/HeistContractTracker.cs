@@ -43,6 +43,24 @@ static class HeistContractTracker
     internal static Task Refresh(Player p, HeistContractPlan plan) => plan.Blueprint || plan.Quest is not null
         ? Task.CompletedTask : SendPlayerQuestFlags(p, "Heist contract tracker");
 
+    internal static async Task RefreshAll(Player p, HeistContractPlan plan, bool includeSelf = true)
+    {
+        if (plan.Blueprint || plan.Quest is not null) return;
+        var instance = p.Instance;
+        foreach (var peer in p.Frames.Players())
+        {
+            if ((!includeSelf && ReferenceEquals(peer, p)) || !ReferenceEquals(peer.Instance, instance)
+                || peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
+            try { await SendPlayerQuestFlags(peer, "Heist contract tracker"); }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+            {
+                peer.Connection.CloseReason ??= $"Heist contract tracker failed: {e.Message}";
+                peer.Closed = true;
+                peer.Connection.Disconnect();
+            }
+        }
+    }
+
     internal static Task Found(Player p, HeistContractPlan plan) =>
-        !plan.Blueprint && plan.Quest is null && p.Instance.SetState(Reached) ? Refresh(p, plan) : Task.CompletedTask;
+        !plan.Blueprint && plan.Quest is null && p.Instance.SetState(Reached) ? RefreshAll(p, plan) : Task.CompletedTask;
 }

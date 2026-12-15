@@ -24,10 +24,31 @@ public static class HeistPlanning
             _ => "heist-equipment",
         };
         var here = p.Walk.Position(AreaTime(p));
+        p.BenchOpen = false;
         p.ModuleWindow = window;
         p.ModuleWindowAnchor = (window, here.X, here.Y);
         return PlayerOf(p).Send(InstanceWaypoints.OpenUi(ui, first, second), log);
     }
+
+    static bool IsPlanningSlot(byte row) => row is HeistTables.ContractMissionRow or HeistTables.BlueprintMissionRow;
+
+    static bool SlotWindowOpen(Player p, byte row) =>
+        Current(p) && p.PlayerLife > 0 && p.PendingTransfer is null && HeistTables.IsRogueHarbour(p.Layout.Id)
+        && p.ModuleWindow == (row == HeistTables.ContractMissionRow ? ContractWindow : BlueprintWindow)
+        && p.ModuleWindowAnchor is { } anchor && anchor.Owner == p.ModuleWindow
+        && Dist(p.Walk.Position(AreaTime(p)), (anchor.X, anchor.Y)) <= InteractionCloseRange(0);
+
+    /// <summary>Guards manual <c>0x0028</c> picks from Contract (44) and Blueprint (55) planning slots when the screen is closed or out of range.</summary>
+    internal static bool RefusedSlotPick(Player p, InstanceItems.PickUpItem pick) =>
+        PlayerInventories.Row(pick.InventoryId) is byte row && IsPlanningSlot(row) && !SlotWindowOpen(p, row);
+
+    /// <summary>Guards manual <c>0x002a</c> placements into Contract (44) and Blueprint (55) planning slots when the screen is closed or out of range.</summary>
+    internal static bool RefusedSlotPlace(Player p, InstanceItems.PlaceItem place) =>
+        PlayerInventories.Row(place.InventoryId) is byte row && IsPlanningSlot(row) && !SlotWindowOpen(p, row);
+
+    /// <summary>Guards <c>0x004a</c> item actions/swaps on Contract (44) and Blueprint (55) planning slots when the screen is closed or out of range.</summary>
+    internal static bool RefusedSlotItemAction(Player p, InstanceItems.ItemAction action) =>
+        PlayerInventories.Row(action.InventoryId) is byte row && IsPlanningSlot(row) && !SlotWindowOpen(p, row);
 
     internal static async Task<bool> QuickMove(Player p, byte[] packet)
     {
