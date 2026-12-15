@@ -73,6 +73,13 @@ public static partial class Game
                             monster.SpiderWebs.Apply(player.Id, now, seconds, maximum, taken,
                                 Get(Stat.ResistAllPctForEnemiesYouInflictSpidersWebUpon),
                                 Get(Stat.DamagePlusPctForEnemiesYouInflictSpidersWebUpon));
+                            // The web Hinders as long as it lasts, with the modifiers on enemies Hindered by its owner.
+                            if (maximum > 0 && seconds > 0 && SpiderHinder(monster, now) != 0)
+                            {
+                                double until = monster.SpiderWebs.Webs[^1].Until;
+                                RecordHinderRegeneration(monster, now, until, Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct));
+                                RecordHinderChaosTakenLocked(monster, now, until - now, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
+                            }
                         }
                 }
             }
