@@ -2829,12 +2829,18 @@ public static partial class Game
             foreach (var raw in AuraCatalog.Buffs(aura, id, Skills.ActionHash(aura.Effect), aura.AffectsSelf ? null : (byte?)0, tag))
             {
                 var buff = aura.EffectId == ManaInfusedStaffEffect ? WithManaStaffBuffValues(raw, aura) : raw;
+                // Flesh and Stone's source buff draws the stance's ring at the aura's radius (the received one keeps
+                // its hidden-ring default; HideVisual suppresses the ring for Invisible Buff Effect cosmetics).
+                if (buff.AuraSource && AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone)
+                    buff = buff with { List = BuffRows.BloodSandArmourList(aura.Stance == "Sand", aura.HideVisual ? 0 : radius) };
                 yield return buff.AuraSource ? buff with { AuraRadius = radius, AuraFilter = filter } : buff;
             }
             yield break;
         }
         if (aura.SourceBuff is not null)
-            yield return new(aura.BuffRow, id, aura.SkillId, AuraSource: true, DisplayState: 0, Visual: aura.SourceVisual, Tag: tag)
+            yield return new(aura.BuffRow, id, aura.SkillId, AuraSource: true, DisplayState: 0, Visual: aura.SourceVisual,
+                List: AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone
+                    ? BuffRows.BloodSandArmourList(aura.Stance == "Sand", aura.HideVisual ? 0 : radius) : null, Tag: tag)
             {
                 AuraRadius = radius,
                 AuraFilter = filter,
@@ -4095,7 +4101,8 @@ public static partial class Game
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         TraumaUse? traumaUse = null, SupportedGem? triggeredSpellSource = null, MeleeRepeatTargets? repeatTargets = null,
         double decayMore = 1, int fistArea = 0, ImmolationChargeAdmission? immolationUse = null, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null,
-        SuspendedAreaSpell? suspendedSpell = null, bool projectileImpact = false) =>
+        SuspendedAreaSpell? suspendedSpell = null, bool projectileImpact = false, int extraCriticalMultiplier = 0, long extraDamageIncreased = 0,
+        bool extraUnnerveOnHit = false) =>
         AreaSkillHitStrike(player, skillId, gem, from, to, immediate, sequence, actionToken, cooldownUse,
             melee, damageMore, excludeMonster, criticalRoll, channelGeneration, targetId, repeat, radiusOverride, once,
             repeatDelay, radiusMore, sacrifice, swingAt, triggeredCurrent, discharge, 0, null, ruthlessUse, null, scaledBlastChaos,
@@ -4110,7 +4117,8 @@ public static partial class Game
             rallyingDamage: rallyingDamage, contactTargets: contactTargets, hitMore: hitMore, spellMore: spellMore, ailmentMore: ailmentMore,
             forceCritical: forceCritical, incinerateWave: incinerateWave, traumaUse: traumaUse,
             triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets, decayMore: decayMore, fistArea: fistArea, immolationUse: immolationUse,
-            suspendExtraAreas: suspendExtraAreas, suspendedSpell: suspendedSpell, projectileImpact: projectileImpact);
+            suspendExtraAreas: suspendExtraAreas, suspendedSpell: suspendedSpell, projectileImpact: projectileImpact,
+            extraCriticalMultiplier: extraCriticalMultiplier, extraDamageIncreased: extraDamageIncreased, extraUnnerveOnHit: extraUnnerveOnHit);
 
     private static Task AreaSkillHitStrike(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
@@ -4135,7 +4143,8 @@ public static partial class Game
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
         MeleeRepeatTargets? repeatTargets = null, double decayMore = 1, int fistArea = 0, ImmolationChargeAdmission? immolationUse = null,
 
-        IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null, SuspendedAreaSpell? suspendedSpell = null, bool projectileImpact = false) =>
+        IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null, SuspendedAreaSpell? suspendedSpell = null, bool projectileImpact = false,
+        int extraCriticalMultiplier = 0, long extraDamageIncreased = 0, bool extraUnnerveOnHit = false) =>
         ExecuteAreaSkillHitAsync(new SkillCastContext
         {
             Player = player, SkillId = skillId, Gem = gem, From = from, To = to, TargetId = targetId, Sequence = sequence,
@@ -4148,9 +4157,12 @@ public static partial class Game
                 Melee = melee, DamageMore = damageMore, HitAndAilmentMore = hitAndAilmentMore,
                 HitMore = hitMore, SpellMore = spellMore, AilmentMore = ailmentMore, DecayMore = decayMore,
                 PrepaidRawExtra = prepaidRawExtra, BaseChaos = baseChaos, ScaledBlastChaos = scaledBlastChaos,
+                ExtraDamageIncreased = extraDamageIncreased,
                 RadiusOverride = radiusOverride, RadiusMore = radiusMore, NearbyOnly = nearbyOnly,
                 AllowMeleeSplash = allowMeleeSplash, OffHandWeapon = offHandWeapon,
                 CriticalRoll = criticalRoll, ExtraCriticalIncrease = extraCriticalIncrease,
+                ExtraCriticalMultiplier = extraCriticalMultiplier,
+                ExtraUnnerveOnHit = extraUnnerveOnHit,
                 ForceCritical = forceCritical, ExtraShockChance = extraShockChance,
                 ExtraStunThresholdReduction = extraStunThresholdReduction,
                 ExtraStunDurationPct = extraStunDurationPct, ExtraKnockbackDistancePct = extraKnockbackDistancePct,

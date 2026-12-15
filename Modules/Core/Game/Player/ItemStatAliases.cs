@@ -56,27 +56,28 @@ public static class ItemStatAliases
             Stat.BaseLightningDamageResistancePct),
     ];
 
-    sealed record Table(object Rows, (uint Input, uint Output, double Scale)[] Aliases);
-    static Table _table = new(new object(), []);
+    sealed record Table(object Rows, StatCatalog? Stats, (uint Input, uint Output, double Scale)[] Aliases);
+    static Table _table = new(new object(), null, []);
     static readonly RuleTable<LeagueRuntime, Table> _leagueTables = new();
 
     static (uint Input, uint Output, double Scale)[] FromTable(LeagueRuntime? league)
     {
         var rows = GameData.FxAliasesFor(league);
-        if (rows.Count == 0) return [];
+        var stats = Program.Stats;
+        if (rows.Count == 0 || stats is null || stats.Names.Count == 0) return [];
         bool perLeague = GameData.HasFxOverlays && league is not null;
         var cached = perLeague && _leagueTables.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref _table);
-        if (ReferenceEquals(cached.Rows, rows)) return cached.Aliases;
+        if (ReferenceEquals(cached.Rows, rows) && ReferenceEquals(cached.Stats, stats)) return cached.Aliases;
         var aliases = new List<(uint, uint, double)>();
         int unknown = 0;
         foreach (var row in rows)
-            if (double.IsFinite(row.Scale) && Program.Stats.Key(row.Stat) is uint input && Program.Stats.Key(row.CountsAs) is uint output && input != output)
+            if (double.IsFinite(row.Scale) && stats.Key(row.Stat) is uint input && stats.Key(row.CountsAs) is uint output && input != output)
                 aliases.Add((input, output, row.Scale));
             else unknown++;
         if (!perLeague && rows.Count > 0)
             Console.WriteLine($"[rules] {aliases.Count} stat alias(es) from the fx tables" +
                 (unknown > 0 ? $"; {unknown} left out (a stat this build does not have)" : ""));
-        var built = new Table(rows, [.. aliases]);
+        var built = new Table(rows, stats, [.. aliases]);
         if (perLeague) _leagueTables.AddOrUpdate(league!, built);
         else Volatile.Write(ref _table, built);
         return built.Aliases;

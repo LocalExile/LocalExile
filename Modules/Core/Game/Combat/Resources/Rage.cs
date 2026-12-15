@@ -272,6 +272,8 @@ public static partial class Game
         public bool RecoveryWaivesManaCost { get; init; }
         public long ItemExtraModsRevision { get; init; }
         public long SkillHooksRevision { get; init; }
+        public long FxOverlayRevision { get; init; }
+        public long ChargeEffectsRevision { get; init; }
         public int SeismicSlamArea { get; init; }
         public (double More, ushort Skill) LyciaPanel { get; init; }
 
@@ -279,7 +281,8 @@ public static partial class Game
             new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
                 new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
             { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
-              SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
+              SkillHooksRevision = GameHooks.SkillHooksRevision, FxOverlayRevision = GameData.OverlayRevision,
+              ChargeEffectsRevision = ChargeEffects.TableRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
               LyciaPanel = LyciaPanelState(player) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
@@ -287,6 +290,7 @@ public static partial class Game
             if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
                 || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
+                || FxOverlayRevision != GameData.OverlayRevision || ChargeEffectsRevision != ChargeEffects.TableRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
                 || LyciaPanel != LyciaPanelState(player)
                 || Stats.Count != stats.Count

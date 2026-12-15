@@ -218,7 +218,8 @@ public static partial class Game
     // skeleton is in reach, exactly as a self-cast does at contact.
     static async Task DarkBargainTriggeredCast(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        Func<bool> current, SacrificeUse sacrifice, SkillCriticalRoll? critical, (int X, int Y)? origin = null)
+        Func<bool> current, SacrificeUse sacrifice, SkillCriticalRoll? critical, (int X, int Y)? origin = null,
+        bool extraUnnerveOnHit = false)
     {
         var lifetime = CombatLifetime;
         var source = SupportedSkill(player, skillId);
@@ -249,7 +250,7 @@ public static partial class Game
             var blast = blasts[i];
             await AreaSkillHitForUse(null, player, skillId, gem, blast.At, blast.At, immediate: true,
                 criticalRoll: critical, sacrifice: sacrifice, baseChaos: blast.Sacrificed, damageMore: more,
-                hitAndAilmentMore: beidatMore, triggeredCurrent: Current);
+                hitAndAilmentMore: beidatMore, triggeredCurrent: Current, extraUnnerveOnHit: extraUnnerveOnHit);
         }
     }
 

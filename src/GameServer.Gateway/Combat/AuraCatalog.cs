@@ -51,7 +51,7 @@ public static class AuraCatalog
     }
 
     /// <summary>Whether a buff row is one of the auras' (a player's own aura buffs are replaced as one group).</summary>
-    public static bool IsAuraRow(ushort row) => (auraRows ??= [.. BuffRows.Values]).Contains(row);
+    public static bool IsAuraRow(ushort row) => (auraRows ??= [.. BuffRows.Values, FleshAndStoneSandRow]).Contains(row);
     static HashSet<ushort>? auraRows;
 
     /// <summary>The BuffDefinitions row that draws each aura's visual and buff icon.</summary>
@@ -74,17 +74,19 @@ public static class AuraCatalog
         ["Zealotry"] = 1272,
         ["Malevolence"] = 1274,
         ["Envy"] = 828,
-        ["BloodStance"] = 1308,
-        ["SandStance"] = 1309,
+        ["BloodStance"] = BloodStanceRow,
+        ["SandStance"] = SandStanceRow,
         // Pride's buff is on nearby enemies; the same row also draws the player's aura icon (BuffVisuals 1098).
         ["Pride"] = PrideBuffRow,
         ["TemporalChains"] = 69,
         ["ElementalWeakness"] = 70, ["Flammability"] = 71, ["Frostbite"] = 72,
         ["Conductivity"] = 73, ["Enfeeble"] = 76, ["Vulnerability"] = 79,
         ["Punishment"] = 81, ["Despair"] = 1016,
-        // The native stance icon is shared; the two skills' effects remain independent.
+        // The stance itself is shared, but each skill has its own buff: Blood and Sand's Blood/Sand Stance (1308/1309)
+        // and Flesh and Stone's Flesh/Stone (blood_armour 1325, sand_armour 1326, Id2 BloodSandArmour). With one row
+        // for both, the client drew the two skills as one Blood Stance icon with 2 stacks.
         ["FleshAndStone"] = FleshAndStoneBloodRow,
-        ["BloodAndSand"] = FleshAndStoneBloodRow,
+        ["BloodAndSand"] = BloodStanceRow,
         ["ArcticArmour"] = 427,
         ["TempestShield"] = 112,
         ["ManaInfusedStaff"] = 2792,
@@ -103,18 +105,30 @@ public static class AuraCatalog
         ["AspectOfTheCrab"] = 1046,
     };
 
-    /// <summary>Flesh and Stone's Blood Stance BuffDefinitions row: enemies nearby take more Physical Damage.</summary>
-    public const ushort FleshAndStoneBloodRow = 1308;
+    /// <summary>Blood and Sand's Blood Stance BuffDefinitions row (blood_stance).</summary>
+    public const ushort BloodStanceRow = 1308;
 
-    /// <summary>The Sand Stance BuffDefinitions row.</summary>
-    public const ushort FleshAndStoneSandRow = 1309;
+    /// <summary>Blood and Sand's Sand Stance BuffDefinitions row (sand_stance).</summary>
+    public const ushort SandStanceRow = 1309;
+
+    /// <summary>Flesh and Stone's Blood Stance BuffDefinitions row (blood_armour, "Flesh"): enemies nearby take more
+    /// Physical Damage.</summary>
+    public const ushort FleshAndStoneBloodRow = 1325;
+
+    /// <summary>Flesh and Stone's Sand Stance BuffDefinitions row (sand_armour, "Stone").</summary>
+    public const ushort FleshAndStoneSandRow = 1326;
 
     /// <summary>Flesh and Stone's stances, the two the skill alternates between (its own description).</summary>
     public static string OtherStance(string? stance) => stance == "Sand" ? "Blood" : "Sand";
 
-    /// <summary>The BuffDefinitions row that draws one activation of an aura: Flesh and Stone's row follows its stance.</summary>
+    /// <summary>The BuffDefinitions row that draws one activation of an aura: a stance skill's row follows its stance,
+    /// each skill with its own pair.</summary>
     public static ushort BuffRow(string effectId, string? stance) =>
-        IsStance(effectId) && stance == "Sand" ? FleshAndStoneSandRow : BuffRow(effectId);
+        Family(effectId) == StanceCatalog.FleshAndStone
+            ? stance == "Sand" ? FleshAndStoneSandRow : FleshAndStoneBloodRow
+            : stance is not null && StanceCatalog.SourceFamily(effectId) == StanceCatalog.BloodAndSand
+                ? stance == "Sand" ? SandStanceRow : BloodStanceRow
+                : BuffRow(effectId);
 
     public static bool IsStance(string effectId) => Family(effectId) is "BloodAndSand" or "FleshAndStone";
     public static bool IsAspect(string id) => Family(id) is "CatAspect" or "AspectOfTheAvian"
@@ -209,34 +223,38 @@ public static class AuraCatalog
 
     static IReadOnlyDictionary<string, uint[]> _tableEffectStats = new Dictionary<string, uint[]>(StringComparer.Ordinal);
     static IReadOnlyList<(string Family, string Stat)>? _loadedEffectRows;
-    sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, IReadOnlyDictionary<string, uint[]> Table);
+    static StatCatalog? _loadedEffectStats;
+    sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, StatCatalog? Stats, IReadOnlyDictionary<string, uint[]> Table);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, AuraOverlayCache> _leagueAuraCache = new();
     static AuraOverlayCache? _globalAuraCache;
 
-    static IReadOnlyDictionary<string, uint[]> BuildEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
+    static IReadOnlyDictionary<string, uint[]> BuildEffectTable(IReadOnlyList<(string Family, string Stat)> rows, StatCatalog? stats)
     {
-        if (rows.Count == 0 || Program.Stats is null || Program.Stats.Names.Count == 0)
+        if (rows.Count == 0 || stats is null || stats.Names.Count == 0)
             return new Dictionary<string, uint[]>(StringComparer.Ordinal);
-        return rows.Where(r => Program.Stats.Key(r.Stat) is not null)
+        return rows.Where(r => stats.Key(r.Stat) is not null)
             .GroupBy(r => r.Family, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Select(r => Program.Stats.Key(r.Stat)!.Value).ToArray(), StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g => g.Select(r => stats.Key(r.Stat)!.Value).ToArray(), StringComparer.Ordinal);
     }
 
     static IReadOnlyDictionary<string, uint[]> AuraEffectTableFor(LeagueRuntime? league)
     {
         var rows = GameData.FxAuraEffectsFor(league);
+        var stats = Program.Stats;
         if (league is null)
         {
             var cached = Volatile.Read(ref _globalAuraCache);
-            if (cached is not null && ReferenceEquals(cached.Rows, rows)) return cached.Table;
-            var built = BuildEffectTable(rows);
-            Volatile.Write(ref _globalAuraCache, new(rows, built));
+            if (cached is not null && ReferenceEquals(cached.Rows, rows) && ReferenceEquals(cached.Stats, stats))
+                return cached.Table;
+            var built = BuildEffectTable(rows, stats);
+            Volatile.Write(ref _globalAuraCache, new(rows, stats, built));
             return built;
         }
-        if (_leagueAuraCache.TryGetValue(league, out var lCached) && ReferenceEquals(lCached.Rows, rows))
+        if (_leagueAuraCache.TryGetValue(league, out var lCached)
+            && ReferenceEquals(lCached.Rows, rows) && ReferenceEquals(lCached.Stats, stats))
             return lCached.Table;
-        var lBuilt = BuildEffectTable(rows);
-        _leagueAuraCache.AddOrUpdate(league, new(rows, lBuilt));
+        var lBuilt = BuildEffectTable(rows, stats);
+        _leagueAuraCache.AddOrUpdate(league, new(rows, stats, lBuilt));
         return lBuilt;
     }
 
@@ -244,11 +262,15 @@ public static class AuraCatalog
     /// stats that serve as its dedicated increased effect.</summary>
     public static void LoadEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
     {
-        if (rows.Count > 0 && ReferenceEquals(Volatile.Read(ref _loadedEffectRows), rows))
+        var stats = Program.Stats;
+        if (rows.Count > 0 && ReferenceEquals(Volatile.Read(ref _loadedEffectRows), rows)
+            && ReferenceEquals(Volatile.Read(ref _loadedEffectStats), stats))
             return;
-        var table = BuildEffectTable(rows);
+        var table = BuildEffectTable(rows, stats);
         Volatile.Write(ref _tableEffectStats, table);
-        Volatile.Write(ref _loadedEffectRows, rows.Count > 0 && Program.Stats is { Names.Count: > 0 } ? rows : null);
+        bool valid = rows.Count > 0 && stats is { Names.Count: > 0 };
+        Volatile.Write(ref _loadedEffectRows, valid ? rows : null);
+        Volatile.Write(ref _loadedEffectStats, valid ? stats : null);
         Volatile.Write(ref _globalAuraCache, null);
         _leagueAuraCache.Clear();
         if (table.Count > 0) Console.WriteLine($"[rules] {table.Count} aura(s) with an effect stat of their own from the fx tables");

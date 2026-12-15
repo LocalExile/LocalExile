@@ -149,7 +149,9 @@ public static partial class Game
     static Dictionary<uint, int>? ExpandSkillChargeStats(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> skillStats)
     {
-        if (skillStats.Count == 0 || !ChargeEffects.HasAny(skillStats, ChargeScaling.RuleStats)) return null;
+        if (skillStats.Count == 0) return null;
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
+        if (!ChargeEffects.HasAny(skillStats, ChargeScaling.RuleStats)) return null;
         var session = ChargesOf(player);
         int PlayerStat(uint k) => playerStats.GetValueOrDefault(k);
         int MaxOf(ChargeType type) => ChargeMaxima.Of(type, PlayerStat);
@@ -332,17 +334,25 @@ public static partial class Game
         int[] heldNow = [.. Charges.Types.Select(t => held[t])];
         bool[] convertedNow = [.. Charges.Types.Select(t => converted[t])];
         var slot = ChargeExpansions.GetValue(player, _ => new());
+        long chargeRev = ChargeEffects.TableRevision;
+        var league = ChargeEffects.HasOverlays ? LeagueFor(player) : null;
         Dictionary<uint, int> added;
-        if (slot.Last is { } last && last.Held.AsSpan().SequenceEqual(heldNow) && last.Converted.AsSpan().SequenceEqual(convertedNow)
+        if (slot.Last is { } last && last.ChargeTableRevision == chargeRev
+            && (!ChargeEffects.HasOverlays || ReferenceEquals(last.League, league))
+            && last.Held.AsSpan().SequenceEqual(heldNow) && last.Converted.AsSpan().SequenceEqual(convertedNow)
             && last.CountsAsMaxMask == countsAsMaxMask && SameInOrder(last.Stats, stats))
             added = VerifyStatSnapshotTail ? Verified(last.Added) : last.Added;
         else
         {
             added = Expand();
-            slot.Last = new(new(stats), heldNow, convertedNow, countsAsMaxMask, added);
+            slot.Last = new(chargeRev, league, new(stats), heldNow, convertedNow, countsAsMaxMask, added);
         }
-        Dictionary<uint, int> Expand() => ChargeEffects.Expand(Coefficient, t => held[t], t => converted[t],
-            ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
+        Dictionary<uint, int> Expand()
+        {
+            using var leagueScope = new GameEvents.ItemLeagueScope(player);
+            return ChargeEffects.Expand(Coefficient, t => held[t], t => converted[t],
+                ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
+        }
         int StandardCount(ChargeType t) => CountsAsMax(t) ? limits[t].Maximum : (converted[t] ? 0 : held[t]);
         var finalAdded = new Dictionary<uint, int>(added);
         int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
@@ -389,7 +399,8 @@ public static partial class Game
     }
 
     // One per connection: the last charge expansion and what it was expanded from. Never changed after it is published.
-    sealed record ChargeExpansion(Dictionary<uint, int> Stats, int[] Held, bool[] Converted,
+    sealed record ChargeExpansion(long ChargeTableRevision, LeagueRuntime? League,
+        Dictionary<uint, int> Stats, int[] Held, bool[] Converted,
         int CountsAsMaxMask, Dictionary<uint, int> Added);
     sealed class ChargeExpansionSlot { public volatile ChargeExpansion? Last; }
     static readonly Store<Player, ChargeExpansionSlot> ChargeExpansions = new();
@@ -536,7 +547,10 @@ public static partial class Game
             * SkillDurationModifiers.CallToArmsMore(Player);
         bool suppressBuffs = Own(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0
             || Player(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0;
-        double buffEffect = Math.Max(0, 1 + ((long)Player(Stat.WarcryBuffEffectPlusPct) + Own(Stat.WarcryBuffEffectPlusPct)) / 100d);
+        double buffEffect = Math.Max(0, 1 + ((long)Player(Stat.WarcryBuffEffectPlusPct) + Own(Stat.WarcryBuffEffectPlusPct)
+            + Own(Stat.SkillBuffEffectPlusPct)
+            + Own(Stat.SkillBuffEffect1PctPer3StatValue) / 3
+            + Own(Stat.SkillBuffEffect1PctPer5StatValue) / 5) / 100d);
         _ = AreaFrames.Start(async () =>
         {
             // A triggered warcry has no cast windup. Ordinary casts still release on the area clock.
