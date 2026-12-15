@@ -602,7 +602,7 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds };
+            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
@@ -1287,6 +1287,11 @@ public static partial class Game
                     (incompatible ??= []).Add(entry.Id);
             }
         }
+        var disabledWeapons = new HashSet<Item>(ReferenceEqualityComparer.Instance);
+        if (sourcesKey.WeaponsDisabled)
+            foreach (var (row, entry) in equipment)
+                if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1)
+                    disabledWeapons.Add(entry.Item);
         var qualifying = invalidOffHand == 0 && invalidHelmet == 0 && incompatible is not { Count: > 0 }
             ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && w.Id != invalidHelmet && incompatible?.Contains(w.Id) != true).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
@@ -1299,6 +1304,7 @@ public static partial class Game
             {
                 var ids = active.Select(w => w.Id).ToHashSet();
                 var candidateItems = WithWornModifierEffects(AbyssJewels.Sources(active.Select(w => w.Item)
+                    .Where(item => !disabledWeapons.Contains(item))
                     .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
                 var raw = RawAttributes(candidateItems, resolveForbidden);
                 int requirement = 0;
@@ -1322,6 +1328,8 @@ public static partial class Game
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
         if (invalidHelmet != 0) inactive.Add(invalidHelmet);
         if (incompatible is { Count: > 0 }) inactive.UnionWith(incompatible);
+        // Manifest still needs its qualified skill host, but its disabled weapon contributes no equipment stats.
+        if (disabledWeapons.Count != 0) active = active.Where(item => !disabledWeapons.Contains(item)).ToArray();
         var equippedActive = active;
         var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
             LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
@@ -1957,9 +1965,10 @@ public static partial class Game
         int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
     {
         internal int QuantityRevision { get; init; }
+        internal bool WeaponsDisabled { get; init; }
         internal (uint Main, uint Off) HandIds { get; init; }
         public bool Matches(StatSourcesKey o) =>
-            QuantityRevision == o.QuantityRevision &&
+            WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision &&
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
             && StatConditionsRevision == o.StatConditionsRevision

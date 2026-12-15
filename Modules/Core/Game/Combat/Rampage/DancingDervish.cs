@@ -21,7 +21,7 @@ public static partial class Game
 
     /// <summary>Whether the player currently has Dancing Dervishes manifested (weapons disabled, Onslaught granted).</summary>
     public static bool DancingDervishManifested(Player player) =>
-        DancingDervishStates.TryGetValue(player, out var state) && state.ActorIds.Count > 0;
+        DancingDervishStates.TryGetValue(player, out _);
 
     internal static IEnumerable<UtilityFlasks.Source> DancingDervishOnslaughtSources(Player player, Func<uint, int> character) =>
         DancingDervishManifested(player) && ItemsFor(player).Onslaught is { } onslaught
@@ -159,9 +159,10 @@ public static partial class Game
                 state = new DancingDervishState(player.Area, player.RampageWorld.Epoch) { NextAttackAt = now };
                 state.ActorIds.AddRange(created);
                 DancingDervishStates.AddOrUpdate(player, state);
-                MarkPlayerStats(player, PlayerStatStep.Auras);
-                MarkPlayerStats(player, PlayerStatStep.Onslaught);
+                DancingDervishEquipmentChanged(player);
             }
+            else if (state is not null)
+                await DespawnDancingDervishes(player);
             return;
         }
 
@@ -246,22 +247,25 @@ public static partial class Game
                 await SendWorldRecord(player, actorId, packet, null);
     }
 
+    static void DancingDervishEquipmentChanged(Player player)
+    {
+        InvalidatePlayerStatSources(player);
+        MarkPlayerStats(player, PlayerStatStep.Auras);
+        MarkPlayerStats(player, PlayerStatStep.Onslaught);
+        if (!player.Closed && !player.LeavingArea && player.PlayerLife > 0) RecomputePoolsAndSpeed(player);
+    }
+
     internal static void ClearDancingDervishes(Player player)
     {
         if (!DancingDervishStates.TryGetValue(player, out var state)) return;
         DancingDervishStates.Remove(player);
-        bool had = state.ActorIds.Count > 0;
         foreach (uint id in state.ActorIds)
         {
             if (state.Area.Monsters.Remove(id, out var actor)) actor.Dead = true;
             player.MinionOrigins.TryRemove(id, out _);
         }
         state.ActorIds.Clear();
-        if (had)
-        {
-            MarkPlayerStats(player, PlayerStatStep.Auras);
-            MarkPlayerStats(player, PlayerStatStep.Onslaught);
-        }
+        DancingDervishEquipmentChanged(player);
     }
 
     internal static void ClearAllDancingDervishes()
@@ -275,6 +279,7 @@ public static partial class Game
         DancingDervishStates.Remove(player);
         uint[] ids = [.. state.ActorIds];
         state.ActorIds.Clear();
+        DancingDervishEquipmentChanged(player);
         bool sameArea = ReferenceEquals(player.Area, state.Area);
         foreach (uint id in ids)
         {
@@ -283,10 +288,6 @@ public static partial class Game
             if (sameArea)
                 await SendWorldRemoval(player, id, $"0x02bd dancing dervish 0x{id:x} despawned");
         }
-        if (ids.Length > 0)
-        {
-            MarkPlayerStats(player, PlayerStatStep.Auras);
-            MarkPlayerStats(player, PlayerStatStep.Onslaught);
-        }
+
     }
 }
