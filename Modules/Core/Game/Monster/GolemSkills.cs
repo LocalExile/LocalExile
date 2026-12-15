@@ -305,7 +305,8 @@ public static partial class Game
             {
                 if (values.GetValueOrDefault(Stat.GainNoMaximumLifeFromStrength) == 0)
                     AddStat(Stat.BaseMaximumLife, after / 2 - before / 2);
-                AddStat(Stat.MeleePhysicalDamagePlusPct, after / 5 - before / 5);
+                bool ironFortress = values.GetValueOrDefault(Stat.StrengthDamageBonusGrantsMeleePhysicalDamagePlus3PctPer10StrengthInstead) != 0;
+                AddStat(Stat.MeleePhysicalDamagePlusPct, ironFortress ? after / 10 * 3 - before / 10 * 3 : after / 5 - before / 5);
             }
         }
         if (golem.Weapon is not null && golem.Equipment.GetValueOrDefault((byte)2) is { } mainHand
