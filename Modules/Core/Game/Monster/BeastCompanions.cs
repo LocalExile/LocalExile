@@ -201,14 +201,17 @@ public static partial class Game
                 && BeastSourceGenerationCurrentLocked(player, active.Source);
             if (!keep) RetireBeastCompanionLocked(player, active, now,
                 output: ReferenceEquals(active.Area, player.Instance) && ReferenceEquals(active.Lifetime, rules));
-            else if (active.RecentMovementPending && now >= active.SummonedAt + RecentEvents.WindowSeconds)
+            else if (active.RecentMovementPending && now >= active.SummonedAt + RecentEvents.WindowSeconds
+                || active.HeraldMovementBonus != BeastHeraldMovement(player, CharacterPlayerStats(player)))
             {
-                active.RecentMovementPending = false;
+                if (now >= active.SummonedAt + RecentEvents.WindowSeconds) active.RecentMovementPending = false;
                 var body = active.Monster;
                 var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
                     active.Variety, active.SkillStats, active.Intrinsic, active.Id, body);
                 combat.SummonedAt = active.SummonedAt;
-                body.Mods = GolemModifiers(player, combat, CharacterPlayerStats(player), now) with { Mods = body.Mods.Mods };
+                var stats = CharacterPlayerStats(player);
+                active.HeraldMovementBonus = BeastHeraldMovement(player, stats);
+                body.Mods = GolemModifiers(player, combat, stats, now) with { Mods = body.Mods.Mods };
                 // Frame-owned monsters keep their previous Effects until the stats phase.
                 body.AfterStatsRebuild((_, _) =>
                 {
@@ -279,6 +282,7 @@ public static partial class Game
                     {
                         SourceSkill = summon.SkillId, SkillStats = summon.SkillStats, Intrinsic = native.Effects,
                         SummonedAt = prepared.SummonedAt,
+                        HeraldMovementBonus = BeastHeraldMovement(player, ownerStats),
                         RecentMovementPending = ownerStats.GetValueOrDefault(Stat.MinionSummonedRecentlyMovementSpeedPlusPct) != 0,
                     };
             }, ownedCurrent: () => Current() && BeastPendingCurrentLocked(player, summon, rules)
@@ -383,4 +387,7 @@ public static partial class Game
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
         player.Minions.OutputQueue.Add(new([], "beast companion life 0", id, m, PlayerMinions.OutputKind.Life));
     }
+
+    static int BeastHeraldMovement(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        ActorScale.Saturate((long)MinionHeraldCount(player, stats) * GolemStat(stats, Stat.MinionMovementVelocityPlusPctForEachHeraldAffectingYou));
 }
