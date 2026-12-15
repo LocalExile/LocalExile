@@ -550,6 +550,11 @@ public static partial class Game
                 if (skills.IsWarcry(effect) && (GolemStat(playerStats, Stat.WarcrySkillsCooldownIs4Seconds) != 0
                     || GolemStat(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
                     stats[Stat.SkillCooldownIs4Seconds] = 1;
+                // Native Skill::UseCooldown (0x141ef0759) reads virtual_skill_ignores_cooldown (0x29d0) directly;
+                // network 0x01b4 records run no calculator (0x142826ae0), so project it for non-instant manual warcries.
+                if (IgnoresCooldown(player, effect, playerStats, own,
+                    triggered: TriggerOnlyReason(player, supported) is not null))
+                    stats[Stat.VirtualSkillIgnoresCooldown] = 1;
             }
             int additionalAttackMs = SkillsFor(player).IsAttack(effect) ? SkillAttackTiming.AdditionalMilliseconds(stats) : 0;
             SkillAttackTiming.Apply(SkillsFor(player), effect, level, stats);

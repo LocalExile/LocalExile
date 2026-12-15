@@ -177,8 +177,10 @@ public static partial class Game
         if (before.Active && !value.Active && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !player.RageRetired
             && (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.LoseEnduranceChargesOnRampageEnd) != 0)
         {
-            var held = ChargesOf(player).Effective(ChargeType.Endurance);
-            if (held > 0) ChargesOf(player).Enqueue(new ChargeEvent.Spend(ChargeType.Endurance, held, "Rampage ended"));
+            var charges = ChargesOf(player);
+            int removable = charges.Converted(ChargeType.Endurance) ? 0
+                : Math.Max(0, charges.Effective(ChargeType.Endurance) - charges.Limits(ChargeType.Endurance).Minimum);
+            if (removable > 0) charges.Enqueue(new ChargeEvent.Spend(ChargeType.Endurance, removable, "Rampage ended"));
         }
         if (before.MovementPercent != value.MovementPercent)
             player.ApplyMovementSpeedAt(enabled && player.PlayerLife > 0 && before.ExpiresAt is double end && now >= end ? end : now);
