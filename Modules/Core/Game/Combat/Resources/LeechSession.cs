@@ -211,12 +211,12 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
 
     internal (double Life, double Mana, double EnergyShield) HitWithWeapon(double now,
         (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
-        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent)
+        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent, int increasedPerSecond = 0)
     {
         var before = Active(now);
         int count = Count;
         bool routeChanged = immortalAmbition && (fullLife != lifeFull || fullShield != shieldFull) && Life.Count > 0;
-        var instant = HitCore(now, amounts, lifeFull, manaFull, shieldFull, attack, melee, weaponLifeInstant, weaponInstantPercent);
+        var instant = HitCore(now, amounts, lifeFull, manaFull, shieldFull, attack, melee, weaponLifeInstant, weaponInstantPercent, increasedPerSecond);
         Report(now, before, count, routeChanged);
         return instant;
     }
@@ -243,7 +243,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
 
     (double Life, double Mana, double EnergyShield) HitCore(double now,
         (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
-        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent)
+        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent, int increasedPerSecond)
     {
         if (limits is null) return default;
         ClearFullCore(now, lifeFull, manaFull, shieldFull);
@@ -251,7 +251,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         {
             var resource = limits.Resources[index];
             if (resource.CannotLeech || full && !keep) return 0;
-            double value = State(resource.Pool).Grant(now, amount, resource.MaximumPool, resource.MaximumPerInstance, instant, attack);
+            double value = State(resource.Pool).Grant(now, amount, resource.MaximumPool, resource.MaximumPerInstance,
+                instant, attack, increasedPerSecond);
             return recover && (!full || index == 0 && lifeRecoveryRedirected) ? value : 0;
         }
         // Life and ES source categories create independent ES instances under Ghost Reaver, each with its own cap

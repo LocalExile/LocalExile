@@ -328,13 +328,15 @@ public static partial class Game
     }
 
     // Applies amounts already resolved by a minion hit or a corpse meal. The leech session handles conversion and limits.
-    static void ApplyOwnedLeechLocked(Player player, LeechSession session, double life, double mana, double now, double shield = 0)
+    static void ApplyOwnedLeechLocked(Player player, LeechSession session, double life, double mana, double now,
+        double shield = 0, int increasedPerSecond = 0)
     {
         uint manaCap = (uint)UnreservedMana(player);
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
-        var instant = session.Hit(now, (life, mana, shield),
+        var instant = session.HitWithWeapon(now, (life, mana, shield),
             player.PlayerLife >= LifeCap(player), player.PlayerMana >= manaCap,
-            player.EnergyShield.Current >= player.EnergyShield.Maximum);
+            player.EnergyShield.Current >= player.EnergyShield.Maximum,
+            attack: false, melee: false, weaponLifeInstant: false, weaponInstantPercent: 0, increasedPerSecond: increasedPerSecond);
         if (instant.Life > 0 && !RecoverVampiricRecipients(player, instant.Life, now))
         {
             uint before = player.PlayerLife;

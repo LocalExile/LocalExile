@@ -46,7 +46,7 @@ public sealed class LeechRecoveryState(UtilityFlasks.Effects? manaRestrictions)
     static readonly string[] s_leechAccruedRecoveryInputs = ["elapsed", "base_rate", "total_mult", "max_per_sec", "rec_mult"];
 
     public double Grant(double now, double amount, uint maximumPool, double maximumPerInstance, double instantPercent = 0,
-        bool attack = false)
+        bool attack = false, int increasedPerSecond = 0)
     {
         if (!double.IsFinite(now)) return 0;
         Settle(now);
@@ -71,6 +71,12 @@ public sealed class LeechRecoveryState(UtilityFlasks.Effects? manaRestrictions)
             if (hasOverrides)
                 expiry = Quantities.OfDouble("leech_instance_expiry", expiry, s_leechInstanceExpiryInputs, [at, remaining, rate]);
             if (!double.IsFinite(expiry) || expiry <= at) return instant;
+            // A source-specific recovery modifier only affects this instance, for its base duration.
+            if (increasedPerSecond != 0)
+            {
+                rate *= 1 + increasedPerSecond / 100d;
+                if (rate <= 0 || !double.IsFinite(rate)) return instant;
+            }
             expiries.Enqueue(new(rate, attack), expiry);
             if (attack) attackCount++;
             baseRate += rate;
