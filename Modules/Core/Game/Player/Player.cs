@@ -776,14 +776,12 @@ public static partial class Game
         if (es > 0 && GameServer.Core.Diagnostics.ServerTrace.Skills
             && playerStats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
             Console.WriteLine($"[gateway] {CharacterName(player)}: skill 0x{skillId:x4} cost paid as Energy Shield (Whispers): es={es} left={player.EnergyShield.Current}");
+        uint lifePaid = lifeCost;
         if (upfront && useSpell && lifeCost > 0)
             RecordBloodPhylacterySpellLifeSpent(player, (int)Math.Min(int.MaxValue, lifeCost), playerStats);
         if (useSpell) lifeCost += SacrificeItemLifeLocked(player, supported.Effect, playerStats);
-        if (lifeCost > 0)
-        {
-            CorruptingFeverOnLifeSpentLocked(player, lifeCost, skillId, AreaTime(player));
-            PresentStats(player);
-        }
+        if (lifePaid > 0) CorruptingFeverOnLifeSpentLocked(player, lifePaid, skillId, AreaTime(player));
+        if (lifeCost > 0) PresentStats(player);
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
         if (upfront && !triggered) TryLoseFrenzyChargeOnTravelSkillUse(player, supported.Effect, playerStats);
         // Kitava's Thirst requires a use or trigger. Channel ticks still pay a discrete cost.
