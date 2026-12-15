@@ -209,7 +209,14 @@ public sealed class AreaObjectRecords(GameArea area)
         lock (objects)
         {
             if (!objects.TryGetValue(entity, out var records) || records.Count == 0) return;
+            var prev = records[0].Bytes;
             var copy = createBytes.ToArray();
+            if (prev.Length >= 19 && copy.Length >= 19
+                && BinaryPrimitives.ReadUInt16BigEndian(prev) == InstanceEntities.CreateObjectId
+                && BinaryPrimitives.ReadUInt16BigEndian(copy) == InstanceEntities.CreateObjectId
+                && BinaryPrimitives.ReadUInt16BigEndian(prev.AsSpan(16)) > 0
+                && BinaryPrimitives.ReadUInt16BigEndian(copy.AsSpan(16)) > 0)
+                copy[18] |= (byte)(prev[18] & 0x02);
             BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(6), uint.MaxValue);
             BinaryPrimitives.WriteUInt16BigEndian(copy.AsSpan(10), 0);
             records[0] = new AreaDelta.Record(entity, copy, log ?? records[0].Log, WorldOrder.Last, AreaDelta.Kind.Create);
