@@ -1808,6 +1808,19 @@ public static partial class Game
             { minions++; if (double.IsPositiveInfinity(relic.Until)) permanent++; }
         stats[Stat.NumberOfActiveMinions] = minions;
         stats[Stat.NumberOfActivePermanentMinions] = permanent;
+        if (minions == 0) return;
+
+        void Add(uint key, long amount)
+        {
+            if (amount != 0) stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + amount);
+        }
+        Add(Stat.AdditionalSpellBlockPct, (long)minions * stats.GetValueOrDefault(Stat.SpellBlockPctPerMinion));
+        Add(Stat.BaseResistAllElementsPct, Math.Min(30L,
+            (long)minions * stats.GetValueOrDefault(Stat.ElementalResistancePctPerMinionUpTo30Pct)));
+        long recovery = Math.Min(30L,
+            (long)minions * stats.GetValueOrDefault(Stat.LifeAndEnergyShieldRecoveryRatePlusPctPerMinionUpTo30Pct));
+        Add(Stat.LifeRecoveryRatePlusPct, recovery);
+        Add(Stat.EnergyShieldRecoveryRatePlusPct, recovery);
     }
     static readonly IReadOnlyDictionary<string, uint> SummonCountNames = new Dictionary<string, uint>
     {
