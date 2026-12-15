@@ -253,7 +253,7 @@ public static partial class Game
 
     static bool HasLinkedPeerFlasks(Player peer) => LinkedPeerFlasks.TryGetValue(peer, out _);
 
-    static void CoverLinkedPeerFlasks(Player peer, double from, double now, UtilityFlasks.SelfDamageProgress progress)
+    static void CoverLinkedPeerFlasks(Player peer, double from, double now, UtilityFlasks.Effects.DamageProgress progress)
     {
         if (peer.PlayerLife == 0 || !LinkedPeerFlasks.TryGetValue(peer, out var list)) return;
         lock (list)

@@ -75,13 +75,15 @@ public static class BlightSpores
     static readonly IReadOnlyDictionary<uint, int> EnemySlowStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -25 };
 
-    static (BlightTables.SporeAura Aura, IReadOnlyDictionary<uint, int> Stats)? CachedSpeedSporeStats;
+    sealed record SpeedSporeCache(BlightTables.SporeAura Aura, IReadOnlyDictionary<uint, int> Stats);
+    static volatile SpeedSporeCache? CachedSpeedSporeStats;
 
     static IReadOnlyDictionary<uint, int> SpeedSporeStatsFor(BlightTables.SporeAura aura)
     {
-        if (CachedSpeedSporeStats is { } cached && ReferenceEquals(cached.Aura, aura)) return cached.Stats;
+        var cached = CachedSpeedSporeStats;
+        if (cached is not null && ReferenceEquals(cached.Aura, aura)) return cached.Stats;
         var stats = SporeStatsFor(aura);
-        CachedSpeedSporeStats = (aura, stats);
+        CachedSpeedSporeStats = new(aura, stats);
         return stats;
     }
 

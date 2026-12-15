@@ -211,9 +211,13 @@ static partial class QuestobjectsRules
                     : "Izaro's Treasure needs a Treasure Key.");
                 return true;
             }
-            if (trinket)
-                await PlayerOf(player).Tell($"Obtained {TrinketDisplayName(trinketRow)}.");
-            try { if (keyUsed is { Length: > 0 }) await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure"); }
+            try
+            {
+                if (trinket)
+                    await PlayerOf(player).Tell($"Obtained {TrinketDisplayName(trinketRow)}.");
+                else if (keyUsed is { Length: > 0 })
+                    await Send(player, keyUsed, "0x00bf Treasure Key used on Izaro's Treasure");
+            }
             catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
             if (LiveAreaPlayer(player, instance) is not { } carrier) return true;
             await SendWorldRecord(carrier, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1), $"0x02bc Izaro's Treasure 0x{oldId:x} opens");

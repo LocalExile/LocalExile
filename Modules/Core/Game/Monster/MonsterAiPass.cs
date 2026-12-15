@@ -151,11 +151,13 @@ public static partial class Game
                 SpawnedMonster? rival = null;
                 uint target = 0;
                 var area = player.Area;
+                double atNow = now;
+                var sight = player.Layout.Sight;
                 if (area.Driven)
                 {
                     rivalNear ??= [];
                     rivalNear.Clear();
-                    area.Grid.Near(at, best + GameArea.WalkSlack, rivalNear);
+                    area.Grid.Near(at, (int)Math.Ceiling(best) + GameArea.WalkSlack, rivalNear);
                     for (int i = 0; i < rivalNear.Count; i++)
                     {
                         uint otherId = rivalNear[i].Value;
@@ -172,9 +174,9 @@ public static partial class Game
                 void CheckCandidate(uint otherId, SpawnedMonster other)
                 {
                     if (other.WorldHidden || !MinionMayTarget(other) || traitor == MapScarabPacks.IsTraitor(other.Variety)) return;
-                    var cell = other.Walk.Position(now);
+                    var cell = other.Walk.Position(atNow);
                     double reach = Dist(at, cell);
-                    if (reach >= best || player.Layout.Sight is { } sight && !GameServer.Core.World.ClientPathfinder.LineBelow(at, cell, sight, 1)) return;
+                    if (reach >= best || sight is not null && !GameServer.Core.World.ClientPathfinder.LineBelow(at, cell, sight, 1)) return;
                     best = reach;
                     rival = other;
                     target = otherId;

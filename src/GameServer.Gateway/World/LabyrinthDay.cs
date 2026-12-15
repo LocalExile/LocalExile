@@ -148,7 +148,7 @@ public static class LabyrinthDay
     }
 
     public static bool HasAnyTrinket(string? character) =>
-        !Runs.IsEmpty && character is not null && Runs.TryGetValue(character, out var run) && run.HasTrinkets;
+        character is not null && Runs.TryGetValue(character, out var run) && run.HasTrinkets;
 
     public static bool ChangeTrinket(string? character, int row, bool grant)
     {
