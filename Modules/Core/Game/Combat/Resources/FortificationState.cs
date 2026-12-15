@@ -25,6 +25,7 @@ public sealed class FortificationState
     public void SetExpiryRate(double now, double rate)
     {
         Advance(now);
+        now = lastTime;
         rate = Math.Max(.25, rate);
         for (int i = 0; i < grants.Count; i++)
             grants[i] = grants[i] with { ExpiresAt = RecipientEffectTime.RetimedDeadline(grants[i].ExpiresAt, now, ExpiryRate, rate) };
@@ -157,6 +158,7 @@ public sealed class FortificationState
     public Transfer Carry(double now)
     {
         Advance(now);
+        now = lastTime;
         return new(grants.Select(g => new Carried(g.Count, (g.ExpiresAt - now) * ExpiryRate)).ToArray(), Math.Max(0, nextHitGain - now));
     }
 
@@ -170,12 +172,18 @@ public sealed class FortificationState
         nextHitGain = now + Math.Max(0, carried.HitDelay);
     }
 
+    // Overheat consumes grants only. Keep the hit interval, ally floors and already earned recovery.
+    internal void ConsumeGrants() => grants.Clear();
+
+    long Effective(long count) =>
+        Math.Max(Math.Min(count + recoveryAdditiveFloor, activeMaximum), recoveryMinimum);
+
     internal long RecoveryStacksAt(double at)
     {
         long count = 0;
         for (int i = 0; i < grants.Count; i++)
             if (grants[i].ExpiresAt > at) count += grants[i].Count;
-        return Math.Max(Math.Min(count + recoveryAdditiveFloor, activeMaximum), recoveryMinimum);
+        return Effective(count);
     }
 
     void Advance(double now)
@@ -223,7 +231,7 @@ public sealed class FortificationState
                 beforeCount += g.Count;
                 if (g.ExpiresAt > now) afterCount += g.Count;
             }
-            long lost = Math.Min(beforeCount, activeMaximum) - Math.Min(afterCount, activeMaximum);
+            long lost = Effective(beforeCount) - Effective(afterCount);
             if (lost > 0) expiredStacks = (int)Math.Clamp((long)expiredStacks + lost, 0, int.MaxValue);
             grants.RemoveAll(g => g.ExpiresAt <= now);
         }
