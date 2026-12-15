@@ -144,6 +144,18 @@ public sealed class GameDataStore : IDisposable
     /// <summary>One <c>fx_modifiers</c> row that has conditions or a plain stat to count onto (<see cref="StatConditions"/>).</summary>
     public sealed record FxModifierRow(string Stat, int Ord, double Scale, string Conditions, string? CountsAs);
 
+    /// <summary>One mod-provided <c>fx_modifiers</c> row (self conditional/alias, per-charge, or area).</summary>
+    public sealed record FxModifierEntry(
+        string Stat,
+        int Ord = 0,
+        string? Quantity = null,
+        string How = "flat",
+        double Scale = 1.0,
+        string Conditions = "[]",
+        string Target = "self",
+        string? CountsAs = null,
+        string? Per = null);
+
     /// <summary>The enabled <c>fx_modifiers</c> rows with conditions or a <c>counts_as</c> target, in order.</summary>
     public IReadOnlyList<FxModifierRow> LoadFxModifiers()
     {

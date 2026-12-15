@@ -511,15 +511,20 @@ public static partial class Game
         ClampReservedResources(player);
         // The player's own aura buffs are its auras now (both buffs of each, Generosity's too: its received one only has
         // its icon suppressed); the Buffs component writes what changed.
-        int auraAreaPct = player.Auras.Count == 0 ? 0
-            : StatSourceValues(player).GetValueOrDefault(Stat.BaseAuraAreaOfEffectPlusPct);
+        var auraStats = player.Auras.Count == 0 ? null : StatSourceValues(player);
+        int auraAreaPct = auraStats?.GetValueOrDefault(Stat.BaseAuraAreaOfEffectPlusPct) ?? 0;
+        // Flesh and Stone's own area stat widens its proximity radius (FleshAndStoneRadius), and so its ring.
+        int fleshAreaPct = auraStats?.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct) ?? 0;
         var skills = SkillsFor(player);
+        int RadiusOf(AuraCatalog.Aura aura) => AuraRadius.Of(aura,
+            auraAreaPct + (AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone ? fleshAreaPct : 0),
+            skills, Stats);
         FlushTemporaryAuraRenewalsLocked(player);
         player.Area.Buffs.Replace(player.Id, b => b.Source == player.Id
                 && (b.Tag is 0 or (ushort)BuffTag.BloodAndSand or (ushort)BuffTag.VaalAura || b.Row == AuraCatalog.BuffRow(SpellslingerEffect))
                 && (AuraCatalog.IsAuraRow(b.Row) || IsTemporaryAuraBuffRow(b.Row)),
             player.Auras.Values.SelectMany(aura => AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
-                auraRadius: (byte)Math.Clamp(AuraRadius.Of(aura, auraAreaPct, skills, Stats), 1, 255))));
+                auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))));
         PresentAvianPhaseLocked(player);
         PresentCrabLocked(player);
         PresentSelfVulnerabilityLocked(player);

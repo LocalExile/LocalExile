@@ -7,6 +7,8 @@ public sealed record MonsterInfo(string VarietyId, string Name, int Level, GameS
 {
     /// <summary>Retained world identity; zero for callers without a registered object.</summary>
     public uint ObjectId { get; init; }
+    /// <summary>The monster whose summoning skill brought this one, when it is a summoned minion.</summary>
+    public uint? SummonerId { get; init; }
 }
 
 /// <summary>A monster hit applied to a player (<see cref="GameEvents.MonsterHitTaken"/>): <paramref name="Incoming"/> per type
