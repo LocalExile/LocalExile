@@ -567,7 +567,7 @@ public static partial class Game
                 var settings = MergeMonsterModAilments(attack.Ailments, source);
                 double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction()) : 1;
                 GolemHostileAilmentsLocked(player, g, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
-                    settings, (100 - prevented) / 100d, multiplier);
+                    settings, (100 - prevented) / 100d, multiplier, spellHit);
                 if (!attack.Secondary && mitigated.MinTotal > 0)
                 {
                     int Source(uint name) => source.Effects[name];

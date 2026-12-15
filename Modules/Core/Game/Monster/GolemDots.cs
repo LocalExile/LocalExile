@@ -328,7 +328,8 @@ public static partial class Game
 
     static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now,
-        PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier)
+        PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier,
+        bool spellHit = false)
     {
         var target = golem.Monster;
         var effects = source.Effects;
@@ -402,6 +403,7 @@ public static partial class Game
         if (effects[Stat.GlobalPoisonOnHit] != 0 || attack && effects[Stat.BaseAttacksPoison] != 0
             || chaos > 0 && effects[Stat.ChaosDamagePoisons] != 0)
             chance = Math.Max(100, chance);
+        if (spellHit) chance += victim[Stat.SpellHitsAgainstYouInflictPoisonPct];
         int poisonChance = ActorScale.Saturate(chance);
         if (poisonChance <= 0) return;
         double poisonBase = (limits.Allows(DamageType.Physical) ? physical : 0) + chaos;
