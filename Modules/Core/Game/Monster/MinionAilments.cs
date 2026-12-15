@@ -107,6 +107,8 @@ public static partial class Game
                 if (!skills.TryGetValue(effect, out var ignites)) skills.Add(effect, ignites = new());
                 ignites.Enqueue(now);
             }
+            if (attackHit && minion.Monster.Effects[Stat.GainFrenzyChargeIfAttackIgnites] != 0)
+                GrantMinionChargeLocked(player, minion, ChargeType.Frenzy, 1, now);
             int recoverPct = minion.Monster.Effects[Stat.RecoverPctMaximumLifeOnEnemyIgnited];
             if (recoverPct > 0)
                 RecoverMinionLifeLocked(player, minion, (long)minion.Monster.MaxLife * recoverPct / 100);
