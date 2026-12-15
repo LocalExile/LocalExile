@@ -279,6 +279,11 @@ public static partial class Game
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
         MonsterModEffects.FoldArmourAndEvasion(values); // a quiver's "+X to Armour and Evasion Rating" on a clone
+        if (golem.Definition.Kind == "AnimatedGuardian" && !golem.Equipment.ContainsKey(3))
+        {
+            AddStat(Stat.ColdDamagePlusPct, GolemStat(golem.Gear, Stat.ColdDamagePlusPctWhileOffHandIsEmpty));
+            AddStat(Stat.BaseSpellSuppressionChancePct, GolemStat(golem.Gear, Stat.SpellSuppressionChancePctWhileOffHandEmpty));
+        }
         if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } guardian && MonsterOnLowLife(guardian))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
         if (HearsWhispers(golem, now))
