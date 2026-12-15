@@ -21,6 +21,7 @@ static class UniqueBeltsFeature
     const string MagmaBarrierExplodeAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield_explode.ao";
     const string ArcaneBufferBurstAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/arcane_guarded_es_burst.ao";
     const ushort BenevolentAuraBuffRow = 135;    // monster_aura_cannot_die (Benevolent Guardian aura visual)
+    const ushort BenevolentImmunityBuffRow = 1848; // damage_immune_while_owner_lives
     const ushort HinderAuraSourceBuffRow = 1521; // generic_buff_aura (BuffTemplates 382 MonsterModHinderAura)
     const ushort HinderAuraVisualRow = 1725;     // archnemesis_oppressor (aura_oppressor.epk)
     const ushort HinderDebuffRow = 505;          // hinder (applied to enemies in Hinder aura)
@@ -66,7 +67,12 @@ static class UniqueBeltsFeature
     const double TemporalAuraRadius = 32.0;
     const double ManaSiphonInnerRadius = 12.0;
     const double ManaSiphonOuterRadius = 35.0;
+    const int BenevolentPulseRadius = 50;         // ExecuteGEAL row 109
+    const double BenevolentPulseInterval = 6.0;  // GrantedEffectsPerLevel row 70141
+    const double BenevolentImmunitySeconds = 5.0;
 
+    static readonly IReadOnlyDictionary<uint, int> BenevolentImmunityStats =
+        new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
     static readonly IReadOnlyDictionary<uint, int> HinderOnlyStats =
         new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 };
     static readonly IReadOnlyDictionary<uint, int> TemporalOnlyStats =
@@ -115,6 +121,8 @@ static class UniqueBeltsFeature
         public double ArcaneBufferUntil;
         public double NextArcaneBufferBurstAt;
         public double BenevolentUntil;
+        public double NextBenevolentPulseAt;
+        public readonly List<GolemState.Golem> BenevolentRecipients = [];
         public double CyclingUntil;
         public double ChilledTrailUntil;
         public double LightningMirageUntil;
@@ -454,6 +462,9 @@ static class UniqueBeltsFeature
                 UpdateMonsterAuraStats(monster, flags, 0);
             state.AffectedMonsters.Clear();
             state.SiphonCarry.Clear();
+            state.BenevolentRecipients.Clear();
+            state.NextBenevolentPulseAt = 0;
+            global::Game.ClearStolenMagmaBarrier(player);
             return;
         }
         if (!area.Owned && player.Frames.Running)
@@ -474,6 +485,7 @@ static class UniqueBeltsFeature
             state.AppliedRecovery = state.AppliedTemporal = state.AppliedSoulEater = false;
             state.LastConsecratedPulseAt = state.LastShroudWalkerAt = state.LastChilledTrailAt = double.NegativeInfinity;
             state.SiphonCarry.Clear();
+            ClearBenevolentMinions(player, state);
             if (state.AffectedMonsters.Count == 0) return;
             foreach (var (monster, flags) in state.AffectedMonsters)
                 ClearMonsterAura(player, monster, flags);
@@ -746,6 +758,7 @@ static class UniqueBeltsFeature
         }
 
         SyncStolenAuraBuffs(player, state, now);
+        StepBenevolentMinions(player, state, now);
 
         bool recovery = state.RecoveryUntil > now;
         bool temporal = state.TemporalUntil > now;
@@ -827,6 +840,38 @@ static class UniqueBeltsFeature
         }
 
         return statChanged;
+    }
+
+    static void StepBenevolentMinions(Player player, StolenSpecialState state, double now)
+    {
+        bool active = state.BenevolentUntil > now;
+        if (active ? now < state.NextBenevolentPulseAt : state.NextBenevolentPulseAt == 0) return;
+        using var mutation = global::Game.ProjectileMutation(player, advance: false);
+        ClearBenevolentMinions(player, state);
+        if (!active) return;
+        state.NextBenevolentPulseAt = now + BenevolentPulseInterval;
+        double duration = Math.Min(BenevolentImmunitySeconds, state.BenevolentUntil - now);
+        var origin = player.Walk.Position(now);
+        foreach (var minion in player.Golems.All.Values.Concat(player.Summons.Fighters.Values).Concat(player.Reservations.Fighters.Values))
+        {
+            var target = minion.Monster;
+            if (target.Dead || target.Life == 0 || target.Effects[Stat.MonsterAlliesCannotTakeDamagePulseOwner] != 0
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(minion.Id), target)) continue;
+            var at = target.Walk.Position(now);
+            double dx = at.X - origin.X, dy = at.Y - origin.Y;
+            if (dx * dx + dy * dy > BenevolentPulseRadius * BenevolentPulseRadius) continue;
+            global::Game.AddMinionStatBuff(player, minion, state, BenevolentImmunityBuffRow, player.Id,
+                BenevolentImmunityStats, duration);
+            state.BenevolentRecipients.Add(minion);
+        }
+    }
+
+    static void ClearBenevolentMinions(Player player, StolenSpecialState state)
+    {
+        foreach (var minion in state.BenevolentRecipients)
+            global::Game.RemoveMinionStatBuffs(player, minion, state);
+        state.BenevolentRecipients.Clear();
+        state.NextBenevolentPulseAt = 0;
     }
 
     static async Task StepStolenEnemyAuras(Player player, StolenSpecialState state, double now, double dt,
