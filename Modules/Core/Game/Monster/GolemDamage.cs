@@ -254,7 +254,8 @@ public static partial class Game
                 if (recovery >= 1)
                 {
                     g.ShieldPool.Recover((uint)Math.Min(recovery, uint.MaxValue));
-                    if (g.ShieldPool.Full) MinionShieldLeeches.Remove(g);
+                    if (g.ShieldPool.Full && MinionShieldLeeches.TryGetValue(g, out var leech))
+                        TrimFullMinionShieldLeech(g, leech, now);
                     PublishEnergyShieldLocked(player, g);
                 }
             }

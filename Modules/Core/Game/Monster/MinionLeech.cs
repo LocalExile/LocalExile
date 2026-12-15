@@ -86,9 +86,10 @@ public static partial class Game
     }
 
     static void GrantMinionShieldLeech(GolemState.Golem minion, SpawnedMonster target, DamagePacket coefficients,
-        DamagePacket mitigated, int damage, double now)
+        DamagePacket mitigated, int damage, double now, bool attack)
     {
-        if (ReferenceEquals(coefficients, DamagePacket.Empty) || minion.MaximumShield == 0 || minion.ShieldPool.Full
+        if (ReferenceEquals(coefficients, DamagePacket.Empty) || minion.MaximumShield == 0
+            || minion.ShieldPool.Full && !(attack && KeepsMinionAttackShieldLeech(minion))
             || target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
         double amount = MinionLeechAmount(coefficients, mitigated, damage);
         if (amount <= 0) return;
@@ -106,7 +107,17 @@ public static partial class Game
         double recovery = leech.TakeRecovery(now);
         if (!shield.Full && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
             shield.Gain(recovery * Math.Max(0, 1 + effects[Stat.EnergyShieldRecoveryRatePlusPct] / 100d));
-        if (shield.Full || shield.Maximum == 0 || leech.Count == 0) MinionShieldLeeches.Remove(minion);
+        if (shield.Full) TrimFullMinionShieldLeech(minion, leech, now);
+        if (shield.Maximum == 0 || leech.Count == 0) MinionShieldLeeches.Remove(minion);
+    }
+
+    static bool KeepsMinionAttackShieldLeech(GolemState.Golem minion) =>
+        minion.Monster.Effects[Stat.EnergyShieldLeechFromAttacksDoesNotStopOnFullEnergyShield] != 0;
+
+    static void TrimFullMinionShieldLeech(GolemState.Golem minion, LeechRecoveryState leech, double now)
+    {
+        if (KeepsMinionAttackShieldLeech(minion)) leech.ClearNonAttack(now);
+        else leech.Clear(now);
     }
 
     static double MinionLifeLeechCap(Player player, GolemState.Golem minion, double now)
