@@ -225,6 +225,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Server checks cover Fortification expiry and transfer, map Rampage duration, skill-specific modifiers,
+  monster replacement and private object replay. Live checks cover a subset of combat.
+
 - Server checks cover repeat bonuses, projectile contacts, timed recovery, conditional minion buffs and socket-specific
   Abyss jewel effects. Parallel volley launch order still needs a rendered client comparison.
 
