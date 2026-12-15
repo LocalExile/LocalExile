@@ -285,6 +285,7 @@ static class UniqueBeltsFeature
                 case "MonsterModMagmaBarrier":
                     state ??= Specials.GetValue(player, _ => new());
                     state.MagmaBarrierUntil = Math.Max(state.MagmaBarrierUntil, until);
+                    global::Game.GrantStolenMagmaBarrier(player, now);
                     break;
                 case "MonsterModEnergyShieldStunNova":
                     state ??= Specials.GetValue(player, _ => new());
@@ -474,6 +475,7 @@ static class UniqueBeltsFeature
         using (global::Game.ProjectileMutation(player, advance: false))
         {
             state.ClearAllTimers();
+            global::Game.ClearStolenMagmaBarrier(player);
             SyncStolenAuraBuffs(player, state, double.PositiveInfinity);
             state.AppliedRecovery = state.AppliedTemporal = state.AppliedSoulEater = false;
             state.LastConsecratedPulseAt = state.LastShroudWalkerAt = state.LastChilledTrailAt = double.NegativeInfinity;
@@ -570,13 +572,11 @@ static class UniqueBeltsFeature
         SyncSingleBuff(DroughtAuraBuffRow, null, auraSource: true, visual: null,
             state.DroughtUntil, ref state.ShownDroughtUntil);
 
-        // Magma Barrier ("of the Barrier"): attach ArchnemesisBubbleShieldShield (flameblood_volatile_shield.ao) to the
-        // player's root bone without publishing BuffDefinitions 2005 (QuickGuardBuff), which conflicts with player Guard skills
-        // such as Molten Shell.
-        bool magmaActive = state.MagmaBarrierUntil > now;
-        if (magmaActive && state.MagmaBarrierUntil != state.ShownMagmaBarrierUntil)
+        // Show the shield only until the borrowed guard is spent or expires. Row 2005 would collide with skill guards.
+        double magmaUntil = global::Game.StolenMagmaBarrierUntil(player, now);
+        if (magmaUntil > 0 && magmaUntil != state.ShownMagmaBarrierUntil)
         {
-            state.ShownMagmaBarrierUntil = state.MagmaBarrierUntil;
+            state.ShownMagmaBarrierUntil = magmaUntil;
             if (state.MagmaBarrierShieldObject == 0)
             {
                 uint shieldObj = player.TakeObjectId();
@@ -592,7 +592,7 @@ static class UniqueBeltsFeature
                 });
             }
         }
-        else if (!magmaActive && (state.ShownMagmaBarrierUntil > 0 || state.MagmaBarrierShieldObject != 0))
+        else if (magmaUntil == 0 && (state.ShownMagmaBarrierUntil > 0 || state.MagmaBarrierShieldObject != 0))
         {
             state.ShownMagmaBarrierUntil = 0;
             if (state.MagmaBarrierShieldObject is uint oldShield and not 0)
