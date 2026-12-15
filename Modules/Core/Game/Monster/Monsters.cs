@@ -1199,7 +1199,7 @@ public static partial class Game
         var bespokeStates = (player.Layout.Id == Sirus.Area ? Sirus.StartStates(variety) : null)
             ?? DoedreSewers.StartStates(variety) ?? DepravedTrinity.StartStates(variety)
             ?? (player.Layout.Id == "2_6_15" ? BrineKing.StartStates(variety) : brine ? variety.StateMachine?.Set("rock_mode", 1) : null)
-            ?? MavenNucleus.StartStates(variety) ?? MapBeyond.StartStates(variety) ?? AtlasBosses.StartStates(variety) ?? BossKits.StartStates(variety);
+            ?? MavenNucleus.StartStates(variety, player.Layout.Id) ?? MapBeyond.StartStates(variety) ?? AtlasBosses.StartStates(variety) ?? BossKits.StartStates(variety);
         var states = bespokeStates
             ?? (!scripted && shape is null && MonsterControllers.For(variety) is null
                 ? MonsterStates.DefaultVisibleStates(variety, variety.StateMachine)
@@ -1493,7 +1493,14 @@ public static partial class Game
         var here = player.Walk.Position(AreaTime(player));
         var admitted = new List<AreaPopulation.Spawn>(spawns.Count);
         foreach (var spawn in spawns)
+        {
+            if (layout.Id == MavenNucleus.Area && Monsters.Find(spawn.Variety)?.Id == MavenNucleus.Maven)
+            {
+                await MavenArena.Populate(player, level, (spawn.X, spawn.Y));
+                continue;
+            }
             if (!await MapEssences.Imprison(player, spawn)) admitted.Add(spawn);
+        }
         var pantheon = MapPantheonMods(player, admitted, level);
         var mirrored = MapScarabPacks.MirroredMods(player, admitted, level);
         MonsterModSet? ModsOf(AreaPopulation.Spawn s) => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s);
@@ -1536,14 +1543,6 @@ public static partial class Game
                     layout.SpawnX + extra * 4, layout.SpawnY, log: true, alone: false);
             }
         }
-        if (layout.Id == MavenNucleus.Area)
-        {
-            var maven = spawns.Select(s => (V: Monsters.Find(s.Variety.ToString())!, s.X, s.Y))
-                .FirstOrDefault(s => s.V.Id == MavenNucleus.Maven);
-            if (maven.V.Id == MavenNucleus.Maven)
-                await SpawnMavenRing(player, MavenNucleus.Phase1Orbs,
-                    (maven.X, maven.Y), MavenNucleus.Phase1Radius, level);
-        }
         // The league encounters of a new instance (Rogue Exiles, …): their modules place them now, and the instance keeps
         // them with the packs.
         await GameEvents.RunAreaPopulated(new AreaPopulated(player, level, AreaPopulation.PopulationSeed(layout.Hash, player.Seed),
@@ -1555,20 +1554,6 @@ public static partial class Game
             $"; waiting to rise: {MonsterEmerge.Unrisen(player).Count} ({MonsterEmerge.Buried(player).Count} buried)" +
             $"; unique: {string.Join(", ", spawns.Where(s => s.Rarity == MonsterRarity.Unique).Select(s => $"{Monsters.Find(s.Variety.ToString())!.Name} at ({s.X}, {s.Y})").DefaultIfEmpty("none"))}");
         Settled();
-    }
-
-    public static async Task<int> SpawnMavenRing(Player player, IReadOnlyList<string> ids, (int X, int Y) centre, int radius, byte level)
-    {
-        int n = 0;
-        foreach (var (id, x, y) in MavenNucleus.Around(ids, centre, radius))
-        {
-            if (Monsters.Find(id) is not { Supported: true } extra || extra.Id != id) continue;
-            n++;
-            await SpawnMonster(player, extra, level, MonsterRarity.Unique, x, y, log: true, alone: false);
-        }
-        if (n > 0)
-            Console.WriteLine($"[gateway] {player.Connection.Remote} Maven fight extras: {n} around ({centre.X}, {centre.Y})");
-        return n;
     }
 
     public sealed class MonsterAiPlan
@@ -2790,8 +2775,12 @@ public static partial class Game
                 actionBytes = MonsterNativeCombatCues.StartRigClip(id, a.Effect == MonsterNativeCombatCues.BoulderThrow ? 8u : 1u,
                     (float)(MonsterNativeCombatCues.WheelClipSeconds / seconds), from, aim);
             else
+            {
                 actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject ?? 0)
                     : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);
+                if (!walkUp && player.Layout.Id == MavenNucleus.Area)
+                    MavenArena.Of(player)?.RememberCast(m, action, player.Area.Frame, seconds, a.SkillId, seq, aim, aimedObject);
+            }
             if (wheelAttack && MonsterStateMachine.TrySet(player, id, m, MonsterNativeCombatCues.BoulderState, 1, out var boulderState)
                 && boulderState is not null) actionBytes = [.. boulderState, .. actionBytes];
             return stopTeleport is null ? actionBytes : [.. stopTeleport, .. actionBytes];

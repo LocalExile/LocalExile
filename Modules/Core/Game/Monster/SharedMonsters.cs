@@ -474,6 +474,8 @@ public static partial class Game
         area.Objects.Join(player);
         area.Buffs.Join(player);
         area.Stats.Join(player);
+        // A continuing Writ cast needs the actor and ArenaMiddle on the returning client first.
+        MavenArena.Of(player)?.ReplayCast(player);
     }
 
     // The instance's players whose area is not this one: an SSF town's solo worlds share the instance's presence (chat,

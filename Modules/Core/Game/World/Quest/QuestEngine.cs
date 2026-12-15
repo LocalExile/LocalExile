@@ -326,25 +326,18 @@ public static partial class Game
         }
         // A boss that forms once these are all dead (Quests.FormsRule: The Depraved Trinity), at its own boss point.
         await FormQuestBosses(player, m, variety.Id, at);
-        // Device-recipe phases (Maven's Nucleus, Sirus after the throne, Atziri): not quest flags, same spawn path.
-        if (area != Sirus.Area && MapBossFights.Current.FormsAfter(area, variety.Id, id =>
+        // Device-recipe phases (Atziri): not quest flags, same spawn path.
+        if (area is not (Sirus.Area or MavenNucleus.Area) && MapBossFights.Current.FormsAfter(area, variety.Id, id =>
             {
                 return player.Area.Monsters.Values.Any(o => o.Variety?.Id == id && !o.Dead && o.Life > 0);
             }) is { } formedId)
         {
-            bool formed;
-            (int X, int Y) where;
-            formed = player.Area.Monsters.Values.Any(o => o.Variety?.Id == formedId);
-            // Nucleus forms where The Maven fell, not at mapboss2 36 cells east (that looked like the fight had ended).
-            where = formedId == MavenNucleus.Nucleus ? at : player.LaterFormPoints.GetValueOrDefault(formedId, at);
+            bool formed = player.Area.Monsters.Values.Any(o => o.Variety?.Id == formedId);
+            var where = player.LaterFormPoints.GetValueOrDefault(formedId, at);
             if (!formed && Monsters.Find(formedId) is { Supported: true } phaseBoss && phaseBoss.Id == formedId)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} {m.Label} died: {phaseBoss.Name} forms at ({where.X}, {where.Y})");
-                await SpawnMonster(player, phaseBoss, m.Level, MonsterRarity.Unique, where.X, where.Y,
-                    owned: formedId == MavenNucleus.Nucleus ? (_, spawned) => spawned.Aggro = true : null);
-                if (formedId == MavenNucleus.Nucleus)
-                    await SpawnMavenRing(player, MavenNucleus.Phase2Cores, where,
-                        MavenNucleus.Phase2Radius, m.Level);
+                await SpawnMonster(player, phaseBoss, m.Level, MonsterRarity.Unique, where.X, where.Y);
                 if (MapBossFights.StormsWith(formedId) && Monsters.Find(MapBossFights.StormVariety) is { Supported: true } storm
                     && storm.Id == MapBossFights.StormVariety)
                     for (int i = 0; i < MapBossFights.StormCount; i++)
