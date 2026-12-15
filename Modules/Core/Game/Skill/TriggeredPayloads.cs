@@ -62,7 +62,8 @@ public static partial class Game
 
     static Action? PrepareWintryBlastRoute(TriggerPayloadContext ctx)
     {
-        if (ctx.AllowDead) return null;
+        if (ctx.AllowDead || CharacterPlayerStats(ctx.Player).GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0)
+            return null;
         return PrepareTriggeredWintryBlast(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill,
             ctx.PreferredTarget, ctx.Aim, ctx.Current, ctx.BrandedTarget);
     }
@@ -92,7 +93,12 @@ public static partial class Game
         {
             if (!ctx.Current() || player.PlayerLife == 0 || InTown(player)) return;
             double at = AreaTime(player);
-            if (landing != origin) player.Walk.TeleportForSkill(landing.X, landing.Y, at);
+            if (landing != origin)
+            {
+                player.Walk.TeleportForSkill(landing.X, landing.Y, at);
+                ctx.Session.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y,
+                    worldZ: InstanceProtocol.FollowTerrainZ), "triggered Frostblink landing");
+            }
             RecordAcceptedGemUse(player, gem.Effect, landing, manualSkill: ctx.SkillId, triggered: true);
             if (SkillsFor(player).IsTravel(gem.Effect))
             {
@@ -111,7 +117,8 @@ public static partial class Game
     {
         var player = ctx.Player;
         var gem = ctx.Gem;
-        if (ctx.AllowDead) return null;
+        if (ctx.AllowDead || CharacterPlayerStats(player).GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0)
+            return null;
         double now = ProjectileWorldTime(player);
         var origin = player.Walk.Position(now);
         var targetAim = ctx.Aim;
@@ -193,7 +200,7 @@ public static partial class Game
         double now = AreaTime(player);
         if (effect == PlagueBearerEffect)
         {
-            if (!CanUsePlagueBearerLocked(player, automated: true)) return null;
+            if (!CanUsePlagueBearerReadOnly(player, automated: true)) return null;
             return () => { if (ctx.Current()) TogglePlagueBearerLocked(player, ctx.SkillId, AreaTime(player), automated: true); };
         }
         if (effect == WitheringStepEffect)
@@ -219,9 +226,9 @@ public static partial class Game
         }
         if (effect == BerserkEffect)
         {
-            if (!CanStartBerserkLocked(player, ctx.SkillId, gem.Effect)) return null;
+            if (!CanStartBerserkReadOnly(player, ctx.SkillId, gem.Effect)) return null;
             if (ctx.Family == TriggerSourceFamily.Automation)
-                return () => { if (ctx.Current()) StartBerserkLocked(player, ctx.SkillId, now); };
+                return () => { if (ctx.Current()) StartBerserkLocked(player, ctx.SkillId, AreaTime(player)); };
             return () => ctx.Session.Enqueue(async () =>
             {
                 if (ctx.Current()) await CastSelfBuff(player, ctx.SkillId, gem.Effect);
@@ -230,7 +237,7 @@ public static partial class Game
         if (effect == CorruptingFeverEffect)
         {
             if (ctx.Family == TriggerSourceFamily.Automation)
-                return () => { if (ctx.Current()) StartCorruptingFeverLocked(player, ctx.SkillId, now); };
+                return () => { if (ctx.Current()) StartCorruptingFeverLocked(player, ctx.SkillId, AreaTime(player)); };
             return () => ctx.Session.Enqueue(async () =>
             {
                 if (ctx.Current()) await CastSelfBuff(player, ctx.SkillId, gem.Effect);
@@ -264,9 +271,8 @@ public static partial class Game
 
     static Action? PrepareMineDetonationRoute(TriggerPayloadContext ctx)
     {
-        double now = AreaTime(ctx.Player);
-        if (!CanDetonateMineForTrigger(ctx.Player, ctx.Aim, now)) return null;
-        return () => { if (ctx.Current()) DetonateMinesLocked(ctx.Player, now, ctx.Aim); };
+        if (!CanDetonateMineForTrigger(ctx.Player, ctx.Aim, AreaTime(ctx.Player))) return null;
+        return () => { if (ctx.Current()) DetonateMinesLocked(ctx.Player, AreaTime(ctx.Player), ctx.Aim); };
     }
 
     static Action? PrepareBrandRecallRoute(TriggerPayloadContext ctx)
