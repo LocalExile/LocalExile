@@ -29,6 +29,11 @@ public static class GatewayProjectileModifiers
         bool arrowSkill = arrows && attack && get(Stat.MainHandWeaponType) == WeaponTypeStats.Bow
             && get(Stat.SkillCanFireArrows) != 0;
         long rawPierce = (long)get(Stat.ProjectileNumberOfTargetsToPierce) + get(Stat.ProjectileBaseNumberOfTargetsToPierce);
+        rawPierce += get(Stat.ProjectilesPierce1AdditionalTargetPer10StatValue) / 10
+            + get(Stat.ProjectilesPierce1AdditionalTargetPer15StatValue) / 15;
+        // The doubled talisman implicit rounds down before doubling its pierce count.
+        int talisman = get(Stat.TalismanImplicitProjectilesPierce1AdditionalTargetPer10);
+        if (talisman > 0) rawPierce += talisman >= 50 ? talisman / 20 * 2 : talisman / 10;
         if (get(Stat.QuiverProjectilesPierce1AdditionalTarget) != 0) rawPierce += 1;
         if (get(Stat.QuiverProjectilesPierce2AdditionalTargets) != 0) rawPierce += 2;
         if (arrowSkill)

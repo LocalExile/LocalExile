@@ -1635,7 +1635,8 @@ public static partial class Game
         // The mod grants an unqualified final stat. Keep the two active hands separate until multiplication.
         if (sources.ContainsKey(Stat.WeaponTreeDamagePlusPctFinal)
             || sources.ContainsKey(Stat.WeaponTreeCastSpeedPlusPctFinal)
-            || sources.ContainsKey(Stat.WeaponTreeMaximumManaPlusPctFinal))
+            || sources.ContainsKey(Stat.WeaponTreeMaximumManaPlusPctFinal)
+            || sources.ContainsKey(Stat.SpectralThrowAnSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinal))
         {
             foreach (var (row, equipped) in equipment)
             {
@@ -1650,6 +1651,9 @@ public static partial class Game
                 Assign(Stat.WeaponTreeDamagePlusPctFinal, Stat.WeaponTreeDamagePlusPctFinalInMainHand, Stat.WeaponTreeDamagePlusPctFinalInOffHand);
                 Assign(Stat.WeaponTreeCastSpeedPlusPctFinal, Stat.WeaponTreeCastSpeedPlusPctFinalInMainHand, Stat.WeaponTreeCastSpeedPlusPctFinalInOffHand);
                 Assign(Stat.WeaponTreeMaximumManaPlusPctFinal, Stat.WeaponTreeMaximumManaPlusPctFinalInMainHand, Stat.WeaponTreeMaximumManaPlusPctFinalInOffHand);
+                Assign(Stat.SpectralThrowAnSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinal,
+                    Stat.SpectralThrowAndSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinalFromMainHand,
+                    Stat.SpectralThrowAndSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand);
             }
         }
         // Ring-slot stats apply only from the ring in their slot. Stats.dat marks some global (their unqualified sum

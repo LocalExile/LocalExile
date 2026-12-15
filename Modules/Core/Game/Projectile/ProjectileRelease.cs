@@ -644,8 +644,15 @@ public static partial class Game
             ? local?.GetValueOrDefault(Stat.AttacksNumOfAdditionalChainsWhenInMainHand) ?? 0 : 0;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
         int offHandProjectiles = OffHandProjectiles(swingHand, local);
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        bool offHandVariation = swingHand == AttackHand.Off
+            && (IsSpectralHelix(effect) || effect == "SpectralHelixAltX"
+                || GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
+                || GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effect));
         int Get(uint k) => k switch
         {
+            Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal when offHandVariation =>
+                merged.GetValueOrDefault(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand),
             Stat.AttacksNumberOfAdditionalProjectiles => ActorScale.Saturate((long)merged.GetValueOrDefault(k) + offHandProjectiles),
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Saturate(
@@ -654,7 +661,6 @@ public static partial class Game
         };
         int Player(uint k) => playerStats.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
-        string? effect = SkillsFor(player).EffectId(gem.Effect);
         var definition = ResolveProjectileDefinition(gem.Effect)
             ?? (ArrowRain(effect) || effect == VaalRainOfArrowsEffect ? GroundArrow : null)
             ?? throw new InvalidOperationException("No projectile definition at release.");
