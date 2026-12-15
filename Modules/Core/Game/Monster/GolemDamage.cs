@@ -325,6 +325,7 @@ public static partial class Game
         double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
             + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now)
             + (actorSource && !reflectedPhysical ? DamageTakenFromMonster(source, effects.Stats) : 0);
+        if (g.MaximumShield > 0 && g.ShieldPool.Full) increasedTaken += effects[Stat.DamageTakenPlusPctWhileEsFull];
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
