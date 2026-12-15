@@ -737,7 +737,8 @@ public static partial class Game
                 if (bonusArea != 0)
                     groundStats[SkillArea.Increase] = groundStats.GetValueOrDefault(SkillArea.Increase) + bonusArea;
                 int groundRadius = SkillArea.Radius(16, key => groundStats.GetValueOrDefault(key), spell: true);
-                var ground = CreateOwnConsecratedGroundLocked(player, place, groundRadius, now + seconds, playerStats);
+                var ground = CreateOwnConsecratedGroundLocked(player, place, groundRadius, now + seconds, playerStats,
+                    groundStats.GetValueOrDefault(Stat.FlameTotemConsecratedGroundEnemyDamageTakenPlusPct));
                 player.FlaskGrounds.Add(ground with
                 {
                     SourceAlive = placed.Alive,
