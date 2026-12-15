@@ -174,16 +174,41 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         if (p.Closed || p.LeavingArea || p.Instance != instance) return;
 
         // If any pre-reserved companion failed admission, resync the live crew before binding controls.
+        bool afterCreates = plan is not null;
         var liveCrew = roster is null ? [] : Crew(p, roster, reserve: false);
         if (liveCrew.Length != announcedCrew.Length || !liveCrew.Select(c => c.EntityId).SequenceEqual(announcedCrew.Select(c => c.EntityId)))
-            await PlayerOf(p).Send(InstanceHeist.ContractCrew(contractRules, liveCrew), $"Heist crew resync ({liveCrew.Length})");
+            await SendPostCreate(p, instance, afterCreates, InstanceHeist.ContractCrew(contractRules, liveCrew), $"Heist crew resync ({liveCrew.Length})");
         await HeistContractTracker.Refresh(p, run);
         if (p.Closed || p.LeavingArea || p.Instance != instance) return;
-        await PlayerOf(p).Send(InstanceHeist.ContractActor(contractRules, p.Id), "Heist job controls");
-        await missions.OnPlayerEntered(p);
+        await SendPostCreate(p, instance, afterCreates, InstanceHeist.ContractActor(contractRules, p.Id), "Heist job controls");
+        await missions.OnPlayerEntered(p, afterCreates);
         if (plan is not null) await HeistTrinket.Show(p, plan);
         else if (!await HeistExtraction.Collect(p, run))
             await PlayerOf(p).Tell("Make room in your inventory, then use the exit portal to collect your reward.");
+    }
+
+    // Wing entry runs inside an area frame where doors/chests/guards queue into AreaDelta with WorldOrder.Last.
+    // Route post-create control packets through the same frame tail so they never overtake queued 0x02bb creates.
+    internal static Task SendPostCreate(Player p, InstanceState instance, bool afterCreates, byte[] bytes, string log)
+    {
+        if (afterCreates && p.Connection.WorldOutput.Started)
+        {
+            if (p.Area.Owned)
+            {
+                p.Area.Delta.Add(new(0, bytes, log, WorldOrder.Last, AreaDelta.Kind.Message, Only: p));
+                return Task.CompletedTask;
+            }
+            if (p.Area.Driven)
+            {
+                p.Area.Defer(area =>
+                {
+                    if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance))
+                        area.Delta.Add(new(0, bytes, log, WorldOrder.Last, AreaDelta.Kind.Message, Only: p));
+                });
+                return Task.CompletedTask;
+            }
+        }
+        return PlayerOf(p).Send(bytes, log);
     }
 
     static InstanceHeist.Companion[] Crew(Player p, HeistContractPlan plan, bool reserve = false) =>

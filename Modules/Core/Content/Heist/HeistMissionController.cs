@@ -135,24 +135,29 @@ public sealed class HeistMissionController
         }
     }
 
-    static Task Timer(Player player, int seconds)
+    static Task Timer(Player player, int seconds, bool afterCreates = false)
     {
         var type = InstanceTimers.MissionTimerType.Heist;
-        return PlayerOf(player).Send(seconds > 0 ? InstanceTimers.MissionTimer(type, (uint)seconds)
-            : InstanceTimers.HideMissionTimer(type), $"0x0163 Heist lockdown {seconds}s");
+        byte[] packet = seconds > 0 ? InstanceTimers.MissionTimer(type, (uint)seconds)
+            : InstanceTimers.HideMissionTimer(type);
+        string log = $"0x0163 Heist lockdown {seconds}s";
+        return afterCreates ? HeistWingEncounter.SendPostCreate(player, player.Instance, true, packet, log)
+            : PlayerOf(player).Send(packet, log);
     }
 
-    public async Task OnPlayerEntered(Player p)
+    public Task OnPlayerEntered(Player p) => OnPlayerEntered(p, afterCreates: false);
+
+    internal async Task OnPlayerEntered(Player p, bool afterCreates)
     {
         var plan = HeistTrip.WingAt(p);
         var state = plan is null ? null : For(p, plan);
         float alert = state?.AlertLevel ?? 0;
         await HeistAlertModifiers.Apply(p, plan, state);
-        await PlayerOf(p).Send(InstanceHeist.AlertLevel(alert),
+        await HeistWingEncounter.SendPostCreate(p, p.Instance, afterCreates, InstanceHeist.AlertLevel(alert),
             $"0x0164 Heist alert level {alert:0.00} (wing {plan?.WingIndex.ToString() ?? "entrance"})");
         // A zero-duration Heist timer tells the HUD to show “Escape the Facility”.
         if (state is { LockdownActive: true } or { LockdownFinished: true })
-            await Timer(p, state.LastSentTimerSeconds);
+            await Timer(p, state.LastSentTimerSeconds, afterCreates);
     }
 
     internal async Task RaiseAlert(Player player, HeistContractPlan plan, float delta, bool target = false)

@@ -517,6 +517,13 @@ static partial class HeistWingGuards
     // component use the ordinary monster minimap stat.
     static bool NativeScout(Guard guard) => guard.Icon > 0 && guard.Type.StateMachine?.IndexOf("heist_scouted") >= 0;
 
+    // HeistFactionBaseRobot sets create_state_bot_buff_2 to attach SkitterbotAttached.ao onto skitter_attachment.
+    // RobotSkitterbot (the skitterbot itself, state skitterbot=1) and RobotSpider have no skitter_attachment socket.
+    static bool SupportsBotBuff(MonsterCatalog.Variety type) =>
+        type.StateMachine is { } sm && sm.IndexOf("bot_buff") >= 0
+        && sm.IndexOf("skitterbot") < 0
+        && !type.Id.EndsWith("/RobotSpider", StringComparison.OrdinalIgnoreCase);
+
     static MonsterCatalog.Variety Initial(Guard guard, bool reinforcement)
     {
         var type = guard.Type;
@@ -526,7 +533,10 @@ static partial class HeistWingGuards
         // The caster's spawned hook lights up a reinforcement on creation.
         // A posted caster instead toggles the effect when it enters combat.
         if (reinforcement)
-            state = state.Set("spawned", 1).Set("heist_alert", 1).Set("fight", 2).Set("bot_buff", 2);
+        {
+            state = state.Set("spawned", 1).Set("heist_alert", 1).Set("fight", 2);
+            if (SupportsBotBuff(type)) state = state.Set("bot_buff", 2);
+        }
         return ReferenceEquals(state, type.StateMachine) ? type : type with { StateMachine = state };
     }
 
@@ -552,8 +562,9 @@ static partial class HeistWingGuards
             if (instance != player.Instance || player.LeavingArea || player.Closed) return;
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.States is not { } state
                 || state.TryGet("spawned", out int spawned) && spawned == 1) continue;
-            await SetMonsterStateAsync(player, id, m, [("heist_alert", 1), ("fight", 2), ("patrolling", 0),
-                ("bot_buff", 2), ("alert_visuals", Caster(guard.Type.Row) ? 1 : 0)]);
+            await SetMonsterStateAsync(player, id, m, SupportsBotBuff(guard.Type)
+                ? [("heist_alert", 1), ("fight", 2), ("patrolling", 0), ("bot_buff", 2), ("alert_visuals", Caster(guard.Type.Row) ? 1 : 0)]
+                : [("heist_alert", 1), ("fight", 2), ("patrolling", 0), ("alert_visuals", Caster(guard.Type.Row) ? 1 : 0)]);
         }
         duty.Alerted = duty.Posted;
     }
