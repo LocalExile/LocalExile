@@ -1967,7 +1967,7 @@ public static partial class Game
                     double trapTakenFactor = takenFactor * unhingedFinal;
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
-                    double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
+                    double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now, RecoveryStat(Stat.BaseDamageTakenPlusPct)))
                         * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
                     burnCarry += burnStep;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
