@@ -123,6 +123,8 @@ public static partial class Game
                 if (pools.Fatal) GolemDieLocked(player, fighter, committed, emitLife: false);
                 else TrackMinionRadiantFaith(player, fighter);
             });
+        if (kind == "Purity" && fighter.Id != 0 && GolemCurrent(player, fighter))
+            await UseParentFlasksOnSummon(player, fighter);
     }
 
     static int ReservationFighterLimit(string kind, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats) => kind switch
