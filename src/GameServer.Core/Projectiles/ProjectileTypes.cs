@@ -254,6 +254,7 @@ public sealed record ProjectileProfile(string Id)
     /// <summary>"X% chance for an additional Projectile when Forking" (Greater Fork): the extra child flies straight
     /// ahead between the fork's two.</summary>
     public int ForkExtraProjectileChancePercent { get; init; }
+    public Func<ProjectileEntity, int>? ForkExtraProjectileRoll { get; init; }
     public Func<ProjectileEntity, ProjectileVector>? CoincidentReturnOffset { get; init; }
     public int Chain { get; init; }
     public int Split { get; init; }

@@ -4,6 +4,13 @@ using GameServer.Core.Projectiles;
 /// <summary>Binds resolved stats to source-neutral projectile profiles and their child stages.</summary>
 public static class GatewayProjectileModifiers
 {
+    static int NativeForkRoll(ProjectileEntity source)
+    {
+        var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(2 + source.ContinuationIndex),
+            source.Use.Owner.Id, source.Use.RepeatsLeft, 0, 0, 0, 0]);
+        return random.Uniform(0, 99);
+    }
+
     static ProjectileVector NativeCoincidentReturnOffset(ProjectileEntity source)
     {
         var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(2 + source.ContinuationIndex),
@@ -131,6 +138,7 @@ public static class GatewayProjectileModifiers
             SplitRange = target.SplitRange ?? target.ChainRange,
             ChainRange = target.ChainRange * chainRangeFactor,
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
+            ForkExtraProjectileRoll = target.ForkExtraProjectileChancePercent > 0 ? NativeForkRoll : null,
             CoincidentReturnOffset = NativeCoincidentReturnOffset,
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
             Pierce = target.CannotPierce ? 0 : target.Pierce,

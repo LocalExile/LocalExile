@@ -946,7 +946,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         var profile = p.Profile;
         p.Fork--;
         // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
-        if (profile.ForkExtraProjectileChancePercent > 0 && p.Random.Next(100) < profile.ForkExtraProjectileChancePercent)
+        if (profile.ForkExtraProjectileChancePercent > 0 && (profile.ForkExtraProjectileChancePercent >= 100
+            || (profile.ForkExtraProjectileRoll?.Invoke(p) ?? p.Random.Next(100)) < profile.ForkExtraProjectileChancePercent))
             ContinueChild(p, axis);
         ContinueChild(p, axis.Rotate(profile.ForkAngleRadians));
         ContinueChild(p, axis.Rotate(-profile.ForkAngleRadians));
