@@ -215,7 +215,8 @@ public static partial class Game
         if (!attack.Spell && !attack.Secondary && !unwavering)
         {
             int evasion = GolemEvasion(m.Level, MonsterOnLowLife(m), key => effects[key]);
-            int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
+            int accuracy = MonsterBlindRating(player, attacker, source,
+                source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
         }
         var link = ActiveMinionLink(player, g, now);
