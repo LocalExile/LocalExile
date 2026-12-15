@@ -1083,8 +1083,11 @@ public static partial class Game
             if (placed.Trap || placed.Mine)
             {
                 var stats = CharacterPlayerStats(player);
+                int mineCount = placed.Mine ? PlacedSkillCount(player, supported, mine: true) : 0;
+                if (mineCount > 1)
+                    mineCount = ReservableMineCount(player, skill, supported, mineCount, PlacedSkillLimit(player, supported, mine: true));
                 return PlacedThrowActionSeconds(player, supported.Effect,
-                    n => GolemStat(supported.Stats, n) + GolemStat(stats, n), placed.Mine);
+                    n => GolemStat(supported.Stats, n) + GolemStat(stats, n), placed.Mine, mineCount);
             }
             if (IsTotemSkill(player, skill))
                 return Math.Max(TickSeconds, TotemPlacementSeconds(player, skill, gem.Effect));

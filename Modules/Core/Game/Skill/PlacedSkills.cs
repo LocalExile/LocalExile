@@ -354,14 +354,18 @@ public static partial class Game
             : Quantities.OfDouble("placed_throw_seconds", code, s_placedThrowSecondsInputs, [baseSeconds, speed]);
     }
 
-    static double PlacedThrowActionSeconds(Player player, int effect, Func<uint, int> get, bool mine)
+    // Each additional mine repeats a tenth of the original throw clip.
+    const double ExtraMineThrowFraction = .1;
+    static double MineThrowTimeMultiplier(int mines) => 1 + ExtraMineThrowFraction * Math.Max(0, mines - 1);
+
+    static double PlacedThrowActionSeconds(Player player, int effect, Func<uint, int> get, bool mine, int mineCount)
     {
         double duration = PlacedThrowSeconds(get, mine, ChargesOf(player).Effective(ChargeType.Frenzy),
             PlacedWeaponThrowSpeed(player, get, mine));
         int barrage = get(Stat.SupportBarrageTrapAndMineThrowingTimePlusPctFinalPerProjectileFired);
         if (barrage > 0)
             duration *= 1 + (double)barrage * BarrageTimingProjectileCount(effect, get) / 100;
-        return Math.Max(TickSeconds, duration / PlayerActionFactor(player));
+        return Math.Max(TickSeconds, duration * MineThrowTimeMultiplier(mineCount) / PlayerActionFactor(player));
     }
 
     static int PlacedThrowIncrease(Func<uint, int> get, bool mine, int frenzyCharges, int weaponSpeed)
@@ -619,7 +623,7 @@ public static partial class Game
                 admittedMines = ReservableMineCount(player, admission.Skill, gem, count, PlacedSkillLimit(player, gem, true));
                 if (admittedMines == 0) return false;
             }
-            seconds = PlacedThrowActionSeconds(player, gem.Effect, Get, admission.Mine);
+            seconds = PlacedThrowActionSeconds(player, gem.Effect, Get, admission.Mine, admittedMines);
         }
         double started = AreaTime(player);
         double contact = seconds * PlacedThrowContactFraction(player);
