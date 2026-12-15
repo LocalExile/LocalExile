@@ -164,7 +164,7 @@ public static class MemoryTears
     }
 
     // The tear belongs to the area. SpawnNpc gives each player a private speaker and dialogue.
-    enum WildPhase { Idle, Siphoning, Coordinates, Dismissed }
+    enum WildPhase { Idle, Intro, Siphoning, Coordinates, Dismissed }
     sealed class WildEagon(uint id, byte component, TearInstanceState tear, int x, int y)
     {
         public readonly uint Id = id;
@@ -861,10 +861,12 @@ public static class MemoryTears
                 && global::Game.Npcs.Find(EagonWildPath) is { Supported: true, Components: { } components } npc
                 && components.ToList().IndexOf("StateMachine") is int index and >= 0)
             {
-                uint id = await global::Game.SpawnNpc(player, npc with { StateMachine = WildStates(WildPhase.Idle) }, ex, ey, 0f);
-                var speaker = new WildEagon(id, (byte)index, state, ex, ey);
+                var initial = state.TearUsed ? WildPhase.Coordinates
+                    : NeedsIntro(player, state) ? WildPhase.Intro
+                    : WildPhase.Idle;
+                uint id = await global::Game.SpawnNpc(player, npc with { StateMachine = WildStates(initial) }, ex, ey, 0f);
+                var speaker = new WildEagon(id, (byte)index, state, ex, ey) { Phase = initial };
                 Speakers.AddOrUpdate(player, speaker);
-                if (state.TearUsed) await SetWildPhase(player, speaker, WildPhase.Coordinates);
             }
             if (state.TearObjectId != 0) return;
 
@@ -892,15 +894,25 @@ public static class MemoryTears
         finally { state.Gate.Release(); }
     }
 
+    // BeginMemoryLineObject.ot requires EagonMemoryQuestStartSeen (1494) before the first tear label is clickable.
+    // Keep Eagon targetable (011) on first encounter until NPCTalk 3670/3671 grants 1494.
+    static bool NeedsIntro(Player player, TearInstanceState tear) => tear.Stage == 1
+        && !tear.TearUsed
+        && !player.Character.LeagueQuestFlags.Contains(LqfEagonMemoryQuestStartSeen);
+
     static bool NeedsCoordinates(Player player, TearInstanceState tear) => tear.Stage == 1
         && player.Character.LeagueQuestFlags.Contains(LqfMemoryTearUsed)
         && !player.Character.LeagueQuestFlags.Contains(LqfEagonHideoutUnlocked);
 
     static StateMachineData WildStates(WildPhase phase) => new(
-        [phase == WildPhase.Idle ? 0 : 1, phase == WildPhase.Dismissed ? 0 : 1, phase == WildPhase.Coordinates ? 1 : 0],
+        [
+            phase is WildPhase.Idle or WildPhase.Intro ? 0 : 1,
+            phase == WildPhase.Dismissed ? 0 : 1,
+            phase is WildPhase.Intro or WildPhase.Coordinates ? 1 : 0,
+        ],
         0, ["siphon", "activated", "targetable"]);
 
-    static async Task SetWildPhase(Player player, WildEagon speaker, WildPhase phase)
+    static async Task SetWildPhase(Player player, WildEagon speaker, WildPhase phase, bool playApproachVoice = true)
     {
         if (speaker.Phase == phase || speaker.Phase == WildPhase.Dismissed) return;
         speaker.Phase = phase;
@@ -915,6 +927,7 @@ public static class MemoryTears
         if (phase != WildPhase.Siphoning) return;
         if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
             await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
+        if (!playApproachVoice) return;
         string line = speaker.Tear.Stage == 1 ? "EagonWildApproachTear" : "EagonApproachTear_Random";
         await VoiceLines.Play(PlayerOf(player), EagonWildPath, line, speaker.Id);
     }
@@ -924,8 +937,24 @@ public static class MemoryTears
         if (!Speakers.TryGetValue(player, out var speaker) || speaker.Phase is WildPhase.Coordinates or WildPhase.Dismissed
             || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var tear = speaker.Tear;
-        if (!tear.TearUsed && (speaker.Phase != WildPhase.Idle
-            || global::Game.Dist(player.Walk.Position(AreaTime(player)), speaker.Cell) > 15)) return;
+        if (!tear.TearUsed)
+        {
+            if (speaker.Phase == WildPhase.Intro)
+            {
+                if (player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted)
+                    || global::Game.Dist(player.Walk.Position(AreaTime(player)), speaker.Cell) > 15) return;
+                if (!tear.Gate.Wait(0)) return;
+                try
+                {
+                    if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
+                        await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
+                }
+                finally { tear.Gate.Release(); }
+                return;
+            }
+            if (speaker.Phase != WildPhase.Idle
+                || global::Game.Dist(player.Walk.Position(AreaTime(player)), speaker.Cell) > 15) return;
+        }
         if (!tear.Gate.Wait(0)) return;
         try
         {
@@ -1085,6 +1114,15 @@ public static class MemoryTears
         {
             var missing = talk.HeardLeagueFlags.Where(f => f > 1 && !player.Character.LeagueQuestFlags.Contains(f)).ToList();
             if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
+        }
+        // EagonWild NPCTalk 3670/3671 ("Introduction" / "Zana's Memories"): 3671 grants LQF 1494 (making the first
+        // tear label clickable) and its own Script plays EagonWildApproachTear; shift Eagon to Siphoning without repeating it.
+        if (talk.Row is 3670 or 3671)
+        {
+            if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
+                await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
+            if (talk.Row == 3671 && Speakers.TryGetValue(player, out var introSpeaker) && introSpeaker.Phase == WildPhase.Intro)
+                await SetWildPhase(player, introSpeaker, WildPhase.Siphoning, playApproachVoice: false);
         }
         // EagonWild NPCTalk 3672 ("Thread Coordinates"): unlocks EagonHideout (LQF 1492) and ensures Chain 1 exists.
         if (talk.Row == 3672)
