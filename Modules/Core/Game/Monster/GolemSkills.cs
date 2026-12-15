@@ -476,8 +476,7 @@ public static partial class Game
         }
         if (values.GetValueOrDefault(Stat.MovementVelocityPlus1PctPerXEvasionRating) is > 0 and var evasionStep)
             AddStat(Stat.BaseMovementVelocityPlusPct, Math.Min(75,
-                GolemEvasion(golem.Monster?.Level ?? spawnLevel, golem.Monster is { } body && MonsterOnLowLife(body),
-                    values.GetValueOrDefault) / evasionStep));
+                GolemEvasion(golem.Monster?.Level ?? spawnLevel, golem.Monster, values.GetValueOrDefault, at) / evasionStep));
         if (values.GetValueOrDefault(Stat.MinionsHaveNoArmourOrEnergyShield) != 0)
             values.Remove(Stat.BasePhysicalDamageReductionRating);
         if (!golem.Definition.IsGolem)

@@ -220,7 +220,7 @@ public static partial class Game
             && attack.Projectile is null;
         if (!attack.Spell && !attack.Secondary && !unwavering)
         {
-            int evasion = GolemEvasion(m.Level, MonsterOnLowLife(m), key => effects[key]);
+            int evasion = GolemEvasion(m.Level, m, key => effects[key], now);
             if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
             int accuracy = MonsterBlindRating(player, attacker, source,
                 source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
@@ -652,12 +652,18 @@ public static partial class Game
         };
     }
 
-    static int GolemEvasion(int level, bool onLowLife, Func<uint, int> get)
+    static int GolemEvasion(int level, SpawnedMonster? monster, Func<uint, int> get, double now)
     {
-        int lowLife = onLowLife ? get(Stat.EvasionRatingPlusPctWhenOnLowLife) : 0;
+        int coldOvercap = 0;
+        if (monster is not null && get(Stat.EvasionRatingIncreasedByOvercappedColdResistance) != 0)
+        {
+            var cold = MonsterHitResistance(monster, DamageType.Cold, default, now);
+            coldOvercap = DamageModel.Overcap(cold.Value, cold.Maximum + get(Stat.BaseMaximumColdDamageResistancePct));
+        }
+        int lowLife = monster is not null && MonsterOnLowLife(monster) ? get(Stat.EvasionRatingPlusPctWhenOnLowLife) : 0;
         int onslaught = get(Stat.CurrentlyHasOnslaught) != 0 ? get(Stat.EvasionRatingPlusPctWhileOnslaughtIsActive) : 0;
         int basis = (Monsters.BaseEvasion(level) ?? 0) + get(Stat.BaseEvasionRating);
-        double scaled = Math.Round(basis * (1 + (get(Stat.EvasionRatingPlusPct) + (double)lowLife + onslaught) / 100));
+        double scaled = Math.Round(basis * (1 + (get(Stat.EvasionRatingPlusPct) + (double)lowLife + onslaught + coldOvercap) / 100));
         return (int)Math.Max(0, scaled * (1 + get(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0));
     }
 
