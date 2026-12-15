@@ -140,6 +140,7 @@ public static class GatewayProjectileModifiers
         p = ContinuationControls(ProjectileParameters.Resolve(p with
         {
             ZigZags = Math.Max(p.ZigZags, zigZags),
+            AngleByAimDistanceDegrees = get(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct),
             SpeedVariationPercent = Math.Clamp(get(Stat.ProjectileSpeedVariationPlusPct)
                 + get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99)
         }, modifiers));

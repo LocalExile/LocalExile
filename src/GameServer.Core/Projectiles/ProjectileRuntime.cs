@@ -78,6 +78,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         var random = use.Profile.RandomSpread ? new Random(unchecked(use.Seed * 397 ^ (int)useId)) : null;
         var speedRandom = use.ProjectileSpeeds is null && use.Profile.SpeedVariationPercent > 0
             ? new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x4e79da25)) : null;
+        var distanceAngleRandom = use.Profile.AngleByAimDistanceDegrees != 0
+            ? new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x21ae)) : null;
         int count = use.Profile.Count;
         double spread = use.Profile.SpreadRadians;
         if (spread is > 0 and < Math.PI && use.Profile.AimSpreadDistance > 0)
@@ -95,6 +97,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             double angle = use.Profile.NativeVolley is { } volley ? volley.Angle(slot, groupCount, ray.Length)
                 : random is not null ? spread * (random.NextDouble() - .5) : groupCount <= 1 ? 0 : spread *
                 (slot / (double)((use.Profile.CircularSpread ?? spread >= Math.Tau) ? groupCount : groupCount - 1) - .5);
+            if (distanceAngleRandom is not null && ray.Length > .0092)
+            {
+                double width = Math.Max(5, use.Profile.AngleByAimDistanceDegrees * (100 - ray.Length) / 100);
+                int samples = distanceAngleRandom.Next(1, 4);
+                double sum = 0;
+                for (int sample = 0; sample < samples; sample++)
+                    sum += distanceAngleRandom.NextDouble() - .5;
+                angle += sum / samples * width * Math.PI / 180;
+            }
             var direction = forward.Rotate(angle);
             long group = independentSeries && i > 0 ? ++sequence : emission;
             var projectileUse = use.ProjectilePayloads is { } snapshots

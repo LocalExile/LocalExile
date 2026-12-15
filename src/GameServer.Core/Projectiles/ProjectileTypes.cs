@@ -229,6 +229,7 @@ public sealed record ProjectileProfile(string Id)
     public ProjectileTerrainSteps? TerrainSteps { get; init; }
     /// <summary>Symmetric speed variation sampled for each initial launch with no explicit speed.</summary>
     public int SpeedVariationPercent { get; init; }
+    public int AngleByAimDistanceDegrees { get; init; }
     public long Lifetime { get; init; } = 1200000;
     public long SequentialDelay { get; init; }
     public bool ShareSequentialHits { get; init; }
