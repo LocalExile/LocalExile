@@ -7,19 +7,19 @@ public static partial class Game
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
         IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
         SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
-        Penetration.PerType penetration, Random random, out int damage)
+        Penetration.PerType penetration, Random random, out int damage, bool secondary = false)
     {
         bool twice = false;
-        bool critical = CanCritTarget(target, stats, now)
+        bool critical = !secondary && CanCritTarget(target, stats, now)
             && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
                 gem.Stats, attack, criticalRoll, stats);
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
         (damage, _, var resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,
-            PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random);
+            PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random, trapOrMine: false, spell: !attack && !secondary);
         if (critical)
             damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
                 CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats), twice));
-        int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
+        int chaos = MonsterHitChaosDamage(target, resisted, !attack && !secondary, now, damage, takenRules);
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
             critical: critical, breakdown: resisted);
         if (hit is { Life: > 0 })
@@ -374,6 +374,8 @@ public static partial class Game
         if (extraChaosMax > 0)
             basePacket = basePacket.Add(DamageType.Chaos, new(extraChaosMin, extraChaosMax));
 
+        // Death Walk is a spell trigger, but its native corpse-life hit is secondary damage.
+        bool spellDamage = effectId != DeathWalkEffect;
         if (!basePacket.IsZero)
         {
             int radius = SkillRadius(player, baseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
@@ -383,14 +385,14 @@ public static partial class Game
                 .Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
             var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types);
+                spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage);
             if (!packet.IsZero)
             {
                 var rng = AreaRng(player);
-                var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
+                var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: spellDamage,
                     elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
                 var mods = HitResistMods(playerStats, gem.Stats);
-                var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
+                var penetration = Penetration.Of(playerStats, Stats, spellDamage, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
@@ -403,7 +405,7 @@ public static partial class Game
                         || !MonsterPresent(player, id, monster))
                         continue;
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
-                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                        baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage, secondary: !spellDamage) is not { } accepted)
                         continue;
                     if (accepted.StageStarts)
                     {
