@@ -313,6 +313,9 @@ public static partial class Game
         var state = ResourceEffectsOf(player);
         if (!(ResourceEffectsCurrent(player, state) && state.TargetBlind(id, target)
             .Inflict(at, seconds, effect, target.Mods.Effects[Stat.CannotBeBlinded] != 0, ownerStats is not null))) return false;
+        // The Dark Seer: "Enemies Blinded by you have Malediction", for as long as this Blind lasts.
+        if (ownerStats is not null && ownerStats.GetValueOrDefault(Stat.EnemiesBlindedByYouHaveMalediction) != 0)
+            target.MaledictedUntil = Math.Max(target.MaledictedUntil, at + seconds);
         target.PresentationChanged?.Invoke();
         if (ownerStats is not null && ownerStats.GetValueOrDefault(Stat.BlindReflectedToSelf) != 0)
             InflictPlayerBlind(player, seconds, effect, ownerStats);
