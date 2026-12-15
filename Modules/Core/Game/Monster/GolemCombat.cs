@@ -159,6 +159,7 @@ public static partial class Game
         }
         GolemHazardsLocked(player, g, now);
         if (g.Definition.Kind == "VaalDomination") TickAscendedDominanceSunderLocked(player, g, now);
+        if (g.Definition.Kind == "Clone") RefreshCloneMomentum(player, g, now);
         if (g.Definition.Kind == "Spectre") TickSpectreTimedPayloadsLocked(player, g, now);
         double actionRate = MonsterActionFactor(m, now);
         if (actionRate == 0)
@@ -436,6 +437,7 @@ public static partial class Game
             return null;
         }
         var from = g.Monster.Walk.Position(now); var a = MinionSupportAction(player, g, pending);
+        a = ApplyCloneMomentum(player, g, pending, a, now);
         g.Pending = pending = pending with { Ability = a };
         var clock = new ActionTimeClock(now, rate);
         double seconds = MonsterBuffedSkillSeconds(g.Monster, a.Attack, a.Attack.Seconds);
