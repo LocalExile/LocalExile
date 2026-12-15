@@ -42,6 +42,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.GroundItemAllocating.Add(id, Rules.AllocateDrop);
         GameEvents.AllocatedGroundItemReplay.Add(id, Rules.ReplayAllocatedCreate);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => Rules.ReleaseEndedAllocations(player)));
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => Rules.TickDeckSpam(player)));
         GameEvents.CosmeticChanged.Add(id, change => change.IsSkillCosmetic ? Rules.RefreshSummonCosmetics(change.Player, change.GemHash) : Task.CompletedTask);
     }
 
