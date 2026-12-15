@@ -1556,7 +1556,7 @@ u8 n × (u8 slot, record `0x1424fb090`), then u8 m × u16. The slot is Inventori
 BodyArmour1 2, Helm1 4, Gloves1 5, Boots1 6, Ring1 8, Ring2 9, Belt1 10, Amulet1 11). The record: u8 type (**0 = empty**,
 nothing more; else the item's ItemClasses row + 1, the weapon type skills check, 11-skills.md §10a), two (u16 ItemVisualIdentity HASH16, u32 TieredMicrotransactions key, u8) references (`0x1424fab70`,
 `0x1424fae00`), u8 ItemStances row (`0x1424fb6c0`; the row's ItemStance, else its class's: Wand = 2), u16
-ItemVisualIdentity HASH16 (`0x1424fb2e0`), u8. The Gateway sends every visible slot, empty ones with tag 0: a slot left
+ItemVisualIdentity HASH16 (`0x1424fb2e0`; the item's own, not its base type's: a unique has its own model), u8. The Gateway sends every visible slot, empty ones with tag 0: a slot left
 out keeps what the model showed before (the unequipped wand stayed in the hand).
 The player object's own list does not set how a two-handed weapon is held: after every area load it was held one-handed
 (live 2026-10-22). The Gateway sends the same list again as a 0x2bc update right after the player and the skill bar, as

@@ -24,15 +24,19 @@ public static class BowSetup
     public const byte NoStance = 0xff;
 
     /// <summary>The three entries of a bow character's record: the arrow in the right hand, the bow in the left, the
-    /// quiver on the back. <paramref name="arrowArt"/> and <paramref name="quiverArt"/> are ItemVisualIdentity HASH16s.</summary>
+    /// quiver on the back. <paramref name="bowArt"/> (the held bow's own), <paramref name="arrowArt"/> and
+    /// <paramref name="quiverArt"/> are ItemVisualIdentity HASH16s.</summary>
     /// <paramref name="quiverType"/> is a worn quiver's type (its ItemClasses row + 1): a skin with a model per weapon
     /// type (Balefire Weapon) is drawn by the entry's type, and as "no weapon" (0x68, the default quiver's, live
     /// 2026-10-25) the client drew the skin's bow model on the back instead of its quiver (ItemVisualIdentity AOFile2).
     public static VisibleItem[] Entries(ItemCatalog.BaseType bow, ushort arrowArt, ushort quiverArt, byte quiverType = NoWeaponType) =>
+        Entries(bow, bow.VisualIdentity, arrowArt, quiverArt, quiverType);
+
+    public static VisibleItem[] Entries(ItemCatalog.BaseType bow, ushort bowArt, ushort arrowArt, ushort quiverArt, byte quiverType) =>
     [
         // slot 0 is the main hand: its weapon type and stance, the art of what that hand draws (an arrow for a bow).
         new(0, arrowArt) { Type = bow.ClassRow is >= 0 and < 255 ? (byte)(bow.ClassRow + 1) : (byte)14, Stance = bow.Stance },
-        new(1, bow.VisualIdentity) { Type = NoWeaponType, Stance = NoStance },
+        new(1, bowArt) { Type = NoWeaponType, Stance = NoStance },
         new(7, quiverArt) { Type = quiverType, Stance = NoStance },
     ];
 }
