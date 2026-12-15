@@ -988,7 +988,18 @@ public sealed partial class MercenaryModule
             }
             else
             {
-                commonInc += Get(Stat.AttackDamagePlusPct);
+                int baseAttackIncrease = Get(Stat.AttackDamagePlusPct);
+                int perArmour = Get(ArmourAttackDamage.Per450Armour), perEvasion = Get(ArmourAttackDamage.Per450Evasion);
+                if (perArmour != 0 || perEvasion != 0)
+                {
+                    var defences = computed.Mods.Effects;
+                    int armour = (int)Math.Clamp(Math.Round(CompanionArmour(defences,
+                        !(hasEnergyShield ?? (computed.MaxEnergyShield > 0)))), 0, int.MaxValue);
+                    int evasion = defences.Evasion(Monsters.BaseEvasion(merc.Level) ?? 0,
+                        defences[Stat.CombinedArmourAndEvasionRatingPlusPct]);
+                    baseAttackIncrease = ArmourAttackDamage.Total(baseAttackIncrease, armour, perArmour, evasion, perEvasion);
+                }
+                commonInc += baseAttackIncrease;
                 int spellToAttackPct = Get(Stat.ActiveSkillAdditiveSpellDamageModifiersApplyToAttackDamageAtPctValue);
                 if (spellToAttackPct > 0 && spellInc != 0)
                     commonInc += (int)Math.Round(spellInc * spellToAttackPct / 100.0);
