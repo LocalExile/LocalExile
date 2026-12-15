@@ -251,6 +251,12 @@ public static partial class Game
             .ToArray();
         if (same.Length == 0) return false;
         var playerRaw = AuraCatalog.RawStats(same, effect, SkillsFor(player), Stats).ToArray();
+        if (family == "Smite")
+        {
+            var temporary = new Dictionary<uint, int>();
+            WithTemporaryAuraStats(same, effect, temporary);
+            return temporary.Values.Sum(value => (long)value) >= minion.Stats.Sum(s => (long)s.Value);
+        }
         var playerPool = AuraCatalog.Bonus(same, effect, SkillsFor(player), Stats);
         return SharedAuraStrength(family, playerRaw, playerPool) >= SharedAuraStrength(family, minion.Stats, minion.PoolBonus);
     }

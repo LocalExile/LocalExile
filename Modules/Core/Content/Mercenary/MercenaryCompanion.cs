@@ -26,6 +26,8 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<int, double> Cooldowns = [];
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
+        public PlayerMinions.Aura? SmiteAura;
+        public double SmiteAuraUntil;
         public List<BlasphemyAura> BlasphemyAuras { get; set; } = [];
         public readonly Dictionary<string, HashSet<SpawnedMonster>> BlasphemyRecipients = new(StringComparer.Ordinal);
         public readonly HashSet<SpawnedMonster> BlasphemyInRangeScratch = [];
@@ -640,7 +642,7 @@ public sealed partial class MercenaryModule
         comp.BlasphemyAuras = built.BlasphemyAuras;
 
         if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
-            SyncCompanionSharedAuras(player, ac, comp.SharedAuras, AreaTime(player), scaleByLuminary: true);
+            PublishCompanionAuras(player, comp, ac, AreaTime(player));
 
         var actorSkills = BuildCompanionActorSkills(player, variety, comp.Mercenary.Level, built.ScaledKit);
         var nextIds = actorSkills.Select(s => s.Id).ToHashSet();
@@ -1196,8 +1198,9 @@ public sealed partial class MercenaryModule
             }
 
             // 3. Non-curse aura sharing (scaled by Bestowed Knighthood) + Blasphemy curse auras
-            if (comp.SharedAuras.Length > 0 && player.Companion is { } ac && ac.EntityId == comp.EntityId)
-                SyncCompanionSharedAuras(player, ac, comp.SharedAuras, now, scaleByLuminary: true);
+            if ((comp.SharedAuras.Length > 0 || comp.SmiteAura is not null)
+                && player.Companion is { } ac && ac.EntityId == comp.EntityId)
+                PublishCompanionAuras(player, comp, ac, now);
             if (now - comp.LastAuraSync >= 0.25)
             {
                 comp.LastAuraSync = now;
@@ -3113,11 +3116,43 @@ public sealed partial class MercenaryModule
                         player.Area.Buffs.Set(targetId, global::BuffRows.Spec(debuff.Row, comp.EntityId, debuff.Stats, debuff.Seconds));
             }
 
+            if (offence.Attack.Effect is int effect && SkillsFor(player).EffectId(effect) == "SmiteMercenary"
+                && player.Companion is { IsPermanent: true } ownerCompanion && ownerCompanion.EntityId == comp.EntityId)
+                StartCompanionSmiteAura(player, comp, ownerCompanion, effect, now);
             OnCompanionHitEnemyLocked(player, comp, target, now);
             if (player.Companion is { } activeComp && activeComp.EntityId == comp.EntityId)
                 ReleaseCompanionIntuitiveLinkLocked(player, activeComp, to, now);
         }
         return hit;
+    }
+
+    static void StartCompanionSmiteAura(Player player, CompanionRuntime comp, ActiveCompanion companion, int effect, double now)
+    {
+        var (_, stats, _, _) = GolemData.Skill(SkillsFor(player), effect, comp.Monster.Level);
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        double seconds = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+            comp.Computed.StatValues.GetValueOrDefault, Get, SkillDurationModifiers.Kinds.Buff);
+        if (seconds <= 0) return;
+        int min = Get(Stat.MinimumAddedLightningDamageFromSkill), max = Get(Stat.MaximumAddedLightningDamageFromSkill);
+        int shock = Get(Stat.BaseChanceToShockPctFromSkill);
+        comp.SmiteAura = new("Smite", 1171, AuraCatalog.BaseRadius,
+            [(Stat.AttackMinimumAddedLightningDamage, min), (Stat.AttackMaximumAddedLightningDamage, max),
+             (Stat.SpellMinimumAddedLightningDamage, min), (Stat.SpellMaximumAddedLightningDamage, max),
+             (Stat.BaseChanceToShockPct, shock)])
+        {
+            BuffValues = [0, (uint)shock, (uint)min, (uint)max, 0, 0, 0, 0, 0, 0],
+            OwnAuraEffectPct = comp.Computed.StatValues.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPct)
+                + comp.Computed.StatValues.GetValueOrDefault(Stat.AuraEffectPlusPct),
+        };
+        comp.SmiteAuraUntil = now + seconds;
+        PublishCompanionAuras(player, comp, companion, now);
+    }
+
+    static void PublishCompanionAuras(Player player, CompanionRuntime comp, ActiveCompanion companion, double now)
+    {
+        if (now >= comp.SmiteAuraUntil) comp.SmiteAura = null;
+        SyncCompanionSharedAuras(player, companion,
+            comp.SmiteAura is { } smite ? [.. comp.SharedAuras, smite] : comp.SharedAuras, now);
     }
 
     static void OnCompanionHitEnemyLocked(Player player, CompanionRuntime comp, SpawnedMonster target, double now)
