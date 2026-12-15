@@ -72,6 +72,7 @@ public static partial class Game
             SpectreCurseGroundTickLocked(player, g, hex, now);
             return;
         }
+        UpdateMinionFlaskDespairLocked(player, g, now);
         double oldLastStep = g.LastStep;
         double elapsed = Math.Max(0, now - oldLastStep);
         double recoveryRate = MinionLifeRecoveryMultiplier(m);

@@ -182,7 +182,7 @@ public static partial class Game
         var effects = minion.UtilityFlasks ??= new();
         if (effects.Of(flask.Id) is { } previous) ClearMinionUtilityFlaskBuffs(player, minion, previous);
         var effect = new UtilityFlasks.Active(flask.Id, flask.X, type.Name, utility, player.NextBuff++,
-            utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds);
+            utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds) { LocalStats = local };
         effects.Start(effect);
         uint duration = Buff.Seconds(seconds);
         player.Area.Buffs.Set(minion.Id, new(utility.BuffRow, player.Id, U68: duration, Tag: effect.Buff));
