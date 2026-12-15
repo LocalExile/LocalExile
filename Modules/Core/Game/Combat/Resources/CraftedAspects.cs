@@ -188,7 +188,10 @@ public static partial class Game
         slot.ReservesLife = context.Life;
         slot.EfficiencyPct = context.Efficiency;
         slot.Radius = gem.Stats.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius, 40);
-        slot.DurationSeconds = gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 3000) / 1000d;
+        slot.DurationSeconds = effectId == AspectOfLunarisEffect
+            ? SkillDurationModifiers.Seconds(gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 3000),
+                CharacterPlayerStats(player).GetValueOrDefault, gem.Stats.GetValueOrDefault, DurationKinds(player, effect))
+            : gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 3000) / 1000d;
         slot.IntervalSeconds = Math.Max(0.25, gem.Stats.GetValueOrDefault(Stat.SolarisAspectDebuffIntervalMs, 1000) / 1000d);
         slot.PrimaryValue = effectId switch
         {
@@ -488,7 +491,7 @@ public static partial class Game
                     else if (effectId == AspectOfArakaaliEffect)
                     {
                         stats[Stat.WitheredReflectedToSelf] = 1;
-                    stats[Stat.WitheredOnHitFor2SecondsPctChance] = ActorScale.Saturate(
+                        stats[Stat.WitheredOnHitFor2SecondsPctChance] = ActorScale.Saturate(
                             (long)stats.GetValueOrDefault(Stat.WitheredOnHitFor2SecondsPctChance) + slot.PrimaryValue);
                         stats[Stat.LifeRecoveryRatePlusPctPerWitherOnSelf] = ActorScale.Saturate(
                             (long)stats.GetValueOrDefault(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) + slot.SecondaryValue);
@@ -539,7 +542,8 @@ public static partial class Game
             int mitigatedElem = elemental > 0 && slot.ElementalRebuffStacks > 0
                 ? (int)Math.Round(elemental * elemFactor) : elemental;
 
-            double dur = Math.Max(0.5, slot.DurationSeconds);
+            double dur = slot.DurationSeconds;
+            if (dur <= 0) return (mitigatedPhys, mitigatedElem);
             if (physical > 0)
             {
                 if (slot.PhysicalRebuffStacks == 0) slot.PhysicalRebuffStarted = now;
