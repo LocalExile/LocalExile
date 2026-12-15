@@ -179,7 +179,8 @@ static partial class LegionMonolith
     /// <summary>Breaks the monsters out: a 0x2c8 state 3 (the client plays the threshold shards, breaking_free, a general's shell break and the 3 s
     /// ramp itself, R10), crystal off (present=1, breakout=1) for everyone now and for players who enter later.
     /// Under Eternal Conflict, non-chest monsters receive buff 2459, re-freeze with scaled frozen stats and re-arm for further break-outs.</summary>
-    static async Task Free(IModuleContext module, Player player, Encounter e, List<(Hold Hold, SpawnedMonster Monster)> items)
+    static async Task Free(IModuleContext module, Player player, Encounter e, List<(Hold Hold, SpawnedMonster Monster)> items,
+        Func<Hold, uint>? source = null)
     {
         items = [.. items.Where(i => !i.Monster.Dead && player.Area.Monsters.ContainsKey(i.Hold.Member.Id))];   // none that ReleaseArmy removed
         if (items.Count == 0) return;
@@ -192,6 +193,10 @@ static partial class LegionMonolith
         foreach (var (hold, monster) in items)
         {
             uint id = hold.Member.Id;
+            uint sourceId = source?.Invoke(hold) ?? player.Id;
+            if (sourceId == 0) sourceId = player.Id;
+            uint orderKey = InstanceProtocol.WorldOrderKey(player.Id);
+            ushort checkpoint = global::Game.HitOrder(player, player.Id).Hit;
             lock (e)
                 if (e.Army is { } current && e.ArmyIndex.TryGetValue(id, out int idx)) hold.Member = current[idx];
             monster.OnNonLethalZero = null;
@@ -220,6 +225,12 @@ static partial class LegionMonolith
                     await global::Game.SendWorldRecord(PlayerOf(p), id, InstanceEntities.StateMachineUpdate(id, (byte)component, states), null);
                 await LegionStasis.SendState(p, id, hold.Member.Sequence, LegionStasis.BreakingOut, percent, null);
                 if (LegionStasis.SendFreezeBuff) await global::Game.SendWorldRecord(PlayerOf(p), id, InstanceEntities.RemoveBuff(id, hold.Member.Buff), null);
+                // Flag-1 breakout credit and its paired 0x0262 source event are presentation only:
+                // never touch the real-death ActorOnKillSent guard or the kill/loot/XP pipeline.
+                var viewer = PlayerOf(p);
+                await global::Game.SendWorldRecord(viewer, sourceId, InstanceProtocol.ActorOnKill(sourceId, id, sourceId,
+                    flag: true, orderKey: orderKey, checkpoint: checkpoint), null);
+                await global::Game.SendWorldRecord(viewer, id, InstanceLegion.BreakoutPropagation(id, sourceId, orderKey, checkpoint), null);
             });
             if (multipleBreakout && !hold.Member.Chest && !triggerSchism)
             {
@@ -267,17 +278,12 @@ static partial class LegionMonolith
                 await ToAll(player, e, StatesOf(phase, e), "spawn_lightning=0");
             }
         }
-        if (alertChanged)
-        {
-            byte ruleStage, ruleStep;
-            int gauge, max;
-            lock (e) (ruleStage, ruleStep, gauge, max) = (e.RuleStage, e.RuleStep, e.AlertGauge, e.AlertMax);
-            foreach (var member in Members(player))
-                await SendRules(member, RulesBegin(member, e, stage: ruleStage, step: ruleStep),
-                    $"0x02c9 LegionRules mode 0 (alert gauge {gauge}/{max})");
-        }
+        if (alertChanged) lock (e) e.AlertGaugeDirty = true;
         if (triggerSchism)
+        {
+            await SendAlertGauge(player, e);
             await Finish(module, player, e, schismPulse, "schism");
+        }
     }
 
     /// <summary>A one-shot effect object at a cell, removed after <see cref="FlashSeconds"/>.</summary>
@@ -358,7 +364,7 @@ static partial class LegionMonolith
         // During the timer a broken-out War Chest explodes, frees nearby normal/elite soldiers and stays as a broken-out
         // silhouette (state 3, breakout=1, overhead reward symbols intact); it becomes clickable only at release (ReleaseArmy).
         await Flash(player, ModelOf(ChestExplodeKey), x, y);
-        await Free(module, player, e, near);
+        await Free(module, player, e, near, h => ReferenceEquals(h, hold) ? player.Id : chestMonster.ObjectId);
         module.Log($"chest broke out at ({x}, {y}), freed {near.Count - 1}" + (spreadCount > 0 ? $" (spread rewards to {spreadCount})" : ""));
     }
 
