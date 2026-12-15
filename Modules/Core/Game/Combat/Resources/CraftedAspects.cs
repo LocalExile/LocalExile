@@ -89,6 +89,51 @@ public static partial class Game
             ? -Math.Abs(state.ReductionPct)
             : 0;
 
+    static bool HasCraftedAspectReservations(Player player)
+    {
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
+        lock (bundle) return bundle.Active.Count > 0;
+    }
+
+    static int CraftedAspectReservationPercent(SkillCatalog.ReservationCost cost, bool reservesLife)
+    {
+        int percent = reservesLife ? cost.LifePercent : cost.ManaPercent;
+        return percent > 0 ? percent : Math.Max(cost.LifePercent, cost.ManaPercent);
+    }
+
+    static bool RepriceCraftedAspectReservations(Player player, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return false;
+        bool changed = false;
+        lock (bundle)
+        {
+            foreach (var (effectId, slot) in bundle.Active.ToArray())
+            {
+                if (!slot.Active || !CraftedAspectSourceAvailable(player, effectId, slot)
+                    || SupportedReservationCost(player, slot.SkillId) is not { } cost)
+                {
+                    DeactivateCraftedAspectLocked(player, effectId, slot);
+                    bundle.Active.Remove(effectId);
+                    changed = true;
+                    continue;
+                }
+                var (life, efficiency) = ReservationContext(player, slot.SkillId, stats);
+                int percent = CraftedAspectReservationPercent(cost, life);
+                if (life == slot.ReservesLife && percent == slot.ReservationPercent && efficiency == slot.EfficiencyPct)
+                    continue;
+                (slot.ReservesLife, slot.ReservationPercent, slot.EfficiencyPct) = (life, percent, efficiency);
+                if (!ReservationBudgetFits(player))
+                {
+                    DeactivateCraftedAspectLocked(player, effectId, slot);
+                    bundle.Active.Remove(effectId);
+                }
+                changed = true;
+            }
+        }
+        if (changed) player.AuraStatsDirty = true;
+        return changed;
+    }
+
     static int CraftedAspectsReservedMana(Player player, CharacterStats.Pools pools)
     {
         if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
@@ -381,8 +426,7 @@ public static partial class Game
                     return false;
                 var context = ReservationContext(player, skillId);
                 reservesLife = context.Life;
-                int reservationPct = context.Life ? reservation.LifePercent : reservation.ManaPercent;
-                if (reservationPct <= 0) reservationPct = Math.Max(reservation.ManaPercent, reservation.LifePercent);
+                int reservationPct = CraftedAspectReservationPercent(reservation, context.Life);
                 if (!ReservationBudgetFits(player, reservationPct, context.Life, context.Efficiency))
                     return false;
 
