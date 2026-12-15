@@ -315,6 +315,7 @@ public static partial class Game
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
         var ownerStats = CharacterPlayerStats(player);
         combat.Player = new(ownerStats);
+        combat.RecentSkillIgnites = active.RecentSkillIgnites;
         combat.Utility = MinionOfferingStats(player, now);
         combat.SummonedAt = active.SummonedAt;
         combat.Auras = MinionAuraStats(player, combat);
