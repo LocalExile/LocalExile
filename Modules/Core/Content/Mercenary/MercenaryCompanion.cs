@@ -59,6 +59,7 @@ public sealed partial class MercenaryModule
         public double LastDamagedAt = double.NegativeInfinity;
         public double LastBlasphemySync = double.NegativeInfinity;
         public double RegenCarry;
+        public readonly LeechRecoveryState LifeLeech = new();
         public bool NextOffHand;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
@@ -579,6 +580,7 @@ public sealed partial class MercenaryModule
         comp.Monster.BuffStats = null;
         comp.GuardPoolRemaining = 0;
         comp.GuardUntil = double.NegativeInfinity;
+        comp.LifeLeech.Clear(AreaTime(player));
     }
 
     // ---- Kit, Actor Skills & Shared Aura Construction -------------------------------------------------------------------------
@@ -1788,6 +1790,10 @@ public sealed partial class MercenaryModule
         if (m.Life < m.MaxLife && now - comp.LastDamagedAt >= OutOfCombatDelaySeconds)
             healing += elapsed * (m.MaxLife * OutOfCombatRegenPerSecondFraction);
 
+        double leeched = comp.LifeLeech.TakeRecovery(now);
+        if (m.Effects[Stat.CannotRecoverLife] == 0)
+            healing += leeched * Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100d);
+
         // Loyal Bodyguard 4-second recoup ticks
         healing += comp.Recoup.Take(now);
 
@@ -1801,6 +1807,7 @@ public sealed partial class MercenaryModule
         comp.RegenCarry -= whole;
         uint before = m.Life;
         m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + whole);
+        if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
         return m.Life != before;
     }
 
@@ -3260,7 +3267,12 @@ public sealed partial class MercenaryModule
                 ignoreEvasion: offence.IgnoreEvasion,
                 ignorePhysicalReduction: offence.IgnorePhysicalReduction,
                 cannotInflictAilments: offence.CannotInflictAilments, ignite: offence.Ignite,
-                weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison);
+                weaponLocal: offence.WeaponLocal, bleed: offence.Bleed, poison: offence.Poison,
+                onAttackHit: (mitigated, damage) =>
+                {
+                    attackDamageDealt = true;
+                    LeechCompanionAttackLife(comp, target, mitigated, damage, now);
+                },
             code = hitCode;
         }
         finally
@@ -3338,6 +3350,20 @@ public sealed partial class MercenaryModule
     }
 
     // ---- Taking Damage (Guard / Post-Mitigation / Loyal Bodyguard Diversion), Recoup & Death ----------------------------------
+
+    static void LeechCompanionAttackLife(CompanionRuntime comp, SpawnedMonster target, DamagePacket hit, int damage, double now)
+    {
+        var body = comp.Monster;
+        int rate = body.Effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad];
+        if (rate <= 0 || body.Life >= body.MaxLife || hit[DamageType.Physical].Min <= 0
+            || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0
+            || body.Effects[Stat.CannotRecoverLife] != 0 || body.Effects[Stat.CannotLeech] != 0
+            || body.Effects[Stat.BaseCannotLeech] != 0 || body.Effects[Stat.CannotLeechLife] != 0
+            || body.Effects[Stat.BaseCannotLeechLife] != 0) return;
+        double amount = damage * (hit[DamageType.Physical].Min / hit.MinTotal) * (rate / 10_000d);
+        comp.LifeLeech.Configure(now, new(1, body.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d, 1));
+        comp.LifeLeech.Grant(now, amount, body.MaxLife, body.MaxLife * LeechLimits.BaseInstancePercent / 100d, attack: true);
+    }
 
     int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
         bool enqueueDeathPackets = true, bool bypassEnergyShield = false)
