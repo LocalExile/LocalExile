@@ -49,6 +49,7 @@ public static class ServerConfig
     public static IPAddress ChatBind => Address("Game_CHAT_BIND", "Chat.BindAddress", "0.0.0.0");
     public static int ChatPort => Port("Game_CHAT_PORT", "Chat.Port", 6113);
     public static string ClientFolder => Text("Game_CLIENT_FOLDER", "Client.Folder", "Client");
+    public static string MergedCache => Text("Game_MERGED_CACHE", "Client.MergedCache", System.IO.Path.Combine(ClientFolder, "Mods", ".merged-cache"));
 
     /// <summary>The setting: its environment variable, else the file's key, else the default.</summary>
     public static string Text(string variable, string key, string fallback) =>

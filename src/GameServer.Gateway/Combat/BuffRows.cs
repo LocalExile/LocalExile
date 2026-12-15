@@ -17,6 +17,9 @@ public static class BuffRows
         /// <summary>The client behaviour class name (<c>BuffDefinitions.Id2</c>), or empty when none.</summary>
         public string Behaviour { get; init; } = "";
 
+        /// <summary>The default BuffVisuals row. The client selects it unless a packet overrides the visual.</summary>
+        public int? BuffVisualsKey { get; init; }
+
         /// <summary>Whether <c>BuffDefinitions.CancelOnDeath</c> clears this buff/debuff when the actor dies.</summary>
         public bool CancelOnDeath { get; init; }
 
@@ -166,10 +169,11 @@ public static class BuffRows
         {
             string id = r.Text("Id") ?? "";
             var granted = r.Ints("GrantedStats").Where(s => s >= 0).Select(s => (uint)s + 1).ToList();
-            rows.Add(new((ushort)r.Index, id, r.BoolOrNull("IsRecovery") ?? false, r.BoolOrNull("__col44") ?? false, granted,
+            rows.Add(new(checked((ushort)r.Index), id, r.BoolOrNull("IsRecovery") ?? false, r.BoolOrNull("__col44") ?? false, granted,
                 r.IntOrNull("__col7") ?? 0, r.IntOrNull("BuffLimit") ?? 0, r.BoolOrNull("Invisible") ?? false)
             {
-                Behaviour = r.Text("Id2") ?? "",
+                Behaviour = r.TextOrNull("Id2") ?? "",
+                BuffVisualsKey = r.IntOrNull("BuffVisualsKey"),
                 CancelOnDeath = r.BoolOrNull("CancelOnDeath") ?? false,
             });
             byId.TryAdd(id, (ushort)r.Index);
