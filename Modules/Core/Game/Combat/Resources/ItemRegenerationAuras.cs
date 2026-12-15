@@ -17,7 +17,8 @@ public static partial class Game
 
         void ApplyCompanion(Player owner)
         {
-            if (owner.Companion is not { IsPermanent: true } companion || !CompanionAliveInArea(owner, companion)
+            if (owner.Closed || owner.LeavingArea || !ReferenceEquals(owner.Area, player.Area)
+                || owner.Companion is not { IsPermanent: true } companion || !CompanionAliveInArea(owner, companion)
                 || Dist(at, companion.Monster.Walk.Position(now)) > AuraCatalog.BaseRadius) return;
             var effects = companion.Monster.Effects;
             if (effects[Stat.BuffAurasDontAffectAllies] != 0) return;

@@ -139,11 +139,15 @@ public static partial class Game
         }
         if (action.Ability is { Effect: SlashingHorrorEnrage } enrage)
         {
-            AddMinionStatBuff(player, fighter, fighter, 303, fighter.Id, new Dictionary<uint, int>
+            var stats = new Dictionary<uint, int>
             {
                 [Stat.AttackSpeedPlusPct] = GolemStat(enrage.Stats, Stat.AttackSpeedPlusPct),
                 [Stat.BaseMovementVelocityPlusPct] = GolemStat(enrage.Stats, Stat.BaseMovementVelocityPlusPct),
-            }, GolemStat(enrage.Stats, Stat.BaseSkillEffectDuration) / 1000d);
+            };
+            if (GolemStat(enrage.Stats, Stat.PhysicalDamagePctToAddAsFire) is int extraFire and not 0)
+                stats[Stat.PhysicalDamagePctToAddAsFire] = extraFire;
+            AddMinionStatBuff(player, fighter, fighter, 303, fighter.Id, stats,
+                GolemStat(enrage.Stats, Stat.BaseSkillEffectDuration) / 1000d);
             return true;
         }
         if (action.Ability.Effect is SpectreFireOffering or SpectreChaosOffering)

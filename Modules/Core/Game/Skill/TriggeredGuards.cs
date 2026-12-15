@@ -616,63 +616,6 @@ public static partial class Game
         return window.WithAdditional(LunarisRebuffDamageWindow(player, type));
     }
 
-    const ushort MercenarySteelskinRow = 1302;
-    sealed record MercenarySteelskin(GameArea Area, int Epoch, uint Source, int Percent, double Until)
-    {
-        public int Remaining;
-    }
-    static readonly Store<Player, MercenarySteelskin> MercenarySteelskins = new();
-
-    public static void GrantMercenarySteelskinLocked(Player player, uint source,
-        IReadOnlyDictionary<uint, int> stats, double duration, double now)
-    {
-        int remaining = stats.GetValueOrDefault(Stat.QuickGuardDamageAbsorbLimit);
-        int percent = Math.Clamp(stats.GetValueOrDefault(Stat.QuickGuardDamageAbsorbedPct), 0, 100);
-        if (remaining <= 0 || percent == 0 || duration <= 0) return;
-        if (MercenarySteelskins.TryGetValue(player, out var previous))
-            ClearMercenarySteelskin(player, previous);
-        var guard = new MercenarySteelskin(player.Area, player.ProjectileEpoch, source, percent, now + duration)
-            { Remaining = remaining };
-        MercenarySteelskins.AddOrUpdate(player, guard);
-        PresentMercenarySteelskin(player, guard, now);
-        AfterSeconds(player, duration, () =>
-        {
-            if (MercenarySteelskins.TryGetValue(player, out var current) && ReferenceEquals(guard, current))
-                ClearMercenarySteelskin(player, guard);
-        });
-    }
-
-    static void PresentMercenarySteelskin(Player player, MercenarySteelskin guard, double now) =>
-        guard.Area.Buffs.Set(player.Id, new(MercenarySteelskinRow, guard.Source, U68: Buff.Seconds(guard.Until - now),
-            List: [(uint)guard.Remaining], KeepInstance: true));
-
-    static void ClearMercenarySteelskin(Player player, MercenarySteelskin guard)
-    {
-        MercenarySteelskins.Remove(player);
-        guard.Area.Buffs.Clear(player.Id, MercenarySteelskinRow, guard.Source);
-    }
-
-    static (int Physical, int Other, int Chaos) AbsorbMercenarySteelskin(Player player,
-        int physical, int other, int chaos, double now)
-    {
-        if (!MercenarySteelskins.TryGetValue(player, out var guard)) return (physical, other, chaos);
-        if (guard.Area != player.Area || guard.Epoch != player.ProjectileEpoch || guard.Until <= now || player.PlayerLife == 0)
-        {
-            ClearMercenarySteelskin(player, guard);
-            return (physical, other, chaos);
-        }
-        int Absorb(int damage)
-        {
-            int absorbed = (int)Math.Min(guard.Remaining, (long)damage * guard.Percent / 100);
-            guard.Remaining -= absorbed;
-            return damage - absorbed;
-        }
-        physical = Absorb(physical); other = Absorb(other); chaos = Absorb(chaos);
-        if (guard.Remaining == 0) ClearMercenarySteelskin(player, guard);
-        else PresentMercenarySteelskin(player, guard, now);
-        return (physical, other, chaos);
-    }
-
     static (int Physical, int Other, int Chaos) AbsorbTriggeredGuardHit(Player player,
         int physical, int other, int chaos, double at)
     {
@@ -692,7 +635,6 @@ public static partial class Game
                 else PresentTriggeredGuard(player, at);
             }
         }
-        else (physical, other, chaos) = AbsorbMercenarySteelskin(player, physical, other, chaos, at);
         if (ActiveStolenMagmaBarrier(player, at) is { } barrier)
         {
             physical -= GuardAbsorbed(ref barrier.Remaining, barrier.Percent, physical);

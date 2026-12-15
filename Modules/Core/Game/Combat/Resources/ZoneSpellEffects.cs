@@ -312,6 +312,8 @@ public static partial class Game
                 energyShield.Lose(drainedFor * zone.DrainPerSecond, ref zone.DrainCarry);
                 if (energyShield.Current < before) energyShield.Interrupt(now);
                 if (zone.Companion is null) zone.Owner.Frames.Area?.Life.Changed(zone.Owner);
+                else if (energyShield.Current < before)
+                    zone.Area.Life.Set(zone.Companion.EntityId, AreaLife.EnergyShieldPool, energyShield.Current);
                 zone.DrainSeconds += drainedFor;
                 if (zone.StageInterval > 0)
                 {
@@ -339,13 +341,14 @@ public static partial class Game
                 key => monster.Effects[key], stated: null, coldTakenFromChill: ChillingAreaIncreasesColdTaken(zone.ColdStats), owner: 0);
             if (applied is not null)
             {
-                if (zone.Chilled.Add(monster))
+                if (zone.Chilled.Add(monster) && zone.Companion is null)
                     RecoverLifeOnNewChillLocked(zone.Owner, monster, applied);
-                zone.Owner.RecentEvents.Record(StatConditions.ChilledEnemy, now);
+                if (zone.Companion is null) zone.Owner.RecentEvents.Record(StatConditions.ChilledEnemy, now);
             }
             else zone.Chilled.Remove(monster);
-            RecordGlacialCageAuraChill(monster, zone.Owner.Id, zone.ChillSource, now, applied?.Until ?? now,
-                zone.ColdStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
+            if (zone.Companion is null)
+                RecordGlacialCageAuraChill(monster, zone.Owner.Id, zone.ChillSource, now, applied?.Until ?? now,
+                    zone.ColdStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }
     }
 

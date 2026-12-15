@@ -825,9 +825,10 @@ public static class MercenaryEquipment
         int globalDefences = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.GlobalDefencesPlusPct)
             + stats.GetValueOrDefault(Stat.CombinedGlobalDefencesPlusPct));
         bool faithguard = stats.GetValueOrDefault(Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard) != 0;
-        int incWard = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.WardPlusPct) + (faithguard ? incEs : globalDefences));
+        int incWard = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.WardPlusPct) + globalDefences + (faithguard ? incEs : 0));
         uint maxWard = WardState.Max(gearWard + stats.GetValueOrDefault(Stat.BaseWard), incWard);
-        uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + (faithguard ? 0 : incEs) / 100.0)));
+        int effectiveIncEs = faithguard ? 0 : ActorScale.Saturate((long)incEs + globalDefences);
+        uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + effectiveIncEs / 100.0)));
 
         int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
         int incArmour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct)

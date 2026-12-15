@@ -437,6 +437,39 @@ public static partial class Game
             + (emptyShield ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
         * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0);
 
+    static DamageModel.ResistanceValue CompanionHitResistance(SpawnedMonster m, DamageType type, double now)
+    {
+        var resistance = MonsterHitResistance(m, type, default, now);
+        if (type == DamageType.Physical) return resistance;
+        int maxResWithoutEndurance = MonsterChargesOf(m).Endurance == 0
+            ? m.Effects[Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges] : 0;
+        int typedMaxRes = type switch
+        {
+            DamageType.Fire => m.Effects[Stat.BaseMaximumFireDamageResistancePct],
+            DamageType.Cold => m.Effects[Stat.BaseMaximumColdDamageResistancePct],
+            DamageType.Lightning => m.Effects[Stat.BaseMaximumLightningDamageResistancePct],
+            DamageType.Chaos => m.Effects[Stat.BaseMaximumChaosDamageResistancePct],
+            _ => 0,
+        };
+        return resistance with
+        {
+            Value = resistance.Value + (type == DamageType.Fire && MonsterOnLowLife(m)
+                ? m.Effects[Stat.FireDamageResistancePctWhenOnLowLife] : 0),
+            Maximum = Math.Clamp(resistance.Maximum + typedMaxRes + maxResWithoutEndurance, 0, 90),
+        };
+    }
+
+    static int CompanionElementalReduction(SpawnedMonster m, double now)
+    {
+        int elementalReduction = m.Effects[Stat.AdditionalElementalDamageReductionPct];
+        if (m.Effects[Stat.AdditionalElementalDamageReductionAsHalfOfChaosResistance] != 0)
+        {
+            var chaos = CompanionHitResistance(m, DamageType.Chaos, now);
+            elementalReduction += Math.Max(0, DamageModel.Capped(chaos.Value, chaos.Maximum)) / 2;
+        }
+        return elementalReduction;
+    }
+
     /// <summary>Applies an enemy melee, area, or projectile hit to the player's active companion, delegating final
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
@@ -491,6 +524,16 @@ public static partial class Game
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(chance, blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100,
                 blockLuck > 0, blockLuck < 0);
+        void ChillAttackerWhenHit()
+        {
+            if (comp.IsPermanent && source is { Hostile: true, Dead: false, Life: > 0 }
+                && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var chillMs)
+            {
+                int SourceStat(uint key) => m.Effects[key];
+                InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
+                    SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30));
+            }
+        }
         if (blocked)
         {
             if (attack.Spell) comp.SpellBlockedAt = now;
@@ -523,7 +566,11 @@ public static partial class Game
                 ApplyMeleeThornsDamageLocked(player, attacker, source,
                     DamagePacket.Of(DamageType.Physical, reflected, reflected), now, byMinion: true);
             }
-            if (!glancing) return false;
+            if (!glancing)
+            {
+                ChillAttackerWhenHit();
+                return false;
+            }
         }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random,
                 extraRolls: 0, extraRollType: DamageType.Lightning,
@@ -554,38 +601,17 @@ public static partial class Game
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
         var shifted = PlayerDamageTaken.Shift(rolled, stat => effects[stat]);
-        int maxResWithoutEndurance = MonsterChargesOf(m).Endurance == 0
-            ? m.Effects[Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges] : 0;
-        DamageModel.ResistanceValue Resistance(DamageType type)
-        {
-            var resistance = MonsterHitResistance(m, type, default, now);
-            if (type == DamageType.Physical) return resistance;
-            return resistance with
-            {
-                Value = resistance.Value + (type == DamageType.Fire && MonsterOnLowLife(m)
-                    ? m.Effects[Stat.FireDamageResistancePctWhenOnLowLife] : 0),
-                Maximum = Math.Clamp(resistance.Maximum
-                    + m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")]
-                    + maxResWithoutEndurance, 0, 90),
-            };
-        }
-        int elementalReduction = m.Effects[Stat.AdditionalElementalDamageReductionPct];
-        if (m.Effects[Stat.AdditionalElementalDamageReductionAsHalfOfChaosResistance] != 0)
-        {
-            var chaos = Resistance(DamageType.Chaos);
-            elementalReduction += Math.Max(0, DamageModel.Capped(chaos.Value, chaos.Maximum)) / 2;
-        }
+        int elementalReduction = CompanionElementalReduction(m, now);
         foreach (var (type, range) in shifted.Components)
         {
             if (m.Effects.IsImmuneTo(type)) continue;
-            var resistance = Resistance(type) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
+            var resistance = CompanionHitResistance(m, type, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
             int value = (int)Math.Round(DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
             if (type == DamageType.Physical)
             {
                 double reduction = Math.Min(0.9, armourAtImpact / Math.Max(1, armourAtImpact + 5 * value)
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
-
             }
             if (DamageTypes.IsElemental(type) && elementalReduction != 0)
                 value = DamageModel.Reduce(value, elementalReduction);
@@ -654,11 +680,11 @@ public static partial class Game
             bool chaosBypasses = m.Effects[Stat.KeystoneChaosInoculation] == 0
                 && m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
                 && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
-            if (comp.ApplyTypedDamageLocked is { } applyTyped)
+            if ((comp.ApplyHitTypedDamageLocked ?? comp.ApplyTypedDamageLocked) is { } applyTyped)
             {
-                bool bypass = !blocked && m.Effects[Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked] != 0;
-                if (nonChaosDamage > 0) applyTyped(player, nonChaosDamage, bypass, now);
-                if (chaosDamage > 0 && !m.Dead && m.Life > 0) applyTyped(player, chaosDamage, bypass || chaosBypasses, now);
+                bool bypassByBlock = m.Effects[Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked] != 0;
+                if (nonChaosDamage > 0) applyTyped(player, nonChaosDamage, bypassByBlock && !blocked, now);
+                if (chaosDamage > 0 && !m.Dead && m.Life > 0) applyTyped(player, chaosDamage, bypassByBlock ? !blocked : chaosBypasses, now);
             }
             else if (comp.ApplyDamageLocked is { } apply)
                 apply(player, finalDamage, now);
@@ -670,13 +696,7 @@ public static partial class Game
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
         }
-        if (!blocked && comp.IsPermanent && source is { Hostile: true, Dead: false, Life: > 0 }
-            && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var chillMs)
-        {
-            int SourceStat(uint key) => m.Effects[key];
-            InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
-                SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30));
-        }
+        ChillAttackerWhenHit();
         if (finalDamage > 0 && !m.Dead && m.Life > 0)
         {
             var sourceEffects = source.Effects;

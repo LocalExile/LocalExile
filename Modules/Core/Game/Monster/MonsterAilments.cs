@@ -446,7 +446,7 @@ public static partial class Game
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         // Before Within the Tempest's, which comes after the death.
         if (Get(Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy) != 0)
-            SpreadShockOnKillLocked(player, m, now);
+            SpreadShockOnKillLocked(player, m, now, playerKill: true);
         if (Get(Stat.EnemyShockOnKill) != 0
             && m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
                 AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)) is { } killShock)
@@ -466,7 +466,7 @@ public static partial class Game
                 yield return target;
     }
 
-    static void SpreadShockOnKillLocked(Player player, SpawnedMonster killed, double now)
+    static void SpreadShockOnKillLocked(Player player, SpawnedMonster killed, double now, bool playerKill = false)
     {
         if (killed.Ailments.ShockAtDeath(now) is not { } shock) return;
         var at = killed.Walk.Position(now);
@@ -475,6 +475,7 @@ public static partial class Game
             {
                 other.Ailments.Equivalent(killed.Ailments, shock, now, name => other.Effects[name]);
                 InflictedLocked(player, other, AilmentType.Shock, shock.Until);
+                if (playerKill) player.ProjectileRuntime?.GalvanicOnShock(other, now);
             }
     }
 

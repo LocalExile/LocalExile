@@ -1112,18 +1112,22 @@ public static partial class Game
                 + IcicleMineCriticalChance(target, now),
             additionalChance: BrittleCriticalChance(target, now),
             additionalBaseChance: target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
-        if (critical && !target.Effects.NoExtraCriticalDamage && effects[Stat.CriticalStrikeMultiplierIs300] != 0)
-            factor *= 3;
-        else if (critical && !target.Effects.NoExtraCriticalDamage)
+        if (critical && !target.Effects.NoExtraCriticalDamage)
         {
-            double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
-            if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
-            double criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
-                + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
-                + GolemBlockCriticalMultiplier(player, g, now)
-                + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
-                + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
-                + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
+            double criticalBonus;
+            if (effects[Stat.CriticalStrikeMultiplierIs300] != 0)
+                criticalBonus = 2.0;
+            else
+            {
+                double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
+                if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
+                criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
+                    + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
+                    + GolemBlockCriticalMultiplier(player, g, now)
+                    + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
+                    + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
+                    + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
+            }
             if (criticalBonus > 0)
                 criticalBonus *= 1 - Math.Clamp(target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
             factor *= 1 + criticalBonus;

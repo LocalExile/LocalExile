@@ -68,7 +68,7 @@ public static partial class Game
             var body = companion.Monster;
             var effects = body.Effects;
             bool phys = type == DamageType.Physical;
-            if (body.Invulnerable || effects[Stat.BaseCannotBeDamaged] != 0 || effects[Stat.ImmuneToReflectedDamage] != 0
+            if (body.Invulnerable || effects.IsImmuneTo(type) || effects[Stat.BaseCannotBeDamaged] != 0 || effects[Stat.ImmuneToReflectedDamage] != 0
                 || effects[Stat.DamageCannotBeReflected] != 0 || critical && effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0
                 || effects[phys ? Stat.CannotTakeReflectedPhysicalDamage : Stat.CannotTakeReflectedElementalDamage] != 0) return;
             int reacted;
@@ -81,8 +81,10 @@ public static partial class Game
             }
             else
             {
-                var resistance = MonsterHitResistance(body, type, default, now);
+                var resistance = CompanionHitResistance(body, type, now);
                 reacted = (int)Math.Round(basis * (100d - DamageModel.Capped(resistance.Value, resistance.Maximum)) / 100d);
+                int elementalReduction = CompanionElementalReduction(body, now);
+                if (elementalReduction != 0) reacted = DamageModel.Reduce(reacted, elementalReduction);
             }
             int taken = ActorScale.Saturate((long)effects[Stat.ReflectDamageTakenPlusPct]
                 + effects[phys ? Stat.PhysicalReflectDamageTakenPlusPct : Stat.ElementalReflectDamageTakenPlusPct]);

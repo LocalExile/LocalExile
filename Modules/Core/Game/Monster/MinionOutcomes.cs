@@ -172,7 +172,8 @@ public static partial class Game
         var at = monster.Walk.Position(now);
         QueueDeathBurst(player, victimId, monster, at);
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
-        if (destroyCorpse && DestroyHitKillCorpseLocked(player, victimId, monster))
+        bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, victimId, monster);
+        if (corpseDestroyed)
             ProjectilesFor(player).EnqueueLater(async () =>
             {
                 await SendDestroyedCorpseArt(player, at);
@@ -194,7 +195,7 @@ public static partial class Game
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);
-        if (!destroyCorpse) ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
+        if (!corpseDestroyed) ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
         var killer = PlayerOf(player); var modMonster = ModMonster(monster, at);
         // An admitted player kill retains its mod notification and charge event; owned kills do not acquire either.
         if (playerKill)

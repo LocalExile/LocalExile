@@ -4,6 +4,18 @@ public static partial class Game
 {
     static readonly RuleTable<ActiveCompanion, HashSet<SpawnedMonster>> CompanionScorchContacts = new();
 
+    public static void ClearCompanionBootEffectsLocked(ActiveCompanion companion)
+    {
+        if (CompanionScorchContacts.TryGetValue(companion, out var previous))
+        {
+            int kind = (int)AlternateKind.Scorch;
+            foreach (var monster in previous) monster.RuleAilments.Release(kind, companion.EntityId);
+            CompanionScorchContacts.Remove(companion);
+        }
+        CompanionBootTrails.Remove(companion);
+        CompanionDeathWalkSteps.Remove(companion);
+    }
+
     public static void TickCompanionBootScorchLocked(Player player, ActiveCompanion companion, double now)
     {
         CompanionScorchContacts.TryGetValue(companion, out var previous);
@@ -165,8 +177,12 @@ public static partial class Game
     public static void LeaveCompanionBootGroundLocked(Player player, ActiveCompanion companion, double now)
     {
         var monster = companion.Monster;
-        const uint duration = Stat.WakeOfDestructionGroundLightningDurationMs;
-        if (!monster.Walk.Moving(now) || monster.Effects[duration] <= 0)
+        var stats = monster.Effects.Stats;
+        int Read(uint stat) => stats.GetValueOrDefault(stat);
+        bool any = false;
+        foreach (var (duration, _, _) in BootGroundKinds)
+            if (Read(duration) > 0) { any = true; break; }
+        if (!monster.Walk.Moving(now) || !any)
         {
             CompanionBootTrails.Remove(companion);
             return;
@@ -183,9 +199,16 @@ public static partial class Game
         if (now < trail.Next || at == trail.Last) return;
         trail.Last = at;
         trail.Next = now + .25;
-        var stats = monster.Effects.Stats;
-        if (!MonsterElementalAilments.CannotInflict("shock", stats.GetValueOrDefault))
-            AddBootGroundLocked(player, companion.EntityId, at, now, "Lightning", monster.Effects[duration], null, 1, stats);
+        foreach (var (duration, kind, name) in BootGroundKinds)
+        {
+            int ms = Read(duration);
+            if (ms <= 0) continue;
+            var ailment = kind is AlternateKind alternate ? AlternateAilmentOf(alternate) : null;
+            if (ailment is { } source ? CannotInflictAlternate(source, Read)
+                : MonsterElementalAilments.CannotInflict("shock", Read)) continue;
+            double effect = ailment is null ? 1 : Math.Max(0, 1 + Read(ailment.VirtualEffect) / 100d);
+            AddBootGroundLocked(player, companion.EntityId, at, now, name, ms, ailment, effect, stats);
+        }
     }
 
     static void AddBootGroundLocked(Player player, uint source, (int X, int Y) at, double now, string name,

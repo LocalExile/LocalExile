@@ -43,8 +43,13 @@ public static partial class Game
             UnderBlind(player, targetId, EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now)),
             source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
         blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
-        if (player.Companion?.EntityId == sourceId && source.Effects[Stat.DealNoDamageWhenNotOnLowLife] != 0
-            && !MonsterOnLowLife(source)) return true;
+        bool noDamageNotLowLife = player.Companion?.EntityId == sourceId
+            && source.Effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(source);
+        if (noDamageNotLowLife)
+        {
+            if (blocked) return false;
+            return true;
+        }
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;

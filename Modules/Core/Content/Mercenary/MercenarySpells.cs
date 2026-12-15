@@ -43,7 +43,7 @@ public sealed partial class MercenaryModule
         });
     }
 
-    void StartCompanionBladeTrapLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
+    double StartCompanionBladeTrapLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
     {
         var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
         int Read(uint key) => own.GetValueOrDefault(key) + comp.Monster.Effects[key];
@@ -55,11 +55,12 @@ public sealed partial class MercenaryModule
         double radius = EvaluateForEffectLocked(player, comp, trap.Effect, trap.Payload, null, now,
             useOffHand: false, useOverrideBase: true).Attack.AreaRadius;
         if (radius <= 0) radius = SkillArea.Radius(14, Read, spell: false);
-        if (turns <= 0 || speed <= 0 || radius <= 0) return;
+        if (turns <= 0 || speed <= 0 || radius <= 0) return 0;
+        double seconds = turns / speed;
         var session = ProjectilesFor(player);
         var runtime = session.Runtime;
         long start = Math.Max(runtime.Now, ProjectileRuntime.Time(now));
-        long end = start + ProjectileRuntime.Time(turns / speed);
+        long end = start + ProjectileRuntime.Time(seconds);
         long step = ProjectileRuntime.Time(.1);
         long previous = start;
         var ready = new Dictionary<uint, long>();
@@ -67,7 +68,8 @@ public sealed partial class MercenaryModule
 
         void Sweep()
         {
-            if (!session.Active || comp.Closed || comp.Monster.Dead || player.PlayerLife == 0) return;
+            if (!CurrentGameWork || !session.Active || comp.Closed || comp.Monster.Dead
+                || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
             long at = runtime.Now;
             double time = at / (double)ProjectileRuntime.QuantaPerSecond;
             double angle = -Math.PI / 2 - (previous - start) * speed * Math.Tau / ProjectileRuntime.QuantaPerSecond;
@@ -90,17 +92,25 @@ public sealed partial class MercenaryModule
             previous = at;
             if (at < end) runtime.Schedule(Math.Min(end, at + step), Sweep);
         }
+        return seconds;
     }
 
-    void StartCompanionLightningSpireLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
+    double StartCompanionLightningSpireLocked(Player player, CompanionRuntime comp, CompanionTrap trap, double now)
     {
         var own = GolemData.Skill(SkillsFor(player), trap.Effect, comp.Mercenary.Level).Stats;
         int Read(uint key) => own.GetValueOrDefault(key) + comp.Monster.Effects[key];
         int count = Math.Max(0, Read(Stat.LightningTowerTrapNumberOfBeams) + Read(Stat.LightningTowerTrapAdditionalNumberOfBeams));
         int interval = Read(Stat.LightningTowerTrapBaseIntervalDurationMs);
+        if (interval > 0 && Read(Stat.ModifiersToTrapThrowSpeedApplyToLightningSpireTrapFrequency) != 0)
+        {
+            long speedInc = (long)Read(Stat.TrapThrowingSpeedPlusPct) + Read(Stat.LightningTowerTrapThrowingSpeedPlusPct);
+            if (Read(Stat.AdditiveCastSpeedModifiersApplyToTrapThrowingSpeed) != 0)
+                speedInc += (long)Read(Stat.BaseCastSpeedPlusPct) + Read(Stat.CastSpeedPlusPct) + Read(Stat.AttackAndCastSpeedPlusPct);
+            interval = (int)Math.Clamp(interval / Math.Max(.01, 1 + speedInc / 100d), 1, int.MaxValue);
+        }
         double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             comp.Monster.Effects.Stats.GetValueOrDefault, own.GetValueOrDefault);
-        if (interval <= 0 || count == 0 || seconds <= 0) return;
+        if (interval <= 0 || count == 0 || seconds <= 0) return 0;
         var session = ProjectilesFor(player);
         var runtime = session.Runtime;
         double radius = SkillArea.Radius(12, Read, spell: true);
@@ -111,17 +121,18 @@ public sealed partial class MercenaryModule
 
         void Strike()
         {
-            if (!session.Active || comp.Closed || comp.Monster.Dead || player.PlayerLife == 0) return;
+            if (!CurrentGameWork || !session.Active || comp.Closed || comp.Monster.Dead
+                || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
             long at = runtime.Now;
             double time = at / (double)ProjectileRuntime.QuantaPerSecond;
             var random = new AnimationVariantSelector.NativeRandom([ushort.MaxValue, 2, 0, trap.Id, frame]);
             for (int beam = 0; beam < count; beam++, frame++)
                 for (int attempt = 0; attempt < 49; attempt++)
                 {
-                    double angle = random.Range(0, 1) * Math.Tau;
-                    double distance = Math.Sqrt(random.Range(0, 441)) + 3;
-                    var point = (X: trap.At.X + (int)(Math.Sin(angle) * distance),
-                        Y: trap.At.Y - (int)(Math.Cos(angle) * distance));
+                    float angle = random.Range(0, 1) * MathF.Tau;
+                    float distance = MathF.Sqrt(random.Range(0, 441)) + 3;
+                    var point = (X: trap.At.X + (int)(MathF.Sin(angle) * distance),
+                        Y: trap.At.Y - (int)(MathF.Cos(angle) * distance));
                     if (!player.Layout.WalkableFor(point.X, point.Y, 0) || !MeleeArcSight(player, trap.At, point)) continue;
                     ApplyCompanionAreaDamageLocked(player, comp, trap.Effect, trap.Payload, point, radius, time,
                         useOffHand: false, useOverrideBase: true);
@@ -132,6 +143,7 @@ public sealed partial class MercenaryModule
             long next = at + ProjectileRuntime.Time(Math.Max(.01, (interval + jitter) / 1000d));
             if (next <= end) runtime.Schedule(next, Strike);
         }
+        return seconds;
     }
 
     static void PulseCompanionStrikeLocked(Player player, CompanionDelayedStrike strike, CompanionStrikePulse pulse, double now)

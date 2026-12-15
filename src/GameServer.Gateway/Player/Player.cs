@@ -1213,6 +1213,9 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <summary>Optional typed damage handler taking <c>bypassEnergyShield</c> (e.g. Chaos damage) inside a locked
     /// combat frame; returns actual life damage taken.</summary>
     public Func<Player, int, bool, double, int>? ApplyTypedDamageLocked { get; init; }
+    /// <summary>Optional hit-only typed damage handler (enables hit-only recoup on the companion); falls back to
+    /// <see cref="ApplyTypedDamageLocked"/> when unset.</summary>
+    public Func<Player, int, bool, double, int>? ApplyHitTypedDamageLocked { get; init; }
     public WardState Ward { get; } = new();
     public Func<uint>? CurrentEnergyShield { get; init; }
     public Func<bool>? EnergyShieldFull { get; init; }
