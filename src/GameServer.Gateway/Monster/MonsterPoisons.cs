@@ -164,6 +164,21 @@ public sealed class MonsterPoisons
     public static uint VinePoisonDamageRow(string hand, bool maximum, bool critical) =>
         Stat.Of($"server_poison_against_grasping_vines_{hand}_{(maximum ? "maximum" : "minimum")}_{(critical ? "critical" : "non_critical")}");
 
+    // Restrictions on the hit's source types also apply to "all damage can poison".
+    // They do not prohibit the resulting chaos damage over time.
+    public readonly record struct SourceLimits(bool PhysicalBlocked, bool ChaosBlocked, bool OnlyChaos)
+    {
+        public static SourceLimits Read(Func<uint, int> get) => new(
+            get(Stat.PhysicalDamageCannotPoison) != 0 || get(Stat.VirtualPhysicalDamageCannotPoison) != 0,
+            get(Stat.ChaosDamageCannotPoison) != 0 || get(Stat.VirtualChaosDamageCannotPoison) != 0,
+            get(Stat.NonChaosDamageCannotPoison) != 0);
+
+        public bool Allows(DamageType type) => type == DamageType.Chaos ? !ChaosBlocked
+            : !OnlyChaos && (type != DamageType.Physical || !PhysicalBlocked);
+
+        public DamageType[] Filter(DamageType[] types) => this == default ? types : [.. types.Where(Allows)];
+    }
+
     /// <summary>Whether the attacker cannot poison: poison deals chaos damage, so a chaos prohibition stops it even from
     /// physical damage (PoB CalcOffence gates poison on <c>canDeal.Chaos</c>). There is no attacker-side
     /// "cannot_poison_enemies" row in the client Stats table, so only the real prohibitions are read:

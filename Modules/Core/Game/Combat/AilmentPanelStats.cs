@@ -186,11 +186,14 @@ public static class AilmentPanelStats
                 poison = [.. poisonTypes];
             }
         }
+        var limits = MonsterPoisons.SourceLimits.Read(get);
+        poison = limits.Filter(poison);
         Add("poison", DamageType.Chaos, poison, PoisonPercent);
         if (context.CapturePoisonAgainstVines)
         {
             bool vines = get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0;
-            if (vines) AddContactPoison(DamageTypes.ConversionOrder, context, 0, vines: true);
+            var vineSources = vines ? limits.Filter(DamageTypes.ConversionOrder) : null;
+            if (vineSources is not null) AddContactPoison(vineSources, context, 0, vines: true);
             if (!context.PoisonTargetConditionsKnown)
             {
                 int fresh = get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct);
@@ -206,7 +209,7 @@ public static class AilmentPanelStats
                         PoisonDotMultiplierPlus = (conditions & MonsterPoisons.BleedingTarget) != 0 ? bleeding : 0,
                     };
                     AddContactPoison(poison, conditioned, conditions, vines: false);
-                    if (vines) AddContactPoison(DamageTypes.ConversionOrder, conditioned, conditions, vines: true);
+                    if (vineSources is not null) AddContactPoison(vineSources, conditioned, conditions, vines: true);
                 }
             }
         }
@@ -224,7 +227,7 @@ public static class AilmentPanelStats
                 rows.Add((Row(true), DamageRow(max, PoisonPercent)));
             }
         }
-        if (get(Stat.ChaosDamageChanceToPoisonPct) != 0)
+        if (!limits.ChaosBlocked && get(Stat.ChaosDamageChanceToPoisonPct) != 0)
             Add("poison", DamageType.Chaos, [DamageType.Chaos], PoisonPercent, chaosOnly: true);
         return rows;
     }
