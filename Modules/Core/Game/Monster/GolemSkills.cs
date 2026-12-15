@@ -863,8 +863,9 @@ public static partial class Game
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
-                    if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
-                        increase += mods[Stat.ProjectileDamagePlusPct] + Raw(Stat.ProjectileDamagePlusPct);
+                    if (projectileSkill)
+                        increase += mods[Stat.ProjectileDamagePlusPct]
+                            + (IsBeastCompanionKind(golem.Definition.Kind) ? Raw(Stat.ProjectileDamagePlusPct) : 0);
                     foreach (var type in DamageTypes.ConversionOrder)
                         if ((path.History & DamageTypes.HistoryOf(type)) != 0)
                             increase += weaponDamageStat(Stat.Of(type.ToString().ToLowerInvariant() + "_damage_+%"));
