@@ -308,6 +308,9 @@ public static partial class Game
                 AddStat(Stat.MeleePhysicalDamagePlusPct, after / 5 - before / 5);
             }
         }
+        if (golem.Weapon is not null && golem.Equipment.GetValueOrDefault((byte)2) is { } mainHand
+            && PlainItemSum(mainHand, ItemsFor(player).Mods).GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) is > 0 and var divisor)
+            AddStat(Stat.DamagePlusPct, Math.Max(0, values.GetValueOrDefault(Stat.Strength)) / divisor);
         AddNecromanticShieldStats(player, playerStats, values);
         var guardianDefences = SharedGuardianDefences(player, golem, playerStats);
         AddStat(Stat.BasePhysicalDamageReductionRating, guardianDefences.Armour);
