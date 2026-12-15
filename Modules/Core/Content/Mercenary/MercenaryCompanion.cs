@@ -1161,6 +1161,7 @@ public sealed partial class MercenaryModule
             int extraMs = Get(Stat.AdditionalWeaponBaseAttackTimeMs);
             baseSec = Math.Max(0.15, (weaponMs + extraMs) / 1000.0);
             speedInc = Get(Stat.AttackSpeedPlusPct) + Get(Stat.AttackAndCastSpeedPlusPct)
+                + (companion is null || companion.Life == companion.MaxLife ? Get(Stat.AttackSpeedPlusPctWhenOnFullLife) : 0)
                 + (isMelee ? Get(Stat.MeleeAttackSpeedPlusPct) : 0)
                 + (isBow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
                 + (isWand ? Get(Stat.WandAttackSpeedPlusPct) : 0)
@@ -1175,8 +1176,8 @@ public sealed partial class MercenaryModule
                 speedMore *= Math.Max(0.2, 1.0 + Get(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100.0);
             }
         }
-        if (!isTrapOrMine && !catalog.IsWarcry(effect) && player.Companion is { } companion
-            && now < companion.WarcryOnslaughtUntil && Get(Stat.CurrentlyHasOnslaught) == 0)
+        if (!isTrapOrMine && !catalog.IsWarcry(effect) && player.Companion is { } activeCompanion
+            && now < activeCompanion.WarcryOnslaughtUntil && Get(Stat.CurrentlyHasOnslaught) == 0)
             speedInc += 20;
         double scaledSeconds = Math.Clamp(baseSec / Math.Max(0.2, 1.0 + speedInc / 100.0) / Math.Max(0.2, speedMore), 0.15, 4.0);
 
