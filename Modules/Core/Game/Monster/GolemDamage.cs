@@ -631,7 +631,22 @@ public static partial class Game
                     duration, 18, stats.GetValueOrDefault(Stat.ShockedGroundBaseMagnitudeOverride, 15), golem.Monster.Effects.Stats))
                 golem.ItemShockedGroundReadyAt = now + SkillsFor(player).CooldownMs(effect, groundLevel) / 1000d;
         }
-        if (RandomRolls.Chance(Own(Stat.ChanceToFreezeEnemiesFor1SecondWhenHitPct), 100, AreaRng(player)))
+        int curseChance = Own(Stat.RandomCurseWhenHitPctIgnoringCurseLimit);
+        var random = AreaRng(player);
+        if (golem.Monster.Life > 0 && RandomRolls.Chance(curseChance, 100, random))
+        {
+            var hexes = CurseCatalog.All.Where(pair => !pair.Value.Mark && pair.Value.Family is null)
+                .Select(pair => pair.Key).ToArray();
+            if (hexes.Length > 0)
+            {
+                string hex = hexes[random.Next(hexes.Length)];
+                var curse = ItemCurseStats(SkillsFor(player), hex, 1);
+                if (curse.Count != 0)
+                    ApplyCurseDataLocked(player, source, 0, hex, curse, now, false, golem.Monster.Effects.Stats,
+                        casterId: golem.Id, ignoresLimit: true);
+            }
+        }
+        if (RandomRolls.Chance(Own(Stat.ChanceToFreezeEnemiesFor1SecondWhenHitPct), 100, random))
             InflictedLocked(player, source, source.Ailments.Freeze(1, now, Own, name => source.Effects[name],
                 AilmentArea(Own, _ => 0, spell: false)));
     }
