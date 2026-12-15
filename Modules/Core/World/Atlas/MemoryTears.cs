@@ -898,7 +898,7 @@ public static partial class MemoryTears
                 var speaker = new WildEagon(id, (byte)index, state, ex, ey) { Phase = initial };
                 Speakers.AddOrUpdate(player, speaker);
             }
-            if (state.TearObjectId != 0) return;
+            if (state.TearUsed || (state.TearObjectId != 0 && player.Area.Objects.Has(state.TearObjectId))) return;
 
             // Spawn BeginMemoryLineObject (Memory Tear rift)
             if (QuestObjectTypes.Find(BeginMemoryLineObjectPath) is { } tearInfo)
@@ -1004,8 +1004,9 @@ public static partial class MemoryTears
         // 1. Clicking BeginMemoryLineObject (Memory Tear rift)
         if (TearInstances.TryGetValue(instance, out var tear) && tear.TearObjectId != 0 && use.TargetId == tear.TearObjectId)
         {
-            // Only the map owner has IsMapOwner (required by NPCTalk 3672 "Thread Coordinates") and owns the shared tear.
-            if (tear.TearUsed || !IsMapOwnerForTear(player))
+            // Only the map owner has IsMapOwner (required by NPCTalk 3672 "Thread Coordinates") and owns the shared tear;
+            // BeginMemoryLineObject.ot also gates the first tear on EagonMemoryQuestStartSeen (LQF 1494 from NPCTalk 3671).
+            if (tear.TearUsed || !IsMapOwnerForTear(player) || NeedsIntro(player, tear))
             {
                 await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
                 return true;
@@ -1021,7 +1022,8 @@ public static partial class MemoryTears
             await tear.Gate.WaitAsync();
             try
             {
-                if (!PlayerActionCurrent(player, action) || tear.TearUsed || !IsMapOwnerForTear(player) || player.PlayerLife == 0) return true;
+                if (!PlayerActionCurrent(player, action) || tear.TearUsed || !IsMapOwnerForTear(player)
+                    || NeedsIntro(player, tear) || player.PlayerLife == 0) return true;
                 if (await ActivateMemoryTearChain(player, tear.Stage) is null) return true;
                 if (Speakers.TryGetValue(player, out var speaker))
                     await SetWildPhase(player, speaker, WildPhase.Siphoning);
@@ -1151,8 +1153,16 @@ public static partial class MemoryTears
         {
             if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
                 await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
-            if (talk.Row == 3671 && Speakers.TryGetValue(player, out var introSpeaker) && introSpeaker.Phase == WildPhase.Intro)
-                await SetWildPhase(player, introSpeaker, WildPhase.Siphoning, playApproachVoice: false);
+            if (talk.Row == 3671 && Speakers.TryGetValue(player, out var introSpeaker))
+            {
+                await introSpeaker.Tear.Gate.WaitAsync();
+                try
+                {
+                    if (introSpeaker.Phase == WildPhase.Intro)
+                        await SetWildPhase(player, introSpeaker, WildPhase.Siphoning, playApproachVoice: false);
+                }
+                finally { introSpeaker.Tear.Gate.Release(); }
+            }
         }
         // EagonWild NPCTalk 3672 ("Thread Coordinates"): unlocks EagonHideout (LQF 1492) and ensures Chain 1 exists.
         if (talk.Row == 3672)
@@ -1163,7 +1173,11 @@ public static partial class MemoryTears
             if (!player.Character.LeagueQuestFlags.Contains(LqfEagonHideoutUnlocked))
                 await SetLeagueQuestFlags(player, [LqfEagonHideoutUnlocked]);
             if (Speakers.TryGetValue(player, out var speaker))
-                await SetWildPhase(player, speaker, WildPhase.Dismissed);
+            {
+                await speaker.Tear.Gate.WaitAsync();
+                try { await SetWildPhase(player, speaker, WildPhase.Dismissed); }
+                finally { speaker.Tear.Gate.Release(); }
+            }
         }
         // EagonFragmentedMemory finale interaction inside MapWorldsMemoryTear
         if (player.Layout.Id == MemoryTearArea && talk.Npc is 712 or 713 or 720

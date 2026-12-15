@@ -223,7 +223,7 @@ public static partial class Game
                 }
                 if (encounter.Phase != Phase.Ready || MapRunOf(player) is not { } run) return true;
                 byte level = (byte)Math.Clamp((int)run.Area.Level, 1, 100);
-                await RegisterMonsterType(player, (ushort)drone.Row, level, "Sentinel drone type");
+                await EnsureMonsterTypeSent(player, drone, level, () => CanAct(player));
                 double now = AreaTime(player);
                 (encounter.DroneX, encounter.DroneY) = player.Walk.Position(now);
                 encounter.Tags = tagLimit;
@@ -268,7 +268,7 @@ public static partial class Game
                     encounter.NextPulse = now + PulseSeconds;
                     var at = (encounter.DroneX, encounter.DroneY);
                     int before = encounter.Tags;
-                    lock (player.Area.Monsters)
+                    using (ProjectileMutation(player))
                         foreach (var (id, target) in player.Area.MonstersNear(at, drone.AggroRange))
                         {
                             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.WorldHidden
@@ -304,7 +304,11 @@ public static partial class Game
             {
                 if (owner is not null) await Hud(owner, [2]);
             }
-            finally { await SendWorldRemoval(player, id, "Sentinel expired"); }
+            finally
+            {
+                if (id != 0 && !player.Closed && !player.Connection.WorldOutput.Closed)
+                    await SendWorldRemoval(player, id, "Sentinel expired");
+            }
             if (owner is null) return;
             // Sub 3 also resets the state to idle. Clear availability first so it cannot re-arm the button.
             await Hud(owner, [0, 0, 2]);
