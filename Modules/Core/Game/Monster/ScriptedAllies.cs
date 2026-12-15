@@ -89,6 +89,8 @@ public static partial class Game
         {
             onAttackHit?.Invoke(mitigated, damage);
         }
+        if (damage > 0 && player.Companion is { } companion && companion.EntityId == sourceId)
+            CompanionMapThornsOnHitLocked(player, companion, targetId, target, rolled, critical, now);
         if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
             && source.Effects[Stat.BlindChilledEnemiesOnHitPct] is > 0 and var blindChance
             && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
