@@ -1191,7 +1191,8 @@ public static partial class Game
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, now, random, a.Stats, currentPlayer);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
         int overwhelm = MinionOverwhelmPhysicalPct(effects, a.Stats, currentPlayer, !a.Attack.Spell && !a.Attack.Secondary);
-        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random,
+        int witheredElemental = WitheredElementalHitTaken(target, g.Id, now, effects.Stats);
+        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random, witheredElemental,
             overwhelmPhysicalReduction: overwhelm);
         bool melee = MinionMelee(player, a);
         if (blocked)
@@ -1222,7 +1223,8 @@ public static partial class Game
             MinionRecipient = g,
             CannotKill = cull.CannotKill || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
         };
-        int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage, projectileTaken, ignorePhysical);
+        int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage,
+            new HitTakenRules(projectileTaken, witheredElemental, ignorePhysical));
         if (blocked)
         {
             ApplyMonsterBlockedDamageLocked(player, target, MonsterBlockedDamagePct(target), damage, chaosDamage, now,
@@ -1333,7 +1335,7 @@ public static partial class Game
                 TryItemEnfeebleOnHitLocked(player, target, effects.Stats, now, random, g.Id);
                 ItemHexesOnHitLocked(player, target, effects.Stats, now, g.Id);
             }
-            WitherOnHitLocked(target, Golem, now, random);
+            WitherOnHitLocked(target, Golem, now, random, g.Id);
             if (g.Definition.Kind == VoidSpawnFamily
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
                 ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(
