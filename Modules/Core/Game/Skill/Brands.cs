@@ -1767,17 +1767,30 @@ public static partial class Game
             if (energy <= 0) return;
             bool full = energy >= PenanceMaxEnergy;
             int radius = BrandEffectiveRadius(player, brand, caster, extraBaseRadius: energy / 2);
-            SpawnTempEffectLocked(player, state, centreAt, full ? PenanceExplosionBigAo : PenanceExplosionSmallAo,
-                now + 0.55, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
-
-            foreach (var (id, m) in player.Area.Monsters.ToArray())
+            if (brand.PenanceSpreads)
             {
-                if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
-                    || m.OwnerId is not null || MonsterAsleep(player, id)
-                    || (brand.PenanceSpreads ? id != centreId : Dist(m.Walk.Position(now), centreAt) > radius)) continue;
-                double brandedMore = id == primaryId ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
-                DealBrandSpellHitLocked(player, brand.SkillId, brand.Gem, caster, multipliers, id, m,
-                    now, brandedMore, 1.0, label: brand.EffectId, placement: brand.Placement, totem: brand.Totem);
+                if (PenanceSpreadEligible(player, centreId, centreMonster))
+                {
+                    SpawnTempEffectLocked(player, state, centreAt, full ? PenanceExplosionBigAo : PenanceExplosionSmallAo,
+                        now + 0.55, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
+                    double brandedMore = centreId == primaryId ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
+                    DealBrandSpellHitLocked(player, brand.SkillId, brand.Gem, caster, multipliers, centreId, centreMonster,
+                        now, brandedMore, 1.0, label: brand.EffectId, placement: brand.Placement, totem: brand.Totem);
+                }
+            }
+            else
+            {
+                SpawnTempEffectLocked(player, state, centreAt, full ? PenanceExplosionBigAo : PenanceExplosionSmallAo,
+                    now + 0.55, bytes, (float)Math.Clamp(radius / 22.0, 0.6, 3.0));
+                foreach (var (id, m) in player.Area.MonstersNear(centreAt, radius).ToArray())
+                {
+                    if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+                        || m.OwnerId is not null || MonsterAsleep(player, id)
+                        || Dist(m.Walk.Position(now), centreAt) > radius) continue;
+                    double brandedMore = id == primaryId ? Math.Max(0, 1 + attachedMorePct / 100.0) : 1.0;
+                    DealBrandSpellHitLocked(player, brand.SkillId, brand.Gem, caster, multipliers, id, m,
+                        now, brandedMore, 1.0, label: brand.EffectId, placement: brand.Placement, totem: brand.Totem);
+                }
             }
             if (BrandMonsterMarks.TryGetValue(centreMonster, out var mark))
                 ClearPenanceEnergyLocked(player.Area, centreId, centreMonster, mark);

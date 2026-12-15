@@ -399,7 +399,7 @@ static partial class Game
                     if (living && (state.Layers.Count != 0 || state.HinderUntil > recoveryCursor || state.VaalHinderUntil > now)) continue;
                     blighted.Remove(id);
                     // A killing application must remain available for Contagion's death callback.
-                    if (living || m.Contagion.Idle) BlightDebuffs.Remove(m);
+                    if (living || m.Contagion.Idle && !m.Contagion.HasPendingSpread) BlightDebuffs.Remove(m);
                 }
                 pending.Clear();
             }

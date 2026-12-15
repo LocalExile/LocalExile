@@ -180,7 +180,7 @@ public static partial class Game
         bool ownerContact = use.OwnerContact && use.MirageAttack is null;
         ReleaseSkillCorpseExplosion(session, corpseId, corpse, at, now, radius, basis, Resolve, stats,
             Penetration.Of(stats, Stats, attack: false, own), Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Infernal Blow",
-            source: new(use.Gem.Effect, stats, own, ownerContact, use.SkillId), cull: Cull.Of(null, own, critical: false, spell: false),
+            source: new(use.Gem.Effect, stats, own, ownerContact, use.SkillId),
             leech: ownerContact ? SecondaryHitLeechSources(stats, own) : null, ignite: ignite, playerOwned: ownerContact,
             conversion: conversion);
     }

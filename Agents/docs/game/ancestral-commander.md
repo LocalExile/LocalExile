@@ -92,7 +92,8 @@ The defensive nodes fit in one build: `11217 37852 24701 23061 8455 848 26496 98
 - Deathrattle runs at every warcry release (`WarcryReleased`), within the warcry's own radius around the player:
   the client's warcry action (`0x141abfb30`) scans that radius for Chest objects and corpses when
   `nearby_corpses_explode_dealing_%_maximum_life_physical_damage_on_warcry` or `open_nearby_chests_on_warcry` is set.
-  Only Enduring Cry has an executor, so only it explodes corpses and opens chests so far.
+  Every warcry executor triggers the hook (Enduring, Intimidating, Seismic, Rallying, Ancestral, Infernal,
+  Battlemage's, General's and Corrupting Cry).
   - Corpses: a monster killed in this area visit, at zero Life, whose Life type allows corpse use and that no
     explosion has consumed (`SpawnedMonster.CorpseConsumed`).
     Eligible corpses are snapshotted at the release and each explodes once after the client's wave delay
@@ -108,14 +109,13 @@ The defensive nodes fit in one build: `11217 37852 24701 23061 8455 848 26496 98
     It is neither an attack nor a spell, so it is not blocked or evaded, and its base critical strike chance is 0%
     before flat added base critical chance; critical increases, more chance modifiers, double/triple damage and
     target critical modifiers apply (`CorpseExplosionRolls`, `RollSecondaryExplosionDamage`). On-hit effects
-    (elemental ailments, poison, blind, curses, marks, exposure, wither, taunt, ignite and stun) run through the
+    (elemental ailments, poison, blind, curses, exposure, wither, taunt, ignite and stun) run through the
     shared secondary-explosion pipeline used by Infernal Cry's on-death fire explosion and other skill corpse
     explosions; Infernal Cry's explosion detonates at the marked monster's death time and is not wave-delayed.
     Kills give experience, loot and quest progress through `MonsterKilled`.
     Each consumed corpse gets the generic gore burst (`gore_explosion_no_gibs.ao`, MiscAnimated `SuicideExplodeNoGibs`)
     as an effect object at its cell, removed after 2 s; which art the client's warcry wave plays is unverified.
-    Not modelled: the 0.22 s scan delay for chests and corpse loot, and the other warcries (only Enduring Cry has an
-    executor).
+    Not modelled: the 0.22 s scan delay for chests and corpse loot.
   - Chests: the Twilight Strand support gem chest (saved `Tutorial.ChestOpened` first, as when walked up to) and the
     Mud Flats Rhoa Nests (`InstanceStore.OpenChest`) open when they are within the radius.
     The server has no other chests yet.

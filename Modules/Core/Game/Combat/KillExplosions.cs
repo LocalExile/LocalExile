@@ -193,7 +193,7 @@ public static partial class Game
         if (!CanCritTarget(target, playerStats, now) || CriticalProhibitedBy(playerStats, attack: false, own: skillStats))
             return false;
         return RollSecondaryCriticalStrike(player, SecondaryExplosionCriticalChance(player, targetId,
-            baseChancePermyriad, playerStats, skillStats), playerStats);
+            baseChancePermyriad, playerStats, skillStats), playerStats, skillStats);
     }
 
     /// <summary>The outgoing rolls for one secondary explosion target: damage multipliers, double/triple damage,
@@ -230,7 +230,8 @@ public static partial class Game
     {
         AilmentsOnHitLocked(player, targetId, target, mitigated, spell: false, critical, criticalMultiplier,
             playerStats, skillStats, now, random, sourceEffect: sourceEffect, poison: poison, blind: blind,
-            hitOrigin: at, playerHit: playerHit && playerOwned, playerAilmentOwned: playerAilmentOwned && playerOwned);
+            hitOrigin: at, playerHit: playerHit && playerOwned, playerAilmentOwned: playerAilmentOwned && playerOwned,
+            areaHit: true, secondaryHit: true);
     }
 
     internal static void SecondaryExplosionIgnite(Player player, uint targetId, SpawnedMonster target,
@@ -279,7 +280,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
         Cull? cull = null, LeechSources? leech = null,
         MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true,
-        DamageConversion? conversion = null, int baseCriticalChance = 0)
+        DamageConversion? conversion = null, int baseCriticalChance = 0, double ailmentMore = 1)
     {
         var player = session.Player;
         if (consumeCorpse && !corpse.CorpseConsumed)
@@ -343,12 +344,12 @@ public static partial class Game
                 && (ElementalResonance.Supports(source.Skill) || UnholyResonance.Supports(source.Skill));
             uint shieldBefore = resonance ? MonsterEnergyShieldOf(enemy).Current : 0;
             void LeechFromHit() => LeechOnHitTargetLocked(player, enemy,
-                MonsterTakenComponents(enemy, resisted, spell: false, now, taken), damage, leech!, id);
+                MonsterTakenComponents(enemy, resisted, spell: false, now, taken), damage, leech!, id, critical: critical);
             var targetCull = cull
-                ?? Cull.Of(ownerStats, source?.Skill, critical, spell: false, weaponHit: false);
+                ?? Cull.Of(hitOwned ? ownerStats : null, source?.Skill, critical, spell: false, weaponHit: false);
             if (ApplyTypedMonsterHitLocked(player, enemy, damage, chaosDamage,
                 allyAt: at, cull: targetCull, critical: critical, onAccepted: leech is null ? null : LeechFromHit,
-                playerStats: ownerStats, breakdown: resisted) is not { } hit)
+                playerStats: hitOwned ? ownerStats : null, breakdown: resisted) is not { } hit)
                 continue;
             ushort stunMs = 0;
             MonsterIgnites.Settings targetIgnite = default;
@@ -365,15 +366,20 @@ public static partial class Game
                 {
                     var poison = default(MonsterPoisons.Settings);
                     if (canPoison)
+                    {
                         poison = added.IsZero
                             ? poisonBase ??= SecondaryExplosionPoison(player, basis, conversionUse, Get)
                             : SecondaryExplosionPoison(player, rawBasis, conversionUse, Get);
+                        if (ailmentMore != 1) poison = poison.ScaleDamage(ailmentMore);
+                    }
                     targetIgnite = ignite.Seconds > 0 ? ignite
                         : added.IsZero
                             ? igniteBase ??= SecondaryExplosionIgniteSettings(player, basis, conversionUse, Get,
                                 ownerStats, source?.Skill)
                             : SecondaryExplosionIgniteSettings(player, rawBasis, conversionUse, Get,
                                 ownerStats, source?.Skill);
+                    if (ignite.Seconds <= 0 && ailmentMore != 1 && targetIgnite.Seconds > 0)
+                        targetIgnite = targetIgnite.ScaleDamage(ailmentMore);
                     ApplySecondaryExplosionOnHitLocked(player, id, enemy, resisted, critical, criticalMultiplier,
                         ownerStats, source?.Skill, -1, hitOwned, at, now, rng, poison, blind,
                         playerHit: hitOwned, playerAilmentOwned: hitOwned);
@@ -402,7 +408,7 @@ public static partial class Game
             if (hit.Life > 0 && damage > 0 && targetIgnite.Seconds > 0)
                 SecondaryExplosionIgnite(player, id, enemy, targetIgnite, contact, critical, now,
                     ownerStats, source?.Skill, hitOwned);
-            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: playerOwned);
+            if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, AreaRng(player), playerKill: hitOwned);
             if (enemy.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, enemy));
         }
     }
@@ -531,7 +537,7 @@ public static partial class Game
                 var basis = damage.Raw(DamageType.Chaos, new DamageRange(raw, raw));
                 ReleaseSkillCorpseExplosion(session, id, corpse, aim, at, radius, basis,
                     damage.Resolve, stats, Penetration.Of(stats, Stats, attack: false), stats.GetValueOrDefault(Stat.CannotPenetrateOrIgnoreElementalResistances),
-                    "Explosive Toad", source: new(effect, stats, own, true), cull: Cull.Of(stats, own, critical: false, spell: false),
+                    "Explosive Toad", source: new(effect, stats, own, true),
                     leech: SecondaryHitLeechSources(stats, own), consumeCorpse: false, conversion: conversion);
                 if (TakeExplosionArt(player, at))
                     QueueUtilityEffect(player, aim, ChaosExplosionAo, ArtMs(ChaosExplosionAo) / 1000d, "Explosive Toad",

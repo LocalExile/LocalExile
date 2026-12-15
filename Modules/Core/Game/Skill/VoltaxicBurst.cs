@@ -28,7 +28,7 @@ public static partial class Game
 
     internal sealed record VoltaxicBurstMark(ProjectileSession Owner, double Until, int Radius, int LifePercent,
         IReadOnlyDictionary<uint, int> Stats, IReadOnlyList<GemSupports.Applied> Supports, double DamageMore = 1,
-        ushort SkillId = 0, int Effect = -1, int BaseCriticalChance = 0);
+        ushort SkillId = 0, int Effect = -1, int BaseCriticalChance = 0, bool PlayerOwned = true);
 
     internal sealed record VoltaxicBurstDeath(VoltaxicBurstMark Mark, uint Entity, SpawnedMonster Corpse,
         (int X, int Y) At, long Time);
@@ -159,7 +159,7 @@ public static partial class Game
     }
 
     static void MarkVoltaxicBurstHit(Player player, uint monsterId, ushort skillId, int effect, IReadOnlyDictionary<uint, int> own,
-        IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore = 1)
+        IReadOnlyList<GemSupports.Applied> supports, double now, int radius, double damageMore = 1, bool playerOwned = true)
     {
         int percent = own.GetValueOrDefault(Stat.CorpseExplosionMonsterLifePctLightning);
         if (percent <= 0 || !player.Area.Monsters.TryGetValue(monsterId, out var monster)) return;
@@ -168,7 +168,7 @@ public static partial class Game
         var supported = skillId == 0 ? null : SupportedSkill(player, skillId);
         int baseCrit = effect >= 0 ? SkillsFor(player).SpellCritChance(effect, supported?.Level ?? 1) ?? 0 : 0;
         VoltaxicBurstMarks.AddOrUpdate(monster, new(session, now + VoltaxicBurstDebuffSeconds, radius, percent, own, supports,
-            damageMore, skillId, effect, baseCrit));
+            damageMore, skillId, effect, baseCrit, playerOwned));
     }
 
     /// <summary>Queues Voltaxic Burst's corpse explosion when an enemy killed by or shortly after its hit dies.</summary>
@@ -252,7 +252,8 @@ public static partial class Game
                 TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
                     ailmentDamageMore: stackMore,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, totem.SkillId, gem.Effect, spell.Stats, spell.Supports, now, radius,
-                        damageMore: Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)));
+                        damageMore: Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d),
+                        playerOwned: false));
             });
         }
 
@@ -279,7 +280,8 @@ public static partial class Game
                 var supports = SupportedSkill(Player, placed.Skill).Supports;
                 PlacedAreaDamageLocked(Player, placed, centre, radius, now, totalMore, currentSkill: true,
                     spellDamage: true, spatialSpell: true,
-                    onHit: id => MarkVoltaxicBurstHit(Player, id, placed.Skill, placed.Effect, placed.Own, supports, now, radius),
+                    onHit: id => MarkVoltaxicBurstHit(Player, id, placed.Skill, placed.Effect, placed.Own, supports, now, radius,
+                        playerOwned: false),
                     ailmentDamageMore: totalMore);
             });
         }
@@ -300,7 +302,7 @@ public static partial class Game
             double now = ProjectileWorldTime(Player);
             if (Player.Connection.Connected && TakeExplosionArt(Player, now))
                 Effect(death.At.X, death.At.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), mark.Radius);
-            var stats = CharacterPlayerStats(Player);
+            var stats = mark.PlayerOwned ? CharacterPlayerStats(Player) : TotemCasterStats(CharacterPlayerStats(Player));
             int StatValue(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), mark.Stats.GetValueOrDefault(key));
             double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * (double)mark.LifePercent / 100;
             var conversionStats = new Dictionary<uint, int>(stats);
@@ -315,8 +317,9 @@ public static partial class Game
                 basis, Resolve, stats,
                 Penetration.Of(stats, Stats, attack: false, skill: mark.Stats),
                 StatValue(Stat.CannotPenetrateOrIgnoreElementalResistances), "Voltaxic Burst",
-                source: mark.SkillId == 0 ? null : new(mark.Effect, stats, mark.Stats, true, mark.SkillId),
-                conversion: conversion, baseCriticalChance: mark.BaseCriticalChance);
+                source: mark.SkillId == 0 ? null : new(mark.Effect, stats, mark.Stats, mark.PlayerOwned, mark.SkillId),
+                playerOwned: mark.PlayerOwned, conversion: conversion, baseCriticalChance: mark.BaseCriticalChance,
+                ailmentMore: mark.DamageMore);
         }
     }
 }

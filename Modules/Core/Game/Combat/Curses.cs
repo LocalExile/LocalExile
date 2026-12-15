@@ -583,7 +583,8 @@ public static partial class Game
 
     static void CursesOnHitLocked(Player player, SpawnedMonster target, ushort sourceSkill, bool spell, double now,
         IReadOnlyDictionary<uint, int>? sourceStats, IReadOnlyDictionary<uint, int> hitStats,
-        bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false)
+        bool playerHit, bool ownHit, Random random, bool meleeStrike = false, bool allowSecondaryHextouch = false,
+        bool secondaryHit = false)
     {
         bool secondary = player.Reservations.Secondary;
         if (target.Dead || target.Life == 0 || secondary && !allowSecondaryHextouch) return;
@@ -602,7 +603,7 @@ public static partial class Game
                     now, hitStats, ignoresLimit: true);
         }
         if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
-        bool markOnHit = !secondary && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
+        bool markOnHit = !secondary && !secondaryHit && ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         bool mayHextouch = sourceSkill != 0
             && (sourceStats is null || GolemStat(sourceStats, Stat.ApplyLinkedCursesOnHitPct) > 0);
         if (!mayHextouch && !markOnHit) return;
