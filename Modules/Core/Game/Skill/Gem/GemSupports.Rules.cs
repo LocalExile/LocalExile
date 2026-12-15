@@ -1523,6 +1523,8 @@ public static partial class Game
         public double AddedDamageEffectiveness { get; init; } = 1;
     }
 
+    static readonly string[] UnlightSilhouetteAddedChaosInputs = ["life_cost", "pct"];
+
     static int PayableLifeCostDamage(Player player, int effect, IReadOnlyDictionary<uint, int> ownCostStats,
         IReadOnlyDictionary<uint, int> mergedStats, uint modifier)
     {
@@ -1533,7 +1535,10 @@ public static partial class Game
         uint maxUnreservedLife = LifeCap(player);
         // Paying a life cost cannot reduce life to 0, so the maximum payable life cost is maxUnreservedLife - 1.
         if ((uint)lifeCost >= maxUnreservedLife) return 0;
-        return (int)Math.Clamp((long)lifeCost * pct / 100, 0, int.MaxValue);
+        int code = (int)Math.Clamp((long)lifeCost * pct / 100, 0, int.MaxValue);
+        return modifier != Stat.AddedChaosDamagePctLifeCostIfPayable || !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("unlight_silhouette_added_chaos", code,
+                UnlightSilhouetteAddedChaosInputs, [lifeCost, pct], LeagueFor(player)), 0, int.MaxValue);
     }
 
     static int PlayerMinionDamageShare(IReadOnlyDictionary<uint, int> stats) =>
