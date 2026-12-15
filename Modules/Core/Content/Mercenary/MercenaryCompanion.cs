@@ -1056,6 +1056,7 @@ public sealed partial class MercenaryModule
 
             bool noEle = Get(Stat.DealNoElementalDamage) != 0;
             bool noChaos = Get(Stat.BaseDealNoChaosDamage) != 0;
+            bool chaosOnly = Get(Stat.DealNoNonChaosDamage) != 0;
 
             int perAilment = Get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
             int elementalTargetIncreased = target is null || perAilment == 0 ? 0
@@ -1065,7 +1066,7 @@ public sealed partial class MercenaryModule
             {
                 if (range.Max <= 0) continue;
                 if (noEle && DamageTypes.IsElemental(type)) continue;
-                if (noChaos && type == DamageType.Chaos) continue;
+                if (type == DamageType.Chaos ? noChaos : chaosOnly) continue;
 
                 int typeInc = DamageTypes.IsElemental(type)
                     ? ActorScale.Saturate((long)commonInc + elementalTargetIncreased) : commonInc;
