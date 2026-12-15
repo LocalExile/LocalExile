@@ -482,14 +482,26 @@ public sealed class MonsterIgnites
     {
         perSecond = 0;
         if (settings.NeverFromCrit) critical = false;
-        if (settings.OnlyFromCrit && !critical) return false;
-        if (immune || settings.Seconds <= 0
-            || (!critical || settings.CriticalNeedsIgniteChance) && !RandomRolls.Chance(settings.Chance, 100, random)
-            || avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
+        if (!Ignites(settings, critical, avoid, immune, random)) return false;
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
             settings.Stacks, settings.Loot, settings.Spread > 0 ? spreadOwner : null, malediction);
+    }
+
+    static bool Ignites(Settings settings, bool critical, int avoid, bool immune, Random random) =>
+        (critical || !settings.OnlyFromCrit) && !immune && settings.Seconds > 0
+        && (critical && !settings.CriticalNeedsIgniteChance || RandomRolls.Chance(settings.Chance, 100, random))
+        && !(avoid > 0 && RandomRolls.Chance(avoid, 100, random));
+
+    /// <summary>The hit that killed it: when it would have ignited, the monster died ignited (<see cref="DiedBurning"/>),
+    /// with nothing left to burn. <paramref name="settings"/> as <see cref="TryApply(Settings, bool, double, int, bool, Random)"/> takes them.</summary>
+    public bool KilledBy(Settings settings, bool critical, int avoid, bool immune, Random random)
+    {
+        if (settings.NeverFromCrit) critical = false;
+        if (!((critical ? Math.Max(settings.CriticalMin, settings.CriticalMax) : Math.Max(settings.Min, settings.Max)) > 0)
+            || !Ignites(settings, critical, avoid, immune, random)) return false;
+        return DiedBurning = true;
     }
 
     /// <summary>An ignite already worked out (its chance rolled, its damage and duration final). True when added.</summary>

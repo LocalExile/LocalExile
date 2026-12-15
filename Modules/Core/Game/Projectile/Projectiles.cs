@@ -1747,6 +1747,9 @@ public static partial class Game
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
                 TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
                     player.GetValueOrDefault);
+            if (!immune && hit.Value.Life == 0 && shot.Ignite.CanIgnite(rolled))
+                KillIgnitedLocked(Player, target, shot.Ignite, critical, at, playerIgnite: shot.ActualCaster is null,
+                    playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
             if (!immune && hit.Value.Life > 0 && shot.Ignite.CanIgnite(rolled))
                 IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
                     playerIgnite: shot.ActualCaster is null,
