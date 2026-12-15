@@ -2969,22 +2969,27 @@ public static partial class Game
                 || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
                     or "heist_weapon_enchant" or "heist_armour_enchant")
             {
-                if (target.Item.Sockets.Any(s => s.Gem is not null))
-                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
-                else if (type?.Id == CurrencyEffects.OrbOfFusing || refusedAction == "reroll_socket_links")
+                bool tainted = type?.Id == CurrencyEffects.TaintedJewellersOrb;
+                bool socketEligible = !target.Item.Mirrored && !target.Item.Vestigial
+                    && (tainted ? target.Item.Corrupted : !ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods));
+                if (socketEligible)
                 {
-                    int count = target.Item.Sockets.Count;
-                    int abyssCount = target.Item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
-                    int groupCount = target.Item.Links?.Count ?? count;
-                    if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
-                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
+                    if (target.Item.Sockets.Any(s => s.Gem is not null))
+                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
+                    else if (type?.Id == CurrencyEffects.OrbOfFusing || refusedAction == "reroll_socket_links")
+                    {
+                        int count = target.Item.Sockets.Count;
+                        int abyssCount = target.Item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
+                        int groupCount = target.Item.Links?.Count ?? count;
+                        if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
+                            await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
+                    }
+                    else if ((type?.Id == CurrencyEffects.JewellersOrb || refusedAction == "reroll_socket_numbers" || tainted)
+                        && ItemsFor(player).ByHash(target.Item.TypeHash) is { } socketType
+                        && CurrencyEffects.MaximumSockets(target.Item, socketType) is var max
+                        && max > 0 && target.Item.Sockets.Count >= max)
+                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullSockets);
                 }
-                else if ((type?.Id == CurrencyEffects.JewellersOrb || refusedAction == "reroll_socket_numbers"
-                        || (type?.Id == CurrencyEffects.TaintedJewellersOrb && target.Item.Corrupted))
-                    && ItemsFor(player).ByHash(target.Item.TypeHash) is { } socketType
-                    && CurrencyEffects.MaximumSockets(target.Item, socketType) is var max
-                    && max > 0 && target.Item.Sockets.Count >= max)
-                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullSockets);
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? $"0x{used.Item.TypeHash:x8}"} on item {use.TargetId}: " +
                 (type is not null && RecognizedItemCurrency(player, type, isEssence)
