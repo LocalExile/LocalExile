@@ -291,7 +291,7 @@ public static partial class Game
         int blockedPct = blocked ? MonsterBlockedDamagePct(t) : 0;
         if (blockedPct > 0)
         {
-            ApplyMonsterBlockedDamageLocked(player, t, blockedPct, damage, chaosDamage, now, allyAt: at, cannotKill: cull.CannotKill, byMinion: true);
+            ApplyMonsterBlockedDamageLocked(player, t, blockedPct, damage, chaosDamage, now, allyAt: at, cannotKill: cull.PreventsKill(t, now), byMinion: true);
             return null;
         }
         bool physicalAttack = !a.Spell && !a.Secondary && rolled[DamageType.Physical].Min > 0;

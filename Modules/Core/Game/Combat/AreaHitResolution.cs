@@ -832,7 +832,7 @@ public static partial class Game
                     ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage,
                         MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules), at,
                         allyAt: state.ProxyActor?.At, ignoresProximityShield: snap.IgnoresProximityShield,
-                        cannotKill: (critical ? snap.CullCritical : snap.CullNormal).CannotKill,
+                        cannotKill: (critical ? snap.CullCritical : snap.CullNormal).PreventsKill(m, at),
                         byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill);
                 var fromPos = state.ProxyActor?.At ?? player.Walk.Position(at);
                 var targetPos = m.Walk.Position(at);
@@ -939,7 +939,7 @@ public static partial class Game
             uint shieldBefore = state.OwnerContact ? MonsterEnergyShieldOf(m).Current : 0;
             var cull = critical ? snap.CullCritical : snap.CullNormal;
             if (state.ShatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
-            if (state.CleaveAttack && VaalCleaveExecutionerCullingActive(player, at) && !cull.CannotKill)
+            if (state.CleaveAttack && VaalCleaveExecutionerCullingActive(player, at) && !cull.PreventsKill(m, at))
                 cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
             if (state.OwnerContact)
                 cull = StunCullsLocked(ref stun, cull, m, playerStats, skillStats, at, AreaRng(player));

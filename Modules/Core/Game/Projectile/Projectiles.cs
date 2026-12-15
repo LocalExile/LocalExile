@@ -1183,7 +1183,9 @@ public static partial class Game
                 if (rampageBlockPct > 0)
                 {
                     ApplyMonsterBlockedDamageLocked(Player, target, rampageBlockPct, ownedDamage, 0, contactTime,
-                        allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin), byMinion: true);
+                        allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin),
+                        cannotKill: shot.Spell && Cull.Of(CharacterPlayerStats(Player), shot.SkillStats, crit, spell: true).PreventsKill(target, contactTime),
+                        byMinion: true);
                     return ProjectileHitResult.Blocked;
                 }
                 var ownerStats = CharacterPlayerStats(Player);
@@ -1532,7 +1534,7 @@ public static partial class Game
                         MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules), at,
                         allyAt: owned ? RoundCell(contact.Projectile.Use.Origin) : null, bypassesShell: shot.BypassesSomaticShell,
                         cannotKill: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
-                            bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal).CannotKill,
+                            bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal).PreventsKill(target, at),
                         byMinion: owned, byTotem: shot.FromTotem, skillStats: shot.SkillStats);
                 }
                 return ProjectileHitResult.Blocked;

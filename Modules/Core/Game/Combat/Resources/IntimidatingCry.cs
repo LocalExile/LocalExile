@@ -483,12 +483,10 @@ public static partial class Game
     static LeechSources WithExertedAttackLeech(LeechSources leech, int warcries, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skillStats = null, bool ambush = false)
     {
-        bool exerted = warcries > 0 || ambush;
-        if (!exerted) return leech;
-        int statValue = playerStats.GetValueOrDefault(Stat.LifeLeechIsInstantForExertedAttacks)
-            + (skillStats?.GetValueOrDefault(Stat.LifeLeechIsInstantForExertedAttacks) ?? 0);
-        if (statValue == 0) return leech;
-        return leech with { WeaponLifeLeechInstant = true };
+        if (!leech.Attack || (warcries <= 0 && !ambush)) return leech;
+        bool instant = playerStats.GetValueOrDefault(Stat.LifeLeechIsInstantForExertedAttacks) != 0
+            || (skillStats?.GetValueOrDefault(Stat.LifeLeechIsInstantForExertedAttacks) ?? 0) != 0;
+        return instant ? leech with { WeaponLifeLeechInstant = true } : leech;
     }
 
     static DamagePacket WithExertedAttackDamage(DamagePacket hit, IReadOnlyDictionary<uint, int>? skill, bool exerted,

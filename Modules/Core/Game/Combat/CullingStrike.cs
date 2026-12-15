@@ -20,6 +20,9 @@ public static partial class Game
         internal bool GrantPowerChargeOnCull { get; init; }
         internal GolemState.Golem? MinionRecipient { get; init; }
 
+        internal bool PreventsKill(SpawnedMonster target, double now) =>
+            CannotKill || OnlyKillsFrozen && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) <= 0;
+
         internal Cull WithAllyCull(Cull ally) => this with { Threshold = Math.Max(Threshold, ally.Threshold), Proxy = true };
 
         internal Cull WithHand(IReadOnlyDictionary<uint, int> stats, AttackHand? hand)
@@ -60,7 +63,7 @@ public static partial class Game
             int normalMagic = Math.Clamp(Get(Stat.KillNormalOrMagicEnemyOnHitIfUnderXPctLife), 0, 100);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
             // Southbound: "Your Hits can only Kill Frozen Enemies". The target's state is read when the hit lands.
-            bool onlyKillsFrozen = player?.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0;
+            bool onlyKillsFrozen = Get(Stat.HitsCanOnlyKillFrozenEnemies) > 0;
             return threshold == 0 && normalMagic == 0 && !cannotKill && !onlyKillsFrozen && !critical ? default
                 : new Cull(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill)
                 {
@@ -84,7 +87,7 @@ public static partial class Game
             && m.Effects[Stat.BaseCannotBeDamaged] == 0)
             ContagionSpreadOnHitLocked(player, m, ProjectileWorldTime(player));
         m.LastHitBy = player;
-        if (cull.OnlyKillsFrozen && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, AreaTime(player)) <= 0)
+        if (cull.PreventsKill(m, ProjectileWorldTime(player)))
             cull = cull with { CannotKill = true };
         // The culling context is the attack's cached offensive snapshot and is passed for every victim of an area
         // skill. `player` is Rampage's freshness-scoped source: only the first target gets a rebuilt snapshot, so it
