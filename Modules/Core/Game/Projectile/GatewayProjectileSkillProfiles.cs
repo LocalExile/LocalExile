@@ -471,7 +471,7 @@ public static class GatewayProjectileSkillProfiles
             EndArea = null, EndAreaReasons = null, EndAreaOnReturnTurnaround = false, ContactArea = null,
             ContactTargets = null, Lobbed = false, Legs = null, LegLeash = 0, GroundChains = 0,
             FormChange = null, SplitForm = null, SplitOnTerrain = false,
-            HideVisual = true
+            HideVisual = true, SkipDeniedContacts = true, RememberMissedContacts = true
         };
         return parent with
         {

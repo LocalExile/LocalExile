@@ -821,7 +821,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             }
             result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
                 { IsArea = isArea, IsDirectContact = isDirectContact });
-            return result != ProjectileHitResult.Miss;
+            return result != ProjectileHitResult.Miss || p.Profile.RememberMissedContacts;
         });
         if (result == ProjectileHitResult.Hit)
         {
