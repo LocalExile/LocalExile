@@ -474,7 +474,8 @@ public static partial class Game
             selfCriticalReduction: () => SelfCriticalReduction(stat => m.Effects[stat]),
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
             baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
-            .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
+            .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)
+                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         var effects = m.Effects;
         int suppression = effects[Stat.BaseSpellSuppressionChancePct];
         double suppressionFactor = 1;
