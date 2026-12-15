@@ -168,6 +168,7 @@ public static class StatConditions
     static readonly string[] StateSuffixes =
     [
         "_while_on_full_energy_shield", "_while_es_full", "_on_full_energy_shield", "_while_no_energy_shield",
+        "_when_currently_has_no_energy_shield", "_while_dead",
         "_while_on_full_life", "_while_on_low_life",
         "_while_not_low_life", "_while_not_on_low_life",
         "_while_on_full_mana", "_while_on_low_mana", "_while_not_low_mana", "_while_not_on_low_mana",
