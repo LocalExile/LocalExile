@@ -21,6 +21,7 @@ public sealed record ProjectileActor(ProjectileActorKey Key, int Team, Func<long
     /// −1 is no footprint, which the client never contacts.</summary>
     public int Size { get; init; }
     public bool CanBeChainTarget { get; init; } = true;
+    public bool CanBeSplitTarget { get; init; } = true;
 
     /// <summary>Optional guarantee that all positions in this interval stay in the rectangle of its endpoints.
     /// The runtime checks this actor unconditionally on a flight ending mid-step unless its current guarantee holds.</summary>
@@ -54,12 +55,17 @@ public sealed record ProjectileAreaRecipe(string Stage, double Radius, int Count
     public double ConeAxisStep { get; init; }
     /// <summary>Start at the actor's centre on enemy contacts, or at the impact point on terrain.</summary>
     public bool CentreOnContactTarget { get; init; }
+    public int CentreOnContactTargetBelowSize { get; init; }
+    public bool IncludeTargetSize { get; init; }
+    public bool RequireOpenAreaEndpoint { get; init; }
     /// <summary>The terminal impact supplies the direct victim's damage profile.</summary>
     public bool ReplacesDirectContact { get; init; } = true;
     /// <summary>Lower placement radius; offset is the upper radius.</summary>
     public double MinimumOffset { get; init; }
     /// <summary>Place one independently sampled centre in each angular sector.</summary>
     public bool SectorPlacement { get; init; }
+    /// <summary>Creates an independent placement stream from a fresh action-derived slot.</summary>
+    public Func<ProjectileEntity, int, Func<float>>? NativePlacementRandom { get; init; }
     /// <summary>Skip an offset centre whose path crosses blocked projectile terrain.</summary>
     public bool RespectTerrain { get; init; }
     /// <summary>Delay from the triggering contact to the first area, in simulation quanta.</summary>
@@ -246,6 +252,8 @@ public sealed record ProjectileProfile(string Id)
     public ProjectileTerrainSteps? TerrainSteps { get; init; }
     /// <summary>Symmetric speed variation sampled for each initial launch with no explicit speed.</summary>
     public int SpeedVariationPercent { get; init; }
+    public int AngleByAimDistanceDegrees { get; init; }
+    public int AngleVarianceDegrees { get; init; }
     public long Lifetime { get; init; } = 1200000;
     public long SequentialDelay { get; init; }
     public bool ShareSequentialHits { get; init; }
@@ -263,6 +271,8 @@ public sealed record ProjectileProfile(string Id)
     /// <summary>"X% chance for an additional Projectile when Forking" (Greater Fork): the extra child flies straight
     /// ahead between the fork's two.</summary>
     public int ForkExtraProjectileChancePercent { get; init; }
+    public Func<ProjectileEntity, int>? ForkExtraProjectileRoll { get; init; }
+    public Func<ProjectileEntity, ProjectileVector>? CoincidentReturnOffset { get; init; }
     public int Chain { get; init; }
     public int Split { get; init; }
     public double ChainRange { get; init; } = 60;
@@ -288,6 +298,7 @@ public sealed record ProjectileProfile(string Id)
     public bool SkipDeniedReturnContacts { get; init; }
     /// <summary>Skip outbound contacts denied by direct-hit admission before running contact stages.</summary>
     public bool SkipDeniedContacts { get; init; }
+    public bool RememberMissedContacts { get; init; }
     /// <summary>After the first shot, ignore enemies already touching the projectile at launch.</summary>
     public bool SkipFollowUpLaunchContacts { get; init; }
     public bool CannotPierce { get; init; }
@@ -362,6 +373,8 @@ public sealed record ProjectileProfile(string Id)
 public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey Owner, ProjectileActorKey Emitter,
     int Team, ProjectileVector Origin, ProjectileVector Aim)
 {
+    internal Func<int>? AllocateContinuationIndex { get; init; }
+    internal bool EmittedAfterReturn { get; init; }
     public Func<bool>? CanEmit { get; init; }
     public ProjectileActorKey? ReturnAnchor { get; init; }
     /// <summary>A fixed return location that stays valid after the emitting object is removed.</summary>
@@ -405,7 +418,7 @@ public sealed class ProjectileEntity
         ProjectileVector position, ProjectileVector direction, long at)
     {
         Id = id; UseId = useId; EmissionId = emissionId; ParentId = parent; Use = use;
-        Position = position; Direction = direction.Unit; CreatedAt = at;
+        SegmentOrigin = Position = position; Direction = direction.Unit; CreatedAt = at;
         Remaining = use.Profile.Range; Pierce = use.Profile.Pierce;
         Fork = use.Profile.Fork; Chain = use.Profile.Chain; Split = use.Profile.Split;
         TerrainBounces = use.Profile.TerrainBounces;
@@ -427,10 +440,14 @@ public sealed class ProjectileEntity
     public bool ContinuesFlight { get; internal init; }
     public ProjectileUse Use { get; }
     public ProjectileProfile Profile => Use.Profile;
+    internal ProjectileVector SegmentOrigin { get; set; }
     public ProjectileVector Position { get; internal set; }
     public ProjectileVector Direction { get; internal set; }
+    public ProjectileVector? ReturnAim { get; internal set; }
     public long CreatedAt { get; }
-    /// <summary>The arrow's index in its release volley; the terminal RNG's mother-derived byte is 2 + this.</summary>
+    /// <summary>Per-use emitter slot for terminal projectile randomness.</summary>
+    public int ContinuationIndex { get; internal init; }
+    public bool EmittedAfterReturn { get; internal init; }
     public int VolleyIndex { get; internal set; }
     public long ExpiresAt { get; internal set; }
     public int Phase { get; internal set; }
@@ -536,6 +553,12 @@ public interface IProjectileAreaPreview : IDisposable
 /// Publish records presentation intents; it must not perform network IO or delay simulation.</summary>
 public interface IProjectileWorld
 {
+    (int Y, int X, long Arrival) ContactScanOrder(ProjectileActor actor, long at)
+    {
+        var point = actor.Position(at);
+        return ((int)Math.Round(point.Y) / 23, (int)Math.Round(point.X) / 23, 0);
+    }
+    bool IsOpenAreaEndpoint(ProjectileVector at) => true;
     IReadOnlyList<ProjectileActor> Actors(long from, long until);
     /// <summary>Looks up a single actor by key (e.g. a returning projectile's anchor) without scanning the area.</summary>
     ProjectileActor? Actor(ProjectileActorKey key, long at) => Actors(at, at).FirstOrDefault(a => a.Key == key);

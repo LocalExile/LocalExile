@@ -110,6 +110,10 @@ public static partial class Game
             SummonedAt = now,
             LastStep = now,
         };
+        var spawnAt = player.Layout.WalkableFor(aim.X, aim.Y, Math.Clamp(variety.ObjectSize - 1, 0, 127))
+            ? aim
+            : NextToPlayer(player, Math.Clamp(variety.ObjectSize - 1, 0, 127));
+        ApplyMinionRadiantFaith(player, fighter, now, spawnAt);
         var mods = GolemModifiers(player, fighter, playerStats, now);
         var pools = GolemPools.Calculate(Monsters, variety, level, fighter, playerStats, mods.Effects);
         uint transportMaximum = pools.Fatal ? 1 : pools.MaximumLife;
@@ -129,10 +133,6 @@ public static partial class Game
                 .Where(g => g.Definition.Kind == SentinelOfRadianceFamily).ToArray())
                 RemoveSummonLocked(player, existing, AreaTime(player), dies: false);
         }
-
-        var spawnAt = player.Layout.WalkableFor(aim.X, aim.Y, Math.Clamp(variety.ObjectSize - 1, 0, 127))
-            ? aim
-            : NextToPlayer(player, Math.Clamp(variety.ObjectSize - 1, 0, 127));
 
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal, spawnAt.X, spawnAt.Y,
             friendly: true, mods: mods, unrisen: false, extraStats: MinionStats, ownedSkills: fighter.Skills,
@@ -160,6 +160,7 @@ public static partial class Game
                 });
                 MarkPlayerStats(player, PlayerStatStep.Golems);
                 if (pools.Fatal) GolemDieLocked(player, fighter, committed, emitLife: false);
+                else TrackMinionRadiantFaith(player, fighter);
             });
 
         if (id != 0)

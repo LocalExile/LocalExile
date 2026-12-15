@@ -239,6 +239,10 @@ public static partial class Game
         }
         if (IsKineticRain(id))
         {
+            // The wand releases one volley here. Its scheduled impacts and anomalies are downstream of this launch.
+            if (use.Emitter.Id == player.Id && shot.FiresWandProjectiles)
+                SpellslingerOnWandRelease(player, session, aim,
+                    session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
             ReleaseKineticRain(session, use, gem, id, aim, own, playerStats, critical, sequence);
             return;
         }

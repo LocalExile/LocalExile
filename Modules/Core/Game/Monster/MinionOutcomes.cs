@@ -35,6 +35,7 @@ public static partial class Game
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player,
                 fighter is { Definition.Kind: "Zombie" } && ReferenceEquals(source, fighter.Monster));
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill,
+            damageOverTime: damageOverTime,
             extraKillIiq: minionGearIiq, extraKillIir: minionGearIir, killerId: slayer != 0 ? slayer : fighter?.Id ?? source?.ObjectId ?? 0, destroyCorpse: destroyCorpse);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);

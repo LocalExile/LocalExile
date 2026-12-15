@@ -817,7 +817,7 @@ public static partial class Game
         if (state.PlacedAdmission is { } placed)
             return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, state.To) ?? state.From,
                 state.To, placed, state.RecoveryGeneration, state.Current, state.VaalUse,
-                state.PaidMana, context.TriggeredCurrent is not null);
+                state.PaidMana, context.TriggeredCurrent is not null, state.CooldownUse);
         if (gem.Name is not null)
         {
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }

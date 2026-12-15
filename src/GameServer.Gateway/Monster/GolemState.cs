@@ -47,6 +47,7 @@ public sealed class GolemState
         public readonly Dictionary<ushort, ushort> UtilityBuffs = [];
         public ushort SpectreBuff;
         public double RecallUntil, RecallRate, BlockedAt = double.NegativeInfinity;
+        public double LastNonCriticalHitAt = double.NegativeInfinity;
         public Dictionary<byte, Item> Equipment = [];
         public Dictionary<uint, int> Gear = [];
         public SkillCatalog.Unarmed? Weapon;

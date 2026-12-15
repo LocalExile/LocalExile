@@ -130,9 +130,15 @@ public static partial class Game
 
     static int BeastChargeCount(Player player, uint id, SpawnedMonster monster, double now, ChargeType type)
     {
-        return player.Beasts.Active is { } beast && beast.Id == id && ReferenceEquals(beast.Monster, monster)
-            && BeastCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0
-            ? charges.Held(type) : 0;
+        if (player.Beasts.Active is not { } beast || beast.Id != id || !ReferenceEquals(beast.Monster, monster)) return 0;
+        if (PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0)
+        {
+            var limits = ChargeMaxima.LimitsOf(type, key => PlayerStat(player, key));
+            var owner = player.PlayerChargeState;
+            int held = owner.ExpiresAt(type) > now ? Math.Min(owner.Held(type), limits.Maximum) : 0;
+            return Math.Max(held, limits.Minimum);
+        }
+        return BeastCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0 ? charges.Held(type) : 0;
     }
 
     static bool BeastGrantCurrent(Player player, WornGrantedSkills.Grant grant)
@@ -195,6 +201,23 @@ public static partial class Game
                 && BeastSourceGenerationCurrentLocked(player, active.Source);
             if (!keep) RetireBeastCompanionLocked(player, active, now,
                 output: ReferenceEquals(active.Area, player.Instance) && ReferenceEquals(active.Lifetime, rules));
+            else if (active.RecentMovementPending && now >= active.SummonedAt + RecentEvents.WindowSeconds)
+            {
+                active.RecentMovementPending = false;
+                var body = active.Monster;
+                var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
+                    active.Variety, active.SkillStats, active.Intrinsic, active.Id, body);
+                combat.SummonedAt = active.SummonedAt;
+                body.Mods = GolemModifiers(player, combat, CharacterPlayerStats(player), now) with { Mods = body.Mods.Mods };
+                // Frame-owned monsters keep their previous Effects until the stats phase.
+                body.AfterStatsRebuild((_, _) =>
+                {
+                    if (body.Dead) return;
+                    double at = Math.Max(now, AreaTime(player));
+                    double speed = GolemWalkSpeed(combat, at, MonsterActionFactor(body, at));
+                    if (speed > 0) body.Walk.SetSpeed(speed, at);
+                });
+            }
         }
 
         if (InTown(player))
@@ -230,7 +253,9 @@ public static partial class Game
             MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)), [], MonsterRarity.Normal, summon.MinionLevel);
         var prepared = BeastCombatInputs(summon.Source, summon.SkillId, summon.MinionKind, summon.Variety,
             summon.SkillStats, native.Effects);
-        var mods = GolemModifiers(player, prepared, CharacterPlayerStats(player), AreaTime(player));
+        prepared.SummonedAt = AreaTime(player);
+        var ownerStats = CharacterPlayerStats(player);
+        var mods = GolemModifiers(player, prepared, ownerStats, prepared.SummonedAt);
         mods = mods with { Mods = native.Mods };
         uint spawned = await SpawnMonster(player, variety, summon.MinionLevel,
             MonsterRarity.Normal, at.X, at.Y, friendly: true, mods: mods, extraStats: MinionStats,
@@ -243,11 +268,16 @@ public static partial class Game
                 }
                 player.Beasts.Pending = null;
                 m.Aggro = true;
+                if (summon.Source.EffectId == SummonBeastialUrsaEffect) m.DamageImmune = true;
                 player.Minions.Add(new(id, m, summon.Skill, summon.MinionKind)
                     { Until = double.PositiveInfinity, Fights = true });
                 player.Beasts.Active = new(id, m, summon.Source, summon.Skill, summon.Variety, summon.MinionKind,
                     summon.Lifetime, summon.Area)
-                    { SourceSkill = summon.SkillId, SkillStats = summon.SkillStats, Intrinsic = native.Effects };
+                    {
+                        SourceSkill = summon.SkillId, SkillStats = summon.SkillStats, Intrinsic = native.Effects,
+                        SummonedAt = prepared.SummonedAt,
+                        RecentMovementPending = ownerStats.GetValueOrDefault(Stat.MinionSummonedRecentlyMovementSpeedPlusPct) != 0,
+                    };
             }, ownedCurrent: () => Current() && BeastPendingCurrentLocked(player, summon, rules)
                 && CanHaveOtherMinions(player) && DarkMonarchAllows("Beast", StatSourceValues(player)));
         if (Current())
@@ -269,6 +299,18 @@ public static partial class Game
             Own = new(stats), Gear = new(intrinsic.Stats), GemLevel = source.Level,
         };
 
+    static MonsterAttack BeastAttackTiming(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, double now)
+    {
+        if (attack.Spell || player.Beasts.Active is not { } active || active.Id != id
+            || !ReferenceEquals(monster, active.Monster)) return attack;
+        var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
+            active.Variety, active.SkillStats, active.Intrinsic, id, monster);
+        int extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct);
+        if (extra == 0) return attack;
+        double baseSpeed = 100d + monster.Effects[Stat.AttackSpeedPlusPct];
+        return attack with { Seconds = Math.Max(.1, attack.Seconds * Math.Max(1, baseSpeed) / Math.Max(1, baseSpeed + extra)) };
+    }
+
     static GolemState.Ability? BeastSupportedAttack(Player player, uint id, SpawnedMonster monster,
         MonsterAttack attack, double now, out GolemState.Golem? combat)
     {
@@ -277,8 +319,13 @@ public static partial class Game
             || monster.Variety is not { } variety) return null;
         combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
+        var ownerStats = CharacterPlayerStats(player);
+        combat.Player = new(ownerStats);
+        combat.RecentSkillIgnites = active.RecentSkillIgnites;
+        combat.Utility = MinionOfferingStats(player, now);
+        combat.SummonedAt = active.SummonedAt;
         combat.Auras = MinionAuraStats(player, combat);
-        var abilities = GolemAbilities(player, variety, monster.Level, combat, CharacterPlayerStats(player), now);
+        var abilities = GolemAbilities(player, variety, monster.Level, combat, ownerStats, now);
         return (attack.Effect is int effect ? abilities.FirstOrDefault(a => a.Effect == effect) : null)
             ?? abilities.FirstOrDefault(a => a.Skill == attack.SkillId)
             ?? abilities.FirstOrDefault(a => a.Attack.Spell == attack.Spell);

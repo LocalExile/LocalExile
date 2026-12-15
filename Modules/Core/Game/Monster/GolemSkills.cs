@@ -1185,7 +1185,9 @@ public static partial class Game
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0)
             hash.Add(golem.Monster is { } lowLifeSelf && MonsterOnLowLife(lowLifeSelf));
         if (MinionAliveBonus(golem, playerStats, now) is var alive && alive != (0, 0)) hash.Add(alive);
-        bool shieldControlsMight = GolemStat(golem.Gear, Stat.UnholyMightWhileYouHaveNoEnergyShield) > 0;
+        const uint noShieldMight = Stat.UnholyMightWhileYouHaveNoEnergyShield;
+        bool shieldControlsMight = GolemStat(golem.Gear, noShieldMight) > 0
+            || NecromanticShieldStats(player, playerStats)?.GetValueOrDefault(noShieldMight) > 0;
         bool shieldWasEmpty = golem.Shield == 0;
         if (shieldControlsMight) hash.Add(shieldWasEmpty);
         hash.Add(OwnerMaximumPowerCharges(playerStats));

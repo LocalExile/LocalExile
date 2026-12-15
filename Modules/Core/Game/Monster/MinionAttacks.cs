@@ -206,9 +206,12 @@ public static partial class Game
         var targetAt = t.Walk.Position(now);
         if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
         if (checkReach && Dist(at, targetAt) > MinionReach(a, t) + 2) return null;
-        if (m.TemporarilyAllied && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
+        bool activeBeast = player.Beasts.Active is { } companion && companion.Id == id && ReferenceEquals(companion.Monster, m);
+        if ((m.TemporarilyAllied || activeBeast) && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
         {
-            int hitAccuracy = accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
+            bool usesOwnerAccuracy = activeBeast && PlayerStat(player, Stat.MinionsAccuracyIsEqualToYours) != 0;
+            int hitAccuracy = usesOwnerAccuracy ? player.Pools.Accuracy
+                : accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
             int evasion = UnderBlind(player, targetId, EnemyEvasionAt(t, t.Effects, Monsters.BaseEvasion(t.Variety, t.Level) ?? 0, now));
             if (!DamageModel.Hits(MonsterAdditionalEvasion(t, DamageModel.AccuracyHitChance(evasion, hitAccuracy)), random.Next(100))) return null;
         }
@@ -243,19 +246,26 @@ public static partial class Game
             ? player.Golems.OwnerStats.GetValueOrDefault(key) : 0;
         if (supported is null && Flat("maximum") > 0) offense = offense.Add(GameServer.Core.World.DamageType.Physical,
             new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + chieftainIncrease) / 100.0)));
-        bool critical = false;
+        bool critical = false, controlledBlaze = false;
+        int recentIgnites = 0;
         double ailmentFactor = 1;
         var effects = m.Effects;
         if (supported is not null && beast is not null)
         {
-            ailmentFactor = MeatShieldDamage(player, beast.Own, t, now);
+            ailmentFactor = MinionTacticsDamage(player, beast, id, t, now);
+            controlledBlaze = beast.Own.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
+                && !a.Spell && !a.Secondary && MinionMelee(player, supported);
+            recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(beast, supported.Effect, now) : 0;
+            if (controlledBlaze) ailmentFactor *= ControlledBlazeDamageFactor(beast.Own, recentIgnites);
+            ailmentFactor *= 1 + .04 * BeastChargeCount(player, id, m, now, ChargeType.Frenzy);
             int powerCharges = BeastChargeCount(player, id, m, now, ChargeType.Power);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(t.Life, t.MaxLife), fullLife: m.Life >= m.MaxLife, lifetap: false,
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: BeastChargeCount(player, id, m, now, ChargeType.Endurance));
             critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
-                additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now),
+                additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now)
+                    + GolemStat(beast.Utility, Stat.CriticalStrikeChancePlusPct),
                 additionalChance: BrittleCriticalChance(t, now),
                 additionalBaseChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
             double crit = 1;
@@ -263,6 +273,7 @@ public static partial class Game
             {
                 double criticalBonus = .3
                     + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
+                        + GolemStat(beast.Utility, Stat.BaseCriticalStrikeMultiplierPlus)
                         + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d;
                 if (criticalBonus > 0)
                     criticalBonus *= 1 - Math.Clamp(t.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
@@ -286,9 +297,12 @@ public static partial class Game
         var ownerStats = beast is not null || player.Minions.Owns(id, m) ? CharacterPlayerStats(player) : null;
         bool coldOnly = ownerStats is not null && ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
-        var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
+        var penetration = profile?.Penetration ?? default;
+        if (beast is not null) penetration = MinionCursedEnemyPenetration(penetration, t, now,
+            GolemStat(beast.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
+        var mitigated = MitigateMonsterHit(t, rolled, now, penetration,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
-        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats, ownerStats);
+        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
         int damage = MonsterTakesMitigated(t, mitigated, spell: a.Spell, now: now, ignorePhysicalReduction: ignorePhysical);
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
@@ -386,7 +400,7 @@ public static partial class Game
                 if (!coldOnly)
                 {
                     MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
-                        controlledBlaze: false, recentIgnites: 0);
+                        controlledBlaze, recentIgnites);
                     ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
                 }
                 if (damage > 0)
@@ -479,7 +493,7 @@ public static partial class Game
             && player.Area.Monsters.TryGetValue(id, out var held) && ReferenceEquals(held, m) && !m.Dead
             && player.Minions.Attacks.TryGetValue(id, out var pending) && ReferenceEquals(pending, attack);
         if (!Current()) return;
-        var a = attack.Repeats?.Attack ?? m.Attack!;
+        var a = attack.Repeats?.Attack ?? attack.AcceptedAttack ?? m.Attack!;
         if (attack.Repeats is { Index: > 0 } repeat && !await WaitForSwingTime(repeat.StartsAt)) return;
         if (!attack.Started)
             await SendWorldRecord(player, id, [],

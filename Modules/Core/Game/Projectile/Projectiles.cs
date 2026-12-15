@@ -976,6 +976,17 @@ public static partial class Game
             return areaMaxMonsterRadius;
         }
 
+        public (int Y, int X, long Arrival) ContactScanOrder(ProjectileActor actor, long at)
+        {
+            var point = actor.Position(at);
+            var (y, x, arrival, _) = Player.Area.Grid.ClientTileScanOrder(new(actor.Key.Id),
+                ((int)Math.Round(point.X), (int)Math.Round(point.Y)));
+            return (y, x, arrival);
+        }
+
+        public bool IsOpenAreaEndpoint(ProjectileVector at) =>
+            Player.Layout.WalkableFor((int)Math.Round(at.X), (int)Math.Round(at.Y), 0);
+
         public IReadOnlyList<ProjectileActor> ActorsNear(ProjectileVector centre, double radius, long at)
         {
             List<ProjectileActor> result = [];
@@ -1100,6 +1111,16 @@ public static partial class Game
         ProjectileAimHeight.Ray? FlightRayFor(ProjectileEntity p)
         {
             if (flightRays.TryGetValue(p.Id, out var existing)) return existing;
+            if (p.Profile.Id == "Metadata/Projectiles/TornadoShotSecondaryArrow"
+                && flightRays.TryGetValue(p.ParentId, out var motherRay))
+            {
+                double motherHeight = motherRay.StepsAt(p.Position);
+                bool keepDestinationHeight = p.EmittedAfterReturn || p.CompletedChains > 0 || p.ContinuesFlight;
+                var secondary = ProjectileAimHeight.TornadoSecondary(p.Position, p.Use.Aim, p.Direction,
+                    motherHeight, keepDestinationHeight, gridHeight);
+                flightRays[p.Id] = secondary;
+                return secondary;
+            }
             if (p.ParentId != 0 || p.Phase > 0 || p.Use.Team != 1 || p.Profile.Lobbed
                 || IsTerrainFollowingProjectile(p)
                 || p.Use.Payload is ObjectProjectileOffense or MinionProjectileOffense)
@@ -1971,7 +1992,7 @@ public static partial class Game
             else if (value.Kind == ProjectileEventKind.Redirect && flightRays.TryGetValue(p.Id, out var prevRay))
             {
                 double currentSteps = prevRay.StepsAt(p.Position);
-                if (p.Phase > 0 && p.Use.ReturnPosition(this, value.At) is { } destination)
+                if (p.Phase > 0 && p.ReturnAim is { } destination)
                     flightRays[p.Id] = ProjectileAimHeight.Return(p.Position, destination, currentSteps, gridHeight)
                         ?? prevRay.WithLeg(p.Position, p.Direction);
                 else

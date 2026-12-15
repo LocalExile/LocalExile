@@ -4,6 +4,21 @@ using GameServer.Core.Projectiles;
 /// <summary>Binds resolved stats to source-neutral projectile profiles and their child stages.</summary>
 public static class GatewayProjectileModifiers
 {
+    static int NativeForkRoll(ProjectileEntity source)
+    {
+        var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(2 + source.ContinuationIndex),
+            source.Use.Owner.Id, source.Use.RepeatsLeft, 0, 0, 0, 0]);
+        return random.Uniform(0, 99);
+    }
+
+    static ProjectileVector NativeCoincidentReturnOffset(ProjectileEntity source)
+    {
+        var random = new AnimationVariantSelector.NativeRandom([source.Use.Sequence, (byte)(2 + source.ContinuationIndex),
+            (uint)source.CompletedChains, source.Use.RepeatsLeft, source.Use.Owner.Id]);
+        float angle = random.Range(0, MathF.Tau);
+        return new((int)(60 * MathF.Sin(angle)), (int)(60 * MathF.Cos(angle)));
+    }
+
     public static ProjectileProfile Resolve(ProjectileProfile profile, Func<uint, int> get, bool attack,
         bool arrows = false, bool chainInputConsumed = false, bool intrinsicSplitCount = false,
         int skillExtraProjectiles = 0, int skillPierce = 0)
@@ -128,12 +143,15 @@ public static class GatewayProjectileModifiers
             SplitRange = target.SplitRange ?? target.ChainRange,
             ChainRange = target.ChainRange * chainRangeFactor,
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
+            ForkExtraProjectileRoll = target.ForkExtraProjectileChancePercent > 0 ? NativeForkRoll : null,
+            CoincidentReturnOffset = NativeCoincidentReturnOffset,
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
             Pierce = target.CannotPierce ? 0 : target.Pierce,
             PierceAllAfterFork = !target.CannotPierce && (target.PierceAllAfterFork
                 || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterForking) != 0),
             PierceAllAfterChain = !target.CannotPierce && (target.PierceAllAfterChain
-                || arrowSkill && get(Stat.ArrowsAlwaysPierceAfterChaining) != 0),
+                || arrowSkill && (get(Stat.ArrowsAlwaysPierceAfterChaining) != 0
+                    || get(Stat.ArrowsAlwaysPierceAfterForking) != 0)),
             PierceAllNearbyDistance = Math.Max(target.PierceAllNearbyDistance, get(Stat.ProjectilesPierceAllNearbyTargets) != 0 ? 35 : 0),
             SplitOnTerrain = target.SplitOnTerrain || splitOnTerrain,
             SplitAtEndOfRange = target.SplitAtEndOfRange || splitAtEndOfRange,
@@ -144,6 +162,8 @@ public static class GatewayProjectileModifiers
         p = ContinuationControls(ProjectileParameters.Resolve(p with
         {
             ZigZags = Math.Max(p.ZigZags, zigZags),
+            AngleByAimDistanceDegrees = get(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct),
+            AngleVarianceDegrees = get(Stat.ProjectileAngleVariance),
             SpeedVariationPercent = Math.Clamp(get(Stat.ProjectileSpeedVariationPlusPct)
                 + get(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal) / 2, 0, 99)
         }, modifiers));

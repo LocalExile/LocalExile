@@ -14,15 +14,20 @@ public static partial class Game
     static readonly RuleTable<GolemState.Ability, MinionHitProfile> MinionHitProfiles = new();
 
     static DamagePacket MinionHitAgainst(GolemState.Ability ability, MinionHitProfile? profile,
-        SpawnedMonster target, double now, DamageRange addedFire = default)
+        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default)
     {
         if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
-        var added = PoachersAddedPhysical(target, now);
+        var added = PoachersAddedPhysical(target, now).Add(addedPhysical);
         if (added.IsZero && addedFire.IsZero) return ability.Attack.Damage;
         var hit = resolve(added, addedFire);
         return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
             ? hit.Scale(scaling.HitMore) : hit;
     }
+
+    static Penetration.PerType MinionCursedEnemyPenetration(Penetration.PerType penetration, SpawnedMonster target,
+        double now, int extra) => extra != 0 && target.HasCurses && target.Curses.HasActive(now)
+        ? new(penetration.Fire + extra, penetration.Cold + extra, penetration.Lightning + extra,
+            penetration.Chaos, penetration.ColdVsChilled) : penetration;
 
     static void MinionExposureOnHitLocked(IReadOnlyDictionary<uint, int> skillStats, SpawnedMonster target,
         DamagePacket mitigated, double now, Random random)

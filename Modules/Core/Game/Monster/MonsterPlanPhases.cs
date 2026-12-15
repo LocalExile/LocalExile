@@ -503,6 +503,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 if (walkUp) begins = Math.Max(now, m.Walk.ArrivesAt);
             }
             if (m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1) BossKits.Consume(m, ma, begins);
+            ma = BeastAttackTiming(player, id, m, ma, now);
             var repeats = BeastMeleeSequence(player, id, m, ma, begins);
             double seconds = repeats?.Seconds ?? (m.AlliedMinion || m.BlightTowerDamageMore is not null && ma.Spell
                 ? MonsterBuffedSkillSeconds(m, ma, ma.Seconds) : ma.Seconds);
@@ -514,7 +515,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 BossKits.Consume(m, ma, begins);
             var attack = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, target.At,
                 begins + seconds * (ma.Release?.Fraction ?? .5))
-                { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null, Repeats = repeats };
+                { TemporaryAllyUntil = m.TemporarilyAllied ? m.TemporaryAllyUntil : null, Repeats = repeats, AcceptedAttack = ma };
             player.Minions.Attacks[id] = attack;
             plan.MinionSwings.Add(attack);
         }
