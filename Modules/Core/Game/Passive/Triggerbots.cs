@@ -98,7 +98,8 @@ public static partial class Game
     /// </summary>
     public static bool TryWrapTriggerbotsPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, SpawnedMonster? brandedTarget, uint triggerTarget,
-        out Action? release, bool allowDead = false)
+        out Action? release, bool allowDead = false, TriggerSourceFamily family = TriggerSourceFamily.Spell,
+        TriggerPayloadOptions? options = null)
     {
         release = null;
         if (!HasActiveTriggerbots(player)) return false;
@@ -112,11 +113,27 @@ public static partial class Game
         var positions = TriggerbotPositions(player, now);
         if (positions.Count == 0) return false;
 
+        // A triggerbot-wrapped release must apply a one-shot cooldown recovery callback once, not once per bot.
+        TriggerPayloadOptions? singleOptions = options;
+        if (options?.FrostblinkRecovery is { } recovery)
+        {
+            bool applied = false;
+            singleOptions = options with
+            {
+                FrostblinkRecovery = bonus =>
+                {
+                    if (applied) return;
+                    applied = true;
+                    recovery(bonus);
+                },
+            };
+        }
         var releases = new List<Action>(positions.Count);
         foreach (var pos in positions)
         {
             var single = PrepareTriggeredPayload(player, session, id, aim, current,
-                brandOrigin: pos, brandedTarget: brandedTarget, triggerTarget: triggerTarget, allowDead: allowDead);
+                brandOrigin: pos, brandedTarget: brandedTarget, triggerTarget: triggerTarget, allowDead: allowDead,
+                family: family, options: singleOptions);
             if (single is not null) releases.Add(single);
         }
         if (releases.Count == 0) return false;

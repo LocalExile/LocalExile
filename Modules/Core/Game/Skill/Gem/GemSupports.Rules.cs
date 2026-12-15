@@ -1884,8 +1884,9 @@ public static partial class Game
         // Elemental Overload's per-skill window (see WithElementalOverload): this skill's hits and ailments, including a
         // totem's or a trap's use of it, gain the bonus while its own eight-second crit window is open.
         if (HasElementalOverload(stats)) AddElementalOverload(player, SkillsFor(player).EffectId(gem.Effect), stats);
-        if (gem.PrismaticBurstElement is { } burstElement)
-            raw = DamagePacket.Empty.Add(burstElement, raw[burstElement]);
+        if (gem.PrismaticBurstElement is { } burstElement
+            && gem.Stats.GetValueOrDefault(Stat.PrismaticBurstUnchosenTypeDamageMinus100PctFinal) != 0)
+            raw = raw.Select((type, range) => type == burstElement ? range : default);
         Func<uint, int> hitStats = attackWeapon is null || secondary ? Get : SupportedAttackDamage.HitModifiers(attackWeapon, Get, attackAccuracy);
         if (iceShot && area is true) stats[Stat.SkillPhysicalDamagePctToConvertToCold] = 100;
         var conversion = DamageStats.Conversion(stats, Stats, secondary ? null : attack);

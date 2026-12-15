@@ -168,8 +168,9 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null, bool forced = false, Random? random = null) =>
         RollCriticalStrikeCore(player, chance, out twice, own, attack, spell: !attack, skillRoll, playerStats, forced, random);
 
-    internal static bool RollSecondaryCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int> stats) =>
-        RollCriticalStrikeCore(player, chance, out _, own: null, attack: false, spell: false, skillRoll: null,
+    internal static bool RollSecondaryCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int> stats,
+        IReadOnlyDictionary<uint, int>? own = null) =>
+        RollCriticalStrikeCore(player, chance, out _, own: own, attack: false, spell: false, skillRoll: null,
             playerStats: stats, forced: false, random: null);
 
     static bool LimitedCriticalChance(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? own) =>

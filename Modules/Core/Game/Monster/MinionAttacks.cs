@@ -95,18 +95,23 @@ public static partial class Game
         var (aggressive, defensive) = stats is null ? default : MinionStance(stats, CharacterPlayerStats(player), false, false);
         int range = aggressive ? Math.Max(AggressiveMinionMinimumRange, m.AggroRange) : m.AggroRange;
         int ownerRange = defensive ? Math.Min(DefensiveMinionMaximumRange, range) : range;
+        bool useParent = OwnedFighter(player, id) is { } fighter
+            && GolemStat(fighter.Own, Stat.MinionTargetingUseParentLocation) != 0;
+        var targetOrigin = useParent ? playerAt : at;
         double nearest = double.MaxValue;
+        double nearestPick = double.MaxValue;
         foreach (var (targetId, t) in player.Area.Monsters)
         {
             if (targetId == id || !MinionMayTarget(t)) continue;
             var to = t.Walk.Position(now);
-            double d = Dist(to, at);
+            double d = Dist(to, targetOrigin);
             bool prey = stats is not null && IsPrey(player, stats, targetId, t, now);
             if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) continue;
             bool outside = m.AlliedCombatAnchor is null
                 && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);
-            if (!prey && (d >= nearest || outside)) continue;
-            nearest = d;
+            if (!prey && (d >= nearestPick || outside)) continue;
+            nearestPick = d;
+            nearest = Dist(to, at);
             best = new(targetId, t, to, false, default);
             if (prey) break;
         }

@@ -6,6 +6,10 @@ public static partial class Game
 {
     const int PlacedCorpseSearchRadius = 60;
 
+    internal delegate void DetonateDeadSpellHit((int X, int Y) At, int Radius, double AtTime);
+    internal delegate void DetonateDeadCorpseExplosion(ushort Skill, SpawnedMonster Corpse, (int X, int Y) At,
+        int Radius, double AtTime);
+
     static bool DetonateDeadEffect(string? effect) => effect is "DetonateDead" or "DetonateDeadAltX" or "DetonateDeadAltY" or "VaalDetonateDead";
     static bool VolatileDeadEffect(string? effect) => effect is "VolatileDead" or "VolatileDeadAltX" or "VolatileDeadAltY";
     static bool CorpseDamageSpell(string? effect) => DetonateDeadEffect(effect) || VolatileDeadEffect(effect);
@@ -17,6 +21,15 @@ public static partial class Game
 
     internal static bool DetonateDeadUsable(SpawnedMonster m, string? effect) => IsCorpse(m) && m.Hostile && !m.Ailments.Shattered
         && (effect != "DetonateDeadAltX" || !m.CreatedAsCorpse);
+
+    internal static bool TotemDetonateDeadCorpseNearLocked(Player player, (int X, int Y) centre, string? effect,
+        double range, double now) =>
+        player.Area.SyncDeadMonsters().Any(entry => DetonateDeadUsable(entry.Monster, effect)
+            && Dist(entry.Monster.Walk.Position(now), centre) <= range);
+
+    internal static bool PlacedCremationCorpseNearLocked(Player player, (int X, int Y) centre, double now) =>
+        player.Area.Monsters.Values.Any(monster => IsCorpse(monster) && monster.Hostile && !monster.Ailments.Shattered
+            && Dist(monster.Walk.Position(now), centre) <= PlacedCorpseSearchRadius);
 
     static bool DetonateDeadCorpseNearLocked(Player player, (int X, int Y) centre, string? effect, double now)
     {
@@ -48,15 +61,69 @@ public static partial class Game
         return false;
     }
 
+
     public sealed partial class ProjectileSession
     {
-        const int DetonateDeadChainLimit = 8;
-        static double DetonateDeadChainGap(int index) => Math.Max(.04, .22 - .023 * index);
+        internal const int DetonateDeadChainLimit = 8;
+        const double DetonateDeadArtSeconds = .75;
+        internal static double DetonateDeadChainGap(int index) => Math.Max(.04, .22 - .023 * index);
+        static double DetonateDeadVaalGap(int index) => .16 + .055 * index;
 
         const string DetonateDeadArt = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
 
         internal void ShowCorpseExplosionEffect((int X, int Y) at, int radius, double duration = .5) =>
             Effect(at.X, at.Y, DetonateDeadArt, ProjectileRuntime.Time(duration), radius);
+
+        // One corpse walk for direct, placed and spell-totem Detonate Dead: the same eligibility, 60-cell search around
+        // the cast/device/totem centre, nearest-first ordering with the object id tie-break, and timing: the base gem's
+        // additional-corpse chance detonates the second corpse immediately, Chain Reaction's delay shrinks over at most
+        // 8 corpses, and Vaal's delay grows over at most 22. Callers choose whether the player is credited with consuming
+        // the corpse and supply the spell-hit/corpse-explosion release for their context.
+        internal void ScheduleDetonateDeadSequence(ushort skill, SupportedGem supported, string? effect,
+            (int X, int Y) centre, double now, IReadOnlyDictionary<uint, int> caster, bool playerConsumes,
+            Func<bool> current, DetonateDeadSpellHit spellHit, DetonateDeadCorpseExplosion corpseExplosion,
+            uint firstTarget = 0)
+        {
+            bool scavenging = effect == "DetonateDeadAltX";
+            bool chaining = effect == "DetonateDeadAltY";
+            bool vaal = effect == "VaalDetonateDead";
+            int limit = vaal ? 22 : chaining ? DetonateDeadChainLimit
+                : effect == "DetonateDead" ? DetonateDeadCorpseCount(supported.Stats, caster) : 1;
+            int radius = SkillRadius(Player, supported.Stats, spell: true, supported.Effect, caster);
+            Start(now, 0, firstTarget);
+
+            void Start(double at, int index, uint target)
+            {
+                if (!Active || !current()) return;
+                KeyValuePair<uint, SpawnedMonster>? found = null;
+                if (target != 0)
+                {
+                    if (Player.Area.Monsters.TryGetValue(target, out var direct) && DetonateDeadUsable(direct, effect))
+                        found = new(target, direct);
+                }
+                else
+                    found = PlacedSpellCorpses(centre, PlacedCorpseSearchRadius, at)
+                        .FirstOrDefault(entry => DetonateDeadUsable(entry.Value, effect));
+                if (found is not { } next) return;
+                var corpse = next.Value;
+                var pos = corpse.Walk.Position(at);
+                ConsumeSpellCorpse(next.Key, corpse, at, playerConsumes: playerConsumes);
+                Effect(pos.X, pos.Y, DetonateDeadArt, ProjectileRuntime.Time(DetonateDeadArtSeconds), radius);
+                if (!scavenging) spellHit(pos, radius, at);
+                corpseExplosion(skill, corpse, pos, radius, at);
+                if (index + 1 >= limit || !Active || !current()) return;
+                if (!vaal && !chaining)
+                {
+                    Start(at, index + 1, 0);
+                    return;
+                }
+                double gap = vaal ? DetonateDeadVaalGap(index) : DetonateDeadChainGap(index);
+                ScheduleContact(Runtime.Now + ProjectileRuntime.Time(gap), current, () =>
+                {
+                    if (Active && current()) Start(ProjectileWorldTime(Player), index + 1, 0);
+                });
+            }
+        }
 
         internal void SchedulePlacedDetonateDead(PlacedAreaHit placement, Func<bool> current)
         {
@@ -64,47 +131,25 @@ public static partial class Game
             {
                 if (!Active || !current()) return;
                 var device = placement.Device;
+                var supported = SupportedSkill(Player, device.Skill) with { Stats = device.Own };
                 string? effect = SkillsFor(Player).EffectId(device.Effect);
-                bool scavenging = effect == "DetonateDeadAltX";
-                bool chaining = effect == "DetonateDeadAltY";
-                int count = scavenging ? 1 : chaining ? DetonateDeadChainLimit
-                    : DetonateDeadCorpseCount(device.Own, device.Offense?.Caster ?? CharacterPlayerStats(Player));
-                int radius = SkillRadius(Player, device.Own, spell: true, device.Effect);
-                Detonate(ProjectileWorldTime(Player), 0);
-
-                void Detonate(double now, int index)
-                {
-                    var next = PlacedSpellCorpses(device.At, PlacedCorpseSearchRadius, now)
-                        .FirstOrDefault(entry => DetonateDeadUsable(entry.Value, effect));
-                    if (next.Value is not { } corpse) return;
-                    var at = corpse.Walk.Position(now);
-                    ConsumeSpellCorpse(next.Key, corpse, now, playerConsumes: false);
-                    Effect(at.X, at.Y, DetonateDeadArt, ProjectileRuntime.Time(1), radius);
-                    if (!scavenging) placement.Apply(Player, at, radius, now);
-                    ApplyCorpseExplosion(device.Skill, corpse.MaxLife, at, radius, now, placement);
-                    if (index + 1 >= count || !Active || !current()) return;
-                    if (!chaining)
-                    {
-                        Detonate(now, index + 1);
-                        return;
-                    }
-
-                    Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(DetonateDeadChainGap(index)), () =>
-                    {
-                        if (Active && current()) Detonate(ProjectileWorldTime(Player), index + 1);
-                    });
-                }
+                var caster = device.Offense?.Caster ?? CharacterPlayerStats(Player);
+                ScheduleDetonateDeadSequence(device.Skill, supported, effect, device.At, ProjectileWorldTime(Player),
+                    caster, playerConsumes: false, current,
+                    (at, radius, now) => placement.Apply(Player, at, radius, now),
+                    (skill, corpse, at, radius, now) =>
+                        ApplyCorpseExplosion(skill, corpse.MaxLife, at, radius, now, placement));
             });
         }
 
-        int DetonateDeadCorpseCount(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster)
+        internal int DetonateDeadCorpseCount(IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster)
         {
             const uint key = Stat.DetonateDeadPctChanceToDetonateAdditionalCorpse;
             int chance = (int)Math.Clamp((long)skill.GetValueOrDefault(key) + caster.GetValueOrDefault(key), 0, 100);
             return chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(Player)) ? 2 : 1;
         }
 
-        IEnumerable<KeyValuePair<uint, SpawnedMonster>> PlacedSpellCorpses((int X, int Y) at, int radius, double now) =>
+        internal IEnumerable<KeyValuePair<uint, SpawnedMonster>> PlacedSpellCorpses((int X, int Y) at, int radius, double now) =>
             Player.Area.Monsters.Where(entry => IsCorpse(entry.Value) && entry.Value.Hostile && !entry.Value.Ailments.Shattered
                 && Dist(entry.Value.Walk.Position(now), at) <= radius)
             .OrderBy(entry => Dist(entry.Value.Walk.Position(now), at)).ThenBy(entry => entry.Key);
