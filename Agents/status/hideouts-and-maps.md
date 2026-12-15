@@ -246,6 +246,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
   once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
   Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
+  Offline checks cover Heist planning packets, wing stats, lockdown timing and extraction dialogue.
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
   A cracked case survived a guest-first return and the leader extracted one reward without paying again.
