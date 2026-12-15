@@ -81,21 +81,25 @@ public static partial class Game
     }
 
     // Include the same family inputs in the live refresh key and in the initial summon.
-    static (int Damage, int Resistance, int Speed, int Life, int Area, int PhysicalDot) SummonFamilyStats(
-        string kind, IReadOnlyDictionary<uint, int> owner)
+    readonly record struct SummonBonuses(int Damage = 0, int Resistance = 0, int Speed = 0, int Life = 0,
+        int Area = 0, int PhysicalDot = 0, int Projectiles = 0);
+
+    static SummonBonuses SummonFamilyStats(string kind, IReadOnlyDictionary<uint, int> owner)
     {
         int Get(uint key) => GolemStat(owner, key);
         return kind switch
         {
-            "Spectre" => (Get(Stat.SpectreDamagePlusPct), Get(Stat.SpectreElementalResistancesPct),
-                Get(Stat.SpectreAttackAndCastSpeedPlusPct), Get(Stat.SpectreMaximumLifePlus), 0, 0),
-            "AnimatedGuardian" => (Get(Stat.AnimateGuardianDamagePlusPct), Get(Stat.AnimateGuardianElementalResistancesPct), 0, 0, 0, 0),
-            "AnimatedWeapon" or "VaalAnimatedWeapon" => (Get(Stat.AnimateWeaponDamagePlusPct), 0, 0, 0, 0, 0),
-            "Skeleton" or "VaalSkeleton" => (Get(Stat.SkeletonsDamagePlusPct), 0, 0, 0, 0, 0),
-            "Reaper" => (Get(Stat.SummonedReaperDamagePlusPct), 0, 0, 0, 0, Get(Stat.SummonedReaperPhysicalDotMultiplierPlus)),
-            "Absolution" or "VaalAbsolution" => (0, 0, 0, 0, Get(Stat.AbsolutionMinionAreaOfEffectPlusPct), 0),
+            "Spectre" => new(Get(Stat.SpectreDamagePlusPct), Get(Stat.SpectreElementalResistancesPct),
+                Get(Stat.SpectreAttackAndCastSpeedPlusPct), Get(Stat.SpectreMaximumLifePlus)),
+            "AnimatedGuardian" => new(Get(Stat.AnimateGuardianDamagePlusPct), Get(Stat.AnimateGuardianElementalResistancesPct)),
+            "AnimatedWeapon" or "VaalAnimatedWeapon" => new(Get(Stat.AnimateWeaponDamagePlusPct)),
+            "Skeleton" or "VaalSkeleton" => new(Get(Stat.SkeletonsDamagePlusPct)),
+            "Reaper" => new(Get(Stat.SummonedReaperDamagePlusPct), PhysicalDot: Get(Stat.SummonedReaperPhysicalDotMultiplierPlus)),
+            "Absolution" or "VaalAbsolution" => new(Area: Get(Stat.AbsolutionMinionAreaOfEffectPlusPct)),
+            "HolyRelic" => new(Get(Stat.HolyRelicDamagePlusPct), Area: Get(Stat.HolyRelicAreaOfEffectPlusPct)),
+            "Agony" => new(Projectiles: Get(Stat.HeraldScorpionNumberOfAdditionalProjectiles)),
             _ when kind == "VaalDomination" || kind.StartsWith("Dominating", StringComparison.Ordinal)
-                => (Get(Stat.DominatingBlowMinionDamagePlusPct), 0, 0, 0, 0, 0),
+                => new(Get(Stat.DominatingBlowMinionDamagePlusPct)),
             _ => default,
         };
     }
@@ -442,6 +446,7 @@ public static partial class Game
             AddStat(Stat.BaseMaximumLife, summon.Life);
             AddStat(Stat.BaseSkillAreaOfEffectPlusPct, summon.Area);
             AddStat(Stat.PhysicalDotMultiplierPlus, summon.PhysicalDot);
+            AddStat(Stat.NumberOfAdditionalProjectiles, summon.Projectiles);
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
             if (golem.Definition.Kind == ArbalistFamily)
@@ -1098,7 +1103,12 @@ public static partial class Game
         hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
         if (!golem.Definition.IsGolem) hash.Add(SummonFamilyStats(golem.Definition.Kind, playerStats));
         if (golem.Definition.Kind == "HolyRelic")
+        {
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));
+            hash.Add(GolemStat(playerStats, Stat.HolyRelicBuffEffectPlusPct));
+        }
+        if (golem.Definition.Kind is "SkitterCold" or "SkitterLightning")
+            hash.Add(GolemStat(playerStats, Stat.SummonedSkitterbotsNonDamagingAilmentEffectPlusPct));
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));
         if (golem.Definition.Kind == "Spectre")

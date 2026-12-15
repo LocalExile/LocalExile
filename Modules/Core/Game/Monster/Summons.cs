@@ -581,7 +581,10 @@ public static partial class Game
         if (definition.Family == "Skeleton")
             value += GolemStat(playerStats, Stat.NumberOfSkeletonsAllowedPer2Old) / 2;
         if (definition.Family == "RagingSpirit")
+        {
+            if (GolemStat(playerStats, Stat.NumberOfRagingSpiritsIsLimitedTo3) != 0) return 3;
             value = (long)Math.Clamp(value * (1 + GolemStat(playerStats, Stat.PctNumberOfRagingSpiritsAllowed) / 100d), 0, 200);
+        }
         // Farrul's Bloodline sets the spectre cap outright ("Maximum number of Raised Spectres is 1"): no gem, item or
         // support adds to it.
         if (definition.Family == "Spectre" && GolemStat(playerStats, Stat.MaximumNumberOfRaisedSpectresIsX) is var fixedCap and > 0)
@@ -664,6 +667,8 @@ public static partial class Game
         int ms = definition.Family == "Spectre" ? spectreDuration
             : GolemStat(gem.Stats, secondary ? Stat.BaseSecondarySkillEffectDuration : Stat.BaseSkillEffectDuration);
         playerStats ??= CharacterPlayerStats(player);
+        if (definition.Family == "Phantasm" && GolemStat(playerStats, Stat.SummonedPhantasmsHaveNoDuration) != 0)
+            return double.PositiveInfinity;
         uint familyDuration = definition.Family switch
         {
             "Skeleton" or "VaalSkeleton" => Stat.SkeletonDurationPlusPct,
