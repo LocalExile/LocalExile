@@ -296,6 +296,7 @@ public static partial class Game
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
         var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
+        HitResistances.Mods? tempestResistMods = tempest ? HitResistMods(playerStats, skill.Stats) : null;
         var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
             elementalSkill: IsElementalSkill(player, aura.Effect), area: SkillsFor(player).IsArea(aura.Effect));
@@ -362,7 +363,7 @@ public static partial class Game
                     cannotPenetrateOrIgnore:
                         Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances)),
                     elementalUsesLowestResistance: Player(Stat.ElementalDamageResistedByLowestElementalResistance) != 0,
-                    invertElemental: invertElemental);
+                    invertElemental: invertElemental, hitMods: tempestResistMods, strike: new(Critical: tempest && critical, Attack: false));
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var takenRules = new HitTakenRules(0, witheredElemental, false);
                 int damage = MonsterTakesMitigated(m, mitigated, spell, now, random: AreaRng(player),
