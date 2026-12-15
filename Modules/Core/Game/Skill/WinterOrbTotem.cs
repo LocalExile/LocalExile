@@ -29,6 +29,8 @@ static partial class Game
         range = Math.Min(range, SystemSettings.Default.ProjectileMaximumRangeCells);
         var target = PickSpellTotemTarget(player, totem, range, now, preferSight: true);
         if (TotemCastSeconds(player, totem, now) is not double castSeconds) return;
+        if (target.Monster is not null && !WinterOrbTerrainClear(player, ProjectilesFor(player), totem.At, target.Pos))
+            target = default;
         if (target.Monster is null && !WinterOrbTotems.TryGetValue(totem, out _)) return;
 
         var orb = WinterOrbTotems.GetValue(totem, static _ => new());
@@ -119,8 +121,9 @@ static partial class Game
                 ?? SkillRadius(Player, SkillArea.BaseRadius(SkillsFor(Player).EffectId(spell.Effect),
                     own.GetValueOrDefault), own, spell: true, spell.Effect, caster);
             var critical = CaptureSkillCriticalRoll(Player, totem.SkillId);
-            foreach (var at in WinterOrbVolleyLandings(from, anchor, caster, own))
+            foreach (var landing in WinterOrbVolleyLandings(from, anchor, caster, own))
             {
+                var at = WinterOrbTerrainStop(Player, this, from, landing);
                 double seconds = WinterOrbFlightSeconds(speed, from, at);
                 uint id = Player.TakeObjectId();
                 Player.TrackProjectileObject(id);
@@ -141,8 +144,9 @@ static partial class Game
                     if (!SpellTotemCurrent(Player, totem)) return;
                     Effect(at.X, at.Y, WinterOrbImpactArt, ProjectileRuntime.Time(WinterOrbImpactMilliseconds / 1000d));
                     TotemNovaLocked(Player, this, totem, at, radius, sequence, sharedCritical: critical, capturedGem: spell,
-                        targetFilter: (targetId, _) => Player.Area.Monsters.TryGetValue(targetId, out var monster)
-                            && SpellTotemTargetable(Player, targetId, monster));
+                        targetFilter: (targetId, targetAt) => Player.Area.Monsters.TryGetValue(targetId, out var monster)
+                            && SpellTotemTargetable(Player, targetId, monster)
+                            && WinterOrbTerrainClear(Player, this, at, targetAt));
                 });
             }
         }

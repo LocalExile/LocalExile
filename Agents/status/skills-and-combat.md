@@ -1106,8 +1106,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   An applicable resistance penalty follows its Withered application, with only the strongest active penalty in effect.
 - Channel-dependent item modifiers follow the player's active channel through release, interruption and skill removal.
 - Self-targeted spells, including Convocation and corpse offerings. Docs: [11](../docs/protocol/11-skills.md) §9a.
-- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies. A totem's stages decay
-  when it loses its target. Black Zenith starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
+- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies; mortars stop at
+  terrain and impacts do not hit enemies behind it. A totem's stages decay when it loses its target. Black Zenith
+  starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Dark Bargain runs its skeleton-chain path in all cast contexts; placed devices cannot sacrifice their last life point.
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner spend melee Valour to plant a local aura with a finite radius and duration.
