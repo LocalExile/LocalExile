@@ -109,6 +109,8 @@ public static partial class Game
             TotemKillLocked(target, 0);
             TotemDevourOnKillLocked(target, shot.SkillStats);
         }
+        // A mirage kill qualifies for owner-aware effects without counting as a direct player hit.
+        else if (hit.Life == 0 && shot.Mirage && shot.ActualCaster is not null) OwnedKillLocked(target, 0);
         else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
         if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats, meleeKill: false, killerId: contact.Projectile.Use.Emitter.Id);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);

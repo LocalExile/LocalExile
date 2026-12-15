@@ -11,6 +11,7 @@ static partial class QuestobjectsRules
     {
         public readonly IzaroEffects.Effect Effect = effect;
         public readonly uint Id = id;
+        public bool Frozen;
         public readonly SpawnedMonster Monster = monster;
         public readonly byte Transitionable = transitionable;
         public (uint Id, AreaPopulation.RoomObject At)? Lift;
@@ -90,7 +91,7 @@ static partial class QuestobjectsRules
     static void RunIzaroIdol(Player player, IzaroArena arena, IdolSlot i,
         double fillSeconds, Func<bool> here)
     {
-        bool Up() { return here() && !arena.Over && i.Up; }
+        bool Up() { return here() && !arena.Over && i.Up && !i.Frozen; }
         _ = IzaroIdols.Run(player, i.Id, i.Monster, i.Effect.Element, fillSeconds, Up);
     }
 

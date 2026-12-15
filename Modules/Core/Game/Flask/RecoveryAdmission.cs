@@ -38,7 +38,7 @@ public static partial class Game
         state.Packets.Add(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
             PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used (native use sound)"));
         double now = AreaTime(player);
-        QueueMapFlaskMeteor(player, now);
+        QueueMapFlaskMeteor(player, now, character(Stat.CreateEnemyMeteorDaemonOnFlaskUsePctChance));
         TriggerTauntingContraptionOnFlaskUseLocked(player, now);
         QueueWrithingWorms(player, local.GetValueOrDefault(Stat.LocalNumberOfBloodwormsToSpawnOnFlaskUse), now);
         TryRestoreBrokenWard(player, now, character(Stat.WardPctChanceToRestoreOnFlaskUse), AreaRng(player));

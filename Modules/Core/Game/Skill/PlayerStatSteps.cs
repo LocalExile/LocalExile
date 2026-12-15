@@ -705,6 +705,20 @@ public static partial class Game
         {
             int Get(uint name) => GetIn(stats, name);
             double statsAt = AreaTime(player);
+            // Altar choices contribute their coefficient after charge sources have already been expanded.
+            if (Get(Stat.LifeManaEsRecoveryRatePlusPctPerEnduranceCharge) is int recoveryPerCharge and not 0)
+            {
+                int count = ChargeScaling.CountsAsMaximum(ChargeType.Endurance, Get)
+                    ? ChargeMaxima.Of(ChargeType.Endurance, Get)
+                    : Charges.Converted(ChargeType.Endurance, Get) ? 0 : Get(Stat.ActualCurrentEnduranceCharges);
+                if (count > 0)
+                {
+                    long recoveryAdjustment = (long)recoveryPerCharge * count;
+                    AddTo(stats, Stat.LifeRecoveryRatePlusPct, recoveryAdjustment);
+                    AddTo(stats, Stat.ManaRecoveryRatePlusPct, recoveryAdjustment);
+                    AddTo(stats, Stat.EnergyShieldRecoveryRatePlusPct, recoveryAdjustment);
+                }
+            }
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
             int lifeRegenWhileIgnited = Get(Stat.LifeRegenerationPerMinuteWhileIgnited);
@@ -714,6 +728,15 @@ public static partial class Game
                     AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, lifeRegenWhileIgnited);
                 if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
                     StatsChangeIn(change - statsAt);
+            }
+            if (Get(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) is int perWither and not 0)
+            {
+                var (stacks, next) = PlayerWitherAt(player, statsAt);
+                if (stacks > 0)
+                {
+                    AddTo(stats, Stat.LifeRecoveryRatePlusPct, (long)stacks * perWither);
+                    StatsChangeIn(next - statsAt);
+                }
             }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
             {
