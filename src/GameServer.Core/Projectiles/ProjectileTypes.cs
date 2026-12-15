@@ -56,6 +56,7 @@ public sealed record ProjectileAreaRecipe(string Stage, double Radius, int Count
     /// <summary>Start at the actor's centre on enemy contacts, or at the impact point on terrain.</summary>
     public bool CentreOnContactTarget { get; init; }
     public bool IncludeTargetSize { get; init; }
+    public bool RequireOpenAreaEndpoint { get; init; }
     /// <summary>The terminal impact supplies the direct victim's damage profile.</summary>
     public bool ReplacesDirectContact { get; init; } = true;
     /// <summary>Lower placement radius; offset is the upper radius.</summary>
@@ -527,6 +528,7 @@ public interface IProjectileAreaPreview : IDisposable
 /// Publish records presentation intents; it must not perform network IO or delay simulation.</summary>
 public interface IProjectileWorld
 {
+    bool IsOpenAreaEndpoint(ProjectileVector at) => true;
     IReadOnlyList<ProjectileActor> Actors(long from, long until);
     /// <summary>Looks up a single actor by key (e.g. a returning projectile's anchor) without scanning the area.</summary>
     ProjectileActor? Actor(ProjectileActorKey key, long at) => Actors(at, at).FirstOrDefault(a => a.Key == key);

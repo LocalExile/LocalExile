@@ -248,7 +248,8 @@ public sealed partial class ProjectileRuntime
                             MathF.Round(-MathF.Cos((float)angle) * (float)distance));
                     centre = p.Position + offset;
                     // A collision centre may be exactly on a wall. Test from the incident side of that surface.
-                    if (!recipe.RespectTerrain || world.TraceTerrain(p.Position - p.Direction * .001, centre) is null)
+                    if ((!recipe.RespectTerrain || world.TraceTerrain(p.Position - p.Direction * .001, centre) is null)
+                        && (!recipe.RequireOpenAreaEndpoint || world.IsOpenAreaEndpoint(centre)))
                     {
                         placed = true;
                         break;

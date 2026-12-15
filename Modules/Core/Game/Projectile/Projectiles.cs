@@ -962,6 +962,9 @@ public static partial class Game
             return areaMaxMonsterRadius;
         }
 
+        public bool IsOpenAreaEndpoint(ProjectileVector at) =>
+            Player.Layout.WalkableFor((int)Math.Round(at.X), (int)Math.Round(at.Y), 0);
+
         public IReadOnlyList<ProjectileActor> ActorsNear(ProjectileVector centre, double radius, long at)
         {
             List<ProjectileActor> result = [];
