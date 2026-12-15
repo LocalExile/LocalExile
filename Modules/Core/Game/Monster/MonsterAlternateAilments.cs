@@ -345,7 +345,7 @@ public static partial class Game
                 * (a.Threshold is uint stat ? Math.Max(0, 1 + Get(stat) / 100d) : 1);
             int magnitude = AlternateMagnitude(a, damage * asThough, threshold,
                 AlternateEffectModifier(a, key => PanelStats.Of(key, raw), Get));
-            double duration = Math.Max(0, 1 + PanelStats.Of(a.VirtualDuration, raw) / 100d) * LetheShadeAilmentDuration(Get);
+            double duration = Math.Max(0, 1 + PanelStats.Of(a.VirtualDuration, raw) / 100d);
             AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid, duration);
         }
     }
@@ -359,7 +359,8 @@ public static partial class Game
             || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
             return;
         int reduction = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        double seconds = AlternateBaseSeconds * durationFactor * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
+        double seconds = AlternateBaseSeconds * durationFactor * LetheShadeAilmentDuration(get)
+            * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }

@@ -1835,7 +1835,8 @@ public static partial class Game
         Add(Stat.AdditionalSpellBlockPct, (long)minions * stats.GetValueOrDefault(Stat.SpellBlockPctPerMinion));
         Add(Stat.BaseResistAllElementsPct, Math.Min(30L,
             (long)minions * stats.GetValueOrDefault(Stat.ElementalResistancePctPerMinionUpTo30Pct)));
-        long recovery = Math.Min(30L,
+        // 3.29 stat_descriptions caps this recovery rate at 20% despite the older stat name.
+        long recovery = Math.Min(20L,
             (long)minions * stats.GetValueOrDefault(Stat.LifeAndEnergyShieldRecoveryRatePlusPctPerMinionUpTo30Pct));
         Add(Stat.LifeRecoveryRatePlusPct, recovery);
         Add(Stat.EnergyShieldRecoveryRatePlusPct, recovery);
