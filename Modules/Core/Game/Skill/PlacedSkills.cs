@@ -1898,7 +1898,6 @@ public static partial class Game
             var critical = CaptureSkillCriticalRoll(player, placed.Skill);
             var at = placed.At;
             var shot = aim;
-            bool spectralTrap = !placed.Mine && GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effect);
             AttackHand? trapHand = SpectralTrapHands.TryGetValue(original, out var choice) ? choice.Hand : null;
             session.Schedule(session.Runtime.Now, () => session.Active && ReferenceEquals(lifetime, CombatLifetime), () =>
             {
@@ -1906,7 +1905,8 @@ public static partial class Game
                 var captured = inventionArea == 0 ? null : AreaGem(SupportedSkill(player, placed.Skill));
                 var use = CaptureGemProjectile(player, session, placed.Skill, payload, shot, critical, trapHand, (ushort)placed.Id,
                     from: at, capturedSkill: captured, placedMine: placed.Mine);
-                if (spectralTrap) use = use with { ReturnAnchor = null, ReturnPoint = use.Origin };
+                // A spent placement is retired before its projectile returns. Keep its fixed point as the anchor.
+                use = use with { ReturnAnchor = null, ReturnPoint = ProjectileSession.Vector(at) };
                 if (!placed.Mine && effect == "SoulrendAltY")
                     use = use with { Profile = use.Profile with { SkipFollowUpLaunchContacts = true } };
                 if (placed.Mine && placed.Chain > 0)
