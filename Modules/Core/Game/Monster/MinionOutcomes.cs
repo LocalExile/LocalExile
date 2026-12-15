@@ -24,6 +24,9 @@ public static partial class Game
             if (hit.Life == 0)
             {
                 RecoverMinionLifeLocked(player, fighter, monster.Curses[Stat.LifeGrantedWhenKilled]);
+                if (!damageOverTime && !secondary && fighter.Definition.Kind == "Clone"
+                    && (monster.Ignites.Burning || monster.Ignites.DiedBurning))
+                    RecoverMinionLifeLocked(player, fighter, fighter.Monster.Effects[Stat.LifeGainedOnKillingIgnitedEnemies]);
                 minionGearIiq = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundQuantityPlusPct]);
                 minionGearIir = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
                 if (fighter.Definition.Kind == "AnimatedGuardian")
