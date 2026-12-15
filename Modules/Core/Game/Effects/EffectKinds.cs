@@ -245,7 +245,7 @@ public static partial class Game
         }, (parameter, word) => parameter switch
         {
             "what" => word is "bleeding" or "poison" or "chill_freeze" or "ignite" or "shock" or "corrupted_blood"
-                or "elemental" or "ailments" or "curses" or "hexes"
+                or "elemental" or "ailments" or "random_ailment" or "curses" or "hexes"
                 or "charges" or "endurance_charges" or "frenzy_charges" or "power_charges"
                 or "buff" or "onslaught" or "phasing" or "arcane_surge" or "fortify",
             "to" => AllyOrMinionTarget(word) || EnemyTargetWord(word),

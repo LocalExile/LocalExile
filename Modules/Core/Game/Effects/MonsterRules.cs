@@ -493,6 +493,11 @@ public static partial class Game
                     var pos = act.Word2 == "enemy" && opponent is not null ? opponent.Walk.Position(AreaTime(opponent)) : origin;
                     double patchRadius = radius > 0 ? radius : 12;
                     double patchSeconds = seconds > 0 ? seconds : 4;
+                    if (act.Word1 == "consecrated_ground")
+                    {
+                        SpawnMonsterConsecratedGroundLocked(area, opponent, pos, patchRadius, patchSeconds, now);
+                        break;
+                    }
                     var gKind = act.Word1 switch
                     {
                         "shocked_ground" => MonsterGroundEffectKind.Shocked,

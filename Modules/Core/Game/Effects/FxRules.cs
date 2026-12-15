@@ -630,7 +630,7 @@ public static class FxRules
                             throw new FormatException($"monster action \"ground\" targets self, enemy or ground, not \"{target}\"");
                         string groundKind = (with["kind"] ?? with["ground"])?.GetValue<string>()
                             ?? throw new FormatException("ground needs \"kind\"");
-                        if (groundKind is not ("shocked_ground" or "chilled_ground" or "burning_ground"))
+                        if (groundKind is not ("shocked_ground" or "chilled_ground" or "burning_ground" or "consecrated_ground"))
                             throw new FormatException($"monster ground kind \"{groundKind}\" is not supported yet");
                         actions.Add(new("ground", target, ParseNum(targs["count"], MonsterNumber.One), seconds,
                             ParseNum(with["radius"], new(12, false, 0, 1, 0, null, null)),
@@ -872,7 +872,7 @@ public static class FxRules
                     needs.Add(need);
                     break;
                 }
-                case "critical" or "has_mark" or "suppressed" or "low_life" or "full_life" or "was_not_chilled_before":
+                case "critical" or "has_mark" or "suppressed" or "low_life" or "full_life" or "was_not_chilled_before" or "all_equipped_elder":
                     Add(facts, group, Fact(condition));
                     break;
                 case "uses":

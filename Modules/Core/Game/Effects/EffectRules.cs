@@ -25,6 +25,15 @@ public static partial class EffectRules
     /// <summary>A rule fired (its roll passed): for tools that show it. Text is built only while someone listens.</summary>
     public static readonly GameEvent<Action<Player, string>> Fired = new();
 
+    /// <summary>Structured payload emitted after a rule fires its effects.</summary>
+    public sealed record RuleTriggeredEvent(Player Player, string Stat, uint StatKey, string Trigger, CombatEvent Event, double Now, Source? Source);
+
+    /// <summary>Fired after an effect rule passes its conditions, rolls, and cooldown/use checks and runs its actions.</summary>
+    public static readonly GameEvent<Action<RuleTriggeredEvent>> PostTrigger = new();
+
+    /// <summary>Supplies additional carrier <see cref="Source"/> entries during <see cref="Configure"/>.</summary>
+    public static readonly GameEvent<Func<Player, IEnumerable<Source>>> SourceProviders = new();
+
     /// <summary>A number a rule uses and where it comes from.</summary>
     public sealed record Value(double Fixed, string? Stat, bool OwnStat, double Scale, double Fallback, double? Min, double? Max)
     {
@@ -398,7 +407,7 @@ public static partial class EffectRules
     static bool IsValidFact(What when, string fact, Vocabulary vocabulary)
     {
         if (Facts[when].Contains(fact)) return true;
-        if (fact is "low_life" or "full_life") return true;
+        if (fact is "low_life" or "full_life" or "all_equipped_elder") return true;
         if (fact.StartsWith("area_is:", StringComparison.Ordinal))
             return fact[8..] is "map" or "town" or "hideout" or "league_area";
         if (fact.StartsWith("during_flask:", StringComparison.Ordinal))
@@ -876,6 +885,52 @@ public static partial class EffectRules
     public static void RegisterCarrier(string carrier)
     {
         lock (Gate) { KnownCarriers.Add(carrier); InvalidateLocked(); }
+    }
+
+    sealed class ActionDisposable(Action onDispose) : IDisposable
+    {
+        Action? _onDispose = onDispose;
+        public void Dispose() => Interlocked.Exchange(ref _onDispose, null)?.Invoke();
+    }
+
+    static void BumpRuleSourcesRevision()
+    {
+        Interlocked.Increment(ref _addedVersion);
+        lock (Gate) InvalidateLocked();
+    }
+
+    /// <summary>Registers an owner-scoped provider of extra carrier <see cref="Source"/> entries; disposing unregisters it.</summary>
+    public static IDisposable RegisterSourceProvider(string owner, Func<Player, IEnumerable<Source>> provider)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentNullException.ThrowIfNull(provider);
+        var sub = SourceProviders.Add(owner, provider);
+        BumpRuleSourcesRevision();
+        return Own(owner, new ActionDisposable(() => { sub.Dispose(); BumpRuleSourcesRevision(); }));
+    }
+
+    /// <summary>Registers an owner-scoped post-trigger callback invoked after a rule executes its effects.</summary>
+    public static IDisposable RegisterPostTrigger(string owner, Action<RuleTriggeredEvent> listener)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentNullException.ThrowIfNull(listener);
+        return Own(owner, PostTrigger.Add(owner, listener));
+    }
+
+    internal static List<Source>? AppendRegisteredSources(Player player, IReadOnlyList<Source> baseSources, List<Source>? existing)
+    {
+        if (!SourceProviders.Any) return existing;
+        var all = existing;
+        foreach (var (owner, provide) in SourceProviders.Subscribers(player))
+        {
+            GameEventOwners.Guard(owner, nameof(SourceProviders), () =>
+            {
+                if (provide(player) is not { } added) return;
+                foreach (var src in added)
+                    if (src is not null) (all ??= [.. baseSources]).Add(src);
+            });
+        }
+        return all;
     }
 
     /// <summary>Whether a loaded rule reads its stat from this kind of carrier: what the carrier's owner asks before it
@@ -1695,6 +1750,12 @@ public static partial class EffectRules
                 try { run(player, text); }
                 catch (Exception ex) { Console.WriteLine($"[events] {owner}: EffectRules.Fired failed: {ex.Message}"); }
         }
+        if (PostTrigger.Any)
+        {
+            var triggered = new RuleTriggeredEvent(player, rule.Rule.Stat, rule.Rule.Key, WhatNames[what], e, now, rule.Source);
+            foreach (var (owner, run) in PostTrigger.Subscribers(player))
+                GameEventOwners.Guard(owner, nameof(PostTrigger), () => run(triggered));
+        }
     }
 
     // A summed chance for this event: every term whose fact the event has, the actor's own value and the skill's.
@@ -1762,6 +1823,7 @@ public static partial class EffectRules
         {
             case "low_life": return Game.PlayerIsLowLife(player);
             case "full_life": return Game.PlayerIsFullLife(player);
+            case "all_equipped_elder": return Game.AllEquippedItemsAreElder(player);
             case "was_not_chilled_before":
                 return e switch
                 {
