@@ -223,6 +223,7 @@ static class HeistTrip
                 return;
             }
             if (!returning) await HeistProgress.Admit(player, plan);
+            await HeistWingGuards.Wayfinder(player, plan);
         });
         // The world create is queued for a frame. Repeat its standalone entry after the client finishes loading.
         GameEvents.MessagesHandled.Add(id, async (player, messages) =>

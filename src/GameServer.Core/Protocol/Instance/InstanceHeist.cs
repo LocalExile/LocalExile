@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using GameServer.Core.Protocol.Login;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -22,6 +23,7 @@ public static class InstanceHeist
     public const ushort LockerMoveId = 0x00fc;
     public const ushort AlertLevelId = 0x0164;
     public const ushort RevealResultId = 0x023b;
+    public const ushort JobExperienceId = 0x0277;
     public const ushort SignContractId = 0x0279;
     public const ushort BeginJobId = 0x027a;
     public const ushort HeistStateId = 0x027c;
@@ -63,6 +65,17 @@ public static class InstanceHeist
         payload[0] = 1;
         BinaryPrimitives.WriteUInt16LittleEndian(payload[1..], targetAreaHash);
         return InstanceRulesets.Data(row, payload);
+    }
+
+    public readonly record struct JobExperience(byte RogueRow, byte JobRow, ushort Gained, bool LeveledUp);
+
+    /// <summary>S→C 0x0277, case 0xcf (0x1421b51c0). A completed wing may have no XP gains.</summary>
+    public static byte[] JobExperienceSummary(IReadOnlyList<JobExperience> gains)
+    {
+        var w = new LoginWriter().U16(JobExperienceId).U8(checked((byte)gains.Count));
+        foreach (var gain in gains)
+            w.U8(gain.RogueRow).U8(gain.JobRow).U16(gain.Gained).U8(gain.LeveledUp ? (byte)1 : (byte)0);
+        return w.ToArray();
     }
 
     /// <summary>Subtype 1 binds the local actor. Without it, the client hides

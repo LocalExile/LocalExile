@@ -294,6 +294,19 @@ static partial class HeistWingGuards
     }
 
     static string CompanionSlot(HeistContractPlan plan, byte hired) => $"Heist.rogue.{plan.WingIndex}.{hired}";
+    const string DriverSlot = "Heist.driver";
+    const string DriverType = "Metadata/Monsters/LeagueHeist/NPCAllies/HeistDriverWild";
+
+    internal static async Task Wayfinder(Player p, HeistContractPlan plan)
+    {
+        if (p.Closed || p.LeavingArea || p.Instance.HasState(DriverSlot) || p.Layout.Level?.Start is not { } start
+            || Monsters.Find(DriverType) is not { Supported: true } driver) return;
+        await SpawnRogue(p, DriverSlot, driver, plan.AreaLevel, [], [], (start.X, start.Y + 5));
+    }
+
+    internal static uint DriverId(Player p) =>
+        uint.TryParse(p.Instance.ContentState.GetValueOrDefault(DriverSlot), out uint id)
+        && p.Area.Monsters.TryGetValue(id, out var actor) && !actor.Dead && actor.Variety?.Id == DriverType ? id : 0;
 
     public static uint CompanionId(Player p, HeistContractPlan plan, byte hired) =>
         p.Instance.ContentState.TryGetValue(CompanionSlot(plan, hired), out var value) && uint.TryParse(value, out uint id)
