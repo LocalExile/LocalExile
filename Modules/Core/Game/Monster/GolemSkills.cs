@@ -745,7 +745,9 @@ public static partial class Game
                     string slug = type.ToString().ToLowerInvariant();
                     int min = mods[Stat.Of($"global_minimum_added_{slug}_damage")] + mods[Stat.Of($"{(spell ? "spell" : "attack")}_minimum_added_{slug}_damage")];
                     int max = mods[Stat.Of($"global_maximum_added_{slug}_damage")] + mods[Stat.Of($"{(spell ? "spell" : "attack")}_maximum_added_{slug}_damage")];
-                    if (max != 0) damage = damage.Add(type, new(min * addedDamageEffectiveness, max * addedDamageEffectiveness));
+                    var attribute = DamageStats.AttributeAdded(key => mods[key], type, spell);
+                    if (max != 0 || !attribute.IsZero)
+                        damage = damage.Add(type, new DamageRange(min, max).Add(attribute).Scale(addedDamageEffectiveness));
                 }
             if (!spell && golem.Definition.IsGolem && catalog.IsAttack(effect) && damage.MaxTotal > 0
                 && Raw(Stat.BaseDealNoDamage) == 0
