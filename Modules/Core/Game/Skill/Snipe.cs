@@ -42,6 +42,12 @@ public static partial class Game
 
     static readonly RuleTable<Player, SnipeRuntime> SnipeRuntimes = new();
 
+    static int SnipeStunAvoidance(Player player, int chance) =>
+        chance != 0 && SnipeRuntimes.TryGetValue(player, out var state) && state.Channelling
+        && state.SkillId == player.ChannelSkill && state.Action == player.ActionCount
+        && state.ChannelGeneration == player.ChannelGeneration && state.Epoch == player.ProjectileEpoch
+        && ReferenceEquals(state.Rules, CombatLifetime) ? chance : 0;
+
     internal static bool IsSnipeEffect(string? effectId) => effectId == SnipeEffect;
 
     internal static bool IsSnipe(int effect) => IsSnipeEffect(Skills.EffectId(effect));
