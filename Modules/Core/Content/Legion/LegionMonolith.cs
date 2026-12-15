@@ -398,7 +398,9 @@ static partial class LegionMonolith
     /// chests and armies as they are; each army's stasis, which the area does not keep, is sent to that player alone.</summary>
     static async Task Enter(IModuleContext module, Player player)
     {
-        foreach (var e in AllOf(module, player))
+        var all = AllOf(module, player);
+        Encounter? activeAlert = null;
+        foreach (var e in all)
         {
             lock (e)
             {
@@ -429,6 +431,9 @@ static partial class LegionMonolith
                 }
                 if (e.ReleasedIds is { } released) e.ReleasedIds = LegionStasis.RebindReleased(player, released);
                 e.GeneralId = e.Army?.FirstOrDefault(m => !m.Chest && m.Tier == 3)?.Id ?? e.GeneralId;
+                if (e.AlertMode && e.AlertMax > 0 && e.Phase is Phase.Charging or Phase.Running or Phase.Frozen
+                    && (activeAlert is null || e.Phase == Phase.Running))
+                    activeAlert = e;
                 Keep(player, e);
             }
             await Show(player, e);
@@ -437,6 +442,15 @@ static partial class LegionMonolith
             lock (e) army = e.Army is { } live ? [.. live] : null;   // MarkBroken/AddMember change e.Army in place
             await LegionStasis.Present(player, army, e.Plan);
             await ShowBoxes(player, e);
+        }
+        // Kind 6 (0x0164) is a single session-wide float (0x142150ae0): emit once for the running alert encounter
+        // after restoring all monoliths so idle monoliths never overwrite active progress.
+        if (activeAlert is not null)
+        {
+            int alertGauge, alertMax;
+            lock (activeAlert) (alertGauge, alertMax) = (activeAlert.AlertGauge, activeAlert.AlertMax);
+            await PlayerOf(player).Send(InstanceLegion.AlertGauge(Math.Clamp((float)alertGauge / alertMax, 0f, 1f)),
+                $"0x0164 Legion alert gauge {alertGauge}/{alertMax} (joiner)");
         }
     }
 

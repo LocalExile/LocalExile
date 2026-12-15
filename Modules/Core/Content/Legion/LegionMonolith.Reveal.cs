@@ -175,12 +175,6 @@ static partial class LegionMonolith
         if (phase == Phase.Finished) return;
         await SendRules(player, LegionRules.Add(), "0x001f ruleset LegionRules (joiner)");
         await SendRules(player, RulesBegin(player, e, stage: 0, step: 0), "0x02c9 LegionRules mode 0 (joiner)");
-        bool alertMode;
-        int alertGauge, alertMax;
-        lock (e) (alertMode, alertGauge, alertMax) = (e.AlertMode, e.AlertGauge, e.AlertMax);
-        if (alertMode && alertMax > 0)
-            await PlayerOf(player).Send(InstanceLegion.AlertGauge(Math.Clamp((float)alertGauge / alertMax, 0f, 1f)),
-                $"0x0164 Legion alert gauge {alertGauge}/{alertMax} (joiner)");
         if (activated) await SendRules(player, LegionRules.Activated(e.Id), "0x02c9 LegionRules mode 1 (joiner)");
         if (ruleStage > 0) await SendRules(player, LegionRules.State(e.Id, ruleStage, ruleStep), $"0x02c9 LegionRules state ({ruleStage},{ruleStep}) (joiner)");
         if (envs is { Length: > 0 })

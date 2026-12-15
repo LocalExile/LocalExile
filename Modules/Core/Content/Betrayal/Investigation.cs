@@ -18,20 +18,6 @@ internal static class Investigation
     const int SyndicateLeader = 593, Safehouse = 597;
     internal const int FirstFortInterrogated = 94, SeenJanus = 594, LeaderIntelligence = 596;
 
-    const string BoardActiveKey = "Betrayal.boardActive";
-
-    // 3.29 0x141eb4750 / 0x1421bad10: the 0x024b active state is five raw 8-byte records (40 bytes), never the
-    // 3.30 44-byte 0x001d terrain extension. The observed open-board block leaves its flags bytes 8/9 clear.
-    static byte[] ActiveStateBlock()
-    {
-        var state = new byte[InstanceBetrayal.ActiveStateLength];
-        state[0] = 0x01;
-        state[1] = 0x31;
-        state[2] = 0x0e;
-        state[6] = 0x18;
-        return state;
-    }
-
     // The board reader copies one fixed block. No counts or compact integers. Relationship order follows slots.
     internal static byte[] Packet(BetrayalBoard board)
     {
@@ -50,9 +36,9 @@ internal static class Investigation
                 data[at + 5] = (byte)Math.Clamp(progress.Highest, 0, byte.MaxValue);
             }
         }
-        // Stable slot order across saves and reserve replacements: sorted target rows keep every slot and the
-        // relationship triangle in the same order.
-        var rows = board.Roster.Keys.Order().ToArray();
+        // Persistent 14-slot order: legacy boards migrate from sorted rows, and reserve replacements substitute in place
+        // so unrelated members and the relationship triangle keep their slot positions.
+        var rows = board.OrderedSlots();
         for (int i = 0; i < rows.Length; i++)
         {
             var member = board.Roster[rows[i]];
@@ -89,33 +75,13 @@ internal static class Investigation
         _ => null,
     };
 
-    static uint[] DivisionStates(BetrayalBoard board)
-    {
-        // 0x024e's five-entry vector: the four divisions' safehouse state (1 ready, 3 not ready) plus the
-        // trailing unassigned slot observed as 1 in 3.29. Its first u32 is the same count (5).
-        uint[] values = new uint[5];
-        for (var job = Job.Fortification; job <= Job.Research; job++)
-            values[(int)job - 1] = board.Intelligence.GetValueOrDefault(job) >= 100
-                && board.Free(board.Leaders.GetValueOrDefault(job)) ? 1u : 3u;
-        values[4] = 1;
-        return values;
-    }
-
-    /// <summary>Automatic area-entry sync: 0x024e/0x0250/0x0251 (and the 0x024b active state once the board was opened)
-    /// in maps, then the 0x0252 availability in every area.</summary>
+    /// <summary>Automatic area-entry sync: sends 0x0252 safehouse availability once area ownership, quest flags
+    /// and board progress have been restored.</summary>
     internal static async Task SyncEntry(Player player)
     {
         if (player.Closed || player.LeavingArea || Candidates.Count != Slots) return;
         var board = Load(player);
         if (board.Roster.Count != Slots) return;
-        if (MapDevices.IsMapArea(player.Layout.Hash))
-        {
-            var states = DivisionStates(board);
-            await Send(player, InstanceBetrayal.StateList((uint)states.Length, states), "0x024e Betrayal division states");
-            await Send(player, InstanceBetrayal.State250(0), "0x0250 Betrayal state 250");
-            await Send(player, InstanceBetrayal.State251(0), "0x0251 Betrayal state 251");
-            await Send(player, InstanceBetrayal.ActiveState(ActiveStateBlock()), "0x024b Betrayal active state");
-        }
         await Send(player, InstanceBetrayal.Availability(await Safehouses.AvailabilityValues(player, board)),
             "0x0252 Safehouse access by division");
     }
@@ -129,8 +95,6 @@ internal static class Investigation
         if (player.Closed || player.LeavingArea) return false;
         await Send(player, Packet(board), $"0x024a Syndicate Investigation revision {board.Revision}");
         await Send(player, access, "0x0252 Safehouse access by division");
-        player.Instance.ContentState[BoardActiveKey] = "1";
-        await Send(player, InstanceBetrayal.ActiveState(ActiveStateBlock()), "0x024b Betrayal active state");
         return true;
     }
 

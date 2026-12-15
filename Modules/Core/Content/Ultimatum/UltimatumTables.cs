@@ -78,11 +78,13 @@ public static partial class UltimatumTables
         return row is not null && UsesGolems(row) ? GolemMonsters : Monsters;
     }
 
-    /// <summary>Supported Vaal Guard and Golem encounter rows use their own populations.</summary>
+    /// <summary>Supported Vaal Guard and Golem encounter rows use their own populations.
+    /// Ruinous Wager excludes row 12 (TimedSurvivalWavesGolems) until elemental Ruin Golems are supported.</summary>
     public static Encounter? PickEncounter(Random rng, Func<string, int> stat)
     {
         string[] names = ["exterminate", "survival", "defense", "conquer"];
-        var pool = Encounters.Where(Supported)
+        bool wager = stat("map_ultimatum_always_ruin_monsters") > 0;
+        var pool = Encounters.Where(e => Supported(e) && (!wager || !UsesGolems(e)))
             .Select(e => (Encounter: e, Weight: Math.Clamp(100L + stat($"map_ultimatum_{names[e.Kind]}_encounter_chance_+%"), 0, int.MaxValue))).ToArray();
         long total = pool.Sum(e => e.Weight);
         if (total == 0) return null;

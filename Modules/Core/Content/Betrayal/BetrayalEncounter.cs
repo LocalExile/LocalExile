@@ -377,7 +377,6 @@ public sealed partial class BetrayalEncounter
         foreach (var (log, message) in EnterMessages(player)) await Send(player, message, log);
         if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
-        await Investigation.SyncEntry(player);
         // Unlike the JunMission flags, BetrayalOwner is absent from SessionQuestFlags.
         // Clear a previous instance's ownership even when this area has no encounter.
         bool owner = all.Length > 0 && Owner(player) == player;
@@ -388,10 +387,15 @@ public sealed partial class BetrayalEncounter
             await Investigation.Progress(player, BetrayalBoard.Load(player));
             Investigation.RegisterJun(player);
             if (all.Length == 2 && owner) await MastermindTracker(player, all);
+            await Investigation.SyncEntry(player);
             return;
         }
         await Investigation.EnterHub(player);
-        if (all.Length == 0) return;
+        if (all.Length == 0)
+        {
+            await Investigation.SyncEntry(player);
+            return;
+        }
         if (all[0].Run.Plan.Job == Job.Fortification) BindFort(player);
         if (all.Any(l => l.Run.Plan.Member.Id == "Janus" && l.Run.Member != 0
             && l.Run.Current is BetrayalRun.Stage.Fight or BetrayalRun.Stage.Defeated))
@@ -401,9 +405,19 @@ public sealed partial class BetrayalEncounter
         if (player.Instance.ContentState.ContainsKey(FailedKey))
         {
             await FailureFlags(player, all[0].Run.Plan.Job, owner);
+            await Investigation.SyncEntry(player);
             return;
         }
         if (all[0].Run.Carts.Count != 0 || all[0].Caravans != null) ShowCarts(player, all[0]);
+        bool activeFight = all.Any(l => l.Run.Current == BetrayalRun.Stage.Fight);
+        if (activeFight && all[0].Run.Plan.Raid == null)
+        {
+            if (all[0].Run.Plan.Job == Job.Research && all[0].Run.Research != null)
+                await SyncResearchHud(player, all[0].Run, only: player);
+            else if (all[0].Run.Plan.Job == Job.Transportation
+                && all[0].Run.TransportState(AreaTime(player)) is { Travel: { StoppedAt: null } route, Fraction: var frac })
+                await SyncTransportHud(player, (float)frac, (float)(1.0 / Math.Max(0.05, route.Seconds)), only: player);
+        }
         foreach (var live in all) ShowDeparture(player, live.Run);
         bool complete = MissionComplete(all);
         bool ready = all.All(Settled) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
@@ -422,6 +436,7 @@ public sealed partial class BetrayalEncounter
             if (ready || complete) await Investigation.Progress(player, BetrayalBoard.Load(player));
             await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
         }
+        await Investigation.SyncEntry(player);
     }
 
     // QuestStates 1129 ends the campaign quest with league flag 588. Maps and safehouses use the JunMission
@@ -729,7 +744,7 @@ public sealed partial class BetrayalEncounter
         if (plan.Raid == null && !live.Reinforcement && run.Member != 0 && lives.TryGetValue(instance, out var mission))
         {
             if (plan.Job == Job.Research) await StartResearch(player, live);
-            if (plan.Job == Job.Transportation) StartCarts(player, run);
+            if (plan.Job == Job.Transportation) await StartCarts(player, run);
             var rng = new Random(AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed) ^ 0x5245494e);
             if (Reinforcements(MapModsOf(player)?.Get(Stat.MapBetrayalSecondaryTargetAmountPlusPct) ?? 0, rng))
             {
@@ -899,6 +914,8 @@ public sealed partial class BetrayalEncounter
         // cleanup sees the defeated stages while offers still wait for both.
         bool cleared = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated);
         if (cleared && plan.Job == Job.Fortification) await ClearFort(player);
+        if (cleared && plan.Raid == null && plan.Job == Job.Research && all[0].Run.Research != null)
+            await ClearResearchHud(player);
         if (cleared && Owner(player) is { } owner) AdvanceBoard(owner, all);
         if ((plan.Raid == null || !live.Reinforcement) && (run.Choice == 0 || !player.Area.Objects.Has(run.Choice)))
         {
@@ -914,6 +931,7 @@ public sealed partial class BetrayalEncounter
             {
                 convoy.Run.StopTransport(AreaTime(player));
                 MoveCarts(player, convoy, AreaTime(player));
+                await SyncTransportHud(player, 2f, 0f);
                 Persist(player, convoy);
             }
             else

@@ -37,8 +37,10 @@ public sealed partial class UltimatumModule : IModule
         public readonly HashSet<ushort> Buffs = [];
         public (uint X, uint Y)[] RuneArrows = [];
         public bool RuneArrowsExitCleared;
-        public bool RuleMode3EntrySent, RuleMode3ExitSent;
+        public bool RuleMode3EntrySent, RuleMode3ExitSent, WasActiveParticipant;
         public bool RewardsInitialized, PreviewInventoryCreated, BankInventoryCreated;
+        public byte BankHeight;
+        public uint RuleRewardInventory = uint.MaxValue;
         public uint PreviewRevision, BankRevision;
         public InventoryItem[] PreviewItems = [];
         public InventoryItem[] BankItems = [];
@@ -526,8 +528,10 @@ public sealed partial class UltimatumModule : IModule
         view.ApproachShouted = false;
         view.RuneArrows = [];
         view.RuneArrowsExitCleared = false;
-        view.RuleMode3EntrySent = view.RuleMode3ExitSent = false;
+        view.RuleMode3EntrySent = view.RuleMode3ExitSent = view.WasActiveParticipant = false;
         view.RewardsInitialized = view.PreviewInventoryCreated = view.BankInventoryCreated = false;
+        view.BankHeight = 0;
+        view.RuleRewardInventory = uint.MaxValue;
         view.PreviewItems = [];
         view.BankItems = [];
         p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
@@ -556,19 +560,14 @@ public sealed partial class UltimatumModule : IModule
             else await RestoreTrialmaster(p, live.Fight);
             if (live.Fight.Boss is { FreezeSeconds: > 0 } frozen)
                 await PresentTimeStopMarkers(p, frozen.Casts ?? []);
+            if (p.Layout.Id != BossArena
+                && live.Run.Current is not (UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed))
+                await EnsureRuleMode3Entry(p, view);
             if (live.Run.Current == UltimatumRun.Stage.Waiting)
             {
                 if (Owner(p, live)) await Preview(p, view, live);
                 // The altar defaults to an empty Begin panel until it receives a stage.
-                else
-                {
-                    if (!view.RuleMode3EntrySent)
-                    {
-                        view.RuleMode3EntrySent = true;
-                        await PlayerOf(p).Send(InstanceUltimatum.RuleMode3(0), "0x02c9 UltimatumRules mode 3 (entry)");
-                    }
-                    await PlayerOf(p).Send(Choices(live, ClosedStage));
-                }
+                else await PlayerOf(p).Send(Choices(live, ClosedStage));
             }
             if (!ended && live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
             if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building
@@ -604,6 +603,13 @@ public sealed partial class UltimatumModule : IModule
         finally { live.Gate.Release(); }
     }
 
+    static async Task EnsureRuleMode3Entry(Player p, View view)
+    {
+        if (view.RuleMode3EntrySent) return;
+        view.RuleMode3EntrySent = true;
+        await PlayerOf(p).Send(InstanceUltimatum.RuleMode3(0), "0x02c9 UltimatumRules mode 3 (entry)");
+    }
+
     // Initial inspection is dismissible (0x1406aca10). Stage 2 is reserved for a committed
     // party decision or a between-round choice, when the area clock must actually stop.
     static async Task Preview(Player p, View view, Live live)
@@ -612,22 +618,14 @@ public sealed partial class UltimatumModule : IModule
         await channel.Send(InstanceUltimatum.Encounter(live.Encounter));
         if (live.Inscription is { } trial)
         {
-            if (!view.RuleMode3EntrySent)
-            {
-                view.RuleMode3EntrySent = true;
-                await channel.Send(InstanceUltimatum.RuleMode3(0), "0x02c9 UltimatumRules mode 3 (entry)");
-            }
+            await EnsureRuleMode3Entry(p, view);
             await channel.Send(InstanceUltimatum.Choices(PreviewStage, 0, 1, 0, 1, false, byte.MaxValue,
                 UltimatumTables.WireRows(trial.Modifiers), []));
             return;
         }
         var offers = UltimatumTables.Offers([], live.Run.Seed, 0, live.Encounter, OfferRules(p));
         await PresentRewards(p, view, live, null);
-        if (!view.RuleMode3EntrySent)
-        {
-            view.RuleMode3EntrySent = true;
-            await channel.Send(InstanceUltimatum.RuleMode3(0), "0x02c9 UltimatumRules mode 3 (entry)");
-        }
+        await EnsureRuleMode3Entry(p, view);
         await channel.Send(InstanceUltimatum.Choices(PreviewStage, 0, 1, 0, (byte)live.Run.Limit,
             false, offers.Count == 1 ? (byte)0 : byte.MaxValue, [], UltimatumTables.WireRows(offers)));
     }
@@ -878,8 +876,10 @@ public sealed partial class UltimatumModule : IModule
         int count = live.Run.BossRound ? 1 : WavePopulation(p);
         if (replenish) count = Math.Max(0, count - live.Run.Living.Count);
         bool wager = Stats(p).GetValueOrDefault(Stat.MapUltimatumAlwaysRuinMonsters) > 0;
+        bool usesGuards = UltimatumTables.Encounters.FirstOrDefault(e => e.Row == live.Encounter) is { } enc
+            && UltimatumTables.UsesGuards(enc);
         int types = UltimatumTables.RuinTier(live.Run.Active).Types;
-        var ruin = !live.Run.BossRound && (wager || types > 0)
+        var ruin = !live.Run.BossRound && usesGuards && (wager || types > 0)
             ? UltimatumTables.RuinGuards.Where(g => wager || live.RuinOrder.AsSpan(0, types).Contains(g.MonsterType))
                 .Select(guard => (Guard: guard, Kit: GuardKit(p, guard, live.Level, mods.Effects)))
                 .Where(pair => pair.Kit.Any(s => AppliesRuin(s.Attack))).ToArray() : [];
@@ -1121,9 +1121,6 @@ public sealed partial class UltimatumModule : IModule
             return;
         }
         if (!live.Run.Finish(live.Preview, live.Encounter, OfferRules(p))) return;
-        foreach (var peer in Clients(p))
-            await PlayerOf(peer).Send(InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Ultimatum),
-                "0x0163 mission timer Ultimatum: hidden at wave end");
         if (live.Inscription is null)
             live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
                 < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
@@ -1131,10 +1128,9 @@ public sealed partial class UltimatumModule : IModule
         string[]? winners = null;
         if (live.Run.Current == UltimatumRun.Stage.Complete)
         {
-            // Bank every winner before a disconnect can interrupt quest flags, speech or a peer's payout.
+            // Bank every winner and persist before any network output so a disconnect cannot lose earned rewards.
             Keep(p, live);
             winners = live.Party.Active.Select(member => member.Name).ToArray();
-            await Task.WhenAll(challengers.Select(peer => PayRewards(peer, live)));
         }
         else
         {
@@ -1147,6 +1143,17 @@ public sealed partial class UltimatumModule : IModule
             }
             Keep(p, live);
         }
+        foreach (var peer in Clients(p))
+        {
+            try
+            {
+                await PlayerOf(peer).Send(InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Ultimatum),
+                    "0x0163 mission timer Ultimatum: hidden at wave end");
+            }
+            catch (Exception e) when (Disconnected(peer, e)) { }
+        }
+        if (winners is not null)
+            await Task.WhenAll(challengers.Select(peer => PayRewards(peer, live)));
         if (defeatedTrialmaster)
         {
             var eligible = p.Frames.Players()
@@ -1220,7 +1227,11 @@ public sealed partial class UltimatumModule : IModule
         await Pause(p, live);
         if (!fightersRemoved) await RemoveFighters(p, live);
         foreach (var peer in Clients(p))
-            if (views.TryGetValue(peer, out var view)) await ClearRuneArrows(peer, view);
+        {
+            if (!views.TryGetValue(peer, out var view)) continue;
+            try { await SendTerminalCleanup(peer, view); }
+            catch (Exception e) when (Disconnected(peer, e)) { }
+        }
         await ShowAllObjectives(p, live);
     }
 
@@ -1282,7 +1293,26 @@ public sealed partial class UltimatumModule : IModule
 
     // 0x140693cf0 and 0x140695140 resolve the two 0x16d fields through inventory manager 1.
     // Keep both inventories alive and send 0x00bf item diffs on each round; only a reload fallback removes them.
-    static byte BankHeight(int limit) => (byte)Math.Max(4, ((limit + 5) / 6) * 4);
+    // Duplicated rewards can store up to 2 * limit items (six 2x4 slots per row of height 4).
+    static byte BankHeight(int limit, int itemCount = 0) =>
+        (byte)Math.Clamp(((Math.Max(2 * Math.Max(1, limit), itemCount) + 5) / 6) * 4, 4, 248);
+
+    async Task SendTerminalCleanup(Player p, View view)
+    {
+        var channel = PlayerOf(p);
+        await ClearRuneArrows(p, view);
+        if (!view.RuleMode3ExitSent)
+        {
+            view.RuleMode3ExitSent = true;
+            await channel.Send(InstanceUltimatum.RuleMode3(0), "0x02c9 UltimatumRules mode 3 (end)");
+        }
+        if (view.RuleRewardInventory != uint.MaxValue)
+        {
+            view.RuleRewardInventory = uint.MaxValue;
+            await channel.Send(InstanceUltimatum.RewardInventory(uint.MaxValue),
+                "0x02c9 UltimatumRules reward inventory cleared");
+        }
+    }
 
     static async Task PresentRewards(Player p, View view, Live live, UltimatumParty.Member? member)
     {
@@ -1336,19 +1366,23 @@ public sealed partial class UltimatumModule : IModule
                 $"0x00bf Ultimatum preview cleared revision {view.PreviewRevision}");
         }
 
-        InventoryItem[] desiredBank = bank
+        InventoryItem[] allDesiredBank = bank
             ? [.. member!.Rewards.Select((reward, index) => new InventoryItem((uint)index + 2,
                 (byte)(index % 6 * 2), (byte)(index / 6 * 4), CharacterSaves.FromSaved(reward, catalog)))]
             : [];
-        if (!view.BankInventoryCreated && desiredBank.Length > 0)
+        if (!view.BankInventoryCreated && allDesiredBank.Length > 0)
         {
-            await channel.Send(InstanceInventories.AddInventory(BankInventory, new(0, 1, 12, BankHeight(live.Run.Limit)), manager: 1),
+            byte height = BankHeight(live.Run.Limit, allDesiredBank.Length);
+            await channel.Send(InstanceInventories.AddInventory(BankInventory, new(0, 1, 12, height), manager: 1),
                 "0x00c0 Ultimatum reward bank inventory (manager 1)");
             view.BankInventoryCreated = true;
+            view.BankHeight = height;
             view.BankRevision = 1;
         }
         if (view.BankInventoryCreated)
         {
+            // Validate every cell fits within the created 12 x BankHeight grid before sending a 0x00bf diff.
+            InventoryItem[] desiredBank = [.. allDesiredBank.Where(i => i.X + 2 <= 12 && i.Y + 4 <= view.BankHeight)];
             var existingIds = view.BankItems.Select(i => i.Id).ToHashSet();
             var desiredIds = desiredBank.Select(i => i.Id).ToHashSet();
             uint[] removed = [.. view.BankItems.Where(i => !desiredIds.Contains(i.Id)).Select(i => i.Id)];
@@ -1365,9 +1399,16 @@ public sealed partial class UltimatumModule : IModule
 
         if (preview || bank) p.Instance.ContentState[PreviewKey(p)] = bank ? preview ? "both" : "bank" : "next";
         else p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
-        await channel.Send(InstanceUltimatum.Progress(preview && view.PreviewInventoryCreated ? PreviewInventory : uint.MaxValue,
-            bank && view.BankInventoryCreated ? BankInventory : uint.MaxValue),
+        uint previewId = preview && view.PreviewInventoryCreated ? PreviewInventory : uint.MaxValue;
+        uint bankId = bank && view.BankInventoryCreated ? BankInventory : uint.MaxValue;
+        await channel.Send(InstanceUltimatum.Progress(previewId, bankId),
             $"0x016d Ultimatum reward inventories ({live.Run.Current}, round {live.Run.Completed})");
+        if (previewId != uint.MaxValue || view.RuleRewardInventory != uint.MaxValue)
+        {
+            view.RuleRewardInventory = previewId;
+            await channel.Send(InstanceUltimatum.RewardInventory(previewId),
+                $"0x02c9 UltimatumRules reward inventory ({(previewId == uint.MaxValue ? "cleared" : $"0x{previewId:x}")})");
+        }
         view.RewardRound = round;
     }
 
@@ -1379,20 +1420,19 @@ public sealed partial class UltimatumModule : IModule
         if (p.Layout.Id == BossArena) return;
         var channel = PlayerOf(p);
         var view = views.GetValue(p, _ => new());
-        if (live.Run.Current is UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed)
-        {
-            await ClearRuneArrows(p, view);
-            if (!view.RuleMode3ExitSent)
-            {
-                view.RuleMode3ExitSent = true;
-                await channel.Send(InstanceUltimatum.RuleMode3(0), "0x02c9 UltimatumRules mode 3 (end)");
-            }
-        }
-        await ShowObjectives(p, live);
-        await channel.Send(InstanceUltimatum.Encounter(live.Run.BossRound ? UltimatumTables.BossEncounter : live.Encounter));
         var member = live.Party.Find(CharacterName(p));
         bool active = member?.Status == UltimatumParty.Status.Active;
+        if (active) view.WasActiveParticipant = true;
+        bool terminal = live.Run.Current is UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed;
+        bool personalExit = !active && (view.WasActiveParticipant
+            || member is { Status: UltimatumParty.Status.Withdrawn or UltimatumParty.Status.Failed });
+        if (!terminal && !personalExit)
+            await EnsureRuleMode3Entry(p, view);
+        await ShowObjectives(p, live);
+        await channel.Send(InstanceUltimatum.Encounter(live.Run.BossRound ? UltimatumTables.BossEncounter : live.Encounter));
         if (live.Inscription is null) await PresentRewards(p, view, live, active ? member : null);
+        if (terminal || personalExit)
+            await SendTerminalCleanup(p, view);
         uint npc;
         lock (p.Npcs) npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (active && live.Altar != 0) await channel.Send(InstanceRulesets.Event("altar_wake", live.Altar));

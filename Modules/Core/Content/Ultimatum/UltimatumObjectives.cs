@@ -33,10 +33,10 @@ public sealed partial class UltimatumModule
 
     static double ComputeUltimatumSurvivalSeconds(int timeIncPct, int completedRounds = 0)
     {
-        // 3.29 trial wave survival durations rise by round: 10.5, 11.2, 11.9, 12.6, 14.0, 15.4, 16.8 s
-        // (0.7 x 15,16,17,18,20,22,24), then +1.4 s per further wave; the map time stat scales the total.
+        // Survival base durations rise by round (15, 16, 17, 18, 20, 22, 24 s, +2 s per further wave)
+        // before applying the map time modifier once (never double-scaling the observed effective factor).
         int round = Math.Max(0, completedRounds);
-        double baseSeconds = 0.7 * (15 + Math.Min(round, 3) + 2 * Math.Max(0, round - 3));
+        double baseSeconds = 15 + Math.Min(round, 3) + 2 * Math.Max(0, round - 3);
         double code = Math.Clamp(baseSeconds * (1d + timeIncPct / 100d), 1d, 3600d);
         if (!Quantities.HasOverrides) return code;
         var value = Quantities.OfDouble("wave18_ultimatum_survival_live", code, UltimatumSurvivalSecondsInputs,

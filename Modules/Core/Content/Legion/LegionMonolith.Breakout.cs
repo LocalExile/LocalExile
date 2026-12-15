@@ -43,6 +43,10 @@ static partial class LegionMonolith
         public bool Broken;
         /// <summary>Set when the reveal (0x2c8 state 2) was sent; until then the member takes no hits (it is hidden and has no body).</summary>
         public bool Revealed;
+        /// <summary>Damaging player and hit ordering captured at the non-lethal floor for deferred breakout credit.</summary>
+        public uint BreakerId;
+        public uint BreakOrderKey;
+        public ushort BreakCheckpoint;
     }
 
     static readonly ConditionalWeakTable<SpawnedMonster, Hold> Holds = new();
@@ -78,6 +82,17 @@ static partial class LegionMonolith
             target.ScriptHeld = true;
             var runner = ResolveRunner(player, instance);
             if (runner is null) return;
+            var attacker = target.LastHitBy is { Closed: false, LeavingArea: false } hitter && ReferenceEquals(hitter.Instance, instance)
+                ? hitter : runner;
+            uint breakerId = attacker.Id;
+            uint orderKey = InstanceProtocol.WorldOrderKey(breakerId);
+            ushort checkpoint = global::Game.HitOrder(attacker, breakerId).Hit;
+            lock (hold)
+            {
+                hold.BreakerId = breakerId;
+                hold.BreakOrderKey = orderKey;
+                hold.BreakCheckpoint = checkpoint;
+            }
             global::Game.SpreadContagionAtFloorLocked(runner, target);
             global::Game.SendAfter(runner, 0, () =>
                 ResolveRunner(runner, instance) is { } live ? BreakOut(module, live, hold, target) : Task.CompletedTask);
@@ -119,7 +134,14 @@ static partial class LegionMonolith
             if (!done)
             {
                 bool revealed;
-                lock (hold) { hold.Broken = false; revealed = hold.Revealed; }
+                lock (hold)
+                {
+                    hold.Broken = false;
+                    hold.BreakerId = 0;
+                    hold.BreakOrderKey = 0;
+                    hold.BreakCheckpoint = 0;
+                    revealed = hold.Revealed;
+                }
                 if (revealed && !monster.Dead && ResolveRunner(player, instance) is { } runner)
                     ArmFloor(module, runner, hold, monster);
             }
@@ -193,10 +215,14 @@ static partial class LegionMonolith
         foreach (var (hold, monster) in items)
         {
             uint id = hold.Member.Id;
-            uint sourceId = source?.Invoke(hold) ?? player.Id;
-            if (sourceId == 0) sourceId = player.Id;
-            uint orderKey = InstanceProtocol.WorldOrderKey(player.Id);
-            ushort checkpoint = global::Game.HitOrder(player, player.Id).Hit;
+            uint capturedBreaker, capturedOrderKey;
+            ushort capturedCheckpoint;
+            lock (hold) (capturedBreaker, capturedOrderKey, capturedCheckpoint) = (hold.BreakerId, hold.BreakOrderKey, hold.BreakCheckpoint);
+            uint defaultSource = capturedBreaker != 0 ? capturedBreaker : player.Id;
+            uint sourceId = source?.Invoke(hold) ?? defaultSource;
+            if (sourceId == 0) sourceId = defaultSource;
+            uint orderKey = capturedOrderKey != 0 ? capturedOrderKey : InstanceProtocol.WorldOrderKey(defaultSource);
+            ushort checkpoint = capturedOrderKey != 0 ? capturedCheckpoint : global::Game.HitOrder(player, defaultSource).Hit;
             lock (e)
                 if (e.Army is { } current && e.ArmyIndex.TryGetValue(id, out int idx)) hold.Member = current[idx];
             monster.OnNonLethalZero = null;
@@ -246,7 +272,13 @@ static partial class LegionMonolith
                         rearmHold.Member = current[idx];
                         Keep(runner, e, flush: false);
                     }
-                    lock (rearmHold) rearmHold.Broken = false;
+                    lock (rearmHold)
+                    {
+                        rearmHold.Broken = false;
+                        rearmHold.BreakerId = 0;
+                        rearmHold.BreakOrderKey = 0;
+                        rearmHold.BreakCheckpoint = 0;
+                    }
                     var reset = (rearmMonster.States ?? rearmMonster.Variety?.StateMachine)?.Set("breakout", 0);
                     if (reset is not null)
                     {
@@ -314,6 +346,15 @@ static partial class LegionMonolith
         int spreadChance;
         lock (e) (army, spreadChance) = (e.Army is { Count: > 0 } a ? [.. a] : [], e.ChestSpreadChancePct);
         double now = global::Game.AreaTime(player);
+        uint chestBreakerId, chestOrderKey;
+        ushort chestCheckpoint;
+        lock (hold) (chestBreakerId, chestOrderKey, chestCheckpoint) = (hold.BreakerId, hold.BreakOrderKey, hold.BreakCheckpoint);
+        if (chestBreakerId == 0) chestBreakerId = player.Id;
+        if (chestOrderKey == 0)
+        {
+            chestOrderKey = InstanceProtocol.WorldOrderKey(chestBreakerId);
+            chestCheckpoint = global::Game.HitOrder(player, chestBreakerId).Hit;
+        }
         var near = new List<(Hold Hold, SpawnedMonster Monster)> { (hold, chestMonster) };
         foreach (var m in army)
         {
@@ -322,7 +363,14 @@ static partial class LegionMonolith
             if (!player.Area.Monsters.TryGetValue(m.Id, out var monster) || monster.Dead || !Holds.TryGetValue(monster, out var h)) continue;
             var (mx, my) = monster.Walk.Position(now);
             if (Math.Abs(mx - x) > radius || Math.Abs(my - y) > radius) continue;   // a square query (0x141c496f0)
-            lock (h) { if (h.Broken) continue; h.Broken = true; }
+            lock (h)
+            {
+                if (h.Broken) continue;
+                h.Broken = true;
+                h.BreakerId = chestBreakerId;
+                h.BreakOrderKey = chestOrderKey;
+                h.BreakCheckpoint = chestCheckpoint;
+            }
             monster.OnNonLethalZero = null;
             monster.EntranceGrace = true;
             near.Add((h, monster));
@@ -364,7 +412,7 @@ static partial class LegionMonolith
         // During the timer a broken-out War Chest explodes, frees nearby normal/elite soldiers and stays as a broken-out
         // silhouette (state 3, breakout=1, overhead reward symbols intact); it becomes clickable only at release (ReleaseArmy).
         await Flash(player, ModelOf(ChestExplodeKey), x, y);
-        await Free(module, player, e, near, h => ReferenceEquals(h, hold) ? player.Id : chestMonster.ObjectId);
+        await Free(module, player, e, near, h => ReferenceEquals(h, hold) ? chestBreakerId : chestMonster.ObjectId);
         module.Log($"chest broke out at ({x}, {y}), freed {near.Count - 1}" + (spreadCount > 0 ? $" (spread rewards to {spreadCount})" : ""));
     }
 
