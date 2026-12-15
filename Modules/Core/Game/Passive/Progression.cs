@@ -2528,7 +2528,7 @@ public static partial class Game
             SpellBlockChance = bonus.SpellBlockChance + ActiveHandStat(Stat.UniqueSpellBlockPctWhenInOffHand, ActiveOffHand) + (activeWeapon.Shield
                 ? auras.Where(a => a.EffectId == "TempestShield").Select(a => ScaledTempestShieldSpellBlockPct(player, a, sources)).DefaultIfEmpty(0).Max() : 0),
             MovementVelocityPct = bonus.MovementVelocityPct + aura.MovementVelocityPct + ShieldChargeMovementPct(player)
-                + FlickerMovementPct(player) + ElusiveMovementPct(player) + BladestormBonuses(player).MoveIncreased
+                + FlickerMovementPct(player) + BladestormBonuses(player).MoveIncreased
                 + MasteryMechanics.ArmourMovementPenaltyPct(player, sources)
         };
         // Running utility flasks and Mageblood's permanent ones combined before one strongest-per-effect pass: the same

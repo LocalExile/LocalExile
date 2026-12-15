@@ -11,7 +11,7 @@ public static class Tinctures
     public const string ManaBurnBuffId = "tincture_mana_burn";
     public const string LifeBurnBuffId = "tincture_life_burn";
     public const string ParentBuffId = "tincture_parent_buff";
-    public const int HighToxicityThreshold = 12;
+    public const int HighToxicityThreshold = 10;
 
     /// <summary>One base tincture's native timing and buff identity from Tinctures.dat and BuffDefinitions.dat.</summary>
     public sealed record Definition(int BaseRow, double DebuffIntervalSeconds, double CooldownSeconds, ushort BuffRow, string BuffId);

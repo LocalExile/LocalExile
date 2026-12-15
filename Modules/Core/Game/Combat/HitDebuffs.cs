@@ -28,7 +28,7 @@ public static partial class Game
         // Every native Ruthless Support level has a positive more multiplier on its Ruthless Blow.
         if (ruthlessMore <= 1 || playerStats.GetValueOrDefault(Stat.RuthlessHitsIntimidateEnemiesFor4Seconds) == 0
             || !monster.Hostile || monster.Dead || monster.Life == 0) return;
-        ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds,
+        ApplyIntimidateLocked(monster, now, now + HitDebuffSeconds / monster.RecipientDebuffRate,
             playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), playerStats.GetValueOrDefault);
     }
 
@@ -103,17 +103,42 @@ public static partial class Game
 
     sealed class TimedEnemyModifier
     {
-        readonly List<(double From, double Until, int Percent)> effects = [];
+        readonly List<(double From, double Until, int Percent, uint Source)> effects = [];
         double firstStart = double.PositiveInfinity, lastEnd = double.NegativeInfinity;
 
-        public void Add(double from, double until, int percent)
+        public void Add(double from, double until, int percent, uint source = 0)
         {
             if (until <= from || percent <= 0) return;
             firstStart = Math.Min(firstStart, from);
             lastEnd = Math.Max(lastEnd, until);
-            int i = effects.FindIndex(effect => effect.Percent == percent && effect.Until >= from && until >= effect.From);
-            if (i < 0) effects.Add((from, until, percent));
-            else effects[i] = (Math.Min(effects[i].From, from), Math.Max(effects[i].Until, until), percent);
+            int i = effects.FindIndex(effect => effect.Source == source && effect.Percent == percent
+                && effect.Until >= from && until >= effect.From);
+            if (i < 0) effects.Add((from, until, percent, source));
+            else effects[i] = (Math.Min(effects[i].From, from), Math.Max(effects[i].Until, until), percent, source);
+        }
+
+        public void EndSource(uint source, double now)
+        {
+            bool changed = false;
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var entry = effects[i];
+                if (entry.Source != source || entry.Until <= now) continue;
+                effects[i] = (entry.From, Math.Max(entry.From, now), entry.Percent, source);
+                changed = true;
+            }
+            if (changed) lastEnd = effects.Max(effect => effect.Until);
+        }
+
+        public void Retime(double now, double oldRate, double rate)
+        {
+            for (int i = 0; i < effects.Count; i++)
+            {
+                var entry = effects[i];
+                effects[i] = (entry.From, RecipientEffectTime.RetimedDeadline(entry.Until, now, oldRate, rate),
+                    entry.Percent, entry.Source);
+            }
+            if (effects.Count > 0) lastEnd = effects.Max(effect => effect.Until);
         }
 
         public int Strongest(double at)
@@ -494,11 +519,16 @@ public static partial class Game
         double until = now + seconds;
         if (fromTotem) monster.TotemHinderedUntil = Math.Max(monster.TotemHinderedUntil, until);
         else monster.HinderedUntil = Math.Max(monster.HinderedUntil, until);
-        if (regeneration < 0)
-            HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
+        RecordHinderRegeneration(monster, now, until, regeneration);
         if (chaosTaken > 0)
             RecordHinderChaosTakenLocked(monster, now, seconds, chaosTaken);
         monster.PresentationChanged?.Invoke();
+    }
+
+    static void RecordHinderRegeneration(SpawnedMonster monster, double now, double until, int regeneration)
+    {
+        if (regeneration < 0)
+            HinderRegeneration.GetOrCreateValue(monster).Add(now, until, -Math.Max(-100, regeneration));
     }
 
     /// <summary>The shared Maim application for a surviving hostile hit. RandomRolls.Chance returns false without drawing

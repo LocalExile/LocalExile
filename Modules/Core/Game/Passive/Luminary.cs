@@ -429,6 +429,11 @@ public static partial class Game
 
     /// <summary>Applies an enemy melee, area, or projectile hit to the player's active companion, delegating final
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
+    static double CompanionArmour(MonsterModEffects effects) =>
+        Math.Max(0L, (long)effects[Stat.BasePhysicalDamageReductionRating])
+        * Math.Max(0, 1 + effects[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)
+        * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0);
+
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true)
     {
@@ -440,8 +445,9 @@ public static partial class Game
         if (!attack.Spell && !attack.Secondary)
         {
             int evasion = m.Effects.Evasion(Monsters.BaseEvasion(m.Level) ?? 0);
-            int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
-            if (random.Next(100) >= DamageModel.AccuracyHitChance(evasion, accuracy)) return false;
+            int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Variety, source.Level) ?? 0);
+            accuracy = MonsterBlindRating(player, attacker, source, accuracy, now);
+            if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
         }
         var currentPlayer = PlayerStatValues(player);
         var linkDef = CompanionLinkDefenceAt(player, comp, currentPlayer, now);
@@ -466,12 +472,23 @@ public static partial class Game
                     player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
                 }
             }
+            if (comp.RecoverEnergyShieldLocked is { } recoverShield && m.Effects[Stat.CannotRecoverEnergyShield] == 0
+                && m.Effects[Stat.NoEnergyShieldRecovery] == 0)
+            {
+                int fromArmour = m.Effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
+                double recovery = m.Effects[Stat.EnergyShieldGainedOnBlock]
+                    + (fromArmour > 0 ? CompanionArmour(m.Effects) * fromArmour / 100 : 0);
+                if (recovery >= 1) recoverShield(player, (uint)Math.Min(recovery, uint.MaxValue));
+            }
             return false;
         }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
-            cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
-            .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
+            selfCriticalReduction: () => SelfCriticalReduction(stat => m.Effects[stat]),
+            cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
+            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
+            .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)
+                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         var effects = m.Effects;
         int suppression = effects[Stat.BaseSpellSuppressionChancePct];
         double suppressionFactor = 1;
@@ -503,9 +520,7 @@ public static partial class Game
             int value = (int)Math.Round(DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
             if (type == DamageType.Physical)
             {
-                double armour = Math.Max(0L, (long)m.Effects[Stat.BasePhysicalDamageReductionRating])
-                    * Math.Max(0, 1 + m.Effects[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)
-                    * Math.Max(0, 1 + m.Effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0);
+                double armour = CompanionArmour(m.Effects);
                 double reduction = Math.Min(0.9, armour / Math.Max(1, armour + 5 * value)
                     + (m.Effects.PhysicalReduction - CrushReduction(m, now)) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
@@ -514,6 +529,12 @@ public static partial class Game
                 stat => effects[stat]), 0, int.MaxValue);
             value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * fortificationFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
+            if (value > 0 && DamageTypes.IsElemental(type) && m.Effects[Stat.BaseElementalDamageHeals] != 0)
+            {
+                if (RecoverMinionElementalDamageAsLife(m, value))
+                    player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                continue;
+            }
             if (value > 0)
             {
                 mitigated = mitigated.Add(type, new(value, value));
@@ -533,6 +554,24 @@ public static partial class Game
             nonChaosDamage -= fromNonChaos;
             chaosDamage = Math.Max(0, chaosDamage - (absorbed - fromNonChaos));
             finalDamage = nonChaosDamage + chaosDamage;
+        }
+        if (comp.IsPermanent && source.Hostile && finalDamage > 0)
+        {
+            var at = m.Walk.Position(now);
+            if (RejuvenationTotemAt(player, at) is { } protection)
+            {
+                (nonChaosDamage, chaosDamage) = RedirectTotemHitLocked(protection.Owner, protection.Totem,
+                    nonChaosDamage, chaosDamage, RejuvenationRedirectPct(protection.Owner, protection.Totem.Aura!),
+                    AreaTime(protection.Owner), PlayerStatValues(protection.Owner));
+                finalDamage = nonChaosDamage + chaosDamage;
+            }
+            if (finalDamage > 0)
+            {
+                int remaining = AbsorbFrostShield(player, at, source.Walk.Position(now), finalDamage, now);
+                chaosDamage = (int)((long)chaosDamage * remaining / finalDamage);
+                nonChaosDamage = remaining - chaosDamage;
+                finalDamage = remaining;
+            }
         }
         if (finalDamage > 0)
         {

@@ -91,7 +91,7 @@ public static partial class Game
             double mitigated = basis;
             if (phys)
             {
-                double armour = GolemArmour(minion);
+                double armour = GolemArmour(minion, now);
                 mitigated *= 1 - Math.Clamp(armour / (armour + 5 * basis)
                     + (effects.PhysicalReduction - CrushReduction(body, now)) / 100d, 0, .9);
             }
