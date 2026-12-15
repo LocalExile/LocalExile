@@ -101,7 +101,7 @@ internal static class NamharimAttacks
                 || player.Barrier.Contains(landing))
                 landing = origin;
             boss.Walk.Teleport(landing.X, landing.Y, AreaTime(player));
-            return InstanceProtocol.Teleport(id, landing.X, landing.Y);
+            return InstanceProtocol.Teleport(id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ);
         })) return;
         foreach (double contact in contacts)
         {

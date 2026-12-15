@@ -55,7 +55,7 @@ internal static class ScorpionBackstab
             if (!player.Layout.WalkableFor(landing.X, landing.Y, 0) || player.Barrier.Contains(landing)) return null;
             sentinel.Walk.Teleport(landing.X, landing.Y, now);
             moved = true;
-            return InstanceProtocol.Teleport(id, landing.X, landing.Y);
+            return InstanceProtocol.Teleport(id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ);
         }) || !moved) return;
 
         if (!await WaitMonsterActionTime(player, id, sentinel, action, start + seconds * StrikeMs / clipMs)) return;
