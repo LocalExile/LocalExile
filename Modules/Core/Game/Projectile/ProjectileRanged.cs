@@ -92,7 +92,9 @@ public static partial class Game
         int celestialCold = CelestialAttackCold(player, SkillCatalog.FirstSkillId);
         if (celestialCold > 0 || distiller.AilmentDotMultiplierPlus != 0)
             character = WithDefaultAttackDamageBonuses(character, 0, 0, celestialCold, distiller.AilmentDotMultiplierPlus);
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int Get(uint key) => key == Stat.BaseChanceToIgnitePct
+            ? ActorScale.Saturate((long)character.GetValueOrDefault(key) + character.GetValueOrDefault(Stat.ProjectileIgniteChancePct))
+            : character.GetValueOrDefault(key);
         int RawCritical(uint name) => IsCriticalProhibition(name) ? 0 : Get(name);
         int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var weapon = WeaponProfileFor(player, activeSet: true);
@@ -188,7 +190,7 @@ public static partial class Game
                 ProjectileAttackHitIncrease = (long)SupportedAttackDamage.HitModifiers(sourceWeapon, Get, handAccuracy)(Stat.ProjectileDamagePlusPct)
                     - Get(Stat.ProjectileDamagePlusPct),
             },
-            SkillStats = ownStats,
+            SkillStats = ProjectileAilmentStats(character, ownStats),
             VsBlindedCriticalChance = AttackCriticalChanceVsBlinded(player, character, release: true, hand: hand, extraBaseCrit: 0, extraIncreasedCrit: distiller.CriticalChancePct),
             VsGroundCriticalChance = AttackCriticalChanceVsGround(player, character, release: true, hand: hand, extraBaseCrit: 0, extraIncreasedCrit: distiller.CriticalChancePct),
             Penetration = captured.Penetration, ResistanceMods = captured.ResistanceMods, ImpaleChance = captured.ImpaleChance,
