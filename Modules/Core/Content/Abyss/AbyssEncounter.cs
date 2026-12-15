@@ -144,12 +144,14 @@ public sealed partial class AbyssEncounter
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     readonly ConditionalWeakTable<InstanceState, List<State>> _states = new();
     readonly ConditionalWeakTable<InstanceState, StrongBox<bool>> _envOn = new();
+    readonly ConditionalWeakTable<InstanceState, StrongBox<bool>> _returnGateReconciled = new();
 
     /// <summary>The module's unload: the encounters go with it (the objects stay in their areas).</summary>
     public void Clear()
     {
         _states.Clear();
         _envOn.Clear();
+        _returnGateReconciled.Clear();
     }
 
     public IReadOnlyList<State> AllOf(Player player)
@@ -500,6 +502,21 @@ public sealed partial class AbyssEncounter
     }
 
     // ---- the tick ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>Area tick entry point: reconciles Depths return ladders once after hot reload and steps any active pits.</summary>
+    public Task Tick(Player player, double seconds)
+    {
+        if (IsDepthsArea(player.Layout.Id) && player.Instance is { } instance
+            && (!_returnGateReconciled.TryGetValue(instance, out var done) || !done.Value))
+            return TickDepths(player, seconds);
+        return Of(player) is null ? Task.CompletedTask : Advance(player, seconds);
+    }
+
+    async Task TickDepths(Player player, double seconds)
+    {
+        await ReconcileDepthReturn(player);
+        if (Of(player) is not null) await Advance(player, seconds);
+    }
 
     /// <summary>One tick of <paramref name="seconds"/> game seconds, by the connection that steps the area's monsters.</summary>
     public async Task Advance(Player player, double seconds)

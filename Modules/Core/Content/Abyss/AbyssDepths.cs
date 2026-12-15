@@ -32,9 +32,30 @@ public sealed partial class AbyssEncounter
         // Only retire that record for the earned transition, keeping its id and destination.
         if (member.Area is { } area && area.Objects.StaticPosition(id, LegacyGateTypes) == (gate.GridX, gate.GridY))
             area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, member);
+        if (member.Frames.Running && member.Frames.WaitingFirstFrame(member))
+        {
+            // Let Joining and the first frame flush so IsAreaObjectPublished reflects any replayed legacy gate.
+            if (member.Area.Owned)
+            {
+                member.Frames.AfterFirstFrame(member, () => { _ = AreaFrames.Start(() => ShowDepthGate(member, id, gate, label)); });
+                return;
+            }
+            var firstFrame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            member.Frames.AfterFirstFrame(member, () => firstFrame.TrySetResult());
+            await Task.WhenAny(firstFrame.Task, member.Connection.WorldOutput.ClosedTask, member.Connection.Ended.Task);
+            if (!Current(member)) return;
+        }
+        if (member.Area is { Owned: true } owned && owned.Delta.HasCreateFor(id, member))
+        {
+            // A same-frame removal would be held behind the pending create while the new create went out now.
+            owned.Defer(a => _ = AreaFrames.Start(() => ShowDepthGate(member, id, gate, label)));
+            return;
+        }
         var (create, replace) = InstallDepthGate(member, id, gate);
         if (!create) return;
-        if (replace && (!member.Connection.LockstepClient || member.Connection.WorldOutput.IsPublished(id)))
+        bool published = member.Connection.WorldOutput.IsPublished(id)
+            || member.Connection.IsAreaObjectPublished(id);
+        if (published || (replace && !member.Connection.LockstepClient))
         {
             await Private(member, () => SendWorldRemoval(member, id, $"Replace old Abyssal Depths {label} 0x{id:x}"));
             if (!Current(member)) return;
@@ -47,6 +68,21 @@ public sealed partial class AbyssEncounter
 
     static readonly HashSet<uint> LegacyGateTypes = [InstanceEntities.ObjectTypeHash(AreaTransitionObject.MetadataPath)];
 
+    static bool IsDepthsArea(string id) =>
+        id is "AbyssLeague" or "AbyssLeague2" or "AbyssLeagueBoss" or "AbyssLeagueBoss2";
+
+    static AreaTransitionObject? DepthReturnGate(Player player, out uint id)
+    {
+        id = 0;
+        if (!IsDepthsArea(player.Layout.Id) || MapRunOf(player)?.ReturnTo is not { } parent || player.Instance is not { } instance)
+            return null;
+        string text = instance.ContentState.GetOrAdd(ReturnKey, _ => player.TakeObjectId().ToString());
+        if (!uint.TryParse(text, out id)) return null;
+        var anchor = player.Layout.Anchor;
+        var cell = player.Layout.Near((anchor.X + 6, anchor.Y));
+        return DepthGate(cell, parent.Area, 3);
+    }
+
     static async Task ShowDepthEntrance(Player player, State state)
     {
         var gate = DepthGate(state.PitCell, AreaTransitionCatalog.HashOf(state.DepthArea)!.Value, 2);
@@ -55,15 +91,39 @@ public sealed partial class AbyssEncounter
         state.DepthGatePublished = true;
     }
 
-    static async Task EnterDepthReturn(Player player)
+    static Task EnterDepthReturn(Player player) =>
+        DepthReturnGate(player, out uint id) is { } gate
+            ? ShowDepthGate(player, id, gate, "return")
+            : Task.CompletedTask;
+
+    async Task ReconcileDepthReturn(Player player)
     {
-        if (player.Layout.Id is not ("AbyssLeague" or "AbyssLeague2" or "AbyssLeagueBoss" or "AbyssLeagueBoss2")
-            || MapRunOf(player)?.ReturnTo is not { } parent) return;
-        if (!player.Instance.ContentState.TryGetValue(ReturnKey, out var text))
-            player.Instance.ContentState[ReturnKey] = text = player.TakeObjectId().ToString();
-        uint id = uint.Parse(text);
-        var cell = player.Layout.Near((player.Layout.SpawnX + 6, player.Layout.SpawnY));
-        await ShowDepthGate(player, id, DepthGate(cell, parent.Area, 3), "return");
+        if (player.Instance is not { } instance || !IsMonsterRunner(player) || !Current(player)) return;
+        var flag = _returnGateReconciled.GetOrCreateValue(instance);
+        if (flag.Value) return;
+        flag.Value = true;
+        if (DepthReturnGate(player, out uint id) is not { } gate) return;
+        foreach (var member in instance.PlayersExcept(player.Id).Prepend(player).Distinct())
+            await ShowDepthGate(member, id, gate, "return");
+    }
+
+    /// <summary>Reconciles earned Abyssal Depths gates for a player whose unrelated area transfer failed while a pit completed.</summary>
+    public async Task ReconcileDepthGates(Player player)
+    {
+        if (!Current(player)) return;
+        await EnterDepthReturn(player);
+        foreach (var state in AllOf(player))
+        {
+            if (state.DepthEntrance == 0) continue;
+            await state.Gate.WaitAsync();
+            try
+            {
+                if (state.DepthEntrance != 0)
+                    await ShowDepthGate(player, state.DepthEntrance,
+                        DepthGate(state.PitCell, AreaTransitionCatalog.HashOf(state.DepthArea)!.Value, 2), "entrance");
+            }
+            finally { state.Gate.Release(); }
+        }
     }
 
     async Task<bool> UseDepth(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
