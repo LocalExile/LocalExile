@@ -217,8 +217,21 @@ public static partial class BreachGenesisTree
         (1, 0, 1, 0), // BrequelFruitQuests#7 (30,000 Hiveblood)
     ];
 
-    /// <summary>Maximum allocatable point cap per sub-tree (<c>[16, 7, 13, 3]</c>).</summary>
-    public static IReadOnlyList<int> SubTreeCaps => SubTreeMaxPoints;
+    /// <summary>Maximum allocatable point cap per sub-tree (<c>[16, 7, 13, 3]</c>), as <see cref="PointsHook"/> changes it.</summary>
+    public static IReadOnlyList<int> SubTreeCaps =>
+        PointsHook is { } hook ? [.. Enumerable.Range(0, SubTreeCount).Select(sub => Math.Max(0, hook(sub, 0, SubTreeMaxPoints[sub]).Cap))] : SubTreeMaxPoints;
+
+    // ---- Mod hooks: a mod sets them when it loads and puts null back when it unloads ----
+
+    /// <summary>The stats an allocated node gives when a Wombgift grows (its <c>PassiveSkills</c> stats by default):
+    /// a mod returns other stats, or null for the node's own. The client still shows its own node text.</summary>
+    public static Func<TreeNode, IReadOnlyList<(uint StatKey, int Value)>?>? NodeStatsHook { get; set; }
+
+    /// <summary>A sub-tree's points: the sub-tree, the points its quests and gifts have earned (before the cap) and its
+    /// cap (<c>[16, 7, 13, 3]</c>). A mod returns the points earned and the cap; the earned points are clamped to it.</summary>
+    public static Func<int, int, int, (int Earned, int Cap)>? PointsHook { get; set; }
+
+    static IReadOnlyList<(uint StatKey, int Value)> StatsOf(TreeNode node) => NodeStatsHook?.Invoke(node) ?? node.Stats;
 
     /// <summary>Loads all Genesis Tree tables (<c>BrequelPassiveSubTrees</c>, <c>BrequelTreeSlots</c>,
     /// <c>BrequelFruitTypes</c>, <c>BrequelTreePassiveUnlocks</c>, <c>PassiveSkills</c>, and
@@ -597,8 +610,12 @@ public static partial class BreachGenesisTree
             if (leagueQuestFlags.Contains(BreachHub.LqfTreeJuicedTurnedInFirst + i))
                 Add(points, FruitQuestPoints[i]);
 
+        var hook = PointsHook;
         for (int sub = 0; sub < SubTreeCount; sub++)
-            points[sub] = Math.Clamp(points[sub], 0, SubTreeMaxPoints[sub]);
+        {
+            var (earned, cap) = hook is null ? (points[sub], SubTreeMaxPoints[sub]) : hook(sub, points[sub], SubTreeMaxPoints[sub]);
+            points[sub] = Math.Clamp(earned, 0, Math.Max(0, cap));
+        }
         return points;
     }
 
@@ -773,7 +790,7 @@ public static partial class BreachGenesisTree
         foreach (ushort gid in state.Allocated)
         {
             if (!NodesByGraphId.TryGetValue(gid, out var node) || node.SubTree != subTree) continue;
-            foreach (var (key, value) in node.Stats)
+            foreach (var (key, value) in StatsOf(node))
                 stats[key] = stats.GetValueOrDefault(key) + value;
         }
         return stats;
