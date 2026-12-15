@@ -515,6 +515,12 @@ public static partial class Game
                 stat => effects[stat]), 0, int.MaxValue);
             value = (int)Math.Round(value * linkDef.DamageTakenFactor * suppressionFactor * ailmentTakenFactor * fortificationFactor
                 * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
+            if (value > 0 && DamageTypes.IsElemental(type) && m.Effects[Stat.BaseElementalDamageHeals] != 0)
+            {
+                if (RecoverMinionElementalDamageAsLife(m, value))
+                    player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                continue;
+            }
             if (value > 0)
             {
                 mitigated = mitigated.Add(type, new(value, value));
