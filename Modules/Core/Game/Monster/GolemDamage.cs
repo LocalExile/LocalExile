@@ -239,7 +239,8 @@ public static partial class Game
         var link = ActiveMinionLink(player, g, now);
         bool protective = link?.EffectId == "ProtectiveLink";
         bool bypassByBlock = effects[Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked] != 0;
-        bool glancing = effects[Stat.KeystoneGlancingBlows] != 0;
+        bool partialBlock = effects[Stat.KeystoneGlancingBlows] != 0 || effects[Stat.BaseBlockPctDamageTaken] > 0
+            || effects[Stat.BlockPctDamageTakenFromElemental] > 0;
         uint shieldBeforeBlock = g.Shield;
         long blockLuck = (long)effects[Stat.BaseBlockLuck]
             + effects[attack.Spell ? Stat.SpellBlockLuck : Stat.AttackBlockLuck]
@@ -260,8 +261,8 @@ public static partial class Game
                 if (attack.Spell) history.Spell = now;
                 else history.Attack = now;
             }
-            if (!reflectedPhysical && !glancing) GolemWhenHitLocked(player, g, source, now);
-            if (source.Hostile && !reflectedPhysical && !glancing)
+            if (!reflectedPhysical && !partialBlock) GolemWhenHitLocked(player, g, source, now);
+            if (source.Hostile && !reflectedPhysical && !partialBlock)
                 GuardianChargesWhenHitLocked(player, g, critical: false, now, random);
             int linkedRecovery = protective
                 ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
@@ -286,10 +287,10 @@ public static partial class Game
             }
             if (g.Shield < g.MaximumShield && RandomRolls.Chance(effects[Stat.EnergyShieldRechargesOnBlockPct], 100, random))
                 g.ShieldPool.StartRecharge(now, name => effects[name]);
-            if (meleeThornsContact && !glancing)
+            if (meleeThornsContact && !partialBlock)
                 ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
-            if (!glancing && (reflectedPhysical || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
+            if (!partialBlock && (reflectedPhysical || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
@@ -420,9 +421,9 @@ public static partial class Game
                 * Math.Max(0, 1 + GolemStat(g.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal) / 100d)
                 * (area ? Math.Max(0, 1 + effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
             if (prevented != 0) value = DamageModel.Suppress(value, prevented);
-            if (blocked && glancing && value > 0) unblockedMitigated = unblockedMitigated.Add(type, new(value, value));
-            if (blocked && glancing) value = ActorScale.Saturate((long)value * PlayerDamageTaken.BlockedPct(type, key => effects[key]) / 100);
-            if ((!blocked || glancing) && value > 0 && DamageTypes.IsElemental(type) && effects[Stat.BaseElementalDamageHeals] != 0)
+            if (blocked && partialBlock && value > 0) unblockedMitigated = unblockedMitigated.Add(type, new(value, value));
+            if (blocked && partialBlock) value = ActorScale.Saturate((long)value * PlayerDamageTaken.BlockedPct(type, key => effects[key]) / 100);
+            if ((!blocked || partialBlock) && value > 0 && DamageTypes.IsElemental(type) && effects[Stat.BaseElementalDamageHeals] != 0)
             {
                 RecoverMinionElementalDamageAsLife(m, value);
                 continue;
@@ -430,7 +431,7 @@ public static partial class Game
             if (value > 0)
             {
                 mitigated = mitigated.Add(type, new(value, value));
-                if (!blocked || glancing)
+                if (!blocked || partialBlock)
                 {
                     if (rejuvenation is null) TakePoolDamage(value, type == DamageType.Chaos);
                     else if (type == DamageType.Chaos) chaos = value;
@@ -438,7 +439,7 @@ public static partial class Game
                 }
             }
         }
-        if (blocked && !glancing)
+        if (blocked && !partialBlock)
         {
             long preBlockDamage = (long)Math.Round(mitigated.MinTotal);
             if (preBlockDamage > 0
