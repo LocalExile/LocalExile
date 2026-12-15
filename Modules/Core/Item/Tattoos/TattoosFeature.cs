@@ -179,6 +179,9 @@ static class TattoosFeature
         }
         else CharacterSaves.SetTattoos(CharacterName(player), next, nextKeystones);
         Game.CommitTattooChange(player, next, nextKeystones);
+        if (runegraft && taken is not null && consumeRow is byte refundRow && usedTypeHash != 0)
+            await Send(player, InstanceItems.ItemUsed(usedTypeHash, PlayerInventories.InventoryId(refundRow), consumeItemId,
+                soundEffectId: "PassiveTreeRunegraftRefund"), $"0x0263 {removedName} refunded (PassiveTreeRunegraftRefund)");
         if (taken is { } usedStack && consumeRow is byte usedRow)
         {
             uint inventory = PlayerInventories.InventoryId(usedRow);
@@ -188,10 +191,7 @@ static class TattoosFeature
         }
         await SendCharacterStats(player, PlayerStatChange.Build);
         await SendPassives(player);
-        if (runegraft && taken is not null && consumeRow is byte refundRow && usedTypeHash != 0)
-            await Send(player, InstanceItems.ItemUsed(usedTypeHash, PlayerInventories.InventoryId(refundRow), consumeItemId,
-                soundEffectId: "PassiveTreeRunegraftRefund"), $"0x0263 {removedName} refunded (PassiveTreeRunegraftRefund)");
-        else
+        if (!runegraft || taken is null || consumeRow is null || usedTypeHash == 0)
             await Send(player, InstanceProtocol.PlaySoundEffect(0, 515), "0x01c9 sound PassiveTreeTattooRefund");
         Console.WriteLine($"[gateway] {player.Connection.Remote} tattoo removed from {node} {passive.Name} ({player.Character.Tattoos.Count} applied)");
         return null;

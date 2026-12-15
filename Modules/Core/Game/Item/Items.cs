@@ -2703,6 +2703,12 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, the stash is closed or the guild stash may not be used{where}");
             return;
         }
+        if ((usedSpot.Tab is int ut && !HasTabSent(player, stash, ut))
+            || (targetSpot.Tab is int tt2 && !HasTabSent(player, stash, tt2)))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, stash tab not loaded{where}");
+            return;
+        }
         if (usedSpot.Tab is int pubTab && stash.IsPublic(pubTab))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, currency is in public stash tab {pubTab}");
@@ -2794,6 +2800,17 @@ public static partial class Game
             if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is { } refusal)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {refusal}{where}");
+                return;
+            }
+            if (type?.Id == CurrencyEffects.TaintedJewellersOrb
+                && target.Item.Corrupted
+                && !target.Item.Sockets.Any(s => s.Gem is not null)
+                && ItemsFor(player).ByHash(target.Item.TypeHash) is { } taintedSocketType
+                && CurrencyEffects.MaximumSockets(target.Item, taintedSocketType) is var taintedMax
+                && taintedMax > 0 && target.Item.Sockets.Count >= taintedMax)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type.Name} on item {use.TargetId}: refused, target already has maximum sockets ({target.Item.Sockets.Count}/{taintedMax}){where}");
+                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullSockets);
                 return;
             }
             // Mirror of Kalandra: a mirrored copy of the target goes onto the (empty) cursor, as if picked up, for the player to
@@ -3033,11 +3050,15 @@ public static partial class Game
     }
 
     // Where an item named by (inventory id, item id) is: a stash tab when the inventory is one (decided by the inventory, not
-    // the item id: stash and character ids can be equal), otherwise the character inventory row holding the id.
+    // the item id: stash and character ids can be equal), otherwise the character inventory row named by inventoryId.
     public static (ItemMoves.Spot Spot, InventoryItem? Item) Locate(PlayerInventories items, AccountStash stash, uint inventoryId, uint itemId)
     {
         if (stash.TabOf(inventoryId) is int tab)
             return (new(tab, 0, itemId), stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId));
+        if (inventoryId != 0)
+            return PlayerInventories.Row(inventoryId) is byte expectedRow
+                ? (new(null, expectedRow, itemId), items.Items(expectedRow).FirstOrDefault(i => i.Id == itemId))
+                : (new(null, 0, itemId), null);
         return items.RowOf(itemId) is byte row ? (new(null, row, itemId), items.Items(row).FirstOrDefault(i => i.Id == itemId)) : (new(null, 0, itemId), null);
     }
 

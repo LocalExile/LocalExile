@@ -949,7 +949,7 @@ public static partial class Game
                 {
                     (int Tab, InventoryItem Item)? inStash = null;
                     if (stashUsable && stash.TabOf(again.TargetInventoryId) is int targetTab
-                        && stash.IsShownTab(targetTab) && !stash.IsPublic(targetTab)
+                        && stash.IsShownTab(targetTab) && HasTabSent(player, stash, targetTab) && !stash.IsPublic(targetTab)
                         && stash.TabType(targetTab) is not (StashRules.Trade or StashRules.Folder)
                         && stash.Inventory(targetTab).Items.FirstOrDefault(i => i.Item.TypeHash == again.TypeHash
                             && !i.Item.Stolen && i.Item.Reservation is null && i.Id != again.TargetId) is { } sameTabFound)
@@ -973,7 +973,7 @@ public static partial class Game
                     }
                     if (inStash is null && stack.Item is null && stashUsable)
                         for (int t = 0; t < stash.Count; t++)
-                            if (stash.IsShownTab(t) && !stash.IsPublic(t)
+                            if (stash.IsShownTab(t) && HasTabSent(player, stash, t) && !stash.IsPublic(t)
                                 && stash.TabType(t) is not (StashRules.Trade or StashRules.Folder)
                                 && stash.Inventory(t).Items.FirstOrDefault(i => i.Item.TypeHash == again.TypeHash
                                     && !i.Item.Stolen && i.Item.Reservation is null
@@ -1000,7 +1000,7 @@ public static partial class Game
                         (sourceSpecified ? $" in inventory {again.SourceInventoryId} cell ({again.SourceCellX},{again.SourceCellY})" : "") +
                         (error != 0 ? $" (0x{error:x4})" : ""));
                     if (error != 0)
-                        await Send(player, InstanceItems.ItemUsed(again.TypeHash, sourceInventory, 0xffffffff, result: error),
+                        await Send(player, InstanceItems.ItemUsed(again.TypeHash, 0xffffffff, 0xffffffff, result: error),
                             $"0x0263 use type 0x{again.TypeHash:x8} refused: no items of type are found (0x{error:x4})");
                     continue;
                 }
@@ -1547,7 +1547,7 @@ public static partial class Game
         if (use.SourceInventoryId == 0) return null;
         if (stash.TabOf(use.SourceInventoryId) is int tab)
         {
-            if (!stashUsable || !stash.IsShownTab(tab) || stash.IsPublic(tab)
+            if (!stashUsable || !stash.IsShownTab(tab) || !HasTabSent(player, stash, tab) || stash.IsPublic(tab)
                 || stash.TabType(tab) is StashRules.Trade or StashRules.Folder) return null;
             foreach (var item in stash.Inventory(tab).Items)
                 if (item.X == use.SourceCellX && item.Y == use.SourceCellY
