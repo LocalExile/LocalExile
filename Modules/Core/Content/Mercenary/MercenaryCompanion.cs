@@ -980,7 +980,8 @@ public sealed partial class MercenaryModule
 
             // 4. Additive Increased Damage bucket + Multiplicative More Multipliers per damage type
             bool spiritualAid = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0;
-            int commonInc = Get(Stat.DamagePlusPct) + (spiritualAid ? Get(Stat.MinionDamagePlusPct) : 0);
+            int commonInc = Get(Stat.DamagePlusPct) + (spiritualAid ? Get(Stat.MinionDamagePlusPct) : 0)
+                + (companion is null || MonsterChargesOf(companion).Frenzy == 0 ? Get(Stat.DamageWhileNoFrenzyChargesPlusPct) : 0);
             int spellInc = Get(Stat.SpellDamagePlusPct);
             if (isSpell)
             {
