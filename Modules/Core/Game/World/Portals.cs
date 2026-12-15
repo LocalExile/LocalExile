@@ -616,7 +616,7 @@ public static partial class Game
     }
 
     // Stable per-run seed in S→C 0x008f's u16 shuffle seed field (FNV-1a over the run Guid bytes).
-    static ushort MapPortalSeed(Guid run)
+    public static ushort MapPortalSeed(Guid run)
     {
         uint h = 2166136261u;
         foreach (byte b in run.ToByteArray()) { h ^= b; h *= 16777619u; }

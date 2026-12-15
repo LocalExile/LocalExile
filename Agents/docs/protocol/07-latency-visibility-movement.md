@@ -127,8 +127,7 @@ The world handler `0x14218ddf0` looks up `u32 object id` (message `+0x10`) and r
 | 0x2bd | remove object | |
 
 Object header (all these messages): `u16 id, u32 object id (+0x10), u32 (+0x14), u16 (+0x18)`, written by `0x141f98850`.
-`0x1a8 DestroyObject` runs the client's `OnDestroy` while awake; a destroy whose order key is an end key (`0xfffffffe`
-or `WorldOrderEnd`) defers the paired `0x2bd RemoveObject` to the following frame, all other keys remove in-frame.
+`0x1a8 DestroyObject` runs the client's `OnDestroy` while awake and pairs with `0x2bd RemoveObject` in the same frame.
 
 ### 4.1 An actor's current action, and S→C 0x2c8
 

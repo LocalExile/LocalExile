@@ -192,7 +192,10 @@ static partial class HideoutEditingFeature
             || type.Contains("/ExpeditionMapDevice/", StringComparison.Ordinal);
     }
 
-    static async Task SyncHideoutRulesBinding(Player player)
+    sealed class HideoutBindingState { public bool Bound; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, HideoutBindingState> LeaderboardBindings = new();
+
+    static async Task SyncHideoutRulesBinding(Player player, bool clearIfNone = false)
     {
         if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
         uint deviceId = 0;
@@ -205,11 +208,23 @@ static partial class HideoutEditingFeature
                     device = doodad;
                     break;
                 }
-        if (deviceId == 0 || device is null || HideoutCatalog.DoodadRow(device.Hash) is not int row
-            || row is < 0 or > ushort.MaxValue || !IsLeaderboardMapDevice(row, device))
+        var binding = LeaderboardBindings.GetOrCreateValue(player);
+        int? row = device is not null ? HideoutCatalog.DoodadRow(device.Hash) : null;
+        if (deviceId != 0 && device is not null && row is int validRow && validRow is >= 0 and <= ushort.MaxValue
+            && IsLeaderboardMapDevice(validRow, device))
+        {
+            binding.Bound = true;
+            await Send(player, InstanceRulesets.HideoutRules((ushort)validRow, deviceId),
+                $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: doodad row {validRow}, entity 0x{deviceId:x}");
             return;
-        await Send(player, InstanceRulesets.HideoutRules((ushort)row, deviceId),
-            $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: doodad row {row}, entity 0x{deviceId:x}");
+        }
+        if (clearIfNone && binding.Bound)
+        {
+            binding.Bound = false;
+            ushort fallbackRow = row is int r and >= 0 and <= ushort.MaxValue ? (ushort)r : (ushort)0;
+            await Send(player, InstanceRulesets.HideoutRules(fallbackRow, 0),
+                $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: clear leaderboard device binding");
+        }
     }
 
     /// <summary>Spawns saved custom hideout decorations (placed via C→S 0x59/0x5a) when entering a hideout.</summary>
@@ -367,6 +382,7 @@ static partial class HideoutEditingFeature
                 await global::Game.RemoveHideoutDevice(member);
                 member.Furniture = null;
                 await global::Game.SpawnHideoutDevice(member);
+                await SyncHideoutRulesBinding(member, clearIfNone: true);
                 if (MapDevice.AtEntrance(member.Layout.Hash, member.InstanceNumber) is { PortalsLeft: > 0 } open)
                     await PortalsRules.SpawnMapPortals(member, open);
             }
@@ -412,6 +428,7 @@ static partial class HideoutEditingFeature
             clearedHashes.Remove(keptDevice);
         player.Furniture = null;
         if (clearedHashes.Count > 0) await SendInUseDecorations(player, inUse: false, clearedHashes);
+        if (resetPlacements && previousDeviceHash is not null) await RefreshMapDevice(player);
         await SyncStations(player);
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x5e mode {mode}");
         if (player.Commands is { } commands)

@@ -6,7 +6,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 - Guarded Hoards adds guards around map deposits and awards sulphite on each guard kill.
-- World/hideout parity: portal header, HideoutRules 17, wake/destroy order ([21](../docs/protocol/21-hideouts.md)).
 - Idols (Legacy of Phrecia; the mod `idols` in LocalExile-Mods): they drop in maps, the 41 unique ones too, can be gambled at Faustus, lie in the Atlas screen's side panel and add their modifiers to the maps opened.
   The 3.29.3 clients have no Idol panel, so the Idol inventory is the map device's storage grid: 4 by 5 cells, one loadout.
   Docs: [Idols](../docs/game/idols.md).
@@ -182,6 +181,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.

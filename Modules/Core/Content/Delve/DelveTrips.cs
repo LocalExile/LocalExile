@@ -502,10 +502,36 @@ public sealed partial class DelveModule
     static async Task CollectNearbyAzuriteShards(IPlayer modPlayer, State state)
     {
         var player = PlayerOf(modPlayer);
-        var pos = player.Walk.Position(AreaTime(player));
+        double now = AreaTime(player);
+        var pos = player.Walk.Position(now);
         const double pickupRange = 30.0;
         const int maxPerTick = 3;
-        List<(uint Id, uint Value, float Speed)> collected = [];
+
+        // Finish any in-flight shards whose pull clip has completed: settle speed to 1.0, then remove.
+        List<uint>? finished = null;
+        lock (state.AzuriteShards)
+        {
+            for (int i = state.CollectingAzuriteShards.Count - 1; i >= 0; i--)
+            {
+                if (now >= state.CollectingAzuriteShards[i].FinishAt)
+                {
+                    (finished ??= []).Add(state.CollectingAzuriteShards[i].Id);
+                    state.CollectingAzuriteShards.RemoveAt(i);
+                }
+            }
+        }
+        if (finished is not null)
+        {
+            foreach (uint shardId in finished)
+            {
+                await global::Game.SendWorldRecord(player, shardId,
+                    InstanceProtocol.AnimationUpdate(shardId, 3, speed: 1f),
+                    $"0x01b2 DelveAzuriteShard 0x{shardId:x} collection settle 1.0");
+                await RemoveSceneObject(modPlayer, shardId);
+            }
+        }
+
+        List<(uint Id, uint Value, float Speed, double FlightSeconds)> collected = [];
         lock (state.AzuriteShards)
         {
             if (state.AzuriteShards.Count == 0) return;
@@ -515,31 +541,26 @@ public sealed partial class DelveModule
                 double distance = DelveRailRoute.Distance(pos, (shard.X, shard.Y));
                 if (distance <= pickupRange)
                 {
-                    // Collection flight animation speed scales with the magnetic pull distance; the second update
-                    // settles the absorb clip back to 1.0 before the shard is removed, as retail's DelveAzuriteShard
-                    // 0x01b2 kind 3 pair (e.g. 2.668 -> 1.0).
                     float speed = (float)Math.Clamp(distance / 4.0, 0.5, 8.0);
-                    collected.Add((shard.Id, shard.Value, speed));
+                    double flight = Math.Clamp(distance / (speed * 20.0), 0.15, 0.40);
+                    collected.Add((shard.Id, shard.Value, speed, flight));
                     state.AzuriteShards.RemoveAt(i);
                 }
             }
         }
         if (collected.Count == 0) return;
         uint totalAdded = 0;
-        foreach (var (_, value, _) in collected) totalAdded += value;
+        foreach (var (_, value, _, _) in collected) totalAdded += value;
         uint finalBalance = 0;
         ChangeEquipment(WorldOf(modPlayer).AccountData, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
         uint runningBalance = finalBalance - totalAdded;
-        foreach (var (shardId, value, speed) in collected)
+        foreach (var (shardId, value, speed, flight) in collected)
         {
             runningBalance += value;
             await global::Game.SendWorldRecord(player, shardId,
                 InstanceProtocol.AnimationUpdate(shardId, 3, speed: speed),
                 $"0x01b2 DelveAzuriteShard 0x{shardId:x} collection speed {speed:0.###}");
-            await global::Game.SendWorldRecord(player, shardId,
-                InstanceProtocol.AnimationUpdate(shardId, 3, speed: 1f),
-                $"0x01b2 DelveAzuriteShard 0x{shardId:x} collection settle 1.0");
-            await RemoveSceneObject(modPlayer, shardId);
+            lock (state.AzuriteShards) state.CollectingAzuriteShards.Add((shardId, now + flight));
             await modPlayer.Send(InstanceDelve.AzuriteChanged(runningBalance),
                 $"0x0227 Delve azurite shard (+{value}) -> {runningBalance}");
         }

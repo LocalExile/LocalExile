@@ -344,18 +344,15 @@ public static class InstanceEntities
 
     public const ushort AddTaskId = 0x2c2, UpdateTaskId = 0x2c3, RemoveTaskId = 0x2c5;
 
-    /// <summary>World header order key retail puts on task adds/removes (3.30 capture: 0xfffffffe, checkpoint 0).</summary>
-    public const uint DefaultTaskOrderKey = 0xfffffffe;
-
     /// <summary>
     /// S→C 0x2c2 (world group, read 0x141fe6e90, world handler 0x14218ddf0): world header, u16 GameObjectTasks HASH16
     /// (big-endian here, unlike the creation blob's task list), blob16 the task's own data. Entity 0 adds a task to the
     /// world; an id the client has no factory for is fatal ("Unrecognised task serialised by server").
     /// </summary>
     public static byte[] AddTask(uint entityId, ushort task, byte[] data) =>
-        AddTask(entityId, task, data, DefaultTaskOrderKey, 0);
+        AddTask(entityId, task, data, 0, 0);
 
-    /// <summary>S→C 0x2c2 with explicit header ordering fields (retail default: 0xfffffffe / 0).</summary>
+    /// <summary>S→C 0x2c2 with explicit header ordering fields.</summary>
     public static byte[] AddTask(uint entityId, ushort task, byte[] data, uint orderKey, ushort checkpoint = 0) =>
         TaskMessage(AddTaskId, entityId, task, data, orderKey, checkpoint);
 
@@ -365,9 +362,9 @@ public static class InstanceEntities
 
     /// <summary>S→C 0x2c5: world header and the u16 task id (the message holds nothing else; byte order as 0x2c2's, M).</summary>
     public static byte[] RemoveTask(uint entityId, ushort task) =>
-        RemoveTask(entityId, task, DefaultTaskOrderKey, 0);
+        RemoveTask(entityId, task, 0, 0);
 
-    /// <summary>S→C 0x2c5 with explicit header ordering fields (retail default: 0xfffffffe / 0).</summary>
+    /// <summary>S→C 0x2c5 with explicit header ordering fields.</summary>
     public static byte[] RemoveTask(uint entityId, ushort task, uint orderKey, ushort checkpoint = 0) =>
         new LoginWriter().U16(RemoveTaskId).U32(entityId).U32(orderKey).U16(checkpoint).U16(task).ToArray();
 

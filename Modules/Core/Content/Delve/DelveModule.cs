@@ -110,6 +110,7 @@ public sealed partial class DelveModule : IModule
         public bool ResetNeeded;
         public readonly List<uint> Trail = [];
         public readonly List<(uint Id, int X, int Y, uint Value)> AzuriteShards = [];
+        public readonly List<(uint Id, double FinishAt)> CollectingAzuriteShards = [];
         public readonly List<uint> ActiveFlares = [];
         public readonly object LightLock = new();
         public readonly Dictionary<uint, (int X, int Y)> TrailLights = [];

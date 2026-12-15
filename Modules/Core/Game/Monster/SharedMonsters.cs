@@ -345,17 +345,17 @@ public static partial class Game
         }
     }
 
-    sealed record ArchnemesisCache(object CacheKey, (ushort Hash16, int Level, bool Touched)[] Entries);
+    sealed record ArchnemesisCache(object CacheKey, (ushort Hash16, int Level)[] Entries);
     static volatile ArchnemesisCache? _archnemesisCache;
 
-    static (ushort Hash16, int Level, bool Touched)[] GetSpawnableArchnemesisMods()
+    static (ushort Hash16, int Level)[] GetSpawnableArchnemesisMods()
     {
         if (!ClientTables.Has("ArchnemesisMods") || !ClientTables.Has("Mods")) return [];
         object key = ClientTables.CacheKey;
         if (_archnemesisCache is { } cached && ReferenceEquals(cached.CacheKey, key)) return cached.Entries;
         var mods = ClientTables.Table("Mods");
         var seen = new HashSet<ushort>();
-        var list = new List<(ushort Hash16, int Level, bool Touched)>();
+        var list = new List<(ushort Hash16, int Level)>();
         foreach (var row in ClientTables.Table("ArchnemesisMods"))
         {
             int modRow = row.IntOrNull("Mod") ?? -1;
@@ -366,29 +366,12 @@ public static partial class Game
             if (genType is not (1 or 2)) continue;
             if (!mod.Ints("SpawnWeight_Values").Any(w => w > 0)) continue;
             ushort hash16 = (ushort)mod.Int("HASH16");
-            if (!seen.Add(hash16)) continue;
-            bool touched = mod.TextOrNull("Id") is { } id
-                && id.StartsWith("MonsterMod", StringComparison.Ordinal)
-                && id.EndsWith("Touched", StringComparison.Ordinal);
-            list.Add((hash16, mod.Int("Level"), touched));
+            if (seen.Add(hash16)) list.Add((hash16, mod.Int("Level")));
         }
         list.Sort((a, b) => a.Hash16.CompareTo(b.Hash16));
         var entries = list.ToArray();
         _archnemesisCache = new(key, entries);
         return entries;
-    }
-
-    // One deterministic MonsterMod*Touched hash per area instance (retail v4 preloads carry the 102 common hashes plus
-    // exactly one of the nine at level 68+, fixed for a given (area, instance) and not all nine).
-    static ushort SelectTouchedMod(Player player, IReadOnlyList<ushort> touched)
-    {
-        uint h = 2166136261u;
-        void Mix(uint v) { h ^= v; h *= 16777619u; }
-        Mix(player.Layout.Hash);
-        Mix(player.Seed);
-        Mix((uint)player.InstanceNumber);
-        Mix((uint)(player.InstanceNumber >> 32));
-        return touched[(int)(h % (uint)touched.Count)];
     }
 
     static (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods) BuildAreaPreloads(Player player, byte areaLevel)
@@ -419,15 +402,8 @@ public static partial class Game
             : Math.Max(1, InstancePacks(player)?.AreaLevel ?? 1);
         var allMods = GetSpawnableArchnemesisMods();
         var mods = new List<ushort>(allMods.Length);
-        var touched = new List<ushort>();
         for (int i = 0; i < allMods.Length; i++)
-        {
-            if (allMods[i].Level > effectiveLevel) continue;
-            if (allMods[i].Touched) touched.Add(allMods[i].Hash16);
-            else mods.Add(allMods[i].Hash16);
-        }
-        if (touched.Count > 0) mods.Add(SelectTouchedMod(player, touched));
-        mods.Sort();
+            if (allMods[i].Level <= effectiveLevel) mods.Add(allMods[i].Hash16);
         return (objects, mods);
     }
 

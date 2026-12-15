@@ -147,13 +147,14 @@ static partial class PortalsRules
         HideoutCatalog.Doodad? hideoutDevice = null;
         if (!device.Campaign) lock (player.HideoutDoodads) hideoutDevice = player.HideoutDoodads.GetValueOrDefault(deviceId);
         int most = hideoutDevice is not null && global::Game.HideoutNextPortalMs(hideoutDevice) is not null ? 1 : int.MaxValue;
+        ushort shuffleSeed = global::Game.MapPortalSeed(open.Run);
         var facing = new Dictionary<int, float>();
         (int X, int Y) Place(int index)
         {
             (int X, int Y) cell;
             if (hideoutDevice is not null)
             {
-                var (x, y, rotation) = global::Game.HideoutPortalPlace(hideoutDevice, index);
+                var (x, y, rotation) = global::Game.HideoutPortalPlace(hideoutDevice, index, shuffleSeed);
                 if (rotation is float r) lock (facing) facing[index] = r;
                 cell = (x, y);
             }

@@ -262,9 +262,11 @@ For each listed portal object the client already has, PortalClient vtable +0xb8 
 model and rendering, and the device runs `on_map_portal_opened` (index, object). A portal that was listed before and
 is now missing or has area 0 closes (+0xc0) and runs `on_map_portal_closed`.
 The header fields are populated from the active device/run: +0x2e is the device's `MapDevices._row` kind, +0x2c a
-stable per-run shuffle seed (FNV over the run Guid), +0x2f the run's remaining uses (`PortalsLeft`), and +0x30 the run's
-initial capacity (`OpenMap.MaxPortals`); uses are independent of the listed portal count, so one-at-a-time devices list
-one portal with six uses. Bit 0 (just opened) is set on the first portal listing of a new activation. Seen live:
+stable per-run shuffle seed (FNV over the run Guid; devices with >6 locations such as `TreeMapDevice` apply the 3.29
+`TinyMt` partial Fisher-Yates shuffle at `0x14218c9e0` over that size's 12 locations), +0x2f the run's remaining uses
+(`PortalsLeft`), and +0x30 the run's initial capacity (`OpenMap.MaxPortals`); uses are independent of the listed portal
+count, so one-at-a-time devices list one portal with six uses. Bit 0 (just opened) is set on the first portal listing of
+a new activation. Seen live:
 - 0x008f in the same burst as the portals' 0x2bb reaches none of them (they are not created yet); on entering an area
   the objects also wait for the world to activate. The Gateway sends it 1 s after creating them (2 s on entry).
 - The client reads its socket once per update and handles 0x008f at once, while a create waits for its world frame: a

@@ -198,9 +198,11 @@ public sealed class BreachHive
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
-        /// <summary>Players inside the Hive's burning-aura zone before the defence: the burn eligibility state, tracked
-        /// independently of the native BrequelDoodadBurningAura task presentation on their entity.</summary>
-        [JsonIgnore] internal HashSet<uint> AuraPlayers { get; } = [];
+        /// <summary>Players inside the Hive's burning-aura zone before the defence: persisted across hot-reload so
+        /// tasks added before reload are cleanly reconciled when a player leaves or defence begins.</summary>
+        public HashSet<uint> AuraPlayers { get; set; } = [];
+        /// <summary>Per-viewer task delivery state so late joiners receive active peer burning auras privately after peer creation.</summary>
+        [JsonIgnore] internal HashSet<(uint Viewer, uint Target)> AuraShown { get; } = [];
         [JsonIgnore] internal Dictionary<uint, double> NextBurnWaveAt { get; } = [];
         /// <summary>The players inside the Hive's zone before the defence, who have its environment.</summary>
         [JsonIgnore] internal HashSet<uint> EnvPlayers { get; } = [];
@@ -1395,22 +1397,26 @@ public sealed class BreachHive
     }
 
     /// <summary>The burning aura on every living player within reach of the Hive before its defence, and off again for
-    /// anyone who leaves, dies or once the defence starts. The native 0x2eb4 task drives the client's
-    /// <c>flare_brequel_aura</c> (0x14167e950) handler; burn eligibility is the independent AuraPlayers set.</summary>
-    static async Task SyncBurningAuras(Player runner, List<Player> members, HiveState hive, double now)
+    /// anyone who leaves, dies or once the defence starts. Tracks per-viewer delivery because <c>AreaObjectRecords</c>
+    /// excludes player entities from replay, ensuring late joiners and hot-reloaded clients reconcile cleanly.</summary>
+    async Task SyncBurningAuras(Player runner, List<Player> members, HiveState hive, double now)
     {
         double zone = WallRings[^1] + AuraZoneMargin;
+        bool auraSetChanged = false;
+        var removedTargets = new HashSet<uint>();
         foreach (var m in members)
         {
             var (mx, my) = m.Walk.Position(now);
             bool inside = hive.Phase == PhaseIdle && m.PlayerLife > 0 && double.Hypot(hive.CentreX - mx, hive.CentreY - my) <= zone;
-            if (inside && hive.AuraPlayers.Add(m.Id))
-                await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, m.Id,
-                    InstanceEntities.AddTask(m.Id, BurningAuraTaskId, BurningAuraTaskData),
-                    $"0x02c2 BrequelDoodadBurningAura task on player 0x{m.Id:x} (param {BurningAuraTaskRadius})"));
-            else if (!inside && hive.AuraPlayers.Remove(m.Id))
-                await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, m.Id,
-                    InstanceEntities.RemoveTask(m.Id, BurningAuraTaskId), $"0x02c5 BrequelDoodadBurningAura task removed from 0x{m.Id:x}"));
+            if (inside)
+            {
+                if (hive.AuraPlayers.Add(m.Id)) auraSetChanged = true;
+            }
+            else if (hive.AuraPlayers.Remove(m.Id))
+            {
+                auraSetChanged = true;
+                removedTargets.Add(m.Id);
+            }
             // The Hive's environment (its ambient sound) for whoever walks into its zone before the defence.
             if (hive.Phase != PhaseIdle || HiveEnvRow is not { } env) continue;
             if (inside && hive.EnvPlayers.Add(m.Id))
@@ -1418,13 +1424,79 @@ public sealed class BreachHive
             else if (!inside && m.PlayerLife > 0 && hive.EnvPlayers.Remove(m.Id))
                 await Send(m, AreaEnvironments.BuildPacket(m), "0x00df Hive environment (left its zone)");
         }
-        foreach (uint gone in hive.AuraPlayers.Where(id => members.All(m => m.Id != id)).ToList())
+        var memberIds = members.Select(static m => m.Id).ToHashSet();
+        foreach (uint gone in hive.AuraPlayers.Where(id => !memberIds.Contains(id)).ToList())
+        {
             if (hive.AuraPlayers.Remove(gone))
-                await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, gone,
-                    InstanceEntities.RemoveTask(gone, BurningAuraTaskId), $"0x02c5 BrequelDoodadBurningAura task removed from 0x{gone:x}"));
-        hive.EnvPlayers.RemoveWhere(id => members.All(m => m.Id != id));
-        foreach (uint gone in hive.NextBurnWaveAt.Keys.Where(id => members.All(m => m.Id != id)).ToList())
+            {
+                auraSetChanged = true;
+                removedTargets.Add(gone);
+            }
+        }
+        hive.AuraShown.RemoveWhere(pair => !memberIds.Contains(pair.Viewer));
+
+        // Deliver missing adds and pending removals privately per ready viewer (late joiners + hot-reload reconciliation).
+        foreach (var viewer in members)
+        {
+            if (viewer.Closed || viewer.LeavingArea || !viewer.Connection.PlayerSent) continue;
+            foreach (uint targetId in hive.AuraPlayers)
+            {
+                if (!memberIds.Contains(targetId) || !hive.AuraShown.Add((viewer.Id, targetId))) continue;
+                await SendPrivateTask(viewer, targetId,
+                    InstanceEntities.AddTask(targetId, BurningAuraTaskId, BurningAuraTaskData),
+                    $"0x02c2 BrequelDoodadBurningAura task on player 0x{targetId:x} (param {BurningAuraTaskRadius})");
+            }
+            foreach (uint targetId in removedTargets)
+            {
+                hive.AuraShown.Remove((viewer.Id, targetId));
+                await SendPrivateTask(viewer, targetId,
+                    InstanceEntities.RemoveTask(targetId, BurningAuraTaskId),
+                    $"0x02c5 BrequelDoodadBurningAura task removed from 0x{targetId:x}");
+            }
+            foreach (var stale in hive.AuraShown.Where(p => p.Viewer == viewer.Id && !hive.AuraPlayers.Contains(p.Target)).ToList())
+            {
+                hive.AuraShown.Remove(stale);
+                await SendPrivateTask(viewer, stale.Target,
+                    InstanceEntities.RemoveTask(stale.Target, BurningAuraTaskId),
+                    $"0x02c5 BrequelDoodadBurningAura task removed from 0x{stale.Target:x}");
+            }
+        }
+
+        hive.EnvPlayers.RemoveWhere(id => !memberIds.Contains(id));
+        foreach (uint gone in hive.NextBurnWaveAt.Keys.Where(id => !memberIds.Contains(id)).ToList())
             hive.NextBurnWaveAt.Remove(gone);
+        if (auraSetChanged && runner.Instance is { } instance)
+            Save(instance, hive);
+    }
+
+    static async Task SendPrivateTask(Player viewer, uint targetId, byte[] packet, string log)
+    {
+        var previousView = ViewOf.Value;
+        ViewOf.Value = viewer;
+        try { await SendWorldRecord(viewer, targetId, packet, log); }
+        finally { ViewOf.Value = previousView; }
+    }
+
+    public async Task Leave(Player player)
+    {
+        if (player.Instance is not { } instance || Of(instance) is not { } hive) return;
+        await hive.Gate.WaitAsync();
+        try
+        {
+            hive.AuraShown.RemoveWhere(p => p.Viewer == player.Id);
+            hive.EnvPlayers.Remove(player.Id);
+            hive.NextBurnWaveAt.Remove(player.Id);
+            if (!hive.AuraPlayers.Remove(player.Id)) return;
+            foreach (var other in Members(player).Where(m => m.Id != player.Id && m.Connection.PlayerSent))
+            {
+                hive.AuraShown.Remove((other.Id, player.Id));
+                await SendPrivateTask(other, player.Id,
+                    InstanceEntities.RemoveTask(player.Id, BurningAuraTaskId),
+                    $"0x02c5 BrequelDoodadBurningAura task removed from departing 0x{player.Id:x}");
+            }
+            Save(instance, hive);
+        }
+        finally { hive.Gate.Release(); }
     }
 
     /// <summary>A spawner's cover burns and its rift opens, without the reward a player's burn earns.</summary>

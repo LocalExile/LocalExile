@@ -152,19 +152,17 @@ Sets many instance flags from the 24 bits, copies the vectors, then calls **`0x1
 
 ### Entering batch order and gating
 
-- **0x0018** BackendErrors EnteredArea comes in the entering batch before the local 0x02bb create (109/109 retail
-  entries); the post-create Visited-* quest flag update and first-entry NPC audio stay after it.
+- **0x0018** BackendErrors EnteredArea comes in the entering batch before the local 0x02bb create; the post-create
+  Visited-* quest flag update and first-entry NPC audio stay after it.
 - **0x01a0** MonstersRemaining is sent only in combat/map areas, never towns, hideouts or non-combat hubs; counts above
   50 clamp to the **51** "More than 50 monsters remain" sentinel (`InstanceProtocol.MonstersRemainingMoreThan50`).
 - **0x0021** personal merchant tab descriptors are supplied only on the character's own hideout; towns, combat maps
   and visited hideouts send none (their shop tabs stay on manager 1).
 - **0x0231** PartyModifiers is published on every initial area entry, solo included as `(100, 1, 0)`, without a
   party-change chat line.
-- **v4** preload lists carry the common Archnemesis mod hashes plus one deterministic per-area-instance
-  `MonsterMod*Touched` hash at level 68+ (never all nine).
+- **v4** preload lists carry the eligible Archnemesis mod hashes for the area level (retaining the eligible Pantheon
+  touched superset so preloads stay aligned with `MapPantheonMods`).
 - **Rulesets row 17** (`HideoutRules`) is in every hideout's initial 0x001d ruleset list; see [21](21-hideouts.md).
-- **S→C 0x1a8 DestroyObject** pairs with 0x2bd RemoveObject: end-key destroys (order `0xfffffffe`/WorldOrderEnd) remove
-  on the following frame; all other keys remove in-frame.
 - **S→C 0x008f** map device portal header carries kind, per-run seed, remaining uses and capacity; see
   [21](21-hideouts.md).
 
