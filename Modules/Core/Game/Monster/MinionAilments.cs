@@ -119,7 +119,7 @@ public static partial class Game
         if (target.HasCurses && target.Curses.HasActive(now))
             poisonChance = ActorScale.Saturate((long)poisonChance + minion.Monster.Effects[Stat.ChanceToPoisonPctVsCursedEnemies]);
         if (profile.Poison.Seconds > 0 && poisonChance > 0 && RandomRolls.Chance(poisonChance, 100, AreaRng(player))
-            && target.Effects[Stat.CannotBePoisoned] == 0 && !RandomRolls.Chance(target.Effects[Stat.AvoidPoisonPct], 100, AreaRng(player)))
+            && !CannotBePoisoned(target.Effects) && !RandomRolls.Chance(AvoidPoisonPct(target.Effects), 100, AreaRng(player)))
         {
             var p = profile.Poison;
             double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;
