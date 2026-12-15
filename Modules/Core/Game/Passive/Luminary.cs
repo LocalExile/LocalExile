@@ -490,7 +490,9 @@ public static partial class Game
             }
             if (!glancing) return false;
         }
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random),
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random,
+                extraRolls: 0, extraRollType: DamageType.Lightning,
+                typeExtraRolls: m.Effects[Stat.EnemiesExtraDamageRollsWithLightningDamage]),
             m.Life, m.MaxLife, random, out bool critical, now: now,
             selfCriticalReduction: () => SelfCriticalReduction(stat => m.Effects[stat]),
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
