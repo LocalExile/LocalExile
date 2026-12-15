@@ -31,7 +31,16 @@ public sealed class QuestStaticRewards
     public Reward? Find(string flag) => byFlag.GetValueOrDefault(flag);
 
     /// <summary>Passive skill points the flags give.</summary>
-    public int PassivePoints(IEnumerable<string> flags) => flags.Distinct().Sum(f => Find(f)?.PassivePoints ?? 0);
+    public int PassivePoints(IEnumerable<string> flags) => flags.Distinct().Sum(f => BookPoints(Find(f)?.PassivePoints ?? 0));
+
+    /// <summary>The passive skill points a Book of Skill gives, from the points the game gives for it (a quest's reward
+    /// book, its flag's column 1; a plain Book of Skill, 1): a mod sets it when it loads and puts null back when it unloads.
+    /// Points are derived every time, so a change counts for every book already used.</summary>
+    public static Func<int, int>? BookPointsHook { get; set; }
+
+    /// <summary>The points a book worth <paramref name="points"/> gives, as <see cref="BookPointsHook"/> changes them.</summary>
+    public static int BookPoints(int points) =>
+        points <= 0 || BookPointsHook is not { } hook ? points : Math.Clamp(hook(points), 0, 10_000);
 
     /// <summary>Ascendancy points the flags give.</summary>
     public int AscendancyPoints(IEnumerable<string> flags) => flags.Distinct().Sum(f => Find(f)?.AscendancyPoints ?? 0);

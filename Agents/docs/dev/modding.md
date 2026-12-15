@@ -294,6 +294,8 @@ unloads, sets null if the property still holds it:
 | `PassiveTree.StatsHook`, `PassiveTree.MasteryStatsHook`, `AtlasPassives.StatsHook` | the stats of a passive, a mastery effect or an Atlas passive (kept per node until the hook changes) |
 | `ClusterJewelStats.AlsoGrantHook` | the value of a cluster jewel's "Added Small Passive Skills also grant" mod |
 | `StatCaps.Hook` | a cap the server's code sets itself, by name (Corpse Pact's 200%) |
+| `AscendancyRules.AwardPointsHook` | the ascendancy points a Labyrinth gives; a character that has spent more than the new total does not load |
+| `QuestStaticRewards.BookPointsHook`, `AtlasPointRules.PointsHook` | the passive points a Book of Skill gives, and the Atlas points each source gives |
 
 Switches are plain Gateway members, held under the owner's id until it unloads:
 

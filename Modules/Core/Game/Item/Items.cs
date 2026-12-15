@@ -2558,7 +2558,8 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name}: extra passive points are already at the maximum");
             return false;
         }
-        extra = (ushort)(player.Character.ExtraPassivePoints + 1);
+        int points = QuestStaticRewards.BookPoints(1);
+        extra = (ushort)Math.Min(ushort.MaxValue, player.Character.ExtraPassivePoints + points);
         // The book and the point are saved together.
         if (ItemMoves.UseForPassivePoint(items, CharacterName(player), row, item.Id, extra) is not { } taken) return false;
         player.Character.ExtraPassivePoints = extra;
@@ -2568,7 +2569,7 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendSkillBookUseEffect(player);
         await SendPassives(player);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +1 passive point, {extra} extra in all");
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +{points} passive point(s), {extra} extra in all");
         return true;
     }
 
