@@ -129,6 +129,8 @@ public static partial class Game
                     }
                     AilmentsOnHitLocked(player, id, target, mitigated, false, critical, 100, playerStats, null, now,
                         player.Madness.Random, poison: profile.Poison, blind: BlindHitInput.Capture(playerStats, null));
+                    if (target.Life == 0)
+                        KillIgnitedLocked(player, target, profile.Ignite, critical, now, playerStats: playerStats);
                     if (target.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
                         && IgniteOnHitLocked(player, id, target, profile.Ignite, critical, now) is { } ignite)
                         foreach (var packet in ignite) player.Minions.OutputQueue.Add(new(packet, null, id, target, WorldId: id));

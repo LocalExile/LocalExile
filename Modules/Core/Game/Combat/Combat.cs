@@ -1081,6 +1081,9 @@ public static partial class Game
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, ownPenetration, m, spell: false, attack: true, at, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
+                if (life == 0 && prehit.Ignite.CanIgnite(ownRolled))
+                    KillIgnitedLocked(player, m, prehit.Ignite, critical, at, playerStats: playerStats,
+                        skillStats: ownPenetration, cursedBeforeHit: preCursed);
                 if (life > 0 && prehit.Ignite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, prehit.Ignite,
                         critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,

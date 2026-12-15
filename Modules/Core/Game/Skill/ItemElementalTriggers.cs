@@ -487,6 +487,8 @@ public static partial class Game
                     if (blindOnHit)
                         InflictMonsterBlind(player, id, monster, now,
                             (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
+                    if (accepted.Life == 0 && damage > 0 && ignite.CanIgnite(resisted))
+                        KillIgnitedLocked(player, monster, ignite, critical, now, playerStats: playerStats, skillStats: gem.Stats);
                     if (accepted.Life > 0 && damage > 0 && ignite.CanIgnite(resisted))
                         IgniteOnHitLocked(session, id, monster, ignite, critical, now, default,
                             playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: gem.Stats);
