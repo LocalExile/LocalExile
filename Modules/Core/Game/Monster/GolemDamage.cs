@@ -169,6 +169,8 @@ public static partial class Game
         public double Attack = double.NegativeInfinity, Spell = double.NegativeInfinity;
     }
     static readonly RuleTable<GolemState.Golem, GolemBlockHistory> GolemBlocks = new();
+    static readonly RuleTable<GolemState.Golem, RecentEvents> GolemFireHits = new();
+    const string FireHitDamage = "fire_hit_damage_taken";
 
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
         effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
@@ -184,7 +186,7 @@ public static partial class Game
             maximum = Math.Clamp(player.Pools.BlockChanceMax, 0, DamageModel.BlockChanceCap);
             return player.Pools.AttackBlockAtMaximum ? maximum : Math.Clamp(player.Pools.BlockChance, 0, maximum);
         }
-        int chance = spell
+        long chance = spell
             ? GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
                 + (MonsterOnLowLife(golem.Monster) ? effects[Stat.SpellBlockPctWhileOnLowLife] : 0)
                 + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
@@ -198,6 +200,9 @@ public static partial class Game
         if (GolemBlocks.TryGetValue(golem, out var history)
             && now - (spell ? history.Attack : history.Spell) <= RecentEvents.WindowSeconds)
             chance += effects[spell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
+        int per200 = effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently];
+        if (!spell && per200 != 0 && GolemFireHits.TryGetValue(golem, out var fireHits))
+            chance += Math.Min(int.MaxValue, fireHits.Amount(FireHitDamage, now) / 200) * per200;
         long effective = effects[Stat.KeystoneGlancingBlows] != 0 ? 2L * chance : chance;
         return (int)Math.Clamp(effective, 0, maximum);
     }
@@ -367,6 +372,8 @@ public static partial class Game
             ApplyDebilitateLocked(player, attacker, source, now, debilitateMs / 1000d);
         var rejuvenation = RejuvenationTotemAt(player, m.Walk.Position(now));
         uint shieldBefore = g.Shield;
+        long fireTaken = 0, keptNonChaos = 0;
+        bool trackFire = !reflectedPhysical && effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently] != 0;
         long damage = 0, nonChaos = 0, damageAfterInterception = 0;
         int chaos = 0;
         var mitigated = DamagePacket.Empty;
@@ -440,7 +447,11 @@ public static partial class Game
                 mitigated = mitigated.Add(type, new(value, value));
                 if (!blocked || partialBlock)
                 {
-                    if (rejuvenation is null) TakePoolDamage(value, type == DamageType.Chaos);
+                    if (rejuvenation is null)
+                    {
+                        int retained = TakePoolDamage(value, type == DamageType.Chaos);
+                        if (trackFire && type == DamageType.Fire) fireTaken += retained;
+                    }
                     else if (type == DamageType.Chaos) chaos = value;
                     else nonChaos += value;
                 }
@@ -470,16 +481,20 @@ public static partial class Game
             for (long overflow = nonChaos - redirectable; overflow > 0;)
             {
                 int chunk = (int)Math.Min(int.MaxValue, overflow);
-                TakePoolDamage(chunk, false);
+                keptNonChaos += TakePoolDamage(chunk, false);
                 overflow -= chunk;
             }
-            TakePoolDamage(kept.NonChaos, false);
+            keptNonChaos += TakePoolDamage(kept.NonChaos, false);
             TakePoolDamage(kept.Chaos, true);
+            // The redirection path combines non-chaos types, so use fire's share of the retained hit.
+            if (trackFire && nonChaos > 0)
+                fireTaken = (long)(mitigated[DamageType.Fire].Min * (keptNonChaos / (double)nonChaos));
         }
+        if (fireTaken > 0) GolemFireHits.GetOrCreateValue(g).RecordAmount(FireHitDamage, now, fireTaken);
 
-        void TakePoolDamage(int value, bool isChaos)
+        int TakePoolDamage(int value, bool isChaos)
         {
-            if (value <= 0) return;
+            if (value <= 0) return 0;
             if (interceptedPct > 0 && player.EnergyShield.Current > 0)
             {
                 long share = interceptedCarry + (long)value * interceptedPct;
@@ -492,6 +507,7 @@ public static partial class Game
             damageAfterInterception += value;
             bool bypass = bypassByBlock ? !blocked : isChaos && !chaosNoBypass;
             damage += g.ShieldPool.Damage(value, bypass, now);
+            return value;
         }
 
         long damageForStun = damage + Math.Max(0L, (long)shieldBefore - g.Shield);
@@ -771,6 +787,7 @@ public static partial class Game
         MinionShieldLeeches.Remove(g);
         GolemSaneRegeneration.Remove(g);
         GolemBlocks.Remove(g);
+        GolemFireHits.Remove(g);
         ClearAllyArcaneSurgeLocked(player, g.Monster, g.Id);
         ClearMinionSoulEaterLocked(player, g);
         MinionFortification.Remove(g);
