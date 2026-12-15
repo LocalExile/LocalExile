@@ -3303,7 +3303,14 @@ public sealed partial class MercenaryModule
                 onAttackHit: (mitigated, damage) =>
                 {
                     attackDamageDealt = true;
+                    long gain = (long)m.Effects[Stat.BaseLifeGainPerTarget]
                         + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
+                    if (gain > 0 && m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
+                    {
+                        m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + gain);
+                        if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
+                        player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                    }
                     LeechCompanionAttackLife(comp, target, mitigated, damage, now);
                 },
                 onKill: () =>
