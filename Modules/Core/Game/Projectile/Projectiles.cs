@@ -1014,6 +1014,8 @@ public static partial class Game
                     || monster.WorldHidden || ArenaHazards.Untargetable(Player, monster)) continue;
                 result.Add(CachedMonsterActor(id, monster));
             }
+            // Near-only lookups also fill the cache. Use the area count, not the selected neighbourhood.
+            if (actorOf.Count > 2 * monsters.Count + 64) PruneActors();
             AddTotemsAndPlayer(result);
             AddHydrosphereActors(result, at);
             AddTornadoActors(result, at);

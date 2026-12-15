@@ -125,7 +125,12 @@ public sealed class PlayerMinions
     public bool OwnsSpiritChieftain(uint id, SpawnedMonster monster) =>
         minions.TryGetValue(id, out var owned) && owned.SpiritChieftain && ReferenceEquals(owned.Monster, monster);
     public bool Fights(uint id) => minions.TryGetValue(id, out var m) && m.Fights;
-    public void Add(Minion minion) => minions[minion.Id] = minion;
+    public void Add(Minion minion)
+    {
+        if (Attacks.TryGetValue(minion.Id, out var attack) && !ReferenceEquals(attack.Monster, minion.Monster))
+            Attacks.Remove(minion.Id);
+        minions[minion.Id] = minion;
+    }
     public void Remove(uint id) { minions.Remove(id); Attacks.Remove(id); }
 
     /// <summary>Ended minions' bodies still in the area and when they go (Game.PlayerMinionsTick).</summary>

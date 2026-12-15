@@ -82,6 +82,13 @@ public sealed class GameArea(ulong seed)
     int deadSyncedLivingCount = -1;
     public int MonstersVersion;
 
+    // Life reaching zero and the death flag can be committed on different steps. Neither changes table size.
+    internal void MonsterLifeStateChanged(bool living)
+    {
+        deadSyncedCount = -1;
+        if (living) livingSyncedCount = -1; // compaction alone cannot put a recovered body back
+    }
+
     /// <summary>Living summoned monsters (those with <see cref="SpawnedMonster.SummonerId"/> set), refreshed by
     /// <see cref="SyncLivingMonsters"/> with zero allocations.</summary>
     public IReadOnlyList<(uint Id, SpawnedMonster Monster)> LivingSummons => livingSummons;
