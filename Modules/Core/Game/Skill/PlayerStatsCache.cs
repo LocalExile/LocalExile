@@ -120,6 +120,7 @@ public static partial class Game
         public int QuantitiesVersion;
         public long FxOverlayRevision = -1;
         public long StatConditionsRevision = -1;
+        public long ChargeEffectsRevision = -1;
         public long StatsEventRevision = -1;
         public long DerivedStatsEventRevision = -1;
         public long SourceHooksRevision = -1;
@@ -370,9 +371,11 @@ public static partial class Game
         int quantitiesVersion = Quantities.Version;
         long fxOverlayRev = GameData.OverlayRevision;
         long condRev = StatConditions.TableRevision;
+        long chargeRev = ChargeEffects.TableRevision;
         bool quantitiesChanged = frame.Items is not null && frame.QuantitiesVersion != quantitiesVersion;
         bool effectsChanged = frame.Items is not null && frame.EffectRulesRevision != effectRevision;
-        bool fxChanged = frame.Items is not null && (frame.FxOverlayRevision != fxOverlayRev || frame.StatConditionsRevision != condRev);
+        bool fxChanged = frame.Items is not null
+            && (frame.FxOverlayRevision != fxOverlayRev || frame.StatConditionsRevision != condRev || frame.ChargeEffectsRevision != chargeRev);
         if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges
             || frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged || fxChanged)
         {
@@ -387,8 +390,8 @@ public static partial class Game
             // Reconfigure cached effects even when a world rule, overlay, or quantity override changed while source stats stayed the same.
             if (frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged || fxChanged) frame.Updated = true;
             (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.EffectRulesRevision, frame.QuantitiesVersion,
-                frame.FxOverlayRevision, frame.StatConditionsRevision) =
-                (items, items.Changes, worldRevision, effectRevision, quantitiesVersion, fxOverlayRev, condRev);
+                frame.FxOverlayRevision, frame.StatConditionsRevision, frame.ChargeEffectsRevision) =
+                (items, items.Changes, worldRevision, effectRevision, quantitiesVersion, fxOverlayRev, condRev, chargeRev);
         }
         long statsRev = GameEvents.Stats.Revision;
         if (frame.StatsEventRevision != statsRev)
@@ -453,7 +456,7 @@ public static partial class Game
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
-        if (built || skillHooksChanged || quantitiesChanged)
+        if (built || skillHooksChanged || quantitiesChanged || fxChanged)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
             if (built) player.Frames.Area?.Life.Changed(player);
@@ -480,7 +483,7 @@ public static partial class Game
         bool renewedAura;
         lock (frame)
         {
-            if (built || skillHooksChanged || quantitiesChanged) frame.PublishValues = true;
+            if (built || skillHooksChanged || quantitiesChanged || fxChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
             renewedAura = frame.RenewedAura && frame.Publish is null;
             why = renewedAura ? PlayerStatChange.Auras : frame.Publish;

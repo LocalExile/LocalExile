@@ -250,12 +250,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   `cbrt`, IEEE-754 double division, and bounded parser depth (574 live formulas across Core, Player, Combat, Content,
   Monsters, Items, Flasks, Skills, and Game modules).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`,
-  `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
-  effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
-  bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
-  guard), rule-source/post-trigger hooks (`EffectRules.RegisterSourceProvider` / `RegisterPostTrigger`), Blasphemer's
-  Grasp (`all_equipped_elder` + `random_ailment`), `cast_on_gain_skill:BlindingAura` (`source_is`), and `#2086` aura
-  radii, Domain 29 monster consecration, Eye of Malice, and `taunted_enemy` fixes.
+  `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` (`"modifiers"` incl. `counts_as` and `per`) overlays
+  drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats, slot-gated item local stats,
+  skill-specific stats, area modifiers, projected bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` /
+  `Grants` / `AreaGrants` with `include_rules` guard), rule-source/post-trigger hooks
+  (`EffectRules.RegisterSourceProvider` / `RegisterPostTrigger`), Blasphemer's Grasp (`all_equipped_elder` +
+  `random_ailment`), `cast_on_gain_skill:BlindingAura` (`source_is`), and `#2086` aura radii, Domain 29 monster
+  consecration, Eye of Malice, and `taunted_enemy` fixes; recipient `TemporalChainsEffecivenessPlusPct` scales Temporal
+  Chains effect, `PanelStats` exposes `VirtualAvoidPhysicalDamagePct`, and `MapEssenceCatalog` rolls Remnant of
+  Corruption chances.
 - Effect-rule triggers (`area_enter`, `interval`), conditions (`count` min/max/eq, `during_flask` kinds/bases,
   `flask_kind`, strict modeled `self_state`, `source_is` provenance, pre-hit `was_not_chilled_before`, player-only
   `worn_slot`), and owner-scoped `EffectRules.RegisterTrigger` / `RegisterCondition` / `RuleCounterValue` hooks work.
