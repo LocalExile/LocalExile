@@ -735,8 +735,17 @@ public static partial class Game
         }
         if (explicitTarget)
             return player.Area.Monsters.GetValueOrDefault(target) is { } selected && Allowed(selected) ? selected : null;
-        return player.Area.Monsters.Values.Where(Allowed).Where(m => Dist(m.Walk.Position(AreaTime(player)), aim) <= radius)
-            .MinBy(m => Dist(m.Walk.Position(AreaTime(player)), aim));
+        // A ground click on a large itemised corpse can land beyond the centre-only search radius.
+        // Include its footprint for Raise Spectre, keeping nearest-centre priority and totem range unchanged.
+        double now = AreaTime(player);
+        bool InReach(SpawnedMonster m)
+        {
+            int extent = raisingSpectre && m.CreatedAsCorpse && IsSpectreCorpse(m)
+                && m.Variety is { } body && IsItemisedCorpseBody(body)
+                ? Math.Clamp(body.ObjectSize - 1, 0, 127) : 0;
+            return Dist(m.Walk.Position(now), aim) <= radius + extent;
+        }
+        return player.Area.Monsters.Values.Where(Allowed).Where(InReach).MinBy(m => Dist(m.Walk.Position(now), aim));
     }
 
     // A raise that needs a corpse (Raise Zombie, Raise Spectre) with none in reach is refused when the cast is planned,
