@@ -86,6 +86,9 @@ public sealed class RageState
     public bool HasActiveDrain => pendingActiveDrain > 0 || previous.ActiveDrainFractionPerUnitPerSecond > 0;
     Inputs previous;
 
+    /// <summary>The Rage regeneration from mana and life regeneration that the last advance was given.</summary>
+    public double NonDelayingRegenerationPerMinute => previous.NonDelayingRegenerationPerMinute;
+
     /// <summary>A gain, payment, enemy hit or clear changed the bar or when it next changes (the stat steps that read it run again).</summary>
     public Action? Changed;
 
