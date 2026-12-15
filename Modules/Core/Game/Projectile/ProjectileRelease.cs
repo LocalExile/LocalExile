@@ -101,8 +101,7 @@ public static partial class Game
     public static bool ProjectilePathAvailable(Player player, ushort skillId, int effect)
     {
         if (!TotemPathAvailable(player, skillId, effect)) return false;
-        if (CremationEffect(SkillsFor(player).EffectId(effect)))
-            return PlacedKind(SupportedSkill(player, skillId)) is (false, false);
+        if (CremationEffect(SkillsFor(player).EffectId(effect))) return true;
         if (!UsesProjectileRuntime(effect)) return true;
         try
         {
@@ -931,8 +930,12 @@ public static partial class Game
                     SpawnAnimationValue = -172f,
                     EffectLifetime = ProjectileRuntime.Time(1)
                 }
-                : release is { } launch && definition.Presentation is null
-                    ? WithArrowTerrainAttachment(new() { LaunchHeight = launch.HeightSteps }, player, profile.Id, Get)
+                : definition.Presentation is null
+                    ? release is { } launch
+                        ? WithArrowTerrainAttachment(new() { LaunchHeight = launch.HeightSteps }, player, profile.Id, Get)
+                        : ArrowTerrainAttachmentChancePercent(player, profile.Id, Get) is not null
+                            ? WithArrowTerrainAttachment(new(), player, profile.Id, Get)
+                            : null
                     : null,
         };
         shot = shot with { IntimidatingCryExerted = cryExerted, OtherWarcryExertions = otherWarcryExertions, RallyingDamage = rallyingDamage };

@@ -19,10 +19,10 @@ Nothing yet.
   Storm Call, Firestorm, Frost Bomb and Vortex. Offline checks exercise the paid placement and timed effects.
   Chain Reaction queues nearby armed traps from the same owner on an accepted trigger.
 - The repeatable support audit (`scripts/re/support_coverage_audit.py`) includes quality stats and classifies 812
-  support stat rows: 760 consumed, 48 non-behavioural, 4 behavioural gaps (quality-granted gem experience gain,
-  Cast while Channelling Triggered skill damage, Fresh Meat/Exemplar minion critical strike chance and
-  Ward/Edify/Magnetism/HarrowingThrong fishing line strength have no consumer); 236 standard support effects,
-  391 item-granted effects and 116 quality stat rows (59 not in any base stat set) are mapped.
+  support stat rows: 761 consumed, 48 non-behavioural, 3 behavioural gaps (quality-granted gem experience gain,
+  Cast while Channelling Triggered skill damage and Ward/Edify/Magnetism/HarrowingThrong fishing line strength
+  have no consumer); 236 standard support effects, 391 item-granted effects and 116 quality stat rows (59 not in
+  any base stat set) are mapped.
 - Support stat consumers read item-granted shocked-kill/block triggers, General's Cry exertion count, Prismatic
   Burst's unchosen-type penalty, golem Onslaught duration, Hiveborn targeting, Living Lightning spawn count,
   Earthbreaker targeting, Rupture bleed speed and High-Impact/Locus mine duration overrides from skill stats.

@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -66,6 +67,22 @@ public static partial class Game
     {
         if (MapModsOf(player)?.Get(Stat.MapPlayersMinionDamagePlusPctFinalPerEquippedItem) is not int perItem || perItem == 0) return 1;
         return Math.Max(0, 1 + (double)perItem * ItemsOf(player).EquipmentSnapshot().Count / 100);
+    }
+
+    static bool MapPlayerRadiusBlocksDamage(Player player, SpawnedMonster monster, double now)
+    {
+        int baseRadius = MapModsOf(player)?.Get(Stat.MapCanOnlyDamageEnemiesInXRadius) ?? 0;
+        if (baseRadius <= 0) return false;
+        var target = monster.Walk.Position(now);
+        bool Near(Player candidate) =>
+            candidate.PlayerLife > 0 && Dist(candidate.Walk.Position(now), target)
+                <= baseRadius * Math.Max(0, 1 + AdditiveLightRadiusPct(candidate, PlayerStatValues(candidate)) / 100d);
+        if (Near(player)) return false;
+        foreach (var candidate in player.Frames.Players())
+            if (!ReferenceEquals(candidate, player) && !candidate.Closed && !candidate.LeavingArea
+                && candidate.Connection.PlayerSent && ReferenceEquals(candidate.Instance, player.Instance) && Near(candidate))
+                return false;
+        return true;
     }
 
     internal static bool ScarabsDisabled(MapMods? mods) => (mods?.Get(Stat.MapDisableScarabDrops) ?? 0) > 0;
@@ -152,6 +169,15 @@ public static partial class Game
         Gain(Stat.MapMonstersAttackSpeedPlusPct, Stat.AttackSpeedPlusPct);
         Gain(Stat.MapMonstersCastSpeedPlusPct, Stat.BaseCastSpeedPlusPct);
         Gain(Stat.MapMonstersMovementSpeedPlusPct, Stat.BaseMovementVelocityPlusPct);
+        if (mods.Get(Stat.MapMonstersEnrageOnLowLife) != 0)
+        {
+            // The map row stores a flag only. Match the ordinary Enrage bonus until the Valdo value is available.
+            const int enrageBonusPct = 40;
+            ReadOnlySpan<uint> lowLifeStats = [Stat.DamagePlusPctWhenOnLowLife, Stat.AttackSpeedPlusPctWhenOnLowLife,
+                Stat.CastSpeedPlusPctWhenOnLowLife, Stat.MovementVelocityPlusPctWhenOnLowLife];
+            foreach (uint key in lowLifeStats)
+                extra[key] = ActorScale.Saturate((long)extra.GetValueOrDefault(key) + enrageBonusPct);
+        }
         Gain(Stat.MapMonsterSkillsChainXAdditionalTimes, Stat.NumberOfChains);
         Gain(Stat.MapMonsterProjectileChainFromTerrainChancePct, Stat.ProjectileChainFromTerrainChancePct);
         if (mods.Get(Stat.DelveBiomeMonsterProjectilesAlwaysPierce) != 0)
@@ -352,6 +378,77 @@ public static partial class Game
         double chance = MemoryMapChance * (100L + area.Get(Stat.MapZanaInfluenceMapItemChancePlusPct)) / 100;
         if (chance <= 0 || rng.NextDouble() >= chance) return item;
         return item with { Mods = [.. item.Mods, influence.Roll(ModSection.Implicit, rng)] };
+    }
+
+    static readonly uint[] ValdoMapConversions =
+    [
+        Stat.MapSupporterMapToShaperMapPermyriad, Stat.MapSupporterMapToElderMapPermyriad,
+        Stat.MapSupporterMapToConquerorMapPermyriad, Stat.MapSupporterMapToUniqueMapPermyriad, Stat.MapSupporterMapToScarab,
+    ];
+    static readonly string[] ValdoElderGuardianMods =
+        ["MapElderContainsBoss1", "MapElderContainsBoss2", "MapElderContainsBoss3", "MapElderContainsBoss4_"];
+    static readonly string[] ValdoConquerorMods =
+        ["MapConquerorContainsBoss1_", "MapConquerorContainsBoss2", "MapConquerorContainsBoss3_", "MapConquerorContainsBoss4"];
+
+    static ItemDrops.Drop ConvertValdoMapDrop(Player player, ItemDrops.Drop original, MapMods? mods,
+        int level, Random rng, DropWeights? weights, DropContext context)
+    {
+        if (mods is null || !original.Type.Id.StartsWith("Metadata/Items/Maps/MapKeyTier", StringComparison.Ordinal)) return original;
+        // Give each destination its share of the same 10,000 outcomes, since one drop can have one replacement.
+        int roll = -1;
+        foreach (uint stat in ValdoMapConversions)
+        {
+            int chance = Math.Clamp(mods.Get(stat), 0, 10_000);
+            if (chance == 0) continue;
+            if (roll < 0) roll = rng.Next(10_000);
+            if (roll >= chance)
+            {
+                roll -= chance;
+                continue;
+            }
+
+            var catalog = ItemsFor(player);
+            return (stat switch
+            {
+                Stat.MapSupporterMapToShaperMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyShaperGuardian"),
+                Stat.MapSupporterMapToElderMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyTier16", ValdoElderGuardianMods),
+                Stat.MapSupporterMapToConquerorMapPermyriad => ValdoGuardianMap(catalog, original, rng, "MapKeyTier16", ValdoConquerorMods),
+                Stat.MapSupporterMapToUniqueMapPermyriad => ValdoLegendaryMap(catalog, original.Item.ItemLevel, rng),
+                Stat.MapSupporterMapToScarab when (weights?.Scarabs ?? 1) > 0
+                    => MapScarab(DropsFor(player), rng, level, mods, weights, context),
+                _ => null,
+            }) ?? original;
+        }
+        return original;
+    }
+
+    static ItemDrops.Drop? ValdoGuardianMap(ItemCatalog catalog, ItemDrops.Drop original, Random rng,
+        string key, string[]? guardianMods = null)
+    {
+        if (catalog.ById("Metadata/Items/Maps/" + key) is not { Supported: true } type) return null;
+        var implicits = (type.Implicits ?? []).Select(mod => mod.Roll(ModSection.Implicit, rng)).ToList();
+        if (guardianMods is not null)
+        {
+            if (catalog.Mods.ById(guardianMods[rng.Next(guardianMods.Length)]) is not { } guardian) return null;
+            implicits.Add(guardian.Roll(ModSection.Implicit, rng));
+        }
+        return new(original.Item with
+        {
+            TypeHash = type.Hash, Components = type.Components, VisualIdentity = type.VisualIdentity,
+            Mods = [.. implicits, .. original.Item.Mods.Where(m => m.Section != ModSection.Implicit)],
+        }, type);
+    }
+
+    static ItemDrops.Drop? ValdoLegendaryMap(ItemCatalog catalog, byte itemLevel, Random rng)
+    {
+        var enabled = ClientTables.TableOrEmpty("UniqueMaps").Where(r => !r.Bool("IsDropDisabled"))
+            .Select(r => r.Text("Name")).ToHashSet(StringComparer.Ordinal);
+        var pool = catalog.MapStock.Where(entry => entry.Item.Rarity == ItemRarity.Unique && enabled.Contains(entry.Name)
+            && MapDevices.UniqueAreaOf(entry.Item.NameWords) is not null).ToArray();
+        if (pool.Length == 0) return null;
+        // The map conversion stat gives no weights for individual unique maps.
+        var chosen = pool[rng.Next(pool.Length)];
+        return new(chosen.Item with { ItemLevel = itemLevel, Identified = false }, chosen.Type);
     }
 
     public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,

@@ -119,7 +119,8 @@ public static partial class Game
 
             void Fire()
             {
-                if (geyser.List is null || !Active || !current() || Runtime.Now >= end) return;
+                if (geyser.List is null || !Active || Runtime.Now >= end) return;
+                if (!current()) { RemoveCremationGeyser(geyser); return; }
                 double shotAt = ProjectileWorldTime(Player);
                 var random = AreaRng(Player);
                 if (chance > 0 && random.Next(100) < chance)

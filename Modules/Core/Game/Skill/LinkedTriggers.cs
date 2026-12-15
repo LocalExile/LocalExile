@@ -141,17 +141,22 @@ public static partial class Game
     public static LinkedTriggerSource? CaptureCriticalTriggerSource(Player player, ushort skill)
     {
         var gem = SupportedSkill(player, skill);
-        if (!SkillsFor(player).IsAttack(gem.Effect) || gem.SourceGem is null || PlacedKind(gem) is not (false, false)
+        if (!SkillsFor(player).IsAttack(gem.Effect) || gem is { SourceGem: null, WornGrant: null }
+            || PlacedKind(gem) is not (false, false)
             || GolemStat(gem.Stats, Stat.IsTotem) != 0 || GolemStat(gem.Stats, Stat.CastLinkedSpellsOnAttackCritPct) <= 0) return null;
         var spells = CaptureLinkedSpells(player, gem, Stat.CastLinkedSpellsOnAttackCritPct, Stat.CastSpellOnLinkedAttackCrit);
         return spells.Length == 0 ? null : new(skill, gem, spells, player.ProjectileEpoch, CombatLifetime);
     }
-    static LinkedSpell[] CaptureLinkedSpells(Player player, SupportedGem source, uint sourceFlag, uint spellFlag) =>
-        [.. GemSkillEffects(player).Select(s => new LinkedSpell(s.Id, SupportedSkill(player, s.Id)))
-            .Where(s => s.Gem.Host == source.Host && s.Gem.Group == source.Group
+    static LinkedSpell[] CaptureLinkedSpells(Player player, SupportedGem source, uint sourceFlag, uint spellFlag)
+    {
+        uint host = source.WornGrant?.Host ?? source.Host;
+        // A worn grant is supported across its item. A socketed spell still needs the exact support in its own links.
+        return [.. GemSkillEffects(player).Select(s => new LinkedSpell(s.Id, SupportedSkill(player, s.Id)))
+            .Where(s => s.Gem.Host == host && (source.WornGrant is not null || s.Gem.Group == source.Group)
                 && TriggeredSpellExecutable(player, s.Skill, s.Gem)
                 && s.Gem.Supports.Any(trigger => SupportHas(trigger, spellFlag)
                     && source.Supports.Any(driver => driver.Gem.Socket == trigger.Gem.Socket && SupportHas(driver, sourceFlag))))];
+    }
 
     // Called only after attack accuracy, block and critical confirmation, including lethal critical hits.
     public static bool ReleaseCriticalTrigger(Player player, ProjectileSession session, LinkedTriggerSource? source,
@@ -165,7 +170,8 @@ public static partial class Game
     public static LinkedTriggerSource? CaptureMeleeKillTriggerSource(Player player, ushort skill)
     {
         var gem = SupportedSkill(player, skill);
-        if (!SkillsFor(player).IsAttack(gem.Effect) || !SkillsFor(player).IsMelee(gem.Effect) || gem.SourceGem is null
+        if (!SkillsFor(player).IsAttack(gem.Effect) || !SkillsFor(player).IsMelee(gem.Effect)
+            || gem is { SourceGem: null, WornGrant: null }
             || PlacedKind(gem) is not (false, false) || GolemStat(gem.Stats, Stat.IsTotem) != 0
             || GolemStat(gem.Stats, Stat.CastLinkedSpellsOnMeleeKillPct) <= 0) return null;
         var spells = CaptureLinkedSpells(player, gem, Stat.CastLinkedSpellsOnMeleeKillPct, Stat.CastSpellOnLinkedMeleeKill);
@@ -197,7 +203,8 @@ public static partial class Game
         Func<bool>? activeTarget = null, (uint Host, int Group)? rotation = null, bool announce = false, string? supportEffect = null)
     {
         var state = LinkedTriggersOf(player);
-        var key = (rotation?.Host ?? source.Gem.Host, rotation?.Group ?? source.Gem.Group, family);
+        var key = (rotation?.Host ?? source.Gem.WornGrant?.Host ?? source.Gem.Host,
+            rotation?.Group ?? source.Gem.Group, family);
         // Any qualifying driver in this group can continue the cycle over the same ordered spell sources.
         int next = state.Rotation.TryGetValue(key, out var previous) && previous.Spells is { } spells
             && SameLinkedSpells(spells, source.Spells)

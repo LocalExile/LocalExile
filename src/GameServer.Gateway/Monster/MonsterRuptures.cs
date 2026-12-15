@@ -81,7 +81,7 @@ public sealed class MonsterRuptures
         if (active.Count >= Maximum) active.RemoveAt(active.FindIndex(r => r.Until == active.Min(x => x.Until)));
         double duration = Seconds / expiryRate;
         if (Quantities.HasOverrides) duration = Quantities.OfDouble("monster_rupture_duration", duration, DurationInputs, [expiryRate]);
-        active.Add(new(++nextId, now + duration, percent, timePassedPercent));
+        active.Add(new(++nextId, now + duration, percent, Math.Max(0, timePassedPercent)));
     }
 
     public void Clear() => active.Clear();

@@ -458,9 +458,9 @@ public static partial class Game
                         Channelled = SkillsFor(player).IsChannelled(req.AttackGem.Effect),
                         Repeating = true,
                         VaalDouble = req.VaalDouble,
-                        // The Saviour's repeating reflections keep the legacy single-warcry scaling; Vaal doubles
-                        // have no exerting warcry and stay on the non-exertion path.
-                        ExertingWarcries = req.VaalDouble ? 0 : 1,
+                        // Repeating mirages (The Saviour's Reflections and Vaal doubles) are not summoned by an
+                        // exerting warcry and never inherit General's Cry exertion.
+                        ExertingWarcries = 0,
                     };
                     MirageWarriorStateOfLocked(player).Warriors.Add(warrior);
                 });
@@ -722,10 +722,12 @@ public static partial class Game
             var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
-            // Vaal doubles have no summoning warcry and cannot inherit an exertion from General's Cry.
-            int exertingWarcries = GolemStat(skillStats, Stat.NumberOfWarcriesExertingThisAction);
-            if (exertingWarcries == 0) exertingWarcries = w.ExertingWarcries;
-            double factor = w.VaalDouble ? w.DamageFactor : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: exertingWarcries);
+            // Repeating mirages (The Saviour's Reflections and Vaal doubles) have no exerting warcry.
+            int exertingWarcries = w.VaalDouble || w.Repeating ? 0
+                : GolemStat(skillStats, Stat.NumberOfWarcriesExertingThisAction) is > 0 and var statWarcries
+                    ? statWarcries : w.ExertingWarcries;
+            double factor = exertingWarcries <= 0 ? w.DamageFactor
+                : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: exertingWarcries);
             if (IsBoneshatter(gem.Effect))
             {
                 using var mutation = ProjectileMutation(player, advance: false);
@@ -879,7 +881,8 @@ public static partial class Game
                     var targetRoll = damageRoll.Against(m, now);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                         GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck)), now);
+                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck)), now,
+                        immolateResolved: false, controlledBlaze: ignite.ControlledBlaze);
                     bool critical;
                     if (w.Hand == AttackHand.Both && off is not null)
                     {

@@ -1059,9 +1059,12 @@ public static partial class Game
         return player.Placed.All.Values.Any(p => p.Mine && p.Armed <= now && now < p.Until && MineCanDetonateFrom(p, playerAt, now));
     }
 
-    internal static bool CanDetonateMineForTrigger(Player player, (int X, int Y) aim, double now) =>
-        player.Placed.All.Values.Any(mine => mine.Mine && double.IsPositiveInfinity(mine.DetonateAt)
-            && now < mine.Until && MineCanDetonateFrom(mine, aim, now));
+    internal static bool CanDetonateMineForTrigger(Player player, (int X, int Y) aim, double now)
+    {
+        var playerAt = player.Walk.Position(now);
+        return player.Placed.All.Values.Any(mine => MineReadyForSequence(mine, now)
+            && MineCanDetonateFrom(mine, playerAt, now));
+    }
 
     static void LandPlacedRecordsLocked(Player player, PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes)
     {
@@ -2021,6 +2024,10 @@ public static partial class Game
         int arcRolls = arcSplit is null ? 0 : ArcExtraRolls(player, ArcSurgingEffect, playerStats);
         var skillRolls = hitRolls.WithSkillLuck(arcRolls);
         bool hexblastSplash = false;
+        PlacedSkills.DamageProfile? normalProfile = null, blindedProfile = null;
+        var placedSpider = offenseSnapshot?.Spider is { } baseSpider
+            ? (baseChaos > 0 ? baseSpider with { Raw = baseSpider.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) } : baseSpider)
+            : null;
         var nearby = selected ?? player.Area.MonstersNear(centre, radius).ToArray();
         var victims = hexblastTarget is { } primary ? nearby.Where(p => p.Key != primary.Key).Prepend(primary) : nearby;
         foreach (var (id, m) in victims)
@@ -2045,14 +2052,14 @@ public static partial class Game
             bool blinded = Blinded(player, id, now);
             var profile = offenseSnapshot is { } captured
                 ? blinded
-                    ? baseChaos > 0 && captured.BlindedWithBaseChaos is { } blindedChaos
-                        ? blindedChaos(baseChaos) : captured.Blinded
-                    : baseChaos > 0 && captured.NormalWithBaseChaos is { } normalChaos
-                        ? normalChaos(baseChaos) : captured.Normal
+                    ? (blindedProfile ??= baseChaos > 0 && captured.BlindedWithBaseChaos is { } blindedChaos
+                        ? blindedChaos(baseChaos) : captured.Blinded)
+                    : (normalProfile ??= baseChaos > 0 && captured.NormalWithBaseChaos is { } normalChaos
+                        ? normalChaos(baseChaos) : captured.Normal)
                 : new PlacedSkills.DamageProfile(placed.Damage, MonsterIgnites.Settings.None,
                     MonsterIgnites.Settings.None, MonsterPoisons.Settings.None);
             var addedPhysical = PoachersAddedPhysical(m, now);
-            if (offenseSnapshot?.Spider is { } spider && (spider.HasTargetConditions || !addedPhysical.IsZero))
+            if (placedSpider is { } spider && (spider.HasTargetConditions || !addedPhysical.IsZero))
             {
                 var tsSnapshot = TargetStateSnapshotLocked(player, id, m, now, blinded: blinded);
                 var tsContext = new TargetStateContext(

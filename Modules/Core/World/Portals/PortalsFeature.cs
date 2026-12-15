@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
+using GameServer.Modding;
 using static Program;
 
 static class PortalsFeature
@@ -164,8 +165,32 @@ static class PortalsFeature
         global::Game.ListPortal(player, id, destination, "the return portal", MapPortalEntryMs, owner: owner, variation: variation);
     }
 
-    // A click on a map portal (C→S 0x24): walk there, then the portal is used up and the player goes into the open map, a new
-    // instance for the first portal and that same instance for the others.
+    internal static async Task ExpireMapPortals(MapDevice.OpenMap run, bool onDeath = false)
+    {
+        if (MapDevice.ExpirePortals(run, Environment.TickCount64, onDeath) is not { } expired) return;
+        foreach (int index in expired.Expired) await RetireMapPortal(expired.Map, index);
+    }
+
+    // The device can stand empty while this map runs. Use the map's shared deadline independently of either area's frames.
+    internal static async Task RunMapPortalTimer(MapDevice.OpenMap run, IModuleContext module)
+    {
+        try
+        {
+            while (module.Lifetime.IsActive && MapDevice.OpenOf(run.Owner) is { PortalsLeft: > 0 } current
+                && current.Run == run.Run)
+            {
+                long delay = current.NextPortalExpiry - Environment.TickCount64;
+                if (delay > 0)
+                    await Task.Delay(TimeSpan.FromMilliseconds(delay), module.Lifetime.Stopping).ConfigureAwait(false);
+                if (!module.Lifetime.IsActive) return;
+                await ExpireMapPortals(current).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (module.Lifetime.Stopping.IsCancellationRequested) { }
+        catch (Exception ex) { module.Log($"Map portal timer for {run.Run} failed: {ex.Message}"); }
+    }
+
+    // A click on a map portal (C→S 0x24): walk there, then enter the map, creating it for the first entrant.
     internal static async Task UseMapPortal(Player player,
         InstanceTransfer.UseSkillOnObject use, (int X, int Y, int Index) at, double requestedAt)
     {
@@ -205,27 +230,66 @@ static class PortalsFeature
                 return;
             }
         bool preserve = RandomRolls.Chance(run.Mods.Get(Stat.MapPctChanceToNotConsumePortalOnEntry), 100, global::Game.AreaRng(player));
-        if (MapDevice.TakePortal(character, at.Index, run.Run, preserve) is not var (map, left))
+        if (run.PortalExpirySeconds > 0)
         {
-            // A first entrant may still be receiving its instance. Keep the unspent portal available for a retry.
-            return;
+            await ExpireMapPortals(run);
+            if (!PlayerActionCurrent(player, action) || player.PendingTransfer is not null) return;
         }
-        if (!preserve) await RetireMapPortal(run, at.Index);
-        var spot = MapEntrySpot(CharacterName(player), map);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} map portal at place {at.Index} taken: {left} left, into {(map.Instance == 0 ? "a new instance" : $"instance {map.Instance}")} of {map.Area.Name}"
-            + (spot is { } own ? $", at the player's own portal ({own.X}, {own.Y})" : ""));
-        await ChangeArea(player, new PendingTransfer(map.Area.Hash16, map.Instance, map.Instance == 0, ArriveAt: spot)
+
+        bool spendOnEntry = !run.PortalsCloseOnDeath;
+        bool reserve = run.Mods.Get(Stat.MapSoloMode) > 0 || (!spendOnEntry && open.Instance == 0);
+        MapDevice.OpenMap map;
+        int portalsLeft;
+        if (reserve)
         {
-            TransitionType = InstanceTransfer.TransitionMapPortal,
-            Map = MapDevice.Run.Of(character, map),
-            Done = r =>
+            if (MapDevice.ReservePortal(character, at.Index, run.Run, player) is not { } reserved) return;
+            map = reserved;
+            portalsLeft = reserved.PortalsLeft;
+        }
+        else if (!spendOnEntry)
+        {
+            if (MapDevice.OpenOf(character) is not { } current || current.Run != run.Run
+                || current.Instance == 0 || !current.Left.Contains(at.Index)) return;
+            map = current;
+            portalsLeft = current.PortalsLeft;
+        }
+        else
+        {
+            if (MapDevice.TakePortal(character, at.Index, run.Run, preserve) is not var (taken, left)) return;
+            map = taken;
+            portalsLeft = left;
+            if (!preserve) await RetireMapPortal(run, at.Index);
+        }
+
+        try
+        {
+            var spot = MapEntrySpot(CharacterName(player), map);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} map portal at place {at.Index} {(reserve ? "reserved" : spendOnEntry ? "taken" : "reused")}: {portalsLeft} left, into {(map.Instance == 0 ? "a new instance" : $"instance {map.Instance}")} of {map.Area.Name}"
+                + (spot is { } own ? $", at the player's own portal ({own.X}, {own.Y})" : ""));
+            await ChangeArea(player, new PendingTransfer(map.Area.Hash16, map.Instance, map.Instance == 0, ArriveAt: spot)
             {
-                if (r.Ok) MapDevice.Entered(map, r.Instance);
-                // The instance went between the check and the transfer (or Auth refused it): the run is over, and the
-                // portals left must not stay as objects that do nothing when clicked.
-                else _ = EndMapRun(player, run, MapNotEntered);
-            },
-        }, $"map portal to {map.Area.Name}");
+                TransitionType = InstanceTransfer.TransitionMapPortal,
+                Map = MapDevice.Run.Of(character, map),
+                Done = r =>
+                {
+                    if (reserve)
+                    {
+                        var finished = MapDevice.FinishReservedPortal(map, at.Index, r.Ok ? r.Instance : 0, spendOnEntry && !preserve);
+                        if (!r.Ok) return;
+                        MapDevice.Entered(finished ?? map, r.Instance);
+                        if (spendOnEntry && !preserve && finished is not null) _ = RetireMapPortal(run, at.Index);
+                    }
+                    else if (r.Ok) MapDevice.Entered(map, r.Instance);
+                    // An ordinary run which failed to enter should not keep portals that lead nowhere.
+                    else if (spendOnEntry) _ = EndMapRun(player, run, MapNotEntered);
+                },
+            }, $"map portal to {map.Area.Name}");
+        }
+        catch
+        {
+            if (reserve) MapDevice.FinishReservedPortal(map, at.Index, instance: 0);
+            throw;
+        }
     }
 
     static OpenPortal? ActiveMapPortal(ushort area, ulong instance)
@@ -693,7 +757,9 @@ static class PortalsFeature
             return;
         }
         await SendDeviceMove(player, items, request.ItemId, move, "0x00e8 Ctrl + click");
-        if (move.To == PlayerInventories.MapDevice) await EjectScarabsBesideMaplessSet(player);
+        // As a drag does (PortalsModule ejects scarabs beside a mapless set; Blight keys a Blighted map).
+        if (move.To == PlayerInventories.MapDevice || move.From == PlayerInventories.MapDevice)
+            await GameEvents.RunInventoryChanged(player, PlayerInventories.MapDevice);
     }
 
     static async Task SendDeviceMove(Player player, PlayerInventories items, uint itemId, ItemMoves.BenchMove move, string why)

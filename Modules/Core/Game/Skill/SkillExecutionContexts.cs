@@ -207,7 +207,7 @@ public static partial class Game
                 && GolemStat(gem.Stats, Stat.IsRangedAttackTotem) == 0 && !earthbreaker
                 && !(TotemDoesSomething(player, effect) || IsSearingBond(player, effect)))
                 return "this totem skill has no totem executor";
-            if (BallistaEffect(player, effect))
+            if (!earthbreaker && BallistaEffect(player, effect))
             {
                 var hand = WeaponProfileFor(player, activeSet: true);
                 if (GolemStat(gem.Stats, Stat.IsRangedAttackTotem) == 0 || !(hand.Bow || WeaponFor(player).WieldingWand)
@@ -272,25 +272,27 @@ public static partial class Game
         if (IsSelfBuffProxyUnsupported(player, gem)) return $"self-buff skills have no {kind} executor";
         // Dedicated totem skills cannot be delivered through a trap or mine until a proxy totem placement exists.
         if (skills.HasType(effect, TotemSkillType) || skills.HasType(effect, "SummonsTotem")
-            || TotemAuras.ContainsKey(id))
+            || TotemAuras.ContainsKey(id) || GolemStat(gem.Stats, Stat.IsTotem) != 0)
             return $"totem skills have no {kind} executor";
-        if (skills.IsChannelled(effect) && !IsChannelledSpellTotemEffect(player, effect)
-            && !IsStormbind(player, effect) && !IsWinterOrb(effect) && id != WitherEffect)
+        if (!intrinsicPlaced && skills.IsChannelled(effect))
             return $"this channelled skill has no {kind} executor";
         bool hit = SkillHitPlan.ForSkill(skills, effect, 1).CanHit;
-        bool utility = TriggerSummonSpell(player, gem) || GolemData.Find(id) is not null
-            || IsDesecrateEffect(id) || MinionUtility(id) || IsOfferingEffect(id)
-            || CurseCatalog.All.ContainsKey(id) || IsContagionEffect(id) || IsBaneEffect(id)
+        bool utility = (TriggerSummonSpell(player, gem) && id != "AnimateWeaponAltX") || GolemData.Find(id) is not null
+            || IsDesecrateEffect(id) || IsOfferingEffect(id)
+            || CurseCatalog.All.ContainsKey(id) || IsContagionEffect(id)
             || IsAfflictionEffect(id) || IsDarkBargain(player, effect) || id == TrarthanBargain
-            || IsBrandSkill(player, effect) || IsTotemBrandEffect(id) || IsBrandRecall(player, effect)
-            || IsBladefallTrarthus(gem.Effect) || VolatileDeadEffect(id) || DetonateDeadEffect(id)
+            || TriggerBrandSpell(player, effect)
+            || VolatileDeadEffect(id) || DetonateDeadEffect(id)
             || CremationEffect(id) || IsFallingStorm(player, effect) || IsStormCall(id)
             || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect)
-            || id == SmokeMineEffect
             || IsProxyMovementExecutableId(player, effect)
             || id is VaalArcEffect or "VaalIceNova" or VaalStormCallEffect or VaalFirestormEffect
                 or "VaalDetonateDead" or VaalRainOfArrowsEffect
-                or "VaalColdSnap" or "VaalLightningWarpInstant";
+                or "VaalColdSnap" or "VaalLightningWarpInstant"
+            || IsSiphoningTrap(id) || IsFrostWall(id) || VoidSphereEffect(id) || HydrosphereEffect(id)
+            || TornadoEffect(id) || OrbOfStormsEffect(id) || FrostBombEffect(id)
+            || id is "ConversionTrap" or FlameWallEffect or ForceWallEffect
+                or FrostShieldEffect or SigilOfPowerEffect or SmokeMineEffect or "SmokeMineRoyale";
         if (!hit && !utility) return $"this skill has no {kind} executor";
         return null;
     }
@@ -407,13 +409,14 @@ public static partial class Game
         bool totemContext = gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0;
         var kind = PlacedKind(gem);
         if (!totemContext && !kind.Trap && !kind.Mine) return null;
-        var profile = SkillExecutionProfileOf(player, gem, skillId);
-        if (profile.Has(profile.Data, SkillExecutionCaps.Totem) && !profile.Executes(SkillExecutionContext.Totem))
-            return profile.TotemRefusal ?? "this skill has no spell-totem executor";
-        if (profile.Has(profile.Data, SkillExecutionCaps.Trap) && !profile.Executes(SkillExecutionContext.Trap))
-            return profile.TrapRefusal ?? "this skill has no trap executor";
-        if (profile.Has(profile.Data, SkillExecutionCaps.Mine) && !profile.Executes(SkillExecutionContext.Mine))
-            return profile.MineRefusal ?? "this skill has no mine executor";
+        // Hot path (called from GemSkillInstanceDisabled on every living totem tick): check only the active proxy
+        // context(s) instead of building the full 9-context profile and scanning the trigger registry.
+        if (kind.Trap && PlacedExecutorRefusal(player, gem, mine: false) is { } trapRefusal)
+            return trapRefusal;
+        if (kind.Mine && PlacedExecutorRefusal(player, gem, mine: true) is { } mineRefusal)
+            return mineRefusal;
+        if (totemContext && TotemExecutorRefusal(player, gem) is { } totemRefusal)
+            return totemRefusal;
         return null;
     }
 }

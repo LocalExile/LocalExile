@@ -81,6 +81,7 @@ public sealed class RitualEncounter
         public required List<Revived> Monsters;
         public required List<(double X, double Y)> Order;
         public required Random Rng;
+        internal RitualArena Arena = null!;
         public int Next;
         public readonly List<Wave> Waves = [];
         public readonly Dictionary<uint, Revived> Alive = [];
@@ -167,6 +168,11 @@ public sealed class RitualEncounter
         player.Instance is { } instance && _states.TryGetValue(instance, out var state) && Volatile.Read(ref state.Run) is not null;
 
     public State? Of(Player player) => player.Instance is { } instance && _states.TryGetValue(instance, out var state) ? state : null;
+
+    const string AllAltarsCompleteKey = "Ritual/AllAltarsComplete";
+    public bool AllAltarsCompleted(Player player) =>
+        player.Instance?.ContentState.ContainsKey(AllAltarsCompleteKey) == true
+        || Of(player) is { Done: true, Altars.Count: > 0 };
 
     public bool IsOwner(Player player, State state) =>
         string.IsNullOrEmpty(state.Owner) || string.Equals(state.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
@@ -1045,7 +1051,9 @@ public sealed class RitualEncounter
             Rng = rng,
             Blocker = player.TakeObjectId(),
             NextHazardAt = 2.5,
+            Arena = new RitualArena(altar.Cell, RitualTables.RadiusCells),
         };
+        run.Arena.Map(player.Layout, player.Walk.Position(AreaTime(player)));
         state.Run = run;
         state.Revived = [];
         // Bottled vessel monsters enter once on the first activated altar and revive normally via state.Revived on later altars.
@@ -1076,6 +1084,31 @@ public sealed class RitualEncounter
         double t = state.Now - run.StartedAt;
         double areaNow = AreaTime(player);
 
+        // The instance runner can be outside while a party member is still fighting.
+        // Re-check on resumed ticks too, before spawning another wave after a death or portal.
+        var clients = run.WispClientsScratch;
+        FillInstanceClients(player, clients);
+        run.Arena.BeginTick();
+        bool occupied = false;
+        foreach (var peer in clients)
+        {
+            if (peer.PlayerLife == 0) continue;
+            var at = peer.Walk.Position(AreaTime(peer));
+            // The ring barrier blocks players at the edge; a player outside it (a late joiner, or one
+            // back through a portal) must not hold a dead arena open or pause the survivor recovery.
+            if (!run.Arena.Inside(at)) continue;
+            occupied = true;
+            run.Arena.AddParticipant(at);
+        }
+        if (run.Arena.Abandoned(state.Now, occupied))
+        {
+            await Retire(player, run, run.Alive.Keys.ToArray());
+            await Finish(player, state, run);
+            return;
+        }
+        if (!occupied) return;
+        int previousNext = run.Next, previousAlive = run.Alive.Count;
+
         // 0. Wildwood Wisp wandering & per-player proximity blessing (updated before kill Tribute evaluation).
         if (run.Wisp != 0 && run.WispWalk is not null)
         {
@@ -1091,7 +1124,7 @@ public sealed class RitualEncounter
                 var spots = RitualTables.LocatorsOf(altar.Rune.Ao).Daemon;
                 var xy = spots.Count > 0 ? spots[run.Rng.Next(spots.Count)] : (0, 0);
                 run.DaemonsDue++;
-                if (Snap(layout, RitualTables.LocatorCell(altar.Cell, altar.Rotation, xy)) is not { } c) continue;
+                if (Snap(layout, RitualTables.LocatorCell(altar.Cell, altar.Rotation, xy), run.Arena) is not { } c) continue;
                 int row = daemon.Varieties[run.Rng.Next(daemon.Varieties.Count)];
                 if (row >= 0 && row < Monsters.All.Count && Monsters.All[row] is { Supported: true } variety
                     && RitualTables.IsMonsterType(variety)
@@ -1128,7 +1161,7 @@ public sealed class RitualEncounter
                 wave.Spawned++;
                 (int X, int Y)? cell = null;
                 for (int i = 0; i < run.Order.Count && cell is null; i++)
-                    cell = Snap(layout, RitualTables.LocatorCell(altar.Cell, altar.Rotation, run.Order[(run.Next + i) % run.Order.Count]));
+                    cell = Snap(layout, RitualTables.LocatorCell(altar.Cell, altar.Rotation, run.Order[(run.Next + i) % run.Order.Count]), run.Arena);
                 if (cell is not { } at || Monsters.Find(m.Path) is not { Supported: true } variety
                     || !variety.Id.Equals(m.Path, StringComparison.Ordinal)) continue;
                 uint id = await Spawn(player, state, variety.Row, m.Rarity, at, mine: true, rune: altar.Rune);
@@ -1180,6 +1213,18 @@ public sealed class RitualEncounter
                 await Broadcast(player, RitualWire.Tribute(state.Tribute), $"0x167 Ritual tribute {state.Tribute}");
                 state.Revived.Add(m);
             }
+        }
+
+        // A survivor can leave the ring after spawning. Do not time out a reachable fight.
+        bool progress = previousNext != run.Next || previousAlive != run.Alive.Count || died is not null;
+        if (run.Arena.CheckSurvivors(state.Now, progress) && run.Alive.Count > 0)
+        {
+            List<uint>? stranded = null;
+            foreach (uint id in run.Alive.Keys)
+                if ((player.Area.Monsters.TryGetValue(id, out var m) || player.Area.DormantMonsters.TryGetValue(id, out m))
+                    && run.Arena.Stranded(id, m.Walk.Position(areaNow)))
+                    (stranded ??= []).Add(id);
+            if (stranded is not null) await Retire(player, run, stranded);
         }
 
         if (altar.Faded.Count > 0)
@@ -1242,6 +1287,35 @@ public sealed class RitualEncounter
         }
     }
 
+    // Remove from the objective before despawning so the death scan cannot award
+    // Tribute or add these monsters to the next altar's revival pool.
+    static async Task Retire(Player player, Run run, IEnumerable<uint> ids)
+    {
+        bool removed = false;
+        foreach (uint id in ids)
+        {
+            run.Alive.Remove(id);
+            run.AliveEntities.Remove(id, out var tracked);
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantMonsters.TryGetValue(id, out m)) continue;
+                if (tracked is not null && !ReferenceEquals(m, tracked)) continue;
+                m.NoRewards = true;
+                m.Dead = true;
+                m.Life = 0;
+                m.Aggro = false;
+                m.ActionGeneration++;
+                ClearMonsterAuraCarrier(player.Area, m);
+                if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
+                removed |= player.Area.Monsters.Remove(id);
+                removed |= player.Area.DormantMonsters.Remove(id);
+                player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+            }
+            await SendWorldRemoval(player, id, $"Ritual survivor 0x{id:x} retired");
+        }
+        if (removed) await SendRemainingMonsters(player);
+    }
+
     async Task Finish(Player player, State state, Run run)
     {
         var altar = state.Altars[run.Altar];
@@ -1287,6 +1361,8 @@ public sealed class RitualEncounter
         if (allDone)
         {
             state.Done = true;
+            if (state.Altars.Count > 0 && MapModsOf(player)?.Get(Stat.MapReliquaryMustCompleteRituals) > 0)
+                player.Instance.ContentState.TryAdd(AllAltarsCompleteKey, "1");
             if (state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
                 && BuildBloodFilledVessel(player, state, altar) is { } vessel)
                 await DropMadeItem(player, vessel, altar.Cell, "Sacrificial Due final Ritual altar");
@@ -1548,16 +1624,17 @@ public sealed class RitualEncounter
 
     static bool Floor(AreaLayout layout, (int X, int Y) c) => InMap(layout, c) && layout.WalkableFor(c.X, c.Y, 0);
 
-    static (int X, int Y)? Snap(AreaLayout layout, (int X, int Y) c)
+    static (int X, int Y)? Snap(AreaLayout layout, (int X, int Y) c, RitualArena? arena = null)
     {
-        if (Floor(layout, c)) return c;
+        bool Valid((int X, int Y) point) => (arena is null || arena.Allows(point)) && Floor(layout, point);
+        if (Valid(c)) return c;
         (int D, (int X, int Y) At)? best = null;
         for (int dx = -6; dx <= 6; dx++)
             for (int dy = -6; dy <= 6; dy++)
             {
                 var q = (c.X + dx, c.Y + dy);
                 int d = dx * dx + dy * dy;
-                if (Floor(layout, q) && (best is null || d < best.Value.D)) best = (d, q);
+                if (Valid(q) && (best is null || d < best.Value.D)) best = (d, q);
             }
         return best?.At;
     }

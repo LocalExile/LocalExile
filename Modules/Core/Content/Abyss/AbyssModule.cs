@@ -32,6 +32,8 @@ public sealed class AbyssModule : IModule
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
         GameEvents.PlayerEntered.Add(id, AbyssBloodline.Entered);
         GameEvents.PlayerEntered.Add(id, AbyssLich.Entered);
+        GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteAbysses && _encounter.AllCompleted(player));
         GameEvents.PlayerLeaving.Add(id, (player, _) => _encounter.KeepBodies(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) =>
             _encounter.Of(player) is null ? Task.CompletedTask : _encounter.Advance(player, seconds)));

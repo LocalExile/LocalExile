@@ -31,6 +31,14 @@ public static partial class Game
         return GemSupports.Matches(rule.Allowed, types, true) && !GemSupports.Matches(rule.Excluded, types, false);
     }
 
+    static bool MinionMultistrikeMatches(Player player, GolemState.Golem fighter, int effect)
+    {
+        // The delegated Living Lightning skill admits the support before the summon uses its lower-level zap action.
+        if (fighter.Definition.Kind == LivingLightningFamily && effect == LivingLightningZapEffect)
+            effect = SkillsFor(player).EffectRow(LivingLightningTriggeredEffect);
+        return MinionSupportMatches(effect, "SupportMultistrike");
+    }
+
     static bool MinionMelee(Player player, GolemState.Ability a) =>
         !a.Attack.Spell && a.Projectile is null && SkillsFor(player).IsMelee(a.Effect);
 
@@ -116,7 +124,8 @@ public static partial class Game
         {
             action.Original = original;
             action.RepeatsRemaining = Own(Stat.DisableAttackRepeats) != 0 || Own(Stat.DisableSkillRepeats) != 0
-                || !MinionSupportMatches(original.Effect, "SupportMultistrike") ? 0 : Math.Clamp(Own(Stat.BaseMeleeAttackRepeatCount), 0, 3);
+                || !MinionMultistrikeMatches(player, fighter, original.Effect) ? 0
+                : Math.Clamp(Own(Stat.BaseMeleeAttackRepeatCount), 0, 3);
             action.UseDamageMore = MinionSupportMatches(original.Effect, "SupportRuthless")
                 ? RuthlessBlowMore(MinionRuthlessCounts.GetValue(fighter, _ => []), original.Skill, Own) : 1;
             action.UseAilmentMore = action.UseDamageMore == 1 ? 1

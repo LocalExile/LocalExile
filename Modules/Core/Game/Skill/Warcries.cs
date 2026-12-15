@@ -681,25 +681,13 @@ public static partial class Game
                 pending.Add((id, corpse, centre, WarcryWaveDelay(at, centre, radius)));
             }
         }
-        var art = new List<uint>();
-        void ScheduleArtRemoval()
-        {
-            if (art.Count == 0) return;
-            _ = AreaFrames.Start(async () =>
-            {
-                await AreaDelay(player, CorpseExplosionArtMs / 1000.0);
-                if (!player.ProjectileActive(epoch)) return;
-                foreach (uint effect in art)
-                    await Game.SendWorldRemoval(player, effect, null);
-            });
-        }
         foreach (var (id, corpse, centre, delay) in pending.OrderBy(c => c.Delay))
         {
             double wait = releasedAt + delay - AreaTime(player);
             if (wait > 0) await AreaDelay(player, wait);
             if (player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0
-                || !ReferenceEquals(player.Area, area)) { ScheduleArtRemoval(); return; }
-            var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit, int Damage, StunHit? Stun, bool Critical)>();
+                || !ReferenceEquals(player.Area, area)) return;
+            var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit, int Damage, StunHit? Stun, bool Critical, SpawnedMonster.NativeKnockback? Knockback)>();
             using (ProjectileMutation(player))
             {
                 if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), corpse) || !IsCorpse(corpse)) continue;
@@ -723,8 +711,9 @@ public static partial class Game
                     var physicalOnTarget = physical.Add(added.Normalized.NonNegative);
                     var rawOnTarget = added.IsZero ? raw : raw.Add(DamageType.Physical, added.Normalized.NonNegative);
                     var contact = added.IsZero ? hit ??= source.Hit(physical) : source.Hit(physicalOnTarget);
-                    bool critical = RollSecondaryExplosionCritical(player, targetId, m, stats, own, 0, now);
-                    contact = RollSecondaryExplosionDamage(rolls, contact, m, critical, now, rng, stats, own);
+                    // Deathrattle is an ascendancy non-skill corpse explosion: warcry skill/support stats do not apply.
+                    bool critical = RollSecondaryExplosionCritical(player, targetId, m, stats, null, 0, now);
+                    contact = RollSecondaryExplosionDamage(rolls, contact, m, critical, now, rng, stats, null);
                     bool invert = rolls.InvertsResistance(rng);
                     var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
                         cannotPenetrate, lowestElemental, invertElemental: invert);
@@ -735,15 +724,15 @@ public static partial class Game
                     if (critical)
                     {
                         int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
-                            + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), stats, own);
-                        criticalMultiplier = CriticalMultiplierOn(m, multiplier, now, stats, own);
+                            + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), stats, null);
+                        criticalMultiplier = CriticalMultiplierOn(m, multiplier, now, stats, null);
                         damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                     }
                     var taken = new HitTakenRules(0, witheredElemental, false);
                     int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage, taken);
                     void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                         MonsterTakenComponents(m, resisted, spell: false, now, taken), damage, leech!, targetId, critical: critical);
-                    var cull = Cull.Of(stats, own, critical, spell: false, weaponHit: false);
+                    var cull = Cull.Of(stats, null, critical, spell: false, weaponHit: false);
                     if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: stats, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromExplosion, breakdown: resisted) is not { } applied) continue;
                     StunHit? stun = null;
@@ -755,35 +744,35 @@ public static partial class Game
                                 ? poison ??= SecondaryExplosionPoison(player, raw, conversion, Get)
                                 : SecondaryExplosionPoison(player, rawOnTarget, conversion, Get);
                         var igniteOnTarget = added.IsZero
-                            ? ignite ??= SecondaryExplosionIgniteSettings(player, raw, conversion, Get, stats, own)
-                            : SecondaryExplosionIgniteSettings(player, rawOnTarget, conversion, Get, stats, own);
+                            ? ignite ??= SecondaryExplosionIgniteSettings(player, raw, conversion, Get, stats, null)
+                            : SecondaryExplosionIgniteSettings(player, rawOnTarget, conversion, Get, stats, null);
                         ApplySecondaryExplosionOnHitLocked(player, targetId, m, resisted, critical, criticalMultiplier,
-                            stats, own, -1, true, centreNow, now, rng, poisonOnTarget, blind);
-                        SecondaryExplosionIgnite(player, targetId, m, igniteOnTarget, contact, critical, now, stats, own, true);
-                        stun = SecondaryExplosionStun(player, -1, m, damage, resisted, critical, stats, own, lifeBefore, true);
+                            stats, null, -1, true, centreNow, now, rng, poisonOnTarget, blind);
+                        SecondaryExplosionIgnite(player, targetId, m, igniteOnTarget, contact, critical, now, stats, null, true);
+                        stun = SecondaryExplosionStun(player, -1, m, damage, resisted, critical, stats, null, lifeBefore, true);
                     }
                     if (applied.StageStarts)
                     {
                         CommitBossStage(player, targetId, m, now);
                         applied = applied with { StageStarts = false };
                     }
-                    hits.Add((targetId, m, applied, damage, stun, critical));
+                    var knockback = TakeNativeKnockbackLocked(m);
+                    hits.Add((targetId, m, applied, damage, stun, critical, knockback));
                 }
             }
             uint effect = player.TakeObjectId();
-            art.Add(effect);
             await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                 new EffectObject(centre.X, centre.Y, CorpseExplosionAo).Blob()),
                     $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({centre.X}, {centre.Y})", wake: true, awaitBirth: false);
+            RemoveSharedEffectAfter(player, area, player.Instance, epoch, effect, CorpseExplosionArtMs / 1000.0);
             if (!corpse.CreatedAsCorpse)
                 await Game.SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({corpse.Label}) explodes (Deathrattle)");
             var deaths = new List<(uint Id, SpawnedMonster M)>();
-            foreach (var (targetId, m, hit, damage, stunHit, critical) in hits)
+            foreach (var (targetId, m, hit, damage, stunHit, critical, knockback) in hits)
                 await NotifyMonsterHit(player, targetId, m, hit, damage, "a corpse explosion", deaths: deaths,
-                    stun: stunHit, critical: critical);
+                    stun: stunHit, critical: critical, knockback: knockback);
             foreach (var (deathId, m) in deaths) await MonsterKilled(player, deathId, m);
         }
-        ScheduleArtRemoval();
     }
 
     // Deathrattle: the warcry opens the chests within its radius, those the engine has (the quest chests, the QuestObjects

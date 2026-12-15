@@ -155,9 +155,10 @@ static partial class KitavaActTen
         void SyncInvulnerability(Player c)
         {
             bool bodyInvuln = stage is 0 or 1 or 3 or 4 or 5 or 6 or 7 or 8;
-            CampaignBossHelpers.SetInvulnerable(c, id, body, bodyInvuln);
+            // The cannot_be_damaged buff (row 350, Invisible: no buff icon), as the other campaign bosses carry while immune.
+            CampaignBossHelpers.SetInvulnerable(c, id, body, bodyInvuln, BossForms.CannotBeDamagedBuff);
             if (heart is not null && heartId != 0)
-                CampaignBossHelpers.SetInvulnerable(c, heartId, heart, stage != 4);
+                CampaignBossHelpers.SetInvulnerable(c, heartId, heart, stage != 4, BossForms.CannotBeDamagedBuff);
         }
         IEnumerable<Player> Present => players.Where(p => !p.Closed && !p.LeavingArea);
         bool Awake(Player p) => MonsterShown(p, id) && !MonsterAsleep(p, id);
@@ -317,12 +318,18 @@ static partial class KitavaActTen
                     heart.EntranceGrace = true; await RetireGuards(c); CancelCombat();
                     if (Round == 2)
                     {
-                        await Basic(c, id, 59397, now, 5); stage = 8; deadline = now + 5;
+                        stage = 8; deadline = now + 5;
                         SyncInvulnerability(c);
+                        await Basic(c, id, 59397, now, 5);
                         Console.WriteLine("[Kitava A10] final heart defeated; releasing allies"); return;
                     }
-                    await Basic(c, id, 5831, now, 6); stage = 5; deadline = now + 6;
+                    // The stage first: the life phase is already begun, so a send that fails below must not leave the fight in stage 4.
+                    stage = 5; deadline = now + 6;
                     SyncInvulnerability(c);
+                    // The heart sinks back (its Emerge2, kitavafinalheart.ot; Act 5 does the same) before it is removed.
+                    await All(heartId, [InstanceProtocol.ActionStarted(heartId, heartAt.X, heartAt.Y, heartAt.X, heartAt.Y, 9115, c.NextActionSequence(), 0x0408), InstanceProtocol.ActionEnded(heartId)]);
+                    Console.WriteLine($"[Kitava A10] heart interval {Round + 1} ends; the heart sinks back");
+                    await Basic(c, id, 5831, now, 6);
                     return;
                 }
                 if (now >= nextWave) await Wave(c, now);
@@ -340,8 +347,9 @@ static partial class KitavaActTen
                 body.LifePhases!.Finish();
                 if (Round == 2 && !c.Instance.HasState(Flag("Grabbed")))
                 {
-                    await Basic(c, id, 38927, now, 5, sinId); stage = 6; deadline = now + 5;
+                    stage = 6; deadline = now + 5;
                     SyncInvulnerability(c);
+                    await Basic(c, id, 38927, now, 5, sinId);
                     return;
                 }
                 stage = 2; body.EntranceGrace = false; ready = now + 1;
@@ -366,11 +374,11 @@ static partial class KitavaActTen
             {
                 c.Instance.SetState(Flag("Dying"));
                 foreach (uint ally in new[] { sinId, innocenceId }) await Basic(c, ally, 5775, now, 16.8, id);
-                CampaignBossHelpers.SetInvulnerable(c, id, body, false);
+                CampaignBossHelpers.SetInvulnerable(c, id, body, false, BossForms.CannotBeDamagedBuff);
                 body.Life = 0; body.Dead = true; body.ActionGeneration++;
                 if (heart is not null)
                 {
-                    if (heartId != 0) CampaignBossHelpers.SetInvulnerable(c, heartId, heart, false);
+                    if (heartId != 0) CampaignBossHelpers.SetInvulnerable(c, heartId, heart, false, BossForms.CannotBeDamagedBuff);
                     heart.Life = 0; heart.Dead = true;
                 }
                 await Bar(false);
@@ -440,7 +448,7 @@ static partial class KitavaActTen
         {
             if (heartId == 0) return;
             if (c.Area.Monsters.Remove(heartId, out var h))
-                CampaignBossHelpers.ClearInvulnerableOnUnload(c.Area, heartId, h);
+                CampaignBossHelpers.ClearInvulnerableOnUnload(c.Area, heartId, h, BossForms.CannotBeDamagedBuff);
             c.Instance.World.MonsterOrigins.TryRemove(heartId, out _);
             await AllRemoval(heartId);
             foreach (var p in Present) { BossBars(p).Remove(heartId); }
@@ -465,9 +473,9 @@ static partial class KitavaActTen
         public void Stop()
         {
             stopped = true;
-            CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, body);
+            CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, body, BossForms.CannotBeDamagedBuff);
             if (heart is not null && heartId != 0)
-                CampaignBossHelpers.ClearInvulnerableOnUnload(area, heartId, heart);
+                CampaignBossHelpers.ClearInvulnerableOnUnload(area, heartId, heart, BossForms.CannotBeDamagedBuff);
             foreach (var p in Present.ToArray()) _ = Leaving(p);
             // The effects go once, for every client (the area's records).
             if (Present.FirstOrDefault() is { } any)

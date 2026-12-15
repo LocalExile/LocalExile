@@ -36,11 +36,13 @@ public static partial class Game
 
     static double ControlledBlazeDamageFactor(IReadOnlyDictionary<uint, int>? skill, int recentIgnites)
     {
-        if (recentIgnites == 0 || skill is null) return 1;
-        int per = skill.GetValueOrDefault(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal);
-        int floor = skill.GetValueOrDefault(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinalMinimum);
-        return Math.Max(0, 1 + Math.Max(floor, (long)per * recentIgnites) / 100d);
+        return skill is null ? 1 : ControlledBlazeDamageFactor(
+            skill.GetValueOrDefault(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal),
+            skill.GetValueOrDefault(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinalMinimum), recentIgnites);
     }
+
+    static double ControlledBlazeDamageFactor(int per, int floor, int recentIgnites) =>
+        recentIgnites == 0 ? 1 : Math.Max(0, 1 + Math.Max(floor, (long)per * recentIgnites) / 100d);
 
     static double ControlledBlazeIgniteFactor(int per, int cap, int recentIgnites) =>
         per <= 0 ? 1 : 1 + Math.Min((long)per * recentIgnites, cap > 0 ? cap : long.MaxValue) / 100d;
@@ -62,13 +64,18 @@ public static partial class Game
 
     // Call in the area's frame, after the per-target outgoing damage hooks.
     public static DamagePacket WithConditionalSupportDamageLocked(Player player, IReadOnlyDictionary<uint, int>? skill,
-        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false)
+        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false) =>
+        WithConditionalSupportDamageLocked(player, skill, attack, target, rolled, now, immolateResolved, null);
+
+    public static DamagePacket WithConditionalSupportDamageLocked(Player player, IReadOnlyDictionary<uint, int>? skill,
+        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved,
+        MonsterIgnites.ControlledBlazeProfile? controlledBlaze)
     {
         int Get(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
         bool fullLife = attack && Get(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0
             && AttackSupportOnFullLife(player);
-        int recentIgnites = Get(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal) != 0
-            ? RecentlyIgnitedCount(player, now) : 0;
+        int recentIgnites = controlledBlaze is not null
+            ? ControlledBlazeIgnitesLocked(player, controlledBlaze, now)?.Count ?? 0 : 0;
         double more = ConditionalSupportMore(skill, attack, target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
             FlaskRecovery.LowLife(target.Life, target.MaxLife), fullLife,
             Lifetap.ActiveAt(player, now), target.Poisons.Stacks(now), powerCharges: StandardChargeCount(player, ChargeType.Power),

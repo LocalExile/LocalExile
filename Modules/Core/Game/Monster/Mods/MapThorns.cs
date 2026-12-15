@@ -82,11 +82,12 @@ public static partial class Game
                     : Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct);
             double taken = Math.Max(0, 1 + (typedReflect + (double)effects[Stat.ReflectDamageTakenPlusPct]
                 + Owner(Stat.MinionsReflectedDamageTakenPlusPct) + Owner(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)) / 100d);
-            double reflectable = Math.Max(0, 1 - (Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
-                + Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
+            double prevented = (double)Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
                 + Owner(phys ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
                     : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
-                + (double)Skill(Stat.MinusPctOfYourDamageCannotBeReflected)) / 100d);
+                - Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
+                - Skill(Stat.MinusPctOfYourDamageCannotBeReflected);
+            double reflectable = Math.Max(0, 1 - prevented / 100d);
             double mitigated = basis;
             if (phys)
             {

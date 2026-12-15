@@ -44,7 +44,7 @@ public sealed class TimelessJewelEngine
     /// returned stats are additions.</summary>
     public AlternateNode? Alternate(PassiveTree.Node node, TimelessSpec spec, uint graphId)
     {
-        if (_data is not { } data || !Eligible(node)) return null;
+        if (_data is not { } data || !CanConquer(node)) return null;
         int type = Type(node);
         if (!data.Versions.TryGetValue(spec.TreeVersion, out var version)) return null;
 
@@ -68,7 +68,7 @@ public sealed class TimelessJewelEngine
             : Augment(data, node, spec, graphId, version, type);
     }
 
-    static bool Eligible(PassiveTree.Node node) =>
+    internal static bool CanConquer(PassiveTree.Node node) =>
         !node.IsJewelSocket && !node.IsAscendancy && !node.IsMastery && !node.IsProxy && !node.IsExpansion
         && !node.IsStart && node.Stats.Count > 0;
 

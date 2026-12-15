@@ -59,7 +59,8 @@ static partial class LegionMonolith
         bool BattleOutSent = false, uint[]? ReleasedIds = null, byte RuleStage = 0, byte RuleStep = 0,
         bool RuleActivated = false, ushort[]? Environments = null,
         bool AlertMode = false, int AlertGauge = 0, int AlertMax = 1000, bool MultipleBreakout = false,
-        int ChestSpreadChancePct = 0, int LifePerRewardPct = 0, int SextantLifePct = 0, int SergeantRarityPct = 0);
+        int ChestSpreadChancePct = 0, int LifePerRewardPct = 0, int SextantLifePct = 0, int SergeantRarityPct = 0,
+        bool AllReleased = false);
 
     /// <summary>The instance's encounter. Fields change under the object's lock.</summary>
     sealed class Encounter(Saved saved)
@@ -134,11 +135,14 @@ static partial class LegionMonolith
         public int ChestSpreadChancePct = saved.ChestSpreadChancePct;
         /// <summary>Logistical Support (+50% more life per reward), sextant life multiplier, and Sergeant bonus IIR.</summary>
         public int LifePerRewardPct = saved.LifePerRewardPct, SextantLifePct = saved.SextantLifePct, SergeantRarityPct = saved.SergeantRarityPct;
+        /// <summary>Every non-chest Legion monster of this monolith was broken out before the army was released.</summary>
+        public bool AllReleased = saved.AllReleased;
         /// <summary>Latest saved snapshot updated under this encounter's lock so Keep never locks another encounter.</summary>
         public Saved Snapshot { get; private set; } = saved;
         public Saved ToSaved() => new(Id, X, Y, Level, (int)Phase, ChargeEnd, EndsAt, Pulse, Rotation, Z, Plan, Army is { } a ? [.. a] : null, Boxes, PulseScale, FrozenDamageTakenPct,
             FlashLight, GeneralId, StageAt, ClearedAt, BattleOutSent, ReleasedIds, RuleStage, RuleStep, RuleActivated, Environments,
-            AlertMode, AlertGauge, AlertMax, MultipleBreakout, ChestSpreadChancePct, LifePerRewardPct, SextantLifePct, SergeantRarityPct);
+            AlertMode, AlertGauge, AlertMax, MultipleBreakout, ChestSpreadChancePct, LifePerRewardPct, SextantLifePct, SergeantRarityPct,
+            AllReleased);
         public void Commit() { Snapshot = ToSaved(); Dirty = false; }
     }
 
@@ -214,6 +218,8 @@ static partial class LegionMonolith
         GameEvents.Drops.Add(id, drop => LegionRewards.Drops(drop));
         GameEvents.MonsterKilled.Add(id, LegionRewards.Killed);
         GameEvents.AreaPopulated.Add(id, area => Place(module, area));
+        GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteLegions && AllReleased(module, player));
         GameEvents.EnterMessages.Add(id, player => EnterMessages(module, player));
         GameEvents.PlayerEntered.Add(id, player => Enter(module, player));
         GameEvents.PlayerLeaving.Add(id, (player, _) => LegionStasis.KeepFighters(player));
@@ -270,6 +276,16 @@ static partial class LegionMonolith
             }
         }
         return restored;
+    }
+
+    static bool AllReleased(IModuleContext module, Player player)
+    {
+        var all = AllOf(module, player);
+        if (all.Length == 0) return false;
+        foreach (var e in all)
+            lock (e)
+                if (!e.AllReleased) return false;
+        return true;
     }
 
     /// <summary>Coalesce interval (seconds) for persisting hot per-monster breakout/reveal changes to ContentState.</summary>
@@ -929,7 +945,7 @@ static partial class LegionMonolith
         var brokenChests = new List<(LegionStasis.Member Member, int X, int Y)>();
         var wokenIds = new List<uint>();
         double now = global::Game.AreaTime(player);
-        int brokenCount = 0;
+        int brokenCount = 0, monsterCount = 0, brokenMonsters = 0;
         bool generalFought = false;
         foreach (var m in army)
         {
@@ -940,6 +956,11 @@ static partial class LegionMonolith
             monster.EntranceGrace = true;
             Holds.Remove(monster);
             if (broken) brokenCount++;
+            if (!m.Chest)
+            {
+                monsterCount++;
+                if (broken) brokenMonsters++;
+            }
             if (broken && m.Chest)
             {
                 var (cx, cy) = monster.Walk.Position(now);
@@ -959,6 +980,11 @@ static partial class LegionMonolith
             else if (m.Tier == 3 && !m.Chest) flee.Add(m);
             else remove.Add(m);
             if (m.Revealed && !broken) ended.Add(m);   // still frozen: the action ends (state 5: speed restored, props gone)
+        }
+        lock (e)
+        {
+            e.AllReleased = monsterCount > 0 && brokenMonsters == monsterCount;
+            Keep(player, e);
         }
         LegionStasis.FlushFighters(player);
         // The action's end (R10: state 5), before the members that are removed go; a hidden one needs none.

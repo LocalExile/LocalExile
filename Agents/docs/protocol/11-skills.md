@@ -3128,7 +3128,7 @@ hostiles' power; which code consumes the list was not traced, so the server's re
   It is neither an attack nor a spell: no block or evasion, and its base critical strike chance is 0% before flat
   added base chance (`CorpseExplosionRolls`; increases, more chance modifiers, double/triple damage and the target's
   critical modifiers apply). On-hit effects run through the shared secondary-explosion pipeline: elemental ailments,
-  poison, blind, curses, marks, exposure, wither, taunt, ignite (`IgniteOnHitLocked`) and stun (`OwnerStun`).
+  poison, blind, curses, exposure, wither, taunt, ignite (`IgniteOnHitLocked`) and stun (`OwnerStun`).
   Kills go through `MonsterKilled`.
   Each consumed corpse gets an effect object with the generic gore burst
   (`Metadata/Effects/Spells/monsters_effects/gore_explode/gore_explosion_no_gibs.ao`) for 2 s; the art the native

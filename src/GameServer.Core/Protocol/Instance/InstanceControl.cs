@@ -63,6 +63,8 @@ public sealed record ControlRequest
     public ushort Area { get; init; }
     public ulong Instance { get; init; }
     public bool New { get; init; }
+    /// <summary>When creating a map instance, limit it to one character at a time.</summary>
+    public bool SinglePlayer { get; init; }
     public uint Seed { get; init; }
     public int Level { get; init; }
     public ushort Portrait { get; init; }
@@ -87,6 +89,8 @@ public sealed record ControlRequest
 
 public sealed record ControlResponse
 {
+    public const string SinglePlayerInstanceFull = "This area allows only one player at a time.";
+
     public bool Ok { get; init; }
     public string? Error { get; init; }
     /// <summary>"exists": whether the queried instance is live and enterable in the caller's league.</summary>

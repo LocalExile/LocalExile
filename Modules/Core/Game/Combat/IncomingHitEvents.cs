@@ -32,13 +32,19 @@ public static partial class Game
 
     static void RollMovementOnHitLocked(Player player)
     {
-        if (player.PlayerLife == 0 || !OnHitMovementRolls.TryGetValue(player, out var state)
-            || state.Epoch != player.IncomingHitEpoch) return;
-        int roll = (int)AreaRng(player).NextInt64(state.Minimum, (long)state.Maximum + 1);
-        if (roll == state.Roll) return;
-        state.Roll = roll;
-        MarkPlayerStats(player, PlayerStatStep.Sources);
-        RecomputePoolsAndSpeed(player);
+        if (player.PlayerLife == 0) return;
+        bool changed = false;
+        if (OnHitMovementRolls.TryGetValue(player, out var state) && state.Epoch == player.IncomingHitEpoch)
+        {
+            int roll = (int)AreaRng(player).NextInt64(state.Minimum, (long)state.Maximum + 1);
+            changed = roll != state.Roll;
+            state.Roll = roll;
+        }
+        if (RollMapMovementOnHit(player) || changed)
+        {
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            RecomputePoolsAndSpeed(player);
+        }
     }
 
     sealed class FragileRegrowth

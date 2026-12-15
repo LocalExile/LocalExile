@@ -487,6 +487,19 @@ public static class SacredGrove
         await SyncPresence(player, area);
     }
 
+    public static bool AllPlotsCompleted(Player player)
+    {
+        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area) || !area.Gate.Wait(0))
+            return false;
+        try
+        {
+            return area.Grove is { MemoryLine: false, ReplacedBy: null, Crops.Count: > 0 } grove
+                && grove.Crops.Any(crop => crop.Phase == Phase.Done)
+                && grove.Crops.All(crop => crop.Phase is Phase.Done or Phase.Withered);
+        }
+        finally { area.Gate.Release(); }
+    }
+
     /// <summary>Shows the grove's objects to a player entering the area (GameEvents.AreaGenerated).</summary>
     public static async Task Enter(Player player)
     {

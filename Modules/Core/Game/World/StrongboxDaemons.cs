@@ -33,8 +33,7 @@ public static partial class MapStrongboxes
     /// <summary>A wave of guards that arrives at <paramref name="AtTicks"/> (UTC ticks).</summary>
     public sealed record Wave(long AtTicks, List<AreaPopulation.Spawn> Spawns);
 
-    /// <summary>The summon skills the guard mods already cover (their <c>summoned_monster_rarity</c> stats, the warbands)
-    /// or that are not guards (the Vaal temple's side-area boss).</summary>
+    /// <summary>The summon skills already covered by the guard mods or by the hazard daemon handler.</summary>
     static readonly HashSet<string> CoveredSummons = new(StringComparer.Ordinal)
     {
         "ChestSummonNormalMonsters", "ChestSummonMagicMonsters", "ChestSummonRareMonsters", "ChestSummonRareMonstersUniqueChest2",
@@ -129,7 +128,11 @@ public static partial class MapStrongboxes
     static int[] SummonPool(Player player, string skill, int? variety, int level, Random random)
     {
         IEnumerable<int> rows;
-        if (variety is int v) rows = [v];
+        if (skill == "ChestSummonVaalSideAreaBoss")
+            rows = ClientTables.TableOrEmpty("WorldAreas")
+                .Where(r => r.Bool("IsVaalArea") && r.Text("Id") is { } id && id.StartsWith("MapSideArea", StringComparison.Ordinal))
+                .SelectMany(r => r.Ints("Bosses_MonsterVarietiesKeys"));
+        else if (variety is int v) rows = [v];
         else if (SummonStandIns.TryGetValue(skill, out var ids) || SummonAliases.TryGetValue(skill, out ids))
             rows = ids.Select(id => Monsters.Find(id)?.Row ?? -1);
         // Ashes of the Condemned's stream: the Tormented Spirits of the area level (TormentSpirits).

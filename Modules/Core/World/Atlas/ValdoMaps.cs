@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -23,9 +24,35 @@ public static class ValdoMaps
     const string AreaKey = "valdo.area", RewardKey = "valdo.reward", FoilKey = "valdo.foil";
     const string VoidModId = "MapSupporterVoidOnDeath";
     const string OublietteNodeId = "ValdoMap";
+    const string LethalStartKey = "Valdo/LethalStart", LethalSafeKey = "Valdo/LethalSafe";
+    // BackendErrors rows 650–655 use one-based ids on the wire.
+    const ushort LethalDeath = 651, LethalQuarterExpired = 652, LethalHalfExpired = 653,
+        LethalThreeQuartersExpired = 654, LethalCompleted = 655, LethalEntrance = 656;
     const int Tier = 17, AreaLevel = 84;
     /// <summary>The map is cleared with at most 1/10 of its monsters alive (90% killed).</summary>
     const int ClearedDivisor = 10;
+    static readonly uint[] EncounterRequirements =
+    [
+        Stat.MapReliquaryMustOpenHeistCaches,
+        Stat.MapReliquaryMustCompleteExpedition,
+        Stat.MapReliquaryMustCompleteUltimatum,
+        Stat.MapReliquaryMustCompleteRituals,
+        Stat.MapReliquaryMustCompleteBlights,
+        Stat.MapReliquaryMustCompleteStrongboxes,
+        Stat.MapReliquaryMustCompleteAbysses,
+        Stat.MapReliquaryMustCompleteUnstableBreaches,
+        Stat.MapReliquaryMustCompleteIncursions,
+        Stat.MapReliquaryMustCompleteLegions,
+    ];
+
+    static bool EncountersCompleted(Player player)
+    {
+        if (MapModsOf(player) is not { } mods) return false;
+        foreach (uint stat in EncounterRequirements)
+            if (mods.Get(stat) > 0 && !GameEvents.SatisfiesMapRewardRequirement(player, stat))
+                return false;
+        return true;
+    }
 
     sealed record Outcome(string MapName, string? AreaId, string Reward, byte Foil, double Weight);
     sealed record AreaRow(ushort Hash16, string Id, string Name);
@@ -71,7 +98,10 @@ public static class ValdoMaps
         GameEvents.MapOpening.Add(owner, Opening);
         GameEvents.ObjectUse.Add(owner, OpenChest);
         GameEvents.CurrencyRefusal.Add(owner, RefuseCurrency);
+        GameEvents.PlayerEntered.Add(owner, player => InValdoMap(player) ? EnterValdoRuin(player) : Task.CompletedTask);
+        GameEvents.HitReceived.Add(owner, ReceiveValdoRuin);
         GameEvents.AreaTick.Add(owner, player => RewardOf(global::Game.MapRunOf(player)) is null ? null : TickClear);
+        GameEvents.AreaTick.Add(owner, LethalTimerBinding);
     }
 
     /// <summary>Valdo Maps cannot be modified with currency items (poewiki, Valdo Map): none is used on one. (Nightmare
@@ -269,15 +299,82 @@ public static class ValdoMaps
         request.Reason = "";
     }
 
+    static Func<Player, double, Task>? LethalTimerBinding(Player player)
+    {
+        if (player.Instance is not { } instance || global::Game.MapRunOf(player) is not { } run || RewardOf(run) is null
+            || run.Mods.Get(Stat.MapLethalAfterXSeconds) is not (> 0 and var seconds)) return null;
+
+        // The world's own clock is shared by everybody and remains attached to the instance on a return visit.
+        string saved = instance.ContentState.GetOrAdd(LethalStartKey, _ => AreaTime(player).ToString("R", CultureInfo.InvariantCulture));
+        if (!double.TryParse(saved, NumberStyles.Float, CultureInfo.InvariantCulture, out double startedAt))
+            startedAt = AreaTime(player);
+
+        int announced = -1;
+        bool safe = false;
+        return async (member, _) =>
+        {
+            if (safe || !ReferenceEquals(member.Instance, instance) || member.Closed || member.LeavingArea) return;
+            if (instance.ContentState.ContainsKey(LethalSafeKey))
+            {
+                safe = true;
+                if (announced >= 0) await SendLethalMessage(member, LethalCompleted);
+                return;
+            }
+
+            double elapsed = Math.Max(0, AreaTime(member) - startedAt);
+            if (elapsed >= seconds)
+            {
+                await KillAfterLethalTimer(member);
+                return;
+            }
+
+            int stage = (int)(elapsed * 4 / seconds);
+            if (stage <= announced) return;
+            announced = stage;
+            ushort message = stage switch
+            {
+                1 => LethalQuarterExpired,
+                2 => LethalHalfExpired,
+                3 => LethalThreeQuartersExpired,
+                _ => LethalEntrance,
+            };
+            await SendLethalMessage(member, message);
+        };
+    }
+
+    static Task SendLethalMessage(Player player, ushort message) =>
+        Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError, message),
+            $"0x0018 Valdo lethal timer message {message}");
+
+    static async Task KillAfterLethalTimer(Player player)
+    {
+        int epoch;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+            epoch = player.IncomingHitEpoch;
+            player.PlayerLife = 0;
+            player.EnergyShield.Empty();
+        }
+        await SendLethalMessage(player, LethalDeath);
+        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, 0, player.PlayerReservedLife),
+            "0x02bc player life 0 (Valdo lethal timer)");
+        await SendPlayerEnergyShield(player);
+        await PlayerDiedAtEpoch(player, "Valdo map became lethal", epoch);
+    }
+
     // ---- Clearing the map -----------------------------------------------------------------------------------------------
 
     static async Task TickClear(Player player, double _)
     {
         if (player.Instance is not { } instance || global::Game.MapRunOf(player) is not { } run || RewardOf(run) is not { } reward)
             return;
+        if (ValdoRuinFailed(player)) return;
         var state = Clears.GetValue(instance, _ => new ClearState());
         double now = AreaTime(player);
-        int living = LivingMonstersLocked(player);
+        int living = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
+            .Count(m => MonsterLiving(m) && !IsValdoMapHazard(m.Variety?.Row))
+            + HeldBackLocked(player).Count(m => !IsValdoMapHazard(m.Variety));
         int peak;
         // Every player of the instance ticks: one check a second, and the reward once.
         lock (state)
@@ -286,17 +383,18 @@ public static class ValdoMaps
             state.NextCheck = now + 1;
             peak = state.Peak = Math.Max(state.Peak, living);
         }
-        if (peak == 0) return;
+        if (peak == 0 || global::Game.HasPendingMapBossDuplicate(instance) || !EncountersCompleted(player)) return;
         // Rares and uniques must all be dead: those the area still holds back (far, not yet created) count as alive.
         bool eliteLeft = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
-                .Any(m => MonsterLiving(m) && m.Rarity >= MonsterRarity.Rare)
-            || HeldBackLocked(player).Any(m => m.Rarity >= MonsterRarity.Rare);
+                .Any(m => MonsterLiving(m) && !IsValdoMapHazard(m.Variety?.Row) && m.Rarity >= MonsterRarity.Rare)
+            || HeldBackLocked(player).Any(m => !IsValdoMapHazard(m.Variety) && m.Rarity >= MonsterRarity.Rare);
         // At least 90% dead: at most a tenth of the most ever alive still living (integers: exactly 90% counts).
         if (eliteLeft || (long)living * ClearedDivisor > peak) return;
         lock (state)
         {
             if (state.Rewarded) return;
             state.Rewarded = true;
+            if (run.Mods.Get(Stat.MapLethalAfterXSeconds) > 0) instance.ContentState[LethalSafeKey] = "1";
         }
         await Reward(player, run, reward);
     }
@@ -376,17 +474,19 @@ public static class ValdoMaps
     static async Task<bool> OpenChest(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (player.Instance is not { } instance || !Chests.TryGetValue(instance, out var chest) || use.TargetId != chest.Id) return false;
-        if (chest.Opened) return true;
+        if (chest.Opened || !EncountersCompleted(player)) return true;
         if (!TryBeginObjectWalk(player, requestedAt, chest.X, chest.Y, ChestReach, out var walk)) return true;
+        if (ValdoRuinFailed(player)) return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (chest.X, chest.Y), ChestReach))
             return true;
+        if (ValdoRuinFailed(player)) return true;
         uint oldId;
         lock (chest)
         {
-            if (chest.Opened) return true;
+            if (chest.Opened || !EncountersCompleted(player)) return true;
             chest.Opened = true;
             // A Chest has no update reader: the opened one is a new object (CampaignChests.Open).
             oldId = chest.Id;
@@ -412,6 +512,7 @@ public static class ValdoMaps
 
     static async Task DropReward(Player player, ChestState chest)
     {
+        if (ValdoRuinFailed(player)) return;
         var peers = InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance) && !c.Closed && !c.LeavingArea).ToList();
         if (FoilRewards.Create(player, chest.Reward, AreaRng(player)) is not { } unique)
         {
@@ -421,7 +522,12 @@ public static class ValdoMaps
         }
         var at = player.Layout.Near((chest.X + 1, chest.Y + 1));
         var ground = new WorldItemObject(at.X, at.Y, unique with { RelicStyle = chest.Foil });
-        uint id = player.Instance.Ground.Add(ground, player);
+        uint id;
+        using (ProjectileMutation(player))
+        {
+            if (ValdoRuinFailed(player)) return;
+            id = player.Instance.Ground.Add(ground, player);
+        }
         await SendGroundItem(player, id, ground, $"Valdo Map reward {chest.Reward} (foil {chest.Foil})", justDropped: true);
         Console.WriteLine($"[valdo] {player.Connection.Remote} Singular Reliquary opened: {chest.Reward} (foil {chest.Foil}) at ({at.X}, {at.Y})");
     }

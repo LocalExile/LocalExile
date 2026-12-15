@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 using static Program;
 
@@ -929,6 +931,48 @@ public static class EldritchAltars
             [.. ctx.BossDownsides.Select(m => m.ToHudMod())]);
 
     // ---- Live Gameplay Hooks (Player Stats, Incoming Damage, Drops) ----
+
+    static readonly ConditionalWeakTable<Player, double[]> HitGroundCooldowns = new();
+
+    internal static void DropGroundOnPlayerHit(Player player, uint attackerId, SpawnedMonster attacker, double now)
+    {
+        if (!attacker.Hostile || EldritchInfluence.ContextOf(player) is not { } context || context.AltarsActivated == 0) return;
+        int chilled, shocked, burning;
+        lock (context.Gate)
+        {
+            chilled = context.ActivePlayerStats.GetValueOrDefault(Stat.EnemiesHittingYouDropChilledGroundPct);
+            shocked = context.ActivePlayerStats.GetValueOrDefault(Stat.EnemiesHittingYouDropShockedGroundPct);
+            burning = context.ActivePlayerStats.GetValueOrDefault(Stat.EnemiesHittingYouDropBurningGroundPct);
+        }
+        if (chilled <= 0 && shocked <= 0 && burning <= 0) return;
+
+        var cooldowns = HitGroundCooldowns.GetValue(player, static _ => new double[3]);
+        TryDrop(0, chilled, "Ice", Stat.ActionSpeedMinusPctFromChill, 10);
+        TryDrop(1, shocked, "Lightning", Stat.BaseDamageTakenPlusPctFromShock, 15);
+        if (burning > 0)
+        {
+            // The chance stat does not specify fire damage. Use the attacker's base damage for the ground's DPS.
+            int damagePerMinute = (int)(60 * Math.Clamp(attacker.Attack?.Damage.MaxTotal ?? 1, 1, int.MaxValue / 60));
+            TryDrop(2, burning, "Fire", Stat.BaseFireDamageTakenPerMinute, damagePerMinute);
+        }
+
+        void TryDrop(int index, int chance, string type, uint stat, int value)
+        {
+            if (chance <= 0 || now < cooldowns[index]
+                || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)
+                || global::Game.GroundKindOf(type) is not { ArtCells: > 0 } ground) return;
+            cooldowns[index] = now + 2.0;
+            var at = attacker.Walk.Position(now);
+            // The hit identifies the dropping enemy and its position before the shared ground object is admitted.
+            // Use the three-second lifetime of the corresponding altar death-ground effects.
+            player.Area.Defer(area =>
+            {
+                if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
+                    _ = global::Game.PlaceHostileGround(player, attackerId, ground,
+                        new Dictionary<uint, int> { [stat] = value }, at, ground.ArtCells, 3.0);
+            });
+        }
+    }
 
     /// <summary>Applies active Player Eldritch Altar downside stats to the character's stat sheet in that map.</summary>
     public static void ApplyPlayerStats(StatSheet sheet)

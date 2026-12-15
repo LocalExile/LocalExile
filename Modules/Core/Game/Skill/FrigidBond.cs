@@ -46,7 +46,8 @@ public static partial class Game
             if (dps > 0)
             {
                 var damage = FrigidBondDamage.GetOrCreateValue(monster);
-                damage.SetExpiryRate(time, monster.RecipientDebuffRate);
+                if (damage.ExpiryRate != monster.RecipientDebuffRate)
+                    damage.SetExpiryRate(time, monster.RecipientDebuffRate);
                 damage.Renew(time, dps, seconds, source);
                 FrigidBondTargets.GetOrCreateValue(player.Area).Add(id);
             }
@@ -63,16 +64,24 @@ public static partial class Game
         }
     }
 
+    static void RetimeFrigidBondDamage(SpawnedMonster monster, double now, double rate)
+    {
+        if (FrigidBondDamage.TryGetValue(monster, out var damage))
+            damage.SetExpiryRate(now, rate);
+    }
+
     static double ColdSpellDamageOverTime(IReadOnlyDictionary<uint, int> skill, Func<uint, int> get)
     {
         double basis = skill.GetValueOrDefault(Stat.BaseColdDamageToDealPerMinute) / 60d;
         if (basis <= 0 || DamageStats.Prohibited(DamageType.Cold, get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct) + get(Stat.ElementalDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct) + get(Stat.AreaDamagePlusPct)
+            + get(Stat.DamageOverTimePlusPctWithSpells)
             + (get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(get) : 0);
         double more = WintertideDotSupportMore.Aggregate(1.0, (factor, name) =>
             factor * Math.Max(0, 1 + BrandStat(skill, name) / 100d));
-        double dotMultiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
+        double dotMultiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)
+            + get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
         return basis * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
             * Game.SupportedDotMore(DamageType.Cold, get, lifetap: false);

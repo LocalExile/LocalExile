@@ -76,12 +76,12 @@ public static partial class Game
                 void Hit((int X, int Y) centre, int radius, double more = 1,
                     Func<uint, (int X, int Y), bool>? targetFilter = null, bool centred = false,
                     int extraShockChance = 0, double burstMore = 1, CascadeBurst cascadeBurst = CascadeBurst.None,
-                    long baseChaos = 0, bool nearbyOnly = false) =>
+                    long baseChaos = 0, bool nearbyOnly = false, double decayMore = 1) =>
                     Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centred ? centre : from, centre, immediate: true, sequence: sequence,
                         repeat: repeat, damageMore: damageMore * more, radiusOverride: radius, criticalRoll: critical,
                         sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget, targetFilter: targetFilter,
                         hitAndAilmentMore: beidatMore * burstMore, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
-                        baseChaos: baseChaos, nearbyOnly: nearbyOnly));
+                        baseChaos: baseChaos, nearbyOnly: nearbyOnly, decayMore: decayMore));
 
                 if (IsPurifyingFlame(effect))
                 {
@@ -202,7 +202,8 @@ public static partial class Game
                 else if (effect is not null && GlacialCascadeEffect(effect))
                     ScheduleGlacialCascade(effect, from, aim, source.Stats, caster,
                         () => SkillRadius(Player, source.Stats, spell: true, gem.Effect), CurrentSource,
-                        pulse => Hit(pulse.Centre, pulse.Radius, burstMore: pulse.DamageMore, cascadeBurst: pulse.Burst));
+                        pulse => Hit(pulse.Centre, pulse.Radius, burstMore: pulse.DamageMore, cascadeBurst: pulse.Burst,
+                            decayMore: pulse.DamageMore));
                 else if (effect == StormCascadeEffect)
                     ScheduleStormCascade(from, aim, Math.Clamp(Own(Stat.UpheavalNumberOfSpikes), 0, 32), Radius(12),
                         CurrentSource, (centre, radius) => Hit(centre, radius, centred: true));

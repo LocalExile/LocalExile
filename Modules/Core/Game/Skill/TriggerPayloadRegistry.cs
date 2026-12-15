@@ -544,16 +544,8 @@ public static partial class Game
     {
         if (TriggerSourceFamilyOfGem(gem) is { } family)
             return TriggerPayloadExecutable(player, skillId, gem, family);
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Spell)) return true;
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Automation)) return true;
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Autoexertion)) return true;
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.ManaforgedAttack)) return true;
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.MaloneyAttack)) return true;
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.SnipeAttack)) return true;
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.WarcryItem)) return true;
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Hextouch)) return true;
-        if (TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.MarkOnHit)) return true;
-        return TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.ItemGrant);
+        return TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.Spell)
+            || TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.ItemGrant);
     }
 
     internal static string? TriggerPayloadExclusionReason(Player player, ushort skillId, SupportedGem gem)

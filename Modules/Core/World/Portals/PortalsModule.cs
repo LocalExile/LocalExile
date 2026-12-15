@@ -53,6 +53,18 @@ public sealed class PortalsModule : IModule
             kind == InstanceTransfer.TransitionTownPortal ? TownPortalSpot(player) : null);
         // A portal does not outlive its owner (ForgetPortals).
         GameEvents.CharacterAtRest.Add(module.Manifest.Id, ForgetPortals);
+        foreach (var run in MapDevice.ActivePortalTimers()) _ = RunMapPortalTimer(run, module);
+        GameEvents.ClientReady.Add(module.Manifest.Id, player =>
+        {
+            if (MapDevice.ForInstance(player) is { PortalExpirySeconds: > 0 } run
+                && MapDevice.StartPortalTimer(run, Environment.TickCount64) is { } timed)
+                _ = RunMapPortalTimer(timed, module);
+            return Task.CompletedTask;
+        });
+        GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) =>
+            MapDevice.ForInstance(player) is { PortalsCloseOnDeath: true } run
+                ? ExpireMapPortals(run, onDeath: true)
+                : Task.CompletedTask);
         GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>
         {
             if (PlayerInventories.Row(place.InventoryId) != PlayerInventories.MapDevice)

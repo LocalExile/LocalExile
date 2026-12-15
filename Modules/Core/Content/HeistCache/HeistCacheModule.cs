@@ -19,6 +19,8 @@ public sealed class HeistCacheModule : IModule
         module.Lifetime.Own(new Cleanup(_encounter.Clear));
         GameEvents.AreaPopulated.Add(id, area => _encounter.OnAreaPopulated(area));
         GameEvents.PlayerEntered.Add(id, player => _encounter.OnPlayerEntered(player));
+        GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustOpenHeistCaches && _encounter.AllOpened(player));
         GameEvents.ObjectUse.Add(id, (player, use, at) => _encounter.OnUse(player, use, at));
     }
 

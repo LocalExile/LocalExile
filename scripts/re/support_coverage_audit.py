@@ -114,7 +114,6 @@ BEHAVIOURAL_GAPS = {
     "support_rupture_bleeding_time_passed_+%_final": ("ailments/DoT", "Rupture bleed-speed time-passed stat"),
     "local_gem_experience_gain_+%": ("gems", "quality-granted gem experience gain (Empower/Enhance/Enlighten/Eclipse) has no consumer"),
     "triggered_skill_damage_+%": ("trigger", "quality-granted Cast while Channelling Triggered skill damage has no consumer"),
-    "minion_critical_strike_chance_+%": ("minion", "quality-granted Fresh Meat/Exemplar minion critical strike chance has no consumer"),
     "fishing_line_strength_+%": ("gems", "quality-granted Ward/Edify/Magnetism/HarrowingThrong fishing line strength has no consumer"),
 }
 
@@ -123,6 +122,10 @@ DYNAMIC_CONSUMERS = {
     "energy_shield_leech_from_any_damage_permyriad": (
         "Modules/Core/Game/Combat/Resources/LeechSources.cs",
         "PoolStats.Any",
+    ),
+    "minion_critical_strike_chance_+%": (
+        "Modules/Core/Game/Monster/GolemSkills.cs",
+        "GolemModifiers",
     ),
 }
 

@@ -837,6 +837,7 @@ public static partial class Game
                     prehit = prehit with { Ignite = RepeatAilment(prehit.Ignite, igniteMore) };
                 double contactAt = AreaTime(player);
                 if (m.Effects[Stat.BaseCannotBeDamaged] > 0
+                    || MapPlayerRadiusBlocksDamage(player, m, ProjectileWorldTime(player))
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
                     || MonsterProximityShieldBlocksLocked(player, m, null))
                     return true;
@@ -1237,15 +1238,10 @@ public static partial class Game
         NoteIgniteArt(player, skillId);
         var settings = IgniteWithTargetCondition(SupportedAilmentRowsFrom(inputs, hand, additionalIncreased),
             inputs, hand, get, additionalIncreased, player);
-        int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
-        if (per > 0)
-        {
-            int cap = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum);
-            int recent = RecentlyIgnitedCount(player, ProjectileWorldTime(player));
-            settings = settings.ScaleDamage(ControlledBlazeIgniteFactor(per, cap, recent));
-        }
+        var skill = SupportedSkill(player, skillId);
         return WithOverheat(player, skillId,
-            WithIgniteSpread(settings, playerStats, SupportedSkill(player, skillId).Stats, spell: false, hand));
+            WithIgniteSpread(WithControlledBlazeIgnite(settings, get, skillId, skill.Effect),
+                playerStats, skill.Stats, spell: false, hand));
     }
 
     static MonsterIgnites.Settings SupportedHandBleed(Player player, ushort skillId, bool spell, string hand,
@@ -4582,7 +4578,8 @@ public static partial class Game
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
         // EncounterStats, whether it was there when the shrine spawned or walked in later) takes no hit at all, so every
         // path through this funnel leaves its life alone.
-        if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return null;
+        double hitNow = ProjectileWorldTime(player);
+        if (m.Effects[Stat.BaseCannotBeDamaged] > 0 || MapPlayerRadiusBlocksDamage(player, m, hitNow)) return null;
         bool dot = damageOverTimeType is not null;
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         // Damage over time bypasses hit-only guards (proximity shield, hit avoidance, Somatic Shell, monster Ward).
@@ -4590,7 +4587,6 @@ public static partial class Game
             || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
         if (!dot && !hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
-        double hitNow = ProjectileWorldTime(player);
         if (!dot && !reflected && hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
         {
             QueueMonsterThornsLocked(player, m, AreaTime(player));

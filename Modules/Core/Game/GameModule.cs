@@ -37,6 +37,11 @@ public sealed class GameModule : IModule, IDisposable
     internal static void RegisterRadiantFaithAndCosmeticEvents(string id)
     {
         GameEvents.PoolSources.Add(id, Rules.RadiantFaithPoolSources);
+        // The arena barriers a fight gave a player go when the player leaves (ArenaBarriers); the Moment of Reverence's
+        // standing walls are given to every player there, the fight over or not.
+        GameEvents.PlayerLeaving.Add(id, ArenaBarriers.Leaving);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(MemoryScene.Reverence.Area, ArenaBarriers.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(MemoryScene.Reverence.UberArea, ArenaBarriers.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => { Rules.RadiantFaithTick(player, Rules.AreaTime(player)); return Task.CompletedTask; }));
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.RadiantFaithLeaving(player); return Task.CompletedTask; });
         GameEvents.GroundItemAllocating.Add(id, Rules.AllocateDrop);
@@ -111,6 +116,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadWornGrantedSkillsData();
         Rules.LoadPhasingData();
         Rules.LoadAlchemistsGeniusData();
+        Rules.LoadUniqueFlaskBuffData();
         // The Heist rogue allies carry SectorEvents, which the client's create reads nothing for; the other types that
         // carry it (Kirac, the Sanctum NPC, Expedition, pirates, Delve) stay uncreatable.
         MonsterObject.AllowExtraFor("SectorEvents", "Metadata/Monsters/LeagueHeist/NPCAllies/NPCAlliesBase");
@@ -199,10 +205,12 @@ public sealed class GameModule : IModule, IDisposable
         LoadData();
         module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
         module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
+        module.Lifetime.Own(ArenaBarriers.CleanupOnUnload());
         module.Lifetime.Own(Rules.CleanupMonsterRulesOnUnload());
         module.Lifetime.Own(Rules.CleanupGrantedSkillAurasOnUnload());
         module.Lifetime.Own(Rules.CleanupTimedBuffsOnUnload());
         module.Lifetime.Own(Rules.RegisterBuffRoutine("BloodRage", Rules.StartBloodRage));
+        GameHooks.AreaPackDensity.Add(module.Manifest.Id, CapturedPackDensity.Apply);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.ReportPassiveRecovery);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, global::Game.RaiseAreaMadeRules);
@@ -239,6 +247,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.DerivedStats.Add(module.Manifest.Id, Rules.WithAddedDamageTypeReplacement);
         module.Lifetime.Own(Rules.InstallAddedDamageReplacement());
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(global::Sirus.Area, global::Sirus.Tick));
+        GameEvents.AreaTick.Add(module.Manifest.Id, global::Sirus.MapStormWork);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickMapRunBoss(player)));
@@ -288,6 +297,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(MapAmbushes.CleanupOnUnload());
         module.Lifetime.Own(MapEnemyAuras.CleanupOnUnload());
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
+        Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
         GameEvents.AreaTick.Add(module.Manifest.Id, Rules.MapMavenFollower.ForArea);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => Rules.MapMavenFollower.Leaving(player));
@@ -306,6 +316,8 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.RegisterDeliriumPauseSource(MapStrongboxes.DeliriumPaused));
         module.Lifetime.Own(Rules.RegisterDeliriumPauseSource(MapEssences.DeliriumPaused));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, MapStrongboxes.Enter);
+        GameEvents.MapRewardRequirement.Add(module.Manifest.Id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteStrongboxes && MapStrongboxes.AllOpened(player));
         GameEvents.ObjectUse.Add(module.Manifest.Id, MapStrongboxes.Use);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => MapStrongboxes.Tick(player)));
         GameEvents.ChestsOpened.Add(module.Manifest.Id, MapStrongboxes.OpenNear);
@@ -376,6 +388,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, _) => { MapBeyond.Leave(conn); return Task.CompletedTask; });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, MapBeyond.PlayerStats);
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapBeyond.Describe);
+        GameEvents.AreaTick.Add(module.Manifest.Id, global::Game.MapHexfieldBinding);
+        GameEvents.AreaTick.Add(module.Manifest.Id, global::Game.CreepingAgonyBinding);
+        GameEvents.PlayerHitMonster.Add(module.Manifest.Id, global::Game.ApplyPlayerPunishmentOnHit);
         module.Lifetime.Own(IncomingResourceDefences.HandOverFinalTaken([MapBeyond.BossLessDamageStat, Stat.SoulLinkGrantsDamageTakenPlusPctFinal,
             Stat.DamageTakenPlusPctIfNotHitRecentlyFinal, Stat.DamageTakenPlusPctFinalIfYouHaveAnActiveTotemFromAbyssBloodline,
             RageStats.PainshedTakenFinal]));
@@ -582,6 +597,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::ShaperNexus.Area, global::ShaperNexus.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::ShaperNexus.AtlasArea, global::ShaperNexus.Tick));
         GameEvents.MonsterKilled.Add(id, global::OlmecsSanctum.OnMonsterKilled);
+        GameEvents.Kill.Add(id, global::OlmecsSanctum.OnIndirectKilled);
         GameEvents.PlayerLeaving.Add(id, (player, _) => { global::Game.EndTimedSkillBuffs(player); return Task.CompletedTask; });
         module.Lifetime.Own(new global::Game.TimedSkillBuffCleanup());
         GameEvents.SkillCastAt.Add(id, Rules.CastZoneSpell);
