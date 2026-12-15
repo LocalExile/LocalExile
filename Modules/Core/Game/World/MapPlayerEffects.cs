@@ -19,6 +19,12 @@ public static partial class Game
             stats[playerStat] = ActorScale.Saturate((long)stats.GetValueOrDefault(playerStat) + value);
         }
         Add(Stat.BaseMovementVelocityPlusPct, map.Get(Stat.MapPlayerMovementVelocityPlusPct));
+        Add(Stat.BaseMovementVelocityPlusPct, map.Get(Stat.MapPlayersMovementSpeedPlusPct));
+        Add(Stat.ActionSpeedPlusPctWhileChilled, map.Get(Stat.MapPlayersActionSpeedPlusPctWhileChilled));
+        Add(Stat.FlaskRecoveryIsInstant, map.Get(Stat.MapPlayerFlaskRecoveryIsInstant));
+        Add(Stat.Gain1RareMonsterModsOnKillFor20SecondsPct, map.Get(Stat.MapPlayersGain1RareMonsterModsOnKillFor20SecondsPct));
+        Add(Stat.LifeRegenerationRatePerMinutePctPer25RampageStacks, map.Get(Stat.MapPlayerLifeRegenerationRatePerMinutePctPer25RampageStacks));
+        Add(Stat.DamageTakenPlusPctWhileRampaging, map.Get(Stat.MapPlayerDamageTakenPlusPctWhileRampaging));
         if (map.Get(Stat.MapSupporterPlayersRandomMovementVelocityPlusPctFinalWhenHit) > 0 && player.Instance is { } instance)
             Add(Stat.MovementVelocityPlusPctFinalFromSupporterMapMod, RolledMapMovement(instance, MapMovementKey(player)));
         Add(Stat.DebuffTimePassedPlusPct, map.Get(Stat.MapDebuffTimePassedPlusPct));

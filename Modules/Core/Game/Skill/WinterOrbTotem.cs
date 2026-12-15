@@ -29,6 +29,8 @@ static partial class Game
         range = Math.Min(range, SystemSettings.Default.ProjectileMaximumRangeCells);
         var target = PickSpellTotemTarget(player, totem, range, now, preferSight: true);
         if (TotemCastSeconds(player, totem, now) is not double castSeconds) return;
+        if (target.Monster is not null && !WinterOrbTerrainClear(player, ProjectilesFor(player), totem.At, target.Pos))
+            target = default;
         if (target.Monster is null && !WinterOrbTotems.TryGetValue(totem, out _)) return;
 
         var orb = WinterOrbTotems.GetValue(totem, static _ => new());
@@ -55,7 +57,7 @@ static partial class Game
             }
             else if (now >= orb.NextStageAt)
             {
-                int stages = Math.Min(orb.Stages + 1, WinterOrbMaxStages(own));
+                int stages = Math.Min(orb.Stages + 1, WinterOrbMaxStages(own, CharacterPlayerStats(player)));
                 changed = stages != orb.Stages;
                 orb.Stages = stages;
                 orb.NextStageAt = now + castSeconds;
@@ -65,7 +67,7 @@ static partial class Game
                 double interval = WinterOrbFireSeconds(own, castSeconds, orb.Stages, channelling: true);
                 do orb.NextFireAt += interval; while (orb.NextFireAt <= now);
                 var session = ProjectilesFor(player);
-                session.ReleaseWinterOrbTotemVolley(totem, supported, target.Pos, channel.Sequence);
+                session.ReleaseWinterOrbTotemVolley(totem, supported, target.Pos, channel.Sequence, orb.Stages);
             }
             totem.NextCast = Math.Min(orb.NextStageAt, orb.NextFireAt);
         }
@@ -108,18 +110,20 @@ static partial class Game
     public sealed partial class ProjectileSession
     {
         internal void ReleaseWinterOrbTotemVolley(TotemState.Totem totem, SupportedGem spell,
-            (int X, int Y) anchor, ushort sequence)
+            (int X, int Y) anchor, ushort sequence, int stages)
         {
             if (!Active) return;
             var caster = TotemCasterStats(CharacterPlayerStats(Player));
             var from = totem.At;
             var own = spell.Stats;
             float speed = WinterOrbProjectileSpeed(spell.Effect, caster, own);
-            int radius = SkillRadius(Player, SkillArea.BaseRadius(SkillsFor(Player).EffectId(spell.Effect),
-                own.GetValueOrDefault), own, spell: true, spell.Effect, caster);
+            int radius = WinterOrbVolleyRadius(Player, spell.Effect, own, caster, stages)
+                ?? SkillRadius(Player, SkillArea.BaseRadius(SkillsFor(Player).EffectId(spell.Effect),
+                    own.GetValueOrDefault), own, spell: true, spell.Effect, caster);
             var critical = CaptureSkillCriticalRoll(Player, totem.SkillId);
-            foreach (var at in WinterOrbVolleyLandings(from, anchor, caster, own))
+            foreach (var landing in WinterOrbVolleyLandings(from, anchor, caster, own))
             {
+                var at = WinterOrbTerrainStop(Player, this, from, landing);
                 double seconds = WinterOrbFlightSeconds(speed, from, at);
                 uint id = Player.TakeObjectId();
                 Player.TrackProjectileObject(id);
@@ -140,8 +144,9 @@ static partial class Game
                     if (!SpellTotemCurrent(Player, totem)) return;
                     Effect(at.X, at.Y, WinterOrbImpactArt, ProjectileRuntime.Time(WinterOrbImpactMilliseconds / 1000d));
                     TotemNovaLocked(Player, this, totem, at, radius, sequence, sharedCritical: critical, capturedGem: spell,
-                        targetFilter: (targetId, _) => Player.Area.Monsters.TryGetValue(targetId, out var monster)
-                            && SpellTotemTargetable(Player, targetId, monster));
+                        targetFilter: (targetId, targetAt) => Player.Area.Monsters.TryGetValue(targetId, out var monster)
+                            && SpellTotemTargetable(Player, targetId, monster)
+                            && WinterOrbTerrainClear(Player, this, at, targetAt));
                 });
             }
         }

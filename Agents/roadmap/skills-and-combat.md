@@ -12,6 +12,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Check Rampage and Fortification across party area transfers. Compare each player's private quest objects
+  when another party member disconnects and rejoins during a timed buff.
+
 - Compare parallel volley firing points and extra Rain of Arrows waves in a rendered client. Check Devouring Totem
   with two corpses when only one resource is missing.
 
@@ -195,6 +198,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Done when:** damage numbers match the character panel and the monsters' levels.
 
 ### Elemental ailment extensions
+
+- Check minion ailment durations in the client as overlapping timed grants expire or their owners leave the area.
 
 - Check the sent `virtual_action_speed_+%` and the frozen pose with the real client.
   Open items include unique/boss thresholds, each monster variety's immunities and the proliferation radius's area

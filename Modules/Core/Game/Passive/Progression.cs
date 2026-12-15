@@ -1551,7 +1551,8 @@ public static partial class Game
         bool everlasting = sources.GetValueOrDefault(Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
         bool sacrifice = sources.GetValueOrDefault(Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
         int perMagic = sources.GetValueOrDefault(Stat.DamagePlusPctPerEquippedMagicItem);
-        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice || perMagic != 0)
+        int corruptedSouls = sources.GetValueOrDefault(Stat.GainSoulEaterWithEquippedCorruptedItemsOnVaalSkillUseMs);
+        if (corruptedThreshold > 0 || corruptedSouls > 0 || shepherd || everlasting || sacrifice || perMagic != 0)
         {
             // Hidden Potential and corruption thresholds count physical slots by id, excluding passive
             // jewels, reflected modifiers, module-supplied items and a disabled third ring.
@@ -1576,6 +1577,9 @@ public static partial class Game
             if (perMagic != 0 && magicWorn > 0)
                 sources[Stat.DamagePlusPct] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)magicWorn * perMagic);
             if (shepherd && corruptedWorn >= 4) sources[Stat.KeystoneShepherdOfSouls] = 1;
+            if (corruptedSouls > 0 && corruptedWorn >= 5)
+                sources[Stat.GainSoulEaterForXMsOnVaalSkillUse] = Math.Max(
+                    sources.GetValueOrDefault(Stat.GainSoulEaterForXMsOnVaalSkillUse), corruptedSouls);
             if (everlasting && corruptedWorn >= 6) sources[Stat.KeystoneEverlastingSacrifice] = 1;
             if (sacrifice && corruptedWorn >= 8) sources[Stat.KeystoneSacrificeOfBlood] = 1;
             if (corruptedThreshold > 0 && corruptedWorn >= corruptedThreshold)
@@ -1886,8 +1890,16 @@ public static partial class Game
 
     const string OpenedChest = "opened_chest";
 
-    internal static void RecordOpenedChest(Player player) =>
-        player.RecentEvents.RecordAmount(OpenedChest, AreaTime(player));
+    internal static void RecordOpenedChest(Player player, bool strongbox = false)
+    {
+        double now = AreaTime(player);
+        player.RecentEvents.RecordAmount(OpenedChest, now);
+        if (!strongbox || player.PlayerLife == 0) return;
+        int ms = Math.Max(PlayerStatValues(player).GetValueOrDefault(Stat.GainOnslaughtAfterOpeningAStrongboxMs),
+            MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtAfterOpeningAStrongboxMs) ?? 0);
+        if (ms > 0 && KillOnslaughtOf(player).Gain(now, ms / 1000d) && Marked(player, PlayerStatStep.Onslaught))
+            PresentStats(player);
+    }
 
     static void ApplyRecentItemBonuses(Dictionary<uint, int> sources, IReadOnlyDictionary<string, long> amounts)
     {

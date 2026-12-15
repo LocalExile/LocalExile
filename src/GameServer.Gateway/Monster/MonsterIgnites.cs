@@ -175,12 +175,14 @@ public sealed class MonsterIgnites
         return slower > 0 ? rate / slower : 0;
     }
 
-    /// <summary>The target's base_self_ignite_duration_-% (Fire and Ignite Resistant) on an ignite's duration.</summary>
+    /// <summary>The target's ignite, elemental and all-ailment duration modifiers.</summary>
     public static double SelfDuration(Func<uint, int> target)
     {
-        int selfMinus = target(Stat.BaseSelfIgniteDurationMinusPct);
+        int selfMinus = MonsterElementalAilments.DurationReduction(target, Stat.BaseSelfIgniteDurationMinusPct);
         double code = Math.Max(0, 1 - selfMinus / 100.0);
-        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_self_duration_multiplier", code, SelfMinusInputs, [selfMinus]);
+        if (Quantities.HasOverrides)
+            code = Quantities.OfDouble("ignite_self_duration_multiplier", code, SelfMinusInputs, [selfMinus]);
+        return code * Math.Max(0, 1 + target(Stat.SelfIgniteDurationPlusPctFinal) / 100d);
     }
 
     /// <summary>Sadism's "Supported Skills have 70% less Duration" on their damaging ailments

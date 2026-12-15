@@ -150,8 +150,7 @@ public sealed partial class DeliriumModule
             [Stat.MapMonstersReduceEnemyLightningResistancePct] = Stat.BaseReduceEnemyLightningResistancePct,
             [Stat.MapMonstersReduceEnemyChaosResistancePct] = Stat.ReduceEnemyChaosResistancePct,
             [Stat.MapMonstersAreaOfEffectPlusPct] = Stat.BaseSkillAreaOfEffectPlusPct,
-            // map_monster_non_damaging_ailment_effect_+%_on_self stays out: on monsters only Scorch/Brittle/Sap read it,
-            // chill and shock (MonsterElementalAilments.EffectModifier) do not yet.
+            // MapMonsterStats supplies non-damaging ailment effect on self through the area stat table.
         };
         var candidates = ClientTables.Table("AfflictionEndgameWaveMods")
             .Where(r => r.Int("__col3") > 0 && wave >= r.Int("__col1") && wave <= r.Int("__col2"))

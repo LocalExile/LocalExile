@@ -916,10 +916,12 @@ public static partial class Game
                 PushVaalSweepOuterRingLocked(player, state.Centre, state.Radius, pushRadius, now, state.SkillStats);
             }
             bool nova = overlay.TargetFilter is not null && ShockNovaEffect(SkillsFor(player).EffectId(gem.Effect));
-            if (!state.TravellingSweep && state.TargetId == 0 && overlay.ContactTargets is null && (overlay.TargetFilter is null || nova)
+            bool winterOrb = overlay.TargetFilter is not null && IsWinterOrb(gem.Effect);
+            if (!state.TravellingSweep && state.TargetId == 0 && overlay.ContactTargets is null
+                && (overlay.TargetFilter is null || nova || winterOrb)
                 && state.OwnerContact && player.ProjectileRuntime is { Active: true } hydroRuntime)
                 hydroRuntime.HydrospheresInArea(skillId, gem.Effect, state.Centre, state.Radius, state.Spell, state.CriticalRoll,
-                    overlay.TargetFilter, nova ? state.DamageMore * state.HitAndAilmentMore : 1, overlay.ExtraShockChance);
+                    overlay.TargetFilter, nova || winterOrb ? state.DamageMore * state.HitAndAilmentMore : 1, overlay.ExtraShockChance);
 
             state.Struck = state.Targets.Select(t => t.Id).ToHashSet();
             foreach (uint id in state.Spirit)

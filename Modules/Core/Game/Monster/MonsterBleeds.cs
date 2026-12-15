@@ -175,6 +175,10 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool physicalHit = true) =>
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true, physicalHit: physicalHit);
 
+    static bool CannotGainBleeding(MonsterModEffects e) =>
+        e[Stat.ImmuneToBleeding] != 0 || e[Stat.VirtualImmuneToBleeding] != 0
+        || e[Stat.CannotGainBleeding] != 0 || e[Stat.BaseCannotGainBleeding] != 0;
+
     // A hit cannot satisfy its own "against Ignited Enemies" condition.
     static int IgnitedBleedChance(SpawnedMonster target, double now, IReadOnlyDictionary<uint, int>? local) =>
         local?.GetValueOrDefault(Stat.LocalChanceBleedOnHitPctVsIgnitedEnemies) is > 0 and var chance
@@ -226,9 +230,10 @@ public static partial class Game
         int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
             + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
-        var e = target.Mods.Effects;
-        if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now, e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct],
-                e[Stat.ImmuneToBleeding] != 0 || e[Stat.CannotGainBleeding] != 0 || e[Stat.BaseCannotGainBleeding] != 0,
+        var e = target.Effects;
+        double duration = settings.Seconds * IncomingDamagingAilments.SelfDuration(key => e[key], bleed: true);
+        if (!target.Bleeds.TryApply(settings with { Chance = 100, Seconds = duration }, critical, now,
+                ActorScale.Saturate((long)e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]), CannotGainBleeding(e),
                 player.IgniteRandom, out double perSecond)) return null;
         target.Bleeds.Stacks = settings.Stacks;
         if (target.Hostile && !BleedAreas.TryGetValue(target, out _))
@@ -237,7 +242,7 @@ public static partial class Game
         if (playerOwned)
         {
             bool notChilledBefore = PreHitNotChilledLocked(target, now);
-            InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate,
+            InflictedLocked(player, target, AilmentType.Bleed, now + duration / target.Bleeds.ExpiryRate,
                 countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
             if (target.Hostile)
                 player.RecentEvents.Record(StatConditions.BledEnemy, now);

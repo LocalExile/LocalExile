@@ -49,6 +49,7 @@ public sealed class GolemState
         public double RecallUntil, RecallRate, BlockedAt = double.NegativeInfinity;
         public double LastNonCriticalHitAt = double.NegativeInfinity;
         public Dictionary<byte, Item> Equipment = [];
+        public bool AnimatedLingeringBlade;
         public Dictionary<uint, int> Gear = [];
         public SkillCatalog.Unarmed? Weapon;
         public Item? SkeletonWeapon;

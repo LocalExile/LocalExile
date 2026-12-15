@@ -737,7 +737,8 @@ public static partial class Game
                 if (bonusArea != 0)
                     groundStats[SkillArea.Increase] = groundStats.GetValueOrDefault(SkillArea.Increase) + bonusArea;
                 int groundRadius = SkillArea.Radius(16, key => groundStats.GetValueOrDefault(key), spell: true);
-                var ground = CreateOwnConsecratedGroundLocked(player, place, groundRadius, now + seconds, playerStats);
+                var ground = CreateOwnConsecratedGroundLocked(player, place, groundRadius, now + seconds, playerStats,
+                    groundStats.GetValueOrDefault(Stat.FlameTotemConsecratedGroundEnemyDamageTakenPlusPct));
                 player.FlaskGrounds.Add(ground with
                 {
                     SourceAlive = placed.Alive,
@@ -977,7 +978,7 @@ public static partial class Game
         if (player.PlayerLife == 0) return;
         int hexLevel = stats.GetValueOrDefault(Stat.RandomlyCursedWhenTotemsDieCurseLevel);
         for (int i = 0; hexLevel > 0 && i < count; i++)
-            InflictTotemDeathHexLocked(player, hexLevel, stats);
+            InflictTotemDeathHexLocked(player, hexLevel);
         if (UniqueInPresenceLocked(player, now))
             TriggerSpiritChieftainLocked(player, TotemDeathInPresenceOfUniqueTrigger, stats);
     }

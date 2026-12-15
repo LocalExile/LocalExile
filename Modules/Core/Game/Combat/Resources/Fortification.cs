@@ -83,7 +83,8 @@ public static partial class Game
                     || skill?.GetValueOrDefault(Stat.RetaliationSkillsFortifyOnMeleeHit) is not (null or 0)))
                 return 1;
             if (movement && key == FortificationSession.ChanceOnMeleeHit)
-                value += playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct);
+                value += (long)playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct)
+                    + (skill?.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct) ?? 0);
             if (extraFortifyMs > 0 && key == Stat.GainFortifyOnMeleeHitMs)
                 value = Math.Max(value, extraFortifyMs);
             return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
@@ -146,6 +147,18 @@ public static partial class Game
         if (session.RegenPerStack != 0) EvaluateFortificationLocked(player, now);
         session.ConfigureRecovery(now, pool, false, multiplier,
             samplePulses: !oath && get(Stat.Recover1LifePerXLifeRegenerationPerMinuteEvery4Seconds) > 0);
+    }
+
+    // A read may advance expiry before recovery runs. Pay each transition to zero only once, on the owner tick.
+    static int SettleFortificationLossLocked(Player player, FortificationSession session, double now, Func<uint, int> get)
+    {
+        int expired = session.TakeExpiredStacks(now);
+        int ends = session.State.TakeEnds();
+        if (ends > 0 && player.PlayerLife > 0 && get(Stat.GainEnduranceChargePctChanceWhenYouLoseFortify) is int chance and > 0)
+            for (int i = 0; i < ends; i++)
+                if (chance >= 100 || AreaRng(player).Next(100) < chance)
+                    ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, 1, "lost Fortification"));
+        return expired;
     }
 
     public static void CarryFortification(Player player, uint ticket)

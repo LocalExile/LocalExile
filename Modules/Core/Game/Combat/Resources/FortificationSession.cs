@@ -203,10 +203,8 @@ public sealed class FortificationSession
         Read(now);
         int consumed = Value.Current;
         if (consumed == 0) return 0;
-        State.Clear();
-        Value = new(0, 0, FortificationState.Maximum(AddedMaximum), null);
-        accountedStackSeconds = 0;
-        Bump();
+        State.ConsumeGrants();
+        Read(now);
         return consumed;
     }
 

@@ -60,6 +60,9 @@ static partial class Game
         int secondaryMore = HeraldBuffMoreEffectPct(player, aura, sources);
         int perAura = AuraCatalog.PerAuraEffectPctFor(aura, sources) + ChaosDamageAuraEffectPct(player, aura, sources)
             + TypedAuraDamageEffect(SkillsFor(player), aura.Effect, sources);
+        if (sources.GetValueOrDefault(Stat.VaalSkillsAuraEffectPlusPct) is int vaal and not 0
+            && SkillsFor(player).IsVaal(aura.Effect))
+            perAura = ActorScale.Saturate((long)perAura + vaal);
         if (aura.SelfOnly == supreme && aura.MoreEffectPct == more && aura.SecondaryMoreEffectPct == secondaryMore
             && aura.PerAuraEffectPct == perAura
             && aura.GrantedDamagePct == grantedDamage

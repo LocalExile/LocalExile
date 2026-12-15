@@ -102,7 +102,7 @@ public static partial class Game
 
     // The modifier belongs to this ground's creator and is captured once at creation.
     static FlaskGrounds.Ground CreateOwnConsecratedGroundLocked(Player player, (int X, int Y) at, int radius,
-        double ends, IReadOnlyDictionary<uint, int> playerStats)
+        double ends, IReadOnlyDictionary<uint, int> playerStats, int skillEnemyDamageTakenPct = 0)
     {
         if (playerStats.GetValueOrDefault(Stat.CreateProfaneGroundInsteadOfConsecratedGround) != 0)
             return CreateOwnProfaneGroundLocked(player, at, radius, ends, playerStats);
@@ -114,7 +114,7 @@ public static partial class Game
         }
         if (playerStats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsWhenYouCreateConsecratedGroundWhileAffectedByZealotry) != 0)
             GainArcaneSurgeLocked(player, AreaTime(player));
-        int enemyTaken = ActorScale.Saturate((long)ConsecratedEnemyDamageTakenNow(player)
+        int enemyTaken = ActorScale.Saturate((long)ConsecratedEnemyDamageTakenNow(player) + skillEnemyDamageTakenPct
             + playerStats.GetValueOrDefault(Stat.ConsecratedGroundEnemyDamageTakenPlusPctWhileAffectedByZealotry));
         // A flask may have waited for payment since capturing its use stats. Resolve the jewel at ground creation.
         int lingerMs = AffectingAuras(player).Any(aura => aura.EffectId == "Zealotry")

@@ -478,6 +478,8 @@ public static partial class Game
         if (!golem.Definition.IsGolem)
         {
             var summon = SummonFamilyStats(golem.Definition.Kind, playerStats);
+            if (golem.AnimatedLingeringBlade && golem.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon")
+                GolemAdd(values, Stat.AdditionalBaseCriticalStrikeChance, Get(Stat.AnimatedEtherealBladesHaveAdditionalCriticalStrikeChance));
             AddStat(Stat.DamagePlusPct, summon.Damage);
             AddStat(Stat.BaseResistAllElementsPct, summon.Resistance);
             AddStat(Stat.AttackAndCastSpeedPlusPct, summon.Speed);
@@ -1151,6 +1153,8 @@ public static partial class Game
         hash.Add(SharedMinionStrength(playerStats));
         hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
         if (!golem.Definition.IsGolem) hash.Add(SummonFamilyStats(golem.Definition.Kind, playerStats));
+        if (golem.AnimatedLingeringBlade)
+            hash.Add(GolemStat(playerStats, Stat.AnimatedEtherealBladesHaveAdditionalCriticalStrikeChance));
         if (golem.Definition.Kind == "HolyRelic")
         {
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));

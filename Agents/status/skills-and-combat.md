@@ -227,6 +227,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Server checks cover Fortification expiry and transfer, map Rampage duration, skill-specific modifiers,
+  monster replacement and private object replay. Live checks cover a subset of combat.
+
 - Server checks cover repeat bonuses, projectile contacts, timed recovery, conditional minion buffs and socket-specific
   Abyss jewel effects. Parallel volley launch order still needs a rendered client comparison.
 
@@ -1006,6 +1009,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ballista and Spell Totem Support totems take the client's model for the skill, Rain of Arrows places as a ballista,
   and players walk through their own totems and minions, which still block enemies.
 - Minions inherit spell suppression chance and the minion damage over time multiplier from their owner.
+- Server checks cover temporary ailment defences on minions, reserved monster life, charge transfers,
+  zone membership and the expiry of grants from overlapping sources.
 - Holy Flame Totem and its Ire variant use their native projectiles. Leaving the area retires totem objects and their
   ground effects.
   Docs: [11](../docs/protocol/11-skills.md) Â§10g.
@@ -1105,8 +1110,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   An applicable resistance penalty follows its Withered application, with only the strongest active penalty in effect.
 - Channel-dependent item modifiers follow the player's active channel through release, interruption and skill removal.
 - Self-targeted spells, including Convocation and corpse offerings. Docs: [11](../docs/protocol/11-skills.md) §9a.
-- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies. A totem's stages decay
-  when it loses its target. Black Zenith starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
+- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies; mortars stop at
+  terrain and impacts do not hit enemies behind it. A totem's stages decay when it loses its target. Black Zenith
+  starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Dark Bargain runs its skeleton-chain path in all cast contexts; placed devices cannot sacrifice their last life point.
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner spend melee Valour to plant a local aura with a finite radius and duration.

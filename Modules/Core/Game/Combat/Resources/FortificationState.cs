@@ -25,6 +25,7 @@ public sealed class FortificationState
     public void SetExpiryRate(double now, double rate)
     {
         Advance(now);
+        now = lastTime;
         rate = Math.Max(.25, rate);
         for (int i = 0; i < grants.Count; i++)
             grants[i] = grants[i] with { ExpiresAt = RecipientEffectTime.RetimedDeadline(grants[i].ExpiresAt, now, ExpiryRate, rate) };
@@ -32,7 +33,14 @@ public sealed class FortificationState
     }
     double lastTime = double.NegativeInfinity, nextHitGain = double.NegativeInfinity;
     int activeMaximum = BaseMaximum, recoveryAdditiveFloor, recoveryMinimum;
-    int expiredStacks;
+    int expiredStacks, timesEnded;
+
+    internal int TakeEnds()
+    {
+        int count = timesEnded;
+        timesEnded = 0;
+        return count;
+    }
     public double StackSeconds { get; private set; }
     internal double Time => lastTime;
     internal Action<double, double, long>? RecoveryInterval;
@@ -84,6 +92,8 @@ public sealed class FortificationState
             latestExpiry = latestExpiry is null ? grant.ExpiresAt : Math.Max(latestExpiry.Value, grant.ExpiresAt);
         }
         int maximum = Maximum(addedMaximum);
+        if (maximum == 0 && activeMaximum > 0 && recoveryMinimum == 0 && (grantsCount > 0 || recoveryAdditiveFloor > 0))
+            timesEnded++;
         activeMaximum = maximum;
         long uncapped = grantsCount + Math.Max(0, additiveFloor);
         int current = (int)Math.Clamp(Math.Max(Math.Min(uncapped, maximum), minimumOverride), 0, int.MaxValue);
@@ -96,6 +106,9 @@ public sealed class FortificationState
     public void SetRecoveryFloors(double now, int additiveFloor, int minimumOverride)
     {
         Advance(now);
+        if ((grants.Count == 0 || activeMaximum == 0) && Effective(0) > 0
+            && minimumOverride <= 0 && (activeMaximum == 0 || additiveFloor <= 0))
+            timesEnded++;
         recoveryAdditiveFloor = Math.Max(0, additiveFloor);
         recoveryMinimum = Math.Max(0, minimumOverride);
     }
@@ -149,7 +162,7 @@ public sealed class FortificationState
         grants.Clear();
         lastTime = nextHitGain = double.NegativeInfinity;
         StackSeconds = 0;
-        expiredStacks = 0;
+        expiredStacks = timesEnded = 0;
         activeMaximum = BaseMaximum;
         recoveryAdditiveFloor = recoveryMinimum = 0;
     }
@@ -157,6 +170,7 @@ public sealed class FortificationState
     public Transfer Carry(double now)
     {
         Advance(now);
+        now = lastTime;
         return new(grants.Select(g => new Carried(g.Count, (g.ExpiresAt - now) * ExpiryRate)).ToArray(), Math.Max(0, nextHitGain - now));
     }
 
@@ -170,12 +184,22 @@ public sealed class FortificationState
         nextHitGain = now + Math.Max(0, carried.HitDelay);
     }
 
+    // Overheat consumes grants only. Keep the hit interval, ally floors and already earned recovery.
+    internal void ConsumeGrants()
+    {
+        if (grants.Count != 0 && activeMaximum > 0 && Effective(0) == 0) timesEnded++;
+        grants.Clear();
+    }
+
+    long Effective(long count) =>
+        Math.Max(Math.Min(count + recoveryAdditiveFloor, activeMaximum), recoveryMinimum);
+
     internal long RecoveryStacksAt(double at)
     {
         long count = 0;
         for (int i = 0; i < grants.Count; i++)
             if (grants[i].ExpiresAt > at) count += grants[i].Count;
-        return Math.Max(Math.Min(count + recoveryAdditiveFloor, activeMaximum), recoveryMinimum);
+        return Effective(count);
     }
 
     void Advance(double now)
@@ -223,7 +247,8 @@ public sealed class FortificationState
                 beforeCount += g.Count;
                 if (g.ExpiresAt > now) afterCount += g.Count;
             }
-            long lost = Math.Min(beforeCount, activeMaximum) - Math.Min(afterCount, activeMaximum);
+            long lost = Effective(beforeCount) - Effective(afterCount);
+            if (lost > 0 && Effective(afterCount) == 0) timesEnded++;
             if (lost > 0) expiredStacks = (int)Math.Clamp((long)expiredStacks + lost, 0, int.MaxValue);
             grants.RemoveAll(g => g.ExpiresAt <= now);
         }

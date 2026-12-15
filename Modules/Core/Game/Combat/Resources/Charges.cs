@@ -89,9 +89,14 @@ public static partial class Game
                 return name => own.GetValueOrDefault(name);
             }, skills);
         }
-        if (skill is not null && (m.Dead || m.Life == 0))
-            KillingSkills.GetOrCreateValue(m).Stats = skill;
         double now = ProjectileWorldTime(player);
+        if (skill is not null && (m.Dead || m.Life == 0))
+        {
+            KillingSkills.GetOrCreateValue(m).Stats = skill;
+            if (player.PlayerLife > 0 && m.Hostile && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && RandomRolls.Chance(skill(Stat.GainSoulEaterFor20SecondsOnRareOrUniqueKillChancePct), 100, AreaRng(player)))
+                player.SoulEater.GrantNearbyUntil(now + 20);
+        }
         if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, now);
         var facts = ChargeHitFacts(player, m, now);
         RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
@@ -230,6 +235,12 @@ public static partial class Game
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
         GrantEnemiesKillBuffsLocked(player, monster, now);
+        if (monster.Rarity == MonsterRarity.Rare && player.PlayerLife > 0)
+        {
+            int duration = Math.Max(PlayerStatValues(player).GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
+                MapModsOf(player)?.Get(Stat.MapPlayersGainSoulEaterOnRareKillMs) ?? 0);
+            if (duration > 0) player.SoulEater.GrantNearbyUntil(now + duration / 1000d);
+        }
     }
 
     // A monster's hit on the player that landed or was blocked (when hit), and on block when blocked: "if you've been hit

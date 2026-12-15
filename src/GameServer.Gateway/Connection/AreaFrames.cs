@@ -882,6 +882,33 @@ public sealed class AreaFrames
                 members.Remove(m);
                 players.Remove(new EntityId(m.Player.Id));
             }
+            if (gone.Length == 0)
+            {
+                if (members.Count == 0)
+                {
+                    Area?.Delta.DiscardPending();
+                    running = false;
+                    if (Area is { } area) area.Driven = false;
+                }
+                return members.Count;
+            }
+        }
+        if (Area is { } owned)
+            OnFrame(() =>
+            {
+                foreach (var m in gone)
+                {
+                    var id = new EntityId(m.Player.Id);
+                    owned.Timers.DropOwner(id);
+                    owned.Zones.DropOwner(id);
+                    owned.Entities.Remove(id);
+                    owned.Delta.RemoveViewer(m.Player);
+                    owned.Objects.RemoveRecipient(m.Player);
+                    owned.Life.RemovePlayer(m.Player);
+                }
+            });
+        lock (gate)
+        {
             if (members.Count == 0)
             {
                 // Nobody remains to receive pending frame deltas; discard them before releasing the driver so a returning
@@ -890,24 +917,13 @@ public sealed class AreaFrames
                 running = false;
                 if (Area is { } area) area.Driven = false;
             }
-            else if (gone.Length > 0 && gone.Any(m => m.Framed) && members.All(m => !m.Framed))
+            else if (gone.Any(m => m.Framed) && members.All(m => !m.Framed))
             {
                 // A newcomer attached during the inter-frame sleep before Prune drained the departed occupant's deltas.
                 Area?.Delta.DiscardPending();
             }
             count = members.Count;
         }
-        if (gone.Length > 0 && Area is { } owned)
-            foreach (var m in gone)
-            {
-                var id = new EntityId(m.Player.Id);
-                owned.Timers.DropOwner(id);
-                owned.Zones.DropOwner(id);
-                owned.Entities.Remove(id);
-                owned.Delta.RemoveViewer(m.Player);
-                owned.Objects.RemoveRecipient(m.Player);
-                owned.Life.RemovePlayer(m.Player);
-            }
         return count;
     }
 
