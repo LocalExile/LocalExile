@@ -57,11 +57,13 @@ public static partial class Game
             var ailmentTaken = DamagePacket.Empty;
             int physicalDealt = 0, chaosDealt = 0, dealt = 0;
             double hitMore = InfusedChannellingHitFactor(player, now);
+            int sourceTakenPct = source is { Hostile: true }
+                ? DamageTakenFromBlindedPct(player, source.ObjectId, stats) : 0;
             foreach (var (part, range) in mitigated.Components)
             {
                 if (immune.Contains(part)) continue;
                 int value = TakenAfterResistance(player, part, (int)Math.Round(range.Min), armour.ArmourFor(part), stats,
-                    attack: !spell, ranged: ranged && !spell, spell: spell, additionalIncreased: 0,
+                    attack: !spell, ranged: ranged && !spell, spell: spell, additionalIncreased: sourceTakenPct,
                     hitMore: hitMore, additionalFlat: spell && source is { Hostile: true }
                         ? ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.SpellDamageTakenPlusPerBarkskinStack)
                             * stats.GetValueOrDefault(Stat.CurrentBarkskinStacks)) : 0);
