@@ -3,13 +3,13 @@ using GameServer.Core.World;
 
 static partial class Game
 {
-    static uint SacrificeItemLifeLocked(Player caster, int effect, IReadOnlyDictionary<uint, int> stats)
+    static uint SacrificeItemLifeLocked(Player caster, int effect, IReadOnlyDictionary<uint, int> stats, bool triggered = false)
     {
         if (!SkillsFor(caster).IsSpell(effect) || caster.PlayerLife <= 1) return 0;
         int percent = stats.GetValueOrDefault(Stat.SacrificePctLifeOnSpellSkill);
         uint sacrificed = (uint)Math.Min(caster.PlayerLife - 1, (long)caster.PlayerLife * Math.Max(0, percent) / 100);
         caster.PlayerLife -= sacrificed;
-        int shieldPercent = stats.GetValueOrDefault(Stat.SacrificePctMaximumLifeToGainAsEsOnSpellCast);
+        int shieldPercent = triggered ? 0 : stats.GetValueOrDefault(Stat.SacrificePctMaximumLifeToGainAsEsOnSpellCast);
         if (shieldPercent > 0 && caster.PlayerLife > 1)
         {
             uint forShield = (uint)Math.Min(caster.PlayerLife - 1, (long)caster.PlayerMaxLife * shieldPercent / 100);
