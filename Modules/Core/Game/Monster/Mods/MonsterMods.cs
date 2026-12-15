@@ -1028,6 +1028,7 @@ public static partial class Game
             hinder?.ForgetEnded(now);
             return;
         }
+        var hinders = HinderRegenerationOf(m);
         var effects = m.Effects;
         double leechRecovery = 0;
         if (MonsterLifeLeeches.TryGetValue(m, out var leech))
@@ -1091,7 +1092,7 @@ public static partial class Game
                     + window(Math.Max(first, m.PlayerHitAt), Math.Min(last, m.PlayerHitAt + RecentlySeconds))
                         * (recentFactor - nearbyFactor);
                 double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last, AfterRecentHit);
-                double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterOwnedHits)
+                double AfterHinder(double first, double last) => hinders?.ReducedTime(first, last, AfterOwnedHits)
                     ?? AfterOwnedHits(first, last);
                 double RecoveryBetween(double first, double last) =>
                     m.Poisons.LifeRegenerationTime(first, last, RecoveryWithoutPoison);

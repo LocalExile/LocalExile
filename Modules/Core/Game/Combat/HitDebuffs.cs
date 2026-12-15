@@ -122,6 +122,13 @@ public static partial class Game
             else effects[i] = (Math.Min(effects[i].From, from), Math.Max(effects[i].Until, until), percent, source);
         }
 
+        public TimedEnemyModifier Copy()
+        {
+            var copy = new TimedEnemyModifier();
+            foreach (var effect in effects) copy.Add(effect.From, effect.Until, effect.Percent, effect.Source);
+            return copy;
+        }
+
         public void EndSource(uint source, double now)
         {
             bool changed = false;
@@ -226,7 +233,21 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderChaosTaken = new();
 
     public static int HinderChaosDamageTakenPct(SpawnedMonster monster, double now) =>
-        HinderChaosTaken.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
+        Math.Max(HinderChaosTaken.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0,
+            monster.HasCurses && !CannotBeHindered(monster) ? monster.Curses.HinderChaosDamageTaken(now) : 0);
+
+    static bool CannotBeHindered(SpawnedMonster monster) =>
+        monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0;
+
+    /// <summary>The life regeneration the monster's hinders take away: the recorded ones and those of its curses.</summary>
+    static TimedEnemyModifier? HinderRegenerationOf(SpawnedMonster monster)
+    {
+        HinderRegeneration.TryGetValue(monster, out var recorded);
+        if (monster.ExistingCurses is not { HinderReducesRegeneration: true } curses || CannotBeHindered(monster)) return recorded;
+        var all = recorded?.Copy() ?? new TimedEnemyModifier();
+        foreach (var (from, until, percent) in curses.HinderRegenerationPeriods()) all.Add(from, until, percent);
+        return all;
+    }
 
     /// <summary>Advances and reads the Grasping Vines movement factor on a monster.</summary>
     public static double GraspingVinesWalkFactor(GameArea area, uint id, SpawnedMonster monster, double now) =>
