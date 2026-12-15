@@ -820,6 +820,13 @@ public static class BlightChests
             }
         }
         mods.AddRange(mapItem.Mods);
+        return mapItem with { Mods = mods, MapKey = WithLayout(mapItem, rng) };
+    }
+
+    /// <summary>A Blighted map's key names a normal map layout to open (the client refuses one without it on the Blighted
+    /// Lands node): the item's own key, given a random normal layout when it has none.</summary>
+    static MapKeyData? WithLayout(Item mapItem, Random rng)
+    {
         MapKeyData? mapKey = mapItem.MapKey;
         if ((mapKey?.Area is null or 0) && MapDevices.Atlas is { Layouts.Count: > 0 } atlas && atlas.TierOf(mapItem.TypeHash) is not null)
         {
@@ -830,7 +837,47 @@ public static class BlightChests
                 mapKey = (mapKey ?? new MapKeyData()) with { Area = picked.Hash16 };
             }
         }
-        return mapItem with { Mods = mods, MapKey = mapKey };
+        return mapKey;
+    }
+
+    static bool IsBlighted(Item item) =>
+        item.Mods.Any(m => (BlightTables.InfectedMapModHash != 0 && m.Hash == BlightTables.InfectedMapModHash)
+            || (BlightTables.UberInfectedMapModHash != 0 && m.Hash == BlightTables.UberInfectedMapModHash));
+
+    /// <summary>GameEvents.InventoryChanged: a Blighted map put in the map device without a layout (made before drops
+    /// got one, or given the implicit by a command) gets one, as a dropped one has, so the client lets it open.</summary>
+    public static async Task GiveDeviceMapsALayout(Player player, byte row)
+    {
+        if (row != PlayerInventories.MapDevice || player.Closed || player.LeavingArea) return;
+        var items = ItemsOf(player);
+        foreach (var slot in items.Items(PlayerInventories.MapDevice).ToList())
+        {
+            if (slot.Item.MapKey?.Area is not (null or 0) || !IsBlighted(slot.Item)) continue;
+            var keyed = WithLayout(slot.Item, Random.Shared);
+            if (keyed?.Area is null or 0) continue;
+            // Another run (a drag and a Ctrl+click at once) may have keyed it first: that one sends it.
+            bool mine = false;
+            var changed = items.Change(row, slot.Id, it =>
+            {
+                if (it.MapKey?.Area is not (null or 0)) return it;
+                mine = true;
+                return it with { MapKey = keyed };
+            });
+            if (changed is null || !mine) continue;
+            uint inventory = PlayerInventories.InventoryId(row);
+            // Clear and refill the slot in separate changes, so the device window sees the item replaced; the refill is
+            // sent even when the clear failed, so the client is not left without the map.
+            try
+            {
+                await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [changed.Id], []),
+                    $"blighted map {changed.Id}: remove from the map device");
+            }
+            finally
+            {
+                await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [], [changed]),
+                    $"blighted map {changed.Id}: back with map layout 0x{keyed.Area:x4}");
+            }
+        }
     }
 
     /// <summary>Rolls a Blighted Map (or Blight-ravaged Map if Scarab of Blooming + T14+, or inside a Blighted/Ravaged T14+ map).</summary>

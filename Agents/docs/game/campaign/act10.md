@@ -197,7 +197,7 @@ Talk to Lani · 1 `a10q2-QuestRewardSeen` · 0 `a10q2-QuestRewardTaken`.
 | 4 | Through the canals | 2_10_2 → 2_10_5 → 2_10_6 | `CanalHornTransition`, then normal transition | `Visited-10_5`, `Visited-10_6` | |
 | 5 | Find Kitava | 2_10_6 | sight of KitavaFinal | `a10q3-SeenBoss` | server |
 | 6 | Sin starts the fight | 2_10_6 | SinTrough 1492 "Kitava" | `SinPreKitavaTalk` (QF4 + session); script `IncrementCounter()`, `DirtyTransition()` (Sin flies away), `prefight_innocence.DirtyTransition()` (InnocenceTrough flies away) | SinTrough/InnocenceTrough are `blocking` with `unblock_quest_flag = SinPreKitavaTalk` |
-| 7 | Kill Kitava (phases) | 2_10_6 | KitavaFinal MV 5756; heart MV 5765 `KitavaFinalHeart`; Champion/Shaman of the Feast MV 2262–2269; Sin/Innocence fight monsters MV 5768/5769 (`SignWeakenKitava`, `KillKitava`) | `EndGameAvailable` (QF 59) | server: KitavaFinal has `set_cannot_die = 1`; its end is scripted (see Risks). QuestStaticRewards 39 applies −30% all elemental and −30% chaos resistance |
+| 7 | Kill Kitava (phases) | 2_10_6 | KitavaFinal MV 5756; heart MV 5765 `KitavaFinalHeart`; Champion/Shaman of the Feast MV 2262–2269; Sin/Innocence fight monsters MV 5768/5769 (`SignWeakenKitava`, `KillKitava`) | `EndGameAvailable` (QF 59) | server: KitavaFinal has `set_cannot_die = 1`; its end is scripted (see Risks). QuestStaticRewards 39 applies −30% all elemental and −30% chaos resistance and sends its ClientStrings 2911 message |
 | 8 | Talk to Sin after the fight | 2_10_6 | Sin (`Metadata/Monsters/KitavaBoss/InnocenceSin/Sin`, NPCs 325) 1942 "Kitava" | `SinOnKitavaDead` (QF4/QF5); script `epilogue_portal.IncrementCounter()`, `EnableEntrance(2)` | opens `EpiloguePortal` (→ Oriath Docks); 1943 repeats the script |
 | 9 | Portal to the docks | 2_10_6 → 2_10_town | use `Metadata/QuestObjects/Act10/EpiloguePortal` (AreaTransition + Transitionable) | – | QS 1041 "Use Sin's portal to travel to the Oriath Docks and sail there" |
 | 10 | Reward | 2_10_town (or 2_11_endgame_town) | Lani 1415 "Kitava" → 1416 "Kitava Reward" (offer 66); Epilogue Lani 1497 → 1498 | `LaniKitavaReward`, `a10q3-QuestRewardSeen`, `a10q3-HaveRewardBook` | |
@@ -460,7 +460,8 @@ town) still exists with the same gate and visit flag but the 3.29 script targets
 ### Risks
 - Row 1433 needs server support for NPCTalk scripts `SetQuestFlag` and `AreaTransitionTo` (+ the fade); the driver
   could `/goto 2_11_endgame_town` but `A10LillySailedAway` would then never be set.
-- The two −30% resistance penalties (QuestStaticRewards 38 and 39) must be applied as character stats from the flags.
+- The two −30% resistance penalties (QuestStaticRewards 38 and 39) must be applied as character stats from the flags;
+  their ClientStrings 2910/2911 messages are sent with the flag changes.
 
 ## Implementation summary
 

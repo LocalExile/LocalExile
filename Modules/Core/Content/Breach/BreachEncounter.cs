@@ -85,6 +85,8 @@ public sealed class BreachWorldHost
         module.Lifetime.Own(MonsterKitHooks.AddStateTransitions((variety, current) =>
             variety.Id == ChayulaFarmerWildMonsterId ? (current ?? variety.StateMachine)?.Set("exists", 1) : current));
         GameEvents.MapOpening.Add(id, BreachAtlas.OnMapOpening);
+        GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteUnstableBreaches && Unstable.AllStabilisedAndClosed(player));
         GameEvents.FeatureFilled.Add(id, (_, row) => row == SkyHiveFeatureRow);
         GameEvents.AreaPopulated.Add(id, async area =>
         {
@@ -341,6 +343,14 @@ public sealed class BreachEncounter
             }
             return restored;
         });
+    }
+
+    public bool AllStabilisedAndClosed(Player player)
+    {
+        if (player.Instance is not { } instance || Of(instance) is not { } encounter) return false;
+        lock (encounter)
+            return encounter.Breaches.Count > 0
+                && encounter.Breaches.All(b => b.Stabilised && b.State == Closing);
     }
 
     public bool IsActivePause(Player player)

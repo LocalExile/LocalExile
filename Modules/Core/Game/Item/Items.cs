@@ -2100,12 +2100,7 @@ public static partial class Game
                 return false;
             }
             if (IsStackedOpen(stashType))
-            {
-                bool cursorEmpty = CursorEmpty(player);
-                bool opened = await UseStackedDecksFromStash(player, items, stash, stashTab, stashItem, stashType, use.Flag);
-                if (opened) StartDeckSpam(player, stashItem.Id, null, stashTab, use.Flag, cursorEmpty);
-                return opened;
-            }
+                return await UseStackedDecksFromStash(player, items, stash, stashTab, stashItem, stashType, use.Flag);
             if (stashType.Id == Regret)
                 return await UseOrbOfRegretFromStash(player, stash, stashTab, stashItem, stashType);
             if (stashType.Id == CurrencyEffects.OrbOfUnmaking)
@@ -2153,12 +2148,7 @@ public static partial class Game
         if (type.Id == CurrencyEffects.OrbOfUnmaking)
             return await UseOrbOfUnmaking(player, items, r, item, type);
         if (IsStackedOpen(type))
-        {
-            bool cursorEmpty = CursorEmpty(player);
-            bool opened = await UseStackedDecks(player, items, r, item, type, use.Flag);
-            if (opened) StartDeckSpam(player, item.Id, r, null, use.Flag, cursorEmpty);
-            return opened;
-        }
+            return await UseStackedDecks(player, items, r, item, type, use.Flag);
         if (type.Id != Regret && type.Name != RegretBook)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: {type.Name} is not handled: {hex}");
@@ -2331,66 +2321,9 @@ public static partial class Game
     // in the main inventory instead of on the cursor and names it in chat. Flag 0 (a plain right-click) keeps the cursor-first behaviour.
     public const byte DeckOpenToGround = 2, DeckOpenToInventory = 1;
 
-    // Ctrl + Shift + right-click opens the whole stack. The client sends one 0x57 per click and never repeats it, and its
-    // flag cannot tell Ctrl + Shift from Ctrl alone (flag 1) or, where items may drop, from Shift alone (flag 2), so every
-    // flag 1 or 2 open keeps opening that stack here, one deck per DeckSpamSeconds, until it runs out, the card has to go to
-    // the cursor (inventory full), the stash closes, or the player leaves the area. shortcut: the interval is ours; the
-    // real server's rate is unknown.
-    const double DeckSpamSeconds = 0.15;
-
-    sealed class DeckSpam(uint itemId, byte? row, int? stashTab, byte flag, ushort area, double next)
-    {
-        public readonly uint ItemId = itemId;
-        public readonly byte? Row = row;
-        public readonly int? StashTab = stashTab;
-        public readonly byte Flag = flag;
-        public readonly ushort Area = area;
-        public double Next = next;
-    }
-
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, DeckSpam> DeckSpams = new();
-
-    static void StartDeckSpam(Player player, uint itemId, byte? row, int? stashTab, byte flag, bool cursorWasEmpty)
-    {
-        if (flag is not (DeckOpenToInventory or DeckOpenToGround) || (cursorWasEmpty && !CursorEmpty(player)))
-        {
-            DeckSpams.Remove(player);
-            return;
-        }
-        DeckSpams.AddOrUpdate(player, new DeckSpam(itemId, row, stashTab, flag, player.Layout.Hash, AreaTime(player) + DeckSpamSeconds));
-    }
-
-    static bool CursorEmpty(Player player) => ItemsOf(player).Items(PlayerInventories.Cursor).Count == 0;
-
-    /// <summary><see cref="GameEvents.AreaTick"/>: opens the next deck of a running Ctrl + Shift spam.</summary>
-    internal static async Task TickDeckSpam(Player player)
-    {
-        if (!DeckSpams.TryGetValue(player, out var spam)) return;
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Layout.Hash != spam.Area)
-        {
-            DeckSpams.Remove(player);
-            return;
-        }
-        double now = AreaTime(player);
-        if (now < spam.Next) return;
-        spam.Next = now + DeckSpamSeconds;
-        var items = ItemsOf(player);
-        bool cursorEmpty = CursorEmpty(player), opened = false;
-        if (spam.StashTab is int tab)
-        {
-            if (StashItemsUsable(player) && StashOf(player) is { } stash
-                && stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == spam.ItemId) is { } stashItem
-                && ItemsFor(player).ByHash(stashItem.Item.TypeHash) is { } stashType && IsStackedOpen(stashType))
-                opened = await UseStackedDecksFromStash(player, items, stash, tab, stashItem, stashType, spam.Flag);
-        }
-        else if (spam.Row is byte row && items.Items(row).FirstOrDefault(i => i.Id == spam.ItemId) is { } item
-            && ItemsFor(player).ByHash(item.Item.TypeHash) is { } type && IsStackedOpen(type))
-            opened = await UseStackedDecks(player, items, row, item, type, spam.Flag);
-        if (!opened || (cursorEmpty && !CursorEmpty(player))) DeckSpams.Remove(player);
-    }
-
-    // ClientStrings row 8009 SpecificDivinationCardHasBeenDrawnFromDeck: "Card drawn from the deck: <divination>{{{0}}}".
-    const ushort CardDrawnFromDeckString = 8009;
+    // ClientStrings row 8009 SpecificDivinationCardHasBeenDrawnFromDeck: "Card drawn from the deck: <divination>{{{0}}}";
+    // 0x0018 takes the row + 1 (8009 alone showed row 8008 "Foulborn {0}").
+    const ushort CardDrawnFromDeckString = 8009 + 1;
 
     static async Task SendCardDrawn(Player player, Item card)
     {
@@ -2415,7 +2348,7 @@ public static partial class Game
     static async Task<bool> UseStackedDecks(Player player,
         PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, byte flag)
     {
-        if (flag == DeckOpenToInventory) return await UseStackedDeck(player, items, row, item, type, allowCursor: false, announce: true, cursorWhenFull: true);
+        if (flag == DeckOpenToInventory) return await UseStackedDeck(player, items, row, item, type, allowCursor: false, announce: true);
         if (flag != DeckOpenToGround) return await UseStackedDeck(player, items, row, item, type);
         if (InTown(player)) return false;
         if (DrawStackedCard(player, type) is not { } card) return false;
@@ -2431,7 +2364,7 @@ public static partial class Game
     static async Task<bool> UseStackedDecksFromStash(Player player,
         PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, byte flag)
     {
-        if (flag == DeckOpenToInventory) return await UseStackedDeckFromStash(player, items, stash, tab, item, type, allowCursor: false, announce: true, cursorWhenFull: true);
+        if (flag == DeckOpenToInventory) return await UseStackedDeckFromStash(player, items, stash, tab, item, type, allowCursor: false, announce: true);
         if (flag != DeckOpenToGround) return await UseStackedDeckFromStash(player, items, stash, tab, item, type);
         if (InTown(player)) return false;
         if (DrawStackedCard(player, type) is not { } card) return false;
@@ -2451,8 +2384,7 @@ public static partial class Game
     }
 
     static async Task<bool> UseStackedDeckFromStash(Player player,
-        PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, bool allowCursor = true, bool announce = false,
-        bool cursorWhenFull = false)
+        PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, bool allowCursor = true, bool announce = false)
     {
         if (DrawStackedCard(player, type) is not { } card) return false;
         var drawn = Saves.Atomically<
@@ -2461,13 +2393,8 @@ public static partial class Game
         {
             if (stash.IsPublic(tab)) return null;
             if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == item.Id) is not { } current) return null;
-            bool cursorFree = items.Items(PlayerInventories.Cursor).Count == 0;
-            bool toCursor = allowCursor && cursorFree;
-            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf))
-            {
-                if (!cursorWhenFull || !cursorFree) return null;
-                toCursor = true;
-            }
+            bool toCursor = allowCursor && items.Items(PlayerInventories.Cursor).Count == 0;
+            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf)) return null;
             InventoryItem? left = null;
             if (current.Item.StackSize <= 1)
             {
@@ -2513,21 +2440,15 @@ public static partial class Game
         UseStackedDeck(player, items, row, item, type, allowCursor: true, announce: false);
 
     public static async Task<bool> UseStackedDeck(Player player,
-        PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, bool allowCursor, bool announce,
-        bool cursorWhenFull = false)
+        PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, bool allowCursor, bool announce)
     {
         if (DrawStackedCard(player, type) is not { } card) return false;
         var drawn = Saves.Atomically<
             (PlayerInventories.Consumption Taken, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
         {
-            bool cursorFree = row != PlayerInventories.Cursor && items.Items(PlayerInventories.Cursor).Count == 0;
-            bool toCursor = allowCursor && cursorFree;
-            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf))
-            {
-                if (!cursorWhenFull || !cursorFree) return null;
-                toCursor = true;
-            }
+            bool toCursor = allowCursor && row != PlayerInventories.Cursor && items.Items(PlayerInventories.Cursor).Count == 0;
+            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf)) return null;
             if (items.ConsumeOne(row, item.Id) is not { } consumed) return null;
             if (toCursor)
             {

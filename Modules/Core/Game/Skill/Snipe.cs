@@ -54,19 +54,8 @@ public static partial class Game
         && state.Epoch == player.ProjectileEpoch && ReferenceEquals(state.Rules, CombatLifetime);
 
     /// <summary>Whether a linked bow attack supported by <c>ChannelledSnipeSupport</c> has a server executor.</summary>
-    internal static bool SnipeTriggeredAttackExecutable(Player player, ushort skillId, SupportedGem gem)
-    {
-        if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) == 0) return false;
-        var catalog = SkillsFor(player);
-        if (!catalog.IsAttack(gem.Effect) || catalog.IsChannelled(gem.Effect)
-            || PlacedKind(gem) is not (false, false) || GolemStat(gem.Stats, Stat.IsTotem) != 0
-            || catalog.VaalBudget(gem.Effect, gem.Level) is not null)
-            return false;
-        string? effectId = catalog.EffectId(gem.Effect);
-        if (ArrowRain(effectId)) return true;
-        return UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null
-            && SkillHitPlan.ForSkill(catalog, gem.Effect, gem.Level, gem.Quality).CanHit;
-    }
+    internal static bool SnipeTriggeredAttackExecutable(Player player, ushort skillId, SupportedGem gem) =>
+        TriggerPayloadExecutable(player, skillId, gem, TriggerSourceFamily.SnipeAttack);
 
     /// <summary>Maximum Snipe stages from the gem/Assailum (<c>snipe_max_stacks</c> base 6, +quality, +2 Assailum, +1 enchant).</summary>
     public static int SnipeMaxStages(Player player, ushort skillId)
@@ -283,6 +272,33 @@ public static partial class Game
                     var (linkedId, linkedGem, linkedEffect) = linked[i];
                     if (now < triggers.ReadyAt.GetValueOrDefault(linkedGem.Effect)) continue;
                     if (GemSkillInstanceDisabled(player, linkedGem.Effect, linkedId, triggered: true) is not null) continue;
+                    bool Current() => session.Active && CurrentGameRules && !player.Paused && !player.Closed
+                        && !player.LeavingArea && player.PendingTransfer is null && player.PlayerLife > 0
+                        && SameTriggerSource(linkedGem, SupportedSkill(player, linkedId));
+                    if (!Current()) continue;
+
+                    var (hitFactor, ailmentFactor) = SnipeStageMultipliers(snipeSupported.Stats, stages, linkedGem.Stats);
+                    double dotFactor = SnipeTriggeredDamageFactor(linkedGem.Stats);
+                    bool arrowRain = ArrowRain(SkillsFor(player).EffectId(linkedGem.Effect));
+                    bool released = false;
+                    var options = new TriggerPayloadOptions
+                    {
+                        WrapTriggerbots = false,
+                        ClientDrawnVolley = false,
+                        UseSacrifice = false,
+                        ImmediateProjectileRelease = !arrowRain,
+                        ArrowRainPodDamageFactor = dotFactor,
+                        // Capture the critical roll inside release so the RNG order stays after payment/cooldown.
+                        CriticalRollFactory = () => CaptureSkillCriticalRoll(player, linkedId),
+                        ReleaseCompleted = ok => released = ok,
+                        OffenseTransform = arrowRain
+                            ? shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor)
+                            : shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor, dotFactor)
+                                with { OwnerAttackProjectile = false },
+                    };
+                    var release = PrepareTriggeredPayload(player, session, linkedId, aim, Current, options: options,
+                        family: TriggerSourceFamily.SnipeAttack);
+                    if (release is null || !Current()) continue;
                     if (!PayMana(player, linkedId, out uint mana, out uint life, 100, triggered: true)) continue;
                     if (mana > 0 || life > 0) { paidAnyCost = true; totalLifeCost += life; }
 
@@ -291,24 +307,8 @@ public static partial class Game
                     int cooldownMs = Math.Max(SkillsFor(player).CooldownMs(linkedGem.Effect, linkedGem.Level),
                         support is null ? 50 : SkillsFor(player).CooldownMs(support.Gem.Effect, support.Gem.Level));
                     triggers.ReadyAt[linkedGem.Effect] = now + SingleUseCooldown.EffectiveSeconds(cooldownMs, 1.0, uses: 1);
-
-                    var (hitFactor, ailmentFactor) = SnipeStageMultipliers(snipeSupported.Stats, stages, linkedGem.Stats);
-                    double dotFactor = SnipeTriggeredDamageFactor(linkedGem.Stats);
-                    var critical = CaptureSkillCriticalRoll(player, linkedId);
-                    string? effectId = SkillsFor(player).EffectId(linkedGem.Effect);
-                    if (ArrowRain(effectId))
-                    {
-                        ReleaseArrowRain(session, linkedId, linkedEffect, aim, critical, 0,
-                            transform: shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor), podDamageFactor: dotFactor);
-                    }
-                    else if (ResolveProjectileDefinition(linkedGem.Effect) is not null)
-                    {
-                        var use = CaptureGemProjectile(player, session, linkedId, linkedEffect, aim, critical);
-                        var scaled = ScaleSnipeOffense((ProjectileOffense)use.Payload!, hitFactor, ailmentFactor, dotFactor)
-                            with { OwnerAttackProjectile = false };
-                        session.ReleaseNow(use with { Payload = scaled });
-                    }
-                    else continue;
+                    release();
+                    if (!released) continue;
                     fired++;
                     RecordPaidBowAttackLocked(player, linkedId, linkedGem, mana, aim);
                 }

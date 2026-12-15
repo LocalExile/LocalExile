@@ -168,17 +168,50 @@ public static partial class Game
         var settings = inputs is null ? IgniteSettingsFrom([], hand, get, player)
             : IgniteWithTargetCondition(SupportedAilmentRowsFrom(inputs, hand, additionalIncreased), inputs, hand, get,
                 additionalIncreased, player);
-        // Controlled Blaze: "(10-18)% more Damage with Ignite per Enemy Ignited Recently", capped by the support.
-        int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
-        if (per > 0)
-        {
-            int cap = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum);
-            int recent = RecentlyIgnitedCount(player, ProjectileWorldTime(player));
-            double more = ControlledBlazeIgniteFactor(per, cap, recent);
-            settings = settings.ScaleDamage(more);
-        }
+        var skill = SupportedSkill(player, skillId);
         return WithOverheat(player, skillId,
-            WithIgniteSpread(settings, playerStats, SupportedSkill(player, skillId).Stats, spell, hand));
+            WithIgniteSpread(WithControlledBlazeIgnite(settings, get, skillId, skill.Effect),
+                playerStats, skill.Stats, spell, hand));
+    }
+
+    static MonsterIgnites.Settings WithControlledBlazeIgnite(MonsterIgnites.Settings settings,
+        Func<uint, int> get, ushort skillId, int effect)
+    {
+        int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
+        int damagePer = get(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal);
+        if (per <= 0 && damagePer == 0) return settings;
+        return settings with
+        {
+            ControlledBlaze = new(skillId, effect, per,
+                get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum), damagePer,
+                get(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinalMinimum))
+        };
+    }
+
+    sealed record ControlledBlazeEvents(int Epoch)
+    {
+        public readonly Dictionary<(ushort Skill, int Effect), Queue<double>> BySkill = [];
+    }
+
+    static readonly RuleTable<Player, ControlledBlazeEvents> ControlledBlazeHistory = new();
+
+    static Queue<double>? ControlledBlazeIgnitesLocked(Player player, MonsterIgnites.ControlledBlazeProfile profile,
+        double now, bool record = false)
+    {
+        if (!ControlledBlazeHistory.TryGetValue(player, out var state) || state.Epoch != player.ProjectileEpoch)
+        {
+            if (!record) return null;
+            ControlledBlazeHistory.AddOrUpdate(player, state = new(player.ProjectileEpoch));
+        }
+        var skill = (profile.SkillId, profile.Effect);
+        if (!state.BySkill.TryGetValue(skill, out var count))
+        {
+            if (!record) return null;
+            state.BySkill[skill] = count = new();
+        }
+        while (count.TryPeek(out double at) && at <= now - RecentEvents.WindowSeconds) count.Dequeue();
+        if (record) count.Enqueue(now);
+        return count;
     }
 
     static MonsterIgnites.Settings IgniteWithTargetCondition(List<(uint Stat, int Value)> rows, SupportedHitInputs inputs,
@@ -252,7 +285,7 @@ public static partial class Game
         return settings with { Spread = (int)Math.Floor(radius * Math.Floor(100 * Math.Sqrt(Math.Max(0, area))) / 100) };
     }
 
-    /// <summary>How many enemies were ignited in the last four seconds (Controlled Blaze).</summary>
+    /// <summary>How many distinct enemies in the area were ignited in the last four seconds.</summary>
     public static int RecentlyIgnitedCount(Player player, double now)
     {
         var set = player.Area.RecentlyIgnitedMonsters;
@@ -331,6 +364,10 @@ public static partial class Game
             Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
             Chance = ActorScale.Saturate((long)settings.Chance + e[Stat.ChanceToBeIgnitedPct]),
         };
+        var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;
+        if (controlledBlaze is { } blaze && ControlledBlazeIgnitesLocked(player, blaze, now)?.Count is > 0 and int recent)
+            settings = settings.ScaleDamage(ControlledBlazeIgniteFactor(blaze.IgnitePer, blaze.IgniteCap, recent)
+                * ControlledBlazeDamageFactor(blaze.DamagePer, blaze.DamageFloor, recent));
         double freshRecovery = playerIgnite && ownIgnite ? LifeOnFreshIgnite(player, target, now) : 0;
         int flaskIgnitedTaken = playerIgnite ? UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat) : 0;
         bool maledictionIgnite = playerIgnite
@@ -345,6 +382,7 @@ public static partial class Game
         player.Area.RecentlyIgnitedMonsters.Add(id);
         if (playerIgnite)
             target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
+        if (controlledBlaze is not null) ControlledBlazeIgnitesLocked(player, controlledBlaze, now, record: true);
         InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)

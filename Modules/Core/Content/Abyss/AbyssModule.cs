@@ -30,11 +30,13 @@ public sealed class AbyssModule : IModule
         });
         GameEvents.AreaPopulated.Add(id, AbyssCrystalSpires.Populated);
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
+        GameEvents.TransferFailed.Add(id, _encounter.ReconcileDepthGates);
         GameEvents.PlayerEntered.Add(id, AbyssBloodline.Entered);
         GameEvents.PlayerEntered.Add(id, AbyssLich.Entered);
+        GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteAbysses && _encounter.AllCompleted(player));
         GameEvents.PlayerLeaving.Add(id, (player, _) => _encounter.KeepBodies(player));
-        GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) =>
-            _encounter.Of(player) is null ? Task.CompletedTask : _encounter.Advance(player, seconds)));
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => _encounter.Tick(player, seconds)));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssZorath.Arena, AbyssZorath.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssCrystalSpires.Arena, AbyssCrystalSpires.Tick));
         GameEvents.Kill.Add(id, _encounter.Killed);

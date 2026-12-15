@@ -342,10 +342,12 @@ public static partial class Game
     static void RecordUsedSkillLocked(Player player, double now, int effect = -1, bool activated = true, ushort? manualSkill = null,
         bool triggered = false, uint manaCost = 0)
     {
-        if (MapSkillActionSpeedPerUse(player) != 0)
+        bool affectsSpeed = MapSkillActionSpeedPerUse(player) != 0;
+        bool affectsCost = MapSkillCostPerUse(player) != 0;
+        if (affectsSpeed || affectsCost)
         {
             player.RecentEvents.RecordAmount(StatConditions.UsedSkill, now);
-            if (!player.Connection.LockstepClient || !player.Frames.Running)
+            if (affectsSpeed && (!player.Connection.LockstepClient || !player.Frames.Running))
             {
                 player.ApplyMovementSpeedAt(now);
                 if (player.Frames is { Running: true, Area: { } area })

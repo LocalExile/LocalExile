@@ -21,6 +21,18 @@ public sealed partial class HeistModule : IModule
     static readonly (int X, int Y, float Rotation) HubLockerFallback = (275, 354, 0f);
     static readonly uint HubLockerTypeHash = InstanceEntities.ObjectTypeHash(HubLockerType);
     const string NpcPrefix = "Metadata/NPC/League/Heist/";
+    internal static byte HubRules { get; private set; }
+    static byte Rule(string name) => checked((byte)ClientTables.Table("Rulesets").Single(r => r.Text("Id") == name).Index);
+
+    // Mirror the three-visitor fallback in 0x14168ff70. A shared Harbour keeps
+    // the same visitors across reconnects. Recruitment uses league flags.
+    static byte[] Visitors(uint seed)
+    {
+        var rows = ClientTables.Table("HeistDoodadNPCs").Select(r => r.IntOrNull("BetrayalTargetsKey"))
+            .OfType<int>().Where(row => row > 0).Distinct().Select(row => checked((byte)row)).ToArray();
+        new Random(unchecked((int)seed)).Shuffle(rows);
+        return [.. rows.Take(3).Order()];
+    }
 
     // The scripts of the Rogue Harbour's dialogue rows (client.db NPCTalk):
     //   Adiyah, "Prepare Heist":        FinishNPCChat(); SendOpenScreen( HeistMission )
@@ -176,13 +188,13 @@ public sealed partial class HeistModule : IModule
         module.Lifetime.Own(Quests.Register(id, [new HarbourRogues()]));
         // The planning table's crew picker looks up the Harbour ruleset before
         // sending 0x027f. Without its NPC list the client crashes on selection.
-        static byte Rule(string name) => checked((byte)ClientTables.Table("Rulesets").Single(r => r.Text("Id") == name).Index);
-        byte hubRules = Rule("HeistHubRules"), contractRules = Rule("HeistContractRules");
+        HubRules = Rule("HeistHubRules");
+        byte contractRules = Rule("HeistContractRules");
         InstanceEvents.AreaStats.Add(id, request => HeistTables.WingAreaStats(request.Area));
-        GameEvents.EnterMessages.Add(id, p => HeistTables.IsRogueHarbour(p.Layout.Id)
-            ? [("0x001f HeistHubRules", InstanceRulesets.Attach(hubRules))]
+        GameEvents.AreaRuleset.Add(id, p => HeistTables.IsRogueHarbour(p.Layout.Id)
+            ? (HubRules, null)
             : HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) && HeistTrip.Plan(MapRunOf(p)) is not null
-                ? [("0x001f HeistContractRules", InstanceRulesets.Attach(contractRules))] : []);
+                ? (contractRules, null) : null);
         GameEvents.ItemCurrencyEffect.Add(id, HeistEnchantments.Effect);
         VendorStock.Provide(id, HeistStock.Whakano, HeistStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
@@ -235,7 +247,7 @@ public sealed partial class HeistModule : IModule
                     && await HeistPlanning.ClearWinglessBlueprint(player))
                 {
                     await HeistProgress.SendState(player, reason: "planning table");
-                    await PlayerOf(player).Send(InstanceWaypoints.OpenUi(HeistPlanning.BlueprintUi, 1, uint.MaxValue),
+                    await HeistPlanning.Open(player, HeistPlanning.BlueprintUi, 1, uint.MaxValue,
                         "0x007b open Heist planning table");
                 }
                 return true;
@@ -266,6 +278,7 @@ public sealed partial class HeistModule : IModule
                 await SpawnRogueHarbourLocker(player);
                 await HeistProgress.EnsureRogueUnlocks(player);
                 await HeistProgress.SendState(player, reason: "entered Rogue Harbour");
+                await PlayerOf(player).Send(InstanceHeist.HubVisitors(HubRules, Visitors(player.Seed)), "Heist Harbour visitors");
             }
         });
 
@@ -289,7 +302,7 @@ public sealed partial class HeistModule : IModule
         {
             if (!HeistTables.IsRogueHarbour(player.Layout.Id)) return;
             if (ids.Contains(InstanceItems.PlaceItemId) || ids.Contains(InstanceItems.PickUpItemId)
-                || ids.Contains(InstanceHeist.MissionMoveId) || ids.Contains(InstanceHeist.LockerMoveId))
+                || ids.Contains(InstanceItems.MissionSlotMoveId) || ids.Contains(InstanceHeist.LockerMoveId))
                 await HeistProgress.SendState(player, reason: "inventory updated in Rogue Harbour");
         });
 
@@ -308,8 +321,7 @@ public sealed partial class HeistModule : IModule
                 if (!await HeistPlanning.ClearWinglessBlueprint(talk.Player)) return true;
                 await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
                 await HeistProgress.SendState(talk.Player, reason: "open blueprint screen");
-                await talk.ModPlayer.Send(
-                    InstanceWaypoints.OpenUi(HeistPlanning.BlueprintUi, (uint)mode, (uint)npc.Npc.Row),
+                await HeistPlanning.Open(talk.Player, HeistPlanning.BlueprintUi, (uint)mode, (uint)npc.Npc.Row,
                     $"0x007b open HeistBlueprint ({talk.Npc}: mode {mode}, NPCTalk {talk.Row})");
                 return true;
             }
@@ -327,15 +339,15 @@ public sealed partial class HeistModule : IModule
             if (ui == HeistPlanning.BlueprintUi && !await HeistPlanning.ClearWinglessBlueprint(talk.Player)) return true;
             await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
             await HeistProgress.SendState(talk.Player, reason: $"open {screen}");
-            await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(ui, Argument(call.Groups[2]), Argument(call.Groups[3])),
+            await HeistPlanning.Open(talk.Player, ui, Argument(call.Groups[2]), Argument(call.Groups[3]),
                 $"0x007b open {screen} ({talk.Npc}: \"{talk.Option}\", NPCTalk {talk.Row})");
             return true;
         });
 
+        GameEvents.Packet(InstanceHeist.ContractMoveId).Add(id, HeistPlanning.QuickMove);
+        GameEvents.Packet(InstanceHeist.BlueprintMoveId).Add(id, HeistPlanning.QuickMove);
         GameEvents.Packet(InstanceHeist.LockerMoveId).Add(id, (player, bytes) =>
             HeistLocker.HandleLockerMove(module, player, bytes));
-        GameEvents.Packet(InstanceHeist.MissionMoveId).Add(id, (player, bytes) =>
-            HeistPlanning.HandleMissionMove(module, player, bytes));
         GameEvents.Packet(InstanceHeist.SignContractId).Add(id, (player, bytes) =>
             HeistPlanning.HandleSignContract(module, player, bytes));
         GameEvents.Packet(InstanceHeist.RevealBlueprintId).Add(id, (player, bytes) =>

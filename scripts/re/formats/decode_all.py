@@ -8,6 +8,7 @@ import collections
 import json
 import multiprocessing as mp
 import os
+from pathlib import Path
 import re
 import sys
 import time
@@ -114,7 +115,7 @@ def write_function_table(calls):
     import sqlite3
     db = os.path.join(REPO, "Tools", "re", "out", "full", "game", "index.sqlite")
     names = set()
-    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
     for (v,) in con.execute("select value from strings where value like '%GEAL%'"):
         names.update(re.findall(r"\?\?\$?\??(\w+?)@\?A0x[0-9a-f]+@GEAL@@", v))
         m = re.match(r"GEAL::`anonymous-namespace'::(\w+)$", v)

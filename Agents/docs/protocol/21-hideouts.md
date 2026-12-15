@@ -7,6 +7,11 @@ Stash, Nessa and a map device that opens the map device window. The HUD shows th
 opened. The map device runs maps (§5, live 2026-10-20): a map goes into its slots, Activate opens the map's area and
 six portals appear around the device, each taking the player into that map once. Not done yet: the decorations,
 editing, logging in to the hideout, where the player arrives in a map.
+`/hideout` works only from a town, a hideout or a non-combat hub (such as The Rogue Harbour), as in retail. The client
+sends typed `/hideout <name>` as the same 0x16 command 45 (robot 2026-12-10), so it is refused too; inside a hub its
+argument resolves the target like 0x17a (an online character in the same league that the player may visit). Elsewhere
+the client shows ClientStrings `CommandMustBeUsedInTownOrHideout` (S→C 0x0018 ClientStrings, row + 1). The Gateway
+accepts 0x17a only while the area's waypoint object (0x2f00) is in walk-up range.
 
 ```mermaid
 sequenceDiagram
@@ -688,6 +693,9 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
 - **S→C `0x0164`** (case `0x6b`, reader `0x1421aeb30`, 7 B): `u32 BE value`, `u8 kind`. Kind `2` fires instance
   `+0x4ff8` → PC HUD `+0xce8` (`0x140dcc7b0`) → `0x1404c38d0` (Heist alert bar float clamped to `[0, 1]`). Lockdown
   countdown uses S→C `0x0163` with `timerType == 8` (`0x1404c3ad0`; [30](30-hud-signals-and-timers.md) §2).
+- `HeistHubRules` (row 106) mode 0 lists Harbour visitors by `HeistDoodadNPCs.BetrayalTargetsKey`
+  (u8 count and rows, `0x14168ff70`). Recruitment uses league flags. Mode 1 carries the signed area's u16 LE hash.
+  C→S `0x00fa` (contract) and `0x00fb` (blueprint) carry a u32 BE item id, then expanded-bag and deposit bytes.
 - **C→S `0x0279`** (sign contract, `3 + n` B): `u8 n`, `n × u8` rogue row (`0xff` empty).
 - **C→S `0x027d`** (reveal blueprint, 5 B): `u8 wingIndex`, `u8 roomTarget`, `u8 revealerRow`.
 - **C→S `0x027e`** (confirm blueprint plans, 2 B): empty payload.
@@ -703,22 +711,29 @@ Verified wire layouts in 3.29.3c/d `Client/Game.exe`:
   and pays nothing. Contraband becomes safe on extraction. Each player can earn XP once per wing.
 - The `HeistPlugin` state (2373, factory `0x141d92b30`, reader `0x1424c0ff0`) starts with a little-endian seed,
   then single-byte generation format, contract row, objective row and wing count. Each wing uses the blueprint
-  reader `0x1424c1bb0`. Per-rogue and area stats follow. A plan with zero wings fails in `0x141f44270`.
+  reader `0x1424c1bb0`. Each hired rogue and the final area have a u8 count of LE (u32 stat, i32 value) pairs.
+  The third `0x001d` list (`0x142148840`, +0x138) groups compact stats by terrain record, retaining empty groups.
+  A plan with zero wings fails in `0x141f44270`.
   Format 1 uses the contract or blueprint seed for room placement even when the instance seed differs.
   A failed branch retries only that wing, preserving obstacle counts and continuing its random sequence.
   Grand Heists use `0xff` for both contract and objective. Hidden wings keep their blueprint indices while
   only revealed wings get terrain records. With one revealed wing, Planned Heist matched tile hash 1278981212
   on 3.29.3d at Mansion seed 1138511438.
 - `HeistContractRules` (row 107) needs S→C `0x02c9` subtype 1 with the local player's `u32 LE` entity id for
-  job controls. Subtype 0 carries the current crew, again with little-endian entity ids (`0x14168e730`).
+  job controls. Send the crew (subtype 0, LE ids, `0x14168e730`), clear the actor, then bind the player.
+  Regular contracts use `0x015f` quest 125 with the objective's zero-based base item row as argument type 10.
   A click on a job icon or the league hotkey sends C→S `0x027a` with the target's `u32 BE` id.
   A hit on the working rogue does not stop the job: the client's `HeistLockPick` action (ctor `0x141af41c0`) adds
   2 s to its remaining time, up to the full time, in the hit callback `0x141af5d10` it puts on the rogue's Actor
   (`+0x3e8`, fired by S→C `0x1af` with hit data at `0x141e98098`), and the bar shows `lock_pick_progress` falling.
   The callback first rolls `heist_interruption_resistance_%` as the chance to lose nothing. The server makes that
   roll and sends `0x1af` only for a hit that costs time (Estimated: retail's rogue may carry the stat on the client).
-  Lockdown uses an estimated 22-second starting countdown. Opening a chest during the countdown
-  costs three seconds. Five job rows expose an Aplomb stat. Lockdown does not slow jobs.
+  The estimated 25 s base countdown takes crew and contract modifiers. Further chests cost three seconds.
+  Taking the target cancels the timer before the full gauge. Escape lockpicking doors take 2.5× the base
+  time before job speed, unless Aplomb cancels the penalty. Five job rows expose an Aplomb stat.
+- Extraction resets alert and sends `0x0277` (`0x1421b51c0`) once per committed claim. A u8 count precedes
+  (rogue, job, u16 BE XP gained, level-up byte) entries. `0x01c8` lists Adiyah then the hired rogue in
+  audio order (Karst row 75). The observed trailing byte is 2. The 3.29 world handler ignores it.
 - **HeistContract** item component (writer `0x1424ac540`, reader `0x1424ac770`): `u32 LE` seed,
   `u8` area level, `u8` `HeistObjectives` row, `u8` job count, `u8` NPC count, `jobCount × (u8 HeistJobs row, u8 level)`,
   `npcCount × u8 HeistNPCs row`. Smuggler's Caches, Expedition and Ultimatum save one eligible job and no crew.

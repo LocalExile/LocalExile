@@ -30,6 +30,7 @@ public static class AtlasProgress
         /// <summary>True when Maven can witness this Atlas node for Atlas1..5 invitations (<c>AtlasNode.__col28</c>).</summary>
         public bool IsWitnessable { get; init; }
         public int Region { get; init; } = -1;
+        internal int[] ConnectionRows { get; init; } = [];
     }
 
     const string CompletedKey = "completed", BonusKey = "atlas.bonusCompleted", ScryKeyPrefix = "atlas.scry.";
@@ -598,6 +599,7 @@ public static class AtlasProgress
                 IsNightmareMap = isNightmare,
                 IsWitnessable = isWitnessable,
                 Region = atlasRow.IntOrNull("Region") ?? -1,
+                ConnectionRows = [.. atlasRow.Ints("Connections")],
             };
         })];
         var byArea = new Dictionary<string, Node>(StringComparer.Ordinal);

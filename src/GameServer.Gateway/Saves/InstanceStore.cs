@@ -16,6 +16,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     public static readonly TimeSpan DefaultPruneInterval = TimeSpan.FromSeconds(15);
 
     readonly Dictionary<(ulong Id, long Created, string? SoloOwner), InstanceState> _instances = [];
+    int _holderCount;
 
     /// <summary>Current UTC timestamp from this store's clock.</summary>
     public DateTimeOffset Now => clock.GetUtcNow();
@@ -34,7 +35,11 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     /// <summary>Gets or creates the instance state before a connection opens (during a transfer's "Entering" wait),
     /// without claiming a connection slot: a newly created state starts with <see cref="InstanceState.EmptySince"/> set
     /// so it still expires after <c>lifetime</c> if the client never connects.</summary>
-    public InstanceState Prepare(ulong id, long created, string? soloOwner = null)
+    public InstanceState Prepare(ulong id, long created, string? soloOwner = null) => Prepare(id, created, soloOwner, null);
+
+    /// <summary><see cref="Prepare(ulong, long, string?)"/>; a state created here holds <paramref name="holds"/>
+    /// (<see cref="InstanceState.Holds"/>) when that one is still kept.</summary>
+    public InstanceState Prepare(ulong id, long created, string? soloOwner, InstanceState? holds)
     {
         InstanceState state;
         List<InstanceState>? evicted;
@@ -47,12 +52,29 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             {
                 var presence = _instances.Where(e => e.Key.Id == id && e.Key.Created == created)
                     .Select(e => e.Value.Presence).FirstOrDefault();
-                _instances[instanceKey] = state = new InstanceState(presence) { EmptySince = now };
+                var held = holds is not null && _instances.ContainsValue(holds) ? holds : null;
+                _instances[instanceKey] = state = new InstanceState(presence)
+                {
+                    EmptySince = now,
+                    Holds = held,
+                };
+                if (held is not null) _holderCount++;
             }
-            else if (state.Connections == 0)
+            else
             {
-                // Refresh expiry so an empty instance near its lifetime is not pruned between Prepare and Enter.
-                state.EmptySince = now;
+                // A concurrent entrant can prepare or enter the destination before the holding transfer finishes;
+                // attach the missing hold once under the store lock without introducing cycles.
+                if (state.Holds is null && holds is not null && !ReferenceEquals(holds, state)
+                    && _instances.ContainsValue(holds) && !HoldsTransitively(holds, state))
+                {
+                    state.Holds = holds;
+                    _holderCount++;
+                }
+                if (state.Connections == 0)
+                {
+                    // Refresh expiry so an empty instance near its lifetime is not pruned between Prepare and Enter.
+                    state.EmptySince = now;
+                }
             }
         }
         NotifyClosing(evicted);
@@ -67,11 +89,21 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
                 state.ReleasePreparedLayout();
     }
 
+    static bool HoldsTransitively(InstanceState start, InstanceState target)
+    {
+        for (var current = start; current is not null; current = current.Holds)
+            if (ReferenceEquals(current, target)) return true;
+        return false;
+    }
+
     internal bool Remove(ulong id, long created, string? soloOwner = null)
     {
         InstanceState? removed;
         lock (_instances)
-            _instances.Remove((id, created, soloOwner?.ToUpperInvariant()), out removed);
+        {
+            if (_instances.Remove((id, created, soloOwner?.ToUpperInvariant()), out removed) && removed.Holds is not null)
+                _holderCount--;
+        }
         if (removed is null) return false;
         InstanceEvents.RunInstanceClosing(removed);
         return true;
@@ -131,11 +163,25 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     List<InstanceState>? PruneLocked(DateTimeOffset now)
     {
         if (_instances.Count == 0) return null;
+        HashSet<InstanceState>? gone = null;
+        foreach (var state in _instances.Values)
+            if (state.EmptySince is { } t && now - t >= lifetime)
+                (gone ??= new(ReferenceEqualityComparer.Instance)).Add(state);
+        // An instance held by one that stays, stays too (and then keeps what it holds), as on Auth.
+        if (_holderCount > 0 && gone is not null)
+        {
+            for (bool kept = true; kept && gone.Count > 0;)
+            {
+                kept = false;
+                foreach (var holder in _instances.Values)
+                    if (holder.Holds is { } held && !gone.Contains(holder) && gone.Remove(held)) kept = true;
+            }
+        }
         List<(ulong Id, long Created, string? SoloOwner)>? expiredKeys = null;
         List<InstanceState>? evicted = null;
         foreach (var (key, state) in _instances)
         {
-            if (state.EmptySince is { } t && now - t >= lifetime)
+            if (gone is not null && gone.Contains(state))
             {
                 (expiredKeys ??= []).Add(key);
                 (evicted ??= []).Add(state);
@@ -146,8 +192,11 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             }
         }
         if (expiredKeys is not null)
-            foreach (var key in expiredKeys)
-                _instances.Remove(key);
+            for (int i = 0; i < expiredKeys.Count; i++)
+            {
+                _instances.Remove(expiredKeys[i]);
+                if (evicted![i].Holds is not null) _holderCount--;
+            }
         return evicted;
     }
 
@@ -282,6 +331,54 @@ public sealed partial class InstanceState
         return false;
     }
 
+    IReadOnlyDictionary<uint, int>? _levelStats;
+
+    /// <summary>Takes <paramref name="source"/>'s composed area stats, display stats, league category and terrain plugin
+    /// states before this instance composes its own (<see cref="InstanceCopy"/>). <paramref name="extraStats"/> are
+    /// added to (summed with) the area stats but not to <see cref="LevelStats"/>; a copy of a copy starts from the
+    /// first source's level stats, so it gets only its own extras. False when the source has not composed them yet or
+    /// this instance already has.</summary>
+    public bool CopyAreaFrom(InstanceState source, IReadOnlyDictionary<uint, int>? extraStats = null)
+    {
+        if (ReferenceEquals(source, this)) return false;
+        IReadOnlyDictionary<uint, int>? stats, display;
+        int? category;
+        IReadOnlyList<(ushort Plugin, byte[] State)>? plugins;
+        lock (source._areaStatsGate)
+        {
+            stats = source._levelStats ?? source._areaStats;
+            display = source._areaDisplayStats;
+            category = source._leagueCategory;
+            plugins = source._terrainPluginStates;
+        }
+        if (stats is null || KeptAreaStats is not null) return false;
+        // Build merged stats before locking or publishing fields so a throwing extraStats enumerator leaves this state untouched.
+        IReadOnlyDictionary<uint, int> areaStats = stats;
+        if (extraStats is { Count: > 0 })
+        {
+            var merged = new Dictionary<uint, int>(stats);
+            foreach (var (key, value) in extraStats) merged[key] = merged.GetValueOrDefault(key) + value;
+            areaStats = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(merged);
+        }
+        lock (_areaStatsGate)
+        {
+            if (_areaStats is not null) return false;
+            _levelStats = stats;
+            _areaStats = areaStats;
+            _areaDisplayStats = display;
+            _leagueCategory = category;
+            _terrainPluginStates = plugins;
+        }
+        return true;
+    }
+
+    /// <summary>The area stats the instance's level is generated with: <paramref name="areaStats"/>, or a copied
+    /// instance's source stats without its extra stats (<see cref="CopyAreaFrom"/>).</summary>
+    public IReadOnlyDictionary<uint, int> LevelStats(IReadOnlyDictionary<uint, int> areaStats)
+    {
+        lock (_areaStatsGate) return _levelStats ?? areaStats;
+    }
+
     /// <summary>The instance is played without terrain plugin states from now on (0x1d carries other extra data).</summary>
     public void DropTerrainPluginStates()
     {
@@ -382,6 +479,14 @@ public sealed partial class InstanceState
     public volatile List<SavedMonster>? Monsters;
     public int Connections;
     public DateTimeOffset? EmptySince;
+    InstanceState? _holds;
+    /// <summary>The instance this one holds, as on Auth (<c>AreaInstanceState.Holds</c>): it is not dropped while this
+    /// one is kept. Set when the store creates or attaches the hold (<see cref="InstanceStore.Prepare"/>).</summary>
+    public InstanceState? Holds
+    {
+        get => Volatile.Read(ref _holds);
+        internal set => Volatile.Write(ref _holds, value);
+    }
     readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Puts a character's start weapon (<see cref="PlayerInventories.StartWeapon"/>) on this instance's ground

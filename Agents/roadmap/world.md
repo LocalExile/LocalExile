@@ -69,7 +69,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   - Heist generates contracts, quests and multi-wing blueprints. Client 3.29.3d matched 27 regular,
     34 quest and 58 blueprint samples. Compare rare branch placement retries against additional layouts.
     Curio rolls now use 169 rewards weighted by 29,287 recorded offers in `world.db`. Job weights, guard
-    density and lockdown penalties need comparison with recorded runs. Two clients cleared the six finales.
+    density and escape jobs beyond lockpicking still need calibration. Two clients cleared the six finales.
     Compare boss priorities, phase thresholds and hazard footprints against reference encounters. See [Heist planning](../docs/protocol/21-hideouts.md#heist-planning-rogue-state-planningnpcs-and-alert-hud).
   - Synthesis (24): the memories (`Synthesis_Main*`, `Synthesis_Single*`).
   - The Temple of Atzoatl uses `IncursionTemplePlugin` and the saved plan's room hashes. Both
@@ -166,7 +166,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   the campaign have no campaign hook yet:
   - **Vaal Side Areas** (Acts 1–10 corruption side areas and Vaal Vessel bosses).
   - **Bestiary / Einhar** (Act 2+ campaign beast spawns, Einhar appearances and capture encounters).
-  - **Blight / Cassia** (live-verified on 3.29.3d for maps/Blighted/Blight-ravaged; HUD packets `0x0266`–`0x0269` and campaign live check pending).
+  - **Blight / Cassia** (live-verified on 3.29.3d for maps/Blighted/Blight-ravaged; the 20 s build countdown and
+    Blighted-map layout repair are in; HUD packets `0x0266`–`0x0269` and campaign live check pending).
   - **Delirium Mirrors** (Act 5+ campaign Delirium Mirror spawns and fog scaling).
 - **Done when:** each league module is implemented and wired into campaign area generation at its retail act threshold.
 
@@ -176,10 +177,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   (`VaalTempleChest`, `VaalEmpoweredChest`, `OrnateVaalBox*`): innately corrupted and rare, guarded by a Vaal side-area
   boss, and the Exquisite ones of Valdo's maps roll the Vaalsmithed prefixes, daemons that cast a Vaal skill
   (`ChestDaemonVaal*`: Spark, Flameblast, Firestorm, Caustic Arrow, Blade Vortex, Thrown Weapon, Volcanic Fissure).
-- **Done:** Vaal Temple Map vessels and the Exquisite Vessel implicit are placed ([status](../status/hideouts-and-maps.md)).
-- **Start:** the Vaal side-area boss that guards them; then each Vaalsmithed daemon, as the strongbox spell daemons
-  are (`StrongboxDaemonSpells.cs`).
-- **Done when:** the Vaal side-area boss spawns and the Vaalsmithed prefixes act.
+- **Done:** Vaal Temple Map vessels and the Exquisite Vessel implicit are placed, and their Vaal side-area boss is
+  summoned ([status](../status/hideouts-and-maps.md)).
+- **Start:** each Vaalsmithed daemon, as the strongbox spell daemons are (`StrongboxDaemonSpells.cs`).
+- **Done when:** the Vaalsmithed prefixes act.
 
 ### The Labyrinth
 

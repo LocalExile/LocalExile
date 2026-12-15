@@ -294,10 +294,53 @@ static partial class HeistWingGuards
     }
 
     static string CompanionSlot(HeistContractPlan plan, byte hired) => $"Heist.rogue.{plan.WingIndex}.{hired}";
+    static string CompanionReservedSlot(HeistContractPlan plan, byte hired) => $"Heist.rogue.reserved.{plan.WingIndex}.{hired}";
+    const string DriverSlot = "Heist.driver";
+    const string DriverType = "Metadata/Monsters/LeagueHeist/NPCAllies/HeistDriverWild";
+
+    internal static async Task Wayfinder(Player p, HeistContractPlan plan)
+    {
+        if (p.Closed || p.LeavingArea || p.Instance.HasState(DriverSlot) || p.Layout.Level?.Start is not { } start
+            || Monsters.Find(DriverType) is not { Supported: true } driver) return;
+        await SpawnRogue(p, DriverSlot, driver, plan.AreaLevel, [], [], (start.X, start.Y + 5));
+    }
+
+    internal static uint DriverId(Player p) =>
+        uint.TryParse(p.Instance.ContentState.GetValueOrDefault(DriverSlot), out uint id)
+        && p.Area.Monsters.TryGetValue(id, out var actor) && !actor.Dead && actor.Variety?.Id == DriverType ? id : 0;
 
     public static uint CompanionId(Player p, HeistContractPlan plan, byte hired) =>
         p.Instance.ContentState.TryGetValue(CompanionSlot(plan, hired), out var value) && uint.TryParse(value, out uint id)
             ? id : 0;
+
+    /// <summary>Returns the live companion entity ID or atomically reserves its future ID so
+    /// HeistContractRules mode 0 (crew) can precede companion creates on area entry.</summary>
+    internal static uint ReserveCompanionId(Player p, HeistContractPlan plan, byte hired)
+    {
+        uint existing = CompanionId(p, plan, hired);
+        if (existing != 0)
+            return p.Area.Monsters.TryGetValue(existing, out var ally) && !ally.Dead ? existing : 0;
+        if (p.Instance.HasState(CompanionSlot(plan, hired))) return 0;
+        int row = ClientTables.Table("HeistNPCs")[hired].Int("MonsterVarietiesKey");
+        if (Monsters.Find(row.ToString()) is not { Supported: true }) return 0;
+        var reserved = p.Instance.ContentState.GetOrAdd(CompanionReservedSlot(plan, hired),
+            _ => p.Instance.World.NewMonsterId().ToString());
+        return uint.TryParse(reserved, out uint id) ? id : 0;
+    }
+
+    internal static async Task EntranceCrew(Player p, HeistContractPlan plan)
+    {
+        var instance = p.Instance;
+        foreach (byte hired in plan.Wing.Crew.Distinct())
+        {
+            if (p.Instance != instance || p.Closed || p.LeavingArea) return;
+            await Companion(p, plan, hired);
+            // Do not recall a shared rogue while another member is still inside.
+            if (p.Instance == instance && !p.Frames.Players().Any(peer => peer != p && peer.Instance == instance
+                && !peer.Closed && !peer.LeavingArea && HeistTrip.WingAt(peer) is not null))
+                await FollowRogue(p, p, CompanionId(p, plan, hired), recover: false);
+        }
+    }
 
     // Some door animations and objective-only effects have nonzero damage.
     // Keep only the rogue attacks, with their own client cooldowns. As for
@@ -384,43 +427,26 @@ static partial class HeistWingGuards
         Dictionary<uint, int> gear = plan.Wing.Crew.Contains(hired)
             ? HeistCrew.Combat(player, plan, escaping: false, hired) : [];
         var kit = CombatKit(player, type, level, gear);
-        // Kurai's finale, the job skills and Huck's warcry are Actor skills, never selectable attacks.
-        var skills = SkillsFor(player);
-        List<GrantedSkill> actor = [.. BossKits.SkillsOf(player, type, level, kit)];
-        int added = 0;
-        void Grant(int effect)
+        // Kurai's finale is an Actor skill, never a selectable melee attack.
+        IReadOnlyList<GrantedSkill>? actor = null;
+        if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776)
         {
-            if (skills.FindByRow((ushort)(0x4000 + kit.Length + added), effect, skills.MonsterEffectLevel(effect, level)) is { } granted)
-            {
-                actor.Add(granted);
-                added++;
-            }
+            var skills = SkillsFor(player);
+            const int execute = HeistQuest.KuraiExecute;
+            if (skills.FindByRow((ushort)(0x4000 + kit.Length), execute, skills.MonsterEffectLevel(execute, level)) is { } finish)
+                actor = [.. BossKits.SkillsOf(player, type, level, kit), finish];
         }
-        if (plan.Quest?.Index == 33 && hired == 10 && type.Row == 8776) Grant(HeistQuest.KuraiExecute);
-        foreach (int effect in type.GrantedEffects ?? [])
-            if (HeistJobs.IsJobSkill(effect) || IsHuckCry(player, effect)) Grant(effect);
-        // Vinderi's swing sets off his triggered explosion where it lands: the
-        // client draws it only as that granted skill's triggered action.
-        int explosion = skills.EffectRow("GAHeistVinderiTriggeredExplosion");
-        if (explosion >= 0 && (type.GrantedEffects ?? []).Contains(explosion))
-        {
-            ushort explosionSkill = (ushort)(0x4000 + kit.Length + added);
-            Grant(explosion);
-            if (actor.Count > 0 && actor[^1].Id == explosionSkill)
-                foreach (var k in kit)
-                    if (skills.EffectId(k.Effect) == "HeistVinderiMelee")
-                        MinionContactSkill[k.Effect] = explosionSkill;
-        }
-        await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)),
-            added > 0 ? actor : null);
+        uint presetId = ReserveCompanionId(player, plan, hired);
+        await SpawnRogue(player, slot, type, level, gear, kit, player.Walk.Position(AreaTime(player)), actor, presetId);
     }
 
     static Task<uint> SpawnRogue(Player player, string slot, MonsterCatalog.Variety type, byte level,
-        Dictionary<uint, int> gear, MonsterKitSkill[] kit, (int X, int Y) site, IReadOnlyList<GrantedSkill>? actor = null)
+        Dictionary<uint, int> gear, MonsterKitSkill[] kit, (int X, int Y) site, IReadOnlyList<GrantedSkill>? actor = null,
+        uint presetId = 0)
     {
         var instance = player.Instance;
         var at = player.Layout.Near(site);
-        return SpawnMonster(player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
+        return SpawnMonster(presetId, player, type, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, unrisen: false,
             instanceOwned: true, nonBlocking: true, ownedCurrent: () => ReferenceEquals(instance, player.Instance),
             ownedAdmission: () => instance.SetState(slot),
             owned: (id, m) =>
@@ -785,6 +811,13 @@ static partial class HeistWingGuards
     // component use the ordinary monster minimap stat.
     static bool NativeScout(Guard guard) => guard.Icon > 0 && guard.Type.StateMachine?.IndexOf("heist_scouted") >= 0;
 
+    // HeistFactionBaseRobot sets create_state_bot_buff_2 to attach SkitterbotAttached.ao onto skitter_attachment.
+    // RobotSkitterbot (the skitterbot itself, state skitterbot=1) and RobotSpider have no skitter_attachment socket.
+    static bool SupportsBotBuff(MonsterCatalog.Variety type) =>
+        type.StateMachine is { } sm && sm.IndexOf("bot_buff") >= 0
+        && sm.IndexOf("skitterbot") < 0
+        && !type.Id.EndsWith("/RobotSpider", StringComparison.OrdinalIgnoreCase);
+
     static MonsterCatalog.Variety Initial(Guard guard, bool reinforcement)
     {
         var type = guard.Type;
@@ -794,7 +827,10 @@ static partial class HeistWingGuards
         // The caster's spawned hook lights up a reinforcement on creation.
         // A posted caster instead toggles the effect when it enters combat.
         if (reinforcement)
-            state = state.Set("spawned", 1).Set("heist_alert", 1).Set("fight", 2).Set("bot_buff", 2);
+        {
+            state = state.Set("spawned", 1).Set("heist_alert", 1).Set("fight", 2);
+            if (SupportsBotBuff(type)) state = state.Set("bot_buff", 2);
+        }
         return ReferenceEquals(state, type.StateMachine) ? type : type with { StateMachine = state };
     }
 
@@ -820,8 +856,9 @@ static partial class HeistWingGuards
             if (instance != player.Instance || player.LeavingArea || player.Closed) return;
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.States is not { } state
                 || state.TryGet("spawned", out int spawned) && spawned == 1) continue;
-            await SetMonsterStateAsync(player, id, m, [("heist_alert", 1), ("fight", 2), ("patrolling", 0),
-                ("bot_buff", 2), ("alert_visuals", Caster(guard.Type.Row) ? 1 : 0)]);
+            await SetMonsterStateAsync(player, id, m, SupportsBotBuff(guard.Type)
+                ? [("heist_alert", 1), ("fight", 2), ("patrolling", 0), ("bot_buff", 2), ("alert_visuals", Caster(guard.Type.Row) ? 1 : 0)]
+                : [("heist_alert", 1), ("fight", 2), ("patrolling", 0), ("alert_visuals", Caster(guard.Type.Row) ? 1 : 0)]);
         }
         duty.Alerted = duty.Posted;
     }

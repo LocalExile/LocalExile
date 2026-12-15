@@ -490,7 +490,8 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             }
             if (m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1) BossKits.Consume(m, ma, begins);
             var repeats = BeastMeleeSequence(player, id, m, ma, begins);
-            double seconds = repeats?.Seconds ?? ma.Seconds;
+            double seconds = repeats?.Seconds ?? (m.BlightTowerDamageMore is not null && ma.Spell
+                ? MonsterBuffedSkillSeconds(m, ma, ma.Seconds) : ma.Seconds);
             m.BusyUntil = begins + seconds;
             m.LastTarget = null;
             // Instance allies rotate their combat kits. Player summons and

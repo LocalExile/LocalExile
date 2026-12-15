@@ -252,7 +252,7 @@ sealed partial class ItemEffectRules
 
     internal bool HasBlockRules => blockSupportStats.Count != 0;
     internal bool TriggersOnBlock(IReadOnlyList<(uint Key, int Value)> stats) =>
-        stats.Any(s => s.Value != 0 && blockSupportStats.Contains(s.Key));
+        stats.Any(s => s.Value != 0 && (blockSupportStats.Contains(s.Key) || s.Key == Stat.TriggerEffectGroupOnBlock));
 
     internal IReadOnlyList<BlockRecoveryRule> BlockRecoveryRules => blockRecovery;
     internal IReadOnlyList<BlockBuffRule> BlockBuffRules => blockBuffs;

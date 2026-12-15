@@ -501,6 +501,10 @@ public sealed class MapDevice
         public Guid Run { get; init; } = Guid.NewGuid();
         public string Owner { get; init; } = "";
         public bool EntryPending { get; init; }
+        internal WeakReference<Player>? PortalReservation { get; init; }
+        public bool PortalsCloseOnDeath => Mods.Get(Stat.MapPortalsExpireOnDeathInstead) > 0;
+        public int PortalExpirySeconds => PortalsCloseOnDeath ? 0 : Math.Max(0, Mods.Get(Stat.MapPortalExpiresEveryXSeconds));
+        public long NextPortalExpiry { get; internal init; }
         public int PortalsLeft => Left.Count;
         public Origin? ReturnTo { get; init; }
         /// <summary>The recipe's portal variation (<see cref="Opening.PortalVariation"/>); 0 draws the owner's cosmetic.</summary>
@@ -702,13 +706,91 @@ public sealed class MapDevice
     {
         while (Open.TryGetValue(character, out var map))
         {
-            if (run is { } expected && map.Run != expected || map.EntryPending || !map.Left.Contains(index)) return null;
+            if (run is { } expected && map.Run != expected || map.EntryPending || map.PortalReservation is not null || !map.Left.Contains(index)) return null;
             var after = map with
             {
                 Left = preserve ? map.Left : [.. map.Left.Where(i => i != index)],
                 EntryPending = map.Instance == 0,
             };
             if (Open.TryUpdate(character, after, map)) return (map, after.Left.Count);
+        }
+        return null;
+    }
+
+    /// <summary>Hold a portal for a single-player map until Auth grants entry. A disconnected holder can be replaced.</summary>
+    public static OpenMap? ReservePortal(string character, int index, Guid run, Player visitor)
+    {
+        while (Open.TryGetValue(character, out var map))
+        {
+            if (map.Run != run || map.EntryPending || !map.Left.Contains(index)) return null;
+            if (map.PortalReservation is { } reservation && reservation.TryGetTarget(out var holder)
+                && !holder.Closed && !holder.PendingCharacterSelectExit)
+                return null;
+            var after = map with { PortalReservation = new(visitor) };
+            if (Open.TryUpdate(character, after, map)) return after;
+        }
+        return null;
+    }
+
+    /// <summary>Release the exact reservation. Spend the portal when the accepted transfer uses ordinary entry costs.</summary>
+    public static OpenMap? FinishReservedPortal(OpenMap reservation, int index, ulong instance, bool consume = true)
+    {
+        if (reservation.PortalReservation is not { } holder) return null;
+        while (Open.TryGetValue(reservation.Owner, out var map) && map.Run == reservation.Run
+            && ReferenceEquals(map.PortalReservation, holder))
+        {
+            var after = map with { PortalReservation = null };
+            if (instance != 0)
+                after = after with
+                {
+                    Instance = instance,
+                    Left = consume ? [.. map.Left.Where(i => i != index)] : map.Left,
+                };
+            if (Open.TryUpdate(map.Owner, after, map)) return after;
+        }
+        return null;
+    }
+
+    /// <summary>Start the timed variant when the first client enters this map instance.</summary>
+    public static OpenMap? StartPortalTimer(OpenMap run, long now)
+    {
+        long interval = run.PortalExpirySeconds * 1000L;
+        if (run.Instance == 0 || interval == 0) return null;
+        while (Open.TryGetValue(run.Owner, out var map) && map.Run == run.Run && map.Instance == run.Instance
+            && map.NextPortalExpiry == 0 && map.PortalsLeft > 0)
+        {
+            var after = map with { NextPortalExpiry = now + interval };
+            if (Open.TryUpdate(map.Owner, after, map)) return after;
+        }
+        return null;
+    }
+
+    public static IEnumerable<OpenMap> ActivePortalTimers() =>
+        Open.Values.Where(map => map.NextPortalExpiry != 0 && map.PortalsLeft > 0);
+
+    /// <summary>Apply each elapsed interval once, or spend a portal for one death in the entered map.</summary>
+    public static (OpenMap Map, IReadOnlyList<int> Expired)? ExpirePortals(OpenMap run, long now, bool onDeath = false)
+    {
+        while (Open.TryGetValue(run.Owner, out var map) && map.Run == run.Run && map.PortalsLeft > 0)
+        {
+            int count;
+            long next = map.NextPortalExpiry;
+            if (onDeath)
+            {
+                if (!map.PortalsCloseOnDeath || map.Instance != run.Instance || run.Instance == 0) return null;
+                count = 1;
+            }
+            else
+            {
+                long interval = map.PortalExpirySeconds * 1000L;
+                if (interval == 0 || next == 0 || now < next) return null;
+                count = (int)Math.Min(map.PortalsLeft, (now - next) / interval + 1);
+                next += interval * count;
+            }
+
+            IReadOnlyList<int> removed = [.. map.Left.Take(count)];
+            var after = map with { Left = [.. map.Left.Skip(count)], NextPortalExpiry = next };
+            if (Open.TryUpdate(map.Owner, after, map)) return (after, removed);
         }
         return null;
     }
@@ -727,7 +809,7 @@ public sealed class MapDevice
     {
         long now = Environment.TickCount64;
         foreach (var old in Arrivals.Where(p => p.Value.Until <= now)) Arrivals.TryRemove(old.Key, out _);
-        Arrivals[(run.Area.Hash16, instance)] = (run with { Instance = instance, EntryPending = false }, now + 600_000);
+        Arrivals[(run.Area.Hash16, instance)] = (run with { Instance = instance, EntryPending = false, PortalReservation = null }, now + 600_000);
         Entered(run.Owner, run.Area, instance, run.Run);
     }
 

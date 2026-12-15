@@ -35,8 +35,6 @@ public sealed class HeistMissionController
     }
 
     const string StateKey = "Heist.Mission";
-    // Estimated: no client or retail source for the 22 s base lockdown timer.
-    internal const float DefaultLockdownSeconds = 22f;
 
     readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<int, MissionState>> _missions = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
@@ -55,7 +53,7 @@ public sealed class HeistMissionController
         [System.Text.Json.Serialization.JsonIgnore] public readonly SemaphoreSlim Gate = new(1, 1);
 
         /// <summary>Advances alert level; returns true if this increase crossed <c>1.0</c> and triggered lockdown.</summary>
-        public bool AddAlert(float delta, float lockdownDuration = DefaultLockdownSeconds)
+        public bool AddAlert(float delta, float lockdownDuration = 25f)
         {
             if (LockdownActive || LockdownFinished || !float.IsFinite(delta) || delta == 0f) return false;
             // Don't delay a threshold by a whole second through accumulation of 0.002f ticks.
@@ -70,6 +68,15 @@ public sealed class HeistMissionController
             return false;
         }
 
+        internal void FinishLockdown()
+        {
+            AlertLevel = 1;
+            LockdownRemaining = 0;
+            LockdownActive = false;
+            LockdownFinished = true;
+            LastSentTimerSeconds = 0;
+        }
+
         /// <summary>Ticks the lockdown countdown; returns updated whole seconds to send (0 when finished), or null if unchanged.</summary>
         public int? TickLockdown(float dt)
         {
@@ -78,9 +85,7 @@ public sealed class HeistMissionController
             int sec = (int)MathF.Ceiling(LockdownRemaining);
             if (LockdownRemaining <= 0f)
             {
-                LockdownActive = false;
-                LockdownFinished = true;
-                LastSentTimerSeconds = 0;
+                FinishLockdown();
                 return 0;
             }
             if (sec != LastSentTimerSeconds)
@@ -132,14 +137,19 @@ public sealed class HeistMissionController
         }
     }
 
-    static Task Timer(Player player, int seconds)
+    static Task Timer(Player player, int seconds, bool afterCreates = false)
     {
         var type = InstanceTimers.MissionTimerType.Heist;
-        return PlayerOf(player).Send(seconds > 0 ? InstanceTimers.MissionTimer(type, (uint)seconds)
-            : InstanceTimers.HideMissionTimer(type), $"0x0163 Heist lockdown {seconds}s");
+        byte[] packet = seconds > 0 ? InstanceTimers.MissionTimer(type, (uint)seconds)
+            : InstanceTimers.HideMissionTimer(type);
+        string log = $"0x0163 Heist lockdown {seconds}s";
+        return afterCreates ? HeistWingEncounter.SendPostCreate(player, player.Instance, true, packet, log)
+            : PlayerOf(player).Send(packet, log);
     }
 
-    public async Task OnPlayerEntered(Player p)
+    public Task OnPlayerEntered(Player p) => OnPlayerEntered(p, afterCreates: false);
+
+    internal async Task OnPlayerEntered(Player p, bool afterCreates)
     {
         var plan = HeistTrip.WingAt(p);
         var state = plan is null ? null : For(p, plan);
@@ -154,10 +164,10 @@ public sealed class HeistMissionController
             : HeistTrip.Current(p)?.Wings.Select(w => For(p, w)).FirstOrDefault(Locked);
         // Once locked down the HUD shows no alert bar, and any 0x0164 would show it again (0x1404c38d0).
         if (locked is null)
-            await PlayerOf(p).Send(InstanceHeist.AlertLevel(alert),
+            await HeistWingEncounter.SendPostCreate(p, p.Instance, afterCreates, InstanceHeist.AlertLevel(alert),
                 $"0x0164 Heist alert level {alert:0.00} (wing {plan?.WingIndex.ToString() ?? "entrance"})");
         // A zero-duration Heist timer tells the HUD to show “Escape the Facility”.
-        if (locked is not null) await Timer(p, locked.LastSentTimerSeconds);
+        if (locked is not null) await Timer(p, locked.LastSentTimerSeconds, afterCreates);
     }
 
     static bool Locked(MissionState? state) => state is { LockdownActive: true } or { LockdownFinished: true };
@@ -167,7 +177,7 @@ public sealed class HeistMissionController
         var state = For(player, plan);
         float before, alert;
         bool triggered, finished, early;
-        int seconds, warning = 0;
+        int startSeconds, warning = 0;
         await state.Gate.WaitAsync();
         try
         {
@@ -177,14 +187,14 @@ public sealed class HeistMissionController
             // no countdown (the target taken, or no grace period); a countdown
             // started by the meter is HeistAlertTriggered (10).
             early = !state.LockdownActive;
-            float duration = target ? 0 : HeistCrew.Lockdown(player, plan);
+            float duration = HeistCrew.Lockdown(player, plan);
             triggered = state.AddAlert(delta, duration);
+            startSeconds = triggered && duration > 0 ? state.LastSentTimerSeconds : 0;
             // Taking the target bypasses the grace period even during an existing countdown.
             finished = target || triggered && duration == 0;
-            if (finished) state.TickLockdown(state.LockdownRemaining + 1);
+            if (finished) state.FinishLockdown();
             alert = state.AlertLevel;
             if (alert == before && !finished) return;
-            seconds = state.LastSentTimerSeconds;
             // The crew warns once as the meter crosses 65% and 90% (events 3
             // and 4, 25% and 50%, have no HeistNPCDialogue rows). Past both at
             // once only the higher plays; the lockdown line replaces them.
@@ -196,8 +206,12 @@ public sealed class HeistMissionController
         var packet = InstanceHeist.AlertLevel(alert);
         await Notify(player, plan, async peer =>
         {
-            await PlayerOf(peer).Send(packet, $"0x0164 Heist wing {plan.WingIndex} alert level {alert:0.00}");
-            if (triggered || finished) await Timer(peer, seconds);
+            // Theft starts and cancels the presentation in the same update.
+            // An existing countdown only needs cancellation.
+            if (startSeconds > 0) await Timer(peer, startSeconds);
+            if (finished) await Timer(peer, 0);
+            await PlayerOf(peer).Send(packet, $"0x0164 Heist wing {plan.WingIndex} alert level {alert:0.000}");
+            if (triggered || finished) await HeistContractTracker.Refresh(peer, plan);
             if (finished || (int)(before * 4) != (int)(alert * 4)) await HeistAlertModifiers.Apply(peer, plan, state);
         });
         if (warning != 0) await HeistJobs.SayCrew(player, plan, warning);
@@ -283,6 +297,7 @@ public sealed class HeistMissionController
         {
             if (sec == 0) await HeistAlertModifiers.Apply(peer, plan, state);
             await Timer(peer, sec);
+            if (sec == 0) await HeistContractTracker.Refresh(peer, plan);
         });
     }
 }

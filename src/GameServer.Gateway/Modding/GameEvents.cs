@@ -1071,6 +1071,21 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, bool>> LootAllowed = new();
     /// <summary>True when an optional system handled closing the native reward dialogue.</summary>
     public static readonly GameEvent<Func<Player, Task<bool>>> RewardClosing = new();
+
+    /// <summary>Whether an encounter satisfies the given map reward requirement stat in this instance.
+    /// The encounter that owns the stat answers from its own completion state.</summary>
+    public static readonly GameEvent<Func<Player, uint, bool>> MapRewardRequirement = new();
+
+    public static bool SatisfiesMapRewardRequirement(Player player, uint stat)
+    {
+        foreach (var (owner, query) in MapRewardRequirement.Subscribers(player))
+        {
+            bool complete = false;
+            GameEventOwners.Guard(owner, nameof(MapRewardRequirement), () => { complete = query(player, stat); });
+            if (complete) return true;
+        }
+        return false;
+    }
     /// <summary>A quest reward choice the server built for this QuestRewardOffers row; a module completes its league's
     /// item parts. Return the item unchanged for no opinion; the first answer that changes it wins.</summary>
     public static readonly GameEvent<Func<Player, int, Item, ItemCatalog.BaseType, Item>> RewardItem = new();

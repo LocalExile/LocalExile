@@ -309,6 +309,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mercenary ally-target buffs (Bastion Prismplate, Impenetrable Bastion, Steelskin Ally's guard) reach the owner and
   allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
+  Empty arenas and stranded survivors no longer hold the next altar locked (offline checks, live retest pending).
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Forbidden Sanctum: Foyer (Relic Altar and Locker, slot unlocks by league flag), 4 floors with airlocks and the
   Sanctum Map, Lycia (two halves, transformation) and Beyond, the final reward room (Gilded Font), Resolve/Inspiration/
@@ -364,12 +365,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   pool (guaranteed unique by its poewiki shares, Bound By Destiny, Greater Devour, Orb of Intention, guaranteed
   Astrolabe, and Uber Traumatic Reliquary Key).
   Code: `MemoryBossFights.cs`, `MemoryBossFight.cs`, `MemoryArena.cs`, `AtlasBosses.Drops`.
-- Incarnation of Dread (not yet verified live in full): the Moment of Reverence memory (Valdo's speech, the crowd and
+- Incarnation of Dread (live solo; known problems below): the Moment of Reverence memory (Valdo's speech, the crowd and
   railings dissolving at the boss clip's `dissolve` event) and its poewiki kit on the `SpectacularDemonBoss.act` clips;
   rose phases at 75/50/25% (uber 90/60/30%) with portal volleys, both roses ending each phase, and Harness Memory after
   the first; the uber's 8 eyebeams, rose-carrying Neglect and Fear, stacking hazards, random roses with their burst and
   lasting ground; `world.db` drop pool (poewiki shares, Bound By Destiny, Congregation, Orb of Unravelling, Astrolabe,
   Reverent Reliquary Key, Memory Strand equipment; the uber's Mantle of Dreams is not in the 3.29 client).
+  Known problems: the boss sometimes blinks mid-skill, and a second Double Front Slam right after the first showed no
+  visuals (it now never follows itself). Co-op is untested.
   Code: `MemoryBossFights.cs` (`DreadFight`), `MemoryTears.cs`, `AtlasBosses.Drops`.
 
 - Enemy Ancestral Protector attacks use the native parent range ([14](../docs/protocol/14-monster-packs.md)).
@@ -424,7 +427,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.
   Docs: [Act 9](../docs/game/campaign/act9.md).
-- Act 10 Kitava: three hearts, finale and manual Epilogue portal; allies retain visibility for later observers.
+- Act 10 Kitava: three hearts (first two sink), finale, manual Epilogue portal; allies stay visible to later observers.
   Kitava's Act 5 and Act 10 bodies stay at the terrain's exact boss point and keep its facing during combat.
   AI provisional ([Act 10](../docs/game/campaign/act10.md)).
 - Act 1–10 boss encounters have dedicated staged controllers (Hillock through Kitava, including Act 6–10 Pantheon gods,
@@ -572,8 +575,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Area monsters: pack counts, magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod
-  counts are our own numbers;
+- Area monsters: pack counts (except The Blood Aqueduct's, scaled 3.2x to an official capture's ~605 monsters),
+  magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod counts are our own numbers;
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;

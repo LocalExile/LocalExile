@@ -675,7 +675,7 @@ public static partial class Game
         double previousAction = player.ElementalAilments.ActionFactor(now);
         var before = player.ElementalAilments.Snapshot(now);
         player.ElementalAilments.Clear();
-        player.FreezeHeldUntil = double.NegativeInfinity;
+        player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
         if (before != default)
             PlayerAilmentBuffs(player, before, default);
         RemovePlayerAlternateElementalAilments(player, now);

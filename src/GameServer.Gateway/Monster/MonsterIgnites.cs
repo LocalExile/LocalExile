@@ -9,6 +9,9 @@ using GameServer.Core.World;
 /// </summary>
 public sealed class MonsterIgnites
 {
+    public sealed record ControlledBlazeProfile(ushort SkillId, int Effect,
+        int IgnitePer, int IgniteCap, int DamagePer, int DamageFloor);
+
     public readonly record struct DamageRanges(double Min, double Max, double CriticalMin, double CriticalMax)
     {
         public DamageRanges Scale(double factor) => new(Min * factor, Max * factor, CriticalMin * factor, CriticalMax * factor);
@@ -33,6 +36,7 @@ public sealed class MonsterIgnites
         bool OnlyFromCrit = false)
     {
         public int AggravateOlderThanMs { get; init; }
+        public int RuptureTimePassedPercent { get; init; } = MonsterRuptures.DefaultTimePassedPercent;
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         /// <summary>Whether a hit of <paramref name="hit"/> (rolled, before mitigation) can ignite: its fire damage, or any
@@ -58,6 +62,7 @@ public sealed class MonsterIgnites
         public bool PreventsWitherExpiry { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
+        public ControlledBlazeProfile? ControlledBlaze { get; init; }
         public KillLootSupport Loot { get; init; }
         public int DoubleDamageChance { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
@@ -526,7 +531,10 @@ public sealed class MonsterIgnites
     }
 
     /// <summary>Renews a strongest-only damage effect while its source still reaches this actor.</summary>
-    public void Renew(double now, double perSecond, double seconds, ulong source)
+    public void Renew(double now, double perSecond, double seconds, ulong source) =>
+        Renew(now, perSecond, seconds, source, default);
+
+    public void Renew(double now, double perSecond, double seconds, ulong source, KillLootSupport loot)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return;
         double end = now + seconds / expiryRate;
@@ -534,7 +542,7 @@ public sealed class MonsterIgnites
         if (index >= 0)
         {
             var current = active[index];
-            if (current.DamagePerSecond == perSecond)
+            if (current.DamagePerSecond == perSecond && current.Loot == loot)
             {
                 active[index] = current with { Until = end };
                 return;
@@ -542,7 +550,7 @@ public sealed class MonsterIgnites
             active[index] = current with { Until = now };
         }
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId));
+        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot));
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to

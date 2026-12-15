@@ -85,7 +85,8 @@ static class HeistBarriers
     static StateMachineData Extra(StateMachineData states, string name, int value) =>
         new([.. states.SharedStates, value], 0, [.. states.Names!, name]);
 
-    static StateMachineData Machine(Shape shape, bool alarm, bool closed, bool blasted = false, bool swapped = true)
+    static StateMachineData Machine(Player p, HeistContractPlan plan, Shape shape, bool alarm, bool closed, bool blasted = false,
+        bool swapped = true)
     {
         var machine = shape.States.Set("heist_alert", alarm ? 2 : 0);
         if (blasted) machine = machine.Set("demolition", 1);
@@ -93,6 +94,12 @@ static class HeistBarriers
         // animation) in on_state_door_has_closed_1, which a created object does not run: the door is created with 0 and
         // gets 1 right after (a security door only once the alarm has closed it).
         if (swapped && (!shape.Security || alarm)) machine = machine.Set("door_has_closed", 1);
+        if (shape.Security && alarm)
+        {
+            byte hired = plan.Wing.Crew[HeistCrew.Slot(plan, shape.Job)];
+            int ms = HeistJobs.NominalMs(shape.Job, shape.TimeMs, true, key => HeistCrew.Bonus(p, plan, key, hired), true);
+            machine = machine.Set("heist_pick_time", ms);
+        }
         return closed ? machine : machine.Set("open", 1).Set("opened", 1).Set("heist_locked", 0).Set("pickable", 0);
     }
 
@@ -238,14 +245,14 @@ static class HeistBarriers
                     var obj = new QuestObject(tile.X, tile.Y, shape.Components, tile.Rotation, tile.Z, tile.Model, Blocked: closed)
                     {
                         InteractionFlags = 1,
-                        StateMachine = Machine(shape, alarm, closed, instance.HasState(key + Blasted), swapped: false),
+                        StateMachine = Machine(p, plan, shape, alarm, closed, instance.HasState(key + Blasted), swapped: false),
                     };
                     id = instance.World.TakeObjectId();
                     if (!await SendWorldCreate(p, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(tile.Type), obj.Blob()),
                         $"Heist {name} wing {plan.WingIndex} at ({tile.X}, {tile.Y}), closed={closed}, id=0x{id:x}", wake: true, awaitBirth: false))
                         continue;
                     instance.ContentState[key] = id.ToString();
-                    var swapped = Machine(shape, alarm, closed, instance.HasState(key + Blasted));
+                    var swapped = Machine(p, plan, shape, alarm, closed, instance.HasState(key + Blasted));
                     if (!swapped.SharedStates.SequenceEqual(obj.StateMachine.SharedStates))
                         await SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id,
                             (byte)Array.IndexOf(shape.Components, "StateMachine"), swapped), $"Heist door {id} swaps to its smashable model");
@@ -282,7 +289,7 @@ static class HeistBarriers
         await HeistSecurity.Show(p, plan);
     }
 
-    static async Task Update(Player p, Site site, bool alarm, bool closed)
+    static async Task Update(Player p, HeistContractPlan plan, Site site, bool alarm, bool closed)
     {
         // An opening door starts its animation first and frees its doorway (closing its leaves) at the animation's
         // remove_blocking event, as retail does; a closing door (lockdown) blocks at once (no event for it in the data).
@@ -296,7 +303,7 @@ static class HeistBarriers
         if (delay == 0) await Blockage(p, site, closed, leaves: settle == 0);
         await UpdateSeal(p, site, closed ? 0 : 2);
         byte index = (byte)Array.IndexOf(site.Shape.Components, "StateMachine");
-        await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(site.Shape, alarm, closed, blasted)),
+        await SendWorldRecord(p, site.Id, InstanceEntities.StateMachineUpdate(site.Id, index, Machine(p, plan, site.Shape, alarm, closed, blasted)),
             $"Heist door {site.Id} {(closed ? "closed" : "opened")}{(delay > 0 ? $", doorway frees in {delay} ms" : closed ? "" : ", doorway free")}"
             + (settle > delay ? $", leaves block at {settle} ms" : ""));
         if (delay > 0) FreeLater(p, p.Instance, site, delay, leaves: settle == delay);
@@ -385,7 +392,7 @@ static class HeistBarriers
         if (!Areas.TryGetValue(p.Instance, out area)) return;
         foreach (var site in area.Sites.Values)
             if (site.Wing == plan.WingIndex && site.Shape.Security && !p.Instance.HasState(site.Key))
-                await Update(p, site, true, true);
+                await Update(p, plan, site, true, true);
     }
 
     public static void Register(IModuleContext module, HeistMissionController missions)
@@ -403,7 +410,7 @@ static class HeistBarriers
         if (!Areas.TryGetValue(p.Instance, out var area)) return;
         foreach (var site in area.Sites.Values)
             if (site.Wing == plan.WingIndex && site.Room == room && !site.Shape.Security && p.Instance.SetState(site.Key))
-                await Update(p, site, false, false);
+                await Update(p, plan, site, false, false);
     }
 
     static async Task<bool> Use(Player p, uint id, double at, HeistMissionController missions)
@@ -422,27 +429,26 @@ static class HeistBarriers
         var mission = missions.For(p, plan);
         if (site.Shape.Security && !mission.LockdownFinished) return true;
         if (!await WorldOf(p).WalkUpTo(site.Tile.X, site.Tile.Y, 9, at)) return true;
-        // The rogue may finish after the player left the wing; only the click needs them in it.
         bool Live() => p.Instance == instance && p.PlayerLife > 0 && !p.LeavingArea && !p.Closed && !instance.HasState(site.Key);
         bool Current() => Live() && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex;
         if (!Current()) return true;
         if (site.Shape.Job >= 0)
-            await HeistJobs.Begin(p, plan, site.Shape.Job, id, site.Tile.X, site.Tile.Y, site.Shape.TimeMs, Complete,
-                states: site.Shape.States);
+            await HeistJobs.Begin(p, plan, site.Shape.Job, id, site.Tile.X, site.Tile.Y, site.Shape.TimeMs,
+                mission.LockdownFinished, Complete, states: site.Shape.States, securityDoor: site.Shape.Security);
         else await Complete(p);
         return true;
 
         async Task Complete(Player player)
         {
-            if (!Live() || !instance.SetState(site.Key)) return;
-            await Update(player, site, mission.LockdownFinished, false);
+            if (!Current() || !instance.SetState(site.Key)) return;
+            await Update(player, plan, site, mission.LockdownFinished, false);
             if (site.Room > 0) await HeistHazards.DoorOpened(player, site.Wing, site.Room);
             if (site.Shape.Components == Dial)
                 foreach (var door in area.Sites.Values)
                     if (door.Wing == site.Wing && door.Shape.Components == Vault && instance.SetState(door.Key))
                     {
                         if (site.Shape.Job == 3) instance.SetState(door.Key + Blasted);
-                        await Update(player, door, mission.LockdownFinished, false);
+                        await Update(player, plan, door, mission.LockdownFinished, false);
                     }
         }
     }

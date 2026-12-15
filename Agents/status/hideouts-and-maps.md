@@ -132,8 +132,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Currency Exchange (`/exchange` and Faustus, 10 default order slots) unlocks per-league from Act 6 (`2_6_town`).
   Legacy pre-PR saves backfill earned unlocks from saved progress evidence without pre-granting anything on fresh
   accounts.
-  `/hideout` (C→S 0x16 command 45) and the World panel's Hideout button (C→S 0x17a) take the player there (its own instance,
-  seed 1) next to its waypoint once unlocked; its Waypoint (with HideoutDoodad data), Stash and map device come from its
+  `/hideout` and `/hideout <name>` (C→S 0x16 command 45) work only from a town, a hideout or a non-combat hub, and are
+  refused elsewhere with ClientStrings `CommandMustBeUsedInTownOrHideout`; the World panel's Hideout button (C→S 0x17a,
+  accepted only while the area waypoint is in reach) and waypoints still travel from any waypoint. It takes the player
+  to the hideout (its own instance, seed 1) next to its waypoint once unlocked; its Waypoint (with HideoutDoodad data),
+  Stash and map device come from its
   decoration (`scripts/re/atlas hideouts` → `data/hideouts.json`); the HUD shows the Edit button (`CanEditHideout`,
   `HideoutJukeboxEnabled`, `ThisIsMyHideout` projected dynamically in own hideout);
   the map device can be clicked and opens its window (S→C 0x7b kind 5);
@@ -174,8 +177,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   message began `008F02`. See [21](../docs/protocol/21-hideouts.md) §5.
 
 - Olmec's Sanctum wing gates and central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
+  Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
 
 ## Partly working
+
+- Abyssal Depths uses interactive ladders in both directions. A live return to Park showed one entrance on re-entry.
+  Dedicated boss arenas filter guaranteed Atlas strongboxes and spirits. Mirage projectile kills now
+  reach effects that accept kills by the player's proxies.
 
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
 
@@ -230,7 +238,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   routes survived a module reload. The Court of Chaos accepted a unique and unlocked individual troves.
   At Lake Islet both ways of choosing an item cleared the pair and saved the selection.
   See [maps](../docs/game/maps.md#atlas-anomalies).
-- Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
+- Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs and a Vaal side-area boss each), corrupted drops. The
   corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
   See [21](../docs/protocol/21-hideouts.md).
 - Hideout template export and import (`0x0213`) save and restore doodads and music per account; live check pending.
@@ -254,6 +262,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Rogue gear drops from mission monsters at an ESTIMATED 5% of the currency drop rate (no published figure).
   Whakano sells ten regular contracts and nothing else, at the character's level up to 83, refreshed on level-up.
   Ctrl + click (C→S `0x00fa`) moves a contract into Adiyah's empty contract slot and back (not checked live).
+  and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
+  on re-entry.
+- Rogue Harbour supports rogue recruitment, equipment, blueprint reveals and crew planning. Adiyah charges
+  once on entry. Faustus buys secured targets. The Catch unlocks the trinket slot in a Grand Heist.
+  Adiyah sells six level-scaled regular contracts per character and refreshes them on level-up.
+  Offline checks cover Heist planning packets, wing stats, lockdown timing and extraction dialogue.
   Two 3.29.3d clients completed contracts and Grand Heists in Standard and Ruthless. Reward rooms matched
   each mode. After a reload, extracted gear kept its sockets and links and both players received separate XP.
   A cracked case survived a guest-first return and the leader extracted one reward without paying again.
@@ -300,7 +314,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([maps](../docs/game/maps.md)); checked live.
   Multifarious maps add three pack kinds to the area.
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
-- Nightmare map flask uses schedule meteors in the map instance.
+- Nightmare map flask meteors can damage companions without sending an ActionHit from an effect with no Actor.
+  A live Ziggurat run with a mercenary completed after 57 meteor warnings.
 
 - Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) (#1092).
   They are world.db `unique_items` on their 3.29 base (`MapStashUniqueMapInfo`) with poewiki's fixed mods, which act.
@@ -339,8 +354,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   4–7 MapSupporter modifiers and a 25% Void modifier (G). The device opens its layout without the Atlas tree; 90% of
   monsters and every rare/unique dead raises a Singular Reliquary holding the Celestial foil unique and completes
   Valdo's Oubliette (live 2026-11-27: box, mods, name/layout/reward lines). Of the modifiers, the "contains …" bosses,
-  inhabitants, extra packs, extra random mods, rare-mods-on-kill and the player/monster stat ones act; the daemons,
-  apparitions, Maven, fatal timer, portal decay, solo mode, Void on death and league-completion requirements do not.
+  inhabitants, extra packs, extra random mods, rare-mods-on-kill, guarded Smuggler's Caches, Incursion architect
+  possession, player instability, Sirus storms, Union of Souls, roaming Hexfields, Creeping Agony and Ruinous Ghosts
+  (seven Ruin fails the reward) act; the daemons, apparitions, Maven, fatal timer, portal decay, solo mode, Void on
+  death and league-completion requirements do not.
 - Voidborn Reliquary (Atlas module, `VoidbornReliquary`): the key's recipe opens `ClassicTreasury_Cosmic`, where a Relic
   Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
   (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
@@ -512,10 +529,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Direct transfers dismiss the crystal panel at handoff. The power conversion and rarity weights are estimates.
   Docs: [Legion](../docs/game/legion.md).
 
-- Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
+- Blight: pump, lanes, Fast-Forward (`0x0264`), the 20 s build countdown (`0x0163` Generic mission timer; estimated for
+  3.29.3d), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
   towers, themed waves/bosses, the pump's loot explosion (lane monsters' drops burst from it on win or loss; the bank
   survives a module reload in the instance snapshot and is lost on Gateway restart),
-  Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives,
+  Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives, a Blighted map without a
+  layout is given one when put in the map device or when its window opens,
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
   chests, Cassia anointing, and Oil Extractor; HUD live check pending).

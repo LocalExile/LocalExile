@@ -68,7 +68,10 @@ static partial class Game
     /// Native 0x1419fe0f0 separates centers by source size + target size + 2; this server queues the destination through
     /// its existing Teleport presentation, without reproducing native knockback speed or animation. Call under the
     /// Monsters lock before damage, with the final skill radius. Only a coincident target uses <paramref name="from"/>
-    /// toward <paramref name="landing"/> as its direction; without a nonzero direction it stays in place.</summary>
+    /// toward <paramref name="landing"/> as its direction; without a nonzero direction it stays in place.
+    /// This occupancy clearance is separate from the hit's forced knockback: the landing hit's
+    /// <c>leap_slam_always_knockback_within_range</c> policy is applied by <see cref="KnockbackOnHitLocked"/> after the
+    /// hit resolves, so both displacement steps stay in their native order.</summary>
     public static void LeapSlamDisplaceOccupants(Player player, (int X, int Y) landing, double radius, double now,
         IReadOnlyDictionary<uint, int>? skill = null, (int X, int Y)? from = null) =>
         LeapSlamDisplaceOccupants(player, landing, radius, now, from, LivingCollision.PlayerSize);
@@ -189,7 +192,12 @@ static partial class Game
     /// distance are skill stats) add. On success the monster is pushed away from the player, its action is interrupted,
     /// <see cref="SpawnedMonster.NativeKnockbackPending"/> carries the native 0x1af presentation for hits that send
     /// ActionHit and <see cref="SpawnedMonster.KnockbackPending"/> falls back to the AI tick's Teleport for hits that
-    /// do not. Under the Monsters lock, after the hit's damage.</summary>
+    /// do not. Under the Monsters lock, after the hit's damage.
+    /// Leap Slam and its variants carry the implicit <c>leap_slam_always_knockback_within_range</c> stat; its landing
+    /// hits always knock back (no chance roll) every allowed enemy hit within the landing radius. The native client
+    /// computes an inner-radius argument (hit radius minus knockback distance) whose default callback is empty
+    /// (11-skills.md §9a), so the server applies the forced knockback to the whole landing hit area instead of guessing
+    /// a callback; the separate landing occupancy displacement remains in LeapSlamDisplaceOccupants.</summary>
     internal static bool KnockbackOnHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skill, double now, Random random, (int X, int Y)? origin = null,
         int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, bool guaranteed = false,
@@ -203,11 +211,12 @@ static partial class Game
                 int.MinValue, int.MaxValue);
         }
         if (Stat(global::Stat.CannotKnockback) != 0) return false;
-        int chance = guaranteed ? 100 : ActorScale.Saturate((long)Stat(KnockbackChanceStat)
+        bool leapSlamForced = skill?.GetValueOrDefault(global::Stat.LeapSlamAlwaysKnockbackWithinRange) > 0;
+        int chance = guaranteed || leapSlamForced ? 100 : ActorScale.Saturate((long)Stat(KnockbackChanceStat)
             + extraChance + (spell ? Stat(global::Stat.SpellsChanceToKnockbackOnHitPct) : 0));
-        if (!guaranteed && (area || skill?.GetValueOrDefault(global::Stat.IsAreaDamage) > 0))
+        if (!guaranteed && !leapSlamForced && (area || skill?.GetValueOrDefault(global::Stat.IsAreaDamage) > 0))
             chance = ActorScale.Saturate((long)chance + Stat(global::Stat.AreaSkillKnockbackChancePct));
-        if (Stat(global::Stat.GlobalKnockback) == 0 && !RandomRolls.Chance(chance, 100, random)) return false;
+        if (Stat(global::Stat.GlobalKnockback) == 0 && !leapSlamForced && !RandomRolls.Chance(chance, 100, random)) return false;
         var at = m.Walk.Position(now);
         var from = origin ?? player.Walk.Position(now);
         bool reversed = Stat(KnockbackReversedStat) != 0;

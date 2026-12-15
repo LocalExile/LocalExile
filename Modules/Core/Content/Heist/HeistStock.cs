@@ -7,6 +7,7 @@ namespace GameServer.Modules.Heist;
 static class HeistStock
 {
     public const string Whakano = "Metadata/NPC/League/Heist/Barber";
+    public const string Adiyah = "Metadata/NPC/League/Heist/Driver";
     // Retail 3.29 (the user's observation and screenshot of his Purchase window): ten contracts and nothing else, one
     // under the other in the first column, at the character's level up to 83 (a level 97 character saw level 83).
     // The floor of 48 is the lowest regular contract's drop level (BaseItemTypes DropLevel of Bunker and Underbelly).

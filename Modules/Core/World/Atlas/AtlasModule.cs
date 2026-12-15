@@ -225,6 +225,8 @@ public sealed class AtlasModule : IModule
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
         GameEvents.Drops.Add(module.Manifest.Id, OriginatorStrandDrops.Equipment);
+        GameHooks.MapAtlas.Add(module.Manifest.Id, (_, map, _, stats) =>
+            AtlasFeature.FilterArenaEncounters(map.Area.Id, stats));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
@@ -257,6 +259,7 @@ public sealed class AtlasModule : IModule
         GameEvents.MessagesHandled.Add(module.Manifest.Id, MavenWitnessing.OnMessagesHandled);
         GameEvents.Stats.Add(module.Manifest.Id, EldritchAltars.ApplyPlayerStats);
         GameEvents.IncomingDamage.Add(module.Manifest.Id, EldritchAltars.AdjustIncomingDamage);
+        GameEvents.MonsterHitPlayer.Add(module.Manifest.Id, EldritchAltars.DropGroundOnPlayerHit);
         GameEvents.Drops.Add(module.Manifest.Id, EldritchAltars.ApplyDrops);
         GameEvents.ItemUse.Add(module.Manifest.Id, AtlasFeature.UseAtlasSkillBook);
         GameEvents.MapDeviceOpened.Add(module.Manifest.Id, AtlasFeature.AttachCarriedMapDeviceAlterations);
@@ -456,6 +459,34 @@ public sealed class AtlasModule : IModule
 
 public static class AtlasFeature
 {
+    // Guaranteed Atlas encounters bypass the random league gate in boss arenas.
+    // Use destination ids, since tier zero and recipe destinations also include non-boss areas.
+    internal static bool IsBossDestination(string id) => id is
+        MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
+        or EldritchInfluence.TangleMiniBossArea or EldritchInfluence.CleansingMiniBossArea
+        or EldritchInfluence.CleansingBossArea or EldritchInfluence.TangleBossArea
+        or MemoryTears.MomentOfTraumaArea or MemoryTears.MomentOfLonelinessArea or MemoryTears.MomentOfReverenceArea
+        or "MapWorldsMemoryBoss1_Uber" or "MapWorldsMemoryBoss2_Uber" or "MapWorldsMemoryBoss3_Uber"
+        or "MapWorldsShapersRealm" or "MapAtlasShapersRealm" or "MapWorldsElderArena" or "MapWorldsElderArenaUber"
+        or "MapAtziri1" or "MapAtziri2" or "Synthesis_MapBoss" or "AtlasExilesBoss5"
+        or "AtlasExilesBoss1" or "AtlasExilesBoss2" or "AtlasExilesBoss3" or "AtlasExilesBoss4"
+        or "AtlasExilesBoss1Uber" or "AtlasExilesBoss2Uber" or "AtlasExilesBoss3Uber" or "AtlasExilesBoss4Uber"
+        or "MavenAtlasExile1" or "MavenAtlasExile2" or "MavenAtlasExile3" or "MavenAtlasExile4"
+        or "MavenElderGuardian1" or "MavenElderGuardian2" or "MavenElderGuardian3" or "MavenElderGuardian4"
+        or "AbyssLeagueBoss3" or "AzmeriLeagueBoss" or "BetrayalMastermindFight" or "ChayulaLeagueTowerBoss"
+        or "FaridunLeagueBoss" or "HarvestLeagueBoss" or "UltimatumArenaEndgame" or "MapWorldsUltimatumBossArena"
+        or "3_ProphecyBoss" or "SettlersBossFallenStar" or "SettlersBossPirateCove" or "SettlersBossAlleyway"
+        or "BestiaryLeague_TigerBoss" or "BestiaryLeague_CrabBoss" or "BestiaryLeague_ScorpBoss" or "BestiaryLeague_BirdBoss"
+        || id.StartsWith("MapWorldsElder_", StringComparison.Ordinal);
+
+    // Only passive bonuses are present here. Invitation modifiers and scripted rewards are applied separately.
+    internal static void FilterArenaEncounters(string areaId, Dictionary<uint, int> atlas)
+    {
+        if (!IsBossDestination(areaId)) return;
+        atlas.Remove(Stat.MapNumExtraStrongboxes);
+        atlas.Remove(Stat.MapSpawnExtraTormentSpirits);
+    }
+
     /// <summary>Saved QuestFlags only. SessionQuestFlags (PickUpMavenAlteration, HaveTangleMapDeviceAlteration, …)
     /// are never written to the save: granting them on every area re-fires the client's "beacon complete" toast.</summary>
     internal static readonly string[] UnlockFlags =

@@ -140,7 +140,8 @@ public static partial class Game
     static double HoldEndsWithin(Player player, double limit)
     {
         double now = AreaTime(player);
-        double left = Math.Max(player.HitRecovery.Until, player.ElementalAilments.FreezeUntil(now)) - now;
+        double held = player.ElementalAilments.ActionFactor(now) > 0 ? now : player.ElementalAilments.ActionHeldUntil(now);
+        double left = Math.Max(player.HitRecovery.Until, held) - now;
         return left <= limit ? Math.Max(left, 0) : 0;
     }
 
@@ -424,7 +425,10 @@ public static partial class Game
                     && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
                 bool illusoryWarp = moveEffect == IllusoryWarpEffect;
                 AmbushTarget? ambushTarget = null;
-                bool flameDash = IsFlameDashEffect(moveEffect);
+                // A trap, mine or totem owns its travel. Leave the throw aim intact for the placement pipeline.
+                bool landsAtAim = moveEffect is not null && LandsAtAim(player, gem.Effect)
+                    && PlayerCastsTravelSkill(SupportedSkill(player, use.SkillId));
+                bool flameDash = landsAtAim && IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
                 (int X, int Y)? travelTo = null;
                 LeapSlam.Use? leap = null;
@@ -480,7 +484,7 @@ public static partial class Game
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
                     }
-                    else if (chargeBonus == 0 && gem.Name is not null && !IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)) && LandsAtAim(player, gem.Effect))
+                    else if (landsAtAim && !IsDashMovementEffect(moveEffect))
                     {
                         var landing = MovementLanding(player, gem.Effect, (px, py), (use.X, use.Y), use.SkillId, use.Flags);
                         player.Walk.TeleportForSkill(landing.X, landing.Y, at);
@@ -684,7 +688,7 @@ public static partial class Game
                 if (leap is { } jump)
                     ResyncAfter(player,
                         Math.Max(0, jump.At + jump.Timing.End - AreaTime(player)), gem.Name!);
-                else if (cast && gem.Name is not null && chargeBonus == 0 && LandsAtAim(player, gem.Effect))
+                else if (landsAtAim && gem.Name is not null)
                     ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level, use.SkillId), gem.Name);
                 if (!PlayerActionCurrent(player, action)) continue;
                 if (MoveMode == "teleport")
@@ -847,7 +851,24 @@ public static partial class Game
             {
                 var command = InstanceItems.ReadCommand(bytes);
                 if (command.Id == InstanceItems.DestroyCursorItemCommand) await DestroyHeldItem(player);
-                else if (command.Id == InstanceItems.WarpToHideoutCommand) await WarpToHideout(player, "/hideout");
+                else if (command.Id == InstanceItems.WarpToHideoutCommand)
+                {
+                    // Retail: /hideout works only from a town, a hideout or a non-combat hub (The Rogue Harbour works;
+                    // poewiki Chat, Hideout); waypoints and portals still go anywhere. Typed /hideout <name> sends the
+                    // target as this command's argument.
+                    if (IsNonCombatHub(player))
+                    {
+                        string target = command.Argument.Trim();
+                        if (target.Length > 0) await WarpToPlayerHideout(player, target, "/hideout <name>");
+                        else await WarpToHideout(player, "/hideout");
+                    }
+                    else
+                    {
+                        // ClientStrings row 4492 CommandMustBeUsedInTownOrHideout; 0x0018 takes the row + 1.
+                        await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, 4492 + 1),
+                            $"0x0018 /hideout: refused outside a town or hideout (ClientStrings 4492)");
+                    }
+                }
                 else if (command.Id == InstanceItems.WarpToSanctumCommand)
                 {
                     if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
@@ -864,6 +885,11 @@ public static partial class Game
             {
                 var visit = InstanceWaypoints.ReadVisitHideout(bytes);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017a visit the hideout of {visit.Character} (from object 0x{visit.Waypoint:x}, u8 {visit.Flag})");
+                if (!AtWaypoint(player, visit.Waypoint))
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017a visit hideout refused: waypoint 0x{visit.Waypoint:x} is not in reach");
+                    continue;
+                }
                 await WarpToPlayerHideout(player, visit.Character, "Visit Hideout");
             }
             else if (id == InstanceWaypoints.VisitSanctumId)
@@ -1331,6 +1357,7 @@ public static partial class Game
                     if (!ReferenceEquals(arrivalLayout, player.Layout)) player.Use(arrivalLayout);
                     if (arrivalNote is not null) Console.WriteLine($"[gateway] {player.Connection.Remote} {arrivalNote}");
                     Sirus.ConfigureArrival(player);
+                    MemoryArena.ConfigureArrival(player);
                     // An area with a Trial of Ascendancy gives the Lord's Labyrinth quest, before the player object carries the flags.
                     if (LabyrinthTrials.For(player.Layout.Id) is not null && !player.Character.HasQuestFlag(Quests.LabyrinthQuestReceived))
                         await SetQuestFlags(player, [Quests.LabyrinthQuestReceived]);

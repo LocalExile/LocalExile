@@ -121,16 +121,23 @@ static class HeistTrip
                 || HeistContractPlan.Create(biome, wing.AreaLevel,
                     new HeistLayout(wing.Seed, HeistLayout.Blueprint, byte.MaxValue, wing.Wings)) is not { } plan
                 || plan.Area != area) return null;
-            var state = plan.State();
+            var ticket = new Dictionary<string, string>();
+            var state = SignLayout(p, plan, ticket);
             if (!LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, state)) return null;
             uint seed = ServerLevels.PlayableSeed(area, plan.Seed, level,
                 AreaTransitionCatalog.HashOf(area) is { } hash ? HeistTables.WingAreaStats(hash) : null, 60, [(plugin, state)], hardMode);
             if (!Ready(ServerLevels.For(area, seed, level), plan)) return null;
-            var ticket = new Dictionary<string, string> { [StateKey] = Convert.ToHexString(state) };
-            HeistCrew.Capture(p, plan, ticket);
             return ticket;
         }
         return null;
+    }
+
+    static byte[] SignLayout(Player p, HeistContractPlan plan, Dictionary<string, string> ticket)
+    {
+        var layout = plan.Layout with { Rogues = HeistCrew.Capture(p, plan, ticket) };
+        var state = layout.State();
+        ticket[StateKey] = Convert.ToHexString(state);
+        return state;
     }
 
     // On the frame: the generation inputs read from the player and the Harbour. The returned work builds the level and
@@ -190,7 +197,7 @@ static class HeistTrip
     }
 
     static (ushort Plugin, ushort Area)? Layout(HeistContractPlan plan) =>
-        plan.Seed != 0 && LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, plan.State())
+        plan.Seed != 0 && LevelGenerator.ProvidesLayout(HeistTables.HeistPluginId, plan.Layout.State())
         && AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is { } plugin
         && AreaTransitionCatalog.HashOf(plan.Area) is { } area
         && AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is not null ? (plugin, area) : null;
@@ -210,7 +217,9 @@ static class HeistTrip
             });
             return;
         }
-        var state = plan.State();
+        // The plugin bytes carry the rogues' stats; the client times their jobs from them.
+        var ticket = new Dictionary<string, string> { [Token] = token };
+        var state = SignLayout(player, plan, ticket);
         var mods = new MapMods(stats) { MapRarity = item.Rarity, Corrupted = item.Corrupted };
         var generate = Prepare(player, plan, mods, plugin, state);
         bool hardMode = !plan.Blueprint && LeagueFor(player).HardMode;
@@ -231,12 +240,10 @@ static class HeistTrip
             }
             var destination = new MapDevice.MapArea(area, plan.Area, AreaTransitionCatalog.NameOf(area) ?? plan.Area, 0)
                 { Level = plan.AreaLevel };
-            var ticket = new Dictionary<string, string> { [StateKey] = Convert.ToHexString(state), [Token] = token };
             // The plugin bytes carry no game mode. Keep the signer's mode with the ticket for
             // reloads. Existing tickets used the standard room pool in both leagues.
             if (hardMode) ticket[HardModeKey] = "1";
             HeistTravel.Invite(player, ticket);
-            HeistCrew.Capture(player, plan, ticket);
             var run = new MapDevice.Run(CharacterName(player), destination, mods) { Atlas = false, ContentData = ticket };
             Plans.Add(run, plan);
             int crew = plan.Wings.SelectMany(w => w.Wing.Crew).Distinct().Count();
@@ -246,6 +253,9 @@ static class HeistTrip
             {
                 Map = run, Seed = seed, TransitionType = InstanceTransfer.TransitionMapPortal,
             };
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+            await PlayerOf(player).Send(InstanceHeist.HubTarget(HeistModule.HubRules, area), "Heist signed destination");
             await HeistTravel.Sign(player, transfer, signing, token, opening);
         });
     }
@@ -286,7 +296,9 @@ static class HeistTrip
         HeistBlueprintRolls.PlanAnomaly.Add(id, PlanAnomaly);
         InstanceEvents.TerrainPluginStates.Add(id, request => Plan(request.Map) is { } plan
             && request.Area == request.Map!.Area.Hash16 && AreaTerrainPlugins.IdOf(HeistTables.HeistPluginId) is { } plugin
-            ? [(plugin, plan.State())] : null);
+            ? [(plugin, plan.Layout.State())] : null);
+        GameEvents.AreaHeader.Add(id, p => MapRunOf(p) is { } run && p.Layout.Hash == run.Area.Hash16
+            && Plan(run)?.WingStats() is { } groups ? new AreaHeader(null, null) { GroupedStats = groups } : null);
         GameEvents.PortalBlocked.Add(id, player => Plan(MapRunOf(player)) is not null);
         GameEvents.AreaRuleset.Add(id, player => HubRules is byte rules && HeistTables.IsRogueHarbour(player.Layout.Id) ? (rules, null) : null);
         GameEvents.ArrivalSpot.Add(id, (player, kind) => kind == ArrivalOutsideLaunch && HeistTables.IsRogueHarbour(player.Layout.Id)
@@ -322,6 +334,7 @@ static class HeistTrip
                 return;
             }
             if (!returning) await HeistProgress.Admit(player, plan);
+            await HeistWingGuards.Wayfinder(player, plan);
         });
         // The world create is queued for a frame. Repeat its standalone entry after the client finishes loading.
         GameEvents.MessagesHandled.Add(id, async (player, messages) =>

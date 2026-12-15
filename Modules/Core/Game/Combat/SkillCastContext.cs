@@ -278,6 +278,7 @@ public static partial class Game
         public int InversionChance;
         public DualStrikeBonuses DualStrikeBonuses;
         public double ChargeAttackMore = 1;
+        public double TectonicSlamMore = 1;
         public double ChargeRadius = 1;
         public bool? CryExerted;
         public bool SeismicExerted;

@@ -1417,7 +1417,8 @@ public static partial class Game
         double trapTakenFactor, DamageTakenWindow elementalWindow, bool healsElemental, Func<uint, int> incomingStat,
         ref double trapCarry, ref double physicalTrapCarry, ref double legacyChaosCarry,
         out double elementalGroundDamage, out double chaosGroundDamage, out double stepDotDamage,
-        IReadOnlyDictionary<uint, int>? stats = null, DamageTakenWindow lethe = default)
+        IReadOnlyDictionary<uint, int>? stats = null, DamageTakenWindow lethe = default,
+        double? finalTrapTakenFactor = null)
     {
         bool healsChaos = PlayerDamageTaken.IsHealingChaosOverTime(player, now, incomingStat);
         double effectSeconds = lethe.Seconds(recoveryFrom, now);
@@ -1502,13 +1503,22 @@ public static partial class Game
         }
         if (player.Degens.Physical > 0)
         {
-            double bloodRage = BloodRageDegen(player);
-            double physicalRate = player.Degens.Physical;
+            double physicalSeconds = DegenSeconds(GuardDamageOverTime(player, DamageType.Physical), lethe, recoveryFrom, now);
+            double bloodRage = Math.Min(player.Degens.Physical, BloodRageDegen(player));
+            double otherPhysical = Math.Max(0, player.Degens.Physical - bloodRage);
+            double stepRate = otherPhysical * trapTakenFactor;
             if (bloodRage > 0)
-                physicalRate -= bloodRage * Math.Clamp(PlayerDamageReduction(player, stats).Physical,
+            {
+                stats ??= CharacterPlayerStats(player);
+                double physFactor = 1 - Math.Clamp(PlayerDamageReduction(player, stats).Physical,
                     0, DamageModel.DamageReductionCap) / 100d;
-            physicalTrapCarry += physicalRate * DegenSeconds(GuardDamageOverTime(player, DamageType.Physical), lethe, recoveryFrom, now)
-                * trapTakenFactor;
+                double finalFactor = finalTrapTakenFactor ?? (incomingStat(Stat.BaseCannotBeDamaged) > 0 ? 0
+                    : incomingStat(Stat.BaseDamageTakenPlusPct) + incomingStat(Stat.DegenEffectPlusPct) <= -100 ? 1
+                    : trapTakenFactor / (1 + (incomingStat(Stat.BaseDamageTakenPlusPct)
+                        + incomingStat(Stat.DegenEffectPlusPct)) / 100.0));
+                stepRate += bloodRage * physFactor * BloodRageTakenFactor(player, stats, now, incomingStat) * finalFactor;
+            }
+            physicalTrapCarry += stepRate * physicalSeconds;
         }
         if (physicalTrapCarry != priorPhysicalTrapCarry)
             physicalTrapCarry = priorPhysicalTrapCarry + (physicalTrapCarry - priorPhysicalTrapCarry)
@@ -1909,9 +1919,11 @@ public static partial class Game
                     if (itemAuras.ManaRatePct != 0) manaRecovery = ManaPerSecond(recoverySampleMoving) * seconds;
                     if (extraManaMoving != 0 && manaDependsOnMoving)
                         manaRecovery += (ManaPerSecond(true) - ManaPerSecond(false)) * extraManaMoving;
-                    double takenFactor = RecoveryStat(Stat.BaseCannotBeDamaged) > 0 ? 0
-                        : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive)
-                            * Math.Max(0, 1 + RecoveryStat(Stat.DegenEffectPlusPct) / 100.0);
+                    double finalTakenFactor = RecoveryStat(Stat.BaseCannotBeDamaged) > 0 ? 0
+                        : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive);
+                    double takenFactor = finalTakenFactor
+                        * Math.Max(0, 1 + (RecoveryStat(Stat.BaseDamageTakenPlusPct)
+                            + RecoveryStat(Stat.DegenEffectPlusPct)) / 100.0);
                     bool movingNow = player.Walk.Moving(now);
                     double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
                     bool lifeDependsOnMoving = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) != 0
@@ -1950,8 +1962,9 @@ public static partial class Game
                     player.TakingDotLastTick = takingDotNow;
                     var lethe = takingDotNow && now < dotOnset + 1 + seconds && RecoveryStat(Stat.KeystoneLetheShade) != 0
                         ? new DamageTakenWindow(dotOnset, dotOnset + 1, .5) : default;
-                    double trapTakenFactor = takenFactor
-                        * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
+                    double unhingedFinal = Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
+                    double finalTrapTakenFactor = finalTakenFactor * unhingedFinal;
+                    double trapTakenFactor = takenFactor * unhingedFinal;
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
                     double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
@@ -1963,7 +1976,7 @@ public static partial class Game
                     int lifeTrap = ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor,
                         elementalWindow, healsElemental, RecoveryStat, ref trapCarry, ref physicalTrapCarry, ref legacyChaosCarry,
                         out double elementalGroundDamage, out double chaosGroundDamage, out double stepDotDamage,
-                        recoveryStats, lethe);
+                        recoveryStats, lethe, finalTrapTakenFactor);
                     var (dissolutionActive, _, trapLoss) = ResolveRecoveryOverTimeLoss(
                         player, lifeBurn, lifeTrap, now, recoveryStats, RecoveryStat, ref lifeCap);
                     double lifeRecharge = AdvanceKeystoneRecovery(player, recoveryFrom, now, lifeBefore < lifeCap, RecoveryStat);

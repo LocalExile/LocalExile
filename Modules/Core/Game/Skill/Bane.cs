@@ -64,11 +64,13 @@ public static partial class Game
         int PlayerStat(uint key) => GolemStat(playerStats, key);
         int Get(uint key) => Own(key) + PlayerStat(key);
         double baseDps = Own(Stat.BaseChaosDamageToDealPerMinute) / 60d;
-        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DarkRitualDamagePlusPct);
-        double more = ChaosAreaSpellDotMore(player, PlayerStat, Own, now);
+        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DarkRitualDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPctWithSpells);
+        double more = ChaosAreaSpellDotMore(player, PlayerStat, Own, now, areaDamage: false);
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0 : baseDps * Math.Max(0, 1 + increased / 100d)
-            * more * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
+            * more * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d)
             * GhorrDotMore(player, skill)
             * Game.SupportedDotMore(DamageType.Chaos, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Chaos, dps, 1)).DamagePerSecond;
@@ -98,7 +100,8 @@ public static partial class Game
                 ? count * Own(Stat.DarkRitualSkillEffectDurationPlusPctPerCurseApplied) : 0);
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, ExtraDuration);
             if (damage > 0 && duration > 0)
-                (monster.Bane ??= new()).Apply(now, new(damage, duration, radius, SpreadMore: 0, SkillId: skill, Caster: player)
+                ApplyRecipientChaosDebuff(monster, monster.Bane ??= new(), now,
+                    new(damage, duration, radius, SpreadMore: 0, SkillId: skill, Caster: player)
                     { Loot = loot });
         }
     }

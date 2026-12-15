@@ -369,8 +369,10 @@ public static partial class Game
         ushort source, GolemCatalog.Definition definition, (int X, int Y) aim, int recovery, Func<bool> current,
         bool triggered = false, bool atProxy = false, (int X, int Y)? casterAt = null)
     {
-        int onslaughtMs = triggered ? 0 : GolemStat(SupportedSkill(player, source).Stats,
-            Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned);
+        var golemStats = SupportedSkill(player, source).Stats;
+        int onslaughtMs = triggered ? 0
+            : GolemStat(golemStats, Stat.GainOnslaughtMsOnSkillUse) is > 0 and var gainMs ? gainMs
+                : GolemStat(golemStats, Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned);
         return RepeatSummonCast(player, source, recovery, current, triggered, async () =>
         {
             uint id = await SpawnGolem(player, source, definition, aim, current: current, atProxy: atProxy, casterAt: casterAt);

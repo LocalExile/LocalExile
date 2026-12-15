@@ -29,6 +29,24 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, MinionAffliction> AfflictedMinions = new();
     static readonly RuleTable<Player, AfflictionRecoveryState> AfflictionRecovery = new();
 
+    // A totem casts Affliction only while an eligible allied minion is in the cast area.
+    internal static bool AfflictionTargetsMinionLocked(Player player, SupportedGem gem, (int X, int Y) aim, double now)
+    {
+        int damage = GolemStat(gem.Stats, Stat.MinionSacrificePctMinionLifeToDegen);
+        int radius = SkillRadius(player, gem.Stats, spell: true, gem.Effect);
+        if (damage <= 0 || radius <= 0) return false;
+        foreach (var minion in UtilityFighters(player))
+        {
+            var body = minion.Monster;
+            if (!GolemCurrent(player, minion) || !body.AlliedMinion || GolemIgnoresDots(minion)
+                || body.Effects[Stat.BaseCannotBeDamaged] != 0 || body.Effects[Stat.CannotBeAfflicted] != 0
+                || Dist(body.Walk.Position(now), aim) > radius
+                || AfflictedMinions.TryGetValue(minion, out _)) continue;
+            return true;
+        }
+        return false;
+    }
+
     static bool ReleaseAffliction(Player player, SupportedGem gem, (int X, int Y) aim, Func<bool> current)
     {
         using var mutation = ProjectileMutation(player);

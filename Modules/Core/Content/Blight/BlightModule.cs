@@ -47,6 +47,8 @@ public sealed class BlightModule : IModule
         module.Lifetime.Own(GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk));
         module.Lifetime.Own(GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption));
         module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, encounter.Enter));
+        module.Lifetime.Own(GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
+            stat == Stat.MapReliquaryMustCompleteBlights && encounter.AllPumpsDefended(player)));
         // Spawn Hideout Cassia on ClientReady (after SpawnTownNpcs, HideoutReady, and QuestObjects PlayerEntered)
         // so all quest-engine hideout NPCs and stations are already placed.
         module.Lifetime.Own(GameEvents.ClientReady.Add(id, BlightCassia.SpawnInHideout));
@@ -67,12 +69,15 @@ public sealed class BlightModule : IModule
         module.Lifetime.Own(GameEvents.Packet(InstanceBlight.AnointMoveId).Add(id, BlightAnointing.HandleQuickMove));
         module.Lifetime.Own(GameEvents.Packet(InstanceItems.UseItemOnId).Add(id, BlightAnointing.HandleOilExtractorPacket));
         module.Lifetime.Own(GameEvents.InventoryPlacementRefusal.Add(id, BlightAnointing.ValidateCraftingPlacement));
+        module.Lifetime.Own(GameEvents.InventoryChanged.Add(id, BlightChests.GiveDeviceMapsALayout));
+        module.Lifetime.Own(GameEvents.MapDeviceOpened.Add(id, player => BlightChests.GiveDeviceMapsALayout(player, PlayerInventories.MapDevice)));
         module.Lifetime.Own(GameEvents.Kill.Add(id, kill =>
         {
             BlightSpores.OnKill(kill);
             kill.Later(() => encounter.Killed(kill));
         }));
         module.Lifetime.Own(GameEvents.OutgoingDamage.Add(id, encounter.OnOutgoingDamage));
+        module.Lifetime.Own(GameEvents.PlayerHitMonster.Add(id, encounter.OnPlayerHit));
         module.Lifetime.Own(GameEvents.Drops.Add(id, encounter.OnDrops));
         module.Lifetime.Own(GameEvents.PlayerStatSources.Add(id, (player, stats) =>
         {

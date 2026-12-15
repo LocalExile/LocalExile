@@ -17,6 +17,15 @@ static class HeistExtraction
     static string Secured(HeistContractPlan plan) => $"Heist.secured.{plan.WingIndex}";
     static string Paid(HeistContractPlan plan) => $"Heist.paid.{plan.WingIndex}";
     static string Member(HeistContractPlan plan, Player p) => $"Heist.participant.{plan.WingIndex}.{CharacterName(p)}";
+    static string Claim(Player p, HeistContractPlan plan) =>
+        HeistTrip.IsOwner(p) ? Paid(plan) : Paid(plan) + "." + CharacterName(p);
+
+    internal static string? Phase(Player p, HeistContractPlan plan)
+    {
+        if (p.Instance.HasState(Claim(p, plan))) return "HeistMissionComplete";
+        if (p.Instance.HasState(Lost(plan))) return "HeistMissionFailed";
+        return CanCollect(p, plan) ? "HeistMissionAcquiredObjective" : null;
+    }
 
     public static bool Taken(Player p, HeistContractPlan plan) => Taken(p.Instance, plan);
     public static bool Taken(InstanceState instance, HeistContractPlan plan) =>
@@ -172,10 +181,30 @@ static class HeistExtraction
     // The 3.29 contract UI compares the area with the character's reveal threshold (0x1404bea40).
     static int RevealLevel(int level) => Math.Clamp((int)(level * 1.142f - 12.9f), 0, 68);
 
-    // Since 3.27 every unlocked rogue starts at max level, so a contract grants no rogue
-    // job XP and retail sends no 0x0277 job XP line (HeistProgress keeps the XP at max).
-    static void Grant(Player p, HeistContractPlan plan, HeistProgress.ProgressData data)
+    static void Grant(Player p, HeistContractPlan plan, HeistProgress.ProgressData data, List<InstanceHeist.JobExperience> gains)
     {
+        var constants = ClientTables.Table("HeistConstants");
+        double xp = constants[0].Real("Value") * Math.Pow(constants[1].Real("Value"), plan.AreaLevel - 1)
+            + Math.Max(0, plan.AreaLevel - 67) * constants[2].Real("Value");
+        if (plan.Blueprint) xp *= constants[3].Real("Value");
+        if (!HeistTrip.IsOwner(p)) xp *= constants[4].Real("Value");
+        for (int i = 0; i < plan.Wing.Crew.Count; i++)
+        {
+            byte crew = plan.Wing.Crew[i], job = plan.Wing.Jobs[i].Row;
+            if (!HeistTables.TryFindRogueJobSlot(crew, job, out int slot, out byte maxLevel)
+                || !HeistTables.XpThresholds.TryGetValue((job, maxLevel), out uint cap)) continue;
+            int index = crew * InstanceHeist.JobSlotsPerRogue + slot;
+            uint before = data.JobXp[index];
+            if (before >= cap) continue;
+            uint jobXp = (uint)ClientTables.Table("HeistJobs")[job].Int("ExperienceGain_StatsKey") + 1;
+            double gain = xp * Math.Max(0, 100 + HeistCrew.Bonus(p, plan, Stat.HeistContractNpcExperienceGainPlusPct, crew)
+                + HeistCrew.Bonus(p, plan, jobXp, crew)) / 100.0;
+            uint after = (uint)Math.Min(cap, before + Math.Floor(gain));
+            if (before == after) continue;
+            data.JobXp[index] = after;
+            gains.Add(new(crew, job, checked((ushort)(after - before)),
+                HeistTables.JobLevelFromXp(job, after, maxLevel) > HeistTables.JobLevelFromXp(job, before, maxLevel)));
+        }
         if (plan.Blueprint || !HeistTrip.IsOwner(p)) return;
         data.CompletedContracts++;
         if (plan.AreaLevel < RevealLevel(Progression.LevelFor(p.Character.Experience, CharacterStats.LevelStarts))) return;
@@ -206,7 +235,7 @@ static class HeistExtraction
                 continue;
             }
             if (owner) instance.SetState(Secured(plan));
-            string claim = owner ? Paid(plan) : Paid(plan) + "." + CharacterName(p);
+            string claim = Claim(p, plan);
             if (instance.HasState(claim)) continue;
             var items = ItemsOf(p);
             bool needsItem = owner && HeistQuest.GrantsItem(plan);
@@ -216,6 +245,7 @@ static class HeistExtraction
             List<string?> names = [];
             PlayerInventories.Stacking? change = null;
             HeistProgress.ProgressData? progress = null;
+            List<InstanceHeist.JobExperience> gains = [];
             Saves.Atomically(() =>
             {
                 if (p.Instance != instance || p.PlayerLife == 0 || p.Closed || p.LeavingArea || instance.HasState(claim)) return;
@@ -261,11 +291,14 @@ static class HeistExtraction
                         names.Add(ItemsFor(p).ByHash(held.Item.TypeHash)?.Name);
                     }
                 }
-                progress = HeistProgress.Update(p, data => Grant(p, plan, data));
+                progress = HeistProgress.Update(p, data => Grant(p, plan, data, gains));
             });
             if (progress is null) continue;
             try
             {
+                // OnPlayerEntered has reset the alert gauge at the gate. Only a
+                // committed extraction produces the summary, even when all jobs capped.
+                await PlayerOf(p).Send(InstanceHeist.JobExperienceSummary(gains), "0x0277 Heist job experience");
                 if (change is not null)
                     await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(Bag), items.NextRevision(Bag),
                         change.RemovedIds, change.AddedItems), $"Heist extracted wing {plan.WingIndex}: {string.Join(", ", names)}");
@@ -280,11 +313,42 @@ static class HeistExtraction
                 if (owner && plan.Quest is not null) await HeistQuest.Complete(p, plan);
             }
             await HeistProgress.SendState(p, progress, "Heist wing complete");
-            // HeistExitContract (19) has loud lines only: the escape with the
-            // target. The rogue speaks at the entrance; the wing's alarm keeps
-            // the loud set.
-            if (owner) await HeistJobs.SayCrew(p, plan, HeistJobs.ExitLine);
+            await HeistContractTracker.Refresh(p, plan);
+            if (!p.Closed && !p.LeavingArea && p.Instance == instance) await ExitConversation(p, plan);
         }
         return complete;
+    }
+
+    // The world handler drops the whole conversation if any participant is absent.
+    // Match the speakers in audio order, including repeated turns by the same NPC.
+    internal static ushort? ExitRow(byte rogue)
+    {
+        var npcs = ClientTables.Table("NPCs");
+        var audio = ClientTables.Table("NPCTextAudio");
+        if (npcs.First("Id", HeistStock.Adiyah) is not { } driver
+            || ClientTables.Table("HeistNPCs").Row(rogue)?.IntOrNull("Ally_NPCsKey") is not int ally) return null;
+        foreach (var row in ClientTables.Table("NPCConversations"))
+        {
+            if (row.Text("Id")?.EndsWith("AdiyahExit2", StringComparison.Ordinal) != true) continue;
+            var speakers = row.Ints("NPCTextAudioKeys").SelectMany(key => audio[key].Ints("NPCs")).Distinct();
+            if (speakers.SequenceEqual([driver.Index, ally])) return checked((ushort)row.Index);
+        }
+        return null;
+    }
+
+    static async Task ExitConversation(Player p, HeistContractPlan plan)
+    {
+        uint driver = HeistWingGuards.DriverId(p);
+        if (driver == 0) return;
+        foreach (byte hired in plan.Wing.Crew)
+        {
+            uint id = HeistWingGuards.CompanionId(p, plan, hired);
+            if (id == 0 || !p.Area.Monsters.TryGetValue(id, out var ally) || ally.Dead
+                || ally.Variety?.Row != ClientTables.Table("HeistNPCs")[hired].Int("MonsterVarietiesKey")
+                || ExitRow(hired) is not ushort conversation) continue;
+            await PlayerOf(p).Send(InstanceNpcs.Conversation(0, [driver, id], conversation, trailing: 2, orderKey: 0xfffffffe),
+                "0x01c8 Heist exit conversation");
+            return;
+        }
     }
 }

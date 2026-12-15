@@ -1299,10 +1299,17 @@ public static partial class Game
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
-        uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect ? totem.MaxLife : null;
-        if (SupportedHitInputsFor(player, totem.SkillId, area: true, totem: true,
-                capturedGem: capturedGem, projectileTotemLife: sourceLife) is not { } inputs) return;
-        if (baseChaos > 0) inputs = inputs with { Raw = inputs.Raw.Add(GameServer.Core.World.DamageType.Chaos, new(baseChaos, baseChaos)) };
+        uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect ? totem.MaxLife : null;
+        // Sacrificed-life chaos is base damage like the spell's own base, so it must go in before the totem
+        // support's less-damage scaling (and so reach ailments and poison with the same scaling).
+        var baseExtra = baseChaos > 0
+            ? DamagePacket.Of(DamageType.Chaos, baseChaos, baseChaos)
+            : (DamagePacket?)null;
+        if (SupportedHitInputsFor(player, totem.SkillId, area: true, weapon: null, charges: null,
+                capturedGem: capturedGem, projectile: false, addedChaos: 0, totem: true,
+                projectileTotemLife: sourceLife, baseExtra: baseExtra) is not { } inputs) return;
+        if (baseChaos > 0 && !SkillsFor(player).IsSpell(skill.Effect))
+            inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) };
         var ownerStats = CharacterPlayerStats(player);
         var caster = TotemCasterStats(ownerStats);
         bool attack = SkillsFor(player).IsAttack(skill.Effect);
@@ -1380,7 +1387,7 @@ public static partial class Game
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, hitRolls.RollWithExtraRolls(contactHit, AreaRng(player), 0)), now,
-                immolateResolved: true);
+                immolateResolved: true, controlledBlaze: ignite.ControlledBlaze);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             if (flameSurgeBurningMore != 0 && BurningTarget(player, m, now))
                 rolled = rolled.Scale(Math.Max(0, 1 + flameSurgeBurningMore / 100d));

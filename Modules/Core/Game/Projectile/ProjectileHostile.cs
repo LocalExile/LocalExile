@@ -772,7 +772,7 @@ public static partial class Game
             FlightClip = clipPresentation.FlightClip,
             FlightClipSpeed = clipPresentation.FlightClipSpeed,
             ImpactClip = clipPresentation.ImpactClip,
-            ImpactLifetime = clipPresentation.ImpactLifetime,
+            ImpactLifetime = Math.Max(existing.ImpactLifetime, clipPresentation.ImpactLifetime),
         };
     }
 
@@ -788,13 +788,13 @@ public static partial class Game
 
     internal static void LaunchDetachedMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, (int X, int Y) origin,
-        Func<bool> still, ushort sequence, double delay)
+        Func<bool> still, ushort sequence, double delay, (int X, int Y)? orderedAim = null)
     {
         var session = ProjectilesFor(player);
         session.Advance();
         int action = m.ActionGeneration;
         session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(delay), () => still() && player.PlayerLife > 0 && !InGracePeriod(player),
-            () => MonsterProjectileUse(session, id, m, a, projectile, action, sequence: sequence, releasedFrom: origin));
+            () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence, releasedFrom: origin));
     }
 
     static (double Angle, double Speed) RollSpear(Player player)
@@ -865,6 +865,38 @@ public static partial class Game
             RocMortarMarker.Release(player, id, m, a, action, orderedAim,
                 releaseAt ?? session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond,
                 sequence, releasedFrom);
+    }
+
+    /// <summary>A volley released one shot at a time, as a sweep: each of <paramref name="shots"/> leaves
+    /// <c>Delay</c> seconds from now, <c>Turn</c> radians off the line to <paramref name="aim"/> (a boss turning its head
+    /// across its volley), one projectile each; the first shot's use is the template of the others (as the fireball
+    /// spiral's).</summary>
+    internal static void LaunchMonsterProjectileSweep(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        SkillCatalog.MonsterProjectileInfo projectile, int action, (int X, int Y) aim, ushort sequence,
+        IReadOnlyList<(double Delay, double Turn)> shots)
+    {
+        var session = ProjectilesFor(player);
+        if (!session.Active || shots.Count == 0) return;
+        session.Advance();
+        long start = session.Runtime.Now;
+        ProjectileUse? captured = null;
+        foreach (var (delay, turn) in shots)
+            session.Schedule(start + ProjectileRuntime.Time(delay),
+                () => session.Active && MonsterPresent(player, id, monster) && monster.Hostile && !monster.Dead
+                    && player.PlayerLife > 0 && !InGracePeriod(player),
+                () =>
+                {
+                    if (captured is null)
+                    {
+                        var use = MonsterProjectileUse(session, id, monster, attack, projectile, action, orderedAim: aim,
+                            sequence: sequence, releasedFrom: monster.Walk.Position(AreaTime(player)));
+                        captured = use with { ProjectileTargets = null,
+                            Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
+                    }
+                    var line = captured.Aim - captured.Origin;
+                    var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(turn);
+                    return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
+                });
     }
 
     static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
