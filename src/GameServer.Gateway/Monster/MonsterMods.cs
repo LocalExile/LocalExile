@@ -360,7 +360,7 @@ public sealed class MonsterModEffects
     static readonly string[] s_monsterMaxResistanceInputs = ["all_bonus", "elemental_bonus", "is_elemental"];
     static readonly string[] s_monsterPhysicalReductionCappedInputs = ["flat_pdr"];
     static readonly string[] s_monsterArmourFinalInputs = ["base_armour", "flat_armour", "increased_pct", "final_pct"];
-    static readonly string[] s_monsterMaxEnergyShieldInputs = ["base_es", "max_life", "add_pct", "increased_pct", "flat_es"];
+    static readonly string[] s_monsterMaxEnergyShieldInputs = ["base_es", "max_life", "add_pct", "increased_pct"];
     static readonly string[] s_monsterAccuracyFinalInputs = ["base_val", "flat_accuracy", "increased_pct"];
     static readonly string[] s_monsterEvasionFinalInputs = ["base_val", "flat_evasion", "increased_pct", "additional_pct", "final_pct"];
     static readonly string[] s_monsterCriticalChancePermyriadInputs = ["base_permyriad", "increased_pct", "against_target_pct", "always_crit"];
@@ -543,13 +543,12 @@ public sealed class MonsterModEffects
     {
         int addPct = this[Stat.MaximumLifePctToAddAsMaximumEnergyShield];
         int incPct = this[Stat.MaximumEnergyShieldPlusPct];
-        int flatEs = this[Stat.BaseMaximumEnergyShield];
         double addedFromLife = maxLife * Math.Max(0, addPct) / 100.0;
-        double total = (Math.Max(0, baseEnergyShield) + (long)flatEs + addedFromLife) * Math.Max(0, 1 + incPct / 100.0);
+        double total = (Math.Max(0, baseEnergyShield) + addedFromLife) * Math.Max(0, 1 + incPct / 100.0);
         uint code = (uint)Math.Clamp(Math.Floor(total), 0, int.MaxValue);
         return !Quantities.HasOverrides ? code
             : (uint)Math.Clamp(Quantities.OfDouble("monster_max_energy_shield", code, s_monsterMaxEnergyShieldInputs,
-                [baseEnergyShield, maxLife, addPct, incPct, flatEs]), 0, int.MaxValue);
+                [baseEnergyShield, maxLife, addPct, incPct]), 0, int.MaxValue);
     }
 
     public int Accuracy(int baseAccuracy)
