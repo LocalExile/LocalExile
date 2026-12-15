@@ -280,6 +280,8 @@ public static partial class Game
         at = NextToPlayer(player, Math.Clamp(variety.ObjectSize - 1, 0, 127));
         var aura = RelicAura(player, variety, level);
         bool teleports = variety.GrantedEffects?.Any(e => SkillsFor(player).EffectId(e) == "RelicTeleport") == true;
+        int explosionRadius = SkillArea.Radius(RelicExplosionRadius,
+            key => key == SkillArea.BaseIncreased ? Player(Stat.MinionAreaOfEffectPlusPct) : 0, spell: false);
         int increasedLife = Player(Stat.MinionMaximumLifePlusPct);
         int reaperLife = Player(Stat.ActiveSkillNonReaperMinionMaximumLifePlusPctFinal);
         var mods = increasedLife == 0 && reaperLife == 0 ? MonsterModSet.None : MonsterModSet.None with
@@ -296,7 +298,7 @@ public static partial class Game
                 player.Minions.PendingRelics--;
                 player.Minions.Add(new(id, m, skill, element.ToString())
                 {
-                    Until = now + seconds, OwnerAura = aura, Explodes = new(element, lifePct, RelicExplosionRadius), Teleports = teleports,
+                    Until = now + seconds, OwnerAura = aura, Explodes = new(element, lifePct, explosionRadius), Teleports = teleports,
                 });
                 MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
             }, ownedCurrent: () => player.PlayerLife > 0 && player.Minions.PendingRelics > 0
