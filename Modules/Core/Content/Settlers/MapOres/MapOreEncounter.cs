@@ -757,7 +757,8 @@ public sealed class MapOreEncounter
         var portal = node.Markers.FirstOrDefault();
         var entrance = (X: portal?.X ?? node.X, Y: portal?.Y ?? node.Y);
         var working = new StateMachineData([1], 0);
-        async Task Create(uint id, string suffix, (int X, int Y) at)
+        var cratePos = player.Layout.Near(((node.X + entrance.X) / 2, (node.Y + entrance.Y) / 2));
+        byte[] BuildActorBlob(uint id, (int X, int Y) at, StateMachineData sm)
         {
             var links = new Dictionary<uint, uint> { [QuestObject.VariableHash("parent")] = node.MiningIntroId };
             if (id != node.MiningPortalId) links[QuestObject.VariableHash("portal")] = node.MiningPortalId;
@@ -765,17 +766,35 @@ public sealed class MapOreEncounter
                 player.Layout.GroundHeight(at.X, at.Y))
             {
                 EntityVariables = links,
-                StateMachine = replay ? working : new([0], 0),
+                StateMachine = sm,
             };
-            await CreateSharedObject(player, id, MapOreTables.MiningIntro + suffix, actor.Blob(), null);
+            return actor.Blob();
+        }
+        async Task Create(uint id, string suffix, (int X, int Y) at)
+        {
+            await CreateSharedObject(player, id, MapOreTables.MiningIntro + suffix,
+                BuildActorBlob(id, at, replay ? working : new([0], 0)), null);
         }
 
         await Create(node.MiningPortalId, "Portal", entrance);
         await Create(node.MinerId, "Miner", (node.X, node.Y));
-        await Create(node.MinerCrateId, "MinerCrate", player.Layout.Near(((node.X + entrance.X) / 2, (node.Y + entrance.Y) / 2)));
+        await Create(node.MinerCrateId, "MinerCrate", cratePos);
         if (!replay)
-            foreach (uint id in new[] { node.MiningPortalId, node.MinerId, node.MinerCrateId })
+        {
+            foreach (var (id, suffix, at) in new[]
+            {
+                (node.MiningPortalId, "Portal", entrance),
+                (node.MinerId, "Miner", (node.X, node.Y)),
+                (node.MinerCrateId, "MinerCrate", cratePos),
+            })
+            {
                 await UpdateStateMachine(player, id, MapOreTables.MiningIntroActorSmIndex, working);
+                // Fold play=1 into the retained create so players returning to the same instance instantiate the
+                // working pose directly instead of replaying play=0 -> play=1 portal-exit transitions.
+                uint typeHash = InstanceEntities.ObjectTypeHash(MapOreTables.MiningIntro + suffix);
+                player.Area.Objects.ReplaceCreate(id, InstanceEntities.CreateObject(id, typeHash, BuildActorBlob(id, at, working)));
+            }
+        }
     }
 
     async Task StartOrichalcum(Player player, InstanceOres state, OreNodeState node)
@@ -1375,6 +1394,7 @@ public sealed class MapOreEncounter
                         ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("interactable", 0), ("growths_alive", 0)));
                 break;
             case MapOreSlotKind.Orichalcum:
+            {
                 await GrantOreRewards(player, state, node, encounterMultiplier);
                 node.MiningIntroId = player.Instance.World.TakeObjectId();
                 node.MiningPortalId = player.Instance.World.TakeObjectId();
@@ -1382,11 +1402,34 @@ public sealed class MapOreEncounter
                 node.MinerCrateId = player.Instance.World.TakeObjectId();
                 await CreateMiningIntro(player, node);
                 await ClearCopperInteraction(player, node.PrimaryId);
-                await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, OrichalcumState(node));
-                await UpdateStateMachine(player, node.AltarId, MapOreTables.AltarSmIndex,
-                    MapOreTables.MakeStates(MapOreTables.AltarStates, ("encounter", 1), ("type", node.Variant), ("claimed", 1)));
+                var claimedNodeSm = OrichalcumState(node);
+                var claimedAltarSm = MapOreTables.MakeStates(MapOreTables.AltarStates,
+                    ("encounter", 1), ("type", node.Variant), ("claimed", 1));
+                await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, claimedNodeSm);
+                await UpdateStateMachine(player, node.AltarId, MapOreTables.AltarSmIndex, claimedAltarSm);
+                // Fold the final claimed state into retained creates so re-entering the same map instance creates the
+                // node and untargetable altar directly in Claimed state without flashing Ready.
+                var layout = player.Layout;
+                var claimedNodeObj = new QuestObject(node.X, node.Y, MapOreTables.DemonCopperComponents,
+                    node.Rotation, layout.GroundHeight(node.X, node.Y))
+                {
+                    StateMachine = claimedNodeSm,
+                    InteractionFlags = 0,
+                };
+                player.Area.Objects.ReplaceCreate(node.PrimaryId, InstanceEntities.CreateObject(node.PrimaryId,
+                    InstanceEntities.ObjectTypeHash(MapOreTables.DemonCopperObject), claimedNodeObj.Blob()));
+                var altarCell = layout.Near((node.X + 7, node.Y));
+                var claimedAltarObj = new QuestObject(altarCell.X, altarCell.Y, MapOreTables.CopperAltarComponents,
+                    node.Rotation, layout.GroundHeight(altarCell.X, altarCell.Y))
+                {
+                    StateMachine = claimedAltarSm,
+                    InteractionFlags = 0,
+                };
+                player.Area.Objects.ReplaceCreate(node.AltarId, InstanceEntities.CreateObject(node.AltarId,
+                    InstanceEntities.ObjectTypeHash(MapOreTables.CopperAltarObject), claimedAltarObj.Blob()));
                 await CreateMiningCrew(player, node, replay: false);
                 break;
+            }
             case MapOreSlotKind.PetrifiedAmber:
                 await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex,
                     MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
