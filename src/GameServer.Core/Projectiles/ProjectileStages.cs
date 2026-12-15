@@ -243,8 +243,8 @@ public sealed partial class ProjectileRuntime
                     double distance = minimum < recipe.Offset
                         ? minimum + (recipe.Offset - minimum) * p.Random.NextDouble() : recipe.Offset;
                     var offset = native is null ? new ProjectileVector(1, 0).Rotate(angle) * distance
-                        : new(MathF.Sin((float)angle) * (float)distance,
-                            -MathF.Cos((float)angle) * (float)distance);
+                        : new(MathF.Round(MathF.Sin((float)angle) * (float)distance),
+                            MathF.Round(-MathF.Cos((float)angle) * (float)distance));
                     centre = p.Position + offset;
                     // A collision centre may be exactly on a wall. Test from the incident side of that surface.
                     if (!recipe.RespectTerrain || world.TraceTerrain(p.Position - p.Direction * .001, centre) is null)
