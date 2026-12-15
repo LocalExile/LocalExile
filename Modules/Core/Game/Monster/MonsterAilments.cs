@@ -998,7 +998,10 @@ public static partial class Game
             if (name == Stat.VirtualAlwaysInflictSapped && prismaticSap) return 1;
             int value = Player(name) + PanelStats.Of(name, skillStat);
             if (name == Stat.ChillMinimumSlowPct)
+            {
                 value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromMastery) + Skill(Stat.ChillMinimumSlowPctFromMastery));
+                value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromSkill) + Skill(Stat.ChillMinimumSlowPctFromSkill));
+            }
             if (name == Stat.AlwaysShock && targetLowLifeBeforeHit
                 && (Player(Stat.AlwaysShockLowLifeEnemies) != 0 || Skill(Stat.AlwaysShockLowLifeEnemies) != 0))
                 return 1;
