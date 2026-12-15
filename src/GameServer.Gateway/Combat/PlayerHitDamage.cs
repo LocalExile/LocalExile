@@ -192,6 +192,9 @@ public static class PlayerHitDamage
                             max = Quantities.OfDouble("hit_max_bound_scaled", max, s_hitMaxBoundScaledInputs, [min, range.Max, ryslathaMax]);
                         range = new(min, max);
                     }
+                    int runicMaximum = get(Stat.MaximumPhysicalAttackDamagePlusPctFinalAzmeriMegaSkeleton);
+                    if (runicMaximum != 0)
+                        range = range with { Max = Math.Max(range.Min, range.Max * Math.Max(0, 100d + runicMaximum) / 100d) };
                 }
                 if (melee && additional.AdditionalMeleePhysicalMorePct != 0)
                     range = range.Scale(MoreFactor(additional.AdditionalMeleePhysicalMorePct));
