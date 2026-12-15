@@ -355,6 +355,7 @@ public static class TargetStateModifiers
             || Has(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure)
             || Has(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies)
             || Has(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct)
+            || Has(Stat.CriticalStrikeChanceAgainstEnemiesOnConsecratedGroundPct)
             || Has(Stat.CriticalStrikeChancePlusPctAgainstEnemiesOnConsecratedGroundWhileAffectedByZealotry)
             || (spell && Has(Stat.EnemiesYouUnnerveHaveEnemySpellCriticalStrikeChancePlusPctAgainstSelf))
             || (includeFullLifeIncrease && Has(Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct))
@@ -537,7 +538,11 @@ public static class TargetStateModifiers
         if (state.HasLightningExposure) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure);
         if (state.Taunted) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies);
         if (state.Cursed) critIncreased += Sum(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct);
-        if (state.OnConsecratedGround) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctAgainstEnemiesOnConsecratedGroundWhileAffectedByZealotry);
+        if (state.OnConsecratedGround)
+        {
+            critIncreased += Sum(Stat.CriticalStrikeChancePlusPctAgainstEnemiesOnConsecratedGroundWhileAffectedByZealotry);
+            baseCritPermyriad += Sum(Stat.CriticalStrikeChanceAgainstEnemiesOnConsecratedGroundPct);
+        }
         if (context.Spell && state.Unnerved) critIncreased += Sum(Stat.EnemiesYouUnnerveHaveEnemySpellCriticalStrikeChancePlusPctAgainstSelf);
         if (includeFullLifeCritIncrease && state.FullLife) critIncreased += Sum(Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct);
 
