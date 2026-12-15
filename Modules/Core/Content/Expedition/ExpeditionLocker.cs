@@ -147,6 +147,46 @@ public static class ExpeditionLocker
         return true;
     }
 
+    /// <summary>GameEvents.InventoryPlace: enforces <see cref="RefusedPlace"/> and converts valid manual artifact
+    /// drops into row 69 directly into <see cref="ExpeditionArtifacts"/> balances (supporting Shift single-unit place).</summary>
+    public static async Task<bool> HandlePlaceAsync(IModuleContext module, Player player, InstanceItems.PlaceItem place)
+    {
+        if (RefusedPlace(module, player, place)) return true;
+        if (PlayerInventories.Row(place.InventoryId) != LockerRow) return false;
+        var items = ItemsOf(player);
+        if (items.Items(PlayerInventories.Cursor).FirstOrDefault() is not { } held
+            || !IsArtifact(held.Item.TypeHash)
+            || RegionOf(held.Item.TypeHash) is null)
+            return false;
+
+        int credited = 0;
+        InventoryItem? left = null;
+        Saves.Atomically(() =>
+        {
+            var live = items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == held.Id);
+            if (live is null || items.IsOffered(live.Id)) return;
+            int have = Math.Max(1, (int)live.Item.StackSize);
+            int put = place.A != 0 && have > 1 ? 1 : have;
+            if (put >= have)
+            {
+                if (items.Remove(PlayerInventories.Cursor, live.Id) is null) return;
+            }
+            else
+            {
+                left = items.SetStackSize(PlayerInventories.Cursor, live.Id, have - put);
+                if (left is null) return;
+            }
+            ExpeditionArtifacts.Credit(player, new Dictionary<uint, int> { [live.Item.TypeHash] = put });
+            credited = put;
+        });
+        if (credited <= 0) return true;
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
+                items.NextRevision(PlayerInventories.Cursor), [held.Id], left is null ? [] : [left]),
+            $"0x00bf cursor: deposited artifact item {held.Id} x{credited}" + (left is null ? "" : $" ({left.Item.StackSize} left)"));
+        await SendBalancesAsync(player, $"0x028a Expedition artifact placed (+{credited})");
+        return true;
+    }
+
     /// <summary>Builds S→C <c>0x028a</c> carrying all 16 Expedition artifact balances from <see cref="ExpeditionArtifacts"/>.</summary>
     public static byte[] BuildBalancesPacket(Player player)
     {
@@ -196,33 +236,38 @@ public static class ExpeditionLocker
     {
         removedIds = [];
         var items = ItemsOf(player);
-        var legacyStacks = items.Items(LockerRow).Where(i => IsArtifact(i.Item.TypeHash)).ToList();
-        if (legacyStacks.Count == 0) return;
-
-        var byHash = new Dictionary<uint, long>();
-        foreach (var stack in legacyStacks)
-            byHash[stack.Item.TypeHash] = byHash.GetValueOrDefault(stack.Item.TypeHash) + stack.Item.StackSize;
-
-        var toCredit = new Dictionary<uint, int>();
-        foreach (var (hash, inLocker) in byHash)
-        {
-            long saved = ExpeditionArtifacts.Balance(player, hash);
-            if (inLocker > saved)
-                toCredit[hash] = (int)Math.Min(int.MaxValue, inLocker - saved);
-        }
-
+        var stash = PersonalStashOf(player);
         var removed = removedIds;
         Saves.Atomically(() =>
         {
-            if (toCredit.Count > 0)
-                ExpeditionArtifacts.Credit(player, toCredit);
+            var legacyStacks = items.Items(LockerRow)
+                .Where(i => IsArtifact(i.Item.TypeHash) && !items.IsOffered(i.Id))
+                .ToList();
+            if (legacyStacks.Count == 0) return;
+
+            var byHash = new Dictionary<uint, long>();
             foreach (var stack in legacyStacks)
             {
-                if (items.Remove(LockerRow, stack.Id) is not null)
-                    removed.Add(stack.Id);
+                if (items.Remove(LockerRow, stack.Id) is not { } taken) continue;
+                removed.Add(taken.Id);
+                byHash[taken.Item.TypeHash] = byHash.GetValueOrDefault(taken.Item.TypeHash) + taken.Item.StackSize;
             }
+            if (byHash.Count == 0) return;
+
+            // Pre-migration dual-write mirrored ExpeditionArtifacts once; post-migration stacks are uncredited.
+            bool alreadyMigrated = stash.ModuleData(MigratedKey) == "2";
+            var toCredit = new Dictionary<uint, int>();
+            foreach (var (hash, inLocker) in byHash)
+            {
+                long delta = alreadyMigrated ? inLocker : inLocker - ExpeditionArtifacts.Balance(player, hash);
+                if (delta > 0)
+                    toCredit[hash] = (int)Math.Min(int.MaxValue, delta);
+            }
+            if (toCredit.Count > 0)
+                ExpeditionArtifacts.Credit(player, toCredit);
+            if (!alreadyMigrated)
+                stash.ChangeModuleData(MigratedKey, _ => "2");
         });
-        PersonalStashOf(player).ChangeModuleData(MigratedKey, _ => "2");
     }
 
     /// <summary>Credits auto-collected Expedition artifacts into <see cref="ExpeditionArtifacts"/> (and any non-artifact
@@ -579,9 +624,12 @@ public static class ExpeditionLocker
     public static long AvailableCurrency(Player player, uint typeHash)
     {
         var items = ItemsOf(player);
+        long inLocker = UnofferedCount(items, LockerRow, typeHash);
         long total = IsArtifact(typeHash)
-            ? Math.Max(ExpeditionArtifacts.Balance(player, typeHash), UnofferedCount(items, LockerRow, typeHash))
-            : UnofferedCount(items, LockerRow, typeHash);
+            ? (PersonalStashOf(player).ModuleData(MigratedKey) == "2"
+                ? ExpeditionArtifacts.Balance(player, typeHash) + inLocker
+                : Math.Max(ExpeditionArtifacts.Balance(player, typeHash), inLocker))
+            : inLocker;
         total += UnofferedCount(items, PlayerInventories.MainInventory, typeHash);
         if (ExpandedInventoryGranted(player))
             total += UnofferedCount(items, PlayerInventories.ExpandedInventory, typeHash);
