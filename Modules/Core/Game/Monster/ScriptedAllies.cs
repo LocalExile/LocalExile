@@ -98,7 +98,10 @@ public static partial class Game
             CommitBossStage(player, targetId, target, now);
             hit = hit with { StageStarts = false };
         }
-        CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source, slayer: sourceId);
+        if (hit.Life == 0 && target.Hostile)
+        {
+            onKill?.Invoke();
+        }
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
         {
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled))

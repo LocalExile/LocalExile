@@ -3299,6 +3299,12 @@ public sealed partial class MercenaryModule
                         + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
                     LeechCompanionAttackLife(comp, target, mitigated, damage, now);
                 },
+                onKill: () =>
+                {
+                    if (m.Effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
+                        && RandomRolls.Chance(frenzyChance, 100, rng))
+                        GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);
+                });
             code = hitCode;
         }
         finally
