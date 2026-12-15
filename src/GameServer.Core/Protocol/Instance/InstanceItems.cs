@@ -292,6 +292,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// u32 +0x1c, u32 +0x20, u32 the original unique's Words HASH32, u32 +0x24, u16 its ItemVisualIdentity HASH16.</summary>
     public const int CocoonedItemEmptySize = 20;
 
+    /// <summary><see cref="ContentData"/> key holding the SentinelDrone component's byte (hex), as the module or mod that
+    /// owns the Sentinel item wrote it; absent: 0.</summary>
+    public const string SentinelDroneContentKey = "SentinelDrone";
+
+    /// <summary>The SentinelDrone component (163, Sentinel items; vtable 0x143645350, read slot 5 0x1424ae640, write slot 4
+    /// 0x1424ae600): one u8, kept at +0x20, the charges spent (13-items.md).</summary>
+    public const int SentinelDroneEmptySize = 1;
+
     /// <summary><see cref="ContentData"/> key holding the NecropolisCorpse component's raw 4-byte wire payload (hex),
     /// used when structured <c>necropolis.*</c> keys are absent; absent or malformed: zero variety/mod with
     /// <see cref="ItemLevel"/>.</summary>
@@ -332,7 +340,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem", "HeistEquipment"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistObjective", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem", NecropolisCorpseContentKey];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistObjective", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem", SentinelDroneContentKey, NecropolisCorpseContentKey];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -626,6 +634,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                         w.Bytes(Convert.FromHexString(cocoonHex));
                     else
                         w.Bytes(new byte[CocoonedItemEmptySize]);
+                    break;
+                case SentinelDroneContentKey:
+                    // Saved data, as for SanctumKey: a malformed value is written as an empty component.
+                    if (ContentData?.GetValueOrDefault(SentinelDroneContentKey) is { Length: SentinelDroneEmptySize * 2 } droneHex
+                        && droneHex.All(char.IsAsciiHexDigit))
+                        w.Bytes(Convert.FromHexString(droneHex));
+                    else
+                        w.Bytes(new byte[SentinelDroneEmptySize]);
                     break;
                 case NecropolisCorpseContentKey:
                     WriteNecropolisCorpse(w);
