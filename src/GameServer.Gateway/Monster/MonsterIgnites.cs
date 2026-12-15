@@ -60,6 +60,8 @@ public sealed class MonsterIgnites
         public bool ChaosCanIgnite { get; init; }
         public bool LightningCanIgnite { get; init; }
         public bool PreventsWitherExpiry { get; init; }
+        /// <summary>Its target takes the ignite's damage as chaos damage (Blackflame). It is still worked out as fire damage.</summary>
+        public bool TakenAsChaos { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
         public ControlledBlazeProfile? ControlledBlaze { get; init; }
@@ -204,11 +206,13 @@ public sealed class MonsterIgnites
         public bool Malediction { get; init; }
         public int PhysicalConversion { get; init; }
         public double BaseSeconds { get; init; }
+        public bool TakenAsChaos { get; init; }
     }
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner)
     {
         public bool Malediction { get; init; }
+        public bool TakenAsChaos { get; init; }
     }
 
     public bool HasMalediction(double now)
@@ -303,9 +307,7 @@ public sealed class MonsterIgnites
     {
         spreadOwner = null;
         if (live.Count == 0) return 0;
-        int limit = Math.Max(1, Stacks);
-        if (hasConcurrentIgnites)
-            foreach (var ignite in live) limit = Math.Max(limit, ignite.ConcurrentLimit);
+        int limit = DealingLimit(live);
         double extra = Math.Max(0, aggravatedExtra);
         double Effective(Ignite i) => i.Aggravated && extra > 0 ? i.DamagePerSecond * (1 + extra) : i.DamagePerSecond;
         if (limit == 1)
@@ -327,6 +329,14 @@ public sealed class MonsterIgnites
             total += Effective(ignite);
         }
         return total;
+    }
+
+    int DealingLimit(List<Ignite> live)
+    {
+        int limit = Math.Max(1, Stacks);
+        if (hasConcurrentIgnites)
+            foreach (var ignite in live) limit = Math.Max(limit, ignite.ConcurrentLimit);
+        return limit;
     }
 
     bool hasConcurrentIgnites;
@@ -417,6 +427,47 @@ public sealed class MonsterIgnites
     {
         if (percent > 0 && active.Count > 0)
             active[^1] = active[^1] with { PhysicalConversion = percent };
+    }
+
+    /// <summary>The ignite just added is taken as chaos damage.</summary>
+    public void SetLastTakenAsChaos()
+    {
+        if (active.Count > 0) active[^1] = active[^1] with { TakenAsChaos = true };
+    }
+
+    /// <summary>Whether the strongest ignite since the last advance is taken as chaos damage.</summary>
+    public bool TakenAsChaos
+    {
+        get
+        {
+            double strongest = 0;
+            bool chaos = false;
+            foreach (var ignite in active)
+                if (ignite.Until > last && ignite.DamagePerSecond > strongest)
+                    (strongest, chaos) = (ignite.DamagePerSecond, ignite.TakenAsChaos);
+            return chaos;
+        }
+    }
+
+    /// <summary>The share (0 to 1) of the damage since the last advance that is taken as chaos damage: each of the ignites that deal
+    /// damage together (<see cref="Stacks"/>) is taken as its own type. Ask before <see cref="Advance(double, double, double)"/>,
+    /// which drops the ended ones.</summary>
+    public double ChaosShare
+    {
+        get
+        {
+            bool any = false;
+            foreach (var ignite in active) any |= ignite.TakenAsChaos;
+            if (!any) return 0;
+            var live = active.Where(i => i.Until > last).ToList();
+            double total = 0, chaos = 0;
+            foreach (var ignite in live.OrderByDescending(i => i.DamagePerSecond).Take(DealingLimit(live)))
+            {
+                total += ignite.DamagePerSecond;
+                if (ignite.TakenAsChaos) chaos += ignite.DamagePerSecond;
+            }
+            return total > 0 ? chaos / total : 0;
+        }
     }
 
     public int ActivePhysicalConversion(double now)
@@ -511,8 +562,10 @@ public sealed class MonsterIgnites
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         if (settings.DoubleDamageChance > 0 && RandomRolls.Chance(settings.DoubleDamageChance, 100, random))
             perSecond *= 2;
-        return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
+        bool added = Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
             settings.Stacks, settings.Loot, settings.Spread > 0 ? spreadOwner : null, malediction);
+        if (added && settings.TakenAsChaos) SetLastTakenAsChaos();
+        return added;
     }
 
     static bool Ignites(Settings settings, bool critical, int avoid, bool immune, Random random) =>
@@ -685,7 +738,8 @@ public sealed class MonsterIgnites
     {
         foreach (var i in active.Count > 0 ? active : corpse)
             if (i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
-                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner) { Malediction = i.Malediction };
+                yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
+                { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -708,14 +762,16 @@ public sealed class MonsterIgnites
             var current = active[at];
             if (source is { } same && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
                 && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
-                && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion)
+                && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
+                && same.TakenAsChaos == current.TakenAsChaos)
                 return false;
             active[at] = current with { Until = now };
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
-            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner) { Malediction = s.Malediction, PhysicalConversion = physicalConversion });
+            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
+            { Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos });
         return true;
     }
 

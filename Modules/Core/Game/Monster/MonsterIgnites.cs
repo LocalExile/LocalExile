@@ -18,6 +18,7 @@ public static partial class Game
             Seconds = get(Stat.ApplyScorchInsteadOfIgnite) == 0 ? settings.Seconds * factor : 0,
             Loot = KillLootSupport.Read(get),
             PreventsWitherExpiry = get(Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0,
+            TakenAsChaos = get(Stat.EnemiesYouIgniteTakeChaosDamageFromIgniteInstead) != 0,
         };
     }
 
@@ -76,6 +77,7 @@ public static partial class Game
                 aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat),
                 malediction: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                     || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0)) return null;
+        if (PlayerStat(player, Stat.EnemiesYouIgniteTakeChaosDamageFromIgniteInstead) != 0) m.Ignites.SetLastTakenAsChaos();
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
@@ -549,24 +551,42 @@ public static partial class Game
         if (!ignites.IgnitedAt(now)) return;
         if (MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(ignites.AccruedThrough, now))
             foreach (double boundary in maim.Boundaries(ignites.AccruedThrough, now).Distinct().Order())
-                ignites.Accrue(boundary, MonsterDotTaken(monster, DamageType.Fire, Math.BitDecrement(boundary)));
-        ignites.Accrue(now, MonsterDotTaken(monster, DamageType.Fire, Math.BitDecrement(now)));
+                ignites.Accrue(boundary, IgniteTaken(monster, Math.BitDecrement(boundary)));
+        ignites.Accrue(now, IgniteTaken(monster, Math.BitDecrement(now)));
         ignites.Refresh(now);
     }
 
+    // Blackflame: the monster takes the ignite's fire damage as chaos damage. Of several ignites each is taken as its own type.
+    static double IgniteTaken(SpawnedMonster m, double at)
+    {
+        double share = m.Ignites.ChaosShare;
+        return (share < 1 ? (1 - share) * MonsterDotTaken(m, DamageType.Fire, at) : 0) + IgniteTakenAsChaos(m, at, share);
+    }
+
+    static double IgniteTakenAsChaos(SpawnedMonster m, double at, double share) =>
+        share > 0 ? share * MonsterDotTaken(m, DamageType.Chaos, at) : 0;
+
+    // The part (0 to 1) of the damage taken that is chaos damage.
+    static double IgniteChaosPart(SpawnedMonster m, double at)
+    {
+        double share = m.Ignites.ChaosShare;
+        if (share is 0 or 1) return share;
+        double taken = IgniteTaken(m, at);
+        return taken > 0 ? IgniteTakenAsChaos(m, at, share) / taken : 0;
+    }
+
     public static Task BurnIgnited(Player player) =>
-        TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
-            "burnt to death by ignite", DamageType.Fire, beforeAdvance: SettleBleedingBeforeIgniteExpiry);
+        TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, IgniteTaken,
+            "burnt to death by ignite", DamageType.Fire, beforeAdvance: SettleBleedingBeforeIgniteExpiry, chaosPartOf: IgniteChaosPart);
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's
     // mitigation of it, <paramref name="aggravated"/> the strongest aggravated bleed's extra share (MonsterIgnites.Advance).
     static async Task TickStrongestDots(Player player, HashSet<uint> activeSet,
         Func<SpawnedMonster, MonsterIgnites> of, Func<SpawnedMonster, double, double> factor, string died, DamageType type,
         Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null,
-        Action<SpawnedMonster, double>? beforeAdvance = null)
+        Action<SpawnedMonster, double>? beforeAdvance = null, Func<SpawnedMonster, double, double>? chaosPartOf = null)
     {
         if (activeSet.Count == 0) return;
-        bool chaos = type == DamageType.Chaos;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
         using (ProjectileMutation(player))
         {
@@ -582,6 +602,7 @@ public static partial class Game
                 var set = of(m);
                 if (set.Idle) { (done ??= []).Add(id); continue; }
                 int damage = 0;
+                double chaosPart = type == DamageType.Chaos ? 1 : 0;
                 if (m.Dead || m.Life == 0) set.Clear();
                 else
                 {
@@ -595,7 +616,8 @@ public static partial class Game
                         sample = Math.BitDecrement(now);
                     }
                     beforeAdvance?.Invoke(m, now);
-                    bool shieldProtects = !chaos || m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
+                    if (chaosPartOf is not null) chaosPart = chaosPartOf(m, sample);
+                    bool shieldProtects = chaosPart < 1 || m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
                         || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0;
                     double damageToKill = m.Life + (shieldProtects ? (double)MonsterEnergyShieldOf(m).Current : 0);
                     damage = set.Advance(now, factor(m, sample), aggravated?.Invoke(m, sample) ?? 0, out _, damageToKill);
@@ -605,7 +627,8 @@ public static partial class Game
                 if (damage == 0) continue;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
-                int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
+                int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage,
+                    chaosPart < 1 ? (int)Math.Round(damage * chaosPart) : damage, AreaTime(player));
                 bool stageStarts = false;
                 var spreadOwner = set.DamageSpreadOwner;
                 var owner = spreadOwner is null ? player : DotOwner(player, spreadOwner);
@@ -626,7 +649,7 @@ public static partial class Game
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
-                ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);
+                ReportMonsterDotLocked(owner ?? player, id, m, chaosPart > .5 ? DamageType.Chaos : type, damage, lifeBefore, shieldBefore, now);
                 hits.Add((id, m, m.Life, damage, owner is null));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
