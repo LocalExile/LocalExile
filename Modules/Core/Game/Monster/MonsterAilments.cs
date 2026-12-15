@@ -1006,7 +1006,8 @@ public static partial class Game
             if (name == Stat.AlwaysShock && targetLowLifeBeforeHit
                 && (Player(Stat.AlwaysShockLowLifeEnemies) != 0 || Skill(Stat.AlwaysShockLowLifeEnemies) != 0))
                 return 1;
-            if (name == Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) return spell ? 0 : Skill(name);
+            if (name is Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal
+                or Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) return spell ? 0 : Skill(name);
             long effect = name switch
             {
                 Stat.VirtualShockEffectPlusPct => criticalEffect + shockVsCursed + lightningVsChilled,
