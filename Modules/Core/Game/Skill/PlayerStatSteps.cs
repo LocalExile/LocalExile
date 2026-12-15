@@ -705,15 +705,6 @@ public static partial class Game
         {
             int Get(uint name) => GetIn(stats, name);
             double statsAt = AreaTime(player);
-            if (Get(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) is int perWither and not 0)
-            {
-                var (stacks, next) = PlayerWitherAt(player, statsAt);
-                if (stacks > 0)
-                {
-                    AddTo(stats, Stat.LifeRecoveryRatePlusPct, (long)stacks * perWither);
-                    StatsChangeAt(next, () => AreaTime(player));
-                }
-            }
             if (Get(Stat.ManaRegenerationRatePlusPctPer1PctSpellBlockChance) is int regenPerBlock and not 0)
                 AddTo(stats, Stat.ManaRegenerationRatePlusPct, (long)regenPerBlock * player.Pools.SpellBlockChance);
             int lifeRegenWhileIgnited = Get(Stat.LifeRegenerationPerMinuteWhileIgnited);
@@ -723,6 +714,15 @@ public static partial class Game
                     AddTo(stats, Stat.BaseLifeRegenerationRatePerMinute, lifeRegenWhileIgnited);
                 if (player.ElementalAilments.NextChangeAt(statsAt) is double change)
                     StatsChangeIn(change - statsAt);
+            }
+            if (Get(Stat.LifeRecoveryRatePlusPctPerWitherOnSelf) is int perWither and not 0)
+            {
+                var (stacks, next) = PlayerWitherAt(player, statsAt);
+                if (stacks > 0)
+                {
+                    AddTo(stats, Stat.LifeRecoveryRatePlusPct, (long)stacks * perWither);
+                    StatsChangeAt(next, () => AreaTime(player));
+                }
             }
             if (Get(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
             {
