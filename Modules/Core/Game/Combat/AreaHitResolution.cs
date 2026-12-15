@@ -35,6 +35,19 @@ public static partial class Game
     static readonly RuleTable<AreaHitExecutionState, PendingMeleeSplash> PendingMeleeSplashes = new();
     static readonly RuleTable<AreaSweepSnapshot, AreaSweepSnapshot> SplashAreaSnapshots = new();
 
+    static Penetration.PerType WithLowManaLightningPenetration(Player player,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
+        Penetration.PerType pen)
+    {
+        long bonus = (long)playerStats.GetValueOrDefault(global::Stat.LightningPenetrationPctWhileOnLowMana)
+            + (skillStats?.GetValueOrDefault(global::Stat.LightningPenetrationPctWhileOnLowMana) ?? 0);
+        if (bonus == 0 || player.Pools.Mana == 0 || (ulong)player.PlayerMana * 2 > player.Pools.Mana
+            || playerStats.GetValueOrDefault(Penetration.ElementalProhibition) != 0
+            || skillStats?.GetValueOrDefault(Penetration.ElementalProhibition) != 0)
+            return pen;
+        return pen with { Lightning = ActorScale.Saturate((long)pen.Lightning + bonus) };
+    }
+
     static void SetPendingMeleeSplash(AreaHitExecutionState state, (int Radius, double More) settings) =>
         PendingMeleeSplashes.AddOrUpdate(state, new(settings));
 
@@ -265,15 +278,8 @@ public static partial class Game
                     extraIncreased: exertedIncreased);
         }
         var blindedProfile = additionalIncreased != 0 ? Profile(exertedIncreased + additionalIncreased) : null;
-        var pen = Penetration.Of(playerStats, Stats, attack: !state.Spell, skillStats, local);
-        if (state.EffectId == ManabondEffect && player.Pools.Mana > 0 && (ulong)player.PlayerMana * 2 <= player.Pools.Mana
-            && playerStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0
-            && skillStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0)
-            pen = pen with
-            {
-                Lightning = ActorScale.Saturate((long)pen.Lightning
-                    + skillStats.GetValueOrDefault(global::Stat.LightningPenetrationPctWhileOnLowMana)),
-            };
+        var pen = WithLowManaLightningPenetration(player, playerStats, skillStats,
+            Penetration.Of(playerStats, Stats, attack: !state.Spell, skillStats, local));
         if (!state.Spell && state.EffectId == "FrostBlades"
             && playerStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0
             && skillStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0)
@@ -573,7 +579,10 @@ public static partial class Game
                     Projectile: spider.Projectile,
                     Bow: spider.Bow,
                     HasWeapon: spider.Local is not null,
-                    EffectId: state.EffectId);
+                    EffectId: state.EffectId)
+                {
+                    UsesShield = SkillsFor(player).RequiresShield(state.Gem.Effect),
+                };
                 var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
                 var conditionalDamage = ContactDamage(player, m, hitAt, spider.Stats, spider.Local, state.ViperStrike)
                     with { AddedPhysical = addedPhysical };

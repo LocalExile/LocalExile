@@ -1310,7 +1310,8 @@ public static partial class Game
         if (hit.IsZero) return;
         var accuracy = attack ? SupportedAccuracy(player, totem.SkillId) : default;
         var criticalRoll = sharedCritical ?? CaptureSkillCriticalRoll(player, totem.SkillId);
-        var penetration = Penetration.Of(caster, Stats, attack, skill.Stats);
+        var penetration = WithLowManaLightningPenetration(player, caster, skill.Stats,
+            Penetration.Of(caster, Stats, attack, skill.Stats));
         var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
             ? HandWeapon(player, AttackHand.Main).LocalSources : null;
         var resistance = HitResistMods(caster, skill.Stats, weaponLocal);

@@ -367,7 +367,8 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
 
     public bool Ready => SpentUses < Uses;
     // After losing stored uses more than one recharge may be needed before another cast.
-    public double RemainingSeconds => Ready ? 0 : RecoveryFrozen || Rate <= 0 ? double.PositiveInfinity
+    public double RemainingSeconds => Ready ? 0 : RecoveryFrozen || deferredUseVersion.HasValue && Uses <= 1 || Rate <= 0
+        ? double.PositiveInfinity
         : (RemainingBaseMilliseconds + (SpentUses - Uses) * (double)TotalBaseMilliseconds) / (1000 * Rate);
 
     public bool TryUse(double now, SingleUseCooldown plan) => TryUse(now, plan, sharedRateSource: null);
@@ -440,7 +441,15 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         if (change > Math.Max(0, Uses - SpentUses)) return false;
         reservationCompleted = true;
         SpentUses = Math.Max(0, SpentUses + change);
-        if (SpentUses == 0) RemainingBaseMilliseconds = 0;
+        if (SpentUses == 0)
+        {
+            RemainingBaseMilliseconds = 0;
+            tickPaddingBaseMilliseconds = 0;
+            useRecoveryBonusPercent = 0;
+            deferredUseVersion = null;
+            ClearSharedRate();
+            DetachSharedRateFollowers();
+        }
         if (change > 0 && RemainingBaseMilliseconds == 0) RemainingBaseMilliseconds = TotalBaseMilliseconds;
         if (change != 0 && nativeAcknowledged) nativeDirty = true;
         return true;

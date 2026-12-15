@@ -162,11 +162,15 @@ public sealed class MonsterIgnites
 
     static double Faster(Func<uint, int> get, bool attack)
     {
-        double faster = (double)get(Stat.FasterBurnPct) - get(Stat.IgniteSlowerBurnPct)
+        double faster = (double)get(Stat.FasterBurnPct)
             + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
             + (attack ? get(Stat.FasterBurnFromAttacksPct) : 0);
-        double code = Math.Max(0, 1 + faster / 100.0);
-        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_faster_multiplier", code, FasterInputs, [faster]);
+        double rate = Math.Max(0, 1 + faster / 100.0);
+        if (Quantities.HasOverrides)
+            rate = Quantities.OfDouble("ignite_faster_multiplier", rate, FasterInputs, [faster]);
+        // Client 3.29 (0x1425e40a0 / 0x142802480): slower burn divides DPS and multiplies duration by (1 + slower / 100).
+        double slower = 1 + get(Stat.IgniteSlowerBurnPct) / 100.0;
+        return slower > 0 ? rate / slower : 0;
     }
 
     /// <summary>The target's base_self_ignite_duration_-% (Fire and Ignite Resistant) on an ignite's duration.</summary>

@@ -2040,7 +2040,8 @@ public static partial class Game
         bool resolveHit = targetedSpell || placed.Own.GetValueOrDefault(Stat.HitsIgnoreAllEnemyMonsterResistances) != 0
             || placed.Own.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction) != 0;
         var mods = resolveHit ? HitResistMods(playerStats, placed.Own) : default;
-        var penetration = targetedSpell ? Penetration.Of(playerStats, Stats, attack, placed.Own)
+        var penetration = targetedSpell
+            ? WithLowManaLightningPenetration(player, playerStats, placed.Own, Penetration.Of(playerStats, Stats, attack, placed.Own))
             : new Penetration.PerType { FireVsBlinded = ActorScale.Saturate((long)owner.GetValueOrDefault(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)
                 + placed.Own.GetValueOrDefault(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)) };
         penetration = WithPlacedPenetration(penetration, playerStats, placed.Own, placed.Mine);
@@ -2092,7 +2093,10 @@ public static partial class Game
                     Projectile: spider.Projectile,
                     Bow: spider.Bow,
                     HasWeapon: spider.Local is not null,
-                    EffectId: effect);
+                    EffectId: effect)
+                {
+                    UsesShield = SkillsFor(player).RequiresShield(placed.Effect),
+                };
                 var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
                 // The target-state path rebuilds the hit from the frozen spider source, so it must carry the same
                 // extra raw Chaos the ordinary profile adds for Dark Bargain (added before conversion/scaling).

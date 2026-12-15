@@ -1306,7 +1306,10 @@ public static partial class Game
                     HasWeapon: tsSource.Local is not null,
                     PiercingTarget: piercing,
                     ChainedFromTarget: chainedFrom,
-                    EffectId: shotEffectId);
+                    EffectId: shotEffectId)
+                {
+                    UsesShield = SkillsFor(Player).RequiresShield(shot.Effect),
+                };
                 targetEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, tsSource.Stats, null, tsSource.Local);
             }
             if (!immolateFire.IsZero && immolateResolved)

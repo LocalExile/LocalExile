@@ -14,6 +14,7 @@ public readonly record struct TargetStateContext(
     string? EffectId = null)
 {
     public bool Attack => !Spell && !Secondary;
+    public bool UsesShield { get; init; }
 }
 
 /// <summary>Zero-allocation snapshot of a target monster's live states at hit contact.</summary>
@@ -399,7 +400,7 @@ public static class TargetStateModifiers
         if (state.Bleeding)
         {
             if (context.Attack) hitIncreased += Sum(Stat.AttackDamageVsBleedingEnemiesPlusPct);
-            if (context.Attack && !context.HasWeapon) hitIncreased += Sum(Stat.UnarmedDamagePlusPctVsBleedingEnemies);
+            if (context.Attack && !context.HasWeapon && !context.UsesShield) hitIncreased += Sum(Stat.UnarmedDamagePlusPctVsBleedingEnemies);
             if (context.Melee) hitIncreased += Sum(Stat.MeleeDamageVsBleedingEnemiesPlusPct);
         }
 
