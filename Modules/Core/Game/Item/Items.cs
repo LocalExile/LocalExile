@@ -2663,6 +2663,11 @@ public static partial class Game
             _ when type is not null && InfluencedItems.ExaltedOrbs.TryGetValue(type.Id, out var exaltInfluence) =>
                 InfluencedItems.Exalt(ItemsFor(player), RollsFor(player), target, exaltInfluence, random),
             CurrencyEffects.TaintedMythicOrb => RollTaintedMythic(player, target, random),
+            CurrencyEffects.TaintedJewellersOrb => ItemsFor(player).ByHash(target.TypeHash) is { } taintedSocketType
+                && CurrencyEffects.MaximumSockets(target, taintedSocketType) is var taintedMax
+                && (taintedMax == 0 || target.Sockets.Count < taintedMax)
+                ? CurrencyEffects.Tainted(type.Id, target, taintedSocketType, RollsFor(player), random)
+                : null,
             _ when CurrencyEffects.TaintedIds.Contains(type!.Id) => ItemsFor(player).ByHash(target.TypeHash) is { } taintedType
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
                 : null,
@@ -2800,17 +2805,6 @@ public static partial class Game
             if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is { } refusal)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {refusal}{where}");
-                return;
-            }
-            if (type?.Id == CurrencyEffects.TaintedJewellersOrb
-                && target.Item.Corrupted
-                && !target.Item.Sockets.Any(s => s.Gem is not null)
-                && ItemsFor(player).ByHash(target.Item.TypeHash) is { } taintedSocketType
-                && CurrencyEffects.MaximumSockets(target.Item, taintedSocketType) is var taintedMax
-                && taintedMax > 0 && target.Item.Sockets.Count >= taintedMax)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type.Name} on item {use.TargetId}: refused, target already has maximum sockets ({target.Item.Sockets.Count}/{taintedMax}){where}");
-                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullSockets);
                 return;
             }
             // Mirror of Kalandra: a mirrored copy of the target goes onto the (empty) cursor, as if picked up, for the player to
@@ -2985,7 +2979,8 @@ public static partial class Game
                     if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
                         await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
                 }
-                else if (type?.Id == CurrencyEffects.TaintedJewellersOrb
+                else if ((type?.Id == CurrencyEffects.JewellersOrb || refusedAction == "reroll_socket_numbers"
+                        || (type?.Id == CurrencyEffects.TaintedJewellersOrb && target.Item.Corrupted))
                     && ItemsFor(player).ByHash(target.Item.TypeHash) is { } socketType
                     && CurrencyEffects.MaximumSockets(target.Item, socketType) is var max
                     && max > 0 && target.Item.Sockets.Count >= max)
