@@ -627,6 +627,13 @@ public static partial class Game
         if (monsterProj.Length > 0) DetachAllProjectedBundleRules(dead);
     }
 
+    static void EndStandingMonsterGrant(GameArea area, uint id, SpawnedMonster target, string key, uint source, ushort? shows)
+    {
+        ChangeGrantLayer(area, id, target, key, null, null, area.League);
+        if (shows is ushort row && ReferenceEquals(area.Monsters.GetValueOrDefault(id), target))
+            area.Buffs.Clear(id, row, source);
+    }
+
     /// <summary>Steps standing (<c>active</c>) monster rules and expires timed monster-rule grants in the area.</summary>
     public static void StepMonsterRulesLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now,
         IReadOnlyList<Player>? players = null)
@@ -676,7 +683,8 @@ public static partial class Game
                 {
                     foreach (var rule in activeRules)
                     {
-                        if (!MatchesMonsterRule(source, rule, out int own)) continue;
+                        if (!MatchesMonsterRule(source, rule, out int own)
+                            || !PassesMonsterChecks(source, rule.Checks, spell: false, critical: false, blocked: false, melee: false)) continue;
                         int Get(uint k) => source.Effects[k];
                         foreach (var act in rule.Do)
                         {
@@ -746,10 +754,7 @@ public static partial class Game
                                 wanted.Add(pair);
                                 bool added = !pair.Monster.TemporaryStats.ContainsKey(key);
                                 if (!pair.Monster.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
-                                {
-                                    pair.Monster.SetTemporaryStats(key, monsterStats);
-                                    AttachProjectedBundleRules(area, pair.Monster, key, bundle, area.League);
-                                }
+                                    ChangeGrantLayer(area, pair.Id, pair.Monster, key, monsterStats, bundle, area.League);
                                 if (added && tracked.Shows is ushort showRow)
                                     area.Buffs.Set(pair.Id, new(showRow, sourceId));
                                 tracked.Given.Add(pair);
@@ -757,12 +762,7 @@ public static partial class Game
                             foreach (var old in tracked.Given.ToArray())
                                 if (!wanted.Contains(old))
                                 {
-                                    DetachProjectedBundleRules(old.Monster, key);
-                                    if (!old.Monster.Dead)
-                                    {
-                                        old.Monster.RemoveTemporaryStats(key);
-                                        if (tracked.Shows is ushort showRow) area.Buffs.Clear(old.Id, showRow, sourceId);
-                                    }
+                                    EndStandingMonsterGrant(area, old.Id, old.Monster, key, sourceId, tracked.Shows);
                                     tracked.Given.Remove(old);
                                 }
                         }
@@ -809,14 +809,7 @@ public static partial class Game
             {
                 if (activeKeys is not null && activeKeys.Contains(key)) continue;
                 foreach (var (gid, target) in given)
-                {
-                    DetachProjectedBundleRules(target, key);
-                    if (!target.Dead)
-                    {
-                        target.RemoveTemporaryStats(key);
-                        if (shows is ushort row) area.Buffs.Clear(gid, row, srcId);
-                    }
-                }
+                    EndStandingMonsterGrant(area, gid, target, key, srcId, shows);
                 grantState.Standing.Remove(key);
             }
         }
