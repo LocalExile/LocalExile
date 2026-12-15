@@ -768,7 +768,7 @@ public static partial class Game
             auras.Add(new(0, "EnemiesCrushedWithRage", CrushedBuffRow, 30, [3], []));
         bool statNearbyChill = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreChilled) != 0
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0;
-        int chillRadius = Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius);
+        int chillRadius = Math.Max(BrineKingChillRadius(player), Math.Max(statNearbyChill ? 30 : 0, passiveChillRadius));
         bool nearbyChill = alive && chillRadius > 0;
         int tyrantResistance = alive && ActiveUniqueHelmet(player) is { } helmet
             ? ItemModStats.ModifierStatValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct) : 0;

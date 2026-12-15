@@ -75,6 +75,13 @@ public static partial class Game
             return bundle.Active.TryGetValue(effectId, out var slot) && slot.Active;
     }
 
+    static int BrineKingChillRadius(Player player)
+    {
+        if (!CraftedAspectBundles.TryGetValue(player, out var bundle)) return 0;
+        lock (bundle)
+            return bundle.Active.TryGetValue(AspectOfTheBrineKingEffect, out var slot) && slot.Active ? slot.Radius : 0;
+    }
+
     /// <summary>Fire resistance reduction (negative) from Aspect of Solaris Exposure on <paramref name="monster"/>.</summary>
     public static int SolarisAspectFireExposurePct(SpawnedMonster monster, double now) =>
         AnySolarisExposureActive && SolarisExposures.TryGetValue(monster, out var state)
