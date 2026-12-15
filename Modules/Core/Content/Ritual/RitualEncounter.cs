@@ -761,6 +761,8 @@ public sealed class RitualEncounter
                 {
                     if (state.Tie.ContainsKey(id) || state.Mine.Contains(id) || m.Life == 0) continue;
                     if (!m.Hostile || m.OwnerId is not null || m.SummonerId is not null || m.Variety is null) continue;
+                    // These actors depend on the Harbinger encounter to lose life. A Ritual copy stays invulnerable.
+                    if (HarbingerCatalog.IsManagedVariety(m.Variety.Id)) continue;
                     var cell = m.Walk.Position(now);
                     int best = -1;
                     double bestDistance = double.MaxValue;
@@ -1030,6 +1032,8 @@ public sealed class RitualEncounter
         var monsters = altar.Credit.Select(c => new Revived { Path = c.Path, Rarity = c.Rarity, N = 1 })
             .Concat(state.Revived.Select(m => new Revived { Path = m.Path, Rarity = m.Rarity, N = m.N + 1 }))
             .Concat(state.VesselMonsters.Select(v => new Revived { Path = v.Path, Rarity = v.Rarity, N = 1 }))
+            // A Blood-filled Vessel saved before the capture filter can still contain a Harbinger.
+            .Where(m => !HarbingerCatalog.IsManagedVariety(m.Path))
             .ToList();
         Shuffle(monsters, rng);
         var locators = RitualTables.LocatorsOf(altar.Rune.Ao);
