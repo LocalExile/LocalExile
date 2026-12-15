@@ -42,8 +42,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         Validate(use.Profile);
         if (use.ProjectilePayloads is { } payloads && payloads.Count != use.Profile.Count)
             throw new ArgumentException("Payload count must match initial projectile count.", nameof(use));
-        if (use.ProjectileTargets is { } targets && targets.Count != use.Profile.Count)
-            throw new ArgumentException("Target count must match initial projectile count.", nameof(use));
+        if (use.ProjectileTargets is { } targets)
+        {
+            if (targets.Count != use.Profile.Count)
+                throw new ArgumentException("Target count must match initial projectile count.", nameof(use));
+            if (use.Profile.Acceleration < 0)
+            {
+                double minSpeed = use.Profile.Speed * (1 - use.Profile.SpeedVariationPercent / 100d);
+                foreach (var target in targets)
+                    if (minSpeed * minSpeed + 2 * use.Profile.Acceleration * (target - use.Origin).Length <= 1e-6)
+                        throw new ArgumentOutOfRangeException(nameof(use), "Decelerating projectile must keep positive speed to its target.");
+            }
+        }
         if (use.ProjectileSpeeds is { } speeds)
         {
             if (speeds.Count != use.Profile.Count)
@@ -146,7 +156,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             || !double.IsFinite(p.ForkAfterDistance) || p.ForkAfterDistance < 0
             || p.Lifetime <= 0 || p.SequentialDelay < 0 || p.ReturnChancePercent is < 0 or > 100
             || !double.IsFinite(p.Acceleration)
-            || p.Acceleration < 0 && (p.Returns || p.ReturnChancePercent > 0 || minSpeed * minSpeed + 2 * p.Acceleration * p.Range <= 1e-6)
+            || p.Acceleration < 0 && (p.Returns || p.ReturnChancePercent > 0
+                || p.Fork > 0 || p.Chain > 0 || p.Split > 0 || p.TerrainBounces > 0
+                || p.GroundChains > 0 || p.TerrainChainChance > 0 || p.Legs is not null
+                || minSpeed * minSpeed + 2 * p.Acceleration * p.Range <= 1e-6)
             || p.SpeedVariationPercent is < 0 or > 99
             || p.ReturnRolls is { } rolls && rolls.Count < p.Count
             || !double.IsFinite(p.ReturnSpeedMultiplier) || p.ReturnSpeedMultiplier <= 0

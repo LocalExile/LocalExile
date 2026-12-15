@@ -92,8 +92,9 @@ public static partial class Game
     {
         if (!AnySolarisExposureActive || !SolarisExposures.TryGetValue(monster, out var state)) return 0;
         int effect = 0;
-        foreach (var stack in state.Sunscald)
-            if (stack.Until > now) effect += stack.Effect;
+        lock (state)
+            foreach (var stack in state.Sunscald)
+                if (stack.Until > now) effect += stack.Effect;
         return effect;
     }
 
@@ -356,10 +357,18 @@ public static partial class Game
         RememberedAspects.Clear();
         foreach (var (monster, state) in SolarisExposures)
         {
-            state.ExpiryTimer?.Cancel();
-            state.ExpiryTimer = null;
-            if (state.Area is { } area && state.MonsterId != 0)
-                area.Buffs.Clear(state.MonsterId, SolarisAspectExposureBuffRow, state.MonsterId);
+            GameArea? area;
+            uint monsterId;
+            lock (state)
+            {
+                state.ExpiryTimer?.Cancel();
+                state.ExpiryTimer = null;
+                state.Sunscald.Clear();
+                area = state.Area;
+                monsterId = state.MonsterId;
+            }
+            if (area is not null && monsterId != 0)
+                area.Buffs.Clear(monsterId, SolarisAspectExposureBuffRow, monsterId);
             SolarisExposures.Remove(monster);
         }
         AnySolarisExposureActive = false;
@@ -592,13 +601,16 @@ public static partial class Game
                                 || Dist(origin, monster.Walk.Position(now)) > radius)
                                 continue;
                             var exp = SolarisExposures.GetOrCreateValue(monster);
-                            exp.Area = player.Area;
-                            exp.MonsterId = id;
-                            exp.SkillId = slot.SkillId;
-                            for (int i = exp.Sunscald.Count - 1; i >= 0; i--)
-                                if (exp.Sunscald[i].Until <= now) exp.Sunscald.RemoveAt(i);
-                            if (exp.Sunscald.Count == 5) exp.Sunscald.RemoveAt(0);
-                            exp.Sunscald.Add((now + expDuration, slot.PrimaryValue));
+                            lock (exp)
+                            {
+                                exp.Area = player.Area;
+                                exp.MonsterId = id;
+                                exp.SkillId = slot.SkillId;
+                                for (int i = exp.Sunscald.Count - 1; i >= 0; i--)
+                                    if (exp.Sunscald[i].Until <= now) exp.Sunscald.RemoveAt(i);
+                                if (exp.Sunscald.Count == 5) exp.Sunscald.RemoveAt(0);
+                                exp.Sunscald.Add((now + expDuration, slot.PrimaryValue));
+                            }
                             AnySolarisExposureActive = true;
                             SyncSunscaldBuffLocked(player.Area, player.Frames, id, monster, exp, now, player);
                         }
@@ -614,29 +626,35 @@ public static partial class Game
     static void SyncSunscaldBuffLocked(GameArea area, AreaFrames frames, uint monsterId, SpawnedMonster monster,
         SolarisExposureState state, double now, Player? caller = null)
     {
-        state.ExpiryTimer?.Cancel();
-        state.ExpiryTimer = null;
         double minUntil = double.PositiveInfinity, maxUntil = double.NegativeInfinity;
-        for (int i = state.Sunscald.Count - 1; i >= 0; i--)
+        int count;
+        ushort skillId;
+        lock (state)
         {
-            double until = state.Sunscald[i].Until;
-            if (until <= now) { state.Sunscald.RemoveAt(i); continue; }
-            if (until < minUntil) minUntil = until;
-            if (until > maxUntil) maxUntil = until;
+            state.ExpiryTimer?.Cancel();
+            state.ExpiryTimer = null;
+            for (int i = state.Sunscald.Count - 1; i >= 0; i--)
+            {
+                double until = state.Sunscald[i].Until;
+                if (until <= now) { state.Sunscald.RemoveAt(i); continue; }
+                if (until < minUntil) minUntil = until;
+                if (until > maxUntil) maxUntil = until;
+            }
+            count = state.Sunscald.Count;
+            skillId = state.SkillId;
         }
-        if (state.Sunscald.Count == 0 || monster.Dead || monster.Life == 0
+        if (count == 0 || monster.Dead || monster.Life == 0
             || !area.Monsters.TryGetValue(monsterId, out var live) || !ReferenceEquals(live, monster))
         {
             area.Buffs.Clear(monsterId, SolarisAspectExposureBuffRow, monsterId);
             return;
         }
-        area.Buffs.Set(monsterId, new(SolarisAspectExposureBuffRow, monsterId, state.SkillId,
-            Stacks: (ushort)state.Sunscald.Count, U68: Buff.Seconds(maxUntil - now), KeepInstance: true));
+        area.Buffs.Set(monsterId, new(SolarisAspectExposureBuffRow, monsterId, skillId,
+            Stacks: (ushort)count, U68: Buff.Seconds(maxUntil - now), KeepInstance: true));
         long delayFrames = AreaDelayFrames(Math.Max(0, minUntil - now));
         void ScheduleOn(GameArea a)
         {
             if (!CurrentGameWork || !ReferenceEquals(a, area)) return;
-            state.ExpiryTimer?.Cancel();
             var timer = new AreaTimer
             {
                 EndFrame = a.Frame + delayFrames,
@@ -648,7 +666,12 @@ public static partial class Game
                     SyncSunscaldBuffLocked(a, frames, monsterId, monster, state, at);
                 },
             };
-            state.ExpiryTimer = timer;
+            lock (state)
+            {
+                if (state.Sunscald.Count == 0) return;
+                state.ExpiryTimer?.Cancel();
+                state.ExpiryTimer = timer;
+            }
             a.Timers.Add(timer, a.Frame);
         }
         if (caller is not null) InArea(caller, ScheduleOn);
