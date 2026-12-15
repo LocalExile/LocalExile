@@ -12,9 +12,14 @@ public static partial class Game
             && (!raisedOnly || minion.Definition.Kind is "Zombie" or "Spectre"));
     }
 
-    static bool CanRecoverRaisedMinionsWithFlask(Player player, Flasks.Flask flask, Func<uint, int> character) =>
-        flask.LifePerUse > 0 && character(Stat.FlasksApplyToYourZombiesAndSpectres) != 0
-        && FlaskMinions(player, raisedOnly: true).Any(minion => CanUseMinionLifeFlask(minion, character));
+    static bool CanRecoverRaisedMinionsWithFlask(Player player, Flasks.Flask flask,
+        IReadOnlyDictionary<uint, int> local, Func<uint, int> character)
+    {
+        if (character(Stat.FlasksApplyToYourZombiesAndSpectres) == 0) return false;
+        bool grantsCharges = ChargesOnFlaskUse.Any(entry => local.GetValueOrDefault(entry.Stat) > 0);
+        return (flask.LifePerUse > 0 || grantsCharges)
+            && FlaskMinions(player, raisedOnly: true).Any(minion => grantsCharges || CanUseMinionLifeFlask(minion, character));
+    }
 
     static bool CanUseMinionLifeFlask(GolemState.Golem minion, Func<uint, int> character) =>
         minion.Monster.Life < minion.Monster.MaxLife
@@ -23,13 +28,17 @@ public static partial class Game
     static void ApplyMinionRecoveryFlasksLocked(Player player, Item flask, byte slot, Flasks.Flask type,
         FlaskRecovery.Use recovery, IReadOnlyDictionary<uint, int> local, Func<uint, int> character, double now)
     {
-        if (type.LifePerUse <= 0) return;
         if (character(Stat.FlasksApplyToYourZombiesAndSpectres) != 0)
         {
             foreach (var minion in FlaskMinions(player, raisedOnly: true))
-                ApplyMinionRecoveryFlaskLocked(player, minion, flask, slot, type, local, character, now);
+            {
+                GrantMinionFlaskChargesLocked(player, minion, local, now);
+                if (type.LifePerUse > 0)
+                    ApplyMinionRecoveryFlaskLocked(player, minion, flask, slot, type, local, character, now);
+            }
             return;
         }
+        if (type.LifePerUse <= 0) return;
         double share = (local.GetValueOrDefault(Stat.LocalFlaskMinionHealPct)
             + (long)character(Stat.FlaskMinionHealPct)) / 100d;
         if (share <= 0) return;
@@ -189,6 +198,16 @@ public static partial class Game
         if (utility.Extra is { } extra && effect.ExtraBuff is ushort tag)
             player.Area.Buffs.Set(minion.Id, new(extra.BuffRow, player.Id, U68: duration, Tag: tag));
         RefreshMinionFlaskStatsLocked(player, minion, now);
+        UpdateMinionFlaskDespairLocked(player, minion, now);
+        GrantMinionFlaskChargesLocked(player, minion, local, now);
+    }
+
+    static void GrantMinionFlaskChargesLocked(Player player, GolemState.Golem minion,
+        IReadOnlyDictionary<uint, int> local, double now)
+    {
+        foreach (var (stat, charge) in ChargesOnFlaskUse)
+            if (local.GetValueOrDefault(stat) is > 0 and var count)
+                GrantMinionChargeLocked(player, minion, charge, count, now);
     }
 
     static void RefreshMinionFlaskStatsLocked(Player player, GolemState.Golem minion, double now)
