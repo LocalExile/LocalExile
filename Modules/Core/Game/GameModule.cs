@@ -63,6 +63,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RemoveMonsterAurasOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();
+        global::HunterCitadel.CleanupOnUnload();
         global::TowerPair.CleanupOnUnload();
         global::DistantMemory.CleanupOnUnload();
         Rules.RemoveHostileGroundsOnUnload();
@@ -296,6 +297,11 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => MapAmbushes.Leaving(player));
         module.Lifetime.Own(MapAmbushes.CleanupOnUnload());
         module.Lifetime.Own(MapEnemyAuras.CleanupOnUnload());
+        GameEvents.AreaRuleset.Add(module.Manifest.Id, HunterCitadel.Header);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, HunterCitadel.Enter);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, HunterCitadel.Leaving);
+        GameEvents.AreaTick.Add(module.Manifest.Id, HunterCitadel.ForArea);
+        GameEvents.Kill.Add(module.Manifest.Id, HunterCitadel.Kill);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapFinalGasp.ForArea);
         Rules.ValdoInstability.Register(module.Manifest.Id);
         GameEvents.AreaTick.Add(module.Manifest.Id, MapLabyrinthTotems.ForArea);
