@@ -227,6 +227,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Flask recovery, tincture burn and critical-hit rewards now use the event clock and current charge limits. Server checks cover delayed frames, mixed recovery and overlapping effects. Client timing and party play still need coverage.
+
 - Server checks cover Fortification expiry and transfer, map Rampage duration, skill-specific modifiers,
   monster replacement and private object replay. Live checks cover a subset of combat.
 
