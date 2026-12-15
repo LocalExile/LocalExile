@@ -12,6 +12,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Check Rampage and Fortification across party area transfers. Compare each player's private quest objects
+  when another party member disconnects and rejoins during a timed buff.
+
 - Compare parallel volley firing points and extra Rain of Arrows waves in a rendered client. Check Devouring Totem
   with two corpses when only one resource is missing.
 

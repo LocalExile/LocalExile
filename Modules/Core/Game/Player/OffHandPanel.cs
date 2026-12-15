@@ -95,7 +95,7 @@ public static partial class Game
             meleeMore: offWeapon.Melee ? meleeCriticalMore : 0);
         if (CriticalProhibitedBy(player, attack: true, own)) chance = 0;
         else if (chance > 0 && Player(Stat.AlwaysCrit) != 0) chance = 10_000;
-        else if (LimitedCriticalChance(player, own)) chance = Math.Min(chance, 5_000);
+        else chance = Math.Min(chance, CriticalChanceLimit(player, own));
         long familyMultiplier = offProfile == profile ? 0
             : AttackFamilyCriticalMultiplier(offProfile, Player) - AttackFamilyCriticalMultiplier(profile, Player);
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier() + familyMultiplier

@@ -89,9 +89,14 @@ public static partial class Game
                 return name => own.GetValueOrDefault(name);
             }, skills);
         }
-        if (skill is not null && (m.Dead || m.Life == 0))
-            KillingSkills.GetOrCreateValue(m).Stats = skill;
         double now = ProjectileWorldTime(player);
+        if (skill is not null && (m.Dead || m.Life == 0))
+        {
+            KillingSkills.GetOrCreateValue(m).Stats = skill;
+            if (player.PlayerLife > 0 && m.Hostile && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && RandomRolls.Chance(skill(Stat.GainSoulEaterFor20SecondsOnRareOrUniqueKillChancePct), 100, AreaRng(player)))
+                player.SoulEater.GrantNearbyUntil(now + 20);
+        }
         if (m.Hostile && player.VaalSouls.HasSources) VaalKeystoneHit(player, spell, effect, now);
         var facts = ChargeHitFacts(player, m, now);
         RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
@@ -149,7 +154,9 @@ public static partial class Game
     static Dictionary<uint, int>? ExpandSkillChargeStats(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> skillStats)
     {
-        if (skillStats.Count == 0 || !ChargeEffects.HasAny(skillStats, ChargeScaling.RuleStats)) return null;
+        if (skillStats.Count == 0) return null;
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
+        if (!ChargeEffects.HasAny(skillStats, ChargeScaling.RuleStats)) return null;
         var session = ChargesOf(player);
         int PlayerStat(uint k) => playerStats.GetValueOrDefault(k);
         int MaxOf(ChargeType type) => ChargeMaxima.Of(type, PlayerStat);
@@ -228,6 +235,12 @@ public static partial class Game
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
         GrantEnemiesKillBuffsLocked(player, monster, now);
+        if (monster.Rarity == MonsterRarity.Rare && player.PlayerLife > 0)
+        {
+            int duration = Math.Max(PlayerStatValues(player).GetValueOrDefault(Stat.SoulEaterOnRareKillMs),
+                MapModsOf(player)?.Get(Stat.MapPlayersGainSoulEaterOnRareKillMs) ?? 0);
+            if (duration > 0) player.SoulEater.GrantNearbyUntil(now + duration / 1000d);
+        }
     }
 
     // A monster's hit on the player that landed or was blocked (when hit), and on block when blocked: "if you've been hit
@@ -332,17 +345,25 @@ public static partial class Game
         int[] heldNow = [.. Charges.Types.Select(t => held[t])];
         bool[] convertedNow = [.. Charges.Types.Select(t => converted[t])];
         var slot = ChargeExpansions.GetValue(player, _ => new());
+        long chargeRev = ChargeEffects.TableRevision;
+        var league = ChargeEffects.HasOverlays ? LeagueFor(player) : null;
         Dictionary<uint, int> added;
-        if (slot.Last is { } last && last.Held.AsSpan().SequenceEqual(heldNow) && last.Converted.AsSpan().SequenceEqual(convertedNow)
+        if (slot.Last is { } last && last.ChargeTableRevision == chargeRev
+            && (!ChargeEffects.HasOverlays || ReferenceEquals(last.League, league))
+            && last.Held.AsSpan().SequenceEqual(heldNow) && last.Converted.AsSpan().SequenceEqual(convertedNow)
             && last.CountsAsMaxMask == countsAsMaxMask && SameInOrder(last.Stats, stats))
             added = VerifyStatSnapshotTail ? Verified(last.Added) : last.Added;
         else
         {
             added = Expand();
-            slot.Last = new(new(stats), heldNow, convertedNow, countsAsMaxMask, added);
+            slot.Last = new(chargeRev, league, new(stats), heldNow, convertedNow, countsAsMaxMask, added);
         }
-        Dictionary<uint, int> Expand() => ChargeEffects.Expand(Coefficient, t => held[t], t => converted[t],
-            ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
+        Dictionary<uint, int> Expand()
+        {
+            using var leagueScope = new GameEvents.ItemLeagueScope(player);
+            return ChargeEffects.Expand(Coefficient, t => held[t], t => converted[t],
+                ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
+        }
         int StandardCount(ChargeType t) => CountsAsMax(t) ? limits[t].Maximum : (converted[t] ? 0 : held[t]);
         var finalAdded = new Dictionary<uint, int>(added);
         int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
@@ -389,7 +410,8 @@ public static partial class Game
     }
 
     // One per connection: the last charge expansion and what it was expanded from. Never changed after it is published.
-    sealed record ChargeExpansion(Dictionary<uint, int> Stats, int[] Held, bool[] Converted,
+    sealed record ChargeExpansion(long ChargeTableRevision, LeagueRuntime? League,
+        Dictionary<uint, int> Stats, int[] Held, bool[] Converted,
         int CountsAsMaxMask, Dictionary<uint, int> Added);
     sealed class ChargeExpansionSlot { public volatile ChargeExpansion? Last; }
     static readonly Store<Player, ChargeExpansionSlot> ChargeExpansions = new();

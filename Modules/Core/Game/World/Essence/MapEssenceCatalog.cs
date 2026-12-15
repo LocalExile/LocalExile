@@ -82,7 +82,7 @@ public static class MapEssenceCatalog
     public static IReadOnlyList<Essence> Pool(int level) => [.. All.Where(e => !e.Corrupted && e.Tier > 0
         && TierActiveAt(e.Tier, level) && e.DropLevels.Any(l => l <= level))];
 
-    public static Essence Higher(Essence essence) => All.FirstOrDefault(e => e.Type == essence.Type
+    public static Essence Higher(Essence essence) => essence.Tier <= 0 ? essence : All.FirstOrDefault(e => e.Type == essence.Type
         && e.Tier == essence.Tier + 1) ?? essence;
 
     static IReadOnlyDictionary<int, int> Groups = new Dictionary<int, int>();
@@ -96,6 +96,7 @@ public static class MapEssenceCatalog
     /// would drop the group's minimum tier to 0 and leave the transform with no candidate.</summary>
     public static Essence Transform(Essence essence, Random random)
     {
+        if (essence.Tier <= 0) return essence;
         int next = Groups.GetValueOrDefault(essence.Type) + 1;
         var group = All.Where(e => e.Tier > 0 && Groups.GetValueOrDefault(e.Type) == next).ToArray();
         if (group.Length == 0) return essence;
@@ -137,6 +138,12 @@ public static class MapEssenceCatalog
         // highest tier their type reaches in this area's pool.
         for (int i = 0; i < mods.Get(Stat.MapEssenceXEssencesAtHighestTier) && i < chosen.Count; i++)
             chosen[i] = pool.Where(e => e.Type == chosen[i].Type).OrderByDescending(e => e.Tier).First();
+        // Roll Remnant of Corruption after all normal essence draws/upgrades so 0%/100% never perturb normal essence RNG.
+        int corruptChance = mods.Get(Stat.MapEssenceMonolithContainsEssenceOfCorruptionPct);
+        if (corruptChance > 0 && All.FirstOrDefault(e => e.Item == RemnantItem) is { } remnant
+            && !chosen.Any(e => e.Row == remnant.Row)
+            && (corruptChance >= 100 || random.Next(100) < corruptChance))
+            chosen.Add(remnant);
         return [.. chosen.Select(e => e.Row)];
     }
 

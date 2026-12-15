@@ -129,11 +129,22 @@ public sealed class AreaBuffs(GameArea area)
         set { lock (gate) next = value is 0 or >= MonsterElementalAilments.FirstInstance ? (ushort)1 : value; }
     }
 
-    ushort Take()
+    ushort Take(uint entity)
     {
-        ushort taken = next;
-        next = (ushort)(next + 1) is 0 or >= MonsterElementalAilments.FirstInstance ? (ushort)1 : (ushort)(next + 1);
-        return taken;
+        // The counter is shared by the whole area. A long-lived buff can survive a full turn.
+        writtenByEntity.TryGetValue(entity, out var keys);
+        ushort first = next;
+        do
+        {
+            ushort taken = next;
+            next = (ushort)(next + 1) >= MonsterElementalAilments.FirstInstance ? (ushort)1 : (ushort)(next + 1);
+            if (keys is null) return taken;
+            bool used = false;
+            foreach (var key in keys)
+                if (written[key].Instance == taken) { used = true; break; }
+            if (!used) return taken;
+        } while (next != first);
+        throw new InvalidOperationException("No free buff instance for this entity.");
     }
 
     // The buff the entity has under that key: as set this frame, or as written while its countdown runs. Under the gate.
@@ -273,7 +284,7 @@ public sealed class AreaBuffs(GameArea area)
             double now = area.Time;
             foreach (var (key, (instance, buff, ends)) in written)
             {
-                if (ends <= now) continue;
+                if (ends <= now || !area.Delta.CanReplay(key.Entity, player)) continue;
                 var current = double.IsFinite(ends) ? buff with { U68 = Buff.Seconds((ends - now) * CountdownRate(buff)) } : buff;
                 area.Delta.Add(key.Entity, current.Add(key.Entity, instance), null, only: player);
             }
@@ -388,7 +399,7 @@ public sealed class AreaBuffs(GameArea area)
                             had = false;
                         }
                     }
-                    ushort instance = had ? was.Instance : Take();
+                    ushort instance = had ? was.Instance : Take(entity);
                     double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
                         : double.PositiveInfinity;
                     SetWrittenLocked(key, (instance, buff, ends));

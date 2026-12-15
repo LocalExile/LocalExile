@@ -54,7 +54,7 @@ public static partial class Game
         if (damage.DamagePerSecond <= 0 || seconds <= 0 || radius <= 0) return use;
 
         const long interval = ProjectileRuntime.TickQuanta;
-        int hinderSlowPct = Math.Clamp(-own(Stat.SoulrendAppliesHinderMovementSpeedPlusPct), 0, 100);
+        int hinderSlowPct = (int)Math.Clamp(-(long)own(Stat.SoulrendAppliesHinderMovementSpeedPlusPct), 0, 100);
         return use with
         {
             Profile = use.Profile with
@@ -171,7 +171,7 @@ public static partial class Game
                 else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
                 RecordHinderRegeneration(target, now, until, cast.HinderRegenPct);
                 RecordHinderChaosTakenLocked(target, now, hinderSeconds, cast.HinderChaosTakenPct);
-                target.PresentationChanged?.Invoke();
+                if (same < 0) target.PresentationChanged?.Invoke();
             }
         }
         if (dot.Buff is null || !ReferenceEquals(previous, dot.ApplicationAt(now)?.Cast))

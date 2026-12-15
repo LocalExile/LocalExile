@@ -232,6 +232,10 @@ public static partial class Game
         if (context.Attack && hand == "main_hand" && !usingOffHand
             && context.WeaponStats?.GetValueOrDefault(Stat.UniqueIgniteChancePctWhenInMainHand) is > 0 and var chance)
             settings = settings with { Chance = (int)Math.Min(100, (long)settings.Chance + chance) };
+        // Skysunder: "Ignites you inflict with this Weapon spread to other Enemies within 2.8 metres".
+        if (context.Attack
+            && context.WeaponStats?.GetValueOrDefault(Stat.LocalEmberglowIgniteProliferationRadius) is > 0 and var weaponSpread)
+            settings = settings with { WeaponSpread = weaponSpread };
         int increasedAgainstChilled = get(Stat.IgniteDamagePlusPctVsChilledEnemies);
         if (settings.Seconds <= 0 || increasedAgainstChilled == 0) return settings;
         var chilled = AilmentPanelStats.Ignite(context, raw, conversion, damageStats,
@@ -278,7 +282,7 @@ public static partial class Game
         int Player(uint key) => player.GetValueOrDefault(key);
         int Skill(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
         settings = VoraciousFlame(settings, name => Player(name) + Skill(name));
-        int radius = IgniteProliferationRadius(name => Player(name) + Skill(name), hand);
+        int radius = Math.Max(settings.WeaponSpread, IgniteProliferationRadius(name => Player(name) + Skill(name), hand));
         if (radius <= 0) return settings;
         double area = includeActorBaseArea ? SkillArea.Modifier(name => Player(name) + Skill(name), spell)
             : AilmentArea(Player, Skill, spell);

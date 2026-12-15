@@ -11,6 +11,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `0x01c1` bit-6 replace, live aura metadata and retail `List[]` values on Pride (`[min, max]`) and Molten Shell
   (`[remaining, initial, absorbPct, 0, 0]` + `Stacks`), `0x01af`/`0x01b0`/`0x0261` hit/block/stun/kill feedback,
   and solo stall auto-pause.
+- Blood and Sand and Flesh and Stone show their own stance buffs, and Flesh and Stone draws its Blood or Sand ring at
+  its aura radius. Docs: [11](../docs/protocol/11-skills.md).
 - Vaal Earthquake spends souls for a slam and delayed aftershock, then deals footstep hits while moving.
 - Vaal Cleave spends souls and grants kill buffs. Vaal Double Strike creates two doubles that strike and expire.
 - Vaal Glacial Hammer raises an ice ring on hit. Vaal Volcanic Fissure releases projectiles at each of six eruptions.
@@ -225,6 +227,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Server checks cover Fortification expiry and transfer, map Rampage duration, skill-specific modifiers,
+  monster replacement and private object replay. Live checks cover a subset of combat.
+
 - Server checks cover repeat bonuses, projectile contacts, timed recovery, conditional minion buffs and socket-specific
   Abyss jewel effects. Parallel volley launch order still needs a rendered client comparison.
 
@@ -250,12 +255,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   `cbrt`, IEEE-754 double division, and bounded parser depth (574 live formulas across Core, Player, Combat, Content,
   Monsters, Items, Flasks, Skills, and Game modules).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`,
-  `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
-  effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
-  bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
-  guard), rule-source/post-trigger hooks (`EffectRules.RegisterSourceProvider` / `RegisterPostTrigger`), Blasphemer's
-  Grasp (`all_equipped_elder` + `random_ailment`), `cast_on_gain_skill:BlindingAura` (`source_is`), and `#2086` aura
-  radii, Domain 29 monster consecration, Eye of Malice, and `taunted_enemy` fixes.
+  `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` (`"modifiers"` incl. `counts_as` and `per`) overlays
+  drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats, slot-gated item local stats,
+  skill-specific stats, area modifiers, projected bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` /
+  `Grants` / `AreaGrants` with `include_rules` guard), rule-source/post-trigger hooks
+  (`EffectRules.RegisterSourceProvider` / `RegisterPostTrigger`), Blasphemer's Grasp (`all_equipped_elder` +
+  `random_ailment`), `cast_on_gain_skill:BlindingAura` (`source_is`), and `#2086` aura radii, Domain 29 monster
+  consecration, Eye of Malice, and `taunted_enemy` fixes; recipient `TemporalChainsEffecivenessPlusPct` scales Temporal
+  Chains effect, `PanelStats` exposes `VirtualAvoidPhysicalDamagePct`, and `MapEssenceCatalog` rolls Remnant of
+  Corruption chances.
 - Effect-rule triggers (`area_enter`, `interval`), conditions (`count` min/max/eq, `during_flask` kinds/bases,
   `flask_kind`, strict modeled `self_state`, `source_is` provenance, pre-hit `was_not_chilled_before`, player-only
   `worn_slot`), and owner-scoped `EffectRules.RegisterTrigger` / `RegisterCondition` / `RuleCounterValue` hooks work.
@@ -1100,8 +1108,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   An applicable resistance penalty follows its Withered application, with only the strongest active penalty in effect.
 - Channel-dependent item modifiers follow the player's active channel through release, interruption and skill removal.
 - Self-targeted spells, including Convocation and corpse offerings. Docs: [11](../docs/protocol/11-skills.md) §9a.
-- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies. A totem's stages decay
-  when it loses its target. Black Zenith starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
+- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies; mortars stop at
+  terrain and impacts do not hit enemies behind it. A totem's stages decay when it loses its target. Black Zenith
+  starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Dark Bargain runs its skeleton-chain path in all cast contexts; placed devices cannot sacrifice their last life point.
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner spend melee Valour to plant a local aura with a finite radius and duration.

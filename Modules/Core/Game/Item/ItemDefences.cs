@@ -4,40 +4,9 @@ using GameServer.Core.Protocol.Instance;
 /// <summary>The native item-tooltip defences, before character-wide modifiers and slot conversions.</summary>
 public static class ItemDefences
 {
-    public readonly record struct AltQualityBonus(int Life, int Mana, int Strength, int Dexterity, int Intelligence,
-        int FireResistance, int ColdResistance, int LightningResistance)
-    {
-        public bool Any => Life != 0 || Mana != 0 || Strength != 0 || Dexterity != 0 || Intelligence != 0
-            || FireResistance != 0 || ColdResistance != 0 || LightningResistance != 0;
-    }
-
     static readonly string[] QualityInputs = ["quality", "plus_quality", "no_defences"],
-        StepsInputs = ["effective_quality"],
         WardBasisInputs = ["ward_min", "ward_max", "roll"],
         RatingInputs = ["basis", "added", "increased", "quality"];
-
-    internal static long AltQualitySteps(int quality, int plusQuality)
-    {
-        long q = Math.Max(0L, (long)quality + plusQuality);
-        long code = q < 2 ? 0 : q / 2;
-        return !Quantities.HasOverrides ? code
-            : (long)Math.Clamp(Quantities.Of("item_alt_quality_steps", code, StepsInputs, [q]), 0, long.MaxValue);
-    }
-
-    internal static AltQualityBonus AltQuality(Item item, ModCatalog mods)
-    {
-        long steps = AltQualitySteps(item.Quality, ItemModStats.LocalValue(item, mods, Stat.LocalItemQualityPlus));
-        if (steps <= 0) return default;
-        return new(
-            Life: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalMaximumLifePer2PctQuality) * steps),
-            Mana: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalMaximumManaPer2PctQuality) * steps),
-            Strength: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalStrengthPer2PctQuality) * steps),
-            Dexterity: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalDexterityPer2PctQuality) * steps),
-            Intelligence: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalIntelligencePer2PctQuality) * steps),
-            FireResistance: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalFireResistancePctPer2PctQuality) * steps),
-            ColdResistance: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalColdResistancePctPer2PctQuality) * steps),
-            LightningResistance: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalLightningResistancePctPer2PctQuality) * steps));
-    }
 
     public static (int Armour, int Evasion, int EnergyShield) Calculate(Item item, ItemCatalog.BaseDefences defences,
         ModCatalog mods, byte? baseRoll = null) =>

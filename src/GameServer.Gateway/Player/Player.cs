@@ -681,6 +681,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     void MarkStats(int layer) { Graph.MarkLayer(layer); StatsDirty = true; StatsMarked?.TryAdd(this, 0); }
     /// <summary>Where its world lists the monsters a change marked (MonsterTable).</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte>? StatsMarked;
+    public GameArea? ActiveArea { get; internal set; }
     /// <summary>The graph's step and layer counts, for Game_TRACE=budget.</summary>
     public (long Steps, long Layers) StatWork => statGraph is { } g ? (g.Steps, g.LayerBuilds) : (0, 0);
     MonsterModEffects? effects;
@@ -963,6 +964,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         {
             value = ClampToUnreservedLife(value);
             if (life == value) return;
+            if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
             life = value;
             LifeChanged?.Invoke();
         }

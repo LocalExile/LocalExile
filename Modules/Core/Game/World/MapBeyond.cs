@@ -206,6 +206,8 @@ public static partial class MapBeyond
     public static async Task Enter(Player player)
     {
         if (BeyondCatalog.All.Count == 0 || player.Layout.Walkable is null) return;
+        // Boss arenas opened by a Map Device recipe (such as the Hive Colony) never run Beyond: no portals, packs or bosses.
+        if (MapDevices.IsRecipeArea(player.Layout.Hash)) return;
         await RestoreBossBuffs(player);
         bool hasMap = MapRunOf(player) is not null;
         bool forced = AreaStat(player, Stat.MapBeyondRules) > 0;

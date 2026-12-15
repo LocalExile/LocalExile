@@ -152,6 +152,17 @@ public static partial class Game
             player.Pools = PoolsFor(player, player.Pools.Level);
     }
 
+    /// <summary>Kaom's Spirit: 1 Rage for every X life regenerated, whatever regenerates it. The gloves' "Life Recovery from Regeneration
+    /// is not applied" does not lower it; regeneration that is blocked or goes to Energy Shield gives none.</summary>
+    static void RageFromLifeRegenerationLocked(Player player, Func<uint, int> get, double life)
+    {
+        int divisor = get(Stat.Regenerate1RagePerXLifeRegeneration);
+        if (divisor <= 0 || !double.IsFinite(life) || life <= 0 || player.RageRetired || player.Closed
+            || player.LeavingArea || player.Paused || player.PlayerLife == 0 || InTown(player)
+            || PanelStats.LifeRegenerationBlocked(get) || PanelStats.ZealotsOath(get)) return;
+        player.Rage.Regenerate(life / divisor, ProjectileWorldTime(player), RageStats.Inputs(player, get));
+    }
+
     static void AdvanceRageLifeLossLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
         if (player.RageRetired || !player.Rage.HasActiveDrain
@@ -272,6 +283,8 @@ public static partial class Game
         public bool RecoveryWaivesManaCost { get; init; }
         public long ItemExtraModsRevision { get; init; }
         public long SkillHooksRevision { get; init; }
+        public long FxOverlayRevision { get; init; }
+        public long ChargeEffectsRevision { get; init; }
         public int SeismicSlamArea { get; init; }
         public (double More, ushort Skill) LyciaPanel { get; init; }
 
@@ -279,7 +292,8 @@ public static partial class Game
             new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
                 new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
             { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
-              SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
+              SkillHooksRevision = GameHooks.SkillHooksRevision, FxOverlayRevision = GameData.OverlayRevision,
+              ChargeEffectsRevision = ChargeEffects.TableRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
               LyciaPanel = LyciaPanelState(player) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
@@ -287,6 +301,7 @@ public static partial class Game
             if (LockstepClient != player.Connection.LockstepClient || Stance != player.Stance || Pools != player.Pools
                 || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
+                || FxOverlayRevision != GameData.OverlayRevision || ChargeEffectsRevision != ChargeEffects.TableRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
                 || LyciaPanel != LyciaPanelState(player)
                 || Stats.Count != stats.Count

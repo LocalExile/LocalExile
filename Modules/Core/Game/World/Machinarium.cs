@@ -537,7 +537,7 @@ public static class Machinarium
             var spot = carrier is not null ? CampaignBossHelpers.WalkableNear(carrier, at) : at;
             var ground = new WorldItemObject(spot.X, spot.Y, item);
             uint gid = instance.Ground.Add(ground, carrier ?? player, shared: true);
-            if (carrier is null) return;
+            if (gid == 0 || carrier is null) return;
             await SendWorldCreate(carrier, gid, () => InstanceEntities.CreateObject(gid,
                 InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
                 $"[{Area}] The Apex Assembly drops Doryani's Delusion ({Elements[minion]} base, {Elements[slam]} purity, " +

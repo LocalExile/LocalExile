@@ -51,7 +51,7 @@ public static class AuraCatalog
     }
 
     /// <summary>Whether a buff row is one of the auras' (a player's own aura buffs are replaced as one group).</summary>
-    public static bool IsAuraRow(ushort row) => (auraRows ??= [.. BuffRows.Values]).Contains(row);
+    public static bool IsAuraRow(ushort row) => (auraRows ??= [.. BuffRows.Values, FleshAndStoneSandRow]).Contains(row);
     static HashSet<ushort>? auraRows;
 
     /// <summary>The BuffDefinitions row that draws each aura's visual and buff icon.</summary>
@@ -74,17 +74,19 @@ public static class AuraCatalog
         ["Zealotry"] = 1272,
         ["Malevolence"] = 1274,
         ["Envy"] = 828,
-        ["BloodStance"] = 1308,
-        ["SandStance"] = 1309,
+        ["BloodStance"] = BloodStanceRow,
+        ["SandStance"] = SandStanceRow,
         // Pride's buff is on nearby enemies; the same row also draws the player's aura icon (BuffVisuals 1098).
         ["Pride"] = PrideBuffRow,
         ["TemporalChains"] = 69,
         ["ElementalWeakness"] = 70, ["Flammability"] = 71, ["Frostbite"] = 72,
         ["Conductivity"] = 73, ["Enfeeble"] = 76, ["Vulnerability"] = 79,
         ["Punishment"] = 81, ["Despair"] = 1016,
-        // The native stance icon is shared; the two skills' effects remain independent.
+        // The stance itself is shared, but each skill has its own buff: Blood and Sand's Blood/Sand Stance (1308/1309)
+        // and Flesh and Stone's Flesh/Stone (blood_armour 1325, sand_armour 1326, Id2 BloodSandArmour). With one row
+        // for both, the client drew the two skills as one Blood Stance icon with 2 stacks.
         ["FleshAndStone"] = FleshAndStoneBloodRow,
-        ["BloodAndSand"] = FleshAndStoneBloodRow,
+        ["BloodAndSand"] = BloodStanceRow,
         ["ArcticArmour"] = 427,
         ["TempestShield"] = 112,
         ["ManaInfusedStaff"] = 2792,
@@ -103,18 +105,30 @@ public static class AuraCatalog
         ["AspectOfTheCrab"] = 1046,
     };
 
-    /// <summary>Flesh and Stone's Blood Stance BuffDefinitions row: enemies nearby take more Physical Damage.</summary>
-    public const ushort FleshAndStoneBloodRow = 1308;
+    /// <summary>Blood and Sand's Blood Stance BuffDefinitions row (blood_stance).</summary>
+    public const ushort BloodStanceRow = 1308;
 
-    /// <summary>The Sand Stance BuffDefinitions row.</summary>
-    public const ushort FleshAndStoneSandRow = 1309;
+    /// <summary>Blood and Sand's Sand Stance BuffDefinitions row (sand_stance).</summary>
+    public const ushort SandStanceRow = 1309;
+
+    /// <summary>Flesh and Stone's Blood Stance BuffDefinitions row (blood_armour, "Flesh"): enemies nearby take more
+    /// Physical Damage.</summary>
+    public const ushort FleshAndStoneBloodRow = 1325;
+
+    /// <summary>Flesh and Stone's Sand Stance BuffDefinitions row (sand_armour, "Stone").</summary>
+    public const ushort FleshAndStoneSandRow = 1326;
 
     /// <summary>Flesh and Stone's stances, the two the skill alternates between (its own description).</summary>
     public static string OtherStance(string? stance) => stance == "Sand" ? "Blood" : "Sand";
 
-    /// <summary>The BuffDefinitions row that draws one activation of an aura: Flesh and Stone's row follows its stance.</summary>
+    /// <summary>The BuffDefinitions row that draws one activation of an aura: a stance skill's row follows its stance,
+    /// each skill with its own pair.</summary>
     public static ushort BuffRow(string effectId, string? stance) =>
-        IsStance(effectId) && stance == "Sand" ? FleshAndStoneSandRow : BuffRow(effectId);
+        Family(effectId) == StanceCatalog.FleshAndStone
+            ? stance == "Sand" ? FleshAndStoneSandRow : FleshAndStoneBloodRow
+            : stance is not null && StanceCatalog.SourceFamily(effectId) == StanceCatalog.BloodAndSand
+                ? stance == "Sand" ? SandStanceRow : BloodStanceRow
+                : BuffRow(effectId);
 
     public static bool IsStance(string effectId) => Family(effectId) is "BloodAndSand" or "FleshAndStone";
     public static bool IsAspect(string id) => Family(id) is "CatAspect" or "AspectOfTheAvian"

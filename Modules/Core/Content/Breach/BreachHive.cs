@@ -207,7 +207,11 @@ public sealed class BreachHive
         /// <summary>The players inside the Hive's zone before the defence, who have its environment.</summary>
         [JsonIgnore] internal HashSet<uint> EnvPlayers { get; } = [];
         /// <summary>The loot the defence's monsters dropped, held until it ends (<see cref="OnDrops"/>).</summary>
-        [JsonIgnore] internal List<Item> HeldLoot { get; } = [];
+        [JsonIgnore] internal List<ItemDrops.Drop> HeldLoot { get; } = [];
+        /// <summary>True once <see cref="ReleaseHeldLoot"/> has drained <see cref="HeldLoot"/>, so late drops fall directly.</summary>
+        [JsonIgnore] internal bool LootReleased;
+        /// <summary>Held loot preserved across a module hot-reload (<see cref="Clear"/>).</summary>
+        [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] internal List<Item>? SavedLoot { get; set; }
         /// <summary>Per cell: whether the area's arrival walks to it (<see cref="ReachOf"/>).</summary>
         [JsonIgnore] internal bool[]? Reach;
         [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
@@ -221,7 +225,28 @@ public sealed class BreachHive
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     volatile bool _unloaded;
 
-    public void Clear() { _unloaded = true; _hives.Clear(); }
+    public void Clear()
+    {
+        _unloaded = true;
+        foreach (var (instance, hive) in _hives)
+        {
+            bool taken = hive.Gate.Wait(200);
+            try
+            {
+                lock (hive.HeldLoot)
+                {
+                    if (hive.LootReleased || (hive.HeldLoot.Count == 0 && hive.SavedLoot is null)) continue;
+                    var items = hive.SavedLoot ?? [];
+                    items.AddRange(ItemDrops.Stacked(hive.HeldLoot).Select(d => d.Item));
+                    hive.HeldLoot.Clear();
+                    hive.SavedLoot = items;
+                    instance.ContentState[StateKey] = JsonSerializer.Serialize(hive, _json);
+                }
+            }
+            finally { if (taken) hive.Gate.Release(); }
+        }
+        _hives.Clear();
+    }
 
     public HiveState? Of(InstanceState instance)
     {
@@ -1018,7 +1043,7 @@ public sealed class BreachHive
         {
             foreach (var spawn in spawns)
             {
-                if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
+                if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety || variety.Id == WildBossId) continue;
                 // The Hiveborn come for the defence at once and hunt the players across the walls, with minimap_icon baked
                 // into 0x02bb.
                 var risen = BreachFortress.Hunter(variety);
@@ -1580,10 +1605,15 @@ public sealed class BreachHive
     public void OnDrops(DropRoll drop)
     {
         if (drop.Player.Instance is not { } instance || Of(instance) is not { Phase: PhaseRunning } hive) return;
-        if (!hive.AllMonsterIds.ContainsKey(drop.Monster.ObjectId)) return;
-        drop.AddTransform(drops =>
+        if (!global::Game.MonsterOwnedBy(drop.Player, drop.Monster,
+                id => hive.AllMonsterIds.ContainsKey(id) || (hive.StabiliserId != 0 && id == hive.StabiliserId))) return;
+        drop.AddPlacing(drops =>
         {
-            lock (hive.HeldLoot) hive.HeldLoot.AddRange(drops.Select(d => d.Item));
+            lock (hive.HeldLoot)
+            {
+                if (_unloaded || hive.LootReleased || hive.Phase != PhaseRunning) return;
+                hive.HeldLoot.AddRange(drops);
+            }
             drops.Clear();
         });
     }
@@ -1598,13 +1628,33 @@ public sealed class BreachHive
         x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1)
         && (ReachOf(layout, hive) is not { } reach || reach[y * layout.GridW + x]);
 
-    static async Task ReleaseHeldLoot(Player player, HiveState hive)
+    static async Task ReleaseHeldLoot(Player runner, List<Player> members, HiveState hive)
     {
-        List<Item> held;
-        lock (hive.HeldLoot) { held = [.. hive.HeldLoot]; hive.HeldLoot.Clear(); }
-        if (held.Count == 0) return;
-        foreach (var item in held) await DropGroundItem(player, (hive.CentreX, hive.CentreY), item, "Breach Hive monster loot");
-        Console.WriteLine($"[breach] Hive: {held.Count} held item(s) of its monsters dropped at the hand ({hive.CentreX}, {hive.CentreY})");
+        List<ItemDrops.Drop> held;
+        List<Item>? saved;
+        lock (hive.HeldLoot)
+        {
+            hive.LootReleased = true;
+            held = [.. hive.HeldLoot];
+            hive.HeldLoot.Clear();
+            saved = hive.SavedLoot;
+            hive.SavedLoot = null;
+        }
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        var player = members.FirstOrDefault(GameEvents.AllowsLoot) ?? runner;
+        var extras = new List<Item>();
+        if (saved is { Count: > 0 })
+        {
+            var catalog = ItemsFor(player);
+            foreach (var item in saved)
+                if (catalog.ByHash(item.TypeHash) is { } type) held.Add(new ItemDrops.Drop(item, type));
+                else extras.Add(item);
+        }
+        if (held.Count == 0 && extras.Count == 0) return;
+        var stacked = ItemDrops.Stacked(held);
+        foreach (var drop in stacked) await DropGroundItem(player, (hive.CentreX, hive.CentreY), drop.Item, "Breach Hive monster loot");
+        foreach (var item in extras) await DropGroundItem(player, (hive.CentreX, hive.CentreY), item, "Breach Hive monster loot");
+        Console.WriteLine($"[breach] Hive: {held.Count + extras.Count} held item(s) of its monsters dropped as {stacked.Count + extras.Count} stack(s) at the hand ({hive.CentreX}, {hive.CentreY})");
     }
 
     async Task SucceedDefense(Player runner, List<Player> members, HiveState hive, BreachAtlas atlas)
@@ -1659,7 +1709,7 @@ public sealed class BreachHive
 
         // Rewards: the run's banked kill rewards, then big Hiveblood, Wombgifts, Hivebrain Gland roll, quest body part roll
         byte level = AreaLevel(runner);
-        await ReleaseHeldLoot(runner, hive);
+        await ReleaseHeldLoot(runner, members, hive);
         await PayBankedRewards(runner, members, hive, (hive.CentreX, hive.CentreY), rng, level);
         int baseBlood = 140 + hive.Wave * 25 + hive.BrokenSpawners * 20;
         foreach (var m in members)
@@ -1725,7 +1775,7 @@ public sealed class BreachHive
         hive.PendingHiveblood = 0;
         hive.PendingWombgifts.Clear();
         hive.Phase = PhaseFailed;
-        await ReleaseHeldLoot(runner, hive);
+        await ReleaseHeldLoot(runner, members, hive);
         await SetObjectStates(runner, hive.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", PhaseFailed));
         if (hive.AilithId != 0)
             await SetMonsterStates(runner, hive.AilithId, ("bomb_defence", PhaseFailed), ("shielded", 0));

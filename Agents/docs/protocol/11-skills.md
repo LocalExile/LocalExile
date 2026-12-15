@@ -2063,7 +2063,9 @@ at a time over the remaining duration (`base_skill_effect_duration` 1600 ms grow
 30 through `SkillDurationModifiers`: 5.44 s for 8 stages at level 1); re-channelling keeps the orb and its stages, and
 death, area change and reload retire it. The buff plays the client's channelling art, which draws the orb, so the
 server sends no orb object. Each shot is a `FrostFuryMortar` object glided to its cell at the row's 1500 units/s
-(`ProjectileSpeed`); the area hit and MiscAnimated `FrostFuryExplode` (250 ms) land on arrival.
+(`ProjectileSpeed`); the area hit and MiscAnimated `FrostFuryExplode` (250 ms) land on arrival. Terrain blocks the
+flight: a mortar stops at the first wall cell between the caster (or totem) and its landing cell, and the impact's
+area hit does not reach enemies behind terrain.
 The 0x1c1 trailing u32 list must not be empty for this buff: its visual starts the channelling art
 (`0x1415d17d0` → `0x1417b6030`), which reads list entries 1 and 2 (buff +0x80) without a length check, so an empty
 list faulted (`0xc0000005` at offset `0x17b6067`). Three entries (first form, not a totem) are enough.
@@ -3405,6 +3407,12 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   both without releasing reservation, and `/auras off <name|effectId|all>` turns them off. Blood and Sand changes melee
   area damage and area; Flesh and Stone uses the gem's distance-dependent more physical hit damage and less incoming hit
   damage.
+  Each skill has its own buff rows: Blood and Sand `blood_stance`/`sand_stance` (1308/1309), Flesh and Stone
+  `blood_armour`/`sand_armour` (1325/1326, Flesh/Stone). With one row for both, the client drew the two skills as one
+  Blood Stance with 2 stacks. The `BloodSandArmour` backend reads its `Buff+0x80` list unchecked and crashes the client
+  without one: the ring's MiscAnimated row (3078/3079), its radius in grid units, and 0 to draw it
+  (`BuffRows.BloodSandArmourList`). Flesh and Stone's source buff sends the aura's radius, which includes
+  `flesh_and_stone_area_of_effect_+%`; the client scales the 200-unit ring by radius / (200 × 0.092).
 - **Hexes and marks** (`MonsterCurses`) have their limits and combat effects; curse reflection and special payloads
   are partial.
 - **Soul Eater** (`SoulEater.cs`): `gain_soul_eater_during_flask_effect` with any flask effect (a utility flask's

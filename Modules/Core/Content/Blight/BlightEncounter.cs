@@ -1577,7 +1577,7 @@ public sealed class BlightEncounter
         lock (run.Gate)
             foreach (var d in run.Defences)
                 lock (d)
-                    if (d.Monsters.ContainsKey(roll.Monster.ObjectId))
+                    if (global::Game.MonsterOwnedBy(player, roll.Monster, id => d.Monsters.ContainsKey(id)))
                     {
                         owner = d;
                         enhanced = d.EnhancedMonsters.Contains(roll.Monster.ObjectId);

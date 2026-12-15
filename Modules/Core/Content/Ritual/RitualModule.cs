@@ -49,6 +49,7 @@ public sealed class RitualModule : IModule
             }
             : null);
         GameEvents.ObjectUse.Add(id, _encounter.OnUse);
+        GameEvents.Drops.Add(id, _encounter.OnDrops);
         GameEvents.MapOpening.Add(id, _encounter.OnMapOpening);
         GameEvents.Stats.Add(id, sheet =>
         {

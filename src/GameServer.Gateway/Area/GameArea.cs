@@ -75,12 +75,22 @@ public sealed class GameArea(ulong seed)
     readonly List<(uint Id, SpawnedMonster Monster)> livingMonsters = [];
     readonly List<(uint Id, SpawnedMonster Monster)> livingSummons = [];
     readonly List<(uint Id, SpawnedMonster Monster)> deadMonsters = [];
+    // Monsters whose public Dead field and Life == 0 disagree (!Dead && Life == 0, or Dead && Life > 0).
+    // Normally empty; tracked so direct writes to the public Dead field invalidate caches without breaking binary compat.
+    readonly List<SpawnedMonster> transitionalMonsters = [];
     int livingSyncedCount = -1;
     int livingSyncedVersion = -1;
     int deadSyncedCount = -1;
     int deadSyncedVersion = -1;
     int deadSyncedLivingCount = -1;
     public int MonstersVersion;
+
+    // Life reaching zero and the death flag can be committed on different steps. Neither changes table size.
+    internal void MonsterLifeStateChanged(bool restored)
+    {
+        deadSyncedCount = -1;
+        if (restored) livingSyncedCount = -1; // compaction alone cannot put a recovered body back
+    }
 
     /// <summary>Living summoned monsters (those with <see cref="SpawnedMonster.SummonerId"/> set), refreshed by
     /// <see cref="SyncLivingMonsters"/> with zero allocations.</summary>
@@ -96,15 +106,29 @@ public sealed class GameArea(ulong seed)
     {
         int count = Monsters.Count;
         int version = MonstersVersion;
-        if (count != livingSyncedCount || version != livingSyncedVersion)
+        bool rebuild = count != livingSyncedCount || version != livingSyncedVersion;
+        if (!rebuild && transitionalMonsters.Count > 0)
+        {
+            for (int i = 0; i < transitionalMonsters.Count; i++)
+            {
+                var t = transitionalMonsters[i];
+                if (!t.Dead && t.Life > 0) { rebuild = true; deadSyncedCount = -1; break; }
+            }
+        }
+        if (rebuild)
         {
             livingMonsters.Clear();
             livingSummons.Clear();
+            transitionalMonsters.Clear();
             foreach (var (id, m) in Monsters)
                 if (!m.Dead && m.Life > 0)
                 {
                     livingMonsters.Add((id, m));
                     if (m.SummonerId is not null) livingSummons.Add((id, m));
+                }
+                else if (m.Dead != (m.Life == 0))
+                {
+                    transitionalMonsters.Add(m);
                 }
             livingSyncedCount = count;
             livingSyncedVersion = version;
@@ -122,6 +146,10 @@ public sealed class GameArea(ulong seed)
                 if (write != i) livingMonsters[write] = entry;
                 write++;
                 if (m.SummonerId is not null) livingSummons.Add(entry);
+            }
+            else if (m.Dead != (m.Life == 0))
+            {
+                transitionalMonsters.Add(m);
             }
         }
         if (write < n) livingMonsters.RemoveRange(write, n - write);
@@ -144,15 +172,45 @@ public sealed class GameArea(ulong seed)
             return deadMonsters;
         }
         int version = MonstersVersion;
-        if (count != deadSyncedCount || version != deadSyncedVersion || livingCount != deadSyncedLivingCount)
+        bool rebuild = count != deadSyncedCount || version != deadSyncedVersion || livingCount != deadSyncedLivingCount;
+        if (!rebuild && transitionalMonsters.Count > 0)
+        {
+            for (int i = 0; i < transitionalMonsters.Count; i++)
+            {
+                var t = transitionalMonsters[i];
+                if (t.Dead && t.Life == 0) { rebuild = true; break; }
+            }
+        }
+        if (rebuild)
         {
             deadMonsters.Clear();
+            transitionalMonsters.Clear();
             foreach (var (id, m) in Monsters)
                 if (m.Dead && m.Life == 0) deadMonsters.Add((id, m));
+                else if (m.Dead != (m.Life == 0)) transitionalMonsters.Add(m);
             deadSyncedCount = count;
             deadSyncedVersion = version;
             deadSyncedLivingCount = livingCount;
+            return deadMonsters;
         }
+        // Compact out any corpse whose public Dead field was cleared directly (or whose life was restored).
+        int write = 0;
+        int n = deadMonsters.Count;
+        for (int i = 0; i < n; i++)
+        {
+            var entry = deadMonsters[i];
+            var m = entry.Monster;
+            if (m.Dead && m.Life == 0)
+            {
+                if (write != i) deadMonsters[write] = entry;
+                write++;
+            }
+            else if (m.Dead != (m.Life == 0))
+            {
+                transitionalMonsters.Add(m);
+            }
+        }
+        if (write < n) deadMonsters.RemoveRange(write, n - write);
         return deadMonsters;
     }
     /// <summary>Where the walkers stand, by grid cell (AreaGrid): set by the movement phase each frame, and a monster as it

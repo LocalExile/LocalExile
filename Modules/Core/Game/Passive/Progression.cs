@@ -604,7 +604,7 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
+            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
@@ -1551,7 +1551,8 @@ public static partial class Game
         bool everlasting = sources.GetValueOrDefault(Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0;
         bool sacrifice = sources.GetValueOrDefault(Stat.KeystoneSacrificeOfBloodIfAtLeast8CorruptedItemsEquipped) != 0;
         int perMagic = sources.GetValueOrDefault(Stat.DamagePlusPctPerEquippedMagicItem);
-        if (corruptedThreshold > 0 || shepherd || everlasting || sacrifice || perMagic != 0)
+        int corruptedSouls = sources.GetValueOrDefault(Stat.GainSoulEaterWithEquippedCorruptedItemsOnVaalSkillUseMs);
+        if (corruptedThreshold > 0 || corruptedSouls > 0 || shepherd || everlasting || sacrifice || perMagic != 0)
         {
             // Hidden Potential and corruption thresholds count physical slots by id, excluding passive
             // jewels, reflected modifiers, module-supplied items and a disabled third ring.
@@ -1576,6 +1577,9 @@ public static partial class Game
             if (perMagic != 0 && magicWorn > 0)
                 sources[Stat.DamagePlusPct] = ActorScale.Saturate(sources.GetValueOrDefault(Stat.DamagePlusPct) + (long)magicWorn * perMagic);
             if (shepherd && corruptedWorn >= 4) sources[Stat.KeystoneShepherdOfSouls] = 1;
+            if (corruptedSouls > 0 && corruptedWorn >= 5)
+                sources[Stat.GainSoulEaterForXMsOnVaalSkillUse] = Math.Max(
+                    sources.GetValueOrDefault(Stat.GainSoulEaterForXMsOnVaalSkillUse), corruptedSouls);
             if (everlasting && corruptedWorn >= 6) sources[Stat.KeystoneEverlastingSacrifice] = 1;
             if (sacrifice && corruptedWorn >= 8) sources[Stat.KeystoneSacrificeOfBlood] = 1;
             if (corruptedThreshold > 0 && corruptedWorn >= corruptedThreshold)
@@ -1886,8 +1890,16 @@ public static partial class Game
 
     const string OpenedChest = "opened_chest";
 
-    internal static void RecordOpenedChest(Player player) =>
-        player.RecentEvents.RecordAmount(OpenedChest, AreaTime(player));
+    internal static void RecordOpenedChest(Player player, bool strongbox = false)
+    {
+        double now = AreaTime(player);
+        player.RecentEvents.RecordAmount(OpenedChest, now);
+        if (!strongbox || player.PlayerLife == 0) return;
+        int ms = Math.Max(PlayerStatValues(player).GetValueOrDefault(Stat.GainOnslaughtAfterOpeningAStrongboxMs),
+            MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtAfterOpeningAStrongboxMs) ?? 0);
+        if (ms > 0 && KillOnslaughtOf(player).Gain(now, ms / 1000d) && Marked(player, PlayerStatStep.Onslaught))
+            PresentStats(player);
+    }
 
     static void ApplyRecentItemBonuses(Dictionary<uint, int> sources, IReadOnlyDictionary<string, long> amounts)
     {
@@ -2034,10 +2046,11 @@ public static partial class Game
         int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
     {
         internal int QuantityRevision { get; init; }
+        internal long ChargeEffectsRevision { get; init; }
         internal bool WeaponsDisabled { get; init; }
         internal (uint Main, uint Off) HandIds { get; init; }
         public bool Matches(StatSourcesKey o) =>
-            WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision &&
+            WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision && ChargeEffectsRevision == o.ChargeEffectsRevision &&
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
             && StatConditionsRevision == o.StatConditionsRevision
@@ -2068,6 +2081,7 @@ public static partial class Game
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
             : QuantityRevision != o.QuantityRevision ? "fx quantities"
+            : ChargeEffectsRevision != o.ChargeEffectsRevision ? "charge effects"
             : FxOverlayRevision != o.FxOverlayRevision ? "fx overlays"
             : StatConditionsRevision != o.StatConditionsRevision ? "stat conditions"
             : !ReferenceEquals(Catalog, o.Catalog) ? "item catalogue"
@@ -2346,7 +2360,11 @@ public static partial class Game
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
         if (rageSpeed != 0 || rageArmour != 0)
         {
+            // These sources are without auras, flasks and buffs, so the mana regeneration read from them is too low: the
+            // bar keeps the rate of its last full read while mana-based Rage regeneration is still present.
             var rageInputs = RageStats.Inputs(player, key => sources.GetValueOrDefault(key));
+            if (sources.GetValueOrDefault(Stat.Regenerate1RagePerXManaRegeneration) > 0)
+                rageInputs = rageInputs with { NonDelayingRegenerationPerMinute = player.Rage.NonDelayingRegenerationPerMinute };
             int effectiveRage = player.Rage.Read(ProjectileWorldTime(player), rageInputs).Effective;
             if (rageSpeed != 0)
                 bonus = bonus with { MovementVelocityPct = ActorScale.Saturate(

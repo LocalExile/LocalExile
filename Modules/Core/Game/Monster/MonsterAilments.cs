@@ -50,7 +50,7 @@ public static partial class Game
     static double MonsterDamageTaken(SpawnedMonster m, bool spell, double now, bool elemental, bool hit,
         bool chaos, double increasedPct, bool overTime = false, int? maimTaken = null, int? mineAuraTaken = null) =>
         m.Effects.DamageTaken(spell, increasedPct + m.Ailments.Magnitude(Kind.Shock, now) + m.Ailments.ChillDamageTakenPct(now)
-            + m.Ailments.FrozenDamageTakenPct(now)
+            + m.Ailments.FrozenDamageTakenPct(now) + VoidSphereDamageTaken(m, now)
             + m.TakenFromPlayer.All + (elemental ? m.TakenFromPlayer.Elemental + m.Effects[Stat.ElementalDamageTakenPlusPct] : 0)
             + (overTime ? m.Effects[Stat.DegenEffectPlusPct] : 0) + (hit ? HitDebuffTaken(m, spell, now) : 0)
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
@@ -947,10 +947,13 @@ public static partial class Game
             criticalProjectileKnockback = false;
         bool criticalKnockback = critical && (Player(Stat.GlobalKnockbackOnCrit) != 0 || Skill(Stat.GlobalKnockbackOnCrit) != 0
             || Player(Stat.VirtualGlobalKnockbackOnCrit) != 0 || Skill(Stat.VirtualGlobalKnockbackOnCrit) != 0);
-        if (!criticalKnockback && critical && !spell && !secondaryHit && owned
-            && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0
-                || Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0
-                || Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0))
+        bool KnockbackFlag(uint key) => Player(key) != 0 || Skill(key) != 0;
+        bool weaponKnockback = false;
+        if (!criticalKnockback && !spell && !secondaryHit && owned
+            && (KnockbackFlag(Stat.KnockbackWithBow) || KnockbackFlag(Stat.KnockbackWithStaff)
+                || KnockbackFlag(Stat.KnockbackWithWand)
+                || critical && (KnockbackFlag(Stat.KnockbackOnCritWithBow) || KnockbackFlag(Stat.KnockbackOnCritWithStaff)
+                    || KnockbackFlag(Stat.KnockbackOnCritWithWand))))
         {
             bool hasWeaponTypes = playerStats.TryGetValue(Stat.MainHandWeaponType, out int mainType);
             int offType = playerStats.GetValueOrDefault(Stat.OffHandWeaponType, WeaponTypeStats.EmptyHand);
@@ -959,9 +962,9 @@ public static partial class Game
             bool wand = hasWeaponTypes
                 ? WeaponTypeDamage.FamilyOf(mainType) == "wand" || WeaponTypeDamage.FamilyOf(offType) == "wand"
                 : WeaponProfileFor(player, activeSet: true).Wand;
-            criticalKnockback = bow && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0)
-                || staff && (Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0)
-                || wand && (Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0);
+            weaponKnockback = bow && (KnockbackFlag(Stat.KnockbackWithBow) || critical && KnockbackFlag(Stat.KnockbackOnCritWithBow))
+                || staff && (KnockbackFlag(Stat.KnockbackWithStaff) || critical && KnockbackFlag(Stat.KnockbackOnCritWithStaff))
+                || wand && (KnockbackFlag(Stat.KnockbackWithWand) || critical && KnockbackFlag(Stat.KnockbackOnCritWithWand));
         }
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
@@ -979,7 +982,7 @@ public static partial class Game
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
                 attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
-                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
+                guaranteed: criticalProjectileKnockback || criticalKnockback || weaponKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback || barbedTipsKnockback,
                 area: areaHit, spell: spell);
         if (knockedBack && limitCascadeKnockback)
             CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
@@ -1064,7 +1067,8 @@ public static partial class Game
             if (name == Stat.AlwaysShock && targetLowLifeBeforeHit
                 && (Player(Stat.AlwaysShockLowLifeEnemies) != 0 || Skill(Stat.AlwaysShockLowLifeEnemies) != 0))
                 return 1;
-            if (name == Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) return spell ? 0 : Skill(name);
+            if (name is Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal
+                or Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal) return spell ? 0 : Skill(name);
             long effect = name switch
             {
                 Stat.VirtualShockEffectPlusPct => criticalEffect + shockVsCursed + lightningVsChilled,
