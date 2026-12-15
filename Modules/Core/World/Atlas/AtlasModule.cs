@@ -391,7 +391,9 @@ public sealed class AtlasModule : IModule
         });
         GameEvents.Packet(InstanceEntities.AtlasWindowRequestId).Add(module.Manifest.Id, async (player, _) =>
         {
-            await Send(player, InstanceEntities.AtlasWindowReply(), "0x0091 Atlas window reply");
+            var stats = global::MtxStatisticTracking.MapDeviceEntries(player);
+            await Send(player, InstanceEntities.MapDeviceStatsReply(stats),
+                $"0x0091 map device tracker reply: {stats.Count} row(s)");
             if (AtlasFeature.VaultPassMessage(player) is { } pass)
                 await Send(player, pass, "0x012a Atlas Vault Pass");
             if (global::Game.AtlasPresetsNeedingReload(player) is { Length: > 0 } presets)

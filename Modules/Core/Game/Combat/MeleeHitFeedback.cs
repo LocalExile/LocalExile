@@ -36,14 +36,14 @@ public static partial class Game
             u3c: u3c, u3e: u3e, orderKey: orderKey, checkpoint: checkpoint);
     }
 
-    /// <summary>Retail <c>S→C 0x01af ActionHit</c> for secondary/reflected hits such as Impale triggers:
-    /// <c>sequence=0</c>, <c>flags=0x5001</c> (or <c>0xd001</c> on a killing blow).</summary>
+    /// <summary>Retail <c>S→C 0x01af ActionHit</c> for secondary/reflected hits with the damage type in the low bits:
+    /// <c>sequence=0</c>, <c>0x5001</c> physical (Impale), <c>0x5004</c> fire.</summary>
     internal static byte[] SecondaryHitFeedback(uint attacker, uint target, byte angle, bool killingBlow,
-        uint orderKey = 0, ushort checkpoint = 0) =>
+        uint orderKey = 0, ushort checkpoint = 0, byte code = 0) =>
         InstanceProtocol.ActionHit(attacker, sequence: 0, target,
-            flags: (ushort)(0x4001 | InstanceProtocol.ActionHitSecondary
+            flags: (ushort)(0x4000 | HitTypeFlag(code) | InstanceProtocol.ActionHitSecondary
                 | (killingBlow ? InstanceProtocol.ActionHitKillingBlow : 0)),
-            kind: 0x03, code: 0, angle: angle, orderKey: orderKey, checkpoint: checkpoint);
+            kind: 0x03, code: code, angle: angle, orderKey: orderKey, checkpoint: checkpoint);
 
     /// <summary>Plays <paramref name="art"/> once at <paramref name="at"/>, drawn <paramref name="radius"/> cells wide:
     /// an area a server-run actor's hit makes there, which the client does not predict for it.</summary>

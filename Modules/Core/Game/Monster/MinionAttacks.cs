@@ -291,7 +291,7 @@ public static partial class Game
         int blockedPct = blocked ? MonsterBlockedDamagePct(t) : 0;
         if (blockedPct > 0)
         {
-            ApplyMonsterBlockedDamageLocked(player, t, blockedPct, damage, chaosDamage, now, allyAt: at, cannotKill: cull.CannotKill, byMinion: true);
+            ApplyMonsterBlockedDamageLocked(player, t, blockedPct, damage, chaosDamage, now, allyAt: at, cannotKill: cull.PreventsKill(t, now), byMinion: true);
             return null;
         }
         bool physicalAttack = !a.Spell && !a.Secondary && rolled[DamageType.Physical].Min > 0;
@@ -536,7 +536,7 @@ public static partial class Game
                                 HitAngle(victimAt.X - at.X, victimAt.Y - at.Y), contact.Critical, contact.KnockedBack ? victim : null),
                                 $"0x01af minion 0x{id:x} hit on monster 0x{victimId:x}", victimId, victim, WorldId: id));
                             CommitMinionHitLocked(player, victimId, victim, result, contact.Damage, now,
-                                $"minion 0x{id:x} ({m.Label})", stun: contact.Stun, source: owned ? m : null, skill: skill, fighter: fighter);
+                                $"minion 0x{id:x} ({m.Label})", stun: contact.Stun, source: owned ? m : null, skill: skill, fighter: fighter, slayer: id);
                         }
                     }
                     ReserveBeastMeleeRepeat(player, attack, a, at, now);

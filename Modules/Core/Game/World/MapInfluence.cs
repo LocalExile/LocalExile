@@ -121,8 +121,8 @@ public static class MapInfluence
         var companion = Companions[random.Next(Companions.Count)];
         var pack = new PackCatalog.Pack(-1, "Scarab/Interference", 1, 1, 0, 0, [], [(companion.Row, 1)], new Dictionary<int, int>());
         return AreaPopulation.AtPacks([(pack, target.X + 8, target.Y, MonsterRarity.Unique)],
-            (x, y) => layout.WalkableFor(x, y, Math.Clamp(companion.ObjectSize - 1, 0, 4)), row => row == companion.Row,
-            random.Next(), occupied: spawns.Select(s => (s.X, s.Y)));
+            (x, y) => layout.WalkableFor(x, y, Math.Clamp(companion.ObjectSize - 1, 0, 4)) && !layout.InFeatureArea(x, y),
+            row => row == companion.Row, random.Next(), occupied: spawns.Select(s => (s.X, s.Y)));
     }
 
     public static MonsterModSet MonsterMods(MonsterCatalog.Variety variety, MonsterModSet mods, MapMods? map)

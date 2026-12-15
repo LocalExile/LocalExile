@@ -148,7 +148,7 @@ static class AtlasBosses
     internal const int ExarchLanternExplosionUberEffect = 7397;
     internal const int ExarchDashSlashEffect = 7372;
 
-    // Maven & Nucleus GrantedEffects (MavenMemoryGame 11736 intentionally omitted: client ActionTypes 1100 dereferences null ArenaMiddle).
+    // Maven & Nucleus GrantedEffects (memory uses server-owned sectors, without a native action start).
     internal const int MavenProjectileEffect = 11748;
     internal const int MavenLaserBarrageEffect = 11739;
     internal const int MavenCannonCastEffect = 11740;
@@ -455,6 +455,8 @@ static class AtlasBosses
         : ElderFight.UsesShaperEscort(areaId, variety) ? new([25])
         : IsDread(variety) ? new(IsDreadUber(variety) ? [90, 60, 30] : [75, 50, 25])
         : IsInfiniteHunger(variety) || IsBlackStar(variety) ? new([66, 33])
+        : areaId == MavenNucleus.Area && variety.Id == Maven ? null
+        : areaId == MavenNucleus.Area && variety.Id == MavenBrain ? new([66, 33])
         : IsMavenBrain(variety) || IsFragmentOfNeglect(variety) || IsFragmentOfFear(variety) || IsFragmentOfDread(variety) ? new([50])
         : new([75, 50, 25]);
 
@@ -1119,6 +1121,7 @@ internal sealed class AtlasEncounters : IEncounter
     public async Task Step(Player runner, double now)
     {
         if (!runner.Connection.PlayerSent || runner.Closed || runner.LeavingArea) return;
+        if (Game.IsMonsterRunner(runner) && MavenArena.Of(runner) is { } arena) await arena.Step(runner, now);
         // AtlasBossController is exactly IsBoss && !Sirus.IsActor; the old second branch added every other
         // IsBoss except the seated Sirus in his home arena. One IsBoss check is equivalent and skips the
         // per-monster RuleTable lookup. The list and viewers are allocated only when a boss is found.

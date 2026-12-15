@@ -429,7 +429,7 @@ public static class UniqueMapFloors
             if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Immune) continue;
             p.PlayerLife = 0;
             p.EnergyShield.Empty();
-            await SendWorldRecord(p, p.Id, InstanceProtocol.LifeUpdate(p.Id, 0, p.PlayerReservedLife), "player life 0 (Oba's corruption)");
+            await SendWorldRecord(p, p.Id, PlayerLifeUpdate(p), "player life 0 (Oba's corruption)");
             await SendPlayerEnergyShield(p);
             await PlayerDied(p, "consumed by Oba's corruption");
         }

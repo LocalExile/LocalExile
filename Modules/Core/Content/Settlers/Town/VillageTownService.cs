@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modules.Settlers.Operations;
 using GameServer.Storage;
 using G = global::Game;
 
@@ -184,6 +185,16 @@ public static class VillageTownService
     public static bool SimulateLocked(VillageTownState state, long nowUtc, SettlersSettings? settingsOverride = null)
     {
         var settings = settingsOverride ?? SettlersModule.Settings;
+        double disenchantRate = state.DisenchantQueue.Count == 0 ? 0 :
+            VillageWorkersAndEconomy.JobSpeedLocked(state, VillageData.JobDisenchanting, VillageData.JobTypeDisenchanting)
+            * Math.Max(0, settings.DisenchantingSpeedMultiplier);
+        bool changed = false;
+        if (state.PendingDisenchantSeconds > 0)
+        {
+            AdvanceDisenchantLocked(state, disenchantRate * state.PendingDisenchantSeconds);
+            state.PendingDisenchantSeconds = 0;
+            changed = true;
+        }
         if (state.LastSimulatedUtc <= 0)
         {
             state.LastSimulatedUtc = nowUtc;
@@ -191,7 +202,7 @@ public static class VillageTownService
         }
 
         long rawElapsed = nowUtc - state.LastSimulatedUtc;
-        if (rawElapsed < 0 || (rawElapsed == 0 && state.PendingSimulationSeconds <= 0)) return false;
+        if (rawElapsed < 0 || (rawElapsed == 0 && state.PendingSimulationSeconds <= 0)) return changed;
 
         long dt = settings.OfflineCatchupEnabled
             ? Math.Min(rawElapsed, MaxOfflineCatchupSeconds)
@@ -204,7 +215,6 @@ public static class VillageTownService
         double previousPending = state.PendingSimulationSeconds;
         double remainingDt = dt + previousPending;
         double totalProductiveSeconds = 0.0;
-        bool changed = false;
 
         // Event-stepped simulation (mirrors Game::Village::Simulate @ 0x1424c5250):
         // Step to whichever happens first: end of interval, treasury hits 0, or a Mining/Smelting input depletes,
@@ -244,6 +254,12 @@ public static class VillageTownService
             double nextDepleteDt = EarliestInputDepletionSecondsLocked(state, settings, out int depletedRow, out uint depletedStock);
             double nextShipArrivalDt = EarliestShipArrivalSecondsLocked(state);
             double stepDt = Math.Min(maxAffordableDt, Math.Min(nextDepleteDt, nextShipArrivalDt));
+            // Stop charging wages at the end of the queue, even across a long offline interval.
+            if (disenchantRate > 0)
+            {
+                double work = VillageDisenchantingService.RemainingWork(state.DisenchantQueue);
+                if (work > 0) stepDt = Math.Min(stepDt, work / disenchantRate);
+            }
             if (stepDt <= 0)
             {
                 if (treasuryRunsOut)
@@ -281,7 +297,9 @@ public static class VillageTownService
                 changed = true;
             if (AdvanceSailingShipsLocked(state, stepDt))
                 changed = true;
-            if (AccumulateFundedOperationSecondsLocked(state, stepDt))
+            if (disenchantRate > 0 && AdvanceDisenchantLocked(state, disenchantRate * stepDt))
+                changed = true;
+            if (AccumulateFundedMapSecondsLocked(state, stepDt))
                 changed = true;
 
             totalProductiveSeconds += stepDt;
@@ -344,7 +362,15 @@ public static class VillageTownService
         return changed;
     }
 
-    static bool AccumulateFundedOperationSecondsLocked(VillageTownState state, double fundedSeconds)
+    static bool AdvanceDisenchantLocked(VillageTownState state, double work)
+    {
+        if (!VillageDisenchantingService.AdvanceQueue(state.DisenchantQueue, work)) return false;
+        (state.DisenchantElapsed, state.DisenchantTotal) =
+            VillageDisenchantingService.BuildDisenchantTimer(state.DisenchantQueue);
+        return true;
+    }
+
+    static bool AccumulateFundedMapSecondsLocked(VillageTownState state, double fundedSeconds)
     {
         if (fundedSeconds <= 0.0) return false;
         bool changed = false;
@@ -353,11 +379,6 @@ public static class VillageTownService
             var d = state.MapDevices[i];
             if (!d.IsRunning) continue;
             d.PendingFundedSeconds += fundedSeconds;
-            changed = true;
-        }
-        if ((state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0) && HasActiveDisenchanterLocked(state))
-        {
-            state.PendingDisenchantSeconds += fundedSeconds;
             changed = true;
         }
         return changed;
@@ -375,17 +396,6 @@ public static class VillageTownService
             if (rem < earliest) earliest = rem;
         }
         return earliest;
-    }
-
-    static bool HasActiveDisenchanterLocked(VillageTownState state)
-    {
-        for (int i = 0; i < state.Workers.Count; i++)
-        {
-            var w = state.Workers[i];
-            if (w.Status == 0 && w.AssignedJobRow == VillageData.JobDisenchanting)
-                return true;
-        }
-        return false;
     }
 
     static double EarliestInputDepletionSecondsLocked(VillageTownState state, SettlersSettings settings,
@@ -459,7 +469,7 @@ public static class VillageTownService
             VillageData.JobTypeSmelting => info.SubIndex < 5 && state.Resources[VillageData.ResIronOre + info.SubIndex] > 0,
             VillageData.JobTypeFarming => info.SubIndex < VillageData.FarmPlotCount
                 && state.FarmPlotCropResource[info.SubIndex] is >= VillageData.ResWheat and <= VillageData.ResOrbisfera,
-            VillageData.JobTypeDisenchanting => state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0,
+            VillageData.JobTypeDisenchanting => state.DisenchantQueue.Any(r => r.ElapsedSeconds < r.DurationSeconds),
             VillageData.JobTypeMapping => info.SubIndex < VillageData.MapDeviceCount && state.MapDevices[info.SubIndex].IsRunning,
             VillageData.JobTypeShipping => info.SubIndex < VillageData.ShipCount && state.Ships[info.SubIndex].IsAtSea,
             VillageData.JobTypeFishing => true,
@@ -622,8 +632,6 @@ public static class VillageTownService
         byte[] workerPkt, recruitPkt;
         byte[][] shipPkts = new byte[VillageData.ShipCount][];
         byte[][] quotaPkts = new byte[VillageData.PortCount][];
-        byte[]?[] mapNamePkts = new byte[VillageData.MapDeviceCount][];
-        byte rewardNotice;
 
         lock (state.Gate)
         {
@@ -631,11 +639,7 @@ public static class VillageTownService
             workerPkt = InstanceVillage.FullWorkerList(state.ToWireWorkers());
             recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
             for (int i = 0; i < VillageData.ShipCount; i++)
-            {
-                var s = state.Ships[i];
-                byte portRow = s.State == 0 ? InstanceVillage.NoneRow : s.PortRow;
-                shipPkts[i] = InstanceVillage.ShipUpdate((byte)i, portRow, s.FailureRow, s.CargoExports);
-            }
+                shipPkts[i] = state.Ships[i].ToWireUpdate();
             for (int p = 0; p < VillageData.PortCount; p++)
             {
                 var slots = new InstanceVillage.PortQuotaSlot[VillageData.QuotasPerPort];
@@ -643,27 +647,21 @@ public static class VillageTownService
                     slots[q] = state.PortQuotas[p][q].ToWire();
                 quotaPkts[p] = InstanceVillage.PortQuotas((byte)p, slots);
             }
-            for (int d = 0; d < VillageData.MapDeviceCount; d++)
-            {
-                string mapName = state.MapDevices[d].CurrentMapName;
-                if (!string.IsNullOrEmpty(mapName))
-                    mapNamePkts[d] = InstanceVillage.MapDeviceCurrentMapName((byte)d, mapName);
-            }
-            rewardNotice = state.ActiveRewardNotice;
         }
 
+        await PublishStateAsync(player, state, force: true);
         await Program.Send(player, workerPkt, "0x02c9[0x00] village full worker list");
         await Program.Send(player, recruitPkt, "0x02c9[0x01] village recruit pool");
         for (int i = 0; i < VillageData.ShipCount; i++)
+        {
+            // Entry clears the transient name even for running devices. The timer and history live in 04.
+            await Program.Send(player, InstanceVillage.MapDeviceCurrentMapName((byte)i, ""),
+                $"0x02c9[0x0d] clear map device {i} name");
             await Program.Send(player, shipPkts[i], $"0x02c9[0x02] village ship {i} state");
+        }
+        await Program.Send(player, InstanceVillage.ActiveRewardNotice(0), "0x02c9[0x08] clear active reward notice");
         for (int p = 0; p < VillageData.PortCount; p++)
             await Program.Send(player, quotaPkts[p], $"0x02c9[0x03] village port {p + 1} quotas");
-        await PublishStateAsync(player, state, force: true);
-        for (int d = 0; d < VillageData.MapDeviceCount; d++)
-            if (mapNamePkts[d] is { } pkt)
-                await Program.Send(player, pkt, $"0x02c9[0x0d] map device {d} current map name");
-        if (rewardNotice > 0)
-            await Program.Send(player, InstanceVillage.ActiveRewardNotice(rewardNotice), $"0x02c9[0x08] active reward notice {rewardNotice}");
 
         await NotifyStateSyncedAsync(player, state);
     }
@@ -723,10 +721,7 @@ public static class VillageTownService
         lock (state.Gate)
         {
             for (int i = 0; i < VillageData.ShipCount; i++)
-            {
-                var s = state.Ships[i];
-                pkts[i] = InstanceVillage.ShipUpdate((byte)i, s.PortRow, s.FailureRow, s.CargoExports);
-            }
+                pkts[i] = state.Ships[i].ToWireUpdate();
         }
         for (int i = 0; i < VillageData.ShipCount; i++)
             await Program.Send(player, pkts[i], $"0x02c9[0x02] village ship {i} update");

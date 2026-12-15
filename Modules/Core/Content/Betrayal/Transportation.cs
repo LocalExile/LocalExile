@@ -47,10 +47,31 @@ public sealed partial class BetrayalEncounter
         return elapsed < 15 ? null : [.. tracks];
     }
 
-    static void StartCarts(Player player, BetrayalRun run)
+    // 0x0250/0x0251 drive the Transportation caravan HUD as IEEE-754 floats (0x140386860 / 0x140386bb0):
+    // 0..1 shows progress, -1 displays the red escape banner and fades out, >1 hides cleanly on victory.
+    static async Task SyncTransportHud(Player player, float progress, float speed, Player? only = null)
+    {
+        byte[] p250 = InstanceBetrayal.State250(BitConverter.SingleToUInt32Bits(progress));
+        byte[] p251 = InstanceBetrayal.State251(BitConverter.SingleToUInt32Bits(speed));
+        string log250 = $"0x0250 Transportation caravan progress {progress:F2}";
+        string log251 = $"0x0251 Transportation caravan speed {speed:F3}";
+        if (only is not null)
+        {
+            await Send(only, p250, log250);
+            await Send(only, p251, log251);
+        }
+        else
+        {
+            await Broadcast(player, p250, log250);
+            await Broadcast(player, p251, log251);
+        }
+    }
+
+    static async Task StartCarts(Player player, BetrayalRun run)
     {
         var plan = run.Plan;
-        if (Route(player.Layout, plan) is { } path) run.FollowPath(path, AreaTime(player));
+        double now = AreaTime(player);
+        if (Route(player.Layout, plan) is { } path) run.FollowPath(path, now);
         else
         {
             // A shorter straight route moves the formation together. Its rounded
@@ -60,8 +81,12 @@ public sealed partial class BetrayalEncounter
             if ((plan.CartOffset ?? BetrayalPlan.FindCartRoute(plan.Carts, plan.Angle, Floor)) is not { } offset
                 || !run.BeginTransport(offset)) return;
         }
-        if (run.TransportState() is { Travel: var route })
+        if (run.TransportState(now) is { Travel: var route, Fraction: var frac })
+        {
+            float speed = (float)(1.0 / Math.Max(0.05, route.Seconds));
+            await SyncTransportHud(player, (float)frac, speed);
             Console.WriteLine($"[betrayal] Transportation: {route.Stops?.Length ?? 2} points, escape in {route.Seconds:F1}s");
+        }
     }
 
     readonly record struct Leg(int Index, (int X, int Y) From, (int X, int Y) To, double Seconds, double Duration)

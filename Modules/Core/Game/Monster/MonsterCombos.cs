@@ -1349,6 +1349,18 @@ public static class MonsterCombos
         return (monsterPos.X + (int)Math.Round(dx), monsterPos.Y + (int)Math.Round(dy));
     }
 
+    // The screech has twelve contacts with the same event key. The native lookup (0x141db6f00)
+    // advances by clip time, and the wire vector overrides the selected point. Use unscaled rig time.
+    static InstanceProtocol.ActionAnimationEvent? ScreechEvent(SkillCatalog catalog, string variety, int ms)
+    {
+        if (catalog.MonsterContactPool(variety, "SpellAreaOfEffect") is
+            [{ Animation: "screech_01", Index: 13, Contacts: { } contacts } clip, ..])
+            for (int i = 0; i < contacts.Count; i++)
+                if (contacts[i].Ms == ms && contacts[i].Point is { } point)
+                    return new(clip.Index, ms / 1000f, 39821, point.X, point.Y, point.Z);
+        return null;
+    }
+
     static async Task FireComboStepAsync(
         Player player,
         uint id,
@@ -1419,11 +1431,15 @@ public static class MonsterCombos
                         eventOrigin.Y + (int)Math.Round(wallDirection.Y * KorellFireWalls.Length));
                 }
                 var wireAim = selfStorm ? monsterPos : quakeAftershock ? eventOrigin : stepAim;
-                if (!await SendMonsterAction(player, id, m, action, () =>
-                    InstanceProtocol.InstantAction(id, child.SkillId, wireAim.X, wireAim.Y, selfStorm ? null : customOrigin,
+                var animation = parentEffect == 8243 && step.ChildEffect == 7329 && step.EventName == "contact"
+                    && m.Variety is { } variety ? ScreechEvent(SkillsFor(player), variety.Id, step.Ms) : null;
+                if (!await SendMonsterAction(player, id, m, action, () => animation is { } ev
+                    ? InstanceProtocol.AnimationEventAction(id, child.SkillId, wireAim.X, wireAim.Y, ev,
+                        sequence: seq, flags: 1, options: new InstanceProtocol.ActionOptions())
+                    : InstanceProtocol.InstantAction(id, child.SkillId, wireAim.X, wireAim.Y, selfStorm ? null : customOrigin,
                         targetObjectId: selfStorm ? id : quakeAftershock || korellWall ? null : player.Id, sequence: seq, triggered: true),
                     ServerTrace.Combat || ServerTrace.Ai
-                        ? $"0x01ce monster 0x{id:x} ({m.Label}) combo event '{step.EventName}' -> child 0x{child.SkillId:x4}"
+                        ? $"combo monster 0x{id:x} ({m.Label}) combo event '{step.EventName}' -> child 0x{child.SkillId:x4}"
                         : null)) return;
 
                 if (selfStorm && child.Storm is { } storm)

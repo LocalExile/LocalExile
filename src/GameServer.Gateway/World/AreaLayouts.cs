@@ -51,6 +51,19 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     public bool WalkableFor(int x, int y, int size) => Clearance?.Invoke(x, y, size)
         ?? (Walkable?.Invoke(x, y) != false);
 
+    /// <summary>Whether a cell lies inside a prepared sub-area (a map's Sacred Grove, an Incursion past room, a Breach
+    /// Hive): map population, map content and campaign quest scatter stay out of these rooms, which their own module fills.</summary>
+    public bool InFeatureArea(int x, int y)
+    {
+        if (Level?.FeatureAreas is not { Count: > 0 } areas) return false;
+        for (int i = 0; i < areas.Count; i++)
+        {
+            var a = areas[i];
+            if (x >= a.X0 && y >= a.Y0 && x < a.X1 && y < a.Y1) return true;
+        }
+        return false;
+    }
+
     public string Describe() =>
         $"area {Id} (0x{Hash:x4}) grid {GridW}x{GridH} spawn ({SpawnX}, {SpawnY}), {(Walkable is null ? "no walkability" : "walkability")}{(Sight is null ? "" : ", projectile grid")}, {AreaTransitions.Length} area transition(s)" +
         (Waypoint is { } w ? $", waypoint at ({w.GridX}, {w.GridY})" : "");

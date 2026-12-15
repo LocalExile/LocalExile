@@ -1512,6 +1512,8 @@ public static partial class Game
                 return;
             }
             await SendPickup(player, id, pickup);
+            if (!ground.PlayerDropped && pickup.Quantity > 0)
+                await GameEvents.RunGroundItemPicked(player, ground.Item, pickup.Quantity);
             return;
         }
         InventoryItem? placed = null;
@@ -1611,6 +1613,8 @@ public static partial class Game
             : row is PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory
                 ? $"0x00bf inventory {inventoryId}: add item {placed.Id} at ({cell.X}, {cell.Y})"
             : $"0x00bf inventory {inventoryId}: auto-equip item {placed.Id} at ({cell.X}, {cell.Y})");
+        if (!ground.PlayerDropped)
+            await GameEvents.RunGroundItemPicked(player, ground.Item, Math.Max(1, (int)placed.Item.StackSize));
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         if (row == PlayerInventories.Flask)
         {
@@ -1838,6 +1842,7 @@ public static partial class Game
         // its frame's end, and a removal sent at once beside it (gold dropped at the player's feet) came first, was
         // ignored, and left a pile on the ground that was already taken.
         byte[]? update = null;
+        int takenQuantity = 0;
         string log = $"gold 0x{id:x} {how} (+{ground.Item.StackSize})";
         if (player.Connection.LockstepClient || InAreaFrame(player))
         {
@@ -1855,6 +1860,7 @@ public static partial class Game
                 return [InstanceEntities.UpdateTask(id, AutoPickupWorldItemTask, []), InstanceProtocol.RemoveObject(id)];
             }, log);
             if (update is { Length: > 0 }) await Send(player, update, null);
+            if (takenQuantity > 0) await GameEvents.RunGroundItemPicked(player, ground.Item, takenQuantity);
             return;
         }
         await Send(player, [], log, atGate: () =>
@@ -1862,6 +1868,7 @@ public static partial class Game
             if (Take() is not { } pickupUpdate) return null;
             return [.. InstanceEntities.UpdateTask(id, AutoPickupWorldItemTask, []), .. InstanceProtocol.RemoveObject(id), .. pickupUpdate];
         });
+        if (takenQuantity > 0) await GameEvents.RunGroundItemPicked(player, ground.Item, takenQuantity);
 
         byte[]? Take()
         {
@@ -1876,6 +1883,7 @@ public static partial class Game
             if (!shared && !ReferenceEquals(by, player)) return null;
             if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
             if (TakeGroundStack(player, id, ground) is not { } pickup) return null;
+            takenQuantity = pickup.Quantity;
             return [.. pickup.Update, .. InstanceEntities.WorldPopupIcon(ground.GridX, ground.GridY, 0, WorldPopupGoldCoin, ground.Item.StackSize)];
         }
     }
@@ -1908,7 +1916,10 @@ public static partial class Game
             $"0x02bb re-drop world item 0x{redroppedId:x} at ({ground.GridX}, {ground.GridY}) (inventory full)", justDropped: true);
     }
 
-    public sealed record GroundPickup(byte[] Update, string Log, uint RestId = 0, WorldItemObject? Rest = null);
+    public sealed record GroundPickup(byte[] Update, string Log, uint RestId = 0, WorldItemObject? Rest = null)
+    {
+        public int Quantity { get; init; }
+    }
 
     public static async Task SendPickup(Player player,
         uint id, GroundPickup pickup)
@@ -1938,7 +1949,10 @@ public static partial class Game
             if (player.Instance.Ground.Take(id, ground) is null) return null;
             uint total = KeepOnGroundIfNotSaved(player, ground,
                 () => PersonalStashOf(player).AddGold(ground.Item.StackSize), id, origin, heldGold);
-            return new(InstanceEntities.Gold(total), $"0x02aa gold: {total} (+{ground.Item.StackSize})");
+            return new(InstanceEntities.Gold(total), $"0x02aa gold: {total} (+{ground.Item.StackSize})")
+            {
+                Quantity = Math.Max(1, (int)ground.Item.StackSize),
+            };
         }
         var items = ItemsOf(player);
         byte[] rows = ExpandedInventoryGranted(player)
@@ -1956,6 +1970,7 @@ public static partial class Game
         WorldItemObject? rest = null;
         uint restId = 0;
         int left = stacked.Values.First().Left;
+        int moved = Math.Max(0, (int)ground.Item.StackSize - left);
         if (left > 0)
         {
             rest = ground with { Item = ground.Item with { StackSize = (ushort)left } };
@@ -1965,7 +1980,10 @@ public static partial class Game
         return new([.. stacked.Where(p => p.Value.Any).SelectMany(p =>
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(p.Key),
                 items.NextRevision(p.Key), p.Value.RemovedIds, p.Value.AddedItems))],
-            "pickup inventory", restId, rest);
+            "pickup inventory", restId, rest)
+        {
+            Quantity = moved,
+        };
     }
 
     /// <summary>Whether <paramref name="player"/> may claim ground item <paramref name="id"/> (alive, exists, visible by
@@ -2663,6 +2681,11 @@ public static partial class Game
             _ when type is not null && InfluencedItems.ExaltedOrbs.TryGetValue(type.Id, out var exaltInfluence) =>
                 InfluencedItems.Exalt(ItemsFor(player), RollsFor(player), target, exaltInfluence, random),
             CurrencyEffects.TaintedMythicOrb => RollTaintedMythic(player, target, random),
+            CurrencyEffects.TaintedJewellersOrb => ItemsFor(player).ByHash(target.TypeHash) is { } taintedSocketType
+                && CurrencyEffects.MaximumSockets(target, taintedSocketType) is var taintedMax
+                && (taintedMax == 0 || target.Sockets.Count < taintedMax)
+                ? CurrencyEffects.Tainted(type.Id, target, taintedSocketType, RollsFor(player), random)
+                : null,
             _ when CurrencyEffects.TaintedIds.Contains(type!.Id) => ItemsFor(player).ByHash(target.TypeHash) is { } taintedType
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
                 : null,
@@ -2701,6 +2724,12 @@ public static partial class Game
         if ((usedSpot.Tab is not null || targetSpot.Tab is not null) && !StashItemsUsable(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, the stash is closed or the guild stash may not be used{where}");
+            return;
+        }
+        if ((usedSpot.Tab is int ut && !HasTabSent(player, stash, ut))
+            || (targetSpot.Tab is int tt2 && !HasTabSent(player, stash, tt2)))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use item on item {use}: refused, stash tab not loaded{where}");
             return;
         }
         if (usedSpot.Tab is int pubTab && stash.IsPublic(pubTab))
@@ -2958,15 +2987,26 @@ public static partial class Game
                 || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
                     or "heist_weapon_enchant" or "heist_armour_enchant")
             {
-                if (target.Item.Sockets.Any(s => s.Gem is not null))
-                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
-                else if (type?.Id == CurrencyEffects.OrbOfFusing || refusedAction == "reroll_socket_links")
+                bool tainted = type?.Id == CurrencyEffects.TaintedJewellersOrb;
+                bool socketEligible = !target.Item.Mirrored && !target.Item.Vestigial
+                    && (tainted ? target.Item.Corrupted : !ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods));
+                if (socketEligible)
                 {
-                    int count = target.Item.Sockets.Count;
-                    int abyssCount = target.Item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
-                    int groupCount = target.Item.Links?.Count ?? count;
-                    if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
-                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
+                    if (target.Item.Sockets.Any(s => s.Gem is not null))
+                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
+                    else if (type?.Id == CurrencyEffects.OrbOfFusing || refusedAction == "reroll_socket_links")
+                    {
+                        int count = target.Item.Sockets.Count;
+                        int abyssCount = target.Item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
+                        int groupCount = target.Item.Links?.Count ?? count;
+                        if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
+                            await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
+                    }
+                    else if ((type?.Id == CurrencyEffects.JewellersOrb || refusedAction == "reroll_socket_numbers" || tainted)
+                        && ItemsFor(player).ByHash(target.Item.TypeHash) is { } socketType
+                        && CurrencyEffects.MaximumSockets(target.Item, socketType) is var max
+                        && max > 0 && target.Item.Sockets.Count >= max)
+                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullSockets);
                 }
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? $"0x{used.Item.TypeHash:x8}"} on item {use.TargetId}: " +
@@ -3028,11 +3068,15 @@ public static partial class Game
     }
 
     // Where an item named by (inventory id, item id) is: a stash tab when the inventory is one (decided by the inventory, not
-    // the item id: stash and character ids can be equal), otherwise the character inventory row holding the id.
+    // the item id: stash and character ids can be equal), otherwise the character inventory row named by inventoryId.
     public static (ItemMoves.Spot Spot, InventoryItem? Item) Locate(PlayerInventories items, AccountStash stash, uint inventoryId, uint itemId)
     {
         if (stash.TabOf(inventoryId) is int tab)
             return (new(tab, 0, itemId), stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId));
+        if (inventoryId != 0)
+            return PlayerInventories.Row(inventoryId) is byte expectedRow
+                ? (new(null, expectedRow, itemId), items.Items(expectedRow).FirstOrDefault(i => i.Id == itemId))
+                : (new(null, 0, itemId), null);
         return items.RowOf(itemId) is byte row ? (new(null, row, itemId), items.Items(row).FirstOrDefault(i => i.Id == itemId)) : (new(null, 0, itemId), null);
     }
 
@@ -3084,13 +3128,15 @@ public static partial class Game
     }
 
     // ClientStrings row 1211 ItemErrorTargetNotIdentified ("Target is not identified."), row 1229 ItemErrorSocketsNotEmpty
-    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1232 ItemErrorItemCannotIncreaseRarity,
+    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1231 ItemErrorItemAlreadyFullSockets
+    // ("Item already has the maximum number of Sockets."), row 1232 ItemErrorItemCannotIncreaseRarity,
     // row 1233 ItemErrorTargetNotNormal, row 1234 ItemErrorTargetNotMagic, row 1235 ItemErrorTargetNotRare,
     // row 1247 ItemErrorFailedToGenerateMod ("Could not generate Mod."), row 1264 ItemErrorItemTooManyMods,
     // row 1265 ItemErrorWrongBaseType, and row 6401 ItemErrorTargetUnmodifiable (the error code is row + 1).
     const ushort ItemErrorTargetNotIdentified = 0x04BC;
     const ushort ItemErrorSocketsNotEmpty = 0x04CE;
     const ushort ItemErrorItemAlreadyFullyLinked = 0x04CF;
+    const ushort ItemErrorItemAlreadyFullSockets = 0x04D0;
     const ushort ItemErrorItemCannotIncreaseRarity = 0x04D1;
     const ushort ItemErrorTargetNotNormal = 0x04D2;
     const ushort ItemErrorTargetNotMagic = 0x04D3;

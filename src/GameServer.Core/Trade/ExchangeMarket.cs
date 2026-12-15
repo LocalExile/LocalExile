@@ -151,6 +151,12 @@ public sealed class ExchangeOrder
     /// <summary>When it was placed, unix seconds.</summary>
     public long PlacedAt { get; set; }
 
+    /// <summary>The fee actually charged at placement, independent of later rate changes and of the sale escrow.</summary>
+    public uint GoldPaid { get; set; }
+
+    /// <summary>True once any portion of a finished order has been claimed from either side.</summary>
+    public bool Claimed { get; set; }
+
     /// <summary>Buys down an hour's steps, best first, as far as the order's ratio allows: "market orders can only ever trade at or above your chosen ratio".
     /// True when anything filled.</summary>
     internal bool Advance(ExchangeMarket market, long hour, Dictionary<uint, double> used)
@@ -235,6 +241,7 @@ public sealed class ExchangeBook
         if (taken == 0) return null;
         if (bought) order.ClaimWant -= taken;
         else order.ClaimHave -= taken;
+        order.Claimed = true;
         if (order.ClaimWant + order.ClaimHave + order.Remaining == 0)
         {
             order.State = InstanceCurrencyExchange.OrderState.Removed;

@@ -1412,10 +1412,16 @@ public static partial class Game
             int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
+            bool shockwave = SkillsFor(player).EffectId(skill.Effect) is "ShockwaveTotem" or "ShockwaveTotemAltX";
+            bool cannotKill = skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0;
+            bool onlyKillsFrozen = caster.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0;
+            var cull = shockwave
+                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill, OnlyKillsFrozen = onlyKillsFrozen }
+                : new Cull(0, 0, CannotKill: cannotKill) { OnlyKillsFrozen = onlyKillsFrozen };
             if (blockedPct > 0)
             {
                 ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: totem.At,
-                    cannotKill: skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0, byMinion: true, byTotem: true, skillStats: skill.Stats);
+                    cannotKill: cull.PreventsKill(m, now), byMinion: true, byTotem: true, skillStats: skill.Stats);
                 return;
             }
             int directDamage = damage;
@@ -1430,11 +1436,6 @@ public static partial class Game
                 damage = WithImpaleHitLocked(player, m, damage, rolled, crit,
                     BifurcatedCriticalMultiplier(sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), twiceCritical), settings).Damage;
             }
-            bool shockwave = SkillsFor(player).EffectId(skill.Effect) is "ShockwaveTotem" or "ShockwaveTotemAltX";
-            bool cannotKill = skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0;
-            var cull = shockwave
-                ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
-                : new Cull(0, 0, CannotKill: cannotKill);
             double flameSurgeGroundDps = flameSurgeExistingIgnite > 0 ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull,
                 critical: crit, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } accepted) return;
@@ -1502,7 +1503,7 @@ public static partial class Game
             StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false,
-                stun: stun, skill: skill.Stats);
+                stun: stun, skill: skill.Stats, killerId: totem.Id);
             if (accepted.Life == 0)
             {
                 TotemDevourOnKillLocked(m, skill.Stats);

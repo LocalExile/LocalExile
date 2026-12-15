@@ -1362,6 +1362,7 @@ public static partial class Game
             Next(curse.SoulAt);
             if (curse.Delayed is { } delayed) Next(delayed.StartsAt);
             Next(curse.MaledictionAt);
+            Next(curse.LateHinderAt);
         }
         if (scope.Impurities is not null)
             foreach (var (row, until) in scope.Impurities)

@@ -99,6 +99,10 @@ public sealed partial class BetrayalEncounter
             }
             if (all[0].Run.Plan.Raid == null && job == Job.Intervention && AssassinationRules is { } row)
                 await Broadcast(player, InstanceRulesets.Data(row, [0]), "0x02c9 JobAssassinationRules 0");
+            if (all[0].Run.Plan.Raid == null && job == Job.Research)
+                await ClearResearchHud(player);
+            if (all[0].Run.Plan.Raid == null && job == Job.Transportation)
+                await SyncTransportHud(player, -1f, 0f);
             var owner = Owner(player);
             foreach (var client in Clients(player))
             {

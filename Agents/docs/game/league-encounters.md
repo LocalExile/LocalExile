@@ -79,10 +79,17 @@ Leaving or dying during a started trial forfeits that challenger's rewards; surv
 
 The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
-uses 0xffffffff. In `0x016f`, a selection other than 0xff locks subsequent choices in this area. Only a forced
+uses 0xffffffff. Both inventories are created once and updated with `0x00bf` diffs as rounds change; teardown
+clears their items with diffs. In `0x016f`, a selection other than 0xff locks subsequent choices in this area. Only a forced
 choice should set it. Voluntary votes use `0x0170`.
 The objective bar reads the big-endian float sent in `0x0164` kind 3. The handler at `0x142156ce0`
 writes to instance +0xd7d4, read at `0x14069cd3b`. Clear it for spectators and after the fight.
+`UltimatumRules` (row 114) sub 0 binds the preview inventory at decision boundaries (`0xffffffff` on teardown);
+sub 3 carries one signed byte (`0x141760b30`), sent as `[0x03, 0x00]` once on entry (including ongoing trials)
+and once on personal or trial exit. Wave ends send `0x0163` type 9 with zero. Rune arrows are sent only when
+their cells change; exit sends one empty list. Survival base durations grow by round (15 to 24 s over waves
+1-7, +2 s thereafter) before the map time stat. Row 12 (`TimedSurvivalWavesGolems`) uses the elemental Golem
+population (excluded under Ruinous Wager until elemental Ruin Golems are supported).
 Removing an inventory before its first create throws in the client's `0x141d65a40` path.
 Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
 The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
@@ -359,7 +366,26 @@ Neuroses uses the existing boss kits and places both bosses in the first spawned
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
 
+## Buried Sentinels
+
+The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
+clears InteractionAction on 3 and records one open attempt on HeistRewardDisplay at 7.
+`SentinelRandomEncounterRules` accepts deployment (mode 0) and dismissal (mode 1) through C→S `0x02ca`. Its 3.29 reader (`0x14175b630`)
+takes S→C `0x02c9` mode 0 with two bytes for availability and state, or mode 1 with a little-endian u32 drone ID.
+Modes 2 and 3 clear the ID and set state to spent and idle respectively.
+Drone2 has shared states `tags_remaining`, `drone_total_lifetime` and one `drone_lifetime` timer.
+The non-crafted base with the largest tag limit and the pulse interval are local choices.
+
+## Wild Eagon
+
+EagonWild's component 6 orders its fields as `siphon, activated, targetable`. The idle state is `0,1,0`.
+Approach or tear use starts siphoning with `1,1,0` and a private `0x01c7` line. Dismissal hides him with `1,0,0`.
+The first quest allows targeting between tear use and the Thread Coordinates dialogue (NPCTalk 3672).
+
 ## Essence Adaptation
+
+Monolith.ot disables targeting and hides the icon when Transitionable (component 4) reaches stage 4.
+The three clicks advance stages 2, 3 and 4. Component 6 carries the targetable state on creation.
 
 The client flag `map_essence_imprisoned_monsters_enhanced_for_each_essence` enhances the released rare for every
 essence it currently holds, including transfers and corruption. One additional roll of each essence's native common
@@ -538,10 +564,17 @@ Only the owner can spend a charge at the corruption, gem or sacrifice altars.
 Jun's Investigation uses the game's board and choice windows. The 3.29.3d client reads a 187-byte block after
 `0x024a` and four bytes after `0x0248` (target, partner, action, division). The board places four six-byte divisions
 before 14 nine-byte members, three two-byte prisoners at offset 150 and two-bit relationships at offset 161.
+Each division packs its intelligence and leader before bytes +2..+5: Total u16 LE, Count u8, Highest u8;
+boards persist their 14-slot order so reserve replacements substitute in place without shifting unrelated slots.
 The choice buttons reply with `0x0249` (target, first option, release). The client requests the board with `0x024c`
 and a safehouse with `0x024f` (BetrayalJobs row). The board also needs `0x0252` (five little-endian u32
-access results, including row zero, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
+access results, row zero the -1 sentinel, reader `0x1421bb9a0`). A full intelligence bar alone leaves the button
 disabled. `0x0253` returns the one-byte result of the request. Zero means success in both messages.
+Area entry sends `0x0252` automatically after restoring ownership, quest flags and board progress; opening the
+board resends `0x0252`. Research drives `0x024e` (`0x14038f8b0`/`0x140390540`: required survivor count and 0..5
+`LabEvidence` icon indices), and Transportation drives `0x0250`/`0x0251` (`0x140386860`/`0x140386bb0`: caravan
+progress/speed floats, `-1` failure banner, `>1` clean hide). `0x024b` (40 bytes, `0x1421bad10`) stays suppressed
+pending runtime field reconstruction.
 The map owner's board supplies the roster and receives Atlas equipment upgrades even if a guest
 triggers the fight while the owner is in town. Only the owner decides. A member already imprisoned
 or replaced in another area leaves without another choice or reward.
@@ -775,3 +808,11 @@ Common damage/experience stay at the exported zero values. The client's dynamic 
 runtime values, so these non-toughness coefficients are not presented as exported retail values. Opening logs say so.
 Primal rewards use the existing level-aware currency pool and its weights. Colour speed and native more area/critical
 chance enter existing monster-kit inputs once; ordinary drop, co-op and retained-monster paths own the results.
+
+## Forbidden Sanctum
+
+The Foyer hands off to the floor airlock with `SanctumHubRules` mode 0 (`u16 LE` target airlock hash), and airlocks
+receive the floor map as mode 14 (presence flag 1) rather than combat modes. Combat floor maps list only visited rooms
+(state flag 1), current next choices and the boss. Room Aureus stays pending until one settlement on room clear;
+selection windows carry price percent, heal amounts and records and refresh after each pick; 0-Resolve defeat ends with
+mode 12 reason 0 without mode 10.

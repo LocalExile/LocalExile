@@ -91,7 +91,7 @@ public static class MapScarabBosses
             var boss = Bosses[random.Next(Bosses.Count)];
             var pack = new PackCatalog.Pack(-1, PackId, 1, 1, 0, 0, [], [(boss.Row, 1)], new Dictionary<int, int>());
             var guards = AreaPopulation.AtPacks([(pack, at.X + ShrinePlacement.ObjectSize + 4, at.Y, MonsterRarity.Unique)],
-                (x, y) => layout.WalkableFor(x, y, Math.Clamp(boss.ObjectSize - 1, 0, 4)),
+                (x, y) => layout.WalkableFor(x, y, Math.Clamp(boss.ObjectSize - 1, 0, 4)) && !layout.InFeatureArea(x, y),
                 row => row == boss.Row, random.Next(), occupied: existing.Concat(result).Select(s => (s.X, s.Y)).Append(at));
             result.AddRange(guards);
         }

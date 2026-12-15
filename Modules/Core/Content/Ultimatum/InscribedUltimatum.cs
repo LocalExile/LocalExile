@@ -51,7 +51,7 @@ public sealed partial class UltimatumModule
         if (trial.AreaLevel is < 1 or > 100 || trial.Modifiers.Count is < 1 or > 13
             || trial.Modifiers.Distinct().Count() != trial.Modifiers.Count
             || UltimatumTables.Encounters.FirstOrDefault(e => e.Hash == trial.Encounter) is not { } encounter
-            || !UltimatumTables.UsesGuards(encounter)) return null;
+            || !UltimatumTables.Supported(encounter)) return null;
         var choices = UltimatumTables.EligibleChoices(encounter.Row, faridun: true).ToDictionary(m => m.Hash);
         foreach (ushort hash in trial.Modifiers)
         {

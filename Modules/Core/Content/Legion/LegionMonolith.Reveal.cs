@@ -141,10 +141,30 @@ static partial class LegionMonolith
             : TimerMilliseconds(LegionData.Current, e.Level, AreaStats(player).GetValueOrDefault(Stat.MapLegionDurationPlusPct)) / 1000.0;
         float elapsed = e.Phase == Phase.Running ? (float)Math.Clamp(now - e.ChargeEnd, 0, length) : 0f;
         float gauge = e.AlertMode && e.AlertMax > 0 ? Math.Clamp((float)e.AlertGauge / e.AlertMax, 0f, 1f) : 0f;
-        return LegionRules.Begin(e.X, e.Y, (uint)e.Level, e.Id, elapsed, (float)length, stage, step, e.Rotation, alertMode: e.AlertMode, gauge: gauge);
+        return LegionRules.Begin(e.X, e.Y, (uint)e.Level, e.Id, elapsed, (float)length, stage, step, e.Rotation,
+            alertMode: e.AlertMode, gauge: gauge, alertGauge: e.AlertGauge, alertCap: e.AlertMax);
     }
 
     static Task SendRules(Player to, byte[]? message, string what) => message is null ? Task.CompletedTask : PlayerOf(to).Send(message, what);
+
+    /// <summary>Sends the Timeless Conflict alert gauge (0x0164 kind 6) once when the integer gauge changed.
+    /// Breakouts only mark the encounter dirty; Tick and phase boundaries call this to coalesce frame updates.</summary>
+    static async Task SendAlertGauge(Player player, Encounter e)
+    {
+        int gauge, max, sent;
+        lock (e)
+        {
+            gauge = e.AlertGauge;
+            max = e.AlertMax;
+            e.AlertGaugeDirty = false;
+            sent = e.AlertGaugeSent;
+            if (gauge == sent) return;
+            e.AlertGaugeSent = gauge;
+        }
+        float ratio = max > 0 ? Math.Clamp((float)gauge / max, 0f, 1f) : 0f;
+        foreach (var member in Members(player))
+            await PlayerOf(member).Send(InstanceLegion.AlertGauge(ratio), $"0x0164 Legion alert gauge {gauge}/{max}");
+    }
 
     /// <summary>A player who enters while the encounter has not finished: the ruleset (0x1f), mode 0, activated (mode 1),
     /// latest stage/step (mode 5) and active 0xdf environment override, to that player alone.</summary>

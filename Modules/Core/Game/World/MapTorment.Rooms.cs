@@ -26,7 +26,7 @@ public static partial class MapTorment
             if (player.Instance.ContentState.TryAdd("Torment/room-spirits", "1"))
             {
                 foreach (var point in level.RoomObjects)
-                    if (TormentCatalog.ByVariety(point.Type) is { } spirit)
+                    if (!player.Layout.InFeatureArea(point.X, point.Y) && TormentCatalog.ByVariety(point.Type) is { } spirit)
                         area.Spirits.Add(new() { Index = area.Spirits.Count, Row = spirit.Row, X = point.X, Y = point.Y });
                 Keep(player, area);
             }

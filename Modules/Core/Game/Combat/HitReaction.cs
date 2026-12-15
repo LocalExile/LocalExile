@@ -225,7 +225,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? own, double now, Random random)
     {
         if (playerStats.GetValueOrDefault(Stat.StunsHaveCullingStrike) + (own?.GetValueOrDefault(Stat.StunsHaveCullingStrike) ?? 0) <= 0
-            || stun.Damage <= 0 || stun.Failed || stun.Blocked || cull.CannotKill)
+            || stun.Damage <= 0 || stun.Failed || stun.Blocked || cull.PreventsKill(m, now))
             return cull;
         bool hasEnergyShield = (stun.HasEnergyShield ?? MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false, at: now))
             && m.Effects[Stat.KeystoneEldritchBattery] == 0;

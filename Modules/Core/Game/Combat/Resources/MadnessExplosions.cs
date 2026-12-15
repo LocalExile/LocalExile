@@ -121,7 +121,9 @@ public static partial class Game
                             playerStats), now, playerStats));
                     int chaosDamage = MonsterHitChaosDamage(target, mitigated, false, now, damage,
                         new HitTakenRules(0, witheredElemental, false));
-                    if (ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, playerStats: playerStats) is not { } hit) continue;
+                    if (ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, playerStats: playerStats,
+                        cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+                        { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 }) is not { } hit) continue;
                     if (hit.StageStarts)
                     {
                         CommitBossStage(player, id, target, now);

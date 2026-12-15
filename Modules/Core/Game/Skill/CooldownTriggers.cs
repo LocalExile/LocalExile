@@ -7,6 +7,7 @@ public static partial class Game
     const ushort AutomationBuffRow = 2437, AutoexertionBuffRow = 2438;
 
     sealed record CooldownTrigger(ushort Row, int Effect, GemSourceLifetimes.SourceLifetime Source);
+    readonly record struct TriggerReservation(int Mana, int Life, long ManaBp, long LifeBp);
     sealed class CooldownTriggerState
     {
         public readonly Dictionary<ushort, CooldownTrigger> Active = [];
@@ -14,7 +15,7 @@ public static partial class Game
         // What a wholesale end took (death, a town, an area change): the intent to run again once the character can, the
         // way the auras keep theirs (CharacterSaves.ActiveAuras). A trigger the player turned off is not remembered.
         public readonly List<CarriedCooldownTrigger> Remembered = [];
-        public int Mana, Life;
+        public TriggerReservation Reservation;
     }
     sealed record CarriedCooldownTrigger(GemSkillIds.Gem Source, int Effect);
     sealed record CooldownTriggerTransfer(string Character, DateTime At, CarriedCooldownTrigger[] Active);
@@ -69,7 +70,7 @@ public static partial class Game
     }
 
     static int CooldownTriggerReservation(Player player, bool life) =>
-        CooldownTriggers.TryGetValue(player, out var state) ? life ? state.Life : state.Mana : 0;
+        CooldownTriggers.TryGetValue(player, out var state) ? life ? state.Reservation.Life : state.Reservation.Mana : 0;
 
     static bool CooldownTriggerCurrent(Player player, ushort id, CooldownTrigger trigger) =>
         GemSourceLifetimeCurrentLocked(player, id, trigger.Effect, trigger.Source)
@@ -131,8 +132,8 @@ public static partial class Game
             : [.. state.Active.Keys.Where(onlyIds.Contains)];
         if (targets.Length == 0) return false;
         foreach (ushort id in targets) EndCooldownTrigger(player, state, id, forgetSaved: onlyIds is not null);
-        if (state.Active.Count == 0) { state.Mana = 0; state.Life = 0; }
-        else (_, state.Mana, state.Life) = ReadCooldownTriggers(player, state);
+        if (state.Active.Count == 0) state.Reservation = default;
+        else (_, state.Reservation) = ReadCooldownTriggers(player, state);
         ClampReservedResources(player);
         player.AuraStatsDirty = true;
         player.Frames.Area?.Life.Changed(player);
@@ -152,19 +153,19 @@ public static partial class Game
             || !CooldownTriggers.TryGetValue(player, out var state)
             || !state.Active.TryGetValue(buff.SourceSkill, out var active) || active.Row != buff.Row) return false;
         EndCooldownTrigger(player, state, buff.SourceSkill, forgetSaved: true);
-        (_, state.Mana, state.Life) = ReadCooldownTriggers(player, state);
+        (_, state.Reservation) = ReadCooldownTriggers(player, state);
         ClampReservedResources(player);
         player.AuraStatsDirty = true;
         player.Frames.Area?.Life.Changed(player);
         return true;
     }
 
-    static (List<(ushort Controller, CooldownTrigger Trigger, ushort Skill, SupportedGem Gem, GemSupports.Applied Support)> Children, int Mana, int Life)
+    static (List<(ushort Controller, CooldownTrigger Trigger, ushort Skill, SupportedGem Gem, GemSupports.Applied Support)> Children, TriggerReservation Reservation)
         ReadCooldownTriggers(Player player, CooldownTriggerState state)
     {
         var children = new List<(ushort, CooldownTrigger, ushort, SupportedGem, GemSupports.Applied)>();
-        if (state.Active.Count == 0) return (children, 0, 0);
-        long mana = 0, life = 0;
+        if (state.Active.Count == 0) return (children, default);
+        long mana = 0, life = 0, manaBp = 0, lifeBp = 0;
         var sources = PlayerSkillSourcesLocked(player);
         foreach (var (id, trigger) in state.Active)
         {
@@ -184,13 +185,15 @@ public static partial class Game
                     || GolemStat(gem.Stats, Stat.SkillNoLifeReservation) != 0)) continue;
                 decimal factor = gem.Supports.Aggregate(1m, (value, applied) => value * applied.CostMultiplier / 100m);
                 int percent = (int)Math.Clamp(decimal.Floor(raw.ManaPercent * factor), 0, int.MaxValue);
-                if (context.Life) life += PetrifiedBlood.Required(player.Pools.Life,
-                    player.Pools.LifeReservationEfficiencyPct, percent, context.Efficiency);
-                else mana += PetrifiedBlood.Required(player.Pools.Mana,
-                    player.Pools.ManaReservationEfficiencyPct, percent, context.Efficiency);
+                int efficiency = context.Life ? player.Pools.LifeReservationEfficiencyPct : player.Pools.ManaReservationEfficiencyPct;
+                int points = PetrifiedBlood.Required(context.Life ? player.Pools.Life : player.Pools.Mana,
+                    efficiency, percent, context.Efficiency);
+                long bp = ReservationBp(percent, efficiency, context.Efficiency);
+                if (context.Life) { life += points; lifeBp += bp; }
+                else { mana += points; manaBp += bp; }
             }
         }
-        return (children, ActorScale.Saturate(mana), ActorScale.Saturate(life));
+        return (children, new(ActorScale.Saturate(mana), ActorScale.Saturate(life), manaBp, lifeBp));
     }
 
     static bool FitsCooldownTriggerReservation(Player player, int mana, int life) =>
@@ -259,18 +262,17 @@ public static partial class Game
             state.Active[source.Id] = trigger;
         }
         if (state.Active.Count == 0) return;
-        var (children, mana, life) = ReadCooldownTriggers(player, state);
+        var (children, reservation) = ReadCooldownTriggers(player, state);
         foreach (var id in state.Active.Keys.ToArray())
             if (!children.Any(c => c.Controller == id)) state.Active.Remove(id);
-        (children, mana, life) = ReadCooldownTriggers(player, state);
-        if (!FitsCooldownTriggerReservation(player, mana, life))
+        (children, reservation) = ReadCooldownTriggers(player, state);
+        if (!FitsCooldownTriggerReservation(player, reservation.Mana, reservation.Life))
         {
             foreach (var (id, trigger) in state.Active.ToArray())
                 if (trigger.Row == AutoexertionBuffRow) state.Active.Remove(id);
-            (_, mana, life) = ReadCooldownTriggers(player, state);
+            (_, reservation) = ReadCooldownTriggers(player, state);
         }
-        state.Mana = mana;
-        state.Life = life;
+        state.Reservation = reservation;
         ClampReservedResources(player);
     }
 
@@ -288,21 +290,20 @@ public static partial class Game
             if (!activated)
             {
                 EndCooldownTrigger(player, state, id, forgetSaved: true);
-                (_, state.Mana, state.Life) = ReadCooldownTriggers(player, state);
+                (_, state.Reservation) = ReadCooldownTriggers(player, state);
             }
             else
             {
                 var trigger = new CooldownTrigger(row, source.Effect, CaptureGemSourceLifetimeLocked(player, source));
                 if (!CooldownTriggerCurrent(player, id, trigger)) return default;
                 state.Active.Add(id, trigger);
-                var (children, mana, life) = ReadCooldownTriggers(player, state);
-                if (!children.Any(c => c.Controller == id) || !FitsCooldownTriggerReservation(player, mana, life))
+                var (children, reservation) = ReadCooldownTriggers(player, state);
+                if (!children.Any(c => c.Controller == id) || !FitsCooldownTriggerReservation(player, reservation.Mana, reservation.Life))
                 {
                     state.Active.Remove(id);
                     return default;
                 }
-                state.Mana = mana;
-                state.Life = life;
+                state.Reservation = reservation;
                 CharacterSaves.SetCooldownTriggerActive(CharacterName(player), CooldownTriggerSaveKey(source.Effect, source.Identity), true);
                 player.Area.Buffs.Set(player.Id, CooldownTriggerBuff(player, id, trigger));
             }
@@ -337,17 +338,16 @@ public static partial class Game
             if (!CooldownTriggerCurrent(player, source.Id, trigger)) continue;
             state.Active[source.Id] = trigger;
         }
-        var (children, mana, life) = ReadCooldownTriggers(player, state);
+        var (children, reservation) = ReadCooldownTriggers(player, state);
         foreach (var id in state.Active.Keys.ToArray())
             if (!children.Any(c => c.Controller == id)) state.Active.Remove(id);
-        if (!FitsCooldownTriggerReservation(player, mana, life))
+        if (!FitsCooldownTriggerReservation(player, reservation.Mana, reservation.Life))
         {
             foreach (var (id, trigger) in state.Active.ToArray())
                 if (trigger.Row == AutoexertionBuffRow) state.Active.Remove(id);
-            (_, mana, life) = ReadCooldownTriggers(player, state);
+            (_, reservation) = ReadCooldownTriggers(player, state);
         }
-        state.Mana = mana;
-        state.Life = life;
+        state.Reservation = reservation;
         if (state.Active.Count == 0) return false;
         ClampReservedResources(player);
         player.AuraStatsDirty = true;
@@ -378,7 +378,7 @@ public static partial class Game
                     RememberCooldownTrigger(state, new(trigger.Source.Key, trigger.Effect));
                     EndCooldownTrigger(player, state, id);
                 }
-            var (children, mana, life) = ReadCooldownTriggers(player, state);
+            var (children, reservation) = ReadCooldownTriggers(player, state);
             bool droppedEmpty = false;
             foreach (var id in state.Active.Keys.ToArray())
                 if (!children.Any(c => c.Controller == id))
@@ -388,10 +388,10 @@ public static partial class Game
                 }
             if (droppedEmpty)
             {
-                (children, mana, life) = ReadCooldownTriggers(player, state);
+                (children, reservation) = ReadCooldownTriggers(player, state);
                 changed = true;
             }
-            if (!FitsCooldownTriggerReservation(player, mana, life))
+            if (!FitsCooldownTriggerReservation(player, reservation.Mana, reservation.Life))
             {
                 bool ended = false;
                 foreach (var (id, trigger) in state.Active.ToArray())
@@ -402,14 +402,13 @@ public static partial class Game
                     }
                 if (ended)
                 {
-                    (children, mana, life) = ReadCooldownTriggers(player, state);
+                    (children, reservation) = ReadCooldownTriggers(player, state);
                     changed = true;
                 }
             }
-            if (state.Mana != mana || state.Life != life)
+            if (state.Reservation != reservation)
             {
-                state.Mana = mana;
-                state.Life = life;
+                state.Reservation = reservation;
                 ClampReservedResources(player);
                 changed = true;
             }

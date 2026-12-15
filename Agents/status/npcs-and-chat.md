@@ -116,7 +116,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)); prices checked live.
 
 - Faustus's Currency Exchange works with built-in baseline chaos ratios when `liveeconomy` rates are absent,
-  distinct `0x2f9` refusal codes for gold/currency/slots/market, `0x2ef` query results, and `0x2ed` claim modes.
+  distinct `0x2f9` refusals, completion before the order update, and partial claims that keep the remaining balance.
   Spreads by volume, a market of 6 steps, fills limited per hour, orders filling while away and with time are written.
   Moving out of reach closes open NPC dialogue, shops, vendor sales (`0x00b9`/`0x0084` object 0), stashes and benches.
   See [29](../docs/protocol/29-currency-exchange.md).
