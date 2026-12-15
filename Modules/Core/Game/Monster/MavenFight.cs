@@ -251,8 +251,11 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : MavenActo
             await Effect(player, at, VoidZoneArt, 14, 1.3f);
             voidZones.Add((at, 7, now + 14));
             if (Monsters.Find(MavenNucleus.Phase1Orbs[AreaRng(player).Next(MavenNucleus.Phase1Orbs.Length)]) is { Supported: true } orbV)
-                await SpawnMonster(player, orbV, boss.Level, MonsterRarity.Normal, at.X, at.Y,
-                    owned: (_, m) => { m.NoRewards = true; m.Aggro = true; });
+            {
+                uint orbId = await SpawnMonster(player, orbV, boss.Level, MonsterRarity.Normal, at.X, at.Y,
+                    owned: (_, m) => { m.SummonerId = boss.ObjectId; m.NoRewards = true; m.Aggro = true; });
+                if (orbId != 0) Arena?.TrackAdd(orbId);
+            }
             return;
         }
         if (now >= nextCascade)

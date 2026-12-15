@@ -146,9 +146,36 @@ sealed class MavenArena
             await CampaignBossHelpers.SpawnAdd(player, variety, owner.Level, (x, y), owner.ObjectId, adds);
     }
 
-    async Task ClearRing(Player player)
+    internal void TrackAdd(uint id)
     {
-        await CampaignBossHelpers.RetireMonsters(player, adds);
+        if (id != 0 && !adds.Contains(id)) adds.Add(id);
+    }
+
+    async Task ClearRing(Player player, bool allArenaAdds = false)
+    {
+        var retire = new HashSet<uint>(adds);
+        // Also retire untracked Maven orbs/daemons and recursive SummonerId descendants (such as small orbs
+        // spawned by parent beam/degen orbs or body skills) so no hazards linger across phases or after death.
+        bool added;
+        do
+        {
+            added = false;
+            foreach (var (id, m) in player.Area.Monsters.ToArray())
+            {
+                if (m.Dead || m.OwnerId is > 0 || m.IsAlliedCompanion || retire.Contains(id)) continue;
+                if (id == brain?.ObjectId || id == body?.ObjectId) continue;
+                bool isDescendant = m.SummonerId is uint summoner
+                    && (retire.Contains(summoner) || summoner == body?.ObjectId || summoner == brain?.ObjectId);
+                bool isMavenAdd = m.Variety?.Id.StartsWith("Metadata/Monsters/MavenBoss/", StringComparison.OrdinalIgnoreCase) == true;
+                if (allArenaAdds || isDescendant || isMavenAdd)
+                {
+                    retire.Add(id);
+                    added = true;
+                }
+            }
+        } while (added);
+        if (retire.Count > 0)
+            await CampaignBossHelpers.RetireMonsters(player, retire);
         adds.Clear();
     }
 
@@ -190,7 +217,7 @@ sealed class MavenArena
         {
             finished = true;
             Persist(player.Instance);
-            await ClearRing(player);
+            await ClearRing(player, allArenaAdds: true);
             await Platforms(player, false, false);
             return;
         }

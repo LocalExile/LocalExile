@@ -451,7 +451,8 @@ public static partial class Game
         {
             if (player.Connection.WorldOutput.HasDirect(id) || area.Delta.HasCreateFor(id, player)) continue;
             bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
-            if (!m.WorldHidden && ((!m.Dead && m.Life > 0) || corpse) && m.OwnerId != player.Id)
+            bool scriptedZeroLife = !m.Dead && m.Life == 0 && m.Scripted;
+            if (!m.WorldHidden && ((!m.Dead && m.Life > 0) || corpse || scriptedZeroLife) && m.OwnerId != player.Id)
                 AddMonsterCreate(player, id, m, now, only: player);
         }
         foreach (var peer in player.Instance.PlayersExcept(player.Id))
@@ -527,25 +528,27 @@ public static partial class Game
         if (o is null) return;
         bool dormant = area.DormantMonsters.ContainsKey(id);
         bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
+        bool scriptedZeroLife = !m.Dead && m.Life == 0 && m.Scripted;
+        bool zeroLifeReplay = corpse || scriptedZeroLife;
         var at = m.Walk.Position(now);
         var shown = o.Object with
         {
             GridX = at.X,
             GridY = at.Y,
-            Life = corpse ? 1u : m.Life,
-            EnergyShield = corpse ? 0u : MonsterEnergyShieldOf(m) is { Max: > 0 } es ? es.Current : o.Object.EnergyShield,
+            Life = zeroLifeReplay ? 1u : m.Life,
+            EnergyShield = zeroLifeReplay ? 0u : MonsterEnergyShieldOf(m) is { Max: > 0 } es ? es.Current : o.Object.EnergyShield,
             Team = m.TemporarilyAllied ? (ushort)0 : o.Object.Team,
             ObjectFlags = m.Asleep ? (byte)(o.Object.ObjectFlags & ~0x02) : (byte)(o.Object.ObjectFlags | 0x02),
         };
         // One that has risen meanwhile is created risen (targetable), not in the wait it was placed in.
-        if (!corpse && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None
+        if (!zeroLifeReplay && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None
             && !MonsterEmerge.Waiting(player, id) && shown.TransitionState != MonsterEmerge.RisenState(v)
             && v.ComponentsOrBase.Contains("Transitionable"))
             shown = shown with { TransitionState = MonsterEmerge.RisenState(v) };
         var create = InstanceEntities.CreateObject(id, o.Type, shown.Blob());
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
         area.Delta.Add(id, create, $"0x02bb monster 0x{id:x} where the area has it", AreaDelta.Kind.Create, only: only, except: except);
-        if (corpse) area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, 0), null, only: only, except: except);
+        if (zeroLifeReplay) area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, 0), null, only: only, except: except);
         else if (m.LifeReservedPct > 0 && !m.Dead)
             area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, m.Life, 0, AreaLife.LifePool,
                 u2a: (ushort)(Math.Clamp(m.LifeReservedPct, 0, 100) * 100),
