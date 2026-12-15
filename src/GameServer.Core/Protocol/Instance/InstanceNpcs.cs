@@ -339,9 +339,12 @@ public static class InstanceNpcs
 
     /// <summary>S→C 0x01c8 (world group, vtable 0x1435e8588, read 0x1421cc110, handler 0x14218df09 → 0x1415a83e0):
     /// plays a multi-NPC scripted <c>Data/NPCConversations.dat</c> conversation (0-based row) among the listed participant entity IDs.</summary>
-    public static byte[] Conversation(uint objectId, IReadOnlyList<uint> participants, ushort conversationRow, byte trailing = 0)
+    public static byte[] Conversation(uint objectId, IReadOnlyList<uint> participants, ushort conversationRow, byte trailing = 0) =>
+        Conversation(objectId, participants, conversationRow, trailing, 0);
+
+    public static byte[] Conversation(uint objectId, IReadOnlyList<uint> participants, ushort conversationRow, byte trailing, uint orderKey)
     {
-        var w = new LoginWriter().U16(ConversationId).U32(objectId).U32(0).U16(0).U16((ushort)participants.Count);
+        var w = new LoginWriter().U16(ConversationId).U32(objectId).U32(orderKey).U16(0).U16(checked((ushort)participants.Count));
         foreach (uint p in participants) w.U32(p);
         return w.U16(conversationRow).U8(trailing).ToArray();
     }

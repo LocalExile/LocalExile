@@ -1557,6 +1557,8 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
     public IReadOnlyList<ushort>? PreloadMods { get; init; }
     /// <summary>Active area environment overrides (<c>+0xc8</c> optc8) preserved across re-entry and party join.</summary>
     public IReadOnlyList<(ushort Row, byte Slot, float Seconds)>? EnvironmentOverrides { get; init; }
+    /// <summary>Positional stat lists at +0x138 (0x142148840). Empty records retain their index.</summary>
+    public IReadOnlyList<IReadOnlyDictionary<uint, int>>? GroupedStats { get; init; }
     /// <summary>B20 of a hideout that is not the player's own. The dispatcher (case 6, 0x1421510e4) copies B20 to session
     /// +0xcf38; the HUD (0x140dba5d0) shows "Leave Hideout" (ClientStrings2 HUDLeaveUnownedHideoutButtonLabel,
     /// return_from_unowned_hideout_button) when the area is a hideout (WorldAreas +0x14e) and that byte is 11. Its click
@@ -1565,7 +1567,7 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
 
     public byte[] Encode()
     {
-        bool hasStats = LeagueStats is { Count: > 0 } || DisplayStats is { Count: > 0 };
+        bool hasStats = LeagueStats is { Count: > 0 } || DisplayStats is { Count: > 0 } || GroupedStats is { Count: > 0 };
         bool hasReturnArea = ReturnAreaHash is > 0;
         bool hasRulesets = Rulesets is { Count: > 0 };
         bool hasEnvs = EnvironmentOverrides is { Count: > 0 };
@@ -1618,21 +1620,21 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
         }
         if (hasStats)
         {
-            var first = LeagueStats ?? new Dictionary<uint, int>();
-            InstanceProtocol.CompactUInt(writer, (uint)first.Count);
-            foreach (var (key, value) in first.OrderBy(p => p.Key))
+            void WriteStats(IReadOnlyDictionary<uint, int>? stats)
             {
-                InstanceProtocol.CompactUInt(writer, key);
-                InstanceProtocol.CompactInt(writer, value);
+                InstanceProtocol.CompactUInt(writer, (uint)(stats?.Count ?? 0));
+                if (stats is null) return;
+                foreach (var (key, value) in stats.OrderBy(p => p.Key))
+                {
+                    InstanceProtocol.CompactUInt(writer, key);
+                    InstanceProtocol.CompactInt(writer, value);
+                }
             }
-            var second = DisplayStats ?? new Dictionary<uint, int>();
-            InstanceProtocol.CompactUInt(writer, (uint)second.Count);
-            foreach (var (key, value) in second.OrderBy(p => p.Key))
-            {
-                InstanceProtocol.CompactUInt(writer, key);
-                InstanceProtocol.CompactInt(writer, value);
-            }
-            writer.U8(0); // third list (+0x138), u8 count, no entries
+            WriteStats(LeagueStats);
+            WriteStats(DisplayStats);
+            if (GroupedStats is { Count: > byte.MaxValue }) throw new ArgumentOutOfRangeException(nameof(GroupedStats));
+            writer.U8((byte)(GroupedStats?.Count ?? 0));
+            foreach (var group in GroupedStats ?? []) WriteStats(group);
         }
         if (TerrainData is { } terrain)
         {
