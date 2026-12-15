@@ -502,6 +502,9 @@ public static partial class Game
         }
         uint before = totem.Life;
         totem.Life = (uint)Math.Max(0, before - lifeDamage);
+        if (totem.Life > 0 && attacker.Hostile && !defences.ElementalAilmentImmune)
+            totem.Ailments.ChillFromHit(resisted.Scale(.2 * channelFactor), critical, totem.MaxLife, clock,
+                key => MonsterHitAilmentStat(attacker.Effects, key), _ => 0, area: 1, coldTakenFromChill: false);
         if (totem.DecoyRadius > 0 && totem.Life > 0 && damage > 0 && attacker.Hostile && !attack.Secondary
             && attacker.Effects[Stat.CannotStun] == 0
             && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
