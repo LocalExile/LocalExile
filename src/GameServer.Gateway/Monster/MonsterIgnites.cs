@@ -499,7 +499,7 @@ public sealed class MonsterIgnites
     public bool KilledBy(Settings settings, bool critical, int avoid, bool immune, Random random)
     {
         if (settings.NeverFromCrit) critical = false;
-        if ((critical ? Math.Max(settings.CriticalMin, settings.CriticalMax) : Math.Max(settings.Min, settings.Max)) <= 0
+        if (!((critical ? Math.Max(settings.CriticalMin, settings.CriticalMax) : Math.Max(settings.Min, settings.Max)) > 0)
             || !Ignites(settings, critical, avoid, immune, random)) return false;
         return DiedBurning = true;
     }

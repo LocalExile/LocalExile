@@ -366,7 +366,8 @@ public static partial class Game
     static int AvoidIgnitePct(MonsterModEffects e) =>
         ActorScale.Saturate((long)e[Stat.AvoidIgnitePct] + e[Stat.BaseAvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct]);
 
-    static bool CannotBeIgnited(MonsterModEffects e) => e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0;
+    static bool CannotBeIgnited(MonsterModEffects e) =>
+        e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0 || e[Stat.BaseCannotBeIgnited] != 0;
 
     // A lethal hit never puts its ignite on the monster (there is nothing left to burn), but one that would have ignited it
     // killed an ignited enemy ("Ignited Enemies you Kill Explode"). No on-ignite effect runs for it.

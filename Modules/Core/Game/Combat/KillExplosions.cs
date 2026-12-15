@@ -856,20 +856,24 @@ public static partial class Game
         DamagePacket Resolve(DamagePacket basis) =>
             PlayerHitDamage.Resolve(basis, Get, conversion, spell: false, area: true, secondary: true);
         if (player.Connection.Connected && TakeExplosionArt(player, now))
-            QueueExplosionEffect(player, at, KillExplosionAo, "placed Annihilation explosion");
+            foreach (var (ao, scale) in KillExplosionArt(
+                fire: element == DamageType.Fire, fireRadius: KillExplosionRadius,
+                cold: element == DamageType.Cold, lightning: element == DamageType.Lightning,
+                chaos: false, physical: false))
+                QueueExplosionEffect(player, at, ao, "placed Annihilation explosion", scale);
         ReleaseSkillCorpseExplosion(ProjectilesFor(player), corpseId, corpse, at, now, KillExplosionRadius,
             DamagePacket.Of(element, raw, raw), Resolve, caster, Penetration.Of(caster, Stats, attack: false, own),
             Get(Stat.CannotPenetrateOrIgnoreElementalResistances), "Annihilation",
             source: new(effect, caster, own, PlayerOwned: false), playerOwned: false);
     }
 
-    static void QueueExplosionEffect(Player player, (int X, int Y) at, string ao, string log)
+    static void QueueExplosionEffect(Player player, (int X, int Y) at, string ao, string log, float scale = 1)
     {
         var area = player.Area;
         var instance = player.Instance;
         int epoch = player.ProjectileEpoch;
         uint effect = player.TakeObjectId();
-        var art = new EffectObject(at.X, at.Y, ao);
+        var art = new EffectObject(at.X, at.Y, ao) { Scale = scale };
         player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(effect,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), art.Blob()), log,
             WorldId: effect, CreatesObject: true));
