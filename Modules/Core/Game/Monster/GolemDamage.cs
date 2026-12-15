@@ -616,6 +616,21 @@ public static partial class Game
         if (golem.Monster.Life > 0) BeginGolemSaneRegeneration(golem, now);
         if (source.Dead || !source.Hostile) return;
         int Own(uint stat) => golem.Monster.Effects[stat];
+        int groundLevel = golem.Definition.Kind == "AnimatedGuardian"
+            && golem.Equipment.TryGetValue(PlayerInventories.Helmet, out var helmet)
+            ? ItemModStats.LocalValue(helmet, ItemsFor(player).Mods, Stat.LocalDisplayCastLevelXShockGroundWhenHit)
+            : 0;
+        if (golem.Monster.Life > 0 && groundLevel > 0 && now >= golem.ItemShockedGroundReadyAt
+            && SkillsFor(player).EffectRow(TriggeredShockedGroundEffect) is >= 0 and var effect)
+        {
+            var stats = SkillsFor(player).EffectStats(effect, groundLevel).ToDictionary(p => p.Item1, p => p.Item2);
+            int chance = stats.GetValueOrDefault(Stat.CastWhenHitPct);
+            double duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 5000) / 1000d;
+            if (duration > 0 && RandomRolls.Chance(chance, 100, player.IncomingHitRandom)
+                && PlaceItemShockedGroundLocked(player, TriggeredShockedGroundEffect, golem.Monster.Walk.Position(now), now,
+                    duration, 18, stats.GetValueOrDefault(Stat.ShockedGroundBaseMagnitudeOverride, 15), golem.Monster.Effects.Stats))
+                golem.ItemShockedGroundReadyAt = now + SkillsFor(player).CooldownMs(effect, groundLevel) / 1000d;
+        }
         if (RandomRolls.Chance(Own(Stat.ChanceToFreezeEnemiesFor1SecondWhenHitPct), 100, AreaRng(player)))
             InflictedLocked(player, source, source.Ailments.Freeze(1, now, Own, name => source.Effects[name],
                 AilmentArea(Own, _ => 0, spell: false)));
