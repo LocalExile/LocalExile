@@ -531,7 +531,7 @@ public static partial class Game
         }
         var ailment = g.Definition.Kind == "SkitterCold"
             ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock;
-        int auraRadius = SkitterAuraRadius(g);
+        int auraRadius = SkitterAuraRadius(player, g, now);
         bool bestUncovered = false;
         double bestDist = double.MaxValue;
         (int X, int Y) bestAt = default;

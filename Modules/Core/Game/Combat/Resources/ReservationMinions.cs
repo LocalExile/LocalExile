@@ -32,8 +32,12 @@ public static partial class Game
     static IReadOnlyList<(uint Key, int Value)> SkitterMinionStats =>
         [.. MinionStats, (Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)];
 
-    static int SkitterAuraRadius(GolemState.Golem fighter) =>
-        SkillArea.Radius(30, n => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n)), spell: true);
+    static int SkitterAuraRadius(Player player, GolemState.Golem fighter, double now)
+    {
+        int corpseArea = PlaguebringerArea(player, fighter.Player, now);
+        return SkillArea.Radius(30, n => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n))
+            + (n == SkillArea.BaseIncreased ? corpseArea : 0), spell: true);
+    }
 
     static async Task SummonReservationFighter(Player player,
         AuraCatalog.Aura aura, string kind)
