@@ -33,6 +33,10 @@ public static partial class Game
             double now = AreaTime(player);
             if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double expiry) StatsChangeIn(expiry - now);
         }
+        if (stats.GetValueOrDefault(Stat.AttackDamagePlusPctPer5PctBlockChance) is int attack and not 0)
+            AddTo(stats, Stat.AttackDamagePlusPct, (long)attack * (blockChance / 5));
+        if (stats.GetValueOrDefault(Stat.SpellDamagePlusPctPer5PctSpellBlockChance) is int spell and not 0)
+            AddTo(stats, Stat.SpellDamagePlusPct, (long)spell * (Math.Max(0, player.Pools.SpellBlockChance) / 5));
         if (stats.GetValueOrDefault(Stat.ColdDamagePlusPctPer1PctBlockChance) is int coldPerBlock and not 0 && blockChance > 0)
             AddTo(stats, Stat.ColdDamagePlusPct, (long)coldPerBlock * blockChance);
     }
