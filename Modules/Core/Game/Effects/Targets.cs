@@ -290,15 +290,21 @@ public static partial class Game
                     break;
                 case "lose_all":
                 case "lose_one":
+                    if (fighter.ChargesFollowOwner) break;
                     ExpireMinionChargesLocked(owner, fighter, now);
                     if (fighter.CombatCharges is { } charges && charges.Held(type) > 0)
                     {
                         int? maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
                             ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : null;
                         var limits = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], charges.Held(type), maximum);
-                        var (_, next) = charges.Lose(type, does == "lose_all" ? int.MaxValue : 1, limits);
+                        var (before, next) = charges.Lose(type, does == "lose_all" ? int.MaxValue : 1, limits);
+                        if (next == before) break;
                         PublishMinionChargeLocked(owner, fighter, type, next,
                             next <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(type), now);
+                        if (next == 0 && charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0
+                            && charges.Held(ChargeType.Power) == 0
+                            && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)
+                            fighter.CombatCharges = null;
                     }
                     break;
                 default:

@@ -79,7 +79,9 @@ public static partial class Game
         ConvertedMonsters.GetOrCreateValue(player.Area).Add(target.Key);
         ResetConversionTarget(player, target.Key, monster, now);
         // The native buff takes damage, taunt chance and original team. The area owns its instance for all observers.
-        int damage = ActorScale.Saturate((long)PlayerStatValues(player).GetValueOrDefault(Stat.ConvertedEnemiesDamagePlusPct)
+        var playerStats = PlayerStatValues(player);
+        int damage = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.ConvertedEnemiesDamagePlusPct)
+            + playerStats.GetValueOrDefault(Stat.ConversationTrapConvertedEnemyDamagePlusPct)
             + placed.Own.GetValueOrDefault(Stat.ConvertedEnemiesDamagePlusPct)
             + placed.Own.GetValueOrDefault(Stat.ConversationTrapConvertedEnemyDamagePlusPct));
         player.Area.Buffs.Set(target.Key, new(ConversionTrapBuffRow, Values: [unchecked((uint)damage), 0, 1],

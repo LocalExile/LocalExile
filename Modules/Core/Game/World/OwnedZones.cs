@@ -47,9 +47,7 @@ public static partial class Game
             }
             else
             {
-                kept.Zone.Follows = rules.Follows;
-                kept.Zone.Reach = rules.Reach;
-                kept.Zone.Entered = kept.Zone.Left = rules.Changed;
+                kept.Zone.SetRules(rules.Follows, rules.Reach, rules.Changed, rules.Changed);
             }
             kept.Radius = radius;
             kept.Zone.At = at;

@@ -5,29 +5,37 @@
 /// </summary>
 public sealed class Zone
 {
+    EntityId? follows;
+    Func<EntityId, int?> reach = null!;
+    Action<EntityId>? entered;
+    Action<EntityId>? left;
+
     /// <summary>The entity that owns the zone (for automatic cleanup when that entity leaves the area).</summary>
     public EntityId? Owner { get; init; }
-    /// <summary>The entity the zone is centred on; null for a zone at <see cref="At"/>.</summary>
-    public EntityId? Follows { get; set; }
+    /// <summary>The entity the zone is centred on; null for a zone at <see cref="At"/>. Stays init-only for compiled mods;
+    /// use <see cref="SetRules"/> to retarget a live zone.</summary>
+    public EntityId? Follows { get => follows; init => follows = value; }
     /// <summary>The zone's centre when it follows no entity, or when that entity has no position this frame.</summary>
     public (int X, int Y) At { get; set; }
     /// <summary>The radius in cells, read on each membership update (it may change with stats).</summary>
     public required Func<int> Radius { get; init; }
     /// <summary>Whether the zone reaches an entity, and how far its body adds to the radius: null for one it never
     /// reaches (a friend of a hostile aura, a corpse).</summary>
-    public required Func<EntityId, int?> Reach
-    {
-        get;
-        set
-        {
-            if (field != value) center = null;
-            field = value;
-        }
-    }
+    public required Func<EntityId, int?> Reach { get => reach; init => reach = value; }
     /// <summary>An entity came inside (in the area's frame, under the area's lock).</summary>
-    public Action<EntityId>? Entered { get; set; }
+    public Action<EntityId>? Entered { get => entered; init => entered = value; }
     /// <summary>An entity left, died or was removed.</summary>
-    public Action<EntityId>? Left { get; set; }
+    public Action<EntityId>? Left { get => left; init => left = value; }
+
+    /// <summary>Updates a retained zone's targeting and callbacks while keeping its init-only setters binary-compatible.</summary>
+    public void SetRules(EntityId? follows, Func<EntityId, int?> reach, Action<EntityId>? entered, Action<EntityId>? left)
+    {
+        this.follows = follows;
+        if (this.reach != reach) center = null;
+        this.reach = reach;
+        this.entered = entered;
+        this.left = left;
+    }
 
     internal readonly HashSet<EntityId> inside = [];
     internal (int X, int Y)? center;
@@ -51,6 +59,7 @@ public sealed class AreaZones(AreaGrid grid)
 {
     readonly List<Zone> zones = [];
     readonly List<EntityId> near = [];
+    readonly List<EntityId> insideSnapshot = [];
     public AreaGrid Grid => grid;
     bool added, updating;
     long nextRegistration;
@@ -85,6 +94,8 @@ public sealed class AreaZones(AreaGrid grid)
     {
         zone.registered = null;
         zone.source = null;
+        zone.center = null;
+        zone.radius = -1;
         zone.inside.Clear();
     }
 
@@ -135,12 +146,22 @@ public sealed class AreaZones(AreaGrid grid)
             if (!Current(zone)) continue;
             var center = zone.Follows is { } follows && grid.TryGet(follows, out var at, out _) ? at : zone.At;
             int radius = zone.Radius();
+            if (!Current(zone)) continue;
             if (!any && center == zone.center && radius == zone.radius) continue;
             zone.center = center;
             zone.radius = radius;
             List<EntityId>? left = null;
-            foreach (var id in zone.inside)
-                if (!Reaches(zone, id, center, radius)) (left ??= []).Add(id);
+            if (zone.inside.Count > 0)
+            {
+                insideSnapshot.Clear();
+                foreach (var id in zone.inside) insideSnapshot.Add(id);
+                for (int i = 0; i < insideSnapshot.Count; i++)
+                {
+                    if (!Current(zone)) break;
+                    var id = insideSnapshot[i];
+                    if (!Reaches(zone, id, center, radius)) (left ??= []).Add(id);
+                }
+            }
             if (left is not null)
                 foreach (var id in left)
                 {

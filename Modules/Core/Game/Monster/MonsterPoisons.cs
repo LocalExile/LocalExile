@@ -255,7 +255,8 @@ public static partial class Game
     }
 
     static bool CannotBePoisoned(MonsterModEffects e) =>
-        e[Stat.CannotBePoisoned] != 0 || e[Stat.ImmuneToPoison] != 0 || e[Stat.VirtualImmuneToPoison] != 0;
+        e[Stat.CannotBePoisoned] != 0 || e[Stat.VirtualCannotBePoisoned] != 0
+        || e[Stat.ImmuneToPoison] != 0 || e[Stat.VirtualImmuneToPoison] != 0;
 
     static int AvoidPoisonPct(MonsterModEffects e) =>
         ActorScale.Saturate((long)e[Stat.AvoidPoisonPct] + e[Stat.BaseAvoidPoisonPct]);

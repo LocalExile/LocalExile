@@ -5,19 +5,25 @@
 /// </summary>
 public sealed class AreaTimer
 {
+    const int StateActive = 0, StateCompleted = 1, StateCancelled = 2;
+
     Action<AreaTimer>? onTick, onEnd;
     Action? onCancel;
     object? source;
+    long endFrame = long.MaxValue;
+    int state;
+    AreaTimers? scheduler;
+
     public long StartFrame { get; internal set; }
     public long EndFrame
     {
-        get;
+        get => Volatile.Read(ref endFrame);
         set
         {
-            field = value;
-            if (Queued && value < Due) Scheduler?.BringForward(this);
+            Volatile.Write(ref endFrame, value);
+            Volatile.Read(ref scheduler)?.OnEndFrameChanged(this);
         }
-    } = long.MaxValue;
+    }
     /// <summary>0: no ticks, only the end. Otherwise OnTick runs every Interval frames after the start, before the end.</summary>
     public int Interval { get; init; }
     public Action<AreaTimer>? OnTick { get => onTick; init => onTick = value; }
@@ -28,32 +34,52 @@ public sealed class AreaTimer
     public EntityId? Owner { get; init; }
     /// <summary>What made it (a module): dropped with it (AreaTimers.Drop).</summary>
     public object? Source { get => source; init => source = value; }
-    public bool Cancelled { get; private set; }
+    public bool Cancelled => Volatile.Read(ref state) == StateCancelled;
+    internal bool Done => Volatile.Read(ref state) != StateActive;
     /// <summary>The ticks run so far.</summary>
     public long Ticks { get; private set; }
 
     internal long Due, Order;
     internal bool Queued;
-    internal AreaTimers? Scheduler;
+    internal AreaTimers? Scheduler
+    {
+        get => Volatile.Read(ref scheduler);
+        set => Volatile.Write(ref scheduler, value);
+    }
+
     public void Cancel()
     {
-        if (Cancelled) return;
-        Cancelled = true;
-        Scheduler?.Retire(this);
+        if (Interlocked.CompareExchange(ref state, StateCancelled, StateActive) != StateActive) return;
+        Volatile.Read(ref scheduler)?.Retire(this);
         var cancel = onCancel;
+        ClearCallbacks();
+        cancel?.Invoke();
+    }
+
+    internal Action<AreaTimer>? TryComplete()
+    {
+        if (Interlocked.CompareExchange(ref state, StateCompleted, StateActive) != StateActive) return null;
+        var end = onEnd;
+        ClearCallbacks();
+        return end;
+    }
+
+    void ClearCallbacks()
+    {
         onTick = null;
         onEnd = null;
         onCancel = null;
         source = null;
-        cancel?.Invoke();
     }
+
     public long FramesLeft(long frame) => Math.Max(0, EndFrame - frame);
 
     internal long NextDue()
     {
-        if (Interval <= 0) return EndFrame;
+        long end = EndFrame;
+        if (Interval <= 0) return end;
         long tick = Deadline(StartFrame, (Ticks + 1) * Interval);
-        return Math.Min(tick, EndFrame);
+        return Math.Min(tick, end);
     }
 
     internal static long Deadline(long start, long delay) =>
@@ -69,6 +95,7 @@ public sealed class AreaTimer
 /// </summary>
 public sealed class AreaTimers
 {
+    readonly Lock gate = new();
     readonly Entities entities;
     readonly HashSet<AreaTimer> active = [];
     readonly List<AreaTimer> added = [];
@@ -82,18 +109,30 @@ public sealed class AreaTimers
     readonly PriorityQueue<AreaTimer, (long Due, long Order)> queue = new();
     long order;
 
-    public int Count => active.Count;
+    public int Count
+    {
+        get { lock (gate) return active.Count; }
+    }
 
     /// <summary>Starts <paramref name="timer"/> at <paramref name="frame"/>.</summary>
     public AreaTimer Add(AreaTimer timer, long frame)
     {
-        if (timer.Cancelled || timer.Scheduler is not null) return timer;
-        timer.StartFrame = frame;
-        timer.Scheduler = this;
-        timer.Order = order++;
-        active.Add(timer);
-        if (updating) added.Add(timer);
-        else Enqueue(timer);
+        lock (gate)
+        {
+            if (timer.Done || timer.Scheduler is not null) return timer;
+            timer.StartFrame = frame;
+            timer.Scheduler = this;
+            Interlocked.MemoryBarrier();
+            if (timer.Done)
+            {
+                timer.Scheduler = null;
+                return timer;
+            }
+            timer.Order = order++;
+            active.Add(timer);
+            if (updating) added.Add(timer);
+            else EnqueueLocked(timer);
+        }
         return timer;
     }
 
@@ -108,7 +147,7 @@ public sealed class AreaTimers
         Add(new AreaTimer { Interval = Math.Max(1, interval), EndFrame = AreaTimer.Deadline(frame, frames),
             OnTick = onTick, OnEnd = onEnd, Owner = owner, Source = source }, frame);
 
-    void Enqueue(AreaTimer timer)
+    void EnqueueLocked(AreaTimer timer)
     {
         timer.Due = timer.NextDue();
         timer.Queued = true;
@@ -116,13 +155,22 @@ public sealed class AreaTimers
     }
 
     // Later deadlines are reconciled when the old deadline comes up. Earlier ones must move now.
-    internal void BringForward(AreaTimer timer)
+    internal void OnEndFrameChanged(AreaTimer timer)
     {
-        if (queue.Remove(timer, out _, out _)) Enqueue(timer);
+        lock (gate)
+            if (ReferenceEquals(timer.Scheduler, this) && timer.Queued && timer.EndFrame < timer.Due
+                && queue.Remove(timer, out _, out _))
+                EnqueueLocked(timer);
     }
 
     internal void Retire(AreaTimer timer)
     {
+        lock (gate) RetireLocked(timer);
+    }
+
+    void RetireLocked(AreaTimer timer)
+    {
+        if (!ReferenceEquals(timer.Scheduler, this)) return;
         if (timer.Queued) queue.Remove(timer, out _, out _);
         timer.Queued = false;
         timer.Scheduler = null;
@@ -132,34 +180,73 @@ public sealed class AreaTimers
     /// <summary>Runs every timer due at or before <paramref name="frame"/>, in due order (then in the order they were added).</summary>
     public void Update(long frame)
     {
-        if (updating) return;
-        updating = true;
+        lock (gate)
+        {
+            if (updating) return;
+            updating = true;
+        }
         try
         {
-            while (queue.TryPeek(out var timer, out var at) && at.Due <= frame)
+            while (true)
             {
-                queue.Dequeue();
-                timer.Queued = false;
-                if (timer.Owner is { } owner && !entities.Exists(owner)) { Retire(timer); continue; }
-                if (timer.NextDue() != timer.Due) { Enqueue(timer); continue; }
-                if (timer.Due >= timer.EndFrame)
+                AreaTimer timer;
+                Action<AreaTimer>? onEnd = null;
+                Action<AreaTimer>? onTick = null;
+                bool ended = false;
+                lock (gate)
                 {
-                    Retire(timer);
-                    timer.OnEnd?.Invoke(timer);
+                    if (!queue.TryPeek(out timer!, out var at) || at.Due > frame) break;
+                    queue.Dequeue();
+                    timer.Queued = false;
+                    if (timer.Done) { RetireLocked(timer); continue; }
+                    if (timer.Owner is { } owner && !entities.Exists(owner))
+                    {
+                        RetireLocked(timer);
+                        _ = timer.TryComplete();
+                        continue;
+                    }
+                    if (timer.NextDue() != timer.Due) { EnqueueLocked(timer); continue; }
+                    if (timer.Due >= timer.EndFrame)
+                    {
+                        RetireLocked(timer);
+                        onEnd = timer.TryComplete();
+                        ended = true;
+                    }
+                    else
+                    {
+                        timer.Ticked();
+                        onTick = timer.OnTick;
+                    }
+                }
+                if (ended)
+                {
+                    onEnd?.Invoke(timer);
                     continue;
                 }
-                timer.Ticked();
-                try { timer.OnTick?.Invoke(timer); }
-                catch { Retire(timer); throw; }
-                if (!timer.Cancelled) Enqueue(timer);
+                if (onTick is not null)
+                {
+                    try { onTick(timer); }
+                    catch
+                    {
+                        lock (gate) RetireLocked(timer);
+                        throw;
+                    }
+                }
+                lock (gate)
+                {
+                    if (!timer.Done && ReferenceEquals(timer.Scheduler, this)) EnqueueLocked(timer);
+                }
             }
         }
         finally
         {
-            updating = false;
-            foreach (var timer in added)
-                if (!timer.Cancelled) Enqueue(timer);
-            added.Clear();
+            lock (gate)
+            {
+                updating = false;
+                foreach (var timer in added)
+                    if (!timer.Done && ReferenceEquals(timer.Scheduler, this)) EnqueueLocked(timer);
+                added.Clear();
+            }
         }
     }
 
@@ -167,8 +254,11 @@ public sealed class AreaTimers
     public void DropOwner(EntityId owner)
     {
         List<AreaTimer>? dropped = null;
-        foreach (var timer in active)
-            if (timer.Owner == owner) (dropped ??= []).Add(timer);
+        lock (gate)
+        {
+            foreach (var timer in active)
+                if (timer.Owner == owner) (dropped ??= []).Add(timer);
+        }
         if (dropped is not null)
             foreach (var timer in dropped) timer.Cancel();
     }
@@ -177,8 +267,11 @@ public sealed class AreaTimers
     public void Drop(object source)
     {
         List<AreaTimer>? dropped = null;
-        foreach (var timer in active)
-            if (ReferenceEquals(timer.Source, source)) (dropped ??= []).Add(timer);
+        lock (gate)
+        {
+            foreach (var timer in active)
+                if (ReferenceEquals(timer.Source, source)) (dropped ??= []).Add(timer);
+        }
         if (dropped is not null)
             foreach (var timer in dropped) timer.Cancel();
     }
