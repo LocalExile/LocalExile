@@ -51,20 +51,21 @@ public static partial class EffectRules
         Game.EnsureEffectKinds();
         var fast = FastTables.GetValue(snapshot, static s => new(s.Revision, 0, new ItemEffectRules(s.FxRules))).Set;
         var errors = new List<string>();
-        var counted = FxRules.CountedCharges(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"counted {rule}: {why}"));
+        var claimed = new HashSet<string>(fast.ClaimedRuleIds, StringComparer.Ordinal);
+        var counted = FxRules.CountedCharges(snapshot.FxRules, claimed, (rule, why) => errors.Add($"counted {rule}: {why}"), claimed);
         var countedKinds = counted.ToDictionary(c => c.Name, StringComparer.Ordinal);
+        _ = FxRules.Periodics(snapshot.FxRules, claimed, (rule, why) => errors.Add($"periodic {rule}: {why}"), claimed);
         var vocabulary = VocabularyFor(null);
-        foreach (var compiled in FxRules.Compile(snapshot.FxRules, fast.ClaimedRuleIds, vocabulary, (rule, why) => errors.Add($"{rule}: {why}")))
+        foreach (var compiled in FxRules.Compile(snapshot.FxRules, claimed, vocabulary, (rule, why) => errors.Add($"{rule}: {why}")))
         {
             try { _ = Parse(compiled.Stat, compiled.Ord, compiled.Json, countedKinds, vocabulary); }
             catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
             { errors.Add($"{compiled.Rule} ({compiled.Stat}): {e.Message}"); }
         }
-        _ = FxRules.Periodics(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"periodic {rule}: {why}"));
-        _ = FxRules.AreaGrants(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"area {rule}: {why}"));
-        _ = FxRules.MonsterRules(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"monster {rule}: {why}"));
+        _ = FxRules.AreaGrants(snapshot.FxRules, claimed, (rule, why) => errors.Add($"area {rule}: {why}"));
+        _ = FxRules.MonsterRules(snapshot.FxRules, claimed, (rule, why) => errors.Add($"monster {rule}: {why}"));
         var bundleOnly = snapshot.FxRules
-            .Where(r => r.Status != "not built" && !fast.ClaimedRuleIds.Contains(r.Id) && FxRules.IsBundleOnlyRuleRow(r))
+            .Where(r => r.Status != "not built" && !claimed.Contains(r.Id) && FxRules.IsBundleOnlyRuleRow(r))
             .ToList();
         if (bundleOnly.Count > 0)
             _ = FxRules.CompileProjectedMonsterRules(bundleOnly, "validate", (rule, why) => errors.Add($"bundle {rule}: {why}"));

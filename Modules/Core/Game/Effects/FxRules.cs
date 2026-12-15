@@ -20,7 +20,7 @@ public static class FxRules
     {
         ["hit"] = "hit", ["kill"] = "kill", ["kill_after_recovery"] = "kill_after_recovery", ["when_hit"] = "when_hit", ["block"] = "block", ["stun"] = "stun",
         ["skill_use"] = "skill_use", ["active"] = "worn", ["skill_hit"] = "skill_hit", ["flask_use"] = "flask_use",
-        ["inflict"] = "inflict",
+        ["inflict"] = "inflict", ["interval"] = "interval",
         ["area_enter"] = "area_enter", ["area_made"] = "area_made", ["critical"] = "hit", ["custom"] = "custom", ["death"] = "death",
     };
 
@@ -95,8 +95,6 @@ public static class FxRules
         {
             if (row.Status == "not built") continue;
             if (skipIds is not null && skipIds.Contains(row.Id)) continue;
-            // A rule on a timer is not an event rule: the system that keeps the timers reads it (Periodics).
-            if (row.When.Count == 1 && row.When[0].Trigger == "interval") continue;
             // Unconditional active area grants to enemies_area/players_area/area go through AreaGrants.
             if (IsAreaGrantRow(row)) continue;
             // Rules whose giver is a monster (kind "monster", or who "monster") go through MonsterRules.
@@ -174,21 +172,69 @@ public static class FxRules
         return result;
     }
 
+    static bool TryObject(string text, out JsonObject? obj)
+    {
+        try
+        {
+            obj = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject;
+            return obj is not null;
+        }
+        catch (JsonException)
+        {
+            obj = null;
+            return false;
+        }
+    }
+
+    internal static bool IsCountedChargeRow(GameDataStore.FxRuleRow row)
+    {
+        if (row.When.Count != 1 || row.When[0].Trigger != "interval") return false;
+        if (row.Do.Count != 1 || row.Do[0].Action != "charge") return false;
+        return TryObject(row.Do[0].Args, out var args) && args!.ContainsKey("maximum");
+    }
+
+    internal static bool IsLegacyPeriodicChargeRow(GameDataStore.FxRuleRow row)
+    {
+        if (row.When.Count != 1 || row.When[0].Trigger != "interval") return false;
+        if (row.Sources.Count != 1 || row.Sources[0].Kind != "stat") return false;
+        if (row.Do.Count != 1 || row.Do[0].Action != "charge" || row.Do[0].Target != "self") return false;
+        if (!TryObject(row.Do[0].Args, out var doArgs) || doArgs!.ContainsKey("maximum")) return false;
+        if (!string.IsNullOrWhiteSpace(row.Do[0].Timers) && row.Do[0].Timers.Trim() != "[]") return false;
+        if (row.If.Select(r => r.Group).Distinct().Count() > 1) return false;
+        foreach (var (_, name, negate, text) in row.If)
+        {
+            if (!TryObject(text, out var asked)) return false;
+            string? word = asked!["is"] is JsonValue isVal && isVal.TryGetValue<string>(out var s1) ? s1
+                : asked["event"] is JsonValue evVal && evVal.TryGetValue<string>(out var s2) ? s2 : null;
+            bool supported = (name, word, negate) switch
+            {
+                ("recently", "been_hit", _) => true,
+                ("self_state", "stationary", false) => true,
+                ("self_state", "moving", false) => true,
+                ("recently", "detonated_mines", true) => true,
+                ("recently", "lost_charge", true) => true,
+                _ => false,
+            };
+            if (!supported) return false;
+        }
+        return true;
+    }
+
     /// <summary>The "interval" rules of a counted charge: a "charge" action whose type is not an Endurance, Frenzy or
     /// Power Charge and that names the stat of its maximum ({"type":"void","maximum":{"stat":"maximum_void_arrows"}}).
     /// The rule's stat is the period, its "seconds" the scale ({"from":"roll","scale":0.001} for milliseconds).</summary>
     public static List<Game.CountedCharge> CountedCharges(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null) =>
-        CountedCharges(rows, null, refused);
+        CountedCharges(rows, null, refused, null);
 
     public static List<Game.CountedCharge> CountedCharges(IReadOnlyList<GameDataStore.FxRuleRow> rows, IReadOnlySet<string>? skipIds,
-        Action<string, string>? refused = null)
+        Action<string, string>? refused = null, HashSet<string>? claimedIds = null)
     {
         var result = new List<Game.CountedCharge>();
         foreach (var row in rows)
         {
             if (row.Status == "not built" || (skipIds is not null && skipIds.Contains(row.Id))
-                || row.When.Count != 1 || row.When[0].Trigger != "interval") continue;
-            if (row.Do.Count != 1 || row.Do[0].Action != "charge" || !Object(row.Do[0].Args).ContainsKey("maximum")) continue;
+                || !IsCountedChargeRow(row)) continue;
+            claimedIds?.Add(row.Id);
             try
             {
                 var with = Object(row.Do[0].Args);
@@ -218,16 +264,17 @@ public static class FxRules
     /// (ChargeGains.Periodic): the stat, the charge type (null: a random one each), the one condition the timers know,
     /// and the period and count worked out from the stat's value. <paramref name="refused"/> is told each one left out.</summary>
     public static List<ChargeGains.Periodic> Periodics(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null) =>
-        Periodics(rows, null, refused);
+        Periodics(rows, null, refused, null);
 
     public static List<ChargeGains.Periodic> Periodics(IReadOnlyList<GameDataStore.FxRuleRow> rows, IReadOnlySet<string>? skipIds,
-        Action<string, string>? refused = null)
+        Action<string, string>? refused = null, HashSet<string>? claimedIds = null)
     {
         var result = new List<ChargeGains.Periodic>();
         foreach (var row in rows)
         {
             if (row.Status == "not built" || (skipIds is not null && skipIds.Contains(row.Id))
-                || row.When.Count != 1 || row.When[0].Trigger != "interval") continue;
+                || !IsLegacyPeriodicChargeRow(row)) continue;
+            claimedIds?.Add(row.Id);
             try
             {
                 if (row.Sources.Count != 1 || row.Sources[0].Kind != "stat") throw new FormatException("a timed rule is turned on by one stat");
@@ -362,7 +409,8 @@ public static class FxRules
         public static readonly MonsterNumber One = new(1, false, 0, 1, 0, null, null);
     }
 
-    public sealed record MonsterCheck(string Fact, bool Negate, int Group = 0);
+    public sealed record MonsterCheck(string Fact, bool Negate, int Group = 0,
+        string? CountCounter = null, uint CountStatKey = 0, MonsterNumber? CountMin = null, MonsterNumber? CountMax = null);
 
     public sealed record MonsterAction(
         string Action,
@@ -496,7 +544,62 @@ public static class FxRules
                     case "critical": checks.Add(new("critical", neg, grp)); break;
                     case "skill_type": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"skill_type\" needs \"is\""), neg, grp)); break;
                     case "enemy_rarity": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"enemy_rarity\" needs \"is\""), neg, grp)); break;
-                    case "self_state": checks.Add(new("self_" + (with["is"]?.GetValue<string>() ?? throw new FormatException("\"self_state\" needs \"is\"")), neg, grp)); break;
+                    case "self_state":
+                    {
+                        string st = (with["is"]?.GetValue<string>() ?? throw new FormatException("\"self_state\" needs \"is\""))
+                            .Trim().ToLowerInvariant().Replace(' ', '_');
+                        if (!Game.IsValidMonsterSelfState(st))
+                            throw new FormatException($"unmodeled monster \"self_state\" \"{st}\"");
+                        checks.Add(new("self_" + st, neg, grp));
+                        break;
+                    }
+                    case "count":
+                    {
+                        var copy = (JsonObject)with.DeepClone();
+                        string counterName = copy.Remove("counter", out var cNode)
+                            ? "counter:" + (cNode?.GetValue<string>() ?? throw new FormatException("\"count\" needs \"counter\""))
+                            : copy.Remove("of", out var ofNode)
+                                ? (ofNode?.GetValue<string>() ?? throw new FormatException("\"count\" needs \"of\""))
+                                : throw new FormatException("\"count\" needs \"of\"");
+                        string? fromKind = copy.Remove("from", out var fk) ? fk?.GetValue<string>() : null;
+                        if (fromKind == "counter" && !counterName.StartsWith("counter:", StringComparison.Ordinal)
+                            && !counterName.StartsWith("enemy_counter:", StringComparison.Ordinal))
+                            counterName = "counter:" + counterName;
+                        if (counterName.StartsWith("enemy_counter:", StringComparison.Ordinal))
+                            counterName = "counter:" + counterName["enemy_counter:".Length..];
+                        string? countCounter = null;
+                        uint countStatKey = 0;
+                        if (counterName.StartsWith("counter:", StringComparison.Ordinal))
+                            countCounter = counterName[8..];
+                        else
+                        {
+                            string statKeyName = counterName.StartsWith("stat:", StringComparison.Ordinal) ? counterName[5..] : counterName;
+                            if (Program.Stats.Key(statKeyName) is not uint statKey)
+                                throw new FormatException($"monster \"count\" does not know \"{counterName}\"");
+                            countStatKey = statKey;
+                        }
+                        if (copy.ContainsKey("eq") && (copy.ContainsKey("min") || copy.ContainsKey("max") || copy.ContainsKey("at_least") || copy.ContainsKey("at_most")))
+                            throw new FormatException("\"count\" cannot combine \"eq\" with min/max bounds");
+                        if (copy.ContainsKey("min") && copy.ContainsKey("at_least"))
+                            throw new FormatException("\"count\" cannot specify both \"min\" and \"at_least\"");
+                        if (copy.ContainsKey("max") && copy.ContainsKey("at_most"))
+                            throw new FormatException("\"count\" cannot specify both \"max\" and \"at_most\"");
+                        JsonNode? lowNode = null, highNode = null;
+                        foreach (var (k, part) in copy)
+                        {
+                            if (k is "min" or "at_least") lowNode = part;
+                            else if (k is "max" or "at_most") highNode = part;
+                            else if (k == "eq") { lowNode = part; highNode = part; }
+                            else throw new FormatException($"\"count\" takes no \"{k}\"");
+                        }
+                        if (lowNode is null && highNode is null)
+                            throw new FormatException("\"count\" needs \"min\", \"max\", \"eq\", \"at_least\", or \"at_most\"");
+                        MonsterNumber? lowBound = lowNode is not null ? ParseNum(lowNode, MonsterNumber.Zero) : null;
+                        MonsterNumber? highBound = highNode is not null ? ParseNum(highNode, MonsterNumber.Zero) : null;
+                        checks.Add(new("count", neg, grp, CountCounter: countCounter, CountStatKey: countStatKey,
+                            CountMin: lowBound, CountMax: highBound));
+                        break;
+                    }
                     default: throw new FormatException($"monster rule condition \"{cond}\" is not supported yet");
                 }
             }
@@ -549,7 +652,7 @@ public static class FxRules
                             throw new FormatException($"monster action \"ground\" targets self, enemy or ground, not \"{target}\"");
                         string groundKind = (with["kind"] ?? with["ground"])?.GetValue<string>()
                             ?? throw new FormatException("ground needs \"kind\"");
-                        if (groundKind is not ("shocked_ground" or "chilled_ground" or "burning_ground"))
+                        if (groundKind is not ("shocked_ground" or "chilled_ground" or "burning_ground" or "consecrated_ground"))
                             throw new FormatException($"monster ground kind \"{groundKind}\" is not supported yet");
                         actions.Add(new("ground", target, ParseNum(targs["count"], MonsterNumber.One), seconds,
                             ParseNum(with["radius"], new(12, false, 0, 1, 0, null, null)),
@@ -676,14 +779,28 @@ public static class FxRules
         JsonNode? Value(JsonNode? node) => ReadValue(node, vocabulary);
         if (row.When.Count != 1) throw new FormatException(row.When.Count == 0 ? "no trigger" : "several triggers have no code yet");
         var (trigger, whenArgs) = row.When[0];
-        if (!Triggers.TryGetValue(trigger, out string? when)) throw new FormatException($"the trigger \"{trigger}\" has no code yet");
+        bool isRegisteredTrigger = false;
+        if (!Triggers.TryGetValue(trigger, out string? when))
+        {
+            if (vocabulary.Triggers.ContainsKey(trigger))
+            {
+                when = "custom";
+                isRegisteredTrigger = true;
+            }
+            else throw new FormatException($"the trigger \"{trigger}\" has no code yet");
+        }
         var rule = new JsonObject { ["when"] = when };
+        if (isRegisteredTrigger) rule["event_name"] = trigger;
         var args = Object(whenArgs);
         foreach (var (name, value) in args)
             if (name is "who" or "depth") rule[name] = value?.DeepClone();
             else if (trigger == "custom" && name is "name" or "event") rule["event_name"] = value?.DeepClone();
             else if (trigger == "death" && name == "whose") rule["whose"] = (value?.GetValue<string>() ?? "").Replace(' ', '_');
+            else if (trigger == "interval" && name == "seconds")
+                rule["interval"] = Value(value) ?? throw new FormatException("the trigger \"interval\" needs \"seconds\"");
             else throw new FormatException($"the trigger \"{trigger}\" takes no \"{name}\"");
+        if (trigger == "interval" && !rule.ContainsKey("interval"))
+            throw new FormatException("the trigger \"interval\" needs \"seconds\"");
 
         // Conditions: the event's facts (all of one group, or one each of several groups), and the ones worked out
         // once for the actor (a chance, a cooldown, a needed stat, the one skill the rule is for).
@@ -722,7 +839,39 @@ public static class FxRules
                     rule["cooldown"] = Value(with["seconds"]);
                     if (with.ContainsKey("uses")) rule["uses"] = Value(with["uses"]);
                     break;
-                case "source_is": Whole(condition); rule["only"] = Word("name") ?? throw new FormatException("\"source_is\" needs \"name\""); break;
+                case "source_is":
+                {
+                    if (with.Count == 0)
+                        throw new FormatException("\"source_is\" needs at least one property (kind, name, slot, item_class)");
+                    bool singleSkillNameOnly = !negate
+                        && with.Count == 1
+                        && with.ContainsKey("name")
+                        && row.If.Select(c => c.Group).Distinct().Count() <= 1
+                        && row.Sources.Count > 0
+                        && row.Sources.All(s => s.Kind == "skill");
+                    if (singleSkillNameOnly)
+                    {
+                        Whole(condition);
+                        rule["only"] = Word("name") ?? throw new FormatException("\"source_is\" needs \"name\"");
+                        break;
+                    }
+                    var parts = new List<string>(with.Count);
+                    foreach (var (prop, node) in with)
+                    {
+                        string canon = prop == "item_class" ? "class" : prop;
+                        if (canon is not ("kind" or "name" or "slot" or "class"))
+                            throw new FormatException($"\"source_is\" takes no \"{prop}\"");
+                        string val = (node?.GetValue<string>() ?? throw new FormatException($"\"source_is\" property \"{prop}\" needs a value")).Trim();
+                        if (val.Length == 0 || val.Contains(';') || val.Contains('='))
+                            throw new FormatException($"\"source_is\" property \"{prop}\" has an invalid value \"{val}\"");
+                        parts.Add($"{canon}={val}");
+                    }
+                    string spec = string.Join(';', parts);
+                    if (!Game.IsValidSourceSpec(spec))
+                        throw new FormatException($"\"source_is\" specification \"{spec}\" is invalid");
+                    Add(facts, group, Fact($"source_is:{spec}"));
+                    break;
+                }
                 // The carrier must stand: a flask's event rule ("During Effect, ... when you Block") only while it runs.
                 case "carrier_active": Whole(condition); rule["standing"] = true; break;
                 case "stat_at_least":
@@ -745,7 +894,7 @@ public static class FxRules
                     needs.Add(need);
                     break;
                 }
-                case "critical" or "has_mark" or "suppressed" or "low_life" or "full_life" or "was_not_chilled_before":
+                case "critical" or "has_mark" or "suppressed" or "low_life" or "full_life" or "was_not_chilled_before" or "all_equipped_elder":
                     Add(facts, group, Fact(condition));
                     break;
                 case "uses":
@@ -756,14 +905,49 @@ public static class FxRules
                     Add(facts, group, Fact("area_is:" + (Word("kind") ?? Word("is") ?? throw new FormatException("\"area_is\" needs \"kind\"")).Replace(' ', '_')));
                     break;
                 case "during_flask":
-                    Add(facts, group, Fact("during_flask:" + (Word("which") ?? Word("is") ?? "any").Replace(' ', '_')));
+                {
+                    string rawWhich = (Word("which") ?? Word("is") ?? Word("base") ?? Word("flask") ?? "any").Trim();
+                    string normWhich = rawWhich.Equals("this one", StringComparison.OrdinalIgnoreCase)
+                        || rawWhich.Equals("this_one", StringComparison.OrdinalIgnoreCase) ? "this_one"
+                        : rawWhich.ToLowerInvariant() is "any" or "utility" or "life" or "mana" or "hybrid" ? rawWhich.ToLowerInvariant()
+                        : rawWhich;
+                    Add(facts, group, Fact("during_flask:" + normWhich));
                     break;
+                }
                 case "has_buff":
                     Add(facts, group, Fact("has_buff:" + (Word("buff") ?? Word("is") ?? throw new FormatException("\"has_buff\" needs \"buff\""))));
                     break;
                 case "worn_slot":
-                    Add(facts, group, Fact("worn_slot:" + (Word("slot") ?? Word("is") ?? throw new FormatException("\"worn_slot\" needs \"slot\"")).Replace(' ', '_')));
+                {
+                    if (with.Count == 0)
+                        throw new FormatException("\"worn_slot\" needs a \"slot\", \"class\"/\"item_class\", or weapon/armour \"type\"");
+                    string spec;
+                    if (with.Count == 1 && (with.ContainsKey("slot") || with.ContainsKey("is")))
+                    {
+                        spec = (Word("slot") ?? Word("is") ?? throw new FormatException("\"worn_slot\" needs \"slot\"")).Trim().ToLowerInvariant().Replace(' ', '_');
+                    }
+                    else
+                    {
+                        var parts = new List<string>(with.Count);
+                        foreach (var (prop, node) in with)
+                        {
+                            string canon = prop switch
+                            {
+                                "slot" or "is" => "slot",
+                                "class" or "item_class" => "class",
+                                "type" or "weapon_type" or "armour_type" or "armor_type" => "type",
+                                _ => throw new FormatException($"\"worn_slot\" takes no \"{prop}\""),
+                            };
+                            string val = (node?.GetValue<string>() ?? throw new FormatException($"\"worn_slot\" property \"{prop}\" needs a value")).Trim();
+                            if (val.Length == 0 || val.Contains(';') || val.Contains('='))
+                                throw new FormatException($"\"worn_slot\" property \"{prop}\" has an invalid value \"{val}\"");
+                            parts.Add($"{canon}={val}");
+                        }
+                        spec = string.Join(';', parts);
+                    }
+                    Add(facts, group, Fact("worn_slot:" + spec));
                     break;
+                }
                 case "enemy_state_at_death":
                     Add(facts, group, Fact(Word("is") ?? throw new FormatException("\"enemy_state_at_death\" needs \"is\"")));
                     break;
@@ -803,21 +987,51 @@ public static class FxRules
                 // its death), or any count ({"of":"stat:strength","at_least":200}, {"of":"equipped_magic","at_least":5}).
                 case "enemy_poison_count" or "enemy_poison_count_at_death" or "count":
                 {
+                    string? explicitCounter = with.Remove("counter", out var explicitCounterNode) ? explicitCounterNode?.GetValue<string>() : null;
+                    string? fromKind = with.Remove("from", out var fromNode) ? fromNode?.GetValue<string>() : null;
                     JsonNode? ofNode = null;
-                    if (condition == "count" && !with.Remove("of", out ofNode)) throw new FormatException("\"count\" needs \"of\"");
-                    var check = new JsonObject { ["fact"] = ofNode is null ? "poisons" : CounterName(ofNode.GetValue<string>(), vocabulary) };
+                    if (condition == "count" && explicitCounter is null && !with.Remove("of", out ofNode))
+                        throw new FormatException("\"count\" needs \"of\" or \"counter\"");
+                    string factName;
+                    if (ofNode is null && explicitCounter is null)
+                        factName = "poisons";
+                    else
+                    {
+                        string raw = explicitCounter ?? ofNode!.GetValue<string>();
+                        if (explicitCounter is not null || fromKind == "counter")
+                            factName = raw.StartsWith("counter:", StringComparison.Ordinal) || raw.StartsWith("enemy_counter:", StringComparison.Ordinal)
+                                ? CounterName(raw, vocabulary)
+                                : CounterName("counter:" + raw, vocabulary);
+                        else
+                            factName = CounterName(raw, vocabulary);
+                    }
+                    var check = new JsonObject { ["fact"] = factName };
                     if (negate) check["not"] = true;
+                    if (with.ContainsKey("eq") && (with.ContainsKey("min") || with.ContainsKey("max") || with.ContainsKey("at_least") || with.ContainsKey("at_most")))
+                        throw new FormatException($"\"{condition}\" cannot combine \"eq\" with min/max bounds");
+                    if (with.ContainsKey("min") && with.ContainsKey("at_least"))
+                        throw new FormatException($"\"{condition}\" cannot specify both \"min\" and \"at_least\"");
+                    if (with.ContainsKey("max") && with.ContainsKey("at_most"))
+                        throw new FormatException($"\"{condition}\" cannot specify both \"max\" and \"at_most\"");
                     foreach (var (name, part) in with)
-                        if (name is "at_least" or "at_most") check[name] = Value(part);
+                    {
+                        if (name is "at_least" or "min") check["at_least"] = Value(part);
+                        else if (name is "at_most" or "max") check["at_most"] = Value(part);
+                        else if (name == "eq") { check["at_least"] = Value(part); check["at_most"] = Value(part); }
                         else throw new FormatException($"\"{condition}\" takes no \"{name}\"");
-                    if (check.Count == (negate ? 2 : 1)) throw new FormatException($"\"{condition}\" needs \"at_least\" or \"at_most\"");
+                    }
+                    if (!check.ContainsKey("at_least") && !check.ContainsKey("at_most"))
+                        throw new FormatException($"\"{condition}\" needs \"min\", \"max\", \"eq\", \"at_least\", or \"at_most\"");
                     Add(facts, group, check);
                     break;
                 }
                 // What the hit inflicted (the "inflict" trigger): {"is":"ignite"}, "knockback" ...
                 case "inflicted": Add(facts, group, Fact(Word("is") ?? throw new FormatException("\"inflicted\" needs \"is\""))); break;
-                case "enemy_rarity" or "skill_type" or "flask_kind":
+                case "enemy_rarity" or "skill_type":
                     Add(facts, group, Fact(Word("is") ?? throw new FormatException($"\"{condition}\" needs \"is\"")));
+                    break;
+                case "flask_kind":
+                    Add(facts, group, Fact((Word("is") ?? Word("kind") ?? throw new FormatException("\"flask_kind\" needs \"is\"")).Trim().ToLowerInvariant()));
                     break;
                 case "enemy_state":
                 {
@@ -829,8 +1043,14 @@ public static class FxRules
                     Add(facts, group, Fact("deals_" + (Word("is") ?? throw new FormatException("\"damage_type\" needs \"is\""))));
                     break;
                 case "self_state":
-                    Add(facts, group, Fact("self_" + (Word("is") ?? throw new FormatException("\"self_state\" needs \"is\""))));
+                {
+                    string st = (Word("is") ?? throw new FormatException("\"self_state\" needs \"is\""))
+                        .Trim().ToLowerInvariant().Replace(' ', '_');
+                    if (!Game.IsValidSelfState(st))
+                        throw new FormatException($"unmodeled \"self_state\" \"{st}\"");
+                    Add(facts, group, Fact("self_" + st));
                     break;
+                }
                 case "weapon":
                     Add(facts, group, Fact(Word("is") switch
                     {

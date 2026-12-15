@@ -164,7 +164,8 @@ public static partial class Game
                 EffectRules.Run(player, used);
                 GameEvents.RaiseCombat(player, used);
             }
-            if (EffectRules.HasCarrierRules(player, ItemCarrier)) MarkPlayerStats(player, PlayerStatStep.Sources);
+            if (EffectRules.HasCarrierRules(player, ItemCarrier) || EffectRules.HasDuringFlaskWornRules(player))
+                MarkPlayerStats(player, PlayerStatStep.Sources);
             MakeFlaskGroundsLocked(player, local, seconds, now, character);
             TryGrantAlchemistsGenius(player);
             state.StatRevision++;
@@ -487,7 +488,8 @@ public static partial class Game
             EndUtilityFlaskLocked(player, state, effect, now,
                 dead ? "death" : disabled ? "utility flasks are disabled" : triggered ? "its time is up" : "the flask left its cell", triggered);
         }
-        if (ended.Count > 0 && EffectRules.HasCarrierRules(player, ItemCarrier)) MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (ended.Count > 0 && (EffectRules.HasCarrierRules(player, ItemCarrier) || EffectRules.HasDuringFlaskWornRules(player)))
+            MarkPlayerStats(player, PlayerStatStep.Sources);
         state.StatRevision++;
     }
 
@@ -563,6 +565,8 @@ public static partial class Game
             protectMagic ? effect => !IsProtectedMagicUtilityEffect(effect, bar!, catalog!) : _ => true,
             () => RecomputePoolsAndSpeed(player), out _);
         foreach (var effect in ended) EndUtilityFlaskLocked(player, state, effect, now, reason, triggered: true);
+        if (ended.Count > 0 && (EffectRules.HasCarrierRules(player, ItemCarrier) || EffectRules.HasDuringFlaskWornRules(player)))
+            MarkPlayerStats(player, PlayerStatStep.Sources);
         if (recoveryChanged || ended.Count > 0) state.StatRevision++;
     }
 
@@ -582,6 +586,8 @@ public static partial class Game
         var state = Automation(player);
         foreach (var effect in ended) EndUtilityFlaskLocked(player, state, effect, now,
             effect.Ends > now ? "Ward broke" : "its time is up", triggered: true);
+        if (EffectRules.HasCarrierRules(player, ItemCarrier) || EffectRules.HasDuringFlaskWornRules(player))
+            MarkPlayerStats(player, PlayerStatStep.Sources);
         state.StatRevision++;
     }
 

@@ -90,6 +90,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Atlas passive gold respec (C→S 0x3f gold flag and 0x40 Refund All via Kirac's Atlas Respecialisation), preset
   renaming (C→S 0x2a7 / S→C 0x3c), free resets (0x3d bit 0 / C→S 0x41) and 0x129 → 0x91/0x12a replies are wired.
   Scrying Orbs carry their source map into the Atlas. Applying one changes the destination map’s divination-card pool. An Orb of Scouring clears the link.
+  Scrying Orbs drop only from the final map boss on completing a Tier 14+ normal map with Altered Prophecy
+  allocated (4%, none in Ruthless); they are not global drops.
   Incremental Voidstone deltas (0x1a5),
   Primordial Altar HUD ruleset 99 (0x1f/0x2c9), and 0x18/0x1d5 Atlas notifications are wired (live check pending).
   Map device activations forward eligible primordial boss options (C→S 0xd8 index) to `map_atlas_primordial_boss_influence`
@@ -421,7 +423,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   spawning packs and bosses (K'Tash, Ghorr, Beidat) and shutting down further portals once a boss spawns.
   Tainted currency drops, all five Beyond scarabs (Resurgence, Invasion, Haemophilia, Corruption, base), Atlas passives
   (Endless Tide, Demonic Power map-instance boss buffs, faction notables, Torn Veil, Fiendish Opulence) and Idols read from
-  `Game.MapModsOf`.
+  `Game.MapModsOf`. Beyond never activates in Map Device recipe boss arenas such as the Hive Colony.
   Not yet: specialised Beyond boss spell kits and Ghorr's Debilitate on hit.
 
 - Ventor's Strongbox in the Gambling District now shows its native unique model, price and remaining reopens.
@@ -533,14 +535,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Blight: pump, lanes, Fast-Forward (`0x0264`), the 20 s build countdown (`0x0163` Generic mission timer; estimated for
   3.29.3d), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
-  towers, themed waves/bosses, the pump's loot explosion (lane monsters' drops burst from it on win or loss; the bank
-  survives a module reload in the instance snapshot and is lost on Gateway restart),
+  towers, themed waves/bosses, the pump's loot explosion (lane monsters' drops, summons included, burst stacked from it
+  on win or loss; the bank survives a module reload in the instance snapshot and is lost on Gateway restart),
   Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives, a Blighted map without a
   layout is given one when put in the map device or when its window opens,
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
   chests, Cassia anointing, and Oil Extractor; HUD live check pending).
-  Towers resolve lane counters, timed control and shocked ground; Cassia's Pride distinguishes damage sources.
+  Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
+  Cassia's Pride distinguishes damage sources.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.

@@ -192,6 +192,11 @@ public static partial class Game
     /// removal uses; <paramref name="seconds"/> of protection after it, 0 for none.</summary>
     public static void RemoveByRuleLocked(Player player, string what, double seconds, double now)
     {
+        if (what == "random_ailment")
+        {
+            RemoveRandomAilmentLocked(player, now);
+            return;
+        }
         bool all = what == "ailments", elemental = all || what == "elemental";
         if (all || what == "bleeding") player.IncomingAilments.RemoveOrProtectBleeding(now, seconds);
         if (all || what == "poison") player.IncomingAilments.RemoveOrProtectPoison(now, seconds);
