@@ -604,7 +604,7 @@ public static partial class Game
             auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: EquipmentSlotIds(equipment, out var handIds),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
-            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
+            StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
@@ -2046,10 +2046,11 @@ public static partial class Game
         int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
     {
         internal int QuantityRevision { get; init; }
+        internal long ChargeEffectsRevision { get; init; }
         internal bool WeaponsDisabled { get; init; }
         internal (uint Main, uint Off) HandIds { get; init; }
         public bool Matches(StatSourcesKey o) =>
-            WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision &&
+            WeaponsDisabled == o.WeaponsDisabled && QuantityRevision == o.QuantityRevision && ChargeEffectsRevision == o.ChargeEffectsRevision &&
             ClassRow == o.ClassRow && God == o.God && Level == o.Level && TattooRevision == o.TattooRevision
             && WorldRevision == o.WorldRevision && FxOverlayRevision == o.FxOverlayRevision
             && StatConditionsRevision == o.StatConditionsRevision
@@ -2080,6 +2081,7 @@ public static partial class Game
             : TattooRevision != o.TattooRevision ? "tattoos"
             : WorldRevision != o.WorldRevision ? "world data"
             : QuantityRevision != o.QuantityRevision ? "fx quantities"
+            : ChargeEffectsRevision != o.ChargeEffectsRevision ? "charge effects"
             : FxOverlayRevision != o.FxOverlayRevision ? "fx overlays"
             : StatConditionsRevision != o.StatConditionsRevision ? "stat conditions"
             : !ReferenceEquals(Catalog, o.Catalog) ? "item catalogue"
@@ -2358,7 +2360,11 @@ public static partial class Game
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
         if (rageSpeed != 0 || rageArmour != 0)
         {
+            // These sources are without auras, flasks and buffs, so the mana regeneration read from them is too low: the
+            // bar keeps the rate of its last full read while mana-based Rage regeneration is still present.
             var rageInputs = RageStats.Inputs(player, key => sources.GetValueOrDefault(key));
+            if (sources.GetValueOrDefault(Stat.Regenerate1RagePerXManaRegeneration) > 0)
+                rageInputs = rageInputs with { NonDelayingRegenerationPerMinute = player.Rage.NonDelayingRegenerationPerMinute };
             int effectiveRage = player.Rage.Read(ProjectileWorldTime(player), rageInputs).Effective;
             if (rageSpeed != 0)
                 bonus = bonus with { MovementVelocityPct = ActorScale.Saturate(

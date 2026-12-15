@@ -4,7 +4,8 @@ using GameServer.Storage;
 /// <summary>
 /// Data-driven mod rules loader: lets any mod (including pure data-only mods with zero C#) ship
 /// <c>fx_rules.json</c> (or <c>fx_rules/*.json</c>) defining custom <c>fx_rules</c>, <c>disable_rules</c>,
-/// <c>reads_as</c>, <c>effect_skills</c>, <c>effect_buffs</c>, and <c>fx_quantities</c> entries.
+/// <c>reads_as</c>, <c>effect_skills</c>, <c>effect_buffs</c>, <c>fx_quantities</c>, <c>fx_skill_stats</c>,
+/// and <c>modifiers</c> (<c>fx_modifiers</c>) entries.
 /// </summary>
 public static class ModFxData
 {
@@ -127,7 +128,8 @@ public static class ModFxData
         LoadJson(owner, File.ReadAllText(path), ownHandle);
 
     /// <summary>Loads data-driven fx rules, disabled rule ids, <c>reads_as</c>, <c>effect_skills</c>,
-    /// <c>effect_buffs</c>, <c>fx_quantities</c>, and supporting fx tables from JSON text. Disposing the returned handle removes every registered entry.</summary>
+    /// <c>effect_buffs</c>, <c>fx_quantities</c>, supporting fx tables, and <c>modifiers</c> rows from JSON text.
+    /// Disposing the returned handle removes every registered entry.</summary>
     public static IDisposable LoadJson(string owner, string json, bool ownHandle = true) =>
         LoadJson(owner, null, json, ownHandle);
 
@@ -149,6 +151,7 @@ public static class ModFxData
         List<(string Family, string Stat)>? auraEffects = null;
         List<GameDataStore.FxPerAttributeRow>? perAttribute = null;
         List<GameDataStore.FxSkillStatRow>? skillStats = null;
+        List<GameDataStore.FxModifierEntry>? modifiers = null;
 
         if (root.TryGetProperty("rules", out var rulesEl) && rulesEl.ValueKind == JsonValueKind.Array && rulesEl.GetArrayLength() > 0)
         {
@@ -349,6 +352,17 @@ public static class ModFxData
                 { Console.WriteLine($"[rules] mod '{owner}' skipped invalid fx_skill_stats entry: {ex.Message}"); }
             }
 
+        if (root.TryGetProperty("modifiers", out var modEl) && modEl.ValueKind == JsonValueKind.Array && modEl.GetArrayLength() > 0)
+            foreach (var m in modEl.EnumerateArray())
+            {
+                try
+                {
+                    (modifiers ??= []).Add(ParseModifier(m));
+                }
+                catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or ArgumentException)
+                { Console.WriteLine($"[rules] mod '{owner}' skipped invalid modifiers entry: {ex.Message}"); }
+            }
+
         int rulesCount = rules?.Count ?? 0;
         int disabledCount = disableRules?.Count ?? 0;
         int readsAsCount = readsAs?.Count ?? 0;
@@ -360,15 +374,17 @@ public static class ModFxData
         int auraEffectsCount = auraEffects?.Count ?? 0;
         int perAttrCount = perAttribute?.Count ?? 0;
         int skillStatsCount = skillStats?.Count ?? 0;
+        int modifiersCount = modifiers?.Count ?? 0;
 
         if (rulesCount == 0 && disabledCount == 0 && readsAsCount == 0 && effectSkillsCount == 0 && effectBuffsCount == 0
             && quantitiesCount == 0 && aliasesCount == 0 && itemLocalCount == 0 && auraEffectsCount == 0
-            && perAttrCount == 0 && skillStatsCount == 0)
+            && perAttrCount == 0 && skillStatsCount == 0 && modifiersCount == 0)
             return NoopDisposable.Instance;
 
         IDisposable? overlay = null;
         IDisposable? quantitiesHandle = null;
         IDisposable? tablesOverlay = null;
+        IDisposable? modifiersOverlay = null;
         if (rulesCount > 0 || disabledCount > 0 || readsAsCount > 0 || effectSkillsCount > 0 || effectBuffsCount > 0)
             overlay = EffectRules.ApplyOverlay(owner, rules ?? [], disableRules ?? [], register: null, rankOverride: rankOverride,
                 readsAs: readsAs, effectSkills: effectSkills, effectBuffs: effectBuffs);
@@ -380,9 +396,12 @@ public static class ModFxData
                 tablesOverlay = GameData.AddFxTableOverlay(
                     owner, aliases, perAttribute, itemLocal, auraEffects,
                     areaMonsterStats: null, areaPlayerStats: null, skillStats, ownHandle: false);
+            if (modifiersCount > 0)
+                modifiersOverlay = GameData.AddFxModifiers(owner, modifiers!, ownHandle: false);
         }
         catch
         {
+            modifiersOverlay?.Dispose();
             tablesOverlay?.Dispose();
             quantitiesHandle?.Dispose();
             overlay?.Dispose();
@@ -393,13 +412,14 @@ public static class ModFxData
             $"{readsAsCount} reads_as, {effectSkillsCount} effect_skill(s), {effectBuffsCount} effect_buff(s), " +
             $"{quantitiesCount} fx_quantit{(quantitiesCount == 1 ? "y" : "ies")}, {aliasesCount} alias(es), " +
             $"{itemLocalCount} item_local, {auraEffectsCount} aura_effect(s), {perAttrCount} per_attribute, " +
-            $"{skillStatsCount} skill_stat(s)");
+            $"{skillStatsCount} skill_stat(s), {modifiersCount} modifier(s)");
 
-        int handleCount = (overlay is not null ? 1 : 0) + (quantitiesHandle is not null ? 1 : 0) + (tablesOverlay is not null ? 1 : 0);
+        int handleCount = (overlay is not null ? 1 : 0) + (quantitiesHandle is not null ? 1 : 0)
+            + (tablesOverlay is not null ? 1 : 0) + (modifiersOverlay is not null ? 1 : 0);
         IDisposable result;
         if (handleCount == 1)
         {
-            result = overlay ?? quantitiesHandle ?? tablesOverlay!;
+            result = overlay ?? quantitiesHandle ?? tablesOverlay ?? modifiersOverlay!;
         }
         else
         {
@@ -407,11 +427,54 @@ public static class ModFxData
             if (overlay is not null) activeHandles.Add(overlay);
             if (quantitiesHandle is not null) activeHandles.Add(quantitiesHandle);
             if (tablesOverlay is not null) activeHandles.Add(tablesOverlay);
+            if (modifiersOverlay is not null) activeHandles.Add(modifiersOverlay);
             result = new CompositeDisposable(activeHandles);
         }
         if (ownHandle && !string.IsNullOrWhiteSpace(owner))
             GameEventOwners.Own(owner, result);
         return result;
+    }
+
+    static GameDataStore.FxModifierEntry ParseModifier(JsonElement el)
+    {
+        if (el.ValueKind != JsonValueKind.Object)
+            throw new FormatException("modifiers entry must be a JSON object");
+        string stat = RequiredString(el, "stat");
+        int ord = el.TryGetProperty("ord", out var oEl) && oEl.ValueKind != JsonValueKind.Null ? oEl.GetInt32() : 0;
+        if (ord < 0) throw new FormatException($"modifiers {stat}: ord must be >= 0");
+        string? OptionalString(string name)
+        {
+            if (!el.TryGetProperty(name, out var prop) || prop.ValueKind == JsonValueKind.Null) return null;
+            if (prop.ValueKind != JsonValueKind.String) throw new FormatException($"modifiers {stat}: '{name}' must be a string");
+            return prop.GetString() is { Length: > 0 } v ? v : null;
+        }
+        string? quantity = OptionalString("quantity");
+        string how = OptionalString("how") ?? "flat";
+        if (how is not ("flat" or "increased" or "more" or "override" or "minimum" or "maximum" or "flag"))
+            throw new FormatException($"modifiers {stat}: invalid how '{how}'");
+        double scale = el.TryGetProperty("scale", out var sEl) && sEl.ValueKind != JsonValueKind.Null ? sEl.GetDouble() : 1.0;
+        if (!double.IsFinite(scale))
+            throw new FormatException($"modifiers {stat}: scale must be finite");
+        string conditions = el.TryGetProperty("conditions", out var cEl) && cEl.ValueKind != JsonValueKind.Null
+            ? AsRawJson(cEl, "[]") : "[]";
+        using (var condDoc = JsonDocument.Parse(conditions))
+        {
+            if (condDoc.RootElement.ValueKind != JsonValueKind.Array)
+                throw new FormatException($"modifiers {stat}: conditions must be a JSON array");
+        }
+        string target = OptionalString("target") ?? "self";
+        if (target is not ("self" or "enemies_area" or "players_area"))
+            throw new FormatException($"modifiers {stat}: unsupported target '{target}'");
+        string? countsAs = OptionalString("counts_as");
+        string? per = el.TryGetProperty("per", out var pEl) && pEl.ValueKind != JsonValueKind.Null
+            ? AsRawJson(pEl, "{}") : null;
+        if (per is not null)
+        {
+            using var perDoc = JsonDocument.Parse(per);
+            if (perDoc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new FormatException($"modifiers {stat}: per must be a JSON object");
+        }
+        return new(stat, ord, quantity, how, scale, conditions, target, countsAs, per);
     }
 
     static EffectRules.NewRule ParseRule(string owner, JsonElement el)

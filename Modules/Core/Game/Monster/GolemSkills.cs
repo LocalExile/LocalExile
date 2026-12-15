@@ -356,10 +356,14 @@ public static partial class Game
                 + 4 * endurance;
             values[Stat.AdditionalElementalDamageReductionPct] = values.GetValueOrDefault(Stat.AdditionalElementalDamageReductionPct)
                 + 4 * endurance;
-            if (golem.Own.Count > 0 && ChargeEffects.HasAny(golem.Own, ChargeScaling.RuleStats))
-                foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Own, key),
-                    t => charges.Held(t), _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
-                    AddStat(stat, value);
+            if (golem.Own.Count > 0)
+            {
+                using var leagueScope = new GameEvents.ItemLeagueScope(player);
+                if (ChargeEffects.HasAny(golem.Own, ChargeScaling.RuleStats))
+                    foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Own, key),
+                        t => charges.Held(t), _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
+                        AddStat(stat, value);
+            }
         }
         if (golem.Definition.Kind == "AnimatedGuardian")
         {

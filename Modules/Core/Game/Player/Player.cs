@@ -2123,8 +2123,10 @@ public static partial class Game
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
                         ? ComputeFortifyExpireLifeRecovery(perLost, expiredFortification) : 0;
-                    double regeneration = suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
+                    double regenerated = lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
                         + (fortificationLife + wardBreakLife + preventedLife + timedRegenLife) * lifeRegenFactor;
+                    RageFromLifeRegenerationLocked(player, RecoveryStat, regenerated + siphon.Life);
+                    double regeneration = suppressLifeRegen ? 0 : regenerated;
                     if (regeneration > 0 && !vaalPact && !zealotsOath)
                         RegenerateBloodBarrier(player, regeneration, RecoveryStat);
                     double nonFlaskLife = regeneration + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + masteryRecovery;
