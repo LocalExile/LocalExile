@@ -3417,7 +3417,7 @@ public sealed partial class MercenaryModule
 
         if (comp.ShieldPool.Current > 0 && !bypassEnergyShield)
         {
-            remaining = comp.ShieldPool.Damage(remaining, bypass: false, now);
+            remaining = comp.ShieldPool.Damage(remaining, bypassEnergyShield, now);
             comp.LastSentEs = comp.ShieldPool.Current;
             player.Area.Life.Set(comp.EntityId, AreaLife.EnergyShieldPool, comp.ShieldPool.Current);
         }

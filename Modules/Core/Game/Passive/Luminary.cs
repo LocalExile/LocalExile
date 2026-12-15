@@ -589,8 +589,9 @@ public static partial class Game
                 && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
             if (comp.ApplyTypedDamageLocked is { } applyTyped)
             {
-                if (nonChaosDamage > 0) applyTyped(player, nonChaosDamage, false, now);
-                if (chaosDamage > 0 && !m.Dead && m.Life > 0) applyTyped(player, chaosDamage, chaosBypasses, now);
+                bool bypass = !blocked && m.Effects[Stat.DamageFromHitsAlwaysAndOnlyBypassesEnergyShieldWhenNotBlocked] != 0;
+                if (nonChaosDamage > 0) applyTyped(player, nonChaosDamage, bypass, now);
+                if (chaosDamage > 0 && !m.Dead && m.Life > 0) applyTyped(player, chaosDamage, bypass || chaosBypasses, now);
             }
             else if (comp.ApplyDamageLocked is { } apply)
                 apply(player, finalDamage, now);
