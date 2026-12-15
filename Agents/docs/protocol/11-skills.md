@@ -3405,6 +3405,10 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   both without releasing reservation, and `/auras off <name|effectId|all>` turns them off. Blood and Sand changes melee
   area damage and area; Flesh and Stone uses the gem's distance-dependent more physical hit damage and less incoming hit
   damage.
+  Each skill has its own buff rows: Blood and Sand `blood_stance`/`sand_stance` (1308/1309), Flesh and Stone
+  `blood_armour`/`sand_armour` (1325/1326, Flesh/Stone). With one row for both, the client drew the two skills as one
+  Blood Stance with 2 stacks. The `BloodSandArmour` backend reads its `Buff+0x80` list unchecked and crashes the client
+  without one (`BuffRows.DefaultList`: the ring's MiscAnimated row, its radius, and a nonzero word that hides it).
 - **Hexes and marks** (`MonsterCurses`) have their limits and combat effects; curse reflection and special payloads
   are partial.
 - **Soul Eater** (`SoulEater.cs`): `gain_soul_eater_during_flask_effect` with any flask effect (a utility flask's

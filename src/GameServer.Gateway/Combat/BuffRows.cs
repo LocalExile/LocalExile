@@ -31,6 +31,9 @@ public static class BuffRows
     static readonly uint[] ChronomancerDefaults = [42u, 100u];
     static readonly uint[] PenanceChargeDefaults = [20u];
     static readonly uint[] WintertideIntensityDefaults = [0u, 1u];
+    // MiscAnimated BloodSandArmourBloodRing / BloodSandArmourSandRing, no radius, ring hidden.
+    static readonly uint[] BloodArmourDefaults = [3078u, 0u, 1u];
+    static readonly uint[] SandArmourDefaults = [3079u, 0u, 1u];
 
     /// <summary>The minimum trailing <c>0x01c1</c> list words (<c>Buff+0x80</c>) that the client's native buff backend
     /// reads without a length check, or null when the row's backend accepts an empty list. Prevents client access
@@ -66,6 +69,10 @@ public static class BuffRows
             "PenanceBrandCharge" => PenanceChargeDefaults,
             // LegionRewardDisplay (0x1417c5d00): 5 entries read unchecked.
             "LegionRewardDisplay" => FiveZeros,
+            // BloodSandArmour (Flesh and Stone's blood_armour / sand_armour; 3.29.3d constructor 0x14179bcf0):
+            // Buff+0x80[2] read unchecked (access violation at 0x14179bd31 with no list); nonzero skips the ring,
+            // else [0] is the ring's MiscAnimated row and [1] its radius against the row's base size.
+            "BloodSandArmour" => info.Id == "sand_armour" ? SandArmourDefaults : BloodArmourDefaults,
             _ => info.Id switch
             {
                 // WinterBrandIntensity (3.29.3d 0x141631f40): [stages, maxStages] read unchecked.

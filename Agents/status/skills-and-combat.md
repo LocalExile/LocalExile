@@ -274,6 +274,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Maven conversion belts resolve on the server (offline verified; live client check pending).
 - Frost Shield and Sigil of Power run staged areas. Docs: [11](../docs/protocol/11-skills.md).
 - Supreme Ego changes the caster's aura reservation, effect and recipients. Docs: [11](../docs/protocol/11-skills.md).
+- Blood and Sand and Flesh and Stone show their own stance buffs; Flesh and Stone's ring is not drawn.
+  Docs: [11](../docs/protocol/11-skills.md).
 - Native keystone damage shifts, charge replacement and Ward rules have server consumers.
 - Hostile ground debuffs shift damage over time before the destination resistance. Elemental ground uses the ordinary
   Energy Shield and Mana-before-Life rules, including Eldritch Battery, Divine Flesh and Lightning-specific mana
