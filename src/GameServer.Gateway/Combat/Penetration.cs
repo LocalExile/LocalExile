@@ -91,8 +91,11 @@ public static class Penetration
             return !Quantities.HasOverrides ? code
                 : (int)Math.Clamp(Quantities.Of("penetration_target_total", code, TargetTotalInputs, [blockedFlag, general, attackOnly, withWep, localPen, extra]), int.MinValue, int.MaxValue);
         }
+        long firePerDex = Get(Stat.PenetratePctFireResistancePer100Dexterity);
+        long fireBonus = firePerDex == 0 ? 0 : Math.Max(0, stats.GetValueOrDefault(Stat.Dexterity)) / 100 * firePerDex;
         int Element(int element) => ResolveTarget(elementalBlocked ? 1 : 0, General(element), AttackOnly(element),
-            WithWeapon(element), Local(ElementStats[element].Local), Local(Stat.LocalElementalPenetrationPct));
+            WithWeapon(element), Local(ElementStats[element].Local),
+            Local(Stat.LocalElementalPenetrationPct) + (element == 0 ? fireBonus : 0));
         int blocked = elementalBlocked ? 1 : 0;
         return new PerType(
             Element(0), Element(1), Element(2),

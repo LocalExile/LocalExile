@@ -1532,6 +1532,14 @@ public static partial class Game
         if (gem.Stats.Count > 0 && ExpandSkillChargeStats(player, caster, gem.Stats) is { Count: > 0 } expanded)
             foreach (var (stat, bonus) in expanded)
                 stats[stat] = ActorScale.Saturate((long)stats.GetValueOrDefault(stat) + bonus);
+        int per450 = gem.Stats.GetValueOrDefault(ArmourAttackDamage.Per450Armour);
+        int per700 = gem.Stats.GetValueOrDefault(Stat.AttackDamagePlusPctPer700PhysicalDamageReductionRating);
+        if (per450 != 0 || per700 != 0)
+        {
+            int armour = Math.Max(0, caster.GetValueOrDefault(Stat.PhysicalDamageReductionRating));
+            stats[Stat.AttackDamagePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackDamagePlusPct)
+                + armour / 450 * (long)per450 + armour / 700 * (long)per700);
+        }
         if (gem.Stats.GetValueOrDefault(Stat.DamagePlusPctPer100msDuration) is int perStep and not 0)
         {
             double seconds = IsVoltaxicBurst(skills.EffectId(gem.Effect))

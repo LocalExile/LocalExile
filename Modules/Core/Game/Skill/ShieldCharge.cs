@@ -353,17 +353,25 @@ public static partial class Game
         var skills = SkillsFor(player);
         if (!skills.IsAttack(gem.Effect) || !skills.RequiresShield(gem.Effect) || skills.EffectId(gem.Effect) == "Eviscerate"
             || ActiveShieldDefences(player) is not { } shield) return null;
-        int Own(uint k) => gem.Stats.GetValueOrDefault(k);
+        int attackMs = skills.AttackTimeMs(gem.Effect, gem.Level);
+        var weapon = WeaponFor(player);
+        return ShieldAttackProfile(gem.Stats, shield, attackMs > 0 ? attackMs : weapon.AttackMs, weapon.Range);
+    }
+
+    static SkillCatalog.Unarmed ShieldAttackProfile(IReadOnlyDictionary<uint, int> stats, ShieldDefences shield,
+        int attackMs, int range)
+    {
+        int Own(uint k) => stats.GetValueOrDefault(k);
         long per15Armour = (long)(shield.Armour / 15);
-        long per15Combined = (long)((shield.Armour + shield.Evasion) / 15);
+        long per15Combined = Own(Stat.CannotAddPhysicalDamagePerArmourAndEvasionRating) != 0
+            ? 0 : (long)((shield.Armour + shield.Evasion) / 15);
         int min = ActorScale.Saturate(Own(Stat.OffHandLocalMinimumAddedPhysicalDamage)
             + per15Combined * Own(Stat.OffHandMinimumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating)
             + per15Armour * Own(Stat.OffHandMinimumAddedPhysicalDamagePer15ShieldArmour));
         int max = ActorScale.Saturate(Own(Stat.OffHandLocalMaximumAddedPhysicalDamage)
             + per15Combined * Own(Stat.OffHandMaximumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating)
             + per15Armour * Own(Stat.OffHandMaximumAddedPhysicalDamagePer15ShieldArmour));
-        int attackMs = skills.AttackTimeMs(gem.Effect, gem.Level);
-        var weapon = new SkillCatalog.Unarmed(attackMs > 0 ? attackMs : WeaponFor(player).AttackMs, min, Math.Max(min, max), WeaponFor(player).Range);
+        var weapon = new SkillCatalog.Unarmed(attackMs, min, Math.Max(min, max), range);
         int per15Evasion = (int)(shield.Evasion / 15);
         int coldMin = Own(Stat.OffHandLocalMinimumAddedColdDamage)
             + per15Evasion * Own(Stat.OffHandMinimumAddedColdDamagePer15ShieldEvasion);
@@ -373,11 +381,15 @@ public static partial class Game
             + per15Armour * Own(Stat.OffHandMinimumAddedFireDamagePer15ShieldArmour));
         int fireMax = ActorScale.Saturate(Own(Stat.OffHandLocalMaximumAddedFireDamage)
             + per15Armour * Own(Stat.OffHandMaximumAddedFireDamagePer15ShieldArmour));
-        return coldMax <= 0 && fireMax <= 0 ? weapon : weapon with
+        long per15Shield = shield.EnergyShield / 15;
+        int lightningMin = ActorScale.Saturate(per15Shield * Own(Stat.OffHandMinimumAddedLightningDamagePer15EnergyShieldOnShield));
+        int lightningMax = ActorScale.Saturate(per15Shield * Own(Stat.OffHandMaximumAddedLightningDamagePer15EnergyShieldOnShield));
+        return coldMax <= 0 && fireMax <= 0 && lightningMax <= 0 ? weapon : weapon with
         {
             LocalDamage = DamagePacket.Of(DamageType.Physical, min, Math.Max(min, max))
                 .Add(DamageType.Cold, new(coldMin, Math.Max(coldMin, coldMax)))
-                .Add(DamageType.Fire, new(fireMin, Math.Max(fireMin, fireMax))),
+                .Add(DamageType.Fire, new(fireMin, Math.Max(fireMin, fireMax)))
+                .Add(DamageType.Lightning, new(lightningMin, Math.Max(lightningMin, lightningMax))),
         };
     }
 

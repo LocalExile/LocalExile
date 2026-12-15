@@ -266,6 +266,14 @@ public static partial class Game
         }
         var blindedProfile = additionalIncreased != 0 ? Profile(exertedIncreased + additionalIncreased) : null;
         var pen = Penetration.Of(playerStats, Stats, attack: !state.Spell, skillStats, local);
+        if (state.EffectId == ManabondEffect && player.Pools.Mana > 0 && (ulong)player.PlayerMana * 2 <= player.Pools.Mana
+            && playerStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0
+            && skillStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0)
+            pen = pen with
+            {
+                Lightning = ActorScale.Saturate((long)pen.Lightning
+                    + skillStats.GetValueOrDefault(global::Stat.LightningPenetrationPctWhileOnLowMana)),
+            };
         if (!state.Spell && state.EffectId == "FrostBlades"
             && playerStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0
             && skillStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0)
