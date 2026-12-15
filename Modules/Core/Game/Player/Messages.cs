@@ -15,6 +15,20 @@ public static partial class Game
     // The most a hold on the server has been seen to outlast the client's is 33 ms.
     const double HoldEndGraceSeconds = .06;
     public const double WeaponSwapCooldownSeconds = 0.25;
+    const ushort DefaultDetonateMinesAction = 0xc429 & 0x3fff;
+    static async Task UseDefaultMineDetonation(Player player, (int X, int Y) aim)
+    {
+        int epoch = player.ProjectileEpoch;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!player.ProjectileActive(epoch) || player.PlayerLife == 0 || player.Paused || InTown(player)
+                || !player.Connection.PlayerSent || player.PendingTransfer is not null || !CanDetonateMines(player))
+                return;
+            DetonateMinesLocked(player, AreaTime(player), aim);
+        }
+        await EndGracePeriod(player, action: true);
+    }
+
 
     // Predictive sends held Move updates from the old camera until it applies Frostblink (0x1ce).
     // That landing cancels the walk locally. Only consume the next matching update in the landing
@@ -728,7 +742,9 @@ public static partial class Game
             {
                 var (x, y, skill) = InstanceProtocol.ReadUseInstantSkillAtLocation(bytes);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0190 instant skill 0x{skill:x4} at ({x}, {y})");
-                if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkillAtLocation(player, skill, (x, y));
+                if (skill == DefaultDetonateMinesAction)
+                    await UseDefaultMineDetonation(player, ((int)x, (int)y));
+                else if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkillAtLocation(player, skill, (x, y));
             }
             else if (id == InstanceProtocol.UseInstantSkillId)
             {
@@ -737,7 +753,9 @@ public static partial class Game
                 var (target, skill) = InstanceProtocol.ReadUseInstantSkill(bytes);
                 var spot = player.Walk.Position(AreaTime(player));
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0191 instant skill 0x{skill:x4} on 0x{target:x} at ({spot.X}, {spot.Y})");
-                if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkill(player, skill, target, spot);
+                if (skill == DefaultDetonateMinesAction)
+                    await UseDefaultMineDetonation(player, spot);
+                else if (SkillsFor(player).IsGemSkill(skill)) _ = UseInstantSkill(player, skill, target, spot);
             }
             else if (id == InstanceTransfer.UseSkillOnObjectId)
             {
