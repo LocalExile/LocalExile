@@ -83,7 +83,7 @@ public static partial class Game
     {
         uint? meleeKey = (RampageSession.Source), killKey = (RampageSession.KillSource);
         int Get(uint key) => playerStats is not null ? playerStats.GetValueOrDefault(key) : PlayerStat(player, key);
-        return (meleeKey is uint m2 && Get(m2) != 0, killKey is uint k2 && Get(k2) != 0
+        return (meleeKey is uint m2 && Get(m2) != 0, DancingDervishManifested(player) || killKey is uint k2 && Get(k2) != 0
             || MapModsOf(player)?.Get(Stat.MapPlayersGainRampageStacks) > 0);
     }
 

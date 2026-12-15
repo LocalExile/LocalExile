@@ -106,6 +106,9 @@ public static partial class Game
         int Get(uint key) => GolemStat(ability.Stats, key);
         int basis = 60 + Get(Stat.ActiveSkillBaseRadiusPlus);
         int radius = Math.Max(0, basis + basis * Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100);
+        if (ability.Effect == 5906)
+            radius = (int)Math.Round(radius * SkillArea.RadiusMultiplier(
+                GolemStat(fighter.Own, Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal)));
         var aura = family is not null ? NativeSpectreAura(player, ability, family, radius)
             : NativeMinionAura("LightningGolemWrath", 676, radius,
                 [(Stat.AttackMinimumAddedLightningDamage, Get(Stat.AttackMinimumAddedLightningDamage)),
@@ -114,7 +117,8 @@ public static partial class Game
                  (Stat.SpellMaximumAddedLightningDamage, Get(Stat.SpellMaximumAddedLightningDamage))]);
         var state = NativeMinionAuraStates.GetOrCreateValue(fighter);
         state.Auras = [aura];
-        state.Until = ability.Effect == 5906 ? now + Get(Stat.BaseSkillEffectDuration) / 1000.0 : double.PositiveInfinity;
+        state.Until = ability.Effect == 5906 ? now + SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration),
+            _ => 0, key => Get(key) + GolemStat(fighter.Own, key), DurationKinds(player, ability.Effect)) : double.PositiveInfinity;
         if (ability.Effect == 5906) fighter.WrathUntil = state.Until;
         if (player.Minions.All.FirstOrDefault(minion => minion.Id == fighter.Id) is { } source)
             SyncNativeMinionAuras(player, source, now);

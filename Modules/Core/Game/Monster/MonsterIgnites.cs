@@ -375,7 +375,8 @@ public static partial class Game
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         if (!target.Ignites.TryApply(settings, critical, now,
                 ActorScale.Saturate((long)e[Stat.AvoidIgnitePct] + e[Stat.BaseAvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct]),
-                e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
+                e[Stat.BaseImmuneToIgnite] != 0 || e[Stat.ImmuneToIgnite] != 0
+                    || e[Stat.CannotBeIgnited] != 0 || e[Stat.BaseCannotBeIgnited] != 0, player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
         player.Area.ActiveIgniteMonsters.Add(id);
