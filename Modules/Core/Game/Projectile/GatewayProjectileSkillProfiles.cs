@@ -464,7 +464,7 @@ public static class GatewayProjectileSkillProfiles
             Pierce = parent.Pierce, Fork = parent.Fork, Chain = parent.Chain, Split = 0,
             ForkExtraProjectileChancePercent = parent.ForkExtraProjectileChancePercent,
             CannotPierce = parent.CannotPierce, CannotFork = parent.CannotFork, CannotChain = parent.CannotChain,
-            CannotSplit = true,
+            CannotSplit = parent.CannotSplit,
             Returns = false, ReturnChancePercent = 0, ReturnRolls = null, CannotReturn = true,
             EndEmission = null, TravelEmission = null, Pulse = null,
             EndArea = null, EndAreaReasons = null, EndAreaOnReturnTurnaround = false, ContactArea = null,
