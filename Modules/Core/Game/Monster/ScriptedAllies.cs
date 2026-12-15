@@ -40,7 +40,7 @@ public static partial class Game
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), target)) return false;
         if (projectile && MonsterAvoidsProjectile(target, random)) return false;
         if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
-            EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now),
+            UnderBlind(player, targetId, EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now)),
             source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
         blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
