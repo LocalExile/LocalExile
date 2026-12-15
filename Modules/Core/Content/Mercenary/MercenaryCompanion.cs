@@ -1344,7 +1344,11 @@ public sealed partial class MercenaryModule
             // 1. Expire self-buffs, ally target buffs (Prismplate, etc.) & guard shield
             if (ExpireCompanionSelfBuffsLocked(player, comp, now)) auraRefreshKey = comp.Mercenary.Key;
             ExpireCompanionAllyBuffsLocked(player, comp, now, ref allyStatRefresh);
-
+            if (player.Companion is { } activeCompanion && activeCompanion.EntityId == comp.EntityId)
+            {
+                ExpireCompanionChargesLocked(player.Area, activeCompanion, now);
+                LeaveCompanionBootGroundLocked(player, activeCompanion, now);
+            }
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
             bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
@@ -1369,8 +1373,6 @@ public sealed partial class MercenaryModule
             if (now - comp.LastAuraSync >= 0.25)
             {
                 comp.LastAuraSync = now;
-                if (player.Companion is { } currentCompanion && currentCompanion.EntityId == comp.EntityId)
-                    global::Game.ExpireCompanionChargesLocked(player.Area, currentCompanion, now);
                 if (SyncReceivedAurasLocked(player, comp)) auraRefreshKey = comp.Mercenary.Key;
             }
             bool grace = InGracePeriod(player);

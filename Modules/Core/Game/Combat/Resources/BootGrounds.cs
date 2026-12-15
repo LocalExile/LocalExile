@@ -107,20 +107,55 @@ public static partial class Game
         foreach (var (duration, kind, name) in BootGroundKinds)
         {
             int ms = Read(duration);
-            if (ms <= 0 || GroundKindOf(name) is not { ArtCells: > 0 } ground) continue;
+            if (ms <= 0) continue;
             var ailment = kind is AlternateKind alternate ? AlternateAilmentOf(alternate) : null;
             if (ailment is { } source ? CannotInflictAlternate(source, Read)
                 : MonsterElementalAilments.CannotInflict("shock", Read)) continue;
-            double seconds = ms / 1000d;
             double effect = ailment is null ? 1 : Math.Max(0, 1 + Read(ailment.VirtualEffect) / 100d);
-            uint id = player.TakeObjectId();
-            BootGrounds.GetValue(player.Area, _ => []).Add(new(id, player.Id, ailment, at, ground.ArtCells,
-                now + seconds, effect, ailment is null ? stats : null));
-            var art = new GroundEffectObject(at.X, at.Y, ground.ArtRow, ground.Art, (float)seconds) { Team = 0 };
-            player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
-                art.Blob()), null, WorldId: id, CreatesObject: true));
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
+            AddBootGroundLocked(player, player.Id, at, now, name, ms, ailment, effect, stats);
         }
+    }
+
+    static readonly RuleTable<ActiveCompanion, BootTrail> CompanionBootTrails = new();
+
+    public static void LeaveCompanionBootGroundLocked(Player player, ActiveCompanion companion, double now)
+    {
+        var monster = companion.Monster;
+        const uint duration = Stat.WakeOfDestructionGroundLightningDurationMs;
+        if (!monster.Walk.Moving(now) || monster.Effects[duration] <= 0)
+        {
+            CompanionBootTrails.Remove(companion);
+            return;
+        }
+        var trail = CompanionBootTrails.GetValue(companion, _ => new());
+        var at = monster.Walk.Position(now);
+        int teleports = monster.Walk.ObserveTravel(now).Teleports;
+        if (trail.Last is null || trail.Epoch != teleports)
+        {
+            trail.Epoch = teleports;
+            trail.Last = at;
+            return;
+        }
+        if (now < trail.Next || at == trail.Last) return;
+        trail.Last = at;
+        trail.Next = now + .25;
+        var stats = monster.Effects.Stats;
+        if (!MonsterElementalAilments.CannotInflict("shock", stats.GetValueOrDefault))
+            AddBootGroundLocked(player, companion.EntityId, at, now, "Lightning", monster.Effects[duration], null, 1, stats);
+    }
+
+    static void AddBootGroundLocked(Player player, uint source, (int X, int Y) at, double now, string name,
+        int ms, AlternateAilment? ailment, double effect, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (GroundKindOf(name) is not { ArtCells: > 0 } ground) return;
+        double seconds = ms / 1000d;
+        uint id = player.TakeObjectId();
+        BootGrounds.GetValue(player.Area, _ => []).Add(new(id, source, ailment, at, ground.ArtCells,
+            now + seconds, effect, ailment is null ? stats : null));
+        var art = new GroundEffectObject(at.X, at.Y, ground.ArtRow, ground.Art, (float)seconds) { Team = 0 };
+        player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+            art.Blob()), null, WorldId: id, CreatesObject: true));
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
     }
 
     static void TickBootGroundsLocked(Player player, double now)
