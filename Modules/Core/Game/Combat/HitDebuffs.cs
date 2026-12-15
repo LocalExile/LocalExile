@@ -317,7 +317,7 @@ public static partial class Game
     /// critical strike, one roll for their sum.</summary>
     public static bool BlindRoll(Func<uint, int> get, bool spell, bool critical, Random random) =>
         RandomRolls.Chance(ActorScale.Saturate((long)get(Stat.GlobalChanceToBlindOnHitPct)
-            + (spell ? 0 : (long)get(Stat.AttacksChanceToBlindOnHitPct) + get(Stat.LocalChanceToBlindOnHitPct))
+            + (spell ? get(Stat.SpellsChanceToBlindOnHitPct) : (long)get(Stat.AttacksChanceToBlindOnHitPct) + get(Stat.LocalChanceToBlindOnHitPct))
             + (critical ? get(Stat.PctChanceToBlindOnCriticalStrike) : 0)), 100, random);
 
     /// <summary>A Blind's duration: 4 s base (poedb Blind), with blind_duration_+%.</summary>

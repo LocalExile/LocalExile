@@ -1105,10 +1105,15 @@ public static partial class Game
                 if (player.RuleAilments.RemoveActive((int)ailment.Kind, now))
                     MarkPlayerAlternateAilmentStats(player, ailment.Kind);
         }
-        if (owned && (!spell && playerStats.GetValueOrDefault(Stat.AttacksCorrosionOnHitPct) > 0
-            || critical && playerStats.GetValueOrDefault(Stat.InflictMalignantMadnessOnCriticalStrikePct) > 0))
-            UniqueEffectsOnHit(player, m, playerStats, !spell && (defaultWeaponAttack
-                || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)), critical, now, random);
+        if (owned)
+        {
+            uint corrosion = spell ? Stat.SpellsCorrosionOnHitPct : Stat.AttacksCorrosionOnHitPct;
+            int chance = secondaryHit ? 0 : ActorScale.Saturate((long)Player(corrosion) + Skill(corrosion));
+            if (chance > 0 && !spell && !defaultWeaponAttack && (sourceEffect < 0 || !SkillsFor(player).IsAttack(sourceEffect)))
+                chance = 0;
+            if (chance > 0 || critical && Player(Stat.InflictMalignantMadnessOnCriticalStrikePct) > 0)
+                UniqueEffectsOnHit(player, m, playerStats, chance, critical, now, random);
+        }
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
         if (playerHit)
         {
@@ -1218,9 +1223,11 @@ public static partial class Game
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable
             && RandomRolls.Chance(ActorScale.Saturate(chanceToTaunt), 100, random))
             ApplyPlayerTauntLocked(player, m, now, TauntSeconds(Attacker));
-        int chaosEffect = spell && (sourceEffect >= 0 || sourceSkill != 0)
+        int fullWitherSeconds = !secondaryHit && playerAilmentOwned
+            ? ActorScale.Saturate((long)Player(Stat.ApplyMaximumWitherForXsOnChaosSkillHit) + Skill(Stat.ApplyMaximumWitherForXsOnChaosSkillHit)) : 0;
+        int chaosEffect = (spell || fullWitherSeconds > 0) && (sourceEffect >= 0 || sourceSkill != 0)
             ? (sourceEffect >= 0 ? sourceEffect : SupportedSkill(player, sourceSkill).Effect) : -1;
-        bool chaosSpell = chaosEffect >= 0 && SkillsFor(player).HasType(chaosEffect, "Chaos");
+        bool chaosSkill = chaosEffect >= 0 && SkillsFor(player).HasType(chaosEffect, "Chaos");
         int ContactStat(uint name)
         {
             int value = Player(name) + Skill(name);
@@ -1228,7 +1235,7 @@ public static partial class Game
                 ? ActorScale.Saturate((long)value + BurningAshChance(player, playerStats, now)) : value;
         }
         HitDebuffsOnHitLocked(m, ContactStat, spell, critical, now, random,
-            targetWasFullLife: false, minionAttack: false, chaosSpell: chaosSpell);
+            targetWasFullLife: false, minionAttack: false, chaosSpell: spell && chaosSkill);
         // Retaliation Mastery: "Retaliation Skills Debilitate Enemies for 3 seconds on Hit".
         if (Player(Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and int debilitateMs && (ownHit ?? playerHit)
             && m is { Hostile: true, Invulnerable: false } && (sourceEffect >= 0 || sourceSkill != 0)
@@ -1265,7 +1272,11 @@ public static partial class Game
             + (preCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? witherAgainstCursed : 0)
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
         uint? witherSource = owned ? player.Id : null;
-        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned, reflectTo: owned ? player : null);
+        if (chaosSkill && fullWitherSeconds > 0)
+            ApplyWitherStacksLocked(m, WitheredMaxStacks, WitherDurationSeconds(fullWitherSeconds, WitherStat),
+                WitherStat, now, witherSource, AreaRng(player), playerAilmentOwned, owned ? player : null);
+        else
+            WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned, reflectTo: owned ? player : null);
         if (playerHit) CorruptingFeverOnHitLocked(player, targetId, m, playerStats, now, random);
         int poisonStacksBefore = m.Poisons.Stacks(now);
         if (!spell && (ownHit ?? playerHit) && sourceEffect >= 0 && poisonStacksBefore > 0
