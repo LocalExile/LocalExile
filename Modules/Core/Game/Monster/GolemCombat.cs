@@ -1170,10 +1170,8 @@ public static partial class Game
         var penetration = profile?.Penetration ?? default;
         if (now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
             penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
-        if (target.HasCurses && target.Curses.HasActive(now)
-            && GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) is int cursedPen and not 0)
-            penetration = new(penetration.Fire + cursedPen, penetration.Cold + cursedPen, penetration.Lightning + cursedPen,
-                penetration.Chaos, penetration.ColdVsChilled);
+        penetration = MinionCursedEnemyPenetration(penetration, target, now,
+            GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
         var mitigated = rolled.Select((type, range) =>
         {
             if (range.IsZero || target.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(target, random)) return default;

@@ -347,6 +347,7 @@ public static partial class Game
             var packet = DamagePacket.Of(blast.Type, amount, amount);
             var ownerStats = PlayerStatValues(player);
             bool coldOnly = ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
+            int cursedPenetration = ownerStats.GetValueOrDefault(Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies);
             var rng = AreaRng(player);
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
@@ -354,7 +355,8 @@ public static partial class Game
                 int physical = PoachersAddedPhysical(m, now).Roll(rng);
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
                 if (coldOnly) contact = ColdOnlyMinionHit(contact);
-                var resisted = MitigateMonsterHit(m, contact, now);
+                var penetration = MinionCursedEnemyPenetration(default, m, now, cursedPenetration);
+                var resisted = MitigateMonsterHit(m, contact, now, penetration);
                 int damage = MonsterTakesMitigated(m, resisted, spell: false, now);
                 var cull = MinionIgniteKillRule(ownerStats, m, now);
                 int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, damage);

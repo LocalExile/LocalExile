@@ -24,6 +24,11 @@ public static partial class Game
             ? hit.Scale(scaling.HitMore) : hit;
     }
 
+    static Penetration.PerType MinionCursedEnemyPenetration(Penetration.PerType penetration, SpawnedMonster target,
+        double now, int extra) => extra != 0 && target.HasCurses && target.Curses.HasActive(now)
+        ? new(penetration.Fire + extra, penetration.Cold + extra, penetration.Lightning + extra,
+            penetration.Chaos, penetration.ColdVsChilled) : penetration;
+
     static void MinionExposureOnHitLocked(IReadOnlyDictionary<uint, int> skillStats, SpawnedMonster target,
         DamagePacket mitigated, double now, Random random)
     {
