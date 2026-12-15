@@ -328,6 +328,8 @@ public static partial class Game
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
         double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
+        int fireIncrease = effects[Stat.FireDamageTakenPlusPct];
+        double fireTaken = fireIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + fireIncrease);
         int physicalIncrease = effects[Stat.PhysicalDamageTakenPlusPct];
         double physicalTaken = physicalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + physicalIncrease);
         int prevented = 0;
@@ -395,7 +397,7 @@ public static partial class Game
                 value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
             if (type == DamageType.Fire)
                 value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, attack: false, key => effects[key]), 0, int.MaxValue);
-            value = (int)Math.Round(value * (type == DamageType.Physical ? physicalTaken : generalTaken) * taken
+            value = (int)Math.Round(value * (type == DamageType.Physical ? physicalTaken : type == DamageType.Fire ? fireTaken : generalTaken) * taken
                 * GolemMeatShieldDamageFactor(g)
                 * GolemSaneDamageFactor(effects, type)
                 * soulDamageTaken
