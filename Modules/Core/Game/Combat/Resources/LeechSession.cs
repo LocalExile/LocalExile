@@ -39,6 +39,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     /// <summary>When running Life leech was last removed because Life became full (Leech Mastery's "Leech was removed
     /// by Filling Unreserved Life").</summary>
     public double LifeRemovedByFillingAt { get; private set; } = double.NegativeInfinity;
+    internal Action<double, int, int>? LifeRemovedByFilling;
+    int adrenalineOnFill, onslaughtOnFill;
 
     /// <summary>Leeching of a resource started or stopped (the stats that read it follow).</summary>
     public Action? Changed;
@@ -109,6 +111,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         keepEnergyShield = get(Stat.EnergyShieldLeechDoesNotStopOnFullEnergyShield) != 0;
         keepAttackEnergyShield = get(Stat.EnergyShieldLeechFromAttacksDoesNotStopOnFullEnergyShield) != 0;
         recoverLife = get(Stat.CannotRecoverLife) == 0;
+        adrenalineOnFill = get(Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct);
+        onslaughtOnFill = get(Stat.ChanceToGainOnslaughtFor4SecondsOnLeechRemovedByFillingUnreservedLifePct);
         recoverEnergyShield = get(Stat.CannotRecoverEnergyShield) == 0 && get(Stat.NoEnergyShieldRecovery) == 0;
         recoverMana = get(Stat.CannotLeechOrRegenerateMana) == 0 && get(Stat.NoManaRecovery) == 0;
         vaalPact = get(Stat.KeystoneVaalPact) != 0;
@@ -286,8 +290,15 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         if (mana) ManaInstantCarry = 0;
         if (life && !keepLife && !lifeRecoveryRedirected)
         {
-            if (Life.Active(now)) LifeRemovedByFillingAt = now;
+            bool removed = Life.Active(now);
             Life.Clear(now);
+            if (removed)
+            {
+                LifeRemovedByFillingAt = now;
+                // The gain can itself trim leech. Clear the instances before dispatching it.
+                if (adrenalineOnFill > 0 || onslaughtOnFill > 0)
+                    LifeRemovedByFilling?.Invoke(now, adrenalineOnFill, onslaughtOnFill);
+            }
         }
         if (mana) Mana.Clear(now);
         if (shield && !keepEnergyShield)

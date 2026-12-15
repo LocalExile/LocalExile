@@ -8,7 +8,24 @@ public static partial class Game
 {
     public static readonly Store<Player, LeechSession> LeechSessions = new();
     public static LeechSession LeechOf(Player player) =>
-        LeechSessions.GetValue(player, owner => new(owner.UtilityFlaskEffects));
+        LeechSessions.GetValue(player, owner => new(owner.UtilityFlaskEffects)
+        {
+            LifeRemovedByFilling = (now, adrenaline, onslaught) => OnLeechFilledLocked(owner, now, adrenaline, onslaught),
+        });
+
+    static void OnLeechFilledLocked(Player player, double now, int adrenaline, int onslaught)
+    {
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        if (onslaught > 0 && RandomRolls.Chance(onslaught, 100, AreaRng(player))
+            && KillOnslaughtOf(player).Gain(now, 4))
+            MarkPlayerStats(player, PlayerStatStep.Onslaught);
+        if (adrenaline > 0 && RandomRolls.Chance(adrenaline, 100, AreaRng(player))
+            && player.WardBreak.GrantAdrenaline(now, 2000, Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct))
+        {
+            ApplyOnGainAdrenalineEffectsLocked(player, now, PlayerStatValues(player));
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+    }
 
     // Invisible BuffDefinitions rows for the leech overlay on the life, mana and energy-shield orbs.
     const ushort LifeLeechBuffRow = 39, ManaLeechBuffRow = 38, EnergyShieldLeechBuffRow = 40;
