@@ -575,7 +575,7 @@ public static partial class Game
         if (!MonsterElementalAilments.AnySpreadAdded && !player.Area.HasProliferatedAilments) return;
         List<(SpawnedMonster M, (int X, int Y) At, MonsterElementalAilments.Effect Ailment)>? sources = null;
         foreach (var m in player.Area.Monsters.Values)
-            if (!m.Ailments.Idle)
+            if (!m.Ailments.Idle && !(m.Dead && (m.CorpseConsumed || m.Ailments.Shattered)))
                 foreach (var ailment in m.Ailments.Spreading(now))
                     (sources ??= []).Add((m, m.Walk.Position(now), ailment));
         if (sources is null && !player.Area.HasProliferatedAilments) return;
