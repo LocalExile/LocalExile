@@ -435,7 +435,7 @@ public static partial class Game
             if (random.Next(100) >= DamageModel.AccuracyHitChance(defences.Evasion, accuracy)) return false;
         }
         double sigil = decoy ? SigilEnemyDamageFactor(player, attacker, now) : 1;
-        var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+        var rolled = MonsterModHit(attacker, MonsterTemporaryHit(attacker, attack, random).Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
             out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack));
         double incoming = multiplier * SappedDamageFactor(attacker, now);
