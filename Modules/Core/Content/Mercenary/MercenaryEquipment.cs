@@ -581,6 +581,11 @@ public static class MercenaryEquipment
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging)
     {
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
+        var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
+        if (Array.FindIndex(equipment, slot => slot.Item1 is PlayerInventories.Ring1 or PlayerInventories.Ring2
+            && ItemModStats.LocalValue(slot.i.Item, Program.Items.Mods, Stat.LocalRingDisableOtherRing) != 0) is >= 0 and var exclusive)
+            equipment = equipment.Where((slot, index) => index == exclusive
+                || slot.Item1 is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)).ToArray();
         var equipped = equipment.Select(slot => slot.i.Item).Concat(RingReflections(equipment, _ => true, Program.Items.Mods)).ToArray();
         var rings = ConditionalRings(equipment);
         var modStats = ItemModStats.Sum(equipped, Program.Items.Mods,
@@ -625,11 +630,10 @@ public static class MercenaryEquipment
                 isBow, isWand, IsMelee: !isBow && !isWand, isTwoHand) { LocalStats = local };
         }
 
-        foreach (var invItem in items)
+        foreach (var (equipRow, invItem) in equipment)
         {
             var item = invItem.Item;
             if (Program.Items.ByHash(item.TypeHash) is not { } bt) continue;
-            byte? equipRow = PlayerInventories.MercenarySlotAtX(invItem.X)?.EquipmentRow;
 
             if (equipRow == PlayerInventories.Weapon1)
             {
