@@ -293,6 +293,8 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `SkillCatalog.RegisterMonsterClips(id, variety, key, clips)` | the clips `SkillCatalog` times one animation key by (a clip a client mod appended to a stock rig); latest wins |
 | `GameEventOwners.Own(id, disposable)` | anything else the owner wants released when it unloads |
 | `GameEventOwners.RegisterLeagueModOverride(modId, pred)` / `RegisterLeagueModOverride(owner, modId, pred)` | conditionally activates a listed `LeagueModRank` mod outside its own league (`(league, player, request) => bool`); with `owner`, auto-released when `owner` unloads |
+| `EffectRules.RegisterTrigger(owner, name, onTrigger)` | registers a scoped custom `fx_rules` trigger name and/or attaches an owner-scoped callback to a custom or built-in trigger (`area_enter`, `interval`, `hit`, …) with league/player filtering, zero-alloc `.Any` guard, and table revision invalidation on unload |
+| `EffectRules.RegisterCondition(owner, name, check)`, `RegisterValue`, `RegisterAction`, `RegisterCounter`, `RegisterCounterFamily`, `RuleCounterValue` | owner-scoped `IDisposable` rule extensibility hooks and counter accessors (`counter:<name>` / `RuleCounterValue`) for mods and `ModFxData` overlays; automatically released and invalidated on unload |
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
 
 A client mod (LocalExile-ClientExtender) can append rows to the client's tables. Its merge writes them to

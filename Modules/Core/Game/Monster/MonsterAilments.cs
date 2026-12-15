@@ -838,7 +838,10 @@ public static partial class Game
         long lightningVsChilled = Effect(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies);
         int stormrider = owned && m.Hostile && player.PlayerLife > 0
             ? playerStats.GetValueOrDefault(Stat.ChanceToGrantPowerChargeOnShockingChilledEnemyPct) : 0;
-        bool chilledBeforeHit = (blindChilled > 0 || lightningVsChilled != 0 || stormrider > 0) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+        bool needPreChill = blindChilled > 0 || lightningVsChilled != 0 || stormrider > 0
+            || HitListened(player) || (EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict))
+            || GameEvents.Combat.Any;
+        bool chilledBeforeHit = needPreChill && m.Ailments.Magnitude(Kind.Chill, now) > 0;
         if (!chilledBeforeHit) lightningVsChilled = 0;
         long coldVsShocked = Effect(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies);
         if (coldVsShocked != 0 && m.Ailments.Magnitude(Kind.Shock, now) <= 0) coldVsShocked = 0;
@@ -849,7 +852,7 @@ public static partial class Game
             + Skill(Stat.WitheredOnHitChancePctVsCursedEnemies));
         bool preCursed = m.HasCurses && m.Curses.HasActive(now);
         HitLandedLocked(player, m, critical, spell, skill, who ?? (playerHit ? CombatActors.Self : CombatActors.Trap), sourceSkill, now,
-            mitigated, playerStats, targetId);
+            mitigated, playerStats, targetId, wasNotChilledBefore: !chilledBeforeHit);
         long sapChilling = (long)Player(Stat.ChanceToSapPctVsEnemiesInChillingAreas)
             + Skill(Stat.ChanceToSapPctVsEnemiesInChillingAreas);
         long coldSnapSap = (long)Player(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas)
@@ -962,7 +965,7 @@ public static partial class Game
             if (inflictRules || GameEvents.Combat.Any)
             {
                 var knockbackEvent = new ChargeEvent.Inflict("knockback", Melee: !spell && !projectileDamage, Spell: spell)
-                { Monster = m, MonsterId = targetId, Depth = TriggerDepth };
+                { Monster = m, MonsterId = targetId, Depth = TriggerDepth, WasNotChilledBefore = !chilledBeforeHit };
                 if (inflictRules) EffectRules.Run(player, knockbackEvent);
                 GameEvents.RaiseCombat(player, knockbackEvent);
             }
@@ -1153,7 +1156,7 @@ public static partial class Game
         {
             froze |= effect.Kind == Kind.Freeze;
             if (playerAilmentOwned) InflictedLocked(player, m, effect, countAsInflicted: true, playerStats: playerStats,
-                recoverOnNewChill: owned);
+                recoverOnNewChill: owned, wasNotChilledBefore: !chilledBeforeHit);
             if ((ownHit ?? playerHit) && effect.Kind == Kind.Chill && Player(Stat.ChillsFromYourHitsCauseShattering) != 0)
                 m.MarkSource(player.Id, "shatter_from_hit_chill", effect.Until);
             if (playerHit && effect.Kind == Kind.Freeze)

@@ -411,7 +411,9 @@ public static partial class Game
         if (playerIgnite)
             target.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         if (controlledBlaze is not null) ControlledBlazeIgnitesLocked(player, controlledBlaze, now, record: true);
-        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds);
+        bool notChilledBefore = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
+        InflictedLocked(player, target, AilmentType.Ignite, now + settings.Seconds, countAsInflicted: true,
+            playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)
         {

@@ -150,7 +150,8 @@ public static partial class Game
         bool startedDuring = during is { Count: > 0 } && effects.Count > 0;
         if (startedDuring) player.RecoveryFlaskStats.Start(effects, during!);
         bool carrierChanged = (!hadRecoveryFlask && player.FlaskEffects.Any || !hadLifeFlask && player.FlaskEffects.AnyLife)
-            && EffectRules.HasCarrierRules(player, ItemCarrier);
+                && EffectRules.HasCarrierRules(player, ItemCarrier)
+            || effects.Count > 0 && EffectRules.HasDuringFlaskWornRules(player);
         if (carrierChanged) MarkPlayerStats(player, PlayerStatStep.Sources);
         bool grantedArcaneSurge = character(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && effects.Any(e => e.RestoresMana);
         if (startedDuring || uniqueStatChanged || grantedArcaneSurge || carrierChanged || !hadRecoveryFlask && player.FlaskEffects.Any

@@ -316,7 +316,13 @@ public static class ModFxData
         var sources = new List<(string Kind, string Key)>();
         if (el.TryGetProperty("sources", out var sEl) && sEl.ValueKind == JsonValueKind.Array)
             foreach (var s in sEl.EnumerateArray())
-                sources.Add((RequiredString(s, "kind"), RequiredString(s, "key")));
+            {
+                string kind = RequiredString(s, "kind");
+                string key = kind == "always"
+                    ? (s.TryGetProperty("key", out var kEl) && kEl.ValueKind == JsonValueKind.String ? kEl.GetString()! : "")
+                    : RequiredString(s, "key");
+                sources.Add((kind, key));
+            }
 
         var when = new List<(string Trigger, string Args)>();
         if (el.TryGetProperty("when", out var wEl) && wEl.ValueKind == JsonValueKind.Array)
