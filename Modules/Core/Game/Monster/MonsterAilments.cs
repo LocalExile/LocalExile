@@ -838,20 +838,23 @@ public static partial class Game
             + Skill(Stat.ChanceToSapPctVsEnemiesInChillingAreas);
         long coldSnapSap = (long)Player(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas)
             + Skill(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas);
+        bool allColdSkillDamageCanSap = Player(Stat.CreepingFrostColdSnapAllDamageCanSap) != 0
+            || Skill(Stat.CreepingFrostColdSnapAllDamageCanSap) != 0;
+        if (allColdSkillDamageCanSap || coldSnapSap != 0)
+        {
+            int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
+            string? id = effect >= 0 ? SkillsFor(player).EffectId(effect) : null;
+            if (!IsColdSnap(id) && !IsCreepingFrost(id))
+            {
+                coldSnapSap = 0;
+                allColdSkillDamageCanSap = false;
+            }
+        }
         long extraSapChance = 0;
         if ((sapChilling != 0 || coldSnapSap != 0)
             && (ProjectileSession.OnChillingDamageGround(player.Area, m, now)
                 || InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, targetId)))
-        {
-            extraSapChance = sapChilling;
-            if (coldSnapSap != 0)
-            {
-                int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
-                if (effect >= 0 && SkillsFor(player).EffectId(effect) is { } effectId
-                    && (IsColdSnap(effectId) || IsCreepingFrost(effectId)))
-                    extraSapChance += coldSnapSap;
-            }
-        }
+            extraSapChance = sapChilling + coldSnapSap;
         HitSummonsOnHitLocked(player, m, skill, sourceSkill, now, random);
         if (playerHit) QueueLivingLightningLocked(player, targetId, m, sourceSkill, skill, mitigated, now);
         if (playerHit && !spell && !meleeSplashHit
@@ -1032,6 +1035,7 @@ public static partial class Game
             if (preCursed && name == Stat.VirtualFreezeDurationPlusPct)
                 value = ActorScale.Saturate((long)value + Player(Stat.FreezeDurationAgainstCursedEnemiesPlusPct)
                     + Skill(Stat.FreezeDurationAgainstCursedEnemiesPlusPct));
+            if (allColdSkillDamageCanSap && name == Stat.AllDamageCanSap) return 1;
             if (extraSapChance != 0 && name == Stat.ChanceToInflictSappedPct)
                 value = ActorScale.Saturate((long)value + extraSapChance);
             if (playerAilmentOwned && name is Stat.VirtualChillDurationPlusPct or Stat.VirtualFreezeDurationPlusPct
