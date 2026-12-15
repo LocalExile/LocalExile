@@ -55,6 +55,7 @@ public sealed record ProjectileAreaRecipe(string Stage, double Radius, int Count
     public double ConeAxisStep { get; init; }
     /// <summary>Start at the actor's centre on enemy contacts, or at the impact point on terrain.</summary>
     public bool CentreOnContactTarget { get; init; }
+    public int CentreOnContactTargetBelowSize { get; init; }
     public bool IncludeTargetSize { get; init; }
     public bool RequireOpenAreaEndpoint { get; init; }
     /// <summary>The terminal impact supplies the direct victim's damage profile.</summary>

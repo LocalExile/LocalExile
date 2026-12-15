@@ -671,7 +671,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     && !CanContinue(p, actors, targetPierces, target.Position(Now)) && ReturnDestination(p, ProjectileEndReason.Enemy) is null)
                 ? endArea : null;
             var contactArea = p.Phase == 0 || p.Profile.ContactAreaOnReturn ? p.Profile.ContactArea : null;
-            ProjectileVector? centre = contactArea is { CentreOnContactTarget: true } ? target.Position(Now) : null;
+            ProjectileVector? centre = contactArea is { } contactRecipe
+                && (contactRecipe.CentreOnContactTarget || contactRecipe.CentreOnContactTargetBelowSize > 0
+                    && target.Size < contactRecipe.CentreOnContactTargetBelowSize) ? target.Position(Now) : null;
             var contactDamage = terminal ?? (p.Profile.ContactAreaReplacesDirectContact ? contactArea : null);
             var result = Damage(p, target, contactDamage?.Stage ?? "direct", multiplier: contactDamage?.Multiplier ?? 1,
                 admissionStage: "direct", isArea: contactDamage is not null, isDirectContact: true);

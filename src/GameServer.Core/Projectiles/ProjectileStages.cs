@@ -225,7 +225,9 @@ public sealed partial class ProjectileRuntime
         {
             // Independent area events can overlap; only the terminal collision victim shares direct admission.
             long areaId = ++sequence;
-            var centre = contactCentre ?? p.Position;
+            var origin = contactCentre ?? p.Position;
+            if (native is not null) origin = new(Math.Round(origin.X), Math.Round(origin.Y));
+            var centre = origin;
             double axisRotation = recipe.ConeAxisRotation + i * recipe.ConeAxisStep;
             if (recipe.Offset > 0)
             {
@@ -246,9 +248,9 @@ public sealed partial class ProjectileRuntime
                     var offset = native is null ? new ProjectileVector(1, 0).Rotate(angle) * distance
                         : new(MathF.Round(MathF.Sin((float)angle) * (float)distance),
                             MathF.Round(-MathF.Cos((float)angle) * (float)distance));
-                    centre = p.Position + offset;
+                    centre = origin + offset;
                     // A collision centre may be exactly on a wall. Test from the incident side of that surface.
-                    if ((!recipe.RespectTerrain || world.TraceTerrain(p.Position - p.Direction * .001, centre) is null)
+                    if ((!recipe.RespectTerrain || world.TraceTerrain(contactCentre ?? p.Position - p.Direction * .001, centre) is null)
                         && (!recipe.RequireOpenAreaEndpoint || world.IsOpenAreaEndpoint(centre)))
                     {
                         placed = true;

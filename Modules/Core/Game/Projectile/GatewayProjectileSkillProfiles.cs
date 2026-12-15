@@ -106,6 +106,7 @@ public static class GatewayProjectileSkillProfiles
                 ContactArea = new("kinetic-blast", 0, count, Multiplier: Math.Max(0, multiplier))
                     { SectorPlacement = true, RespectTerrain = true, ExcludeContactTarget = true,
                         NativePlacementRandom = KineticBlastPlacementRandom, IncludeTargetSize = true, RequireOpenAreaEndpoint = true,
+                        CentreOnContactTargetBelowSize = 5,
                         Delay = ProjectileRuntime.Time(ClusterDelaySeconds),
                         Interval = ProjectileRuntime.Time(ClusterIntervalSeconds),
                         UpdateTimer = true, PlacementAttempts = ClusterPlacementAttempts,
