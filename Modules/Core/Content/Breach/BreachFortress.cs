@@ -955,6 +955,7 @@ public sealed class BreachFortress
                 await DropGroundItem(m, at, bodyPart, "Hive Fortress quest body part");
                 await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
             }
+            await DropLegacyBreachstone(m, at, rng, "Hive Fortress legacy breachstone");
         }
         Console.WriteLine($"[breach] Hive Fortress escaped: {banked} banked Hiveblood and completion rewards paid (kills={state.Kills}) indirect={state.IndirectKills}");
     }
