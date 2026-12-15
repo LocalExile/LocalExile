@@ -375,6 +375,10 @@ public static partial class Game
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {
+            if (critical && !t.Invulnerable && player.Beasts.Active is { } powerBeast
+                && powerBeast.Id == id && ReferenceEquals(powerBeast.Monster, m)
+                && RandomRolls.Chance(GolemStat(beast.Own, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
+                GrantBeastChargeLocked(player, powerBeast, ChargeType.Power, 1, now);
             if (melee && player.Beasts.Active is { } active && active.Id == id && ReferenceEquals(active.Monster, m))
             {
                 // The support is linked to the summon, not the monster's native attack.
