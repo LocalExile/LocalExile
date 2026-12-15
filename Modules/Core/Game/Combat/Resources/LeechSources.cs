@@ -12,6 +12,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public bool WeaponLifeLeechInstant { get; init; }
     public bool WeaponManaLeechInstant { get; init; }
     public int InstantLeechPerEnemyPower { get; init; }
+    public int ManaOnCursedSpellHit { get; init; }
+    public int LifeOnLeechingHit { get; init; }
     public int LifeOnBlindedHit { get; init; }
     public int ChanceToGain200LifeOnAttackHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
@@ -103,9 +105,10 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         attack = damageScope == true;
         bool spell = damageScope == false;
         int Local(uint name) => local?.Invoke(name) ?? 0;
-        long lifeOnHit = attack ? (long)get(Stat.BaseLifeGainPerTarget) + Local(Stat.LocalLifeGainPerTarget)
+        long both = attack ? get(Stat.LifeAndManaGainPerHit) : 0;
+        long lifeOnHit = attack ? both + get(Stat.BaseLifeGainPerTarget) + Local(Stat.LocalLifeGainPerTarget)
             + Local(Stat.LocalLifeAndManaGainPerTarget) : spell ? get(Stat.BaseLifeGainedOnSpellHit) : 0;
-        long manaOnHit = attack ? (long)get(Stat.ManaGainPerTarget) + Local(Stat.LocalManaGainPerTarget)
+        long manaOnHit = attack ? both + get(Stat.ManaGainPerTarget) + Local(Stat.LocalManaGainPerTarget)
             + Local(Stat.LocalLifeAndManaGainPerTarget) : spell ? get(Stat.ManaGainedOnSpellHit) : 0;
         long shieldOnHit = attack ? get(Stat.EnergyShieldGainPerTarget) : spell ? get(Stat.EnergyShieldGainedOnSpellHit) : 0;
         var gain = (Positive(lifeOnHit + get(Stat.LifeGainPerTargetHitWhileAffectedByVitality)), Positive(manaOnHit),
@@ -118,6 +121,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             WeaponManaLeechInstant = attack && Local(Stat.LocalManaLeechIsInstant) != 0,
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
             ChanceToGain200LifeOnAttackHit = attack ? get(Stat.ChanceToGain200LifeOnHitWithAttacksPct) : 0,
+            ManaOnCursedSpellHit = spell ? Positive(get(Stat.ManaGainedOnSpellHitVsCursedEnemies)) : 0,
+            LifeOnLeechingHit = attack ? Positive(Local(Stat.LocalLifeGainPerTargetWhileLeeching)) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,
             LifeLeechOnAttackCritical = attack ? Math.Max(0, get(Stat.AttackCriticalStrikeDamageLifeLeechPermyriad)) : 0,

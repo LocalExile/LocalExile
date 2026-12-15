@@ -145,10 +145,16 @@ public static partial class Game
         int frozenLife = Math.Max(0, Get(Stat.BaseLifeLeechPermyriadVsFrozenEnemies));
         int frozenMana = Math.Max(0, Get(Stat.ManaLeechPermyriadVsFrozenEnemies));
         int criticalLife = Math.Max(0, Get(Stat.LifeLeechPermyriadOnCrit));
-        return life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 && vsShocked == 0 && vsCursed == 0 && vsFrozen == 0
+        int onBleed = Math.Max(0, Get(Stat.LifeGainedOnBleedingEnemyHit));
+        int onTaunt = Math.Max(0, Get(Stat.ManaGainedOnHittingTauntedEnemy));
+        int vitality = Math.Max(0, Get(Stat.LifeGainPerTargetHitWhileAffectedByVitality));
+        int discipline = Math.Max(0, Get(Stat.EnergyShieldGainPerTargetHitWhileAffectedByDiscipline));
+        return onBleed == 0 && onTaunt == 0 && vitality == 0 && discipline == 0
+            && life.IsZero && mana.IsZero && shield.IsZero && overkill == 0 && vsShocked == 0 && vsCursed == 0 && vsFrozen == 0
             && frozenLife == 0 && frozenMana == 0 && criticalLife == 0
             ? null : new(life, mana, shield)
             {
+                LifeOnBleedingHit = onBleed, ManaOnTauntedHit = onTaunt, GainOnHit = (vitality, 0, discipline),
                 NoLifeLeechOnCritical = Get(Stat.CannotLeechLifeFromCriticalStrikes) != 0,
                 OverkillLifePct = overkill, LifeLeechVsShocked = vsShocked,
                 LifeLeechVsCursed = vsCursed, EnergyShieldLeechVsFrozen = vsFrozen,
@@ -211,6 +217,10 @@ public static partial class Game
                 if (session.ConvertsLifeToEnergyShield) amounts.Life = 0;
             }
         }
+        if (sources.LifeOnLeechingHit > 0 && (session.Life.Active(now) || session.Mana.Active(now) || session.EnergyShield.Active(now)))
+            gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnLeechingHit);
+        if (sources.ManaOnCursedSpellHit > 0 && target.HasCurses && target.Curses.HasActive(now))
+            gain.Mana = ActorScale.Saturate((long)gain.Mana + sources.ManaOnCursedSpellHit);
         session.SetLifeRecoveryRedirected(now, HasVampiricRecipient(player, now));
         double powerInstant = sources.InstantLeechPerEnemyPower == 0 ? 0
             : (double)sources.InstantLeechPerEnemyPower * WarcryPower(target.Rarity);
