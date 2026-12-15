@@ -31,9 +31,15 @@ public static class BuffRows
     static readonly uint[] ChronomancerDefaults = [42u, 100u];
     static readonly uint[] PenanceChargeDefaults = [20u];
     static readonly uint[] WintertideIntensityDefaults = [0u, 1u];
-    // MiscAnimated BloodSandArmourBloodRing / BloodSandArmourSandRing, no radius, ring hidden.
-    static readonly uint[] BloodArmourDefaults = [3078u, 0u, 1u];
-    static readonly uint[] SandArmourDefaults = [3079u, 0u, 1u];
+    static readonly uint[] BloodArmourDefaults = BloodSandArmourList(sand: false, radius: 0);
+    static readonly uint[] SandArmourDefaults = BloodSandArmourList(sand: true, radius: 0);
+
+    /// <summary>The list words of Flesh and Stone's BloodSandArmour buffs (blood_armour / sand_armour): the ring's
+    /// MiscAnimated row (BloodSandArmourBloodRing 3078 / BloodSandArmourSandRing 3079), its radius in grid units, and 0
+    /// to draw it (nonzero hides it, as radius 0 does here). The client scales the 200-unit ring by
+    /// radius / (200 × 0.092) (3.29.3d 0x14179be2d).</summary>
+    public static uint[] BloodSandArmourList(bool sand, int radius) =>
+        [sand ? 3079u : 3078u, (uint)Math.Max(0, radius), radius > 0 ? 0u : 1u];
 
     /// <summary>The minimum trailing <c>0x01c1</c> list words (<c>Buff+0x80</c>) that the client's native buff backend
     /// reads without a length check, or null when the row's backend accepts an empty list. Prevents client access

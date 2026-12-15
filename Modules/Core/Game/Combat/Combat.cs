@@ -2829,6 +2829,10 @@ public static partial class Game
             foreach (var raw in AuraCatalog.Buffs(aura, id, Skills.ActionHash(aura.Effect), aura.AffectsSelf ? null : (byte?)0, tag))
             {
                 var buff = aura.EffectId == ManaInfusedStaffEffect ? WithManaStaffBuffValues(raw, aura) : raw;
+                // Flesh and Stone's source buff draws the stance's ring at the aura's radius (the received one keeps
+                // its hidden-ring default).
+                if (buff.AuraSource && AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone)
+                    buff = buff with { List = BuffRows.BloodSandArmourList(aura.Stance == "Sand", radius) };
                 yield return buff.AuraSource ? buff with { AuraRadius = radius, AuraFilter = filter } : buff;
             }
             yield break;
