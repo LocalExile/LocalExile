@@ -565,6 +565,8 @@ public static partial class Game
             ? Math.Max(0, 1 + GolemStat(playerStats, Stat.ZombiePhysicalDamagePlusPctFinal) / 100d) : 1;
         int? ownerAttackCrit = MinionOwnerAttackCritical(player, playerStats);
         int Own(uint name) => GolemStat(golem.Own, name);
+        int shieldLeechIncrease = Own(Stat.DamagePlusPctWhileEsLeeching);
+        if (shieldLeechIncrease != 0 && !MinionShieldLeeching(golem, now)) shieldLeechIncrease = 0;
         int abyssalIncrease = GolemStat(playerStats, Stat.MinionDamagePlusPctVsAbyssalMonsters);
         int ignitedIncrease = GolemStat(playerStats, Stat.MinionDamageAgainstIgnitedEnemiesPlusPct)
             + Own(Stat.MinionDamageAgainstIgnitedEnemiesPlusPct);
@@ -744,7 +746,7 @@ public static partial class Game
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
-                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage
+                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
@@ -865,7 +867,7 @@ public static partial class Game
                     {
                         Stat.BaseChanceToIgnitePct when spiritAlwaysIgnites => Math.Max(100, value),
                         Stat.CriticalAilmentDotMultiplierPlus => value + 30,
-                        Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage),
+                        Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage + shieldLeechIncrease),
                         _ => value,
                     };
                 }
@@ -1029,6 +1031,7 @@ public static partial class Game
         hash.Add(now < golem.UnholyMightUntil);
         hash.Add(HearsWhispers(golem, now));
         hash.Add(now - golem.LastDevouredCorpseAt < 4);
+        if (GolemStat(golem.Own, Stat.DamagePlusPctWhileEsLeeching) != 0) hash.Add(MinionShieldLeeching(golem, now));
         EndMinionUtilityFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now);
         foreach (var flaskSource in MinionUtilityFlaskSources(player, golem, now)) hash.Add(flaskSource);

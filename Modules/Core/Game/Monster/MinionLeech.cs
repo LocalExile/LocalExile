@@ -77,6 +77,9 @@ public static partial class Game
         mitigated.MinTotal > 0 ? mitigated.Components.Sum(part => part.Range.Min * coefficients[part.Type].Min)
             * damage / mitigated.MinTotal / 10_000d : 0;
 
+    static bool MinionShieldLeeching(GolemState.Golem minion, double now) =>
+        !minion.ShieldPool.Full && MinionShieldLeeches.TryGetValue(minion, out var leech) && leech.Active(now);
+
     static double MinionShieldLeechDamageFactor(GolemState.Golem minion, GolemState.Ability ability)
     {
         if (!minion.ShieldPool.Full) return 1;
