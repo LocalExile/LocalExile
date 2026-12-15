@@ -1145,7 +1145,11 @@ public static partial class Game
             + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance);
         MinionHitProfiles.TryGetValue(a, out var profile);
         var addedFire = ImmolateAddedFire(player, supported.Stats, target, now).Add(projectileAddedFire);
-        var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire, MasterOfMetalAddedPhysical(g.Auras, target));
+        var weaponLocal = !a.Attack.Spell && !a.Attack.Secondary ? g.Weapon?.LocalSources : null;
+        var addedChaos = weaponLocal is not null && target.Poisons.Stacks(now) >= 5
+            ? new DamageRange(weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons),
+                weaponLocal.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons)) : default;
+        var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire, MasterOfMetalAddedPhysical(g.Auras, target), addedChaos);
         int bloodlust = GolemStat(g.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);

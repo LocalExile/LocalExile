@@ -9,17 +9,17 @@ public static partial class Game
         DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null)
     {
         public GolemState.Ability? AgainstAbyssal { get; init; }
-        public Func<DamageRange, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
+        public Func<DamageRange, DamageRange, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
     }
     static readonly RuleTable<GolemState.Ability, MinionHitProfile> MinionHitProfiles = new();
 
     static DamagePacket MinionHitAgainst(GolemState.Ability ability, MinionHitProfile? profile,
-        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default)
+        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default, DamageRange addedChaos = default)
     {
         if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
         var added = PoachersAddedPhysical(target, now).Add(addedPhysical);
-        if (added.IsZero && addedFire.IsZero) return ability.Attack.Damage;
-        var hit = resolve(added, addedFire);
+        if (added.IsZero && addedFire.IsZero && addedChaos.IsZero) return ability.Attack.Damage;
+        var hit = resolve(added, addedFire, addedChaos);
         return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
             ? hit.Scale(scaling.HitMore) : hit;
     }
