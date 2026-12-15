@@ -217,7 +217,8 @@ public static partial class Game
         int selfChaos = local.GetValueOrDefault(Stat.LocalUniqueFlaskChaosDamagePctOfMaximumLifeToDealPerMinuteWhileHealing);
         int flatSelfChaos = local.GetValueOrDefault(Stat.LocalChaosDamageTakenPerMinuteDuringFlaskEffect);
         double effectPower = FlaskEffectScaling.Multiplier(flaskCharacter, playerLevel,
-            local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: finalMultiplier);
+            local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct),
+            flask.Rarity == ItemRarity.Magic ? flaskCharacter(Stat.MagicUtilityFlaskEffectPlusPct) : 0, finalMultiplier);
         int selfChaosRate = selfChaos > 0 ? UtilityFlasks.Scale(selfChaos, effectPower) : 0;
         int flatSelfChaosRate = flatSelfChaos > 0 ? UtilityFlasks.Scale(flatSelfChaos, effectPower) : 0;
         return new(stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate);

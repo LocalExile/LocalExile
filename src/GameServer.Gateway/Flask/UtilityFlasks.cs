@@ -561,7 +561,9 @@ public static class UtilityFlasks
         public int SelfChaosDamageLifePctPerMinute { get; set; }
         public int SelfChaosDamageFlatPerMinute { get; set; }
         public IReadOnlyDictionary<uint, int>? LocalStats { get; init; }
-        public double EffectPower { get; init; } = 1;
+        double _effectPower = 1;
+        public double EffectPower { get => _effectPower; init => _effectPower = value; }
+        internal void RetunePower(double power) => _effectPower = power;
         public double PeriodicThrough { get; set; } = Started;
         public double Ends { get; set; } = Ends;
         public double ExpiryRate { get; set; } = 1;
@@ -676,10 +678,15 @@ public static class UtilityFlasks
             Retune(effect, stats, selfChaosDamageLifePctPerMinute, effect.SelfChaosDamageFlatPerMinute);
 
         public void Retune(Active effect, IReadOnlyList<Source> stats, int selfChaosDamageLifePctPerMinute,
-            int selfChaosDamageFlatPerMinute)
+            int selfChaosDamageFlatPerMinute) =>
+            Retune(effect, stats, selfChaosDamageLifePctPerMinute, selfChaosDamageFlatPerMinute, null);
+
+        public void Retune(Active effect, IReadOnlyList<Source> stats, int selfChaosDamageLifePctPerMinute,
+            int selfChaosDamageFlatPerMinute, double? power)
         {
             lock (_lock)
             {
+                if (power is double value) effect.RetunePower(value);
                 effect.Stats = stats;
                 effect.SelfChaosDamageLifePctPerMinute = selfChaosDamageLifePctPerMinute;
                 effect.SelfChaosDamageFlatPerMinute = selfChaosDamageFlatPerMinute;
