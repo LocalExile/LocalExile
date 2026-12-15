@@ -1051,13 +1051,6 @@ public static partial class Game
                         $"{Stats.Name(effect.Key)} {effect.Value}");
                 }
         }
-        if (StolenMods.RandomSourceStat is var stealKey)
-            foreach (var jewel in treeJewels)
-                if (tree.JewelNodeForSlot(jewel.X) is ushort source && tree.ClusterNodeForSlot(jewel.X) is null)
-                {
-                    int count = InspiredLearning.Granted(jewel.Item, catalog.Mods, tree, source, allocated);
-                    if (count > 0) passives[stealKey] = passives.GetValueOrDefault(stealKey) + count;
-                }
         // Might in All Forms: Dexterity and Intelligence from allocated passives in the jewel's radius count toward
         // the Strength damage bonus. Keep the total separate from the character's actual Strength.
         int meleeAttributes = 0;
@@ -1338,6 +1331,16 @@ public static partial class Game
         var equippedActive = active;
         var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives,
             LeagueFor(player).HardMode, excluded: null, alternateFor: anointedAlternate);
+        if (treeJewels.Count > 0)
+        {
+            var jewelAllocations = anointedNodes.Count == 0 ? allocated : allocated.Concat(anointedNodes).ToHashSet();
+            foreach (var jewel in treeJewels)
+                if (tree.JewelNodeForSlot(jewel.X) is ushort source && tree.ClusterNodeForSlot(jewel.X) is null)
+                {
+                    int count = InspiredLearning.Granted(jewel.Item, catalog.Mods, tree, source, jewelAllocations);
+                    if (count > 0) passives[StolenMods.RandomSourceStat] = passives.GetValueOrDefault(StolenMods.RandomSourceStat) + count;
+                }
+        }
         // Bound By Destiny counts the reflected ring's influence as well as the original's.
         if (RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods).FirstOrDefault() is { } reflectedRing)
             active = [.. active, reflectedRing];
