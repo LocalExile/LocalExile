@@ -1571,7 +1571,8 @@ public static partial class Game
                     var (deadId, dead) = state.Deaths[state.SettledDeaths++];
                     if (overlay.ScheduledSession is { } scheduled)
                         CommitProjectileKill(scheduled, deadId, dead, scheduled.Runtime.Now, AreaRng(player),
-                            playerKill: state.OwnerContact, skillStats: state.SkillStats, meleeKill: state.Snapshot?.IsMeleeSkill == true);
+                            playerKill: state.OwnerContact, skillStats: state.SkillStats, meleeKill: state.Snapshot?.IsMeleeSkill == true,
+                            killerId: state.ProxyActor?.Id ?? 0);
                     else
                     {
                         sentRemaining = true;

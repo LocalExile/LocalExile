@@ -165,15 +165,15 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage = false,
         Func<ProjectileOffense, ProjectileOffense>? transform = null, double podDamageFactor = 1, (int X, int Y)? from = null,
-        double? actionStart = null, SupportedGem? capturedSkill = null)
+        double? actionStart = null, SupportedGem? capturedSkill = null, uint? killerId = null)
         => ReleaseArrowRain(session, skill, gem, aim, critical, sequence, mirage, transform, podDamageFactor,
-            totem: null, from, actionStart, capturedSkill);
+            totem: null, from, actionStart, capturedSkill, killerId);
 
     static void ReleaseArrowRain(ProjectileSession session, ushort skill,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage, Func<ProjectileOffense, ProjectileOffense>? transform,
         double podDamageFactor, TotemState.Totem? totem, (int X, int Y)? from = null, double? actionStart = null,
-        SupportedGem? capturedSkill = null)
+        SupportedGem? capturedSkill = null, uint? killerId = null)
     {
         var player = session.Player;
         string id = SkillsFor(player).EffectId(gem.Effect)!;
@@ -189,6 +189,7 @@ public static partial class Game
         if (fromPlaced)
             shot = shot with
             {
+                KillerId = killerId,
                 ActualCaster = shot.ActualCaster ?? TotemCasterStats(playerStats),
                 MirageSource = null,
                 CriticalTrigger = null,

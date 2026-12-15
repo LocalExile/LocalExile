@@ -169,14 +169,14 @@ public static partial class Game
                 && p.Value.OwnerId is null && Dist(p.Value.Walk.Position(ProjectileWorldTime(player)), origin) <= radius)
                 .Select(p => (p.Key, p.Value)).ToArray();
             foreach (var (id, target) in targets)
-                await RampageOwnedHit(player, job.Epoch, id, target, packet, own,
+                await RampageOwnedHit(player, job.Epoch, job.Actor, id, target, packet, own,
                     job.Step.Kind == RampageExecution.StepKind.Corpses ? "Rampage corpse explosion" : "Rampage nova",
                     addedEffectiveness: addedEffectiveness);
         }
     }
 
     static async Task<bool> RampageOwnedHit(Player player,
-        long epoch, uint id, SpawnedMonster target, DamagePacket packet, RampageCatalog.SkillLevel? own, string label,
+        long epoch, uint actor, uint id, SpawnedMonster target, DamagePacket packet, RampageCatalog.SkillLevel? own, string label,
         (int X, int Y)? weaponAt = null, int accuracy = 0, double addedEffectiveness = 1)
     {
         MonsterHit? hit; int damage; RampageStunToken? stun;
@@ -226,9 +226,9 @@ public static partial class Game
         if (!CurrentRampageWork) return hit.Value.Life == 0;
         if (hit.Value.Life == 0)
         {
-            await MonsterKilledBy(player, id, target, playerKill: false);
+            await MonsterKilledBy(player, id, target, playerKill: false, killerId: actor);
             if (own?.Get(Stat.ExplodeOnKillPctFireDamageToDeal) is int percent and > 0)
-                await RampageKillExplosion(player, epoch, id, target, percent);
+                await RampageKillExplosion(player, epoch, actor, id, target, percent);
         }
         else if (stun is not null)
             await SendRampageStun(player, stun);
@@ -376,7 +376,7 @@ public static partial class Game
             return bytes.Count > 0 ? bytes.ToArray() : null;
         });
 
-    static async Task RampageKillExplosion(Player player, long epoch, uint corpseId, SpawnedMonster corpse, int percent)
+    static async Task RampageKillExplosion(Player player, long epoch, uint actor, uint corpseId, SpawnedMonster corpse, int percent)
     {
         var pending = new Queue<(uint Id, SpawnedMonster Corpse)>();
         pending.Enqueue((corpseId, corpse));
@@ -391,7 +391,7 @@ public static partial class Game
                 .Select(p => (p.Key, p.Value)).ToArray();
             double fire = current.Corpse.MaxLife * percent / 100.0;
             foreach (var (id, target) in targets)
-                if (await RampageOwnedHit(player, epoch, id, target,
+                if (await RampageOwnedHit(player, epoch, actor, id, target,
                     DamagePacket.Of(DamageType.Fire, fire, fire), null, "Rampage kill explosion"))
                     pending.Enqueue((id, target));
         }

@@ -14,7 +14,7 @@ public static partial class Game
     // Call in the admitted contact transaction, before any network await. There is no deferred Game kill closure.
     static void CommitMinionHitLocked(Player player, uint id, SpawnedMonster monster, MonsterHit hit, int damage,
         double now, string by, StunHit? stun = null, SpawnedMonster? source = null, IReadOnlyDictionary<uint, int>? skill = null,
-        GolemState.Golem? fighter = null, bool damageOverTime = false, bool secondary = false)
+        GolemState.Golem? fighter = null, bool damageOverTime = false, bool secondary = false, uint slayer = 0)
     {
         OwnedKillLocked(monster, hit.Life);
         int minionGearIiq = 0, minionGearIir = 0;
@@ -35,7 +35,7 @@ public static partial class Game
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player,
                 fighter is { Definition.Kind: "Zombie" } && ReferenceEquals(source, fighter.Monster));
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill,
-            extraKillIiq: minionGearIiq, extraKillIir: minionGearIir, killerId: fighter?.Id ?? 0);
+            extraKillIiq: minionGearIiq, extraKillIir: minionGearIir, killerId: slayer != 0 ? slayer : fighter?.Id ?? source?.ObjectId ?? 0);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);
         if (hit.Life == 0 && !damageOverTime && !secondary && monster.Hostile && fighter is { Definition.Kind: "Zombie" }
@@ -156,9 +156,14 @@ public static partial class Game
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
-        uint creditedId = playerKill ? player.Id : killerId;
-        if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, victimId, monster, creditedId) is { } onKill)
-            state.OutputQueue.Add(new(onKill, $"0x0261 actor on kill killer=0x{creditedId:x} victim=0x{victimId:x}", WorldId: creditedId));
+        uint slayer = killerId != 0 ? killerId : playerKill ? player.Id : 0;
+        if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, victimId, monster, player.Id, slayer,
+                KillOrder(player, player.Id), out var effects) is { } onKill)
+        {
+            state.OutputQueue.Add(new(onKill, null, WorldId: player.Id));
+            if (effects != null)
+                foreach (var effect in effects) state.OutputQueue.Add(new(effect, null, WorldId: player.Id));
+        }
         var partyShares = PartyExperienceShares(player, at);
         ShareKill(player, victimId, monster, variety, at, partyShares, now);
         SoulEaterSoul(player, victimId, at);

@@ -260,7 +260,7 @@ public static partial class Game
             ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now);
             if (stageStarts) CommitBossStage(player, id, target, now);
             CommitAcceptedHitLocked(player, id, target, new(target.Life, false), damage, now,
-                "Sentinel of Radiance burning aura", playerKill: false, damageOverTime: true);
+                "Sentinel of Radiance burning aura", playerKill: false, damageOverTime: true, killerId: sentinel.Id);
             if (target.Life == 0)
                 ResolveCursedMinionKillLocked(player, id, target, sentinel.Monster, sentinel.Own, now);
         }

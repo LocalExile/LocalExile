@@ -109,6 +109,10 @@ static partial class LegionMonolith
             var runner = ResolveRunner(player, instance);
             if (runner is null || monster.Dead) return;
             var (x, y) = monster.Walk.Position(global::Game.AreaTime(runner));
+            var credit = monster.LastHitBy is { Closed: false, LeavingArea: false } hitter
+                && ReferenceEquals(hitter.Instance, instance) ? hitter : runner;
+            var order = global::Game.HitOrder(credit, credit.Id);
+            await global::Game.PresentBreakout(credit, hold.Member.Id, monster, credit.Id, new(order.Key, order.Hit));
             if (hold.Member.Chest) await BreakChest(module, runner, hold, monster, x, y);
             else await Free(module, runner, hold.E, [(hold, monster)]);
             done = true;

@@ -108,7 +108,7 @@ public static partial class Game
             TotemDevourOnKillLocked(target, shot.SkillStats);
         }
         else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
-        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats, meleeKill: false, killerId: contact.Projectile.Use.Emitter.Id);
+        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats, meleeKill: false, killerId: shot.KillerId ?? contact.Projectile.Use.Emitter.Id);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);
         // Charges affect the next chronological hit/use, rather than waiting for the presentation ticker.
         var charges = ChargesOf(player);
@@ -216,9 +216,14 @@ public static partial class Game
         QueueDeathBurst(player, id, monster, position);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
-        uint creditedId = playerKill ? player.Id : killerId;
-        if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, id, monster, creditedId) is { } onKill)
-            session.World(creditedId, onKill, $"0x0261 actor on kill killer=0x{creditedId:x} victim=0x{id:x}");
+        uint slayer = killerId != 0 ? killerId : playerKill ? player.Id : 0;
+        if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, id, monster, player.Id, slayer,
+                KillOrder(player, slayer), out var effects) is { } onKill)
+        {
+            session.World(player.Id, onKill);
+            if (effects != null)
+                foreach (var effect in effects) session.World(player.Id, effect);
+        }
         if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
         // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs).
         bool shattered = ShatterCorpseLocked(player, id, monster);

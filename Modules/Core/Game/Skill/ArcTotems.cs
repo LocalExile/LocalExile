@@ -274,7 +274,7 @@ public static partial class Game
             var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null };
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false,
-                stun: stun, skill: skill.Stats);
+                stun: stun, skill: skill.Stats, killerId: emitter);
         }
 
         if (effect == ArcSurgingEffect)

@@ -270,7 +270,7 @@ static partial class Game
             session.Enqueue(() => MaybeCreateProfaneGround(player, target));
         }
         if (settleKill && hit.Life == 0)
-            CommitProjectileKill(session, id, monster, session.Runtime.Now, AreaRng(player), playerKill, skillStats, meleeKill);
+            CommitProjectileKill(session, id, monster, session.Runtime.Now, AreaRng(player), playerKill, skillStats, meleeKill, proxyActor?.Id ?? 0);
         if (monster.ThresholdReached) session.Enqueue(() => QuestThreshold(player, id, monster));
     }
 }

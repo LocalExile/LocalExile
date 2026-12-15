@@ -224,7 +224,7 @@ public static partial class Game
                 if (ApplyTypedMonsterHitLocked(player, target.Value, damage, chaos, playerStats: playerStats,
                     cull: Cull.Of(null, gemNow.Stats, false, spell: false).WithAllyCull(MinionCullLocked(player, null, from, now))) is { } accepted)
                     CommitAcceptedHitLocked(player, target.Key, target.Value, accepted, damage, now, ManifestDancingDervishesEffect,
-                        playerKill: false, skill: gemNow.Stats);
+                        playerKill: false, skill: gemNow.Stats, killerId: actorId);
 
                 if (target.Value.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                     && rareRampageChance > 0 && rng.Next(100) < rareRampageChance)

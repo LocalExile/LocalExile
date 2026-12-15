@@ -524,7 +524,7 @@ public static partial class Game
                                 HitAngle(victimAt.X - at.X, victimAt.Y - at.Y), contact.Critical, contact.KnockedBack ? victim : null),
                                 $"0x01af minion 0x{id:x} hit on monster 0x{victimId:x}", victimId, victim, WorldId: id));
                             CommitMinionHitLocked(player, victimId, victim, result, contact.Damage, now,
-                                $"minion 0x{id:x} ({m.Label})", stun: contact.Stun, source: owned ? m : null, skill: skill, fighter: fighter);
+                                $"minion 0x{id:x} ({m.Label})", stun: contact.Stun, source: owned ? m : null, skill: skill, fighter: fighter, slayer: id);
                         }
                     }
                     ReserveBeastMeleeRepeat(player, attack, a, at, now);
