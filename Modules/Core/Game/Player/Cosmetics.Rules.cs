@@ -500,7 +500,10 @@ public static partial class Game
         if (StatsPublishedByFrame(player))
             await SendCharacterStats(player, PlayerStatChange.Panel);
         else
+        {
             await SyncPhasing(player);
+            await SendKillstreak(player);
+        }
     }
 
     // The morph to the client again after a pick changed it: the stat goes with the player's stats (CosmeticStats); the
