@@ -3401,6 +3401,9 @@ public sealed partial class MercenaryModule
 
         // Loyal Bodyguard recoup: if permanent mercenary's current Life < player's current Life, recoup 40% (HM 30%) over 4s
         CompanionRecoupHitLocked(player, m, comp.Mercenary.IsPermanent, remaining, comp.Recoup, now);
+        if (m.Effects[Stat.DamageTakenGoesToLifeOver4SecondsPct] is > 0 and var equipmentRecoup)
+            comp.Recoup.Add(now, remaining * (equipmentRecoup / 100d)
+                * Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100d), 4);
 
         if (comp.ShieldPool.Current > 0 && !bypassEnergyShield)
         {
