@@ -902,7 +902,11 @@ public sealed partial class BetrayalEncounter
         // cleanup sees the defeated stages while offers still wait for both.
         bool cleared = all.All(l => l.Run.Current >= BetrayalRun.Stage.Defeated);
         if (cleared && plan.Job == Job.Fortification) await ClearFort(player);
-        if (cleared && !instance.ContentState.ContainsKey(FailedKey) && Owner(player) is { } owner) AdvanceBoard(owner, all);
+        if (cleared && !instance.ContentState.ContainsKey(FailedKey))
+        {
+            if (Owner(player) is { } owner) AdvanceBoard(owner, all);
+            else if (all.All(l => l.Run.Plan.Raid == null)) BetrayalReceipts.MarkHosted(player);
+        }
         if ((plan.Raid == null || !live.Reinforcement) && (run.Choice == 0 || !player.Area.Objects.Has(run.Choice)))
         {
             // A direct create may be retained even if the write subsequently failed.
@@ -983,6 +987,9 @@ public sealed partial class BetrayalEncounter
                 await MissionTracker(leader, plan, true, true, false);
                 await Investigation.Progress(leader, BetrayalBoard.Load(leader));
             }
+            else if (AllOf(player) is var all && all.All(Settled) && all.All(l => l.Run.Plan.Raid == null)
+                && !player.Instance.ContentState.ContainsKey(FailedKey))
+                BetrayalReceipts.MarkHosted(player);
             var readyLine = plan.Job switch
             {
                 Job.Research => JunChoicesLabAudio,
@@ -1216,6 +1223,7 @@ public sealed partial class BetrayalEncounter
             }
             if (offer == null || !await Investigation.Show(player, board) || !Current(player)
                 || player.PlayerLife == 0 || !PlayerActionCurrent(player, action)) return true;
+            BetrayalReceipts.Forget(player);
             player.Instance.ContentState[OfferKey(player)] = JsonSerializer.Serialize(new Pending(run.Choice, offer), Json);
             await Send(player, Investigation.ChoicePacket(offer), $"0x0248 Syndicate member {row} offers {offer.Action}");
         }
@@ -1419,7 +1427,11 @@ public sealed partial class BetrayalEncounter
         if (MissionComplete(AllOf(player)))
         {
             var owner = Owner(player);
-            if (owner != null) await MissionTracker(owner, plan, true, false, true);
+            if (owner != null)
+            {
+                await MissionTracker(owner, plan, true, false, true);
+                BetrayalReceipts.Settled(owner);
+            }
             foreach (var member in Clients(player))
             {
                 if (member != owner)

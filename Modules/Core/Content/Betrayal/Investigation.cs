@@ -146,8 +146,10 @@ internal static class Investigation
 
     // Jun's gossip is filtered before opening the Investigation. Restore old boards on entry
     // and recognise a carried Syndicate Medallion (MapDeviceRecipes.MastermindsLair).
-    internal static bool InHub(Player player) => player.Layout.Hash is 0x23f3 or 0xf580 or 0xb4e7
-        || player.Layout.Id == "2_9_4" || HideoutCatalog.ByArea(player.Layout.Hash) != null;
+    internal static bool InTownOrHideout(Player player) => player.Layout.Hash is 0x23f3 or 0xf580 or 0xb4e7
+        || HideoutCatalog.ByArea(player.Layout.Hash) != null;
+
+    internal static bool InHub(Player player) => InTownOrHideout(player) || player.Layout.Id == "2_9_4";
 
     internal static async Task EnterHub(Player player)
     {

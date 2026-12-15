@@ -12,6 +12,7 @@ namespace GameServer.Modules.Betrayal;
 internal static class BetrayalReceipts
 {
     const string SaveKey = "Betrayal.receipts.v1", EpochKey = "betrayal_receipt_epoch", HostedKey = "betrayal_hosted_v1";
+    const string SettledKey = "Betrayal.settled";
     /// <summary>Instance ContentState: the receipt this live encounter still answers for.</summary>
     public const string TokenKey = "Betrayal.receipt";
     const int Kept = 8, MaxHosted = 512;
@@ -45,6 +46,8 @@ internal static class BetrayalReceipts
 
     static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
+    static bool Expired(long at, long now, long maxAgeMs) => at <= 0 || at > now + MarkerMs || now - at > maxAgeMs;
+
     // Receipts are only valid in the save database that issued them. A character file that was
     // imported, copied or edited elsewhere cannot carry one in.
     static string Epoch()
@@ -72,7 +75,7 @@ internal static class BetrayalReceipts
         try
         {
             return [.. (JsonSerializer.Deserialize<List<Receipt>>(text) ?? [])
-                .Where(r => r is { Id.Length: > 0, Area: not null, Rows: not null, Stats: not null, Counted: not null }
+                .Where(r => r is { Id.Length: > 0, Area: not null, Rows: not null, Stats: not null, Counted: not null, At: > 0 }
                     && r.Epoch == epoch && r.Job is >= Job.Fortification and <= Job.Research)
                 .Select(r => r with { Level = Math.Clamp(r.Level, 1, 100), Drops = CleanDrops(r.Drops) })];
         }
@@ -87,8 +90,8 @@ internal static class BetrayalReceipts
             var list = Read(old, epoch);
             if (!apply(list)) return null;
             long now = Now;
-            list.RemoveAll(r => !Held(r.Id) && (now - r.At > MaxReceiptAgeMs
-                || (pruneOtherLeague && !SameLeague(r.League, league) && now - r.At > MarkerMs)));
+            list.RemoveAll(r => !Held(r.Id) && (Expired(r.At, now, MaxReceiptAgeMs)
+                || (pruneOtherLeague && !SameLeague(r.League, league) && Expired(r.At, now, MarkerMs))));
             while (list.Count > Kept)
             {
                 // Age out unredeemable other-league receipts first, then the oldest unheld one; never evict a live instance.
@@ -111,36 +114,27 @@ internal static class BetrayalReceipts
         return true;
     }
 
-    static bool ReplaceOrRemove(List<Receipt> list, string id, Func<Receipt, Receipt?> change)
-    {
-        int at = list.FindIndex(r => r.Id == id);
-        if (at < 0) return false;
-        if (change(list[at]) is { } next) list[at] = next;
-        else list.RemoveAt(at);
-        return true;
-    }
-
     static List<HostedArea> ReadHosted()
     {
         if (Saves.Db.GetMeta(HostedKey) is not { Length: > 0 } raw) return [];
         try
         {
             return [.. (JsonSerializer.Deserialize<List<HostedArea>>(raw) ?? [])
-                .Where(h => h is { Instance: not 0, Created: not 0, Area.Length: > 0 })];
+                .Where(h => h is { Instance: not 0, Created: not 0, Area.Length: > 0, At: > 0 })];
         }
         catch (JsonException) { return []; }
     }
 
     // Stored in the save database's meta table so any entrant (owner or guest, map or campaign) sees
     // that a retained instance already ran its mission after a Gateway restart, independent of the receipt cap.
-    static void MarkHosted(Player player)
+    public static void MarkHosted(Player player)
     {
         if (player.InstanceNumber == 0 || player.InstanceCreated == 0) return;
         Saves.Atomically(() =>
         {
             long now = Now;
             var list = ReadHosted();
-            list.RemoveAll(h => now - h.At > MarkerMs
+            list.RemoveAll(h => Expired(h.At, now, MarkerMs)
                 || (h.Instance == player.InstanceNumber && h.Created == player.InstanceCreated && h.Area == player.Layout.Id));
             list.Add(new(player.InstanceNumber, player.InstanceCreated, player.Layout.Id, now));
             if (list.Count > MaxHosted) list.RemoveRange(0, list.Count - MaxHosted);
@@ -202,12 +196,12 @@ internal static class BetrayalReceipts
         if (!owner.Instance.ContentState.TryGetValue(TokenKey, out string? id)) return;
         string epoch = Epoch();
         var counted = CountedIn(owner);
-        Change(CharacterName(owner), owner.Character.League, epoch, list => ReplaceOrRemove(list, id, r =>
+        Change(CharacterName(owner), owner.Character.League, epoch, list => Replace(list, id, r =>
         {
             int[] left = [.. r.Rows.Except(rows)];
             PendingDrop[] drops = drop is null ? (r.Drops ?? []) : [.. (r.Drops ?? []), drop];
-            // The live map pays its own mission credit when the last member leaves; once no rows or drops remain, drop the receipt.
-            return left.Length == 0 && drops.Length == 0 ? null : r with { Rows = left, Counted = counted, Drops = drops, At = Now };
+            // Keep the empty receipt until CompleteChoices writes mission credit (Settled), so a crash in between still settles at Jun.
+            return r with { Rows = left, Counted = counted, Drops = drops, At = Now };
         }));
     }
 
@@ -230,11 +224,25 @@ internal static class BetrayalReceipts
                 if (next[idx].Count > 1) next[idx] = next[idx] with { Count = next[idx].Count - 1 };
                 else next.RemoveAt(idx);
                 var r = list[at];
-                if (r.Rows.Length == 0 && next.Count == 0) list.RemoveAt(at);
+                if (r.Rows.Length == 0 && next.Count == 0 && state.ContainsKey(SettledKey)) list.RemoveAt(at);
                 else list[at] = r with { Drops = [.. next], At = Now };
                 return true;
             }, pruneOtherLeague: online != null);
             if (changed && online != null) Flush(online);
+        });
+    }
+
+    /// <summary>The live map's mission credit has been written: remove the receipt once no rows or drops remain.</summary>
+    public static void Settled(Player owner)
+    {
+        if (owner.Instance?.ContentState is not { } state || !state.TryGetValue(TokenKey, out string? id)) return;
+        state[SettledKey] = "1";
+        string epoch = Epoch();
+        Saves.Atomically(() =>
+        {
+            if (Change(CharacterName(owner), owner.Character.League, epoch,
+                list => list.RemoveAll(r => r.Id == id && r.Rows.Length == 0 && (r.Drops?.Length ?? 0) == 0) > 0))
+                Flush(owner);
         });
     }
 
@@ -262,7 +270,7 @@ internal static class BetrayalReceipts
     public static bool Hosted(Player player) => player.InstanceNumber != 0 && player.InstanceCreated != 0
         && !player.Instance.ContentState.ContainsKey(TokenKey)
         && ReadHosted().Any(h => h.Instance == player.InstanceNumber && h.Created == player.InstanceCreated
-            && h.Area == player.Layout.Id && Now - h.At <= MarkerMs);
+            && h.Area == player.Layout.Id && !Expired(h.At, Now, MarkerMs));
 
     // No Auth lookup: the live encounter holds the token for as long as this Gateway can still offer
     // the choices in the map. Once no instance holds it, only Jun can.
@@ -276,7 +284,7 @@ internal static class BetrayalReceipts
 
     static bool Ready(Player player, InstanceState instance) =>
         !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !HardcoreProgressBlocked(player)
-        && ReferenceEquals(player.Instance, instance) && Investigation.InHub(player);
+        && ReferenceEquals(player.Instance, instance) && Investigation.InTownOrHideout(player);
 
     // Drop any owed bargain items for one receipt: roll first, clear+flush atomically, then add privately to ground.
     static async Task<bool> DeliverDrops(Player player, InstanceState instance, string receiptId, string epoch)
@@ -415,9 +423,13 @@ internal static class BetrayalReceipts
             state.TryRemove(new KeyValuePair<string, string>(key, raw));
             return false;
         }
-        if (!state.TryRemove(new KeyValuePair<string, string>(key, raw))) return true;
-        if (Investigation.Reply(bytes, pending.Offer) is not { } choice || !Ready(player, instance))
+        if (Investigation.Reply(bytes, pending.Offer) is not { } choice) return true;
+        if (!Ready(player, instance))
+        {
+            state.TryRemove(new KeyValuePair<string, string>(key, raw));
             return true;
+        }
+        if (!state.TryRemove(new KeyValuePair<string, string>(key, raw))) return true;
         bool items = choice is >= Choice.UniqueItem and <= Choice.Scarabs;
         if (items && !GameEvents.AllowsLoot(player))
         {
