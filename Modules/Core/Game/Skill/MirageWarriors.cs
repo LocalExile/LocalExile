@@ -413,12 +413,13 @@ public static partial class Game
             string label = req.VaalDouble ? "Vaal Double Strike double" : "saviour reflection";
 
             List<uint> replaced = [];
-            var repeating = state.Warriors.Where(w => w.Repeating && w.VaalDouble == req.VaalDouble)
+            var repeating = state.Warriors.Where(w => w.Repeating && w.VaalDouble == req.VaalDouble && w.ExpiresAt > now)
                 .OrderBy(w => w.SpawnedAt).ToList();
+            if (!req.VaalDouble && repeating.Count(w => w.LinkedGem.Effect == req.AttackGem.Effect) >= limit) continue;
             while (repeating.Count >= limit)
             {
-                var oldest = repeating[0];
-                repeating.RemoveAt(0);
+                var oldest = req.VaalDouble ? repeating[0] : repeating.First(w => w.LinkedGem.Effect != req.AttackGem.Effect);
+                repeating.Remove(oldest);
                 state.Warriors.Remove(oldest);
                 player.Area.Monsters.Remove(oldest.Id);
                 player.MinionOrigins.TryRemove(oldest.Id, out _);
