@@ -18,7 +18,7 @@ public static partial class Game
         Dictionary<uint, int> payload)
     {
         if (effect is not ("BladeTrap" or "BladeTrapAltX" or "BladeTrapAltY")) return null;
-        var (mainFits, offFits) = HandsFit(player, gem.Effect, gem.Stats);
+        var (mainFits, offFits) = HandsFit(player, gem);
         bool dualWield = characterStats.GetValueOrDefault(Stat.IsDualWielding) != 0;
         int Get(uint key) => ActorScale.Saturate((long)payload.GetValueOrDefault(key) + characterStats.GetValueOrDefault(key));
         int speed = ActorScale.Saturate((long)Get(Stat.BaseWeaponTrapRotationSpeedPlusPct)

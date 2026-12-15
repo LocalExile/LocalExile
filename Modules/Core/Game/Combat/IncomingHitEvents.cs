@@ -210,6 +210,9 @@ public static partial class Game
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
         {
             player.RecentEvents.Record(StatConditions.TakenSavageHit, now);
+            if (player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.GainLifeRegenerationPctPerSecondFor1SecondIfTakenSavageHit)
+                is int savageRegen and > 0)
+                BeginOneSecondHitRecovery(player, player.SavageRegenRecovery ??= new(), now, savageRegen, stats.GetValueOrDefault);
             OpenRetaliationWindows(player, blocked: false, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.SavageHit);
             RecoverBloodPhylacteryOnSavageHitLocked(player, stats);
@@ -233,7 +236,9 @@ public static partial class Game
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
         if (stats.GetValueOrDefault(Stat.LifeFlasksGainXChargesOnSuppressingSpell) is > 0 and var charges)
             _ = AreaFrames.Start(() => GainLifeFlaskCharges(player, charges, "spell suppression"));
-        if (stats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell) is not (> 0 and var life)) return;
+        long life = Math.Max(0, stats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell))
+            + (long)player.PlayerMaxLife * Math.Max(0, stats.GetValueOrDefault(Stat.RecoverPctMaximumLifeOnSuppressingSpell)) / 100;
+        if (life <= 0) return;
         if (LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key))) return;
         var leech = LeechOf(player);
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);

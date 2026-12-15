@@ -427,7 +427,34 @@ public static partial class Game
                     StateMachine = RestoredStates(o.StateMachine, saved.States), CurrentAction = saved.CurrentAction,
                     MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
                 },
-                ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? BossKits.KitFromEffects(player, variety, saved.Level, effects) : null);
+                ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects ? OwnedKit(player, variety, saved.Level, effects) : null);
+    }
+
+    // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told
+    // (0x4000 + its place in the kit), including continuation-only ones (saved as ~effect) between chosen ones.
+    // The kit comes from the module that built it (MonsterKitHooks.OwnedKit), so its own shaping survives; any entry,
+    // continuations included, matches by effect. Without one it is rebuilt from the bare effects, and an entry the
+    // rebuilt kit lacks, and every continuation, is the effect's plain attack.
+    static IReadOnlyList<MonsterKitSkill> OwnedKit(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> effects)
+    {
+        var owned = MonsterKitHooks.HasOwnedKitProviders ? MonsterKitHooks.OwnedKit(player, variety, level, effects) : null;
+        List<MonsterKitSkill> rebuilt = owned is not null ? [.. owned]
+            : [.. BossKits.KitFromEffects(player, variety, level, [.. effects.Where(e => e >= 0)])];
+        var all = new MonsterKitSkill[effects.Count];
+        for (int i = 0; i < effects.Count; i++)
+        {
+            bool continuation = effects[i] < 0;
+            int effect = continuation ? ~effects[i] : effects[i];
+            ushort id = (ushort)(0x4000 + i);
+            int at = owned is not null ? rebuilt.FindIndex(k => k.Effect == effect)
+                : continuation ? -1 : rebuilt.FindIndex(k => k.Effect == effect && !k.ContinuationOnly);
+            MonsterKitSkill skill;
+            if (at >= 0) { skill = rebuilt[at]; rebuilt.RemoveAt(at); }
+            else skill = new(effect, BossKits.ApplyNativeConversion(BossKits.AttackFor(player, variety, level, effect, id))
+                with { Effect = effect }, 0);
+            all[i] = skill with { Attack = skill.Attack with { SkillId = id }, ContinuationOnly = continuation };
+        }
+        return all;
     }
 
     // An area's monsters are all placed at its first entry (14-monster-packs.md §2). One placed far from the player is
@@ -1058,7 +1085,7 @@ public static partial class Game
         {
             int attackLevel = effect < 0 ? 1 : catalog.MonsterEffectLevel(effect, level);
             double effectiveness = catalog.DamageCoefficients(effect, attackLevel).Added / 10000d;
-            FriendlyAttackDamageInputs.Add(attack, new(baseDamage, mods.Effects, level, effectiveness));
+            TrackFriendlyAttackDamage(attack, baseDamage, mods.Effects, level, effectiveness);
         }
         if (!friendly && !scripted)
             attack = WithOrdinaryWeaponShot(player, variety, level, attack, mods.Effects.AdditionalProjectiles);
@@ -1304,7 +1331,8 @@ public static partial class Game
                 Kit = refreshKit ? kit.ToArray() : kit,
                 KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
                     : new(effect, attack, baseDamage, swing, nativeStats) { Extra = extraKit },
-                OwnedSkillEffects = ownKit ? kit.Select(k => k.Effect).ToArray() : null,
+                // A continuation-only entry (played by a script, never chosen) is saved complemented (~effect): see OwnedKit.
+                OwnedSkillEffects = ownKit ? kit.Select(k => k.ContinuationOnly ? ~k.Effect : k.Effect).ToArray() : null,
                 SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,
                 // The native Transitionable makes this actor collidable once its descent completes.
                 Variety = dropBear ? variety with { PositionedBlocking = true } : variety,
@@ -1846,6 +1874,8 @@ public static partial class Game
             var at = mate.Walk.Position(now);
             double dx = at.X - origin.X, dy = at.Y - origin.Y;
             if (dx * dx + dy * dy > r2) continue;
+            // A packmate behind a closed door does not hear the alarm: it would only walk to the door.
+            if (DoorSides.Separated(player, player.Walk.Position(now), at)) continue;
             MonsterBrains.SetAggro(mate, true);
             MonsterBrains.SetReturningHome(mate, false, now);
             MonsterBrains.Wake(mate, now);
@@ -4655,7 +4685,7 @@ public static partial class Game
                 if (entry.TryGetTarget(out var ally) && (includePeerAllies || ally.Owner == player)
                     && ally.Current(player) && !a.Damage.IsZero && !InGracePeriod(ally.Owner) && Touches(ally.Body)
                     && hitOnce?.Add(ally.Id) != false)
-                    ally.Hit(now);
+                    ally.Hit(id, now);
         bool allyHit = false;
         foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
             .Concat(player.Summons.Fighters.Values).ToArray())
@@ -4831,6 +4861,11 @@ public static partial class Game
         internal SpawnedMonster? GlaceNovaSource { get; init; }
     }
 
+    static bool TauntedForHit(Player player, SpawnedMonster target, double now) =>
+        target.TauntedUntil > now || target.DecoyTaunt is { } decoy && decoy.Until > now
+        || ActiveMinionTaunter(player, target.ObjectId, target, now) is not null
+        || ActiveCompanionTaunter(player, target, now) is not null;
+
     // The player's chance to block a monster's hit (0 when blocking is disabled). Shared by monster hits and map Thorns.
     internal static int PlayerBlockChanceAgainst(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> stats,
         MapMods? map, double now, bool spell, bool projectile, bool attackHit)
@@ -4840,8 +4875,16 @@ public static partial class Game
         if (projectile)
             blockChance = stats.GetValueOrDefault(spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
         if (attackHit && !spell) blockChance = RecentFireBlock(player, stats, blockChance, now);
-        if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
-            blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
+        if (attackHit && !spell)
+        {
+            long bonus = 0;
+            if (StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
+                bonus += cursedBlock;
+            if (StatOf(Stat.BlockChancePctVsTauntedEnemies) is not 0 and var tauntedBlock && TauntedForHit(player, m, now))
+                bonus += tauntedBlock;
+            if (bonus != 0)
+                blockChance = (int)Math.Clamp(blockChance + bonus, 0, Math.Max(0, player.Pools.BlockChanceMax));
+        }
         if (StatOf(Stat.NeverBlock) != 0 || StatOf(spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
             || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
             || map.Get(spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
@@ -5505,7 +5548,7 @@ public static partial class Game
         if (HasOccultistEnergyShieldStunImmunity(stats, hit.HasCurrentEnergyShield)) return null;
         double chance = PlayerHitRecovery.Chance(stunDamage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
-        int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
+        int ignoreWhileCasting = ChannelInterruptionAvoidance(player, Get(Stat.AvoidInterruptionWhileCastingPct));
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
         float seconds = hit.Blocked
@@ -5540,6 +5583,12 @@ public static partial class Game
             if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
                 AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
             RecordUniqueTriggerStunnedLocked(player, stats, now);
+            if (Get(Stat.DamageTakenPctRecoveredAsEnergyShieldFromStunningHits) is > 0 and var recoverPct
+                && Get(Stat.CannotRecoverEnergyShield) == 0 && Get(Stat.NoEnergyShieldRecovery) == 0)
+            {
+                player.EnergyShield.Gain((double)stunDamage * recoverPct / 100, EnergyShieldGainCeiling(player, stats));
+                TrimLeechLocked(player);
+            }
             stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         }
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
@@ -5580,11 +5629,17 @@ public static partial class Game
         int freeze = guaranteed || e[Stat.AlwaysFreeze] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToFreezePct]);
         int shock = guaranteed || e[Stat.AlwaysShock] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToShockPct]);
         bool all = e[Stat.AllDamageCanIgniteFreezeShock] != 0;
+        bool prohibit = e[Stat.CannotInflictStatusAilments] != 0 || e[Stat.NeverIgniteChillFreezeShock] != 0;
+        bool prohibitCold = prohibit || e[Stat.NeverFreezeOrChill] != 0;
         int monsterIgniteFinal = ActorScale.Saturate((long)(skill.MonsterIgniteDamageFinalPct ?? 0)
             + e[Stat.MonsterIgniteDamagePlusPctFinal]
             + (hostile && !hasInnatePenalties ? MonsterModEffects.InnateIgniteDamageFinalPct : 0));
         return skill with
         {
+            NeverIgnite = skill.NeverIgnite || prohibit || e[Stat.NeverIgnite] != 0,
+            NeverChill = skill.NeverChill || prohibitCold || e[Stat.NeverChill] != 0,
+            NeverFreeze = skill.NeverFreeze || prohibitCold || e[Stat.NeverFreeze] != 0,
+            NeverShock = skill.NeverShock || prohibit || e[Stat.NeverShock] != 0,
             IgniteChance = (int)Math.Min(100, (long)skill.IgniteChance + ignite),
             FreezeChance = (int)Math.Min(100, (long)skill.FreezeChance + freeze),
             ShockChance = (int)Math.Min(100, (long)skill.ShockChance + shock),
@@ -5597,6 +5652,9 @@ public static partial class Game
             MonsterIgniteDamageFinalPct = monsterIgniteFinal,
             IgniteDurationPlusPct = ActorScale.Saturate((long)skill.IgniteDurationPlusPct + e[Stat.IgniteDurationPlusPct]),
             FreezeDurationPlusPct = ActorScale.Saturate((long)skill.FreezeDurationPlusPct + e[Stat.FreezeDurationPlusPct]),
+            ChillEffectPlusPct = ActorScale.Saturate((long)skill.ChillEffectPlusPct + e[Stat.ChillEffectPlusPct]),
+            ChillDurationPlusPct = ActorScale.Saturate((long)skill.ChillDurationPlusPct + e[Stat.ChillDurationPlusPct]),
+            ShockDurationPlusPct = ActorScale.Saturate((long)skill.ShockDurationPlusPct + e[Stat.ShockDurationPlusPct]),
             ShockEffectPlusPct = ActorScale.Saturate((long)skill.ShockEffectPlusPct + e[Stat.ShockEffectPlusPct]),
         };
     }

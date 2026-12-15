@@ -20,11 +20,16 @@ public static partial class Game
         int fireAbove75 = stats.GetValueOrDefault(Stat.FireDamagePlusPctPerFireResistanceAbove75);
         int coldAbove75 = stats.GetValueOrDefault(Stat.ColdDamagePlusPctPerColdResistanceAbove75);
 
-        if (fireAbove75 != 0 || coldAbove75 != 0)
+        int lightningAbove75 = stats.GetValueOrDefault(Stat.LightningDamagePlusPctPerLightningResistanceAbove75);
+        int elementalAbove75 = stats.GetValueOrDefault(Stat.ElementalDamagePlusPctPerLightningColdFireResistanceAbove75);
+        if (fireAbove75 != 0 || coldAbove75 != 0 || lightningAbove75 != 0 || elementalAbove75 != 0)
         {
             int Above75(DamageType type) => Math.Max(75, Math.Min(Resistance(player, type), MaxResistance(player, type))) - 75;
-            if (fireAbove75 != 0) AddTo(stats, Stat.FireDamagePlusPct, (long)fireAbove75 * Above75(DamageType.Fire));
-            if (coldAbove75 != 0) AddTo(stats, Stat.ColdDamagePlusPct, (long)coldAbove75 * Above75(DamageType.Cold));
+            int fire = Above75(DamageType.Fire), cold = Above75(DamageType.Cold), lightning = Above75(DamageType.Lightning);
+            if (fireAbove75 != 0) AddTo(stats, Stat.FireDamagePlusPct, (long)fireAbove75 * fire);
+            if (coldAbove75 != 0) AddTo(stats, Stat.ColdDamagePlusPct, (long)coldAbove75 * cold);
+            if (lightningAbove75 != 0) AddTo(stats, Stat.LightningDamagePlusPct, (long)lightningAbove75 * lightning);
+            if (elementalAbove75 != 0) AddTo(stats, Stat.ElementalDamagePlusPct, (long)elementalAbove75 * (fire + cold + lightning));
             double now = AreaTime(player);
             if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double expiry) StatsChangeIn(expiry - now);
         }

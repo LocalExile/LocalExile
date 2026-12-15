@@ -53,6 +53,7 @@ public static class MercenaryEquipment
     {
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
+        public uint MaxWard { get; init; }
     }
 
     static readonly HashSet<string> TwoHandClasses = new(
@@ -580,8 +581,15 @@ public static class MercenaryEquipment
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging)
     {
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
-        var equipped = items.Select(i => i.Item).ToArray();
-        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods);
+        var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
+        if (Array.FindIndex(equipment, slot => slot.Item1 is PlayerInventories.Ring1 or PlayerInventories.Ring2
+            && ItemModStats.LocalValue(slot.i.Item, Program.Items.Mods, Stat.LocalRingDisableOtherRing) != 0) is >= 0 and var exclusive)
+            equipment = equipment.Where((slot, index) => index == exclusive
+                || slot.Item1 is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)).ToArray();
+        var equipped = equipment.Select(slot => slot.i.Item).Concat(RingReflections(equipment, _ => true, Program.Items.Mods)).ToArray();
+        var rings = ConditionalRings(equipment);
+        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods,
+            subject: new StatConditions.Subject(ItemValue: rings.Value));
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
@@ -593,6 +601,12 @@ public static class MercenaryEquipment
 
         // Local armour / evasion / energy shield from equipped Armour items, and local weapon/quiver/shield stats
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
+        void AddRingStat(Item ring, uint local, uint global)
+        {
+            int value = ItemModStats.LocalValue(ring, Program.Items.Mods, local);
+            if (value != 0) stats[global] = ActorScale.Saturate((long)stats.GetValueOrDefault(global) + value);
+        }
+        long gearWard = 0;
         int shieldArmour = 0, shieldEvasion = 0, shieldEs = 0;
         WeaponHand? mainHand = null, offHand = null;
         bool hasShield = false, hasQuiver = false, hasActionSpeedFloorAura = false;
@@ -616,11 +630,10 @@ public static class MercenaryEquipment
                 isBow, isWand, IsMelee: !isBow && !isWand, isTwoHand) { LocalStats = local };
         }
 
-        foreach (var invItem in items)
+        foreach (var (equipRow, invItem) in equipment)
         {
             var item = invItem.Item;
             if (Program.Items.ByHash(item.TypeHash) is not { } bt) continue;
-            byte? equipRow = PlayerInventories.MercenarySlotAtX(invItem.X)?.EquipmentRow;
 
             if (equipRow == PlayerInventories.Weapon1)
             {
@@ -633,12 +646,34 @@ public static class MercenaryEquipment
                 else offHand ??= BuildWeaponHand(item, bt);
             }
 
+            if (equipRow == PlayerInventories.Ring1)
+            {
+                AddRingStat(item, Stat.LocalLeftRingSlotNoEnergyShieldRechargeOrRegeneration, Stat.NoEnergyShieldRechargeOrRegeneration);
+                AddRingStat(item, Stat.LocalLeftRingSlotEnergyShield, Stat.BaseMaximumEnergyShield);
+            }
+            if (equipRow == PlayerInventories.Ring2)
+            {
+                AddRingStat(item, Stat.LocalRightRingSlotBaseEnergyShieldRegenerationRatePerMinutePct,
+                    Stat.BaseEnergyShieldRegenerationRatePerMinutePct);
+                const uint polaricFrost = Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy;
+                AddRingStat(item, polaricFrost, polaricFrost);
+            }
+            if (equipRow == PlayerInventories.Boots)
+            {
+                const uint nearbyScorch = Stat.LocalDisplayNearbyEnemiesScorched;
+                const int nearbyScorchTemplate = 471;
+                int scorch = ItemModStats.LocalAuraParameter(item, Program.Items.Mods, nearbyScorchTemplate, nearbyScorch);
+                if (scorch != 0) stats[nearbyScorch] = scorch;
+                const uint deathWalk = Stat.LocalDisplayTriggerDeathWalkOnEquipLevel;
+                AddRingStat(item, deathWalk, deathWalk);
+            }
             if (!hasActionSpeedFloorAura
                 && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
                 hasActionSpeedFloorAura = true;
 
             if (!bt.Components.Contains("Armour")) continue;
             var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
+                if (Program.Items.Defences(bt) is { } defs) gearWard += ItemDefences.Ward(item, defs, Program.Items.Mods);
             gearArmour += itemArm;
             gearEvasion += itemEva;
             gearEs += itemEs;
@@ -787,7 +822,13 @@ public static class MercenaryEquipment
 
         int baseEs = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield);
         int incEs = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct);
-        uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + incEs / 100.0)));
+        int globalDefences = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.GlobalDefencesPlusPct)
+            + stats.GetValueOrDefault(Stat.CombinedGlobalDefencesPlusPct));
+        bool faithguard = stats.GetValueOrDefault(Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard) != 0;
+        int incWard = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.WardPlusPct) + globalDefences + (faithguard ? incEs : 0));
+        uint maxWard = WardState.Max(gearWard + stats.GetValueOrDefault(Stat.BaseWard), incWard);
+        int effectiveIncEs = faithguard ? 0 : ActorScale.Saturate((long)incEs + globalDefences);
+        uint maxEs = (uint)Math.Max(0, (long)Math.Round(baseEs * Math.Max(0, 1 + effectiveIncEs / 100.0)));
 
         int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
         int incArmour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct)
@@ -919,6 +960,7 @@ public static class MercenaryEquipment
         clientStats[Stat.MaximumLife] = (int)Math.Min(int.MaxValue, maxLife);
         clientStats[Stat.MaximumMana] = maxMana;
         clientStats[Stat.MaximumEnergyShield] = (int)Math.Min(int.MaxValue, maxEs);
+        if (maxWard > 0) clientStats[Stat.Ward] = (int)maxWard;
         clientStats[Stat.PhysicalDamageReductionRating] = finalArmour;
         clientStats[Stat.EvasionRating] = finalEvasion;
         clientStats[Stat.FireDamageResistancePct] = cappedFire;
@@ -934,6 +976,7 @@ public static class MercenaryEquipment
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
             Weapons = weapons,
+            MaxWard = maxWard,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,
         };
     }

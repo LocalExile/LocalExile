@@ -4,10 +4,15 @@ public static partial class Game
     {
         int permyriad = SourceStat(player, Stat.UniqueNearbyAlliesRecoverPermyriadMaxLifeOnDeath);
         if (permyriad <= 0 || InTown(player)) return;
-        double recovery = player.PlayerMaxLife * (double)permyriad / 10000;
         double now = AreaTime(player);
-        var at = player.Walk.Position(now);
-        foreach (var ally in player.Instance.PlayersExcept(player.Id))
+        RecoverAlliesOnDeath(player, player.Walk.Position(now), now,
+            player.PlayerMaxLife * (double)permyriad / 10000, includeOwner: false);
+    }
+
+    static void RecoverAlliesOnDeath(Player player, (int X, int Y) at, double now, double recovery, bool includeOwner)
+    {
+        var peers = player.Instance.PlayersExcept(player.Id);
+        foreach (var ally in includeOwner ? peers.Prepend(player) : peers)
         {
             if (ally.Closed || ally.LeavingArea || ally.PlayerLife == 0
                 || Dist(at, ally.Walk.Position(now)) > AuraCatalog.BaseRadius) continue;

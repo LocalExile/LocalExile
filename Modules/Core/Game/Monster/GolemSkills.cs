@@ -56,6 +56,27 @@ public static partial class Game
     static bool MinionCreatedRecently(GolemState.Golem golem, double now) =>
         !golem.RestoredInArea && now >= golem.SummonedAt && now < golem.SummonedAt + RecentEvents.WindowSeconds;
 
+    static bool MatchingGolemImpale(Player player, GolemState.Golem golem, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (!golem.Definition.IsGolem) return false;
+        var (key, other) = golem.Definition.Kind switch
+        {
+            "Chaos" => (Stat.ChaosGolemImpaleOnHitIfSameNumberOfSummonedStoneGolems, "Stone"),
+            "Stone" => (Stat.StoneGolemImpaleOnHitIfSameNumberOfSummonedCarrionGolems, "Carrion"),
+            "Carrion" => (Stat.CarrionGolemImpaleOnHitIfSameNumberOfSummonedChaosGolems, "Chaos"),
+            _ => (0u, ""),
+        };
+        if (key == 0 || GolemStat(stats, key) == 0) return false;
+        int ownCount = 0, otherCount = 0;
+        foreach (var active in player.Golems.All.Values)
+        {
+            if (active.Monster.Dead || active.Monster.Life == 0) continue;
+            if (active.Definition.Kind == golem.Definition.Kind) ownCount++;
+            if (active.Definition.Kind == other) otherCount++;
+        }
+        return ownCount > 0 && ownCount == otherCount;
+    }
+
     static bool MinionRecentlySummonedImmune(GolemState.Golem g, double now) =>
         MinionCreatedRecently(g, now) && GolemStat(g.Player, Stat.MinionSummonedRecentlyCannotBeDamaged) != 0;
 
@@ -80,9 +101,33 @@ public static partial class Game
         return new(Capped(DamageType.Fire), Capped(DamageType.Cold), Capped(DamageType.Lightning), Capped(DamageType.Chaos));
     }
 
+    // Include the same family inputs in the live refresh key and in the initial summon.
+    readonly record struct SummonBonuses(int Damage = 0, int Resistance = 0, int Speed = 0, int Life = 0,
+        int Area = 0, int PhysicalDot = 0, int Projectiles = 0);
+
+    static SummonBonuses SummonFamilyStats(string kind, IReadOnlyDictionary<uint, int> owner)
+    {
+        int Get(uint key) => GolemStat(owner, key);
+        return kind switch
+        {
+            "Spectre" => new(Get(Stat.SpectreDamagePlusPct), Get(Stat.SpectreElementalResistancesPct),
+                Get(Stat.SpectreAttackAndCastSpeedPlusPct), Get(Stat.SpectreMaximumLifePlus)),
+            "AnimatedGuardian" => new(Get(Stat.AnimateGuardianDamagePlusPct), Get(Stat.AnimateGuardianElementalResistancesPct)),
+            "AnimatedWeapon" or "VaalAnimatedWeapon" => new(Get(Stat.AnimateWeaponDamagePlusPct)),
+            "Skeleton" or "VaalSkeleton" => new(Get(Stat.SkeletonsDamagePlusPct)),
+            "Reaper" => new(Get(Stat.SummonedReaperDamagePlusPct), PhysicalDot: Get(Stat.SummonedReaperPhysicalDotMultiplierPlus)),
+            "Absolution" or "VaalAbsolution" => new(Area: Get(Stat.AbsolutionMinionAreaOfEffectPlusPct)),
+            "HolyRelic" => new(Get(Stat.HolyRelicDamagePlusPct), Area: Get(Stat.HolyRelicAreaOfEffectPlusPct)),
+            "Agony" => new(Projectiles: Get(Stat.HeraldScorpionNumberOfAdditionalProjectiles)),
+            _ when kind == "VaalDomination" || kind.StartsWith("Dominating", StringComparison.Ordinal)
+                => new(Get(Stat.DominatingBlowMinionDamagePlusPct)),
+            _ => default,
+        };
+    }
+
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
-        GolemOwnerResistances? ownerResistances = null)
+        GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
     {
         var values = new Dictionary<uint, int>(golem.InheritedMods.Effects.Stats);
         foreach (var (key, value) in playerStats)
@@ -169,6 +214,13 @@ public static partial class Game
         {
             if (value != 0) values[stat] = ActorScale.Saturate((long)values.GetValueOrDefault(stat) + value);
         }
+        if (MatchingGolemImpale(player, golem, playerStats))
+            AddStat(Stat.AttacksImpaleOnHitPctChance, 100);
+        if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton" or "HolyRelic")
+        {
+            AddStat(Stat.NonDamagingAilmentEffectPlusPct, GolemStat(playerStats, Stat.SkeletonsAndHolyRelicsPlusPctEffectOfNonDamagingAilments));
+            AddStat(Stat.BaseConvertPctPhysicalDamageToRandomElement, GolemStat(playerStats, Stat.SkeletonsAndHolyRelicsConvertPctPhysicalDamageToARandomElement));
+        }
         var deathWish = DeathWishMinionSpeeds(player, golem.Id);
         AddStat(Stat.AttackSpeedPlusPct, deathWish.Attack);
         AddStat(Stat.CastSpeedPlusPct, deathWish.Cast);
@@ -203,10 +255,12 @@ public static partial class Game
             values[Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance] = 1;
             values[Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink] = linkedCrit;
         }
-        if (FreshMeatActive(golem, now))
-        {
+        bool freshMeat = FreshMeatActive(golem, now);
+        if (freshMeat || now < golem.RaisedAdrenalineUntil)
             foreach (var (key, value) in WardBreakEffects.AdrenalineStats)
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
+        if (freshMeat)
+        {
             values[WakenedFuryChance] = GolemStat(golem.Own, WakenedFuryChance);
             values[Stat.BaseCriticalStrikeMultiplierPlus] = ActorScale.Saturate(
                 (long)values.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + GolemStat(golem.Own, WakenedFuryMultiplier));
@@ -411,10 +465,22 @@ public static partial class Game
             Inherit("fire", owner.Fire); Inherit("cold", owner.Cold);
             Inherit("lightning", owner.Lightning); Inherit("chaos", owner.Chaos);
         }
+        if (values.GetValueOrDefault(Stat.MovementVelocityPlus1PctPerXEvasionRating) is > 0 and var evasionStep)
+            AddStat(Stat.BaseMovementVelocityPlusPct, Math.Min(75,
+                GolemEvasion(golem.Monster?.Level ?? spawnLevel, golem.Monster is { } body && MonsterOnLowLife(body),
+                    values.GetValueOrDefault) / evasionStep));
         if (values.GetValueOrDefault(Stat.MinionsHaveNoArmourOrEnergyShield) != 0)
             values.Remove(Stat.BasePhysicalDamageReductionRating);
         if (!golem.Definition.IsGolem)
         {
+            var summon = SummonFamilyStats(golem.Definition.Kind, playerStats);
+            AddStat(Stat.DamagePlusPct, summon.Damage);
+            AddStat(Stat.BaseResistAllElementsPct, summon.Resistance);
+            AddStat(Stat.AttackAndCastSpeedPlusPct, summon.Speed);
+            AddStat(Stat.BaseMaximumLife, summon.Life);
+            AddStat(Stat.BaseSkillAreaOfEffectPlusPct, summon.Area);
+            AddStat(Stat.PhysicalDotMultiplierPlus, summon.PhysicalDot);
+            AddStat(Stat.NumberOfAdditionalProjectiles, summon.Projectiles);
             if (golem.Definition.Kind == "RagingSpirit" && Get(Stat.RagingSpiritDamagePlusPct) is int spiritDamage and not 0)
                 values[Stat.DamagePlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.DamagePlusPct) + spiritDamage);
             if (golem.Definition.Kind == ArbalistFamily)
@@ -683,6 +749,8 @@ public static partial class Game
                 damage = damage.Add(DamageType.Physical, new(golemMin, golemMax));
             }
             var conversion = new DamageConversion();
+            if (randomAddedElement is { } convertedElement)
+                conversion.AddGlobal(DamageType.Physical, convertedElement, mods[Stat.BaseConvertPctPhysicalDamageToRandomElement]);
             foreach (var type in DamageTypes.ConversionOrder.Where(t => t != DamageType.Physical))
             {
                 string slug = type.ToString().ToLowerInvariant();
@@ -725,6 +793,7 @@ public static partial class Game
             }
             if (golem.Definition.Kind == "HolyArmament")
                 conversion.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
+            var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);
             var rawDamage = damage;
             double more = Math.Max(0, 1 + mods[Stat.MonsterRarityDamagePlusPctFinal] / 100d)
                 * Math.Max(0, 1 - mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d)
@@ -773,7 +842,8 @@ public static partial class Game
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
                         increase += mods[Stat.ProjectileDamagePlusPct] + Raw(Stat.ProjectileDamagePlusPct);
                     foreach (var type in DamageTypes.ConversionOrder)
-                        if ((path.History & DamageTypes.HistoryOf(type)) != 0) increase += mods[Stat.Of(type.ToString().ToLowerInvariant() + "_damage_+%")];
+                        if ((path.History & DamageTypes.HistoryOf(type)) != 0)
+                            increase += weaponDamageStat(Stat.Of(type.ToString().ToLowerInvariant() + "_damage_+%"));
                     if ((path.History & DamageTypeHistory.Elemental) != 0) increase += mods[Stat.ElementalDamagePlusPct];
                     if (types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
                         increase += mods[Stat.MeleePhysicalDamagePlusPct];
@@ -839,7 +909,7 @@ public static partial class Game
             double cd = catalog.CooldownMs(effect, skillLevel) / 1000.0 / Math.Max(.01, 1 + cooldownRecovery / 100.0);
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
                 Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit)
-            { RandomAddedElement = !spell ? randomAddedElement : null };
+            { RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null };
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
                 && GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite) != 0;
@@ -1047,6 +1117,13 @@ public static partial class Game
         hash.Add(PresentMinionDevouredSoulsLocked(player, golem, now));
         hash.Add(MinionSoulEaterAuraActiveLocked(golem, now));
         hash.Add(FreshMeatActive(golem, now));
+        hash.Add(now < golem.RaisedAdrenalineUntil);
+        hash.Add(MatchingGolemImpale(player, golem, playerStats));
+        if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton" or "HolyRelic")
+        {
+            hash.Add(GolemStat(playerStats, Stat.SkeletonsAndHolyRelicsPlusPctEffectOfNonDamagingAilments));
+            hash.Add(GolemStat(playerStats, Stat.SkeletonsAndHolyRelicsConvertPctPhysicalDamageToARandomElement));
+        }
         hash.Add(DeathWishMinionSpeeds(player, golem.Id));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
         hash.Add(MinionHasOnslaught(golem, playerStats, now));
@@ -1069,8 +1146,14 @@ public static partial class Game
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
         hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
+        if (!golem.Definition.IsGolem) hash.Add(SummonFamilyStats(golem.Definition.Kind, playerStats));
         if (golem.Definition.Kind == "HolyRelic")
+        {
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));
+            hash.Add(GolemStat(playerStats, Stat.HolyRelicBuffEffectPlusPct));
+        }
+        if (golem.Definition.Kind is "SkitterCold" or "SkitterLightning")
+            hash.Add(GolemStat(playerStats, Stat.SummonedSkitterbotsNonDamagingAilmentEffectPlusPct));
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));
         if (golem.Definition.Kind == "Spectre")
@@ -1098,10 +1181,13 @@ public static partial class Game
                 || (Stats.Name(p.Key) ?? "").Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0)
             hash.Add(golem.Monster is { } lowLifeSelf && MonsterOnLowLife(lowLifeSelf));
         if (MinionAliveBonus(golem, playerStats, now) is var alive && alive != (0, 0)) hash.Add(alive);
-        bool shieldControlsMight = GolemStat(golem.Gear, Stat.UnholyMightWhileYouHaveNoEnergyShield) > 0;
+        const uint noShieldMight = Stat.UnholyMightWhileYouHaveNoEnergyShield;
+        bool shieldControlsMight = GolemStat(golem.Gear, noShieldMight) > 0
+            || NecromanticShieldStats(player, playerStats)?.GetValueOrDefault(noShieldMight) > 0;
         bool shieldWasEmpty = golem.Shield == 0;
         if (shieldControlsMight) hash.Add(shieldWasEmpty);
         hash.Add(OwnerMaximumPowerCharges(playerStats));

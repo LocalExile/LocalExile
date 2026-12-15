@@ -124,7 +124,7 @@ public static partial class Game
                 ApplyCurseLocked(player, target, hex.Skill, now, aura: false, hex.Gem, hitStats);
     }
 
-    static void ItemHexesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> stats,
+    internal static void ItemHexesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> stats,
         double now, uint? casterId = null)
     {
         foreach (var (stat, effect) in ItemCurseOnHitStats)

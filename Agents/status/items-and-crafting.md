@@ -38,6 +38,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
   The 15 scarabs no longer obtainable in 3.29 (poewiki; e.g. the Harbinger scarabs, Scarab of Hunted Traitors) are out
   of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
+  Drop-pool placement marks 19 drop-restricted uniques encounter-only and adds 14 card sources + Ziggurat Catarina's
+  Nook's Crown pool row; Delirium mirror/Simulacrum rewards roll weighted from drop tables/pools (retired orbs off);
+  Breach Hive/Fortress/Colony drop legacy breachstones; Deepwater Captainsbane and Filthscrabble roll their uniques.
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash). The card is
@@ -133,8 +136,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Impresence), Whispers of Infinity (Mana and Life costs paid as Energy Shield; per-minute costs still Mana), Pearl of
   Tsoatha's rolled slot supports (Helmet, Gloves, Boots, Passive Tree skills); most uniques' own mechanics are missing.
   Bino's spreads the strongest poison and regenerates nearby players and allied monsters. Client checks are pending.
-  Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps,
-  watchstones and the six unique Heist contracts. Uber Maven can drop Impossible Escape with a random keystone.
+  Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps and
+  watchstones; `/item` creates any Heist contract with its data. Impossible Escape is built in code, not by `/item`:
+  an Atlas foil reward, and Uber Maven can drop it with a random keystone.
   The four Primordial Fragments drop from Uber Exarch, Uber Eater, Uber Maven and Uber Uber Elder.
   Place Absorption, Decay, Potential and Consumption left to right in a bag or personal grid stash to form The Utmost.
   Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
@@ -223,8 +227,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Orb of Conflict** (live 2026-12-11): the lower of the Eater and Exarch implicits rises more often.
   Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers".
 - **Tempering and Tailoring Orbs** (Heist module; not checked live): add or replace a weapon or body armour Heist
-  enchant, never a White-socket or all-one-colour one; socket enchants are honoured by the socket orbs and the
-  crafting bench. Both orbs report occupied sockets and remain unspent.
+  enchant, never a White-socket or all-one-colour one; socket enchants are honoured by the socket orbs, the
+  crafting bench, Omen of the Jeweller, Omen of Trichromatism and the Vaal Orb's socket reroll. Both orbs report
+  occupied sockets and remain unspent.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - Cluster Jewel rolls allow up to one notable on Small, two on Medium and three on Large jewels.
 - **Refracting Fog** (Delirium module; live 2026-12-10: usage can keep the current item's theme): rerolls a cluster

@@ -13,6 +13,7 @@ public static partial class Game
         SendPlayerAlternateAilmentChanges, SendIncomingAilmentChanges, SendIncomingImpale, SendLeechBuffs, SendSpreadPoisonRegeneration,
         SendSupportGemBuffs, SendLifetap, SendPetrifiedBloodLoss,
         SendPhysicalAegis, SendElementalAegis, SendVoidArrows, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
+        SendKillstreak,
         SendAttackerSlows, SendExpandedInventory, SendQuestItems, SendRage, SendFortification, DrainFlaskTriggers,
         SendConsumedCorpseCharges, SendTimedBuffs, SendPlayerStatsChanged,
     ];

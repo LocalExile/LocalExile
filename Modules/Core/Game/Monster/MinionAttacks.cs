@@ -16,6 +16,10 @@ public static partial class Game
     sealed record FriendlyAttackDamage(DamagePacket Raw, MonsterModEffects Mods, byte Level, double Effectiveness);
     static readonly RuleTable<MonsterAttack, FriendlyAttackDamage> FriendlyAttackDamageInputs = new();
 
+    internal static void TrackFriendlyAttackDamage(MonsterAttack attack, DamagePacket raw, MonsterModEffects mods,
+        byte level, double effectiveness) =>
+        FriendlyAttackDamageInputs.Add(attack, new(raw, mods, level, effectiveness));
+
     static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
         double now, DamageRange addedFire = default, int damageIncrease = 0)
     {
@@ -38,15 +42,35 @@ public static partial class Game
     // for melee and projectile contacts. Their kit already includes flat damage.
     public const string AllyEquipment = "Game.AllyEquipment";
 
+    /// <summary>Art a minion's melee contact sets off where it lands, by the swing's granted effect row: for a swing
+    /// whose hit the client draws as a separate triggered skill (an explosion) rather than through the swing's
+    /// own rig. Plain .ao paths only, so no module's code outlives a reload in it.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> MinionContactArt = new();
+
+    /// <summary>A triggered skill a minion's melee contact sets off where it lands, by the swing's granted effect row:
+    /// the minion's granted skill id, sent as a triggered instant action (0x80) so the client plays that skill's own
+    /// effect. The server's hit stays the swing's; the action only shows it. Takes the place of
+    /// <see cref="MinionContactArt"/> for the same swing.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ushort> MinionContactSkill = new();
+
     static DamagePacket EquippedAllyHit(Player player, SpawnedMonster source, MonsterAttack attack,
         IReadOnlyDictionary<uint, int> gear, DamagePacket hit, SpawnedMonster target, double now, Random random, out bool critical)
     {
-        int increased = gear.GetValueOrDefault(Stat.DamagePlusPct);
+        // The equipment is one of the ally's temporary sources; the others (a
+        // buff put on it, AreaStatBuffs) add their increases too. Allies hold
+        // one or two sources, so this stays a short loop with no allocation.
+        int Increased(uint stat)
+        {
+            int sum = 0;
+            foreach (var stats in source.TemporaryStats.Values) sum += stats.GetValueOrDefault(stat);
+            return sum;
+        }
+        int increased = Increased(Stat.DamagePlusPct);
         if (!attack.Secondary)
-            increased += gear.GetValueOrDefault(attack.Spell ? Stat.SpellDamagePlusPct
+            increased += Increased(attack.Spell ? Stat.SpellDamagePlusPct
                 : attack.Projectile is not null || attack.Ranged ? Stat.ProjectileAttackDamagePlusPct : Stat.MeleeDamagePlusPct);
         if (target.MaxLife > 0 && target.Life >= target.MaxLife)
-            increased += gear.GetValueOrDefault(Stat.DamageVsEnemiesOnFullLifePlusPct);
+            increased += Increased(Stat.DamageVsEnemiesOnFullLifePlusPct);
         if (increased != 0) hit = hit.Scale(Math.Max(0, 1 + increased / 100d));
         if (target.Rarity == MonsterRarity.Unique && gear.TryGetValue(Stat.MasterDamagePlusPctFinalVsUniqueMonsters, out int final))
             hit = hit.Scale(Math.Max(0, 1 + final / 100d));
@@ -182,9 +206,12 @@ public static partial class Game
         var targetAt = t.Walk.Position(now);
         if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
         if (checkReach && Dist(at, targetAt) > MinionReach(a, t) + 2) return null;
-        if (m.TemporarilyAllied && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
+        bool activeBeast = player.Beasts.Active is { } companion && companion.Id == id && ReferenceEquals(companion.Monster, m);
+        if ((m.TemporarilyAllied || activeBeast) && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
         {
-            int hitAccuracy = accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
+            bool usesOwnerAccuracy = activeBeast && PlayerStat(player, Stat.MinionsAccuracyIsEqualToYours) != 0;
+            int hitAccuracy = usesOwnerAccuracy ? player.Pools.Accuracy
+                : accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
             int evasion = UnderBlind(player, targetId, EnemyEvasionAt(t, t.Effects, Monsters.BaseEvasion(t.Variety, t.Level) ?? 0, now));
             if (!DamageModel.Hits(MonsterAdditionalEvasion(t, DamageModel.AccuracyHitChance(evasion, hitAccuracy)), random.Next(100))) return null;
         }
@@ -219,19 +246,26 @@ public static partial class Game
             ? player.Golems.OwnerStats.GetValueOrDefault(key) : 0;
         if (supported is null && Flat("maximum") > 0) offense = offense.Add(GameServer.Core.World.DamageType.Physical,
             new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + chieftainIncrease) / 100.0)));
-        bool critical = false;
+        bool critical = false, controlledBlaze = false;
+        int recentIgnites = 0;
         double ailmentFactor = 1;
         var effects = m.Effects;
         if (supported is not null && beast is not null)
         {
-            ailmentFactor = MeatShieldDamage(player, beast.Own, t, now);
+            ailmentFactor = MinionTacticsDamage(player, beast, id, t, now);
+            controlledBlaze = beast.Own.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
+                && !a.Spell && !a.Secondary && MinionMelee(player, supported);
+            recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(beast, supported.Effect, now) : 0;
+            if (controlledBlaze) ailmentFactor *= ControlledBlazeDamageFactor(beast.Own, recentIgnites);
+            ailmentFactor *= 1 + .04 * BeastChargeCount(player, id, m, now, ChargeType.Frenzy);
             int powerCharges = BeastChargeCount(player, id, m, now, ChargeType.Power);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(t.Life, t.MaxLife), fullLife: m.Life >= m.MaxLife, lifetap: false,
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: BeastChargeCount(player, id, m, now, ChargeType.Endurance));
             critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
-                additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now),
+                additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now)
+                    + GolemStat(beast.Utility, Stat.CriticalStrikeChancePlusPct),
                 additionalChance: BrittleCriticalChance(t, now),
                 additionalBaseChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
             double crit = 1;
@@ -239,6 +273,7 @@ public static partial class Game
             {
                 double criticalBonus = .3
                     + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
+                        + GolemStat(beast.Utility, Stat.BaseCriticalStrikeMultiplierPlus)
                         + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d;
                 if (criticalBonus > 0)
                     criticalBonus *= 1 - Math.Clamp(t.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
@@ -254,15 +289,20 @@ public static partial class Game
         var rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
             ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
             : offense.Roll(random);
-        rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(rolled, random);
+        int doubleDamage = beast is null ? 0 : ActorScale.Saturate((long)effects[Stat.ChanceToDealDoubleDamagePct]
+            + (m.Life >= m.MaxLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0));
+        rolled = new HitRollModifiers(DoubleDamageChance: doubleDamage).Against(t, now).ApplyDamageMultiplier(rolled, random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
         var ownerStats = beast is not null || player.Minions.Owns(id, m) ? CharacterPlayerStats(player) : null;
         bool coldOnly = ownerStats is not null && ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
-        var mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
+        var penetration = profile?.Penetration ?? default;
+        if (beast is not null) penetration = MinionCursedEnemyPenetration(penetration, t, now,
+            GolemStat(beast.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
+        var mitigated = MitigateMonsterHit(t, rolled, now, penetration,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
-        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats, ownerStats);
+        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
         int damage = MonsterTakesMitigated(t, mitigated, spell: a.Spell, now: now, ignorePhysicalReduction: ignorePhysical);
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
@@ -360,7 +400,7 @@ public static partial class Game
                 if (!coldOnly)
                 {
                     MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
-                        controlledBlaze: false, recentIgnites: 0);
+                        controlledBlaze, recentIgnites);
                     ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
                 }
                 if (damage > 0)
@@ -453,7 +493,7 @@ public static partial class Game
             && player.Area.Monsters.TryGetValue(id, out var held) && ReferenceEquals(held, m) && !m.Dead
             && player.Minions.Attacks.TryGetValue(id, out var pending) && ReferenceEquals(pending, attack);
         if (!Current()) return;
-        var a = attack.Repeats?.Attack ?? m.Attack!;
+        var a = attack.Repeats?.Attack ?? attack.AcceptedAttack ?? m.Attack!;
         if (attack.Repeats is { Index: > 0 } repeat && !await WaitForSwingTime(repeat.StartsAt)) return;
         if (!attack.Started)
             await SendWorldRecord(player, id, [],
@@ -506,6 +546,12 @@ public static partial class Game
                         var beast = owned && player.Beasts.Active is { } active && active.Id == id ? active : null;
                         IReadOnlyDictionary<uint, int>? skill = (IReadOnlyDictionary<uint, int>?)fighter?.Own ?? beast?.SkillStats;
                         CommitContact(target.Id, target.Monster, accepted, to);
+                        if (a.Effect is int triggerEffect && MinionContactSkill.TryGetValue(triggerEffect, out var contactSkill))
+                            player.Minions.OutputQueue.Add(new(InstanceProtocol.InstantAction(id, contactSkill, to.X, to.Y,
+                                targetObjectId: target.Id, triggered: true),
+                                $"0x{InstanceProtocol.InstantActionId:x4} minion 0x{id:x} ({m.Label}) contact triggers skill 0x{contactSkill:x}"));
+                        else if (a.Effect is int swingEffect && MinionContactArt.TryGetValue(swingEffect, out var contactArt))
+                            QueueExplosionEffect(player, to, contactArt, $"0x02bb minion 0x{id:x} ({m.Label}) contact art {contactArt}");
                         if (beast is not null && supported is not null && MinionMelee(player, supported)
                             && MinionSupportMatches(supported.Effect, "SupportMeleeSplash")
                             && MeleeSplash.Settings(beast.SkillStats.GetValueOrDefault) is { } splash)

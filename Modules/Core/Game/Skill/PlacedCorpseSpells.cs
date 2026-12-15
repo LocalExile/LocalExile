@@ -205,6 +205,7 @@ public static partial class Game
             var penetration = Penetration.Of(caster, Stats, false, own);
             var ailmentRows = AilmentPanelStats.Compute(new("secondary", false) { CapturePoisonAgainstVines = true }, packet, conversion, Get);
             var ignite = RepeatAilment(IgniteSettingsFrom(ailmentRows, "secondary", Get, Player), multiplier);
+            if (playerHit) ignite = VoraciousFlame(ignite, Get);
             var poison = RepeatAilment(PoisonSettingsFrom(ailmentRows, "secondary", Get, player: Player), multiplier);
             var blind = BlindHitInput.Capture(caster, own);
             bool scavenging = SkillsFor(Player).EffectId(supported.Effect) == "DetonateDeadAltX";

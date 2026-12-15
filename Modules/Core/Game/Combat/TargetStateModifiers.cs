@@ -139,7 +139,7 @@ public readonly record struct TargetStateSnapshot(
             CurseCount: curseCount)
         {
             Abyssal = Game.IsAbyssalMonster(target),
-            ImpaleStacks = target.Impale.Stacks,
+            ImpaleStacks = target.Impale.LiveStacks(now),
             MaimCriticalChanceMorePct = Game.MaimCriticalChanceMore(target, now),
             ShockMagnitude = shockMagnitude,
         };
@@ -324,6 +324,8 @@ public static class TargetStateModifiers
         || get(Stat.MinimumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.MaximumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.MinimumAddedPhysicalDamageVsFrozenEnemies) != 0
+        || get(Stat.MinimumUnarmedAddedChaosDamageForEachPoisonOnTarget) != 0
+        || get(Stat.MaximumUnarmedAddedChaosDamageForEachPoisonOnTarget) != 0
         || get(Stat.MaximumAddedPhysicalDamageVsFrozenEnemies) != 0
         || get(Stat.MinimumAddedPhysicalDamageVsPoisonedEnemies) != 0
         || get(Stat.MaximumAddedPhysicalDamageVsPoisonedEnemies) != 0
@@ -516,6 +518,10 @@ public static class TargetStateModifiers
                 addedBasePhys = addedBasePhys
                     .Add(RangeOf(Sum(Stat.DoubleSlashMinimumAddedPhysicalDamageVsBleedingEnemies), Sum(Stat.DoubleSlashMaximumAddedPhysicalDamageVsBleedingEnemies)));
         }
+        if (context.Attack && !context.HasWeapon && !context.UsesShield && state.PoisonStacks > 0)
+            addedBaseChaos = addedBaseChaos.Add(RangeOf(
+                ActorScale.Saturate((long)state.PoisonStacks * Sum(Stat.MinimumUnarmedAddedChaosDamageForEachPoisonOnTarget)),
+                ActorScale.Saturate((long)state.PoisonStacks * Sum(Stat.MaximumUnarmedAddedChaosDamageForEachPoisonOnTarget))));
         if (context.Attack && state.PoisonStacks >= 5)
             addedBaseChaos = addedBaseChaos.Add(RangeOf(Local(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons), Local(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons)));
         if (context.Attack && state.Blinded)
@@ -662,6 +668,12 @@ public static class TargetStateModifiers
             + (skillStats?.GetValueOrDefault(Stat.EnemyPhysReductionPctPenaltyVsHit) ?? 0)
             + (attack ? weaponLocal?.GetValueOrDefault(Stat.EnemyPhysReductionPctPenaltyVsHit) ?? 0 : 0),
             0, 100);
+
+    public static bool CannotSuppressSpell(SpawnedMonster target, double now, uint playerId,
+        IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats = null) =>
+        (playerStats?.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0
+        || (skillStats?.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0
+        || CannotBeBlockedOrSuppressed(target, now, playerId, playerStats, skillStats);
 
     public static bool CannotBeBlockedOrSuppressed(SpawnedMonster target, double now, uint playerId,
         IReadOnlyDictionary<uint, int>? playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)

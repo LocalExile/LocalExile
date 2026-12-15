@@ -299,6 +299,22 @@ public static partial class Game
         }
     }
 
+    static void ApplyShockManaLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int percent = stats.GetValueOrDefault(Stat.RecoverPctMaximumManaWhenEnemyShocked);
+        if (percent == 0 || player.PlayerLife == 0 || player.Pools.Mana == 0) return;
+        if (percent > 0 && (stats.GetValueOrDefault(Stat.NoManaRecovery) != 0 || ManaRecoveryBlocked(player, now)))
+            return;
+
+        var leech = LeechOf(player);
+        uint before = player.PlayerMana;
+        player.PlayerMana = RecoveryPool.Advance(before, (uint)UnreservedMana(player),
+            player.Pools.Mana * (double)percent / 100, ref leech.ManaInstantCarry);
+        if (player.PlayerMana == before) return;
+        leech.InstantManaChanged = true;
+        if (player.PlayerMana > before) TrimLeechLocked(player);
+    }
+
     static void RecoverLifeOnNewChillLocked(Player player, SpawnedMonster monster, MonsterElementalAilments.Effect effect,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
@@ -445,17 +461,8 @@ public static partial class Game
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         // Before Within the Tempest's, which comes after the death.
-        if (Get(Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy) != 0 && m.Ailments.ShockAtDeath(now) is { } shock)
-        {
-            var at = m.Walk.Position(now);
-            foreach (var other in player.Area.Monsters.Values)
-                if (!ReferenceEquals(other, m) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
-                {
-                    other.Ailments.Equivalent(m.Ailments, shock, now, name => other.Effects[name]);
-                    InflictedLocked(player, other, AilmentType.Shock, shock.Until);
-                    player.ProjectileRuntime?.GalvanicOnShock(other, now);
-                }
-        }
+        if (Get(Stat.ShockXNearbyEnemiesFor2SOnKillingShockedEnemy) != 0)
+            SpreadShockOnKillLocked(player, m, now, playerKill: true);
         if (Get(Stat.EnemyShockOnKill) != 0
             && m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
                 AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)) is { } killShock)
@@ -473,6 +480,19 @@ public static partial class Game
             if (target is { Hostile: true, Life: > 0, Dead: false, EntranceGrace: false, Invulnerable: false }
                 && Dist(target.Walk.Position(now), here) <= radius)
                 yield return target;
+    }
+
+    static void SpreadShockOnKillLocked(Player player, SpawnedMonster killed, double now, bool playerKill = false)
+    {
+        if (killed.Ailments.ShockAtDeath(now) is not { } shock) return;
+        var at = killed.Walk.Position(now);
+        foreach (var other in player.Area.Monsters.Values)
+            if (!ReferenceEquals(other, killed) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
+            {
+                other.Ailments.Equivalent(killed.Ailments, shock, now, name => other.Effects[name]);
+                InflictedLocked(player, other, AilmentType.Shock, shock.Until);
+                if (playerKill) player.ProjectileRuntime?.GalvanicOnShock(other, now);
+            }
     }
 
     /// <summary>The chills and shocks without damage (MonsterElementalAilments.WithoutDamage) a monster hit that lands on
@@ -684,7 +704,8 @@ public static partial class Game
         // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
         // value") holds against freeze, chill, and every other slow, including petrification.
         // Looked up only when slowed below base, so unslowed monsters pay nothing.
-        double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0;
+        double floor = m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1
+            : m.Effects[Stat.ActionSpeedIsAtLeast90Pct] != 0 ? .9 : 0;
         if (factor < 1 && BossMods.ActionFloor(m.Variety) is double actionFloor) floor = Math.Max(floor, actionFloor);
         double code = Math.Max(floor, factor);
         if (!Quantities.HasOverrides) return code;
@@ -880,6 +901,9 @@ public static partial class Game
         if (critical && owned && m.Hostile && !m.Invulnerable)
         {
             OverwhelmingMaliceOnCritLocked(player, playerStats, now, random);
+            if (player.PlayerLife > 0 && Player(Stat.ChanceToGainChaoticMightOnCritFor4SecondsPct) is int might and > 0
+                && RandomRolls.Chance(might, 100, random))
+                GrantChaoticMight(player, now, 4);
             if (player.PlayerLife > 0)
                 SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
             if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
@@ -959,7 +983,7 @@ public static partial class Game
         if (playerHit && spell) ArcaneSurgeOnSpellHitLocked(player, playerStats, now, random);
         // "on Critical Strike against Marked Unique Enemy" (Loyalty Tattoo of Rakiata).
         if (playerHit && critical) LoyaltyCritVsMarkedUniqueLocked(player, m, playerStats);
-        if (playerHit && !spell && !secondaryHit && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
+        if (playerHit && !spell && !secondaryHit && (sourceEffect < 0 || SkillsFor(player).IsAttack(sourceEffect)) && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
             HolyRelicsOnHitLocked(player, targetId, m, now);
         if (playerHit && !spell && m.Hostile && skill?.GetValueOrDefault(Stat.GainVaalSoulOnHitCooldownMs) is int soulInterval and > 0
             && skill.GetValueOrDefault(Stat.PreventVaalSoulsOnHit) == 0)
@@ -988,15 +1012,22 @@ public static partial class Game
                 + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
         var galvanic = playerHit ? player.ProjectileRuntime?.GalvanicShockBonus() ?? default : default;
         Func<uint, int> skillStat = Skill;
-        bool prismaticSap = false;
-        if (playerAilmentOwned && Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0)
+        bool prismatic = false;
+        if (playerAilmentOwned && (Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0
+            || Player(Stat.PrismaticSkillsAlwaysScorch) != 0 || Player(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0))
         {
             int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
-            prismaticSap = effect >= 0 && SkillsFor(player).EffectHasGemTag(effect, "random_element");
+            prismatic = effect >= 0 && SkillsFor(player).EffectHasGemTag(effect, "random_element");
         }
         int Attacker(uint name)
         {
-            if (name == Stat.VirtualAlwaysInflictSapped && prismaticSap) return 1;
+            if (prismatic && name switch
+            {
+                Stat.VirtualAlwaysInflictSapped => Player(Stat.PrismaticSkillsAlwaysInflictSapped) != 0,
+                Stat.VirtualAlwaysInflictScorch => Player(Stat.PrismaticSkillsAlwaysScorch) != 0,
+                Stat.VirtualAlwaysInflictFrostburn => Player(Stat.PrismaticSkillsAlwaysInflictFrostburn) != 0,
+                _ => false,
+            }) return 1;
             int value = Player(name) + PanelStats.Of(name, skillStat);
             if (name == Stat.ChillMinimumSlowPct)
             {
@@ -1143,6 +1174,7 @@ public static partial class Game
             else if (effect.Kind == Kind.Shock)
             {
                 player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                if (owned && playerAilmentOwned && m.Hostile) ApplyShockManaLocked(player, playerStats, now);
                 if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
                 if (owned && stormrider > 0 && chilledBeforeHit)
                     OnShockEnemyLocked(player, m, stormrider, chilledBeforeHit, random);
@@ -1220,6 +1252,13 @@ public static partial class Game
         int ContactStat(uint name)
         {
             int value = Player(name) + Skill(name);
+            if (!spell && name == Stat.MaimOnHitPct)
+            {
+                const uint againstBlind = Stat.AttackChanceToMaimOnHitPctVsBlindedEnemies;
+                long bonus = (long)Player(againstBlind) + Skill(againstBlind);
+                if (bonus != 0 && MonsterBlindValue(player, targetId, m, now).Less > 0)
+                    value = ActorScale.Saturate(value + bonus);
+            }
             return name == Stat.CoverInAshOnHitPct && owned && !m.Invulnerable
                 ? ActorScale.Saturate((long)value + BurningAshChance(player, playerStats, now)) : value;
         }

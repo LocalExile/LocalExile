@@ -54,6 +54,7 @@ public static partial class Game
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
         public readonly CanonicalReadyAtMap ReadyAt = new(player);
+        public Dictionary<int, double>? CospriReadyAt;
         public Dictionary<ushort, ManaforgedProgress>? Manaforged;
         public readonly Dictionary<(uint Host, int Group, string Family), (LinkedSpell[]? Spells, int Next)> Rotation = [];
         public double EnduranceLossWarcryReadyAt;
@@ -215,14 +216,23 @@ public static partial class Game
             int index = (next + i) % source.Spells.Length;
             var spell = source.Spells[index];
             var gem = SupportedSkill(player, spell.Skill);
-            if (!SameTriggerSource(spell.Gem, gem) || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)
+            if (!SameTriggerSource(spell.Gem, gem)) continue;
+            int cooldownKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
+            bool separate = spellFlag == Stat.UniqueCosprisMaliceColdSpellsTriggered
+                && SkillsFor(player).EffectId(gem.Effect) is not ("IceNova" or "IceNovaAltX" or "IceNovaAltY" or IceNovaTriggeredEffect)
+                && TriggeredSpellCooldownMilliseconds(player, spell.Skill, gem, 0) == 0;
+            if (!TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now, sharedLinkedReady: !separate)
+                || separate && now < (state.CospriReadyAt?.GetValueOrDefault(cooldownKey) ?? 0)
                 || GemSkillInstanceDisabled(player, gem.Effect, spell.Skill, triggered: true) is not null) continue;
             bool Current() => session.Active && LinkedSourceCurrent(player, source)
                 && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill)) && (activeTarget?.Invoke() ?? true);
             int milliseconds = 0;
             double rate = 0;
-            void StoreReadyAt(double value) =>
-                state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] = value;
+            void StoreReadyAt(double value)
+            {
+                if (separate) (state.CospriReadyAt ??= [])[cooldownKey] = value;
+                else state.ReadyAt[cooldownKey] = value;
+            }
             var actionToken = new TriggeredActionToken();
             var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, origin,
                 triggerbotsMayReplaceOrigin: spellFlag == Stat.TriggerOnTriggerLinkTargetHit,

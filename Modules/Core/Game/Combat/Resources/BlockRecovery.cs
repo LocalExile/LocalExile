@@ -49,6 +49,9 @@ public static partial class Game
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (Get(Stat.RegeneratePctArmourAsLifeOver1SecondOnBlock) is int armourPct and > 0)
+            BeginOneSecondRegeneration(player.BlockRegenRecovery ??= new(), now,
+                player.Pools.Armour * (double)armourPct / 100, Get);
         var recovery = BlockRecovery(player, stats);
         var leech = LeechOf(player);
         bool lifeOk = !LifeRecovery.NonLeechBlocked(Get);

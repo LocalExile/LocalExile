@@ -220,7 +220,7 @@ public sealed class MonsterIgnites
     double corpseIgnitedUntil = double.NegativeInfinity;
 
     /// <summary>When an ignite was last applied (Controlled Blaze's "Enemy Ignited Recently" window).</summary>
-    public double LastApplied { get; private set; }
+    public double LastApplied { get; private set; } = double.NegativeInfinity;
 
     /// <summary>Monotonic id of the latest applied instance (0 when none has been applied).</summary>
     public long LatestAppliedId => nextId;
@@ -388,7 +388,7 @@ public sealed class MonsterIgnites
         carry = 0;
         expiryRate = 1;
         Stacks = 1;
-        LastApplied = 0;
+        LastApplied = double.NegativeInfinity;
         DiedBurning = false;
         BuffSource = 0;
         Buff = null;

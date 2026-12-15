@@ -65,6 +65,15 @@ public static class ProjectileAimHeight
         return new(origin, delta.Unit, startGround + launchSteps, (aimGround - startGround) / sampledDist);
     }
 
+    public static Ray TornadoSecondary(ProjectileVector from, ProjectileVector aim, ProjectileVector direction,
+        double motherHeight, bool keepDestinationHeight, Func<int, int, int?> height)
+    {
+        double distance = (aim - from).Length;
+        double slope = keepDestinationHeight && distance > 0 && height(Cell(aim.X), Cell(aim.Y)) is int targetHeight
+            ? (targetHeight - motherHeight) / distance : 0;
+        return new(from, direction, motherHeight, slope);
+    }
+
     /// <summary>Builds the return 3D height ray (<c>0x141bb31a0</c> → <c>0x141bb5570</c>) from turnaround
     /// <paramref name="from"/> toward <paramref name="anchor"/>, preserving <paramref name="currentSteps"/> at turnaround.</summary>
     public static Ray? Return(ProjectileVector from, ProjectileVector anchor, double currentSteps, Func<int, int, int?> height)

@@ -871,6 +871,7 @@ public static class CampaignChests
         }
         if (!player.Instance.OpenChest(chest.X, chest.Y)) return;
         if (def.Tier == ChestTier.Breakable) Interlocked.Decrement(ref area.RemainingBreakables);
+        else RecordOpenedChest(player);
         if (MapStrongboxes.BarrelBlasts(chest.Type)) _ = MapStrongboxes.BarrelBlast(player, (chest.X, chest.Y));
 
         // S→C 0x01bd (ChestUpdate) opens the chest in place: no entity removal/recreation flash, plays the client's
@@ -904,6 +905,7 @@ public static class CampaignChests
                 || player.Character.HasQuestFlag(PromenadeGarden.Complete) || !PromenadeGarden.Unlocked(player)) return;
             var drops = RollLoot(player, chest, def);
             if (drops.Count == 0 || CommitQuestFlags(player, [PromenadeGarden.Complete]) is not { } change) return;
+            RecordOpenedChest(player);
             var placed = PlaceLoot(player, chest, def, drops);
             await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds, async () =>
             {

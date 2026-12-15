@@ -51,7 +51,7 @@ public static partial class Game
             if (life == monster.Life) continue;
             monster.Life = life;
             if (life == monster.MaxLife && OwnedFighter(player, link.Target) is { } fighter)
-                MinionLifeLeeches.Remove(fighter);
+                ClearMinionLifeLeechOnFullLocked(player, fighter, now);
             if (player.Companion is { } comp && comp.EntityId == link.Target)
                 player.Area.Life.Set(link.Target, AreaLife.LifePool, life);
             else
@@ -69,7 +69,7 @@ public static partial class Game
         double amount = MinionLeechAmount(coefficients, mitigated, damage) + damage * (extraPermyriad / 10_000d);
         if (amount <= 0) return;
         var leech = MinionLifeLeeches.GetOrCreateValue(minion);
-        leech.Timed.Configure(now, new(1, MinionLifeLeechCap(player, minion, now), 1));
+        leech.Timed.Configure(now, new(MinionLeechSpeed(monster), MinionLifeLeechCap(player, minion, now), 1));
         leech.Timed.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
     }
 
@@ -135,6 +135,25 @@ public static partial class Game
         return minion.Monster.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d;
     }
 
+    static double MinionLeechSpeed(SpawnedMonster monster) =>
+        Math.Max(0, 1 + monster.Effects[Stat.LifeLeechSpeedPlusPct] / 100d);
+
+    static void ClearMinionLifeLeechOnFullLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        if (!MinionLifeLeeches.TryGetValue(fighter, out var leech)) return;
+        bool removedActive = leech.Timed.Active(now);
+        MinionLifeLeeches.Remove(fighter);
+        if (!removedActive || fighter.Monster.Dead || fighter.Monster.Life == 0 || !GolemCurrent(player, fighter)) return;
+        var effects = fighter.Monster.Effects;
+        var random = AreaRng(player);
+        if (effects[Stat.HasAdrenaline] == 0 && !FreshMeatActive(fighter, now)
+            && RandomRolls.Chance(effects[Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct], 100, random))
+            AddMinionStatBuff(player, fighter, fighter, WardBreakEffects.AdrenalineDefinition, fighter.Id,
+                WardBreakEffects.AdrenalineStats, 2);
+        if (RandomRolls.Chance(effects[Stat.ChanceToGainOnslaughtFor4SecondsOnLeechRemovedByFillingUnreservedLifePct], 100, random))
+            GainMinionOnslaughtLocked(player, fighter, now, 4);
+    }
+
     static int TakeMinionLifeLeech(Player player, GolemState.Golem minion, double now, double recoveryRate)
     {
         if (!MinionLifeLeeches.TryGetValue(minion, out var leech)) return 0;
@@ -144,7 +163,7 @@ public static partial class Game
             return 0;
         }
         double cap = MinionLifeLeechCap(player, minion, now);
-        if (cap != leech.Timed.MaximumPerSecond) leech.Timed.Configure(now, new(1, cap, 1));
+        leech.Timed.Configure(now, new(MinionLeechSpeed(minion.Monster), cap, 1));
         double total = leech.Carry + leech.Timed.TakeRecovery(now) * recoveryRate;
         int heal = (int)Math.Min(int.MaxValue, total);
         leech.Carry = total - heal;

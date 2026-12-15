@@ -82,9 +82,13 @@ public static partial class Game
         g.LastStep = Math.Max(oldLastStep, now);
         int Own(uint n) => GolemStat(g.Own, n);
         int Player(uint n) => GolemStat(g.Player, n);
+        var inheritedShield = NecromanticShieldStats(player, g.Player);
         double regen = (g.Definition.IsGolem ? g.Definition.Kind == "Stone" ? .02 : .01 : 0) +
             (Player(Stat.MinionLifeRegenerationRatePerMinutePct) + Own(Stat.MinionLifeRegenerationRatePerMinutePct)
                 + GolemStat(g.Auras, Stat.LifeRegenerationRatePerMinutePct)
+                + (inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) ?? 0)
+                + (FlaskRecovery.LowLife(m.Life, m.MaxLife)
+                    ? inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) ?? 0 : 0)
                 + (g.Definition.IsGolem ? Player(Stat.GolemLifeRegenerationPerMinutePct) : 0)) / 6000.0;
         int RecoveryStat(uint stat) => m.Effects[stat];
         if (g.Definition.Kind == "AnimatedGuardian")
@@ -120,7 +124,7 @@ public static partial class Game
         if (heal > 0 && m.Life < m.MaxLife)
         {
             m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + heal);
-            if (m.Life == m.MaxLife) MinionLifeLeeches.Remove(g);
+            if (m.Life == m.MaxLife) ClearMinionLifeLeechOnFullLocked(player, g, now);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
         }
         if (g.RecoveryFlasks is not null && m.Life == m.MaxLife)
@@ -289,7 +293,7 @@ public static partial class Game
                 && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
                 && distance <= a.Attack.Range + LivingCollision.Size(target.M)
                 && CanHitFromHere(a, clearShot))
-            .OrderByDescending(a => a.Effect == NavalCannonFire).ThenByDescending(a => a.Cooldown > 0)
+            .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage).ThenByDescending(a => a.Cooldown > 0)
             .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)
@@ -382,8 +386,9 @@ public static partial class Game
         SpawnedMonster? victim, (int X, int Y) aim, double now)
     {
         var m = g.Monster;
-        if (!ability.Attack.Spell && g.Definition.Kind == "AnimatedGuardian"
-            && m.Effects[Stat.PhysicalDamagePctToAddAsRandomElement] > 0)
+        if (m.Effects[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0
+            || !ability.Attack.Spell && g.Definition.Kind == "AnimatedGuardian"
+                && m.Effects[Stat.PhysicalDamagePctToAddAsRandomElement] > 0)
         {
             var element = (DamageType)(AreaRng(player).Next(3) + (int)DamageType.Lightning);
             ability = GolemAbilities(player, m.Variety!, m.Level, g, g.Player, now, randomAddedElement: element)
@@ -531,7 +536,7 @@ public static partial class Game
         }
         var ailment = g.Definition.Kind == "SkitterCold"
             ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock;
-        int auraRadius = SkitterAuraRadius(g);
+        int auraRadius = SkitterAuraRadius(player, g, now);
         bool bestUncovered = false;
         double bestDist = double.MaxValue;
         (int X, int Y) bestAt = default;
@@ -1114,14 +1119,22 @@ public static partial class Game
             additionalBaseChance: target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
         if (critical && !target.Effects.NoExtraCriticalDamage)
         {
-            double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
-            if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
-            double criticalBonus = .3 + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
-                + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
-                + GolemBlockCriticalMultiplier(player, g, now)
-                + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
-                + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
-                + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
+            double criticalBonus;
+            if (effects[Stat.CriticalStrikeMultiplierIs300] != 0)
+                criticalBonus = 2.0;
+            else
+            {
+                double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
+                if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
+                criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
+                    + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
+                    + GolemBlockCriticalMultiplier(player, g, now)
+                    + (now - g.LastNonCriticalHitAt is >= 0 and <= RecentEvents.WindowSeconds
+                        ? effects[Stat.CriticalStrikeMultiplierPlusIfHaveDealtNonCritRecently] : 0)
+                    + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
+                    + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
+                    + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
+            }
             if (criticalBonus > 0)
                 criticalBonus *= 1 - Math.Clamp(target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
             factor *= 1 + criticalBonus;
@@ -1130,7 +1143,7 @@ public static partial class Game
             + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance);
         MinionHitProfiles.TryGetValue(a, out var profile);
         var addedFire = ImmolateAddedFire(player, supported.Stats, target, now).Add(projectileAddedFire);
-        var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire);
+        var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire, MasterOfMetalAddedPhysical(g.Auras, target));
         int bloodlust = GolemStat(g.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);
@@ -1164,10 +1177,8 @@ public static partial class Game
         var penetration = profile?.Penetration ?? default;
         if (now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
             penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
-        if (target.HasCurses && target.Curses.HasActive(now)
-            && GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) is int cursedPen and not 0)
-            penetration = new(penetration.Fire + cursedPen, penetration.Cold + cursedPen, penetration.Lightning + cursedPen,
-                penetration.Chaos, penetration.ColdVsChilled);
+        penetration = MinionCursedEnemyPenetration(penetration, target, now,
+            GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
         var mitigated = rolled.Select((type, range) =>
         {
             if (range.IsZero || target.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(target, random)) return default;
@@ -1175,9 +1186,11 @@ public static partial class Game
             double effective = HitResistances.FinalValue(type, resistance, strike, resistanceMods, invert);
             return range.Scale(Math.Max(0, 1 - effective / 100));
         });
-        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, random, a.Stats, currentPlayer);
+        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, now, random, a.Stats, currentPlayer);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
-        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random);
+        int overwhelm = MinionOverwhelmPhysicalPct(effects, a.Stats, currentPlayer, !a.Attack.Spell && !a.Attack.Secondary);
+        int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random,
+            overwhelmPhysicalReduction: overwhelm);
         bool melee = MinionMelee(player, a);
         if (blocked)
         {
@@ -1222,7 +1235,11 @@ public static partial class Game
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
+        if (!critical) g.LastNonCriticalHitAt = now;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
+        if (!a.Attack.Secondary)
+            MinionUnholyMightOnSpellHitLocked(player, g, a.Attack.Spell,
+                currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
         if (attackHit && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a, target);
         if (damage > 0)
@@ -1276,8 +1293,11 @@ public static partial class Game
                 } };
         }
         var monsterEffects = g.Monster.Mods.Effects;
+        int leechingShockEffect = effects[Stat.ShockEffectPlusPctWhileEsLeeching] is int shockEffect and not 0
+            && MinionShieldLeeching(g, now) ? shockEffect : 0;
         var abilityStats = a.Stats;
-        int GolemRaw(uint key) => monsterEffects[key] + GolemStat(abilityStats, key);
+        int GolemRaw(uint key) => monsterEffects[key] + GolemStat(abilityStats, key)
+            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0);
         Func<uint, int> golemRaw = GolemRaw;
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
@@ -1388,10 +1408,17 @@ public static partial class Game
         RecoverMinionLifeLocked(player, minion, gain);
     }
 
-    static bool MinionIgnoresPhysicalReduction(DamagePacket hit, MonsterModEffects effects, SpawnedMonster target, Random random,
+    static int MinionOverwhelmPhysicalPct(MonsterModEffects effects, IReadOnlyDictionary<uint, int> skill,
+        IReadOnlyDictionary<uint, int> owner, bool attack) =>
+        (int)Math.Clamp((long)effects[Stat.EnemyPhysReductionPctPenaltyVsHit]
+            + skill.GetValueOrDefault(Stat.EnemyPhysReductionPctPenaltyVsHit)
+            + (attack ? owner.GetValueOrDefault(Stat.MinionsAttacksOverwhelmPctPhysicalDamageReduction) : 0), 0, 100);
+
+    static bool MinionIgnoresPhysicalReduction(DamagePacket hit, MonsterModEffects effects, SpawnedMonster target, double now, Random random,
         IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? ownerStats = null)
     {
-        if (hit[DamageType.Physical].Min <= 0 || target.Effects.PhysicalReduction <= 0) return false;
+        double physical = hit[DamageType.Physical].Min;
+        if (physical <= 0 || MonsterPhysicalReduction(target, physical, now) <= 0) return false;
         uint chance = Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance;
         int ownerMinionIgnore = ownerStats is not null
             ? GolemStat(ownerStats, Stat.MinionHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) : 0;
@@ -1724,7 +1751,7 @@ public static partial class Game
                     taken = 1;
                 }
                 double raw = (normalDamage + recentDamage) * MeatShieldDamage(player, g.Own, m, now);
-                double resisted = DamageModel.Mitigate(DamagePacket.Of(hazard.Type, raw, raw), t => MonsterHitResistance(m, t, default, now))[hazard.Type].Min;
+                double resisted = DamageModel.Mitigate(DamagePacket.Of(hazard.Type, raw, raw), t => MonsterDotResistance(m, t, now))[hazard.Type].Min;
                 double total = resisted * taken + hazard.DamageCarry.GetValueOrDefault(id);
                 int damage = (int)Math.Floor(total); hazard.DamageCarry[id] = total - damage;
                 if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, hazard.Type == DamageType.Chaos ? damage : 0, allyAt: centre,

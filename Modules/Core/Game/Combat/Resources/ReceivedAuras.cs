@@ -148,10 +148,17 @@ public static partial class Game
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         bool linked = linkedOnly && minion.Monster is not null && ActiveMinionLink(player, minion, AreaTime(player)) is not null;
         int ownMinionEffect = StatSourceValues(player).GetValueOrDefault(Stat.MinionsHaveNonCurseAuraEffectPlusPctFromParentSkills);
+        bool immuneToAllyBuffs = GolemStat(minion.Gear, Stat.ImmuneToAllyBuffAuras) != 0;
         var values = AllyAuraValues(player, minion.Id, minion.Monster, linkedOnly, linked, ownMinionEffect,
-            out var at, out double auraTime, minion: true);
-        if (minion.Monster is not null)
-            Add(Stat.LifeRegenerationRatePerMinutePct, CollectAllyPassiveAuras(player, auraTime, null, at).ReplenishingLifeRegenPerMin);
+            out var at, out double auraTime, minion: true,
+            immuneToAllyBuffs: immuneToAllyBuffs);
+        if (minion.Monster is not null && !immuneToAllyBuffs)
+        {
+            var passiveAuras = CollectAllyPassiveAuras(player, auraTime, null, at);
+            Add(Stat.LifeRegenerationRatePerMinutePct, passiveAuras.ReplenishingLifeRegenPerMin);
+            Add(Stat.MinimumAddedPhysicalDamagePerImpaledOnEnemy, passiveAuras.ImpaleMinPhys);
+            Add(Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy, passiveAuras.ImpaleMaxPhys);
+        }
         void Add(uint name, decimal raw)
         {
             int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);
@@ -174,12 +181,19 @@ public static partial class Game
                 }
             }
             AddMinionNecromancerCorpseAuras(player, minion, values, auraTime);
-            AddSpectreSkeletonDamage(player, minion, values, auraTime);
+            AddSpectreFamilyDamage(player, minion, values, auraTime, JudgementSkeletonAura, 10241, 10242,
+                SpectreAidRadius, JudgementAttackDamage, minion.Definition.Kind is "Skeleton" or "VaalSkeleton" or "SpectreSkeleton");
+            AddSpectreFamilyDamage(player, minion, values, auraTime, SpiderMatriarchBuff, 10259, 10260,
+                SpiderMatriarchRadius, SpiderMatriarchAttackDamage,
+                minion.Monster.Variety is { } variety && MonsterModRolls.HasVarietyTag(variety.Row, "spider"));
         }
-        var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
-        Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
-        Add(Stat.BaseItemFoundRarityPlusPct, fortAlly.KingmakerIir);
-        uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, minion, at, auraTime);
+        if (!immuneToAllyBuffs)
+        {
+            var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
+            Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
+            Add(Stat.BaseItemFoundRarityPlusPct, fortAlly.KingmakerIir);
+        }
+        uint? actionFloorSource = immuneToAllyBuffs ? null : AllyActionSpeedFloorSourceLocked(player, minion, at, auraTime);
         if (actionFloorSource is not null)
             values[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
         if (minion.Monster is { } floorTarget)
@@ -240,12 +254,13 @@ public static partial class Game
     // with its owner, so all of his), the other players', their raw and temporary stats, the selected minion-aura stats, the
     // aura bonuses and the owner's Commander of Darkness when near.
     static Dictionary<uint, int> AllyAuraValues(Player player, uint id, SpawnedMonster? body, bool linkedOnly, bool linked,
-        int ownEffect, out (int X, int Y) at, out double auraTime, bool minion = false)
+        int ownEffect, out (int X, int Y) at, out double auraTime, bool minion = false, bool immuneToAllyBuffs = false)
     {
-        bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
+        bool Reaches(uint owner, ushort skill) => !immuneToAllyBuffs
+            && (body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id));
         var skills = SkillsFor(player);
         bool active = player.PlayerLife > 0 && !InTown(player);
-        bool sharesSkillBuffs = active && !player.Pools.BuffAurasDoNotReachAllies;
+        bool sharesSkillBuffs = active && !immuneToAllyBuffs && !player.Pools.BuffAurasDoNotReachAllies;
         int sharedEffect = active && player.Auras.Count > 0 ? SharedSkillAuraEffect(player) : 0;
         var own = !sharesSkillBuffs ? [] : player.Auras.Values
             .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
@@ -260,7 +275,7 @@ public static partial class Game
                 .SelectMany(p => p.SharedAuras.Where(a => Reaches(p.Id, a.Aura.SkillId))
                     .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
             .ToList();
-        var shared = SelectMinionAuras(player, id, auras, 0);
+        var shared = immuneToAllyBuffs ? [] : SelectMinionAuras(player, id, auras, 0);
         var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
         if (minion)
         {
@@ -329,7 +344,7 @@ public static partial class Game
             Add(Stat.AttackAndCastSpeedPlusPct, SpectreOverchargeSpeedPct);
         }
         at = body?.Walk.Position(auraTime) ?? player.Walk.Position(auraTime);
-        if (player.PlayerLife > 0 && !InTown(player)
+        if (!immuneToAllyBuffs && player.PlayerLife > 0 && !InTown(player)
             && (body is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))
         {
             var (_, ownCommanderRes, ownCommanderDamage) = CommanderOfDarkness(StatSourceValues(player));
@@ -352,13 +367,16 @@ public static partial class Game
                 if (ownCommanderDamage > auraDmg) Add(Stat.DamagePlusPct, ownCommanderDamage - auraDmg);
             }
         }
-        var itemRegeneration = NearbyItemRegeneration(player, at, auraTime, playerReceiver: false);
-        Add(Stat.LifeRegenerationRatePerMinutePct, itemRegeneration.LifePerMinutePct);
-        Add(Stat.ManaRegenerationRatePlusPct, itemRegeneration.ManaRatePct);
-        AddAllyGuardianWarcrySpeed(player, at, auraTime, values);
-        var radiant = RadiantEffects(player, at, auraTime);
-        if (radiant.Damage > 0) values[RadiantDamage] = radiant.Damage;
-        if (radiant.Onslaught) values[Stat.CurrentlyHasOnslaught] = 1;
+        if (!immuneToAllyBuffs)
+        {
+            var itemRegeneration = NearbyItemRegeneration(player, at, auraTime, playerReceiver: false);
+            Add(Stat.LifeRegenerationRatePerMinutePct, itemRegeneration.LifePerMinutePct);
+            Add(Stat.ManaRegenerationRatePlusPct, itemRegeneration.ManaRatePct);
+            AddAllyGuardianWarcrySpeed(player, at, auraTime, values);
+            var radiant = RadiantEffects(player, at, auraTime);
+            if (radiant.Damage > 0) values[RadiantDamage] = radiant.Damage;
+            if (radiant.Onslaught) values[Stat.CurrentlyHasOnslaught] = 1;
+        }
         return values;
     }
 }

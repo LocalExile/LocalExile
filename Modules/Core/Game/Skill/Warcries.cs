@@ -438,6 +438,17 @@ public static partial class Game
         return Math.Max(minimum, ActorScale.Saturate(nearby * (100L + Get(Stat.WarcryMonsterPowerPlusPct)) / 100));
     }
 
+    static void TriggerWarcryTrapsLocked(Player player, (int X, int Y) at, int radius, double now)
+    {
+        foreach (var trap in player.Placed.All.Values)
+        {
+            if (trap.Mine || now < trap.Armed || now < trap.TrapRearmAt || now >= trap.Until
+                || !trap.Landed && now < trap.LandAt || now >= trap.DetonateAt) continue;
+            if (trap.Own.GetValueOrDefault(Stat.TrapCanBeTriggeredByWarcries) != 0 && Dist(trap.At, at) <= radius)
+                trap.DetonateAt = now;
+        }
+    }
+
     public static Task WarcryReleased(Player player, (int X, int Y) at, int radius, int epoch) =>
         WarcryReleased(player, at, radius, epoch, "");
 
@@ -452,6 +463,7 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             player.RecentEvents.RecordAmount(StatConditions.UsedWarcry, now);
             TriggerEarthshatterSpikesLocked(player, at, radius, now);
+            TriggerWarcryTrapsLocked(player, at, radius, now);
             stats = AreaPlayerStats(player);
             OnWarcryReleasedLocked(player, at, radius, now, effectId, stats);
             GainValourLocked(player, stats, stats.GetValueOrDefault(Stat.BannerGainXResourcesOnWarcry));
@@ -517,7 +529,7 @@ public static partial class Game
                     if (owner.Companion is { IsPermanent: true } companion && CompanionAliveInArea(owner, companion)
                         && Dist(companion.Monster.Walk.Position(now), at) <= radius)
                         companion.WarcryOnslaughtUntil = Math.Max(companion.WarcryOnslaughtUntil, now + nearbyOnslaught);
-                    foreach (var fighter in owner.Summons.Fighters.Values)
+                    foreach (var fighter in owner.Summons.Fighters.Values.Concat(owner.Golems.All.Values))
                         if (!fighter.Monster.Hostile && !fighter.Monster.Dead && fighter.Monster.Life > 0
                             && Dist(fighter.Monster.Walk.Position(now), at) <= radius && GolemCurrent(owner, fighter))
                             GainMinionOnslaughtLocked(owner, fighter, now, nearbyOnslaught);

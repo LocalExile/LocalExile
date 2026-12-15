@@ -227,40 +227,76 @@ public static class ItemMoves
     /// <summary>Quick-moves a Heist equipment item between carried inventory (main/expanded) and one of the nine Heist NPC
     /// equipment rows (rows 45..53, kind 0x22; C→S 0x00fd and controller C→S 0x002d).</summary>
     public static BenchMove? MoveHeistNpcEquipment(PlayerInventories items, byte slot, uint itemId, bool intoTarget,
-        bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf, Func<byte, Item, byte, bool>? canEquip = null) => Saves.Atomically<BenchMove?>(() =>
+        bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf, Func<byte, Item, byte, bool>? canEquip = null) =>
+        MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, shapeOf, out _,
+            canEquip is null ? null : (row, item, x, _) => canEquip(row, item, x) ? null : "refused");
+
+    /// <summary>Quick-moves a Heist equipment item between carried inventory (main/expanded) and one of the nine Heist NPC
+    /// equipment rows (rows 45..53, kind 0x22; C→S 0x00fd and controller C→S 0x002d). Out of a rogue it goes to the first
+    /// free cell of main, then of the expanded inventory when <paramref name="expandedAllowed"/> (as Adiyah's contract
+    /// slot does). Null when refused: <paramref name="why"/> is the placement guard's objection, <see cref="NoRoom"/> when
+    /// no carried inventory has a free cell, or another reason for the log.</summary>
+    public static BenchMove? MoveHeistNpcEquipment(PlayerInventories items, byte slot, uint itemId, bool intoTarget,
+        bool fromExpanded, Func<Item, PlayerInventories.Shape?> shapeOf, out string why,
+        Func<byte, Item, byte, byte, string?>? refusal = null, bool expandedAllowed = false,
+        Func<byte, bool>? sourceHeld = null)
     {
-        if (slot >= PlayerInventories.HeistNpcEquipmentCount) return null;
-        byte targetRow = (byte)(PlayerInventories.HeistNpcEquipmentFirst + slot);
-        byte from;
-        if (intoTarget)
+        string reason = "refused";
+        var result = Saves.Atomically<BenchMove?>(() =>
         {
-            byte preferred = fromExpanded ? PlayerInventories.ExpandedInventory : Main;
-            if (items.Items(preferred).Any(i => i.Id == itemId)) from = preferred;
-            else if (items.RowOf(itemId) is byte src && src is Main or PlayerInventories.ExpandedInventory) from = src;
-            else return null;
-        }
-        else from = targetRow;
-        byte to = intoTarget ? targetRow : Main;
-        if (items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item || shapeOf(item.Item) is not { } shape) return null;
-        if (intoTarget)
-        {
-            byte? slotX = shape.Class switch
+            if (slot >= PlayerInventories.HeistNpcEquipmentCount) { reason = "no such rogue"; return null; }
+            if (items.Items(Cursor).Count != 0) { reason = "cursor is occupied"; return null; }
+            if (items.IsOffered(itemId)) { reason = "item is offered"; return null; }
+            if (fromExpanded && !expandedAllowed) { reason = "expanded inventory not granted"; return null; }
+            byte targetRow = (byte)(PlayerInventories.HeistNpcEquipmentFirst + slot);
+            byte from;
+            if (intoTarget)
             {
-                "HeistEquipmentTool" => 0,
-                "HeistEquipmentWeapon" => 2,
-                "HeistEquipmentUtility" => 4,
-                "HeistEquipmentReward" => 6,
-                _ => null,
-            };
-            if (slotX is not byte x || canEquip?.Invoke(to, item.Item, x) == false) return null;
-            bool occupied = items.Items(to).Any(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < shape.Height);
-            if (occupied || items.Remove(from, itemId) is not { } taken) return null;
-            return new(from, to, items.Put(to, taken with { X = x, Y = 0 }));
-        }
-        if (items.FreeCell(to, shape.Width, shape.Height, shapeOf) is not { } cell
-            || items.Remove(from, itemId) is not { } outItem) return null;
-        return new(from, to, items.Put(to, outItem with { X = cell.X, Y = cell.Y }));
-    });
+                byte preferred = fromExpanded ? PlayerInventories.ExpandedInventory : Main;
+                if (items.Items(preferred).Any(i => i.Id == itemId)) from = preferred;
+                else if (items.RowOf(itemId) is byte src && (src == Main || (src == PlayerInventories.ExpandedInventory && expandedAllowed))) from = src;
+                else { reason = "the item is not carried"; return null; }
+            }
+            else from = targetRow;
+            if (sourceHeld?.Invoke(from) == true) { reason = "inventory is held"; return null; }
+            if (items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item) { reason = "no such item"; return null; }
+            if (item.Item.Stolen || item.Item.Reservation is not null) { reason = "item is reserved"; return null; }
+            if (shapeOf(item.Item) is not { } shape) { reason = "unknown item type"; return null; }
+            if (intoTarget)
+            {
+                byte? slotX = shape.Class switch
+                {
+                    "HeistEquipmentTool" => 0,
+                    "HeistEquipmentWeapon" => 2,
+                    "HeistEquipmentUtility" => 4,
+                    "HeistEquipmentReward" => 6,
+                    _ => null,
+                };
+                if (slotX is not byte x) { reason = "not Rogue Equipment"; return null; }
+                if (refusal?.Invoke(targetRow, item.Item, x, 0) is { } objection) { reason = objection; return null; }
+                bool occupied = items.Items(targetRow).Any(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < shape.Height);
+                if (occupied) { reason = "the rogue's slot is taken"; return null; }
+                if (items.Remove(from, itemId) is not { } taken) return null;
+                return new(from, targetRow, items.Put(targetRow, taken with { X = x, Y = 0 }));
+            }
+            byte to = Main;
+            var cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            if (cell is null && expandedAllowed)
+            {
+                to = PlayerInventories.ExpandedInventory;
+                cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            }
+            if (cell is not { } free) { reason = NoRoom; return null; }
+            if (refusal?.Invoke(to, item.Item, free.X, free.Y) is { } outObjection) { reason = outObjection; return null; }
+            if (items.Remove(from, itemId) is not { } outItem) return null;
+            return new(from, to, items.Put(to, outItem with { X = free.X, Y = free.Y }));
+        });
+        why = reason;
+        return result;
+    }
+
+    /// <summary><see cref="MoveHeistNpcEquipment"/>'s reason when no carried inventory has room for the item.</summary>
+    public const string NoRoom = "no room in the inventory";
 
     /// <summary>Result of a mercenary Ctrl+click quick-move (C→S 0x010c): <see cref="Placed"/> moved from
     /// <see cref="From"/> to <see cref="To"/>, and if an unlocked slot item was swapped out it moved to <see cref="SwappedToRow"/>

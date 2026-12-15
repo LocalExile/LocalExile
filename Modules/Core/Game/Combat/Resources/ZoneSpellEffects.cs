@@ -16,6 +16,7 @@ public static partial class Game
     sealed class ZoneSpellArea
     {
         public readonly Dictionary<Player, FrostShieldZone> Shields = [];
+        public readonly Dictionary<Player, FrostShieldZone> CompanionShields = [];
         public readonly Dictionary<Player, SigilZone> Sigils = [];
     }
 
@@ -25,7 +26,7 @@ public static partial class Game
         return player.Instance is { } instance && ZoneSpellAreas.TryGetValue(instance, out area);
     }
 
-    abstract class ZoneSpell(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime source,
+    abstract class ZoneSpell(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime? source,
         (int X, int Y) centre, int radius, double placed, double duration)
     {
         public readonly Player Owner = owner;
@@ -50,12 +51,12 @@ public static partial class Game
         }
 
         public bool SourceCurrent() => Owner is { Closed: false, LeavingArea: false, PlayerLife: > 0 }
-            && ReferenceEquals(Owner.Area, Area) && GemSourceLifetimeCurrentLocked(Owner, skill, effect, source);
+            && ReferenceEquals(Owner.Area, Area) && source is not null && GemSourceLifetimeCurrentLocked(Owner, skill, effect, source);
     }
 
-    sealed class FrostShieldZone(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime source,
+    sealed class FrostShieldZone(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime? source,
         (int X, int Y) centre, int radius, double placed, double duration, IReadOnlyDictionary<uint, int> stats,
-        IReadOnlyDictionary<uint, int> coldStats)
+        IReadOnlyDictionary<uint, int> coldStats, ActiveCompanion? companion = null, EnergyShield? pool = null)
         : ZoneSpell(owner, skill, effect, source, centre, radius, placed, duration)
     {
         public readonly int LifePerStage = stats.GetValueOrDefault(Stat.FrostGlobeHealthPerStage);
@@ -71,7 +72,9 @@ public static partial class Game
         public int Life = stats.GetValueOrDefault(Stat.FrostGlobeHealthPerStage);
         public double DrainSeconds;
         public double DrainCarry;
-        public bool Draining = owner.EnergyShield.Current > 0;
+        public readonly ActiveCompanion? Companion = companion;
+        public readonly EnergyShield Pool = pool ?? owner.EnergyShield;
+        public bool Draining = (pool ?? owner.EnergyShield).Current > 0;
 
         public override ushort Buff => FrostShieldBuff;
     }
@@ -152,6 +155,29 @@ public static partial class Game
         return true;
     }
 
+    public static void CreateCompanionFrostShieldLocked(Player player, ActiveCompanion companion, EnergyShield pool,
+        ushort skill, int effect, IReadOnlyDictionary<uint, int> own, double now)
+    {
+        if (player.Instance is not { } instance || companion.Monster.Dead || player.Closed || player.LeavingArea) return;
+        var caster = companion.Monster.Effects.Stats;
+        var area = SkillAreaStats(player, own, effect, caster);
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(player, effect));
+        int basis = area.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        if (basis <= 0) basis = 22;
+        int radius = SkillArea.Radius(basis, area.GetValueOrDefault, spell: true);
+        if (duration <= 0 || radius <= 0) return;
+        var state = ZoneSpellAreas.GetOrCreateValue(instance);
+        using var mutation = ProjectileMutation(player, advance: false);
+        if (state.CompanionShields.Remove(player, out var old)) EndZoneSpell(old, now);
+        var shield = new FrostShieldZone(player, skill, effect, default, companion.Monster.Walk.Position(now),
+            radius, now, duration, own, area, companion, pool);
+        state.CompanionShields.Add(player, shield);
+        ShowZoneSpell(shield, "Metadata/Effects/Spells/FrostGlobe/shield/FrostGlobe.ao", basis);
+        StepFrostShield(shield, now);
+        UpdateZoneRecipients(shield, now, changedStage: false);
+    }
+
     static void ShowZoneSpell(ZoneSpell zone, string art, int basis)
     {
         var visual = new EffectObject(zone.Centre.X, zone.Centre.Y, art) { Scale = zone.Radius / (float)basis };
@@ -163,7 +189,8 @@ public static partial class Game
     internal static Task TickZoneSpells(Player player)
     {
         if (!TryZoneSpellArea(player, out var area)
-            || !(area.Shields.ContainsKey(player) || area.Sigils.ContainsKey(player))) return Task.CompletedTask;
+            || !(area.Shields.ContainsKey(player) || area.CompanionShields.ContainsKey(player) || area.Sigils.ContainsKey(player)))
+            return Task.CompletedTask;
         using var mutation = ProjectileMutation(player, advance: false);
         double now = AreaTime(player);
         if (area.Shields.TryGetValue(player, out var shield))
@@ -178,6 +205,22 @@ public static partial class Game
                 int before = shield.Stages;
                 StepFrostShield(shield, now);
                 UpdateZoneRecipients(shield, now, shield.Stages != before);
+            }
+        }
+        if (area.CompanionShields.TryGetValue(player, out var companionShield))
+        {
+            if (!companionShield.Active(now) || !ReferenceEquals(player.Area, companionShield.Area)
+                || !ReferenceEquals(player.Companion, companionShield.Companion)
+                || companionShield.Companion!.Monster is not { Dead: false, Life: > 0 })
+            {
+                area.CompanionShields.Remove(player);
+                EndZoneSpell(companionShield, now);
+            }
+            else
+            {
+                int before = companionShield.Stages;
+                StepFrostShield(companionShield, now);
+                UpdateZoneRecipients(companionShield, now, companionShield.Stages != before);
             }
         }
         if (area.Sigils.TryGetValue(player, out var sigil))
@@ -206,6 +249,7 @@ public static partial class Game
         {
             using var mutation = ProjectileMutation(player, advance: false);
             if (area.Shields.Remove(player, out var shield)) EndZoneSpell(shield, now);
+            if (area.CompanionShields.Remove(player, out var companionShield)) EndZoneSpell(companionShield, now);
             if (area.Sigils.Remove(player, out var sigil)) EndZoneSpell(sigil, now);
         }
         if (activeArea.Driven && !activeArea.Owned) activeArea.Defer(Remove);
@@ -262,12 +306,14 @@ public static partial class Game
             double delta = Math.Clamp(now - zone.Placed, 0, 1) - zone.DrainSeconds;
             if (delta > 0 && zone.DrainPerSecond > 0)
             {
-                var energyShield = zone.Owner.EnergyShield;
+                var energyShield = zone.Pool;
                 uint before = energyShield.Current;
                 double drainedFor = Math.Min(delta, before / zone.DrainPerSecond);
                 energyShield.Lose(drainedFor * zone.DrainPerSecond, ref zone.DrainCarry);
                 if (energyShield.Current < before) energyShield.Interrupt(now);
-                zone.Owner.Frames.Area?.Life.Changed(zone.Owner);
+                if (zone.Companion is null) zone.Owner.Frames.Area?.Life.Changed(zone.Owner);
+                else if (energyShield.Current < before)
+                    zone.Area.Life.Set(zone.Companion.EntityId, AreaLife.EnergyShieldPool, energyShield.Current);
                 zone.DrainSeconds += drainedFor;
                 if (zone.StageInterval > 0)
                 {
@@ -295,13 +341,14 @@ public static partial class Game
                 key => monster.Effects[key], stated: null, coldTakenFromChill: ChillingAreaIncreasesColdTaken(zone.ColdStats), owner: 0);
             if (applied is not null)
             {
-                if (zone.Chilled.Add(monster))
+                if (zone.Chilled.Add(monster) && zone.Companion is null)
                     RecoverLifeOnNewChillLocked(zone.Owner, monster, applied);
-                zone.Owner.RecentEvents.Record(StatConditions.ChilledEnemy, now);
+                if (zone.Companion is null) zone.Owner.RecentEvents.Record(StatConditions.ChilledEnemy, now);
             }
             else zone.Chilled.Remove(monster);
-            RecordGlacialCageAuraChill(monster, zone.Owner.Id, zone.ChillSource, now, applied?.Until ?? now,
-                zone.ColdStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
+            if (zone.Companion is null)
+                RecordGlacialCageAuraChill(monster, zone.Owner.Id, zone.ChillSource, now, applied?.Until ?? now,
+                    zone.ColdStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }
     }
 
@@ -326,7 +373,7 @@ public static partial class Game
         {
             if (!ZoneReaches(zone, player, now) || !zone.Recipients.Add(player)) return;
             zone.Area.Buffs.Set(player.Id, BuffRows.Spec(zone.Buff, zone.Object, null));
-            if (zone.Protects && ReferenceEquals(player, zone.Owner))
+            if (zone is FrostShieldZone { Companion: null } && ReferenceEquals(player, zone.Owner))
                 zone.Area.Buffs.Set(player.Id, BuffRows.Spec(FrostShieldCriticalBuff, zone.Object, null));
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
@@ -413,19 +460,21 @@ public static partial class Game
     }
 
     static bool HasFrostShieldZones(Player player) =>
-        TryZoneSpellArea(player, out var area) && area.Shields.Count > 0;
+        TryZoneSpellArea(player, out var area) && (area.Shields.Count > 0 || area.CompanionShields.Count > 0);
 
     static int AbsorbFrostShield(Player player, (int X, int Y) here, (int X, int Y) enemy, int damage, double now) =>
         (int)AbsorbFrostShield(player, here, enemy, (long)damage, now);
 
     static long AbsorbFrostShield(Player player, (int X, int Y) here, (int X, int Y) enemy, long damage, double now)
     {
-        if (damage <= 0 || !TryZoneSpellArea(player, out var area) || area.Shields.Count == 0) return damage;
+        if (damage <= 0 || !TryZoneSpellArea(player, out var area)) return damage;
         FrostShieldZone? best = null;
         int absorb = 0;
-        foreach (var shield in area.Shields.Values)
+        foreach (var shield in area.Shields.Values.Concat(area.CompanionShields.Values))
         {
-            if (!shield.Active(now) || shield.Life <= 0 || !shield.Contains(here)) continue;
+            if (!shield.Active(now) || shield.Life <= 0 || !shield.Contains(here)
+                || shield.Companion is { } source && (!ReferenceEquals(source, shield.Owner.Companion) || source.Monster.Dead))
+                continue;
             int percent = Math.Clamp(shield.Contains(enemy) ? shield.InsideAbsorb : shield.OutsideAbsorb, 0, 100);
             long shareOfHit = damage / 100 * percent + damage % 100 * percent / 100;
             int share = (int)Math.Min(shield.Life, shareOfHit);
@@ -435,7 +484,7 @@ public static partial class Game
         best.Life -= absorb;
         if (best.Life <= 0)
         {
-            area.Shields.Remove(best.Owner);
+            (best.Companion is null ? area.Shields : area.CompanionShields).Remove(best.Owner);
             EndZoneSpell(best, now);
         }
         return damage - absorb;

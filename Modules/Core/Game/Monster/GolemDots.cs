@@ -40,10 +40,11 @@ public static partial class Game
 
     public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
     {
-        if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune
+        if (GolemIgnoresDots(minion) || minion.Monster.DamageImmune || MinionRecentlySummonedImmune(minion, now)
             || DamageTypes.IsElemental(type) && GolemElementalImmune(minion)) return 0;
         var m = minion.Monster;
-        double factor = MonsterDotTaken(m, type, now) * MinionLinkDamageTaken(player, minion, now);
+        double factor = MonsterDotTaken(m, type, now) * MinionLinkDamageTaken(player, minion, now)
+            * GolemMeatShieldDamageFactor(minion);
         if (type == DamageType.Physical) return factor * (100 - Math.Clamp(m.Effects.PhysicalReduction, 0, 90)) / 100d;
         var resistance = MonsterHitResistance(m, type, default, now);
         int additionalMaximum = m.Effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")];
@@ -343,7 +344,8 @@ public static partial class Game
             };
             double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d)
                 * Math.Max(0, 1 + (ailments.MonsterIgniteDamageFinalPct ?? 0) / 100d);
-            if (fire > 0 && CanIgniteMinion(victim)
+            if (!ailments.NeverIgnite && fire > 0 && CanIgniteMinion(victim)
+                && now - target.Ignites.LastApplied >= victim[Stat.IgnitePreventionMsWhenIgnited] / 1000d
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
                 && !RandomRolls.Chance(victim[Stat.AvoidIgnitePct] + victim[Stat.BaseAvoidIgnitePct]
                     + victim[Stat.AvoidAllElementalStatusPct], 100, random))

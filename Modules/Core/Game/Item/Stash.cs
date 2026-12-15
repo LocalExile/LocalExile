@@ -987,11 +987,22 @@ public static partial class Game
 
     static async Task QuickMoveHeistNpcEquipmentCore(Player player, byte slot, uint itemId, bool intoTarget, bool fromExpanded, string opcode)
     {
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea
+            || player.PendingTransfer is not null || player.PlayerLife == 0)
+            return;
         var items = ItemsOf(player);
-        if (ItemMoves.MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, ShapeOf,
-            canEquip: (row, item, x) => GameEvents.FirstInventoryRefusal(player, row, item, null, x, 0) is null) is not { } moved)
+        string? objection = null;
+        if (ItemMoves.MoveHeistNpcEquipment(items, slot, itemId, intoTarget, fromExpanded, ShapeOf, out var why,
+            refusal: (row, item, x, y) => objection = GameEvents.FirstInventoryRefusal(player, row, item, null, x, y),
+            expandedAllowed: ExpandedInventoryGranted(player),
+            sourceHeld: row => GameEvents.HoldsItems(player, row)) is not { } moved)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {opcode} Heist NPC slot {slot} item {itemId} ({(intoTarget ? "into" : "out")}): refused");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {opcode} Heist NPC slot {slot} item {itemId} ({(intoTarget ? "into" : "out")}): refused ({why})");
+            // No room plays the InvFull voice line, as a ground pickup does; a placement guard's objection goes to chat, as
+            // a refused gem level-up's does (no ClientStrings row carries these texts).
+            if (why == ItemMoves.NoRoom)
+                await Send(player, InstanceItems.InventoryFull(), $"0x0117 inventory full ({opcode} Heist NPC slot {slot})");
+            else if (objection is not null && player.Commands is { } chat) await chat.Reply(objection);
             return;
         }
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.From),
@@ -1000,5 +1011,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.To),
             items.NextRevision(moved.To), [], [moved.Placed]),
             $"{opcode} Heist NPC quick-move: item {itemId} into row {moved.To} at ({moved.Placed.X}, {moved.Placed.Y})");
+        await GameEvents.RunInventoryChanged(player, moved.From);
+        await GameEvents.RunInventoryChanged(player, moved.To);
     }
 }

@@ -9,7 +9,7 @@ public static partial class Game
     sealed record LightningSpireStrikes(int Count, int IntervalMs, int Radius, double Seconds, int Variation);
     static readonly RuleTable<PlacedSkills.Placed, LightningSpireStrikes> LightningSpireTraps = new();
 
-    internal static bool IsLightningSpireTrap(string? effect) =>
+    public static bool IsLightningSpireTrap(string? effect) =>
         effect is "LightningSpireTrap" or "LightningSpireTrapAltX" or "LightningSpireTrapAltY"
             or "LightningSpireTrapRoyale" or "LightningSpireTrapMercenary";
 

@@ -950,7 +950,8 @@ public static partial class Game
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
                 HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
-                Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond), area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true);
+                Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
+                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -1076,6 +1077,7 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
 public sealed record ObjectProjectileOffense(string Label, Func<Game.ProjectileSession, ProjectileDamage, ProjectileHitResult> Hit)
 {
     public Action<(int X, int Y)>? OnLanding { get; init; }
+    public Action<ProjectileEvent>? OnEnd { get; init; }
     /// <summary>The rig clips the object needs to be seen (Game.MonsterProjectilePresentation).</summary>
     public Game.ProjectilePresentation? Presentation { get; init; }
     /// <summary>No release, visual or end lines in the log: the shot's own rule logs what matters (its hits).</summary>

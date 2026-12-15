@@ -87,7 +87,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   New and existing Unique collections accept ordinary deposits through 22 hidden category inventories and the native collection cells; `/item_tab Уники 1` fills
   each available collection cell once, preserving existing items. Verified in the real client: 1309 items, including
   unique maps and inactive tinctures. Repeat filling does not duplicate occupied cells. Seven old catalogue names
-  have no matching client collection cell and are reported as unavailable; unique Heist contracts are not generated.
+  have no matching client collection cell and are reported as unavailable. The fill also places the six unique Heist
+  contracts in their cells (not yet checked live).
   Legacy items can make the native collected count exceed its current-league denominator.
   Loaded collection categories remain registered across tab changes. Category switching and close/reopen were
   checked live with a populated collection on 3.29.3c.

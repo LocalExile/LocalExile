@@ -59,7 +59,8 @@ public static partial class Game
                 (long)RageStat(stats, Stat.MainHandAttackSpeedPlusPct)
                 + pools.AttackSpeedWithIncrease(increased) - pools.AttackSpeedPct);
         }
-        bool grantsSpellDamage = RageStat(stats, Stat.RageGrantsSpellDamageInstead) != 0;
+        bool grantsSpellDamage = RageStat(stats, Stat.RageGrantsSpellDamageInstead) != 0
+            || RageStat(stats, Stat.RageGrantsSpellDamageInsteadAt50PctValue) != 0;
         foreach (var (key, amount) in RageStats.Display(value, inputs))
             stats[key] = grantsSpellDamage && key == Stat.AttackDamagePlusPctFinalFromRage ? 0 : amount;
     }
@@ -71,7 +72,7 @@ public static partial class Game
 
     static bool RageOnHitWithWeaponLocked(Player player, bool attack, bool melee, bool critical, string? weaponClass,
         IReadOnlyDictionary<uint, int>? own = null, Random? random = null, IReadOnlyDictionary<uint, int>? playerStats = null,
-        string? secondWeaponClass = null, SpawnedMonster? target = null, bool retaliation = false)
+        string? secondWeaponClass = null, SpawnedMonster? target = null, bool retaliation = false, string? skillEffect = null)
     {
         if (player.Character.Name is null || player.Closed || player.LeavingArea || player.RageRetired
             || player.Paused || player.PlayerLife == 0) return false;
@@ -99,6 +100,12 @@ public static partial class Game
         }
         if (attack && target is not null && TrarthusAttachmentRage(player, target) is > 0 and var trarthusRage)
             inputs = inputs with { GainOnAttackHit = ActorScale.Saturate((long)inputs.GainOnAttackHit + trarthusRage) };
+        if (attack && critical && Get(Stat.KaomsPrimacyGainRageOnAttackCritCooldownMs) > 0)
+            inputs = inputs with { GainOnAttackCritical = ActorScale.Saturate((long)inputs.GainOnAttackCritical + 1) };
+        // Both legacy enchant tiers now describe one Rage if Chain Hook hits. Use the shared hit cooldown.
+        if (attack && (IsBaseChainHook(skillEffect) || IsAnglingChainHook(skillEffect) || IsTrarthusChainHook(skillEffect))
+            && Get(Stat.ChainStrikeGainRageOnHitPctChance) > 0)
+            inputs = inputs with { GainOnAttackHit = ActorScale.Saturate((long)inputs.GainOnAttackHit + 1) };
         if (attack && Get(Stat.GloveImplicitGainRageOnAttackHitCooldownMs) > 0)
             inputs = inputs with { GainOnAttackHit = ActorScale.Saturate((long)inputs.GainOnAttackHit + 1) };
         double now = ProjectileWorldTime(player);

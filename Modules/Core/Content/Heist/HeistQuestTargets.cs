@@ -134,6 +134,9 @@ static partial class HeistQuest
         if (tracker.Plan is not { } plan) return;
         if (HeistExtraction.Taken(p, plan))
         {
+            // A target that fell to the ground is acquired once its owner picks it up.
+            if (!tracker.Flags.Contains("HeistMissionAcquiredObjective") && HeistExtraction.Holding(p, plan))
+                await Acquired(p, plan);
             await ShowEscape(p, tracker, plan);
             return;
         }
@@ -198,26 +201,29 @@ static partial class HeistQuest
             {
                 // Findings for Fidium exchanges two different items at the same desk.
                 await Track(p, "HeistDarnawPapersPlanted");
-                await PlayerOf(p).Tell("You planted Admiral Darnaw's Papers. Take the Fleet Orders.");
                 return true;
             }
             if (ObjectId(instance, Fiance) is uint fiance and > 0)
                 await SendWorldRecord(p, fiance, InstanceEntities.StateMachineUpdate(fiance, 2,
                     new StateMachineData([2], 0, ["dialogue"])), "Heist returned Tullina's ring");
         }
-        await Take(p, plan, missions);
+        // The objective falls beside its object, on the player's side, for the owner to pick up.
+        var (px, py) = p.Walk.Position(AreaTime(p));
+        double dx = px - line.X, dy = py - line.Y, length = Math.Max(1, Math.Sqrt(dx * dx + dy * dy));
+        await Take(p, plan, missions, p.Layout.Near((line.X + (int)Math.Round(dx / length * 8), line.Y + (int)Math.Round(dy / length * 8))));
         return true;
     }
 
-    static async Task Take(Player p, HeistContractPlan plan, HeistMissionController missions)
+    static async Task Take(Player p, HeistContractPlan plan, HeistMissionController missions, (int X, int Y)? drop = null)
     {
-        if (await HeistExtraction.Take(p, plan, -1) is not { } acquisition) return;
+        if (await HeistExtraction.Take(p, plan, -1, drop: drop) is not { } acquisition) return;
         try
         {
             await acquisition.Present(p, plan);
+            await HeistJobs.SayCrew(p, plan, HeistJobs.TargetLine);
             if (ObjectId(p.Instance, TargetKey) is uint target and > 0)
                 await SendWorldRecord(p, target, InstanceEntities.TransitionableUpdate(target, 3, 2), "Heist quest objective completed");
-            await Acquired(p, plan);
+            if (acquisition.Dropped is null) await Acquired(p, plan);
         }
         finally { await missions.RaiseAlert(p, plan, 1, target: true); }
     }

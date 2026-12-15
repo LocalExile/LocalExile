@@ -454,8 +454,11 @@ public static partial class Game
             if (type == DamageType.Physical)
             {
                 int physHit = (int)Math.Clamp(Math.Round(range.Average), 0, int.MaxValue);
-                int armourPdr = defences.Armour > 0 && physHit > 0
-                    ? DamageModel.ArmourReduction(defences.Armour, physHit) : 0;
+                int inherited = ActorScale.Saturate((long)player.Pools.ArmourAt(player.Walk.Moving(now))
+                    * Math.Max(0, PlayerStat(player, Stat.TotemsGainPctOfPlayersArmour)) / 100);
+                int armour = ActorScale.Saturate((long)defences.Armour + inherited);
+                int armourPdr = armour > 0 && physHit > 0
+                    ? DamageModel.ArmourReduction(armour, physHit) : 0;
                 int pdr = Math.Clamp(totem.PhysicalDamageReductionPct + armourPdr, 0, MonsterModEffects.MaxTotalPhysicalReduction);
                 return range.Scale(1 - pdr / 100d);
             }

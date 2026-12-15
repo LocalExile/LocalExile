@@ -72,6 +72,8 @@ public static class Hierophant
         Add(Stat.DamagePlusPct, DamageFromMana(Get));
         if (!States.TryGetValue(player, out var state)) return stats;
         Add(ActiveTotems, state.Totems);
+        Add(Stat.TotemElementalResistancePct, (long)Get(Stat.TotemsResistAllElementsPlusPctPerActiveTotem) * state.Totems);
+        Add(Stat.TotemSkillCastSpeedPlusPct, (long)Get(Stat.TotemsSpellsCastSpeedPlusPctPerActiveTotem) * state.Totems);
         Add(Stat.LifeRegenerationRatePerMinutePct, (long)Get(LifeRegenPerTotem) * state.Totems);
         Add(Stat.ManaRegenerationRatePerMinutePct, (long)Get(ManaRegenPerTotem) * state.Totems);
         // Joins the base form, which the panel's total and every skill read (as Impact's and Rampage's do).
@@ -92,12 +94,11 @@ public static class Hierophant
         state.LastTick = now;
         bool alive = player.PlayerLife > 0;
         int lifePerTotem = Raw(player, LifeRegenPerTotem);
-        int ownRegen = Raw(player, Stat.TotemsRegeneratePctLifePerMinute);
         // Counted for everyone: the client reads number_of_active_totems for its own per-totem stats (the skill
         // tooltip's damage), as Slayer's nearby enemies.
         int totems = alive ? player.Totems.Living(now).Count() : 0;
         // "You and your Totems Regenerate 1% of Life per second for each Summoned Totem": the totems' part.
-        long regeneration = (long)lifePerTotem * totems + ownRegen;
+        long regeneration = (long)lifePerTotem * totems;
         if (totems > 0 && regeneration > 0 && elapsed > 0)
             foreach (var totem in player.Totems.Living(now))
             {

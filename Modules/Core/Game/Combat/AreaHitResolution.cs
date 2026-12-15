@@ -293,6 +293,8 @@ public static partial class Game
         int sweepMultiplier = (overlay.RetainedAttack?.CriticalMultiplier ?? overlay.SuspendedSpell?.CriticalMultiplier
                 ?? SupportedCriticalMultiplier(player, skillId, sourceWeapon))
             + state.FlurryBonus.CriticalMultiplier;
+        if (state.FinalSpellRepeat)
+            sweepMultiplier = CriticalStrikePolicy.FinalRepeatMultiplier(sweepMultiplier, playerStats, skillStats);
         AttackAccuracyProfile accuracy = default;
         AttackAccuracyProfile offHandAccuracy = default;
         if (!state.Spell)
@@ -785,7 +787,7 @@ public static partial class Game
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, snap.CriticalDoubleDamage, lightningLuck);
             int weaponMultiplier = snap.WeaponLocal is null ? snap.BaseSourceMultiplier
                 : CriticalMultiplierWithWeapon(snap.BaseSourceMultiplier, m, snap.WeaponLocal);
-            int multiplier = CriticalMultiplierOn(m, weaponMultiplier, at, playerStats, skillStats, player);
+            int multiplier = CriticalMultiplierOn(m, weaponMultiplier, at, playerStats, skillStats, player, snap.WeaponLocal);
 
             var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods,
                 snap.Penetration.ResolveTarget(blindedAtContact), at);
@@ -794,7 +796,7 @@ public static partial class Game
             if (coldSplash)
                 rolled = DamagePacket.Empty.Add(DamageType.Cold, rolled[DamageType.Cold]);
             int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
-            bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats);
+            bool cannotSuppress = TargetStateModifiers.CannotSuppressSpell(m, at, player.Id, playerStats, skillStats);
             (int damage, string? resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical,
                 attack: !state.Spell, at, resonance.Mods, PenetrationAgainst(player, id, at, resonance.Penetration),
                 !state.Spell && OffHandInvertsElementalResistance(state.Hand, playerStats)
@@ -1063,7 +1065,7 @@ public static partial class Game
                 {
                     DevourOnKill(player, m, skillStats);
                     if (snap.IsAttackSkill)
-                        CaptureAttackKillExplosionLocked(m, playerStats,
+                        CaptureAttackKillEffectsLocked(m, playerStats,
                             wand: snap.SweepWeaponClass == "Wand" || snap.SecondSweepWeaponClass == "Wand");
                 }
                 int ignitedBleedChance = IgnitedBleedChance(m, at, snap.WeaponLocal);
@@ -1168,7 +1170,7 @@ public static partial class Game
                 if (!state.RageGranted)
                     state.RageGranted = RageOnHitWithWeaponLocked(player, attack: !state.Spell,
                         melee: snap.IsMeleeSkill, critical, snap.SweepWeaponClass, skillStats, playerStats: playerStats,
-                        secondWeaponClass: snap.SecondSweepWeaponClass, target: m, retaliation: state.Retaliation);
+                        secondWeaponClass: snap.SecondSweepWeaponClass, target: m, retaliation: state.Retaliation, skillEffect: state.EffectId);
                 if (snap.IsMeleeSkill)
                 {
                     if ((state.CriticalRoll.CorruptingCryExerts is not null || state.WarcryTriggers is not null) && !isSplashVictim)
@@ -1256,6 +1258,8 @@ public static partial class Game
         }
         long targetExtraCrit = (snap.VsBleedingCritIncrease != 0 && m.Bleeds.IgnitedAt(hitAt) ? snap.VsBleedingCritIncrease : 0)
             + (snap.VsFullLifeCritIncrease != 0 && m.MaxLife > 0 && m.Life >= m.MaxLife ? snap.VsFullLifeCritIncrease : 0);
+        if (state.FinalSpellRepeat)
+            targetExtraCrit += CriticalStrikePolicy.FinalRepeatIncrease(playerStats, skillStats);
         if (state.Hand == AttackHand.Both && state.OffCritical is int offCritical && !state.Spell)
         {
             var both = BothHandCritCaches.GetOrCreateValue(snap);

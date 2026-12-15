@@ -39,6 +39,8 @@ public static partial class Game
     static double VaalResourceTime(Player player) => player.LeavingArea && player.RampageTransferAt is double frozen
         ? frozen : ProjectileWorldTime(player);
 
+    const string DuringSoulGainPrevention = "_during_soul_gain_prevention";
+
     static void WithVaalPrevention(Player player, StatMap stats)
     {
         if (player.PlayerLife == 0) { player.VaalPreventionUntil = 0; player.VaalUse = null; }
@@ -46,6 +48,12 @@ public static partial class Game
         if (player.VaalPreventionUntil > now && Stat.HasSoulGainPrevention is var key)
         {
             stats[key] = 1;
+            if (stats.GetValueOrDefault(Stat.AvoidElementalDamageChancePctDuringSoulGainPrevention) is int avoid and not 0)
+            {
+                AddTo(stats, Stat.AvoidFireDamagePct, avoid);
+                AddTo(stats, Stat.AvoidColdDamagePct, avoid);
+                AddTo(stats, Stat.AvoidLightningDamagePct, avoid);
+            }
             StatsChangeAt(player.VaalPreventionUntil, () => VaalResourceTime(player));
         }
     }

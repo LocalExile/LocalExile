@@ -270,15 +270,43 @@ public static partial class Game
         public static bool GrantsCruelty(IReadOnlyDictionary<uint, int> skill) =>
             skill.GetValueOrDefault(CrueltySupportedStat) != 0 || skill.GetValueOrDefault(Stat.HitsGrantCruelty) != 0;
 
-        /// <summary>Chaos Mastery: folds <c>chaos_skill_effect_duration_+% </c> onto Chaos skills' skill duration.</summary>
-        public static void ApplyChaosSkillDuration(Player player, int effect, Dictionary<uint, int> own)
+        /// <summary>Apply tag-restricted modifiers to this skill only, after supports can turn it into a trap.</summary>
+        public static void ApplyTaggedSkillStats(Player player, int effect, Dictionary<uint, int> own,
+            IReadOnlyList<GemSupports.Applied> supports)
         {
-            if (!SkillsFor(player).HasType(effect, "Chaos")) return;
-            long chaosDuration = (long)own.GetValueOrDefault(Stat.ChaosSkillEffectDurationPlusPct)
-                + RawGemStat(player, Stat.ChaosSkillEffectDurationPlusPct);
-            if (chaosDuration == 0) return;
-            own[SkillDurationModifiers.IncreasedDuration] = ActorScale.Saturate(
-                (long)own.GetValueOrDefault(SkillDurationModifiers.IncreasedDuration) + chaosDuration);
+            var skills = SkillsFor(player);
+            var raw = RawGemStats(player);
+            long Read(uint key) => (long)own.GetValueOrDefault(key) + raw.GetValueOrDefault(key);
+            void Add(uint key, long value)
+            {
+                if (value != 0) own[key] = ActorScale.Saturate(own.GetValueOrDefault(key) + value);
+            }
+
+            long duration = 0;
+            if (skills.HasType(effect, "Chaos"))
+            {
+                duration += Read(Stat.ChaosSkillEffectDurationPlusPct);
+                Add(Stat.BaseChanceToIgnitePct, Read(Stat.ChaosSkillChanceToIgnitePct));
+            }
+            if (skills.HasType(effect, "Hex"))
+                duration += Read(Stat.HexSkillDurationPlusPct);
+            if (skills.HasType(effect, "Physical"))
+                duration += Read(Stat.PhysicalSkillEffectDurationPer12IntelligencePlusPct) * (player.Pools.Intelligence / 12);
+            if (Read(Stat.TrapSkillEffectDurationPlusPct) is long trap and not 0
+                && (Supports.Of(effect)?.Types.Contains(32) == true || supports.Any(s => s.Effect.Added.Contains(32))))
+                duration += trap;
+            Add(SkillDurationModifiers.IncreasedDuration, duration);
+            if (Read(Stat.LinkSkillCostLifeInsteadOfMana) != 0 && skills.HasType(effect, "Link"))
+                own[Stat.SkillCostLifeInsteadOfMana] = 1;
+            if (Read(Stat.TriggeredSpellSpellDamagePlusPct) is long triggered and not 0 && skills.IsSpell(effect)
+                && (own.GetValueOrDefault(Stat.SkillIsTriggered) != 0 || Supports.Of(effect)?.Types.Contains(36) == true
+                    || supports.Any(s => s.Effect.Added.Contains(36))))
+                Add(Stat.SpellDamagePlusPct, triggered);
+            if (skills.IsMovement(effect))
+            {
+                if (Read(Stat.MovementSkillsDealNoPhysicalDamage) != 0) own[Stat.BaseDealNoPhysicalDamage] = 1;
+                if (skills.IsAttack(effect)) Add(Stat.AttackSpeedPlusPct, Read(Stat.MovementAttackSkillsAttackSpeedPlusPct));
+            }
         }
 
         /// <summary>Reservation Mastery: "Non-Curse Aura Skills have 50% increased Duration" folds

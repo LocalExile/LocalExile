@@ -911,6 +911,7 @@ public static class MapVaultMechanism
             return;
         }
         if (!player.Instance.OpenChest(pile.X, pile.Y)) return;
+        RecordOpenedChest(player);
         pile.Opened = true;
 
         uint oldId = pile.Id;

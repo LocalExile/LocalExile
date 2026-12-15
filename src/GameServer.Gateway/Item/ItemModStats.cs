@@ -338,13 +338,29 @@ public static class ItemModStats
         foreach (var (id, value) in SumValues(Values(items, mods, local: false,
             subject: subject, statExists: stats.Has, game: game)))
             if (StatCatalog.IsClientId(id)) result[id] = result.GetValueOrDefault(id) + value;
-        // PoB Item.lua leaves ItemCondition-tagged increases in the character mod list, outside calcLocal.
-        // This stat is marked IsLocal in Stats.dat, but affects global ES only while its source item is corrupted.
-        int conditionalES = SumValues(Values(items.Where(i => i.Corrupted), mods, local: true,
+        // These synthesis implicits test their own item before contributing to the character.
+        // Stats.dat marks them local, so the global pass above does not see them.
+        foreach (var (id, value) in Values(items.Where(i => i.Corrupted), mods, local: true,
             subject: default, statExists: null, game: game))
-            .GetValueOrDefault(Stat.LocalMaximumEnergyShieldPlusPctIfItemCorrupted);
-        if (conditionalES != 0 && Stat.MaximumEnergyShieldPlusPct is var esKey)
-            result[esKey] = (int)Math.Clamp((long)result.GetValueOrDefault(esKey) + conditionalES, int.MinValue, int.MaxValue);
+        {
+            uint target = id switch
+            {
+                Stat.LocalMovementSpeedPlusPctIfItemCorrupted => Stat.BaseMovementVelocityPlusPct,
+                Stat.LocalAttackAndCastSpeedPlusPctIfItemCorrupted => Stat.AttackAndCastSpeedPlusPct,
+                Stat.LocalResistAllElementsPctIfItemCorrupted => Stat.BaseResistAllElementsPct,
+                Stat.LocalDamageTakenPlusPctIfItemCorrupted => Stat.BaseDamageTakenPlusPct,
+                Stat.LocalMaximumLifePlusPctIfItemCorrupted => Stat.MaximumLifePlusPct,
+                Stat.LocalMaximumEnergyShieldPlusPctIfItemCorrupted => Stat.MaximumEnergyShieldPlusPct,
+                Stat.LocalDamagePlusPctIfItemCorrupted => Stat.DamagePlusPct,
+                Stat.LocalCriticalStrikeChancePlusPctIfItemCorrupted => Stat.CriticalStrikeChancePlusPct,
+                Stat.LocalImmuneToCursesIfItemCorrupted => Stat.ImmuneToCurses,
+                Stat.LocalAttackDamagePlusPctIfItemCorrupted => Stat.AttackDamagePlusPct,
+                Stat.LocalSpellDamagePlusPctIfItemCorrupted => Stat.SpellDamagePlusPct,
+                _ => 0,
+            };
+            if (target != 0 && value != 0)
+                result[target] = ArcaneMight.Combine(target, result.GetValueOrDefault(target), value);
+        }
         return result;
     }
 

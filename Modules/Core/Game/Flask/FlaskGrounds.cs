@@ -64,7 +64,11 @@ public static partial class Game
             }
             var ground = kind == FlaskGrounds.Kind.ConsecratedGround
                 ? CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, playerStats)
-                : new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius));
+                : new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius))
+                {
+                    ChillIncreasesColdDamageTaken = kind == FlaskGrounds.Kind.ChilledGround
+                        && playerStats.GetValueOrDefault(Stat.KeystoneColdPurist) != 0,
+                };
             player.FlaskGrounds.Add(ground);
             PresentNearby(player);
             Console.WriteLine($"[gateway] flask ground {ground.Kind} at ({at.X}, {at.Y}) radius {radius} for {seconds:0.##} s" +
@@ -455,11 +459,14 @@ public static partial class Game
             // Aquamarine Flask's chilled ground: the same chill Arctic Armour's trail applies
             // (ReservationSkills): 0.3 s at the stated 10% action-speed slow, refreshed every 0.2 s while
             // a monster remains in the ground.
-            if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, id))
+            if (targetable && player.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ChilledGround
+                    && InZone(player, player.Id, FlaskGroundZones, g.Id, id))
+                .MaxBy(g => g.ChillIncreasesColdDamageTaken) is { } chilledGround)
             {
                 groundAilmentAny = true;
-                InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
-                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10), countAsInflicted: false);
+                InflictedLocked(player, monster, monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill,
+                    (1UL << 61) | player.Id, .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10,
+                    coldTakenFromChill: chilledGround.ChillIncreasesColdDamageTaken, owner: player.Id), countAsInflicted: false);
             }
             if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ShockedGround, id))
             {

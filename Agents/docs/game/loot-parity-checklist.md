@@ -91,9 +91,9 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Settlers bosses | `SettlersBosses` | 4 uniques, runegrafts | 0.25/0.25/0.15, uniform runegrafts | `loot_constants` (`settlers.boss.*`), `drop_reward_pools` (Settlers boss unique pools) | unknown-source | data | `SettlersTests` | none |
 | Mercenary | `MercenaryEquipment`, `MercenaryEncounter` | gear, rucksack | 3%/20%, 50%, 8/5% | `loot_constants` (`mercenary.gear.*`, `mercenary.rucksack.*`), `drop_reward_pools` (`mercenary_rucksack`) | unknown-source | data | `MercenaryTests` | none |
 | Expedition vendor | `ExpeditionVendor.RollGambleOutcome` | Gwennen | 8% unique | `loot_constants` (`expedition.gamble.*`) | unknown-source | data | `GamblingTests` | none |
-| Breach | `BreachTables`, `BreachEncounter` | wombgifts | 0.35/0.40/0.14 | `loot_constants` (`breach.wombgift.*`) | unknown-source | data | `BreachWaveTests` | none |
+| Breach | `BreachTables`, `BreachEncounter` | wombgifts, legacy breachstones (Hive/Fortress/Colony completion) | 0.35/0.40/0.14; legacy breachstones 0.25 | `loot_constants` (`breach.wombgift.*`, `breach.legacy_breachstone.chance`), `drop_reward_pools` (`breach_hive_legacy_breachstones`) | unknown-source | data | `BreachWaveTests` | none |
 | Abyss | `AbyssEncounter` | troves | 65% rare | `loot_constants` (`abyss.trove.*`), `AbyssTables` | unknown-source | partial | `AbyssEncounterTests` | none |
-| Delirium | `DeliriumMirrorEncounter`, `SimulacrumRewards` | fog, Simulacrum | fog 3.14 formula | data | 3.14 manifesto | partial | `DeliriumHeistTests` | none |
+| Delirium | `DeliriumMirrorEncounter`, `SimulacrumRewards` | fog, Simulacrum rewards | fog 3.14 formula; reward kinds from drop tables | `drop_item_weights` (enabled `breachstone`, `essence`, `fossil`, `catalyst`, `delirium-orb`), `drop_reward_pools` (`blight_oils`, `delirium_cluster_jewels`) | 3.14 manifesto | partial | `DeliriumHeistTests` | none |
 | Ultimatum | `UltimatumRewards.RollReward` | rewards | category weights | code | unknown-source | partial | `UltimatumCompletionTests` | none |
 | Anarchy | `AnarchyModule.Drops` | rogue exiles | quality 5–20, 1–4 scarabs | code | unknown-source | partial | `AnarchyScarabTests` | none |
 | Essence | `MapEssences` | monolith | data + `Random.Shared` | data | client | partial | `EssenceCorruptionTests` | none |
@@ -111,7 +111,8 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 ## Encounter-only uniques without an encounter source (E4.3, 2026-12-11)
 
 `unique_items.encounter_only = 1` keeps a unique out of the global pool, Orb of Chance, Ritual, Ultimatum and Deepwater,
-so it drops only where an encounter names it. Counted on world.db plus the pending updates: 632 names. A source is an
+so it drops only where an encounter names it. Counted on world.db plus the pending updates: 668 names in 683 rows (the
+2026-12-11 audit below still sums 632). A source is an
 enabled row in `drop_boss_pools`, `drop_boss_items` or `drop_reward_pools`, a `valdo_box_outcomes` or
 `encounter_jewel_drop_overrides` row, or an enabled divination card's reward (`divination_card_rewards`, or a member of
 its pool in `divination_reward_members`); `heist_curio_rewards` is unread and does not count. 462 names have one, 176
@@ -139,6 +140,7 @@ regular Elder (its single-curse variants are not modelled) and Lycia's four reli
 drops belong to the Sanctum module (`SanctumEncounter.CompleteSanctumRun`), so `Lycia2Boss` has no enabled rows.
 Ahuatotli, Aul, Kurgal, Amanamu, Ulaman and Venarius (regular and Uber) pools follow the wiki's kill samples (Tecrod's
 Gaze and The Apostate now drop; Ahkeli's Mountain is in Ahuatotli's pool and Uzaza's Mountain in Kurgal's, and neither
-the Delve city bosses nor Kurgal spawn yet). Nine uniques that drop
+the Delve city bosses nor Kurgal spawn yet). Eight uniques that drop
 anywhere in 3.29 were `encounter_only` (the five Harbinger uniques of 3.28.0, Storm's Gift, Dead Reckoning, Unending
-Hunger, Doryani's Catalyst) and are back in the global pool, at their tier's weight.
+Hunger) and are back in the global pool, at their tier's weight; Doryani's Catalyst returned to `encounter_only = 1`
+as an Atziri boss drop.

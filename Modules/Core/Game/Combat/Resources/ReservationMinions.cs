@@ -32,8 +32,12 @@ public static partial class Game
     static IReadOnlyList<(uint Key, int Value)> SkitterMinionStats =>
         [.. MinionStats, (Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)];
 
-    static int SkitterAuraRadius(GolemState.Golem fighter) =>
-        SkillArea.Radius(30, n => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n)), spell: true);
+    static int SkitterAuraRadius(Player player, GolemState.Golem fighter, double now)
+    {
+        int corpseArea = PlaguebringerArea(player, fighter.Player, now);
+        return SkillArea.Radius(30, n => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n))
+            + (n == SkillArea.BaseIncreased ? corpseArea : 0), spell: true);
+    }
 
     static async Task SummonReservationFighter(Player player,
         AuraCatalog.Aura aura, string kind)
@@ -228,7 +232,7 @@ public static partial class Game
         foreach (var p in player.Placed.All.Values)
         {
             if (p.SkitterTriggered || double.IsFinite(p.DetonateAt) || now < p.Armed
-                || (!p.Landed && now < p.LandAt) || Dist(p.At, owner) > 100) continue;
+                || (!p.Landed && now < p.LandAt) || Dist(p.At, owner) > 100 || !SkitterPlacedHasTarget(player, p, now)) continue;
             GolemState.Golem? nearest = null;
             double nearestDist = double.MaxValue;
             foreach (var g in state.Fighters.Values)
@@ -246,7 +250,8 @@ public static partial class Game
 
     public static int SkitterAilmentStat(GolemState.Golem fighter, uint name)
     {
-        int Get(uint n) => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n));
+        int Get(uint n) => GolemStat(fighter.Own, n) + GolemStat(fighter.Player, MinionStatId(n))
+            + (n == Stat.NonDamagingAilmentEffectPlusPct ? GolemStat(fighter.Player, Stat.SummonedSkitterbotsNonDamagingAilmentEffectPlusPct) : 0);
         return name switch {
             Stat.VirtualChillEffectPlusPct => Get(name) + Get(Stat.ChillEffectPlusPct) + Get(Stat.ColdAilmentEffectPlusPct) + Get(Stat.NonDamagingAilmentEffectPlusPct),
             Stat.VirtualShockEffectPlusPct => Get(name) + Get(Stat.ShockEffectPlusPct) + Get(Stat.LightningAilmentEffectPlusPct) + Get(Stat.NonDamagingAilmentEffectPlusPct),

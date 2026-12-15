@@ -560,11 +560,21 @@ public static partial class Game
     public static int SummonLimit(Player player, SummonCatalog.Definition definition, SupportedGem gem)
         => SummonLimit(definition, gem.Stats, CharacterPlayerStats(player));
 
+    static int AnimatedWeaponCopies(Player player, int limit, int guaranteed, int chance)
+    {
+        int maximum = Math.Max(1, limit) - 1;
+        int copies = Math.Clamp(guaranteed, 0, maximum);
+        return copies < maximum && chance > 0 && RandomRolls.Chance(chance, 100, AreaRng(player))
+            ? copies + 1 : copies;
+    }
+
     static int SummonLimit(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> skillStats,
         IReadOnlyDictionary<uint, int> playerStats)
     {
         if (!MinionFamilyAllowed(key => GolemStat(playerStats, key), definition.Family)) return 0;
         if (definition.LimitStat == 0) return definition.LimitWithoutStat;
+        if (definition.Family == "Phantasm" && GolemStat(playerStats, Stat.NumberOfSupportGhostsIsLimitedTo3) != 0)
+            return 3;
         uint final = definition.FinalLimitStat;
         long value = (long)GolemStat(skillStats, definition.LimitStat) + GolemStat(playerStats, definition.LimitStat)
             + GolemStat(playerStats, final) + ExtraDominatedLimit(definition, playerStats);
@@ -581,7 +591,10 @@ public static partial class Game
         if (definition.Family == "Skeleton")
             value += GolemStat(playerStats, Stat.NumberOfSkeletonsAllowedPer2Old) / 2;
         if (definition.Family == "RagingSpirit")
+        {
+            if (GolemStat(playerStats, Stat.NumberOfRagingSpiritsIsLimitedTo3) != 0) return 3;
             value = (long)Math.Clamp(value * (1 + GolemStat(playerStats, Stat.PctNumberOfRagingSpiritsAllowed) / 100d), 0, 200);
+        }
         // Farrul's Bloodline sets the spectre cap outright ("Maximum number of Raised Spectres is 1"): no gem, item or
         // support adds to it.
         if (definition.Family == "Spectre" && GolemStat(playerStats, Stat.MaximumNumberOfRaisedSpectresIsX) is var fixedCap and > 0)
@@ -664,6 +677,8 @@ public static partial class Game
         int ms = definition.Family == "Spectre" ? spectreDuration
             : GolemStat(gem.Stats, secondary ? Stat.BaseSecondarySkillEffectDuration : Stat.BaseSkillEffectDuration);
         playerStats ??= CharacterPlayerStats(player);
+        if (definition.Family == "Phantasm" && GolemStat(playerStats, Stat.SummonedPhantasmsHaveNoDuration) != 0)
+            return double.PositiveInfinity;
         uint familyDuration = definition.Family switch
         {
             "Skeleton" or "VaalSkeleton" => Stat.SkeletonDurationPlusPct,
@@ -844,8 +859,9 @@ public static partial class Game
                     if (definition.Family == "AnimatedWeapon" && current()
                         && player.Summons.Fighters.TryGetValue(summoned, out var original) && original.Equipment.Count > 0)
                     {
-                        int copies = Math.Min(Math.Max(0, SummonLimit(player, definition, gem) - 1), Math.Max(0,
-                            PlayerStat(player, Stat.AnimateWeaponNumberOfAdditionalCopies)));
+                        int copies = AnimatedWeaponCopies(player, SummonLimit(player, definition, gem),
+                            PlayerStat(player, Stat.AnimateWeaponNumberOfAdditionalCopies),
+                            PlayerStat(player, Stat.AnimateWeaponChanceToCreateAdditionalCopyPct));
                         if (copies == 0) continue;
                         var copiedWeapon = new AnimatedSource(0, null, new(original.Equipment));
                         for (int copy = 0; copy < copies && current(); copy++)
@@ -1005,7 +1021,11 @@ public static partial class Game
             inheritedMods = MonsterModRolls.Create(MonsterModRolls.Species(variety.SpeciesModsOrEmpty, AreaRng(player)),
                 [], MonsterRarity.Normal, level);
         var native = new GolemCatalog.Definition(gem.Effect, definition.Id, definition.Family, path, 0, [], false, false, false);
-        double freshMeat = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival
+        bool newlySummoned = remaining is null && replacement is null && restoredVariety is null && resources is null && !legacyArrival;
+        int raisedAdrenaline = newlySummoned && reformingSpectre is null && spectreChild is null
+            && definition.Family is "Zombie" or "Spectre"
+            ? GolemStat(playerStats, Stat.SpectresAndZombiesGainAdrenalineForXSecondsWhenRaised) : 0;
+        double freshMeat = newlySummoned
             && GolemStat(gem.Stats, FreshMeatDurationPercent) > 0
             ? FreshMeatSeconds(gem.Stats, SummonDuration(player, definition, gem)) : 0;
         var fighter = new GolemState.Golem(0, null!, native, source,
@@ -1014,6 +1034,8 @@ public static partial class Game
             SummonedAt = replacement?.SummonedAt ?? reformingSpectre?.SummonedAt ?? AreaTime(player),
             RestoredInArea = replacement?.Old.RestoredInArea ?? reformingSpectre?.RestoredInArea ?? arrival,
             FreshMeatUntil = replacingOld?.FreshMeatUntil ?? (freshMeat > 0 ? AreaTime(player) + freshMeat : 0),
+            RaisedAdrenalineUntil = replacingOld?.RaisedAdrenalineUntil ?? reformingSpectre?.RaisedAdrenalineUntil
+                ?? (raisedAdrenaline > 0 ? AreaTime(player) + raisedAdrenaline : 0),
             InheritedMods = inheritedMods ?? MonsterModSet.None, RetainedSkillStats = retainedStats is null ? [] : new(retainedStats),
             SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
             BaseLifeOverride = definition.Family == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
@@ -1062,7 +1084,7 @@ public static partial class Game
         CopySkeletonWeapon(player, fighter, variety);
         fighter.Utility = MinionOfferingStats(player, AreaTime(player));
         ApplyMinionRadiantFaith(player, fighter, AreaTime(player));
-        var mods = GolemModifiers(player, fighter, playerStats);
+        var mods = GolemModifiers(player, fighter, playerStats, spawnLevel: level);
         var pools = GolemPools.Calculate(Monsters, variety, level, fighter, playerStats, mods.Effects);
         uint transportMaximum = pools.Fatal ? 1 : pools.MaximumLife;
         uint maximumEnergyShield = NativeEnergyShield(pools.MaximumEnergyShield);
@@ -1184,6 +1206,7 @@ public static partial class Game
                     MinionAliveCarry(reformingSpectre, fighter, committed);
                 }
                 if (freshMeat > 0) fighter.FreshMeatUntil = committed + freshMeat;
+                if (raisedAdrenaline > 0) fighter.RaisedAdrenalineUntil = committed + raisedAdrenaline;
                 fighter.LastStep = replacement?.LastStep ?? committed;
                 fighter.ShieldPool.SetMaximum(maximumEnergyShield,
                     refill: committedResources is null && resources is null && !legacyArrival);

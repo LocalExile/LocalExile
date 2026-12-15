@@ -218,7 +218,7 @@ public static partial class Game
             [PlayerStatStep.Sources, PlayerStatStep.AttackSpeed, PlayerStatStep.Recovery, PlayerStatStep.LeechingDefences];
         readers[(int)PlayerStatChange.ElementalAilments] =
             [PlayerStatStep.Sources, PlayerStatStep.Recovery, PlayerStatStep.TailOffence, PlayerStatStep.TailCritical];
-        readers[(int)PlayerStatChange.IncomingAilments] = [PlayerStatStep.Sources, PlayerStatStep.TailOffence];
+        readers[(int)PlayerStatChange.IncomingAilments] = [PlayerStatStep.Sources, PlayerStatStep.Recovery, PlayerStatStep.TailOffence];
         readers[(int)PlayerStatChange.God] = [PlayerStatStep.Sources, PlayerStatStep.God];
         readers[(int)PlayerStatChange.Panel] = [];
         readers[(int)PlayerStatChange.Resonance] = [PlayerStatStep.Resonance];
@@ -431,7 +431,7 @@ public static partial class Game
                 graph.MarkRule((int)PlayerStatStep.Sources);
         }
         if (frame.BuffRows is { } buffRows && buffRows.Version != frame.BuffRowVersion)
-            graph.MarkRule((int)PlayerStatStep.TailOffence);
+            graph.MarkRule((int)PlayerStatStep.Recovery);
         runningFrame = frame;
         bool built;
         long statProbe = ConnectionPerformance.ProbeStart();
@@ -527,7 +527,8 @@ public static partial class Game
             if (key == StatConditions.UsedSkill && MapSkillCostPerUse(player) != 0
                 || player.StatSourcesCache?.Key.Amounts?.WasRead(key) == true
                 || key == StatConditions.ConsumedCorpse
-                    && graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0
+                    && (graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0
+                        || graph.Values.GetValueOrDefault(Stat.CastSpeedPlusPctPerCorpseConsumedRecently) != 0)
                 || key == ShockedUnshockedEnemy
                     && graph.Values.GetValueOrDefault(Stat.BurningDamagePlusPctPerNonShockedEnemyShockedRecentlyUpTo120Pct) > 0)
                 MarkPlayerStats(player, PlayerStatStep.Sources);

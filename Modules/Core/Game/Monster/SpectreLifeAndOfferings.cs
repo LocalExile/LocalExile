@@ -116,9 +116,14 @@ public static partial class Game
         Stat.AttackMinimumAddedChaosDamage, Stat.AttackMaximumAddedChaosDamage,
     ];
 
-    static void AddSpectreSkeletonDamage(Player player, GolemState.Golem recipient, Dictionary<uint, int> stats, double now)
+    const int SpiderMatriarchBuff = 6862;
+    const int SpiderMatriarchRadius = 80;
+    static readonly uint[] SpiderMatriarchAttackDamage = [Stat.AttackMinimumAddedChaosDamage, Stat.AttackMaximumAddedChaosDamage];
+
+    static void AddSpectreFamilyDamage(Player player, GolemState.Golem recipient, Dictionary<uint, int> stats,
+        double now, int effect, int variety, int perfectVariety, int radius, uint[] damageStats, bool eligible)
     {
-        if (recipient.Definition.Kind is not ("Skeleton" or "VaalSkeleton" or "SpectreSkeleton")) return;
+        if (!eligible) return;
         var at = recipient.Monster.Walk.Position(now);
         GolemState.Ability? strongest = null;
         int largest = 0;
@@ -126,17 +131,18 @@ public static partial class Game
         foreach (var peer in player.Instance.PlayersExcept(player.Id))
             if (ReferenceEquals(peer.Area, player.Area)) Include(peer);
         if (strongest is null) return;
-        foreach (var key in JudgementAttackDamage)
+        foreach (var key in damageStats)
             stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + GolemStat(strongest.Stats, key));
 
         void Include(Player owner)
         {
             foreach (var spirit in owner.Summons.Fighters.Values)
             {
-                if (spirit.Monster?.Variety?.Row is not (10241 or 10242) || spirit.Monster.Dead || spirit.Monster.Life == 0 || owner.PlayerLife == 0
-                    || !GolemCurrent(owner, spirit) || Dist(spirit.Monster.Walk.Position(now), at) > SpectreAidRadius
-                    || spirit.Abilities.FirstOrDefault(a => a.Effect == JudgementSkeletonAura) is not { } aura) continue;
-                int strength = JudgementAttackDamage.Sum(key => GolemStat(aura.Stats, key));
+                if (spirit.Id == recipient.Id || spirit.Monster?.Variety?.Row is not int row || row != variety && row != perfectVariety
+                    || spirit.Monster.Dead || spirit.Monster.Life == 0 || owner.PlayerLife == 0
+                    || !GolemCurrent(owner, spirit) || Dist(spirit.Monster.Walk.Position(now), at) > radius
+                    || spirit.Abilities.FirstOrDefault(a => a.Effect == effect) is not { } aura) continue;
+                int strength = damageStats.Sum(key => GolemStat(aura.Stats, key));
                 if (strength > largest) (strongest, largest) = (aura, strength);
             }
         }

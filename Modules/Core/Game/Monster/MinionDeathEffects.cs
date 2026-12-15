@@ -14,18 +14,31 @@ public static partial class Game
             || SpectreGroundHex(dead.Definition.Kind) is not null) return;
         dead.DeathEffectsApplied = true;
         player.RecentEvents.Record(StatConditions.OwnedMinionDied, now);
+        int nearbyFrenzy = dead.Monster.Effects[Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath];
+        if (nearbyFrenzy > 0)
+            GrantNearbyChargesLocked(player, dead.Monster.Walk.Position(now), now, NearbyChargeRadius,
+                new(ChargeType.Frenzy, nearbyFrenzy, "nearby minion death"), includeOwner: true, exceptFighter: dead.Id);
         RaiseDeathRuleEvent(player, "minion", dead.Monster);
+        int nearbyRecovery = dead.Monster.Effects[Stat.UniqueNearbyAlliesRecoverPermyriadMaxLifeOnDeath];
+        if (nearbyRecovery > 0)
+            RecoverAlliesOnDeath(player, dead.Monster.Walk.Position(now), now,
+                dead.Monster.MaxLife * (double)nearbyRecovery / 10000, includeOwner: true);
         var stats = PlayerStatValues(player);
-        int recovery = GolemStat(stats, Stat.MinionRecoverPctMaximumLifeOnMinionDeath);
-        if (recovery > 0)
-            foreach (var minion in player.Minions.All)
-                if (minion.Id != dead.Id && OwnedFighter(player, minion.Id) is { } survivor)
-                    RecoverMinionLifeLocked(player, survivor, (long)survivor.Monster.MaxLife * recovery / 100);
+        RecoverSurvivingMinionsOnDeathLocked(player, dead.Id, stats);
 
         MinionDeathGroundLocked(player, dead, stats, now);
         int physical = GolemStat(stats, Stat.PhysicalDamageTakenOnMinionDeath);
         if (physical > 0)
             MinionDeathHits.GetOrCreateValue(player).Enqueue(new(player.Area, player.ProjectileEpoch, physical, now));
+    }
+
+    static void RecoverSurvivingMinionsOnDeathLocked(Player player, uint deadId, IReadOnlyDictionary<uint, int> stats)
+    {
+        int recovery = GolemStat(stats, Stat.MinionRecoverPctMaximumLifeOnMinionDeath);
+        if (recovery <= 0 || player.PlayerLife == 0 || InTown(player)) return;
+        foreach (var minion in player.Minions.All)
+            if (minion.Id != deadId && OwnedFighter(player, minion.Id) is { } survivor)
+                RecoverMinionLifeLocked(player, survivor, (long)survivor.Monster.MaxLife * recovery / 100);
     }
 
     static void MinionDeathGroundLocked(Player player, GolemState.Golem dead, IReadOnlyDictionary<uint, int> stats, double now)

@@ -21,6 +21,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     public bool ConvertsLifeToEnergyShield => convertLifeToEnergyShield;
     double lifeInstant, manaInstant, shieldInstant, convertedLifeInstant;
     bool lifeInstantReplaced, manaInstantReplaced, shieldInstantReplaced;
+    bool instantOnCritical;
     // Vaal Pact: "Life Leech from Melee Damage is Instant" — the life instant fraction a melee hit uses instead.
     double meleeLifeInstant;
     bool recoverLife = true, recoverEnergyShield = true, recoverMana = true;
@@ -39,6 +40,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     /// <summary>When running Life leech was last removed because Life became full (Leech Mastery's "Leech was removed
     /// by Filling Unreserved Life").</summary>
     public double LifeRemovedByFillingAt { get; private set; } = double.NegativeInfinity;
+    internal Action<double, int, int>? LifeRemovedByFilling;
+    int adrenalineOnFill, onslaughtOnFill;
 
     /// <summary>Leeching of a resource started or stopped (the stats that read it follow).</summary>
     public Action? Changed;
@@ -109,6 +112,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         keepEnergyShield = get(Stat.EnergyShieldLeechDoesNotStopOnFullEnergyShield) != 0;
         keepAttackEnergyShield = get(Stat.EnergyShieldLeechFromAttacksDoesNotStopOnFullEnergyShield) != 0;
         recoverLife = get(Stat.CannotRecoverLife) == 0;
+        adrenalineOnFill = get(Stat.ChanceToGainAdrenalineFor2SecondsOnLeechRemovedByFillingUnreservedLifePct);
+        onslaughtOnFill = get(Stat.ChanceToGainOnslaughtFor4SecondsOnLeechRemovedByFillingUnreservedLifePct);
         recoverEnergyShield = get(Stat.CannotRecoverEnergyShield) == 0 && get(Stat.NoEnergyShieldRecovery) == 0;
         recoverMana = get(Stat.CannotLeechOrRegenerateMana) == 0 && get(Stat.NoManaRecovery) == 0;
         vaalPact = get(Stat.KeystoneVaalPact) != 0;
@@ -116,6 +121,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         LifeOnIgnite = recoverLife && !vaalPact ? get(Stat.RecoverXLifeOnEnemyIgnited) : 0;
         equippedClaws = Math.Clamp(equippedClaws, 0, 2);
         bool allInstant = get(Stat.LeechIsInstant) != 0;
+        instantOnCritical = get(Stat.BaseLeechIsInstantOnCritical) != 0 || get(Stat.LifeAndManaLeechIsInstantOnCritical) != 0;
         bool hasOverrides = Quantities.HasOverrides;
         double commonInstant;
         if (allInstant) commonInstant = 100;
@@ -200,6 +206,12 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         return (int)Math.Clamp(2 * decimal.Truncate(limits.Resources[0].RatePermyriadPerMinute / 18_000), 0, int.MaxValue);
     }
 
+    internal (double Life, double Mana, double EnergyShield) OwnedLeech(double now,
+        (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
+        int increasedPerSecond) =>
+        ApplyHit(now, amounts, lifeFull, manaFull, shieldFull, attack: false, melee: false, weaponLifeInstant: false,
+            weaponInstantPercent: 0, weaponManaInstant: false, critical: false, increasedPerSecond);
+
     public (double Life, double Mana, double EnergyShield) Hit(double now,
         (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
         bool attack = false, bool melee = false) =>
@@ -207,18 +219,28 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
 
     internal (double Life, double Mana, double EnergyShield) HitWithWeapon(double now,
         (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
-        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent)
+        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent,
+        bool weaponManaInstant = false, bool critical = false) =>
+        ApplyHit(now, amounts, lifeFull, manaFull, shieldFull, attack, melee, weaponLifeInstant,
+            weaponInstantPercent, weaponManaInstant, critical, increasedPerSecond: 0);
+
+    (double Life, double Mana, double EnergyShield) ApplyHit(double now,
+        (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
+        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent,
+        bool weaponManaInstant, bool critical, int increasedPerSecond)
     {
         var before = Active(now);
         int count = Count;
         bool routeChanged = immortalAmbition && (fullLife != lifeFull || fullShield != shieldFull) && Life.Count > 0;
-        var instant = HitCore(now, amounts, lifeFull, manaFull, shieldFull, attack, melee, weaponLifeInstant, weaponInstantPercent);
+        bool instantCrit = critical && instantOnCritical;
+        var instant = HitCore(now, amounts, lifeFull, manaFull, shieldFull, attack, melee,
+            weaponLifeInstant || instantCrit, weaponInstantPercent, weaponManaInstant || instantCrit, increasedPerSecond);
         Report(now, before, count, routeChanged);
         return instant;
     }
 
     internal (double Instant, double Rate, double Seconds) LifeLeechReflection(double amount, bool lifeFull, bool melee,
-        bool weaponLifeInstant, double weaponInstantPercent)
+        bool weaponLifeInstant, double weaponInstantPercent, bool critical = false)
     {
         if (limits is null || convertLifeToEnergyShield) return default;
         var life = limits.Resources[0];
@@ -227,7 +249,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         if (!recoverLife && !lifeRecoveryRedirected) return default;
         amount = Math.Min(amount, life.MaximumPerInstance);
         if (!(amount > 0)) return default;
-        double fraction = LifeInstantFraction(melee ? meleeLifeInstant : lifeInstant, weaponLifeInstant, weaponInstantPercent);
+        double fraction = LifeInstantFraction(melee ? meleeLifeInstant : lifeInstant,
+            weaponLifeInstant || critical && instantOnCritical, weaponInstantPercent);
         double rawInstant = amount * Math.Clamp(fraction, 0, 100) / 100;
         double instant = !lifeFull || lifeRecoveryRedirected ? rawInstant : 0;
         double rate = life.MaximumPool * .02;
@@ -239,7 +262,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
 
     (double Life, double Mana, double EnergyShield) HitCore(double now,
         (double Life, double Mana, double EnergyShield) amounts, bool lifeFull, bool manaFull, bool shieldFull,
-        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent)
+        bool attack, bool melee, bool weaponLifeInstant, double weaponInstantPercent, bool weaponManaInstant, int increasedPerSecond)
     {
         if (limits is null) return default;
         ClearFullCore(now, lifeFull, manaFull, shieldFull);
@@ -247,7 +270,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         {
             var resource = limits.Resources[index];
             if (resource.CannotLeech || full && !keep) return 0;
-            double value = State(resource.Pool).Grant(now, amount, resource.MaximumPool, resource.MaximumPerInstance, instant, attack);
+            double value = State(resource.Pool).Grant(now, amount, resource.MaximumPool, resource.MaximumPerInstance,
+                instant, attack, increasedPerSecond);
             return recover && (!full || index == 0 && lifeRecoveryRedirected) ? value : 0;
         }
         // Life and ES source categories create independent ES instances under Ghost Reaver, each with its own cap
@@ -258,7 +282,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
             ? Grant(2, amounts.Life, shieldFull, keepShield, LifeFraction(convertedLifeInstant), recoverEnergyShield) : 0;
         return (convertLifeToEnergyShield ? 0 : Grant(0, amounts.Life, lifeFull, keepLife || lifeRecoveryRedirected,
                 LifeFraction(melee ? meleeLifeInstant : lifeInstant), recoverLife),
-            Grant(1, amounts.Mana, manaFull, false, manaInstant + (manaInstantReplaced ? 0 : weaponInstantPercent), recoverMana),
+            Grant(1, amounts.Mana, manaFull, false,
+                manaInstantReplaced ? manaInstant : weaponManaInstant ? 100 : manaInstant + weaponInstantPercent, recoverMana),
             convertedShield + Grant(2, amounts.EnergyShield, shieldFull, keepShield,
                 shieldInstant + (shieldInstantReplaced ? 0 : weaponInstantPercent), recoverEnergyShield));
     }
@@ -286,8 +311,15 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         if (mana) ManaInstantCarry = 0;
         if (life && !keepLife && !lifeRecoveryRedirected)
         {
-            if (Life.Active(now)) LifeRemovedByFillingAt = now;
+            bool removed = Life.Active(now);
             Life.Clear(now);
+            if (removed)
+            {
+                LifeRemovedByFillingAt = now;
+                // The gain can itself trim leech. Clear the instances before dispatching it.
+                if (adrenalineOnFill > 0 || onslaughtOnFill > 0)
+                    LifeRemovedByFilling?.Invoke(now, adrenalineOnFill, onslaughtOnFill);
+            }
         }
         if (mana) Mana.Clear(now);
         if (shield && !keepEnergyShield)

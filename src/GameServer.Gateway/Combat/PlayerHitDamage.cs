@@ -36,7 +36,8 @@ public static class PlayerHitDamage
         if (get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) <= 0
             && get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) <= 0
-            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) <= 0) return hit;
+            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) <= 0
+            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctPerChain) <= 0) return hit;
         // Gains are linear in their percentage, so the 100% difference scales to any rolled sum of the three.
         var fullGain = conversion.Clone();
         foreach (var type in DamageTypes.ConversionOrder)
@@ -192,6 +193,9 @@ public static class PlayerHitDamage
                             max = Quantities.OfDouble("hit_max_bound_scaled", max, s_hitMaxBoundScaledInputs, [min, range.Max, ryslathaMax]);
                         range = new(min, max);
                     }
+                    int runicMaximum = get(Stat.MaximumPhysicalAttackDamagePlusPctFinalAzmeriMegaSkeleton);
+                    if (runicMaximum != 0)
+                        range = range with { Max = Math.Max(range.Min, range.Max * Math.Max(0, 100d + runicMaximum) / 100d) };
                 }
                 if (melee && additional.AdditionalMeleePhysicalMorePct != 0)
                     range = range.Scale(MoreFactor(additional.AdditionalMeleePhysicalMorePct));
@@ -260,6 +264,10 @@ public static class PlayerHitDamage
             result = result.Scale(Math.Max(0, 1 + equipmentPenalty / 100d));
         // Quill Rain: "30% less Damage" (unique_quill_rain_damage_+%_final).
         if (DamageStats.QuillRainMore(get) is var quillRainMore and not 1) result = result.Scale(quillRainMore);
+        if (DamageStats.WeaponTreeDamageMore(get) is var treeMore and not 1) result = result.Scale(treeMore);
+        if ((retaliation || skillTypes?.Contains(120) == true)
+            && get(Stat.WeaponTreeCounterattacksDamagePlusPctFinal) is int retaliationMore and not 0)
+            result = result.Scale(FinalMoreFactor(retaliationMore));
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
         if (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
         {
@@ -296,7 +304,10 @@ public static class PlayerHitDamage
         int painAttune = get(Stat.KeystonePainAttunement);
         int lowLife = painAttune != 0 || hasOverrides ? get(Stat.OnLowLife) : 0;
         int rageSpell = get(Stat.RageGrantsSpellDamageInstead);
+        bool halfRage = rageSpell == 0 && get(Stat.RageGrantsSpellDamageInsteadAt50PctValue) != 0;
+        if (halfRage) rageSpell = 1;
         int rageMore = rageSpell != 0 ? get(Stat.EffectiveRageForPerRageEffects) : 0;
+        if (halfRage) rageMore /= 2;
         bool isLightning = (history & DamageTypeHistory.Lightning) != 0;
         int wrathMore = isLightning ? get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) : 0;
         double code = Math.Max(0, 1 + auraMore / 100.0)

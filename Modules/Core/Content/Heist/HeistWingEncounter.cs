@@ -183,9 +183,30 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         if (p.Closed || p.LeavingArea || p.Instance != instance) return;
         await SendPostCreate(p, instance, afterCreates, InstanceHeist.ContractActor(contractRules, p.Id), "Heist job controls");
         await missions.OnPlayerEntered(p, afterCreates);
-        if (plan is not null) await HeistTrinket.Show(p, plan);
+        if (plan is not null)
+        {
+            await HeistTrinket.Show(p, plan);
+            // HeistEnterContract (0): the crew's first word on reaching the wing.
+            if (p.Instance.SetState($"Heist.voice.enter.{plan.WingIndex}")) await HeistJobs.SayCrew(p, plan, HeistJobs.EnterLine);
+        }
         else if (!await HeistExtraction.Collect(p, run))
             await PlayerOf(p).Tell("Make room in your inventory, then use the exit portal to collect your reward.");
+    }
+
+    // HeistEnterFinalRoom (8) plays once per wing when the player first stands
+    // in the target room (the last room before the reward rooms, as Show's
+    // goal). Estimated: the room's placed bounds stand for the trigger area.
+    internal static Task FinalRoom(Player p, HeistContractPlan plan)
+    {
+        string key = $"Heist.voice.final.{plan.WingIndex}";
+        // OnTick calls this every frame: stop before the room walk once it has played.
+        if (p.Instance.HasState(key)) return Task.CompletedTask;
+        int goal = plan.Route.Rooms.TakeWhile(r => r.Reward < 0).Count() - 1;
+        if (goal < 0 || HeistTrip.Rooms(p, plan).ElementAtOrDefault(goal) is not { } room)
+            return Task.CompletedTask;
+        var (x, y) = p.Walk.Position(AreaTime(p));
+        bool inside = x >= room.X * 23 && x < (room.X + room.Width) * 23 && y >= room.Y * 23 && y < (room.Y + room.Height) * 23;
+        return inside && p.Instance.SetState(key) ? HeistJobs.SayCrew(p, plan, HeistJobs.FinalRoomLine) : Task.CompletedTask;
     }
 
     // Wing entry runs inside an area frame where doors/chests/guards queue into AreaDelta with WorldOrder.Last.
@@ -325,15 +346,16 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 else continue;
                 if (def is null) continue;
                 string key = $"Heist.chest.{plan.WingIndex}.{i}.{n++}";
-                if (instance.HasState(key)) continue;
+                bool opened = instance.HasState(key);
+                if (opened && (target is not null || !Stays(def))) continue;
                 var (x, y, angle) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
                 string objectKey = key + ".object";
                 if (!instance.ContentState.TryGetValue(objectKey, out var value) || !uint.TryParse(value, out uint id)
                     || !p.Area.Objects.Has(id))
                 {
-                    var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model)
+                    var obj = new QuestObject(x, y, def.Components, angle, Model: def.Model, Opened: opened)
                     {
-                        StateMachine = ChestStates(p, plan, def, alarm), InteractionFlags = 1,
+                        StateMachine = ChestStates(p, plan, def, alarm, opened), InteractionFlags = opened ? (byte)0 : (byte)1,
                         RewardDisplay = target is null ? null : new RewardDisplayData(target,
                             OpenAttempts: instance.HasState(key + ".cracked") ? 1 : 0),
                     };
@@ -363,6 +385,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 for (int i = 0; i < limit; i++)
                 {
                     string key = $"Heist.override.{plan.WingIndex}.{rogue}.{i}";
+                    // Estimated: no client or retail source for the 2500 ms override time.
                     if (!p.Instance.HasState(key)) return new(type, job, 2500, rogue, key);
                 }
                 return null;
@@ -437,8 +460,8 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         }
         var mission = missions.For(p, plan);
         int Alarm() => mission.LockdownFinished || HeistExtraction.Taken(p, plan) ? 2 : mission.LockdownActive ? 1 : 0;
-        bool Current() => instance == p.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife > 0
-            && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex && !instance.HasState(box.Key);
+        bool Live() => instance == p.Instance && !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && !instance.HasState(box.Key);
+        bool Current() => Live() && HeistTrip.WingAt(p)?.WingIndex == plan.WingIndex;
         if (jobRequest && ChestLock(p, plan, box.Display, Alarm()) is null) return true;
         if (!await WorldOf(p).WalkUpTo(box.X, box.Y, 5, at) || !Current()) return true;
         var job = ChestLock(p, plan, box.Display, Alarm());
@@ -452,7 +475,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             await state.Gate.WaitAsync();
             try
             {
-                if (!Current()) return;
+                if (!Live()) return;
                 int alarm = Alarm();
                 if (alarm == 2 && job?.Charge is null || job != ChestLock(opener, plan, box.Display, alarm)) return;
                 if (job?.Charge is { } charge && !instance.SetState(charge)) return;
@@ -461,6 +484,14 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
             finally { state.Gate.Release(); }
         }
     }
+
+    // A chest (not a target display) opens in place and keeps standing opened.
+    static bool Stays(Display display) => display.Components.Contains("Chest") && !display.Components.Contains("HeistRewardDisplay");
+
+    // Loot appears at the drop_loot event of the chest model's "open" animation (e.g. ScienceChestTier2.ao 0.366 s,
+    // HeistSafe.ao 2.309 s); models without one use the ordinary chest delay.
+    static double DropDelay(Display display) => !Stays(display) ? 0
+        : HeistAnimations.EventMs(display.Model, "open", "drop_loot") is { } ms ? ms / 1000.0 : ChestAnimations.ChestDropDelaySeconds;
 
     async Task Open(Player p, HeistContractPlan plan, State state, Case box, int alarm)
     {
@@ -475,10 +506,18 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 if (taken is { } claim)
                 {
                     await claim.Present(p, plan);
-                    if (plan.Quest is not null) await HeistQuest.Acquired(p, plan);
+                    // A target on the ground is acquired at its pickup (HeistQuest's area tick).
+                    if (plan.Quest is not null && claim.Dropped is null) await HeistQuest.Acquired(p, plan);
                 }
                 await UpdateCase(p, plan, box, alarm, true);
-                removed = await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
+                if (box.Target is null && Stays(box.Display))
+                {
+                    // Chest.ot: opening_destroys = false. The chest swings open in place (0x01bd, recorded for late
+                    // joiners) and stays opened.
+                    await ChestAnimations.Open(p, box.Id);
+                    removed = true;
+                }
+                else removed = await SendWorldDestroy(p, box.Id, $"Heist opened {box.Display.Type}");
             }
             finally
             {
@@ -517,14 +556,16 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
                 int chance = HeistCrew.Bonus(p, plan, Stat.HeistBlueprintAvoidAlarmChancePct);
                 avoided = chance > 0 && AreaRng(p).Next(100) < chance;
             }
-            if (await HeistExtraction.Take(p, plan, box.Index, avoided) is not { } acquisition) return;
+            // The target falls beside its display, on the opener's side, as contraband to pick up.
+            var (px, py) = p.Walk.Position(AreaTime(p));
+            double dx = px - box.X, dy = py - box.Y, length = Math.Max(1, Math.Sqrt(dx * dx + dy * dy));
+            var drop = p.Layout.Near((box.X + (int)Math.Round(dx / length * 8), box.Y + (int)Math.Round(dy / length * 8)));
+            if (await HeistExtraction.Take(p, plan, box.Index, avoided, drop) is not { } acquisition) return;
             instance.SetState(box.Key);
             try
             {
                 await ShowOpened(acquisition);
-                string? name = ItemsFor(p).ByHash(target.TypeHash)?.Name;
-                await PlayerOf(p).Tell(avoided ? $"You have taken {name} without triggering lockdown."
-                    : $"You have taken {name}. Escape the wing.");
+                await HeistJobs.SayCrew(p, plan, HeistJobs.TargetLine);
             }
             finally
             {
@@ -536,11 +577,18 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         if (!instance.SetState(box.Key)) return;
         // The claim, alert cost and ground roll belong to the chest, even if the
         // opening animation loses its sender. Keep successful packet order intact.
-        float alert = alarm == 0 ? HeistCrew.ChestAlert(p, plan, box.Display.Kind == 2, box.Job) : 0;
+        float alert = alarm == 0 ? HeistCrew.ChestAlert(p, plan, box.Display.Weight, box.Display.Kind, box.Job) : 0;
         var placed = HeistRewards.PlaceChest(p, plan, box.Reward, box.X, box.Y, rewardRoom: box.Display.Kind == 1 ? box.Room : null);
-        await PresentDrops(p, placed, 0, async () =>
+        await PresentDrops(p, placed, DropDelay(box.Display), async () =>
         {
-            try { await ShowOpened(); }
+            try
+            {
+                await ShowOpened();
+                // HeistPickUpSideObject (9), at its row's chance: any chest
+                // but the target's display. Estimated: reward-room chests
+                // count as side objects as well as the path's.
+                await HeistJobs.SayCrew(p, plan, HeistJobs.SideObjectLine);
+            }
             finally
             {
                 if (alert > 0) await missions.RaiseAlert(p, plan, alert);

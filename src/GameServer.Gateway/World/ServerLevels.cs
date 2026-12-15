@@ -43,6 +43,9 @@ public static class ServerLevels
         /// <summary>The lore interactables its tiles place (<c>Metadata/NPC/Info/</c>: Weathered Carvings, Arteri's
         /// Letter, Library books, Stained Glass Windows, Kaom's Carvings, Victario's Graffiti).</summary>
         public IReadOnlyList<PlacedTileObject> TileLoreObjects { get; init; } = [];
+        /// <summary>The event-driven blockers its tiles place (<c>Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking</c>,
+        /// server-only): a hull, such as an opened door's swung leaves, that an object of the same tile closes when it fires.</summary>
+        public IReadOnlyList<PlacedTileObject> TileEventBlockers { get; init; } = [];
         /// <summary>Ordinary interactive dungeon doors and smashables placed by tiles (.tmd), verified against object_types.</summary>
         public IReadOnlyList<PlacedTileObject> TileDoors { get; init; } = [];
         /// <summary>Ordinary non-quest, non-strongbox chests placed by tiles (.tmd).</summary>
@@ -597,8 +600,8 @@ public static class ServerLevels
             var exits = AreaExits.Resolve(files, result, (x, y) => WithinReach(walk.Walk, walk.Width, walk.Height, x, y, 13));
             var questObjects = AreaObjects.TileObjects(files, result, QuestObjectTypes.IsTileQuestObject);
             Program.GameLogicOrNull?.AddGeneratedObjects(areaId, files, result, exits.Exits, questObjects);
-            // A room's waypoint line when no tile places one (The Ledge).
-            if (!objects.Any(o => o.Type == GameServer.Core.Protocol.Instance.WaypointObject.MetadataPath)) objects.AddRange(AreaObjects.RoomWaypoints(result));
+            // A room's waypoint line when no tile places one (The Ledge; the Rogue Harbour's Gondolier extends the type).
+            if (!objects.Any(o => ObjectTypes.IsWaypoint(o.Type))) objects.AddRange(AreaObjects.RoomWaypoints(result, ObjectTypes.IsWaypoint));
             var start = AreaObjects.Start(result);
             Console.WriteLine($"[gateway] server levels: generated {areaId} seed {seed} level {areaLevel}{(node is null ? "" : $" labyrinth node {node.Row} of day {node.Seed}")}{(area.Stats is { Count: > 0 } s ? $" with {s.Count} area stat(s)" : "")}{(category == LeagueCategory.None ? "" : $" league category {category}")}{(pluginStates is null ? "" : $" with {pluginStates.Count} terrain plugin state(s)")}{(area.HardMode ? " in HardMode" : "")} ({walk.Width}x{walk.Height} cells, " +
                 $"{objects.Count} tile object(s), {doodads.Placed.Count} doodads){(start is { } st ? $", start ({st.X}, {st.Y})" : "")}, tile hash {result.Grid.Hash()}, in {clock.ElapsedMilliseconds} ms");
@@ -618,6 +621,7 @@ public static class ServerLevels
                 TileLabyrinthObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/Terrain/Labyrinth/", StringComparison.Ordinal)
                     || t.StartsWith(LabyrinthTrials.StatueFolder, StringComparison.Ordinal)),
                 TileLoreObjects = AreaObjects.TileObjects(files, result, t => t.StartsWith("Metadata/NPC/Info/", StringComparison.OrdinalIgnoreCase)),
+                TileEventBlockers = AreaObjects.TileObjects(files, result, t => t == "Metadata/MiscellaneousObjects/DoodadEventDrivenBlocking"),
                 TileDoors = AreaObjects.TileObjects(files, result, IsOrdinaryDoorType),
                 TileChests = AreaObjects.TileObjects(files, result, IsOrdinaryChestType),
                 TileBossSpawners = spawners.Where(o => AreaPopulation.BossSpawners.ContainsKey(o.Type)).ToArray(),
