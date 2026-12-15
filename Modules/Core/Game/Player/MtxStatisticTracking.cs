@@ -296,21 +296,26 @@ public static class MtxStatisticTracking
     {
         _ = Definitions;
         var state = StateFor(player);
-        if (!MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash))) return;
-        lock (state.Lock)
+        bool inMap = MapAreaCache.GetOrAdd(player.Layout.Hash, static hash => MapDevices.IsMapArea(hash));
+        bool reset = false;
+        if (inMap)
         {
-            if (!state.HasMapDeviceArea || state.MapDeviceArea != player.Layout.Hash
-                || state.MapDeviceInstance != player.InstanceNumber)
+            lock (state.Lock)
             {
-                Array.Clear(state.MapKills);
-                state.HasMapDeviceArea = true;
-                state.MapDeviceArea = player.Layout.Hash;
-                state.MapDeviceInstance = player.InstanceNumber;
-                state.Dirty = true;
+                if (!state.HasMapDeviceArea || state.MapDeviceArea != player.Layout.Hash
+                    || state.MapDeviceInstance != player.InstanceNumber)
+                {
+                    Array.Clear(state.MapKills);
+                    state.HasMapDeviceArea = true;
+                    state.MapDeviceArea = player.Layout.Hash;
+                    state.MapDeviceInstance = player.InstanceNumber;
+                    state.Dirty = true;
+                    reset = true;
+                }
+                state.MapDevicePushPending = 0;
             }
-            state.MapDevicePushPending = 0;
+            if (reset) MaybePersist(player, state, force: true);
         }
-        MaybePersist(player, state, force: true);
         if (player.Closed || player.LeavingArea) return;
         var entries = MapDeviceEntries(player);
         await Send(player, InstanceEntities.MapDeviceStatsReply(entries),

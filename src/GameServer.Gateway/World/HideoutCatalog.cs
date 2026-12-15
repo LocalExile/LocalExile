@@ -170,6 +170,11 @@ public static class HideoutCatalog
     public static (string Type, int Dx, int Dy)? MapDeviceButton(uint hash, int variation) =>
         Devices.TryGetValue((hash, variation), out var d) && d.Button is { } type ? (type, d.Dx, d.Dy) : null;
 
+    /// <summary>The MapDevices.dat row (the client's <c>map_device_type</c> stat) for a map device doodad and variation,
+    /// or 1 (the template small device) when the model has no row.</summary>
+    public static int MapDeviceType(uint hash, int variation) =>
+        Devices.TryGetValue((hash, variation), out var d) ? d.Row : 1;
+
     /// <summary>The radius in grid cells of the ring a device variation's portals stand on when its model sets no places
     /// of its own (<see cref="PortalSpawns"/>): MapDevices.dat __col2 of the same row as the button (18 for the template
     /// device's small model, 36 for the large one, 24 to 46 for the bigger variants: outside their hulls). Null without a row.</summary>
@@ -205,7 +210,7 @@ public static class HideoutCatalog
         return result;
     }
 
-    sealed record DeviceRow(string? Button, int Dx, int Dy, int Radius, bool OneAtATime, int NextPortalMs);
+    sealed record DeviceRow(string? Button, int Dx, int Dy, int Radius, bool OneAtATime, int NextPortalMs, int Row);
 
     static Dictionary<(uint Hash, int Variation), DeviceRow> Devices = default!;
 
@@ -228,7 +233,7 @@ public static class HideoutCatalog
                 && offset.Length >= 2 ? type : null;
             if (!rowsOf.TryGetValue(doodad, out var rows)) rowsOf[doodad] = rows = [];
             rows.Add(new(button, button is null ? 0 : offset[0], button is null ? 0 : offset[1], r.IntOrNull("__col2") ?? 0,
-                r.BoolOrNull("__col10") == true, Math.Max(0, r.IntOrNull("__col11") ?? 0)));
+                r.BoolOrNull("__col10") == true, Math.Max(0, r.IntOrNull("__col11") ?? 0), r.Index));
         }
         var rowOfModel = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var r in ClientTables.TableOrEmpty("hideout_device_variations")) rowOfModel.TryAdd(r.Text("model")!, r.Int("variation"));
