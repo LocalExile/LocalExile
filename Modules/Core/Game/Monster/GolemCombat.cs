@@ -810,8 +810,9 @@ public static partial class Game
         }
         if (a.Effect is 4336 or 4337)
         {
+            double chaosMore = Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportVoidManipulationChaosDamagePlusPctFinal) / 100d);
             var (dps, unitDps, normalIncrease) = GolemHazardDamage(player, g, now,
-                GolemStat(a.Stats, Stat.BaseChaosDamageToDealPerMinute) / 60.0, area: true);
+                GolemStat(a.Stats, Stat.BaseChaosDamageToDealPerMinute) / 60.0 * chaosMore, area: true);
             (dps, unitDps) = (dps * DoedreSewers.MinionDamageFactor(player), unitDps * DoedreSewers.MinionDamageFactor(player));
             g.Hazards.Add(new(a.Effect, at, now + GolemStat(a.Stats, Stat.BaseSkillEffectDuration) / 1000.0, a.Radius,
                 dps, DamageType.Chaos, Follows: true, Wither: a.Effect == 4337,
