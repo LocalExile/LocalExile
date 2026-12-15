@@ -45,6 +45,7 @@ public static partial class Game
         if (player.RageRetired || player.PlayerLife == 0) player.Rage.Clear();
         if (player.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(player, state))
         {
+            state.Mana.ObserveSpendBuffs(Get(Stat.GainOnslaughtOn200ManaSpent), Get(Stat.GainArcaneSurgeOn200LifeSpent));
             state.Mana.Observe(RageStat(stats, ManaRecoveryRules.RagePer200),
                 Get(Stat.GainXFrenzyChargesAfterSpending200Mana), Get(Stat.LocalDisplayGainPowerChargeOnSpendingMana) > 0 ? 1 : 0);
             if (Get(Stat.GainSpellCostAsEnergyShieldEveryFifthCast) <= 0)

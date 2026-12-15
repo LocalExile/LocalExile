@@ -37,6 +37,16 @@ public sealed class TimedBlind
         effects.Add((now, now + Math.Min(seconds, 86400), less, owned));
         return true;
     }
+    internal void Retime(double now, double oldRate, double rate)
+    {
+        for (int i = 0; i < effects.Count; i++)
+        {
+            var effect = effects[i];
+            effect.Until = RecipientEffectTime.RetimedDeadline(effect.Until, now, oldRate, rate);
+            effects[i] = effect;
+        }
+    }
+
     /// <summary>When the first effect ends; null without one.</summary>
     public double? NextEnd
     {

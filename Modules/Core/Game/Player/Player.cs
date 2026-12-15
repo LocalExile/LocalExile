@@ -695,6 +695,7 @@ public static partial class Game
         if (life > 0 && Read(Stat.SkillLifeCostPlusPctFinalWhileOnLowLife) is var lowLifeCost and not 0
             && CriticalOnLowLife(player, playerStats))
             life = LowLifeSkillCost(life, lowLifeCost);
+        if (life > 0) life = ManaRecoveryRules.AdjustTotalLifeCost(life, Read, channelled);
         if (cost > 0 && NoManaCostFor(player, Read(Stat.NoManaCost))) cost = 0;
         es = (uint)Math.Max(0, Read(Stat.EsCost));
         int rageEfficiency = skills.IsAttack(effect) ? Read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0;
@@ -827,6 +828,7 @@ public static partial class Game
             lifeCost = (uint)life;
             player.RecentEvents.RecordAmount(StatConditions.SpentLife, ProjectileWorldTime(player), lifeCost);
         }
+        if (lifeCost > 0) LifeSpentForArcaneSurge(player, lifeCost, playerStats, AreaTime(player));
         ManaSpentLocked(player, cost, playerStats);
         return true;
     }
@@ -905,6 +907,8 @@ public static partial class Game
         long speed = 0;
         foreach (var (type, stat) in SkillTypeSpeeds)
             if (Get(stat) is long value and not 0 && skills.HasType(effect, type)) speed += value;
+        if (Get(Stat.AttackAndCastSpeedPlusPctWithShieldSkills) is long shield and not 0 && skills.RequiresShield(effect))
+            speed += shield;
         if (Get(Stat.AttackAndCastSpeedPlusPctWithChannellingSkills) is long channel and not 0 && skills.IsChannelled(effect))
             speed += channel;
         if (Get(Stat.AttackAndCastSpeedPlusPctWithElementalSkills) is long elemental and not 0
@@ -2208,7 +2212,7 @@ public static partial class Game
                         bladefallPayment = Lifetap.PayOngoingLife(lifeAfter, blades.CostPerMinute * bladefallSeconds / 60,
                             ref blades.LifeCostCarry, out blades.OutOfLife);
                         player.PlayerLife = lifeAfter -= bladefallPayment;
-                        RecordBladefallLifeSpent(player, blades, bladefallPayment, now);
+                        RecordBladefallLifeSpent(player, blades, bladefallPayment, now, recoveryStats);
                     }
                     // Blood Rage and other life degeneration that unspent excess recovery above already covers at the
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting

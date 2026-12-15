@@ -1091,6 +1091,8 @@ public static partial class Game
                 && Get(Stat.SkillLifeCostPlusPctFinalWhileOnLowLife) is var lowLifeCost and not 0
                 && CriticalOnLowLife(player, stats))
                 Publish(Stat.LifeCost, LowLifeSkillCost(lifeCost, lowLifeCost));
+            if (Get(Stat.LifeCost) is int totalLife and > 0)
+                Publish(Stat.LifeCost, ManaRecoveryRules.AdjustTotalLifeCost(totalLife, Get, skills.IsChannelled(effect)));
             // Whispers of Infinity: the final Mana and Life costs go on the wire as one es_cost, matching admission
             // (SkillCostLocked), so the client checks and spends Energy Shield instead of Mana or Life.
             if (Get(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
