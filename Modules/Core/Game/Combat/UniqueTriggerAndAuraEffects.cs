@@ -68,12 +68,18 @@ public static partial class Game
         }
     }
 
-    /// <summary>Notable: Regenerate #% of Energy Shield over 1 second when Stunned.</summary>
+    /// <summary>Start recharge and apply the separate one-second regeneration effect on stun.</summary>
     internal static void RecordUniqueTriggerStunnedLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
         if (stats.GetValueOrDefault(Stat.SpellDamagePlusPctFinalIfYouHaveBeenStunnedWhileCastingRecently) != 0
             && InSpellCast(player, now))
             RecordUniqueHitPlayerStunnedWhileCastingLocked(player, now);
+        if (stats.GetValueOrDefault(Stat.EnergyShieldRechargeStartWhenStunned) != 0)
+        {
+            if (stats.GetValueOrDefault(Stat.KeystoneEternalYouth) != 0)
+                StartLifeRechargeLocked(player, now, stats.GetValueOrDefault);
+            else player.EnergyShield.StartRecharge(now, stats.GetValueOrDefault);
+        }
         int pct = stats.GetValueOrDefault(Stat.RegeneratePctEnergyShieldOver1SecondWhenStunned);
         if (pct <= 0 || player.EnergyShield.Maximum == 0) return;
         var st = UniqueTriggerStateOf(player);

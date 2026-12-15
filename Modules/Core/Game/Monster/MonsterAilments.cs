@@ -896,6 +896,9 @@ public static partial class Game
         if (critical && owned && m.Hostile && !m.Invulnerable)
         {
             OverwhelmingMaliceOnCritLocked(player, playerStats, now, random);
+            if (player.PlayerLife > 0 && Player(Stat.ChanceToGainChaoticMightOnCritFor4SecondsPct) is int might and > 0
+                && RandomRolls.Chance(might, 100, random))
+                GrantChaoticMight(player, now, 4);
             if (player.PlayerLife > 0)
                 SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
             if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
