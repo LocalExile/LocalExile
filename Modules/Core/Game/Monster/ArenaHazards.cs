@@ -121,7 +121,7 @@ public static class ArenaHazards
                     GolemTakeHitLocked(p, g, id, source, minion, now, area: true, actorSource);
             if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
                 && inside(comp.Monster.Walk.Position(now)) && contact?.Invoke(comp.EntityId) != false)
-                CompanionTakeEnemyHitLocked(p, comp, id, source, minion, now, area: true);
+                CompanionTakeEnemyHitLocked(p, comp, id, source, minion, now, area: true, actorSource: actorSource);
             if (p.PlayerLife == 0 || !inside(p.Walk.Position(now)) || contact?.Invoke(p.Id) == false) return null;
             outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
                 source.Walk.Position(now), false, p.NextActionSequence());
