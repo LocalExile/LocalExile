@@ -187,6 +187,44 @@ public static class ExpeditionLocker
         return true;
     }
 
+    /// <summary>GameEvents.InventoryItemAction: enforces window-open, DealRow, and ExpeditionStorageLayout region guards
+    /// on C→S 0x004a drops onto existing items, and converts valid artifact drops directly into <see cref="ExpeditionArtifacts"/>.</summary>
+    public static async Task<bool> HandleItemActionAsync(IModuleContext module, Player player, InstanceItems.ItemAction action)
+    {
+        if (PlayerInventories.Row(action.InventoryId) is not byte row) return false;
+        if (row == DealRow)
+        {
+            module.Log($"{PlayerOf(player).Character} <= 0x004a action on item {action.ItemId} in ExpeditionDeal1: refused (items enter via Rog's Deal shop)");
+            return true;
+        }
+        if (WindowOf(row) is not { } window) return false;
+        if (player.ModuleWindow != window || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        {
+            module.Log($"{PlayerOf(player).Character} <= 0x004a action on item {action.ItemId} in {window}: refused (window not open)");
+            return true;
+        }
+        if (row != LockerRow) return false;
+
+        var items = ItemsOf(player);
+        if (items.Items(PlayerInventories.Cursor).FirstOrDefault() is not { } held
+            || items.Items(LockerRow).FirstOrDefault(i => i.Id == action.ItemId) is not { } target
+            || RegionOf(held.Item.TypeHash) is not { } region)
+            return true;
+
+        var shape = ShapeOf(held.Item) ?? new(1, 1, "");
+        if (!region.Holds(target.X, target.Y, shape.Width, shape.Height))
+        {
+            module.Log($"{PlayerOf(player).Character} <= 0x004a action item {held.Id} onto {target.Id} in the Expedition Locker at ({target.X}, {target.Y}): refused (outside its slot)");
+            return true;
+        }
+        if (IsArtifact(held.Item.TypeHash))
+        {
+            var place = new InstanceItems.PlaceItem(action.InventoryId, target.X, target.Y, (byte)(OneOf(action) ? 1 : 0), action.B, 0, 0);
+            return await HandlePlaceAsync(module, player, place);
+        }
+        return false;
+    }
+
     /// <summary>Builds S→C <c>0x028a</c> carrying all 16 Expedition artifact balances from <see cref="ExpeditionArtifacts"/>.</summary>
     public static byte[] BuildBalancesPacket(Player player)
     {
@@ -236,8 +274,19 @@ public static class ExpeditionLocker
     {
         removedIds = [];
         var items = ItemsOf(player);
+        bool anyLegacy = false;
+        foreach (var stack in items.Items(LockerRow))
+        {
+            if (IsArtifact(stack.Item.TypeHash) && !items.IsOffered(stack.Id))
+            {
+                anyLegacy = true;
+                break;
+            }
+        }
+        if (!anyLegacy) return;
+
         var stash = PersonalStashOf(player);
-        var removed = removedIds;
+        List<uint> committed = [];
         Saves.Atomically(() =>
         {
             var legacyStacks = items.Items(LockerRow)
@@ -245,6 +294,7 @@ public static class ExpeditionLocker
                 .ToList();
             if (legacyStacks.Count == 0) return;
 
+            var removed = new List<uint>(legacyStacks.Count);
             var byHash = new Dictionary<uint, long>();
             foreach (var stack in legacyStacks)
             {
@@ -267,7 +317,9 @@ public static class ExpeditionLocker
                 ExpeditionArtifacts.Credit(player, toCredit);
             if (!alreadyMigrated)
                 stash.ChangeModuleData(MigratedKey, _ => "2");
+            committed = removed;
         });
+        removedIds = committed;
     }
 
     /// <summary>Credits auto-collected Expedition artifacts into <see cref="ExpeditionArtifacts"/> (and any non-artifact

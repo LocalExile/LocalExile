@@ -237,6 +237,7 @@ public static partial class MapTorment
         var add = new List<ushort>();
         var remove = new List<ushort>();
         int needBuffs = 0;
+        bool removedAny = false;
         lock (possession)
         {
             for (int i = possession.Spirits.Count - 1; i >= 0; i--)
@@ -248,6 +249,7 @@ public static partial class MapTorment
                     if (buff != 0) remove.Add(buff);
                     possession.Spirits.RemoveAt(i);
                     possession.Stats = null;
+                    removedAny = true;
                     continue;
                 }
                 if (buff == 0) needBuffs++;
@@ -272,7 +274,7 @@ public static partial class MapTorment
                 }
             }
         }
-        if (add.Count == 0 && remove.Count == 0) return;
+        if (add.Count == 0 && remove.Count == 0 && !removedAny) return;
         foreach (ushort buff in add)
             await SendWorldRecord(player, player.Id,
                 InstanceEntities.AddBuff(player.Id, buff, TormentCatalog.PossessedPlayerBuff), "torment: player possessed");

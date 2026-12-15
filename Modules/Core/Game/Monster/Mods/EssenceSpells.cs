@@ -412,17 +412,20 @@ public static partial class MapEssences
     /// <summary>A leaving player's pulses and their degeneration share go with them.</summary>
     public static void ClearEffects(Player conn)
     {
+        bool hadDebuffs = false;
         if (Effects.TryGetValue(conn, out var effects))
         {
             conn.Degens[effects] = 0;
             lock (effects)
             {
+                hadDebuffs = effects.Debuffs.Count > 0;
                 effects.Debuffs.Clear(); effects.MiseryStacks.Clear();
                 effects.MiseryShare = 0; effects.MiseryBuff = 0; effects.MiserySentCount = 0;
             }
         }
         Effects.Remove(conn);
         GroundExposures.Remove(conn);
+        if (hadDebuffs) MarkPlayerStats(conn, PlayerStatStep.Sources);
     }
 
     static void LeaveEffects(Player conn) => ClearEffects(conn);

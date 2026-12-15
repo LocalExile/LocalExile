@@ -196,6 +196,7 @@ public sealed class ExpeditionModule : IModule
         GameEvents.InventoryRefusal.Add(id, ExpeditionLocker.Refusal);
         GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(ExpeditionLocker.RefusedPick(module, player, pick)));
         GameEvents.InventoryPlace.Add(id, (player, place) => ExpeditionLocker.HandlePlaceAsync(module, player, place));
+        GameEvents.InventoryItemAction.Add(id, (player, action) => ExpeditionLocker.HandleItemActionAsync(module, player, action));
         GameEvents.RowHoldsItems.Add(id, (player, row) =>
             row == ExpeditionLocker.DealRow
             || (row == ExpeditionLocker.LockerRow && player.ModuleWindow != ExpeditionLocker.LockerWindow)
