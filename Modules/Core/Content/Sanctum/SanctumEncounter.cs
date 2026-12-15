@@ -800,6 +800,26 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         session.RewardUsed = run.CurrentRewardClaimed;
         session.IsExploreObjective = IsExploreRoom(session.EncounterType) && session.Spots.EncounterExitDoor is not null;
 
+        // Resuming an already-cleared room after relog / instance eviction must never re-spawn enemies,
+        // bosses, or encounter chests (which would allow infinite Floor 4 Boss Relic / Resolve farming).
+        if (run.CurrentRoomCleared)
+        {
+            lock (session.StepGate) session.Cleared = true;
+            bool isFloor4Boss = session.EncounterType == SanctumTables.RoomBoss && session.Floor == SanctumRun.FloorCount - 1;
+            if (isFloor4Boss)
+            {
+                var bossStart = session.Spots.BossPoints.Count > 0
+                    ? player.Layout.Near((session.Spots.BossPoints[0].X, session.Spots.BossPoints[0].Y))
+                    : default;
+                session.LyciaPlatform = ResolveLyciaPlatform(player, session, bossStart);
+            }
+            bool lyciaRoom = isFloor4Boss && session.Spots.BeyondTransition is not null && SanctumTables.BeyondAreaHash != 0;
+            if (!lyciaRoom) await SpawnEncounterExitDoor(player, session, spawn);
+            await SpawnRewardReturnAndNextDoor(player, session, spawn, isFloor4Boss: isFloor4Boss);
+            Console.WriteLine($"[sanctum] resumed cleared Floor {session.Floor + 1} Stage {session.Stage + 1} ({node?.DisplayName}) without re-spawning encounter");
+            return;
+        }
+
         await SpawnFloorEncounter(player, session, level, spawn, rng);
         await Traps.Populate(player, run, level, [.. session.Spots.FodderPoints.Select(p => (p.X, p.Y))], spawn);
         if (session.LyciaId != 0) BeginLycia(player, session);
@@ -906,27 +926,33 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     const ushort LyciaEscapeLine = 14307, LyciaPlatformLine = 14308;
     const double LyciaArenaRadius = 35, LyciaApproachRadius = 40, LyciaVanishSeconds = 2.0, LyciaRevealSeconds = 3.0;
 
+    (int X, int Y) ResolveLyciaPlatform(Player player, RoomSession session, (int X, int Y) start)
+    {
+        // The platform: the room's arena centre (encounter_boss_1_1.arm's LyciaArenaCentre, the middle of the platform by
+        // the Beyond end); without it, between the Beyond doorway and the corridor's end.
+        var marker = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type.Contains("LyciaArenaCentre", StringComparison.OrdinalIgnoreCase));
+        if (marker is not null)
+            return player.Layout.Near((marker.X, marker.Y));
+        if (start != default)
+            // The marker is a server-only object the level may leave out: in the .arm it stands (+222, -266) from
+            // Lycia's own placement (217, 449 -> 439, 183).
+            return player.Layout.Near((start.X + LyciaToArenaCentre.X, start.Y + LyciaToArenaCentre.Y));
+        if (session.Spots.BeyondTransition is { } t)
+        {
+            var link = (t.X, t.Y);
+            var end = Traps.CorridorEnd(player, link) ?? link;
+            return player.Layout.Near((link.X + (end.X - link.X) * 2 / 5, link.Y + (end.Y - link.Y) * 2 / 5));
+        }
+        return default;
+    }
+
     void BeginLycia(Player player, RoomSession session)
     {
         if (!player.Area.Monsters.TryGetValue(session.LyciaId, out var lycia)) return;
         lycia.LifePhases ??= new LifePhaseGate([50, 1]);
         var start = lycia.Walk.Position(AreaTime(player));
         Traps.LockArena(player, start, LyciaArenaRadius);
-        // The platform: the room's arena centre (encounter_boss_1_1.arm's LyciaArenaCentre, the middle of the platform by
-        // the Beyond end); without it, between the Beyond doorway and the corridor's end.
-        var marker = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type.Contains("LyciaArenaCentre", StringComparison.OrdinalIgnoreCase));
-        if (marker is not null)
-            session.LyciaPlatform = player.Layout.Near((marker.X, marker.Y));
-        else if (start != default)
-            // The marker is a server-only object the level may leave out: in the .arm it stands (+222, -266) from
-            // Lycia's own placement (217, 449 -> 439, 183).
-            session.LyciaPlatform = player.Layout.Near((start.X + LyciaToArenaCentre.X, start.Y + LyciaToArenaCentre.Y));
-        else
-        {
-            var link = session.Spots.BeyondTransition is { } t ? (t.X, t.Y) : start;
-            var end = Traps.CorridorEnd(player, link) ?? link;
-            session.LyciaPlatform = player.Layout.Near((link.X + (end.X - link.X) * 2 / 5, link.Y + (end.Y - link.Y) * 2 / 5));
-        }
+        session.LyciaPlatform = ResolveLyciaPlatform(player, session, start);
     }
 
     /// <summary>Lycia's next step. Every player in her room ticks it (any of them may reach her platform): the stage
@@ -1801,7 +1827,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     {
         lock (session.StepGate)
         {
-            if (session.Cleared || session.Failed) return;
+            if (session.Cleared || session.Failed || (!session.IsBeyond && run.CurrentRoomCleared)) return;
             session.Cleared = true;
             run.CurrentRoomCleared = true;
             // Single settlement event: the room's pending drops join the banked total exactly once here.
