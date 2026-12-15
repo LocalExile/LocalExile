@@ -531,7 +531,7 @@ public static partial class Game
             player.IncomingAilments.RemoveOrProtectPoison(ailmentNow, 0);
             player.ElementalAilments.RemoveOrProtectIgnite(ailmentNow, 0);
         }
-        double releasedAt = ProjectileWorldTime(player);
+        double releasedAt = AreaTime(player);
         if (Get(CorpseExplosionStat) is int percent and > 0)
             await ExplodeCorpses(player, at, radius, epoch, percent, stats, own);
         bool current;
@@ -574,25 +574,36 @@ public static partial class Game
     static async Task DropCorpseLoot(Player player,
         (int X, int Y) at, int radius, int epoch, int chance, double releasedAt)
     {
-        if (player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
+        var area = player.Area;
         var corpses = new List<(uint Id, SpawnedMonster Monster, (int X, int Y) Centre, double Delay)>();
-        foreach (var (id, m) in player.Area.Monsters.Where(e => IsCorpse(e.Value)
-            && !e.Value.CorpseLooted && !e.Value.NoRewards && Dist(e.Value.Walk.Position(releasedAt), at) <= radius).ToList())
+        using (ProjectileMutation(player))
         {
-            var centre = m.Walk.Position(releasedAt);
-            corpses.Add((id, m, centre, WarcryWaveDelay(at, centre, radius)));
+            if (player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
+            double now = ProjectileWorldTime(player);
+            foreach (var (id, m) in area.Monsters)
+            {
+                if (!IsCorpse(m) || m.CorpseLooted || m.NoRewards) continue;
+                var centre = m.Walk.Position(now);
+                if (Dist(centre, at) <= radius)
+                    corpses.Add((id, m, centre, WarcryWaveDelay(at, centre, radius)));
+            }
         }
         Console.WriteLine($"[gateway] warcry corpse loot: {corpses.Count} new corpse(s) within {radius} cells, {Math.Min(100, chance)}% each");
         foreach (var (id, monster, corpseAt, delay) in corpses.OrderBy(c => c.Delay))
         {
             double wait = releasedAt + delay - AreaTime(player);
             if (wait > 0) await AreaDelay(player, wait);
-            if (player.Closed || player.LeavingArea || !player.ProjectileActive(epoch) || player.PlayerLife == 0
-                || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, monster)
-                || !IsCorpse(monster) || monster.CorpseLooted) continue;
-            // One reroll per corpse, at the wave's arrival: a later warcry sees the flag, so the same corpses cannot be farmed.
-            monster.CorpseLooted = true;
-            if (AreaRng(player).Next(100) < Math.Min(100, chance))
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.ProjectileActive(epoch)
+                || player.PlayerLife == 0 || !ReferenceEquals(player.Area, area)) return;
+            bool claimed;
+            using (ProjectileMutation(player))
+            {
+                claimed = ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)
+                    && IsCorpse(monster) && !monster.CorpseLooted;
+                // One reroll per corpse, at the wave's arrival: a later warcry sees the flag, so the same corpses cannot be farmed.
+                if (claimed) monster.CorpseLooted = true;
+            }
+            if (claimed && AreaRng(player).Next(100) < Math.Min(100, chance))
                 await DropLoot(player, monster, corpseAt);
         }
     }
