@@ -174,7 +174,11 @@ public static partial class Game
                 }
             }
             AddMinionNecromancerCorpseAuras(player, minion, values, auraTime);
-            AddSpectreSkeletonDamage(player, minion, values, auraTime);
+            AddSpectreFamilyDamage(player, minion, values, auraTime, JudgementSkeletonAura, 10241, 10242,
+                SpectreAidRadius, JudgementAttackDamage, minion.Definition.Kind is "Skeleton" or "VaalSkeleton" or "SpectreSkeleton");
+            AddSpectreFamilyDamage(player, minion, values, auraTime, SpiderMatriarchBuff, 10259, 10260,
+                SpiderMatriarchRadius, SpiderMatriarchAttackDamage,
+                minion.Monster.Variety is { } variety && MonsterModRolls.HasVarietyTag(variety.Row, "spider"));
         }
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
