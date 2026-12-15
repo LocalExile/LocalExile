@@ -594,6 +594,11 @@ public static class MercenaryEquipment
 
         // Local armour / evasion / energy shield from equipped Armour items, and local weapon/quiver/shield stats
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
+        void AddRingStat(Item ring, uint local, uint global)
+        {
+            int value = ItemModStats.LocalValue(ring, Program.Items.Mods, local);
+            if (value != 0) stats[global] = ActorScale.Saturate((long)stats.GetValueOrDefault(global) + value);
+        }
         long gearWard = 0;
         int shieldArmour = 0, shieldEvasion = 0, shieldEs = 0;
         WeaponHand? mainHand = null, offHand = null;
@@ -635,6 +640,16 @@ public static class MercenaryEquipment
                 else offHand ??= BuildWeaponHand(item, bt);
             }
 
+            if (equipRow == PlayerInventories.Ring1)
+            {
+                AddRingStat(item, Stat.LocalLeftRingSlotNoEnergyShieldRechargeOrRegeneration, Stat.NoEnergyShieldRechargeOrRegeneration);
+                AddRingStat(item, Stat.LocalLeftRingSlotEnergyShield, Stat.BaseMaximumEnergyShield);
+            }
+            if (equipRow == PlayerInventories.Ring2)
+            {
+                AddRingStat(item, Stat.LocalRightRingSlotBaseEnergyShieldRegenerationRatePerMinutePct,
+                    Stat.BaseEnergyShieldRegenerationRatePerMinutePct);
+            }
             if (!hasActionSpeedFloorAura
                 && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
                 hasActionSpeedFloorAura = true;
