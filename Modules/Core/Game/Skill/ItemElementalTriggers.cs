@@ -56,10 +56,12 @@ public static partial class Game
             or ResentmentCindersEffect or AnimosityTearsEffect
             or SolartwineBlindingNovaEffect or BitingBraidNovaEffect;
 
+    const ushort CinderflameBuffRow = 239;
+    const int CinderflameLimit = 10;
     const ushort WeepingBlackBuffRow = 240;
     const int WeepingBlackLimit = 5;
 
-    sealed class WeepingBlack(double until)
+    sealed class BowDotStack(double until)
     {
         public readonly double Until = until;
         public double Carry;
@@ -67,8 +69,8 @@ public static partial class Game
 
     sealed class ItemBowDotState
     {
-        public double FireUntil;
-        public readonly List<WeepingBlack> Physical = [];
+        public readonly List<BowDotStack> Fire = [];
+        public readonly List<BowDotStack> Physical = [];
     }
 
     static readonly RuleTable<SpawnedMonster, ItemBowDotState> ItemBowDots = new();
@@ -76,7 +78,7 @@ public static partial class Game
     /// <summary>Number of active Cinders / Tears of Rot DoT effects on <paramref name="monster"/>.</summary>
     public static int ActiveItemBowDotCount(SpawnedMonster monster, double now) =>
         ItemBowDots.TryGetValue(monster, out var state)
-            ? (now < state.FireUntil ? 1 : 0) + state.Physical.Count(stack => stack.Until > now)
+            ? state.Fire.Count(stack => stack.Until > now) + state.Physical.Count(stack => stack.Until > now)
             : 0;
 
     sealed class ItemShockedGroundPatch
@@ -751,17 +753,14 @@ public static partial class Game
         if (dps <= 0) return false;
         var dotState = ItemBowDots.GetOrCreateValue(target);
         double endsAt = now + duration;
-        WeepingBlack? weeping = null;
-        if (isFire) dotState.FireUntil = Math.Max(dotState.FireUntil, endsAt);
-        else
-        {
-            dotState.Physical.RemoveAll(stack => stack.Until <= now);
-            // BuffDefinitions[240] caps concurrent Weeping Black at five. Replacing a stack retires its scheduled ticks.
-            if (dotState.Physical.Count == WeepingBlackLimit) dotState.Physical.RemoveAt(0);
-            weeping = new(endsAt);
-            dotState.Physical.Add(weeping);
-            ShowWeepingBlack(player.Area, target.ObjectId, dotState, now);
-        }
+        var stacks = isFire ? dotState.Fire : dotState.Physical;
+        ushort buff = isFire ? CinderflameBuffRow : WeepingBlackBuffRow;
+        int limit = isFire ? CinderflameLimit : WeepingBlackLimit;
+        stacks.RemoveAll(entry => entry.Until <= now);
+        if (stacks.Count == limit) stacks.RemoveAt(0);
+        var stack = new BowDotStack(endsAt);
+        stacks.Add(stack);
+        ShowBowDot(player.Area, target.ObjectId, buff, stacks, now);
 
         var type = isFire ? DamageType.Fire : DamageType.Physical;
         uint targetId = target.ObjectId;
@@ -772,22 +771,17 @@ public static partial class Game
         double firstTick = Math.Min(duration, tickStep);
         ScheduleTick(firstTick, firstTick, firstTick);
 
-        void PruneWeeping(double at)
+        void PruneStack(double at)
         {
-            if (weeping is null || !dotState.Physical.Remove(weeping)) return;
+            if (!stacks.Remove(stack)) return;
             if (!target.Dead && target.Life > 0
                 && area.Monsters.TryGetValue(targetId, out var live) && ReferenceEquals(live, target))
-                ShowWeepingBlack(area, targetId, dotState, at);
+                ShowBowDot(area, targetId, buff, stacks, at);
         }
 
         void ScheduleTick(double offset, double elapsed, double delay)
         {
             double FallbackTime() => !double.IsNaN(frames.Time) ? frames.Time : now + offset;
-            if (weeping is null)
-            {
-                AfterAsPlayer(player, delay, p => RunTick(p, offset, elapsed));
-                return;
-            }
             long delayFrames = AreaDelayFrames(delay);
             InArea(player, a => a.Timers.Add(new AreaTimer
             {
@@ -801,12 +795,12 @@ public static partial class Game
                         || player.PlayerUpdatesState is not PlayerUpdatesState updates
                         || !PlayerUpdatesCurrent(player, updates))
                     {
-                        PruneWeeping(FallbackTime());
+                        PruneStack(FallbackTime());
                         return;
                     }
                     _ = AsPlayer(player, updates, () => RunTick(player, offset, elapsed));
                 },
-                OnCancel = () => PruneWeeping(FallbackTime()),
+                OnCancel = () => PruneStack(FallbackTime()),
             }, a.Frame));
         }
 
@@ -818,29 +812,29 @@ public static partial class Game
                 if (!CurrentGameWork || !p.ProjectileActive(epoch) || p.Closed || p.LeavingArea
                     || !ReferenceEquals(p.Area, area))
                 {
-                    if (ReferenceEquals(p.Area, area)) PruneWeeping(AreaTime(p));
-                    else area.Defer(_ => PruneWeeping(!double.IsNaN(frames.Time) ? frames.Time : now + offset));
+                    if (ReferenceEquals(p.Area, area)) PruneStack(AreaTime(p));
+                    else area.Defer(_ => PruneStack(!double.IsNaN(frames.Time) ? frames.Time : now + offset));
                     return;
                 }
                 if (target.Dead || target.Life == 0
                     || !p.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, target))
                 {
-                    if (weeping is not null) dotState.Physical.Remove(weeping);
+                    stacks.Remove(stack);
                     return;
                 }
-                if (weeping is not null && !dotState.Physical.Contains(weeping)) return;
+                if (!stacks.Contains(stack)) return;
                 double tickNow = AreaTime(p);
                 if (!target.Invulnerable)
                 {
                     double raw = dps * elapsed * MonsterDotTaken(target, type, tickNow);
                     int dmg;
                     if (raw <= 0) dmg = 0;
-                    else if (weeping is null) dmg = Math.Max(1, (int)Math.Round(raw));
+                    else if (isFire) dmg = Math.Max(1, (int)Math.Round(raw));
                     else
                     {
-                        double total = raw + weeping.Carry;
+                        double total = raw + stack.Carry;
                         dmg = (int)Math.Min(int.MaxValue, total);
-                        weeping.Carry = total - Math.Floor(total);
+                        stack.Carry = total - Math.Floor(total);
                     }
                     uint lifeBefore = target.Life;
                     uint shieldBefore = CaptureMonsterShieldForDotLocked(p.Area, target);
@@ -860,18 +854,14 @@ public static partial class Game
                 }
                 if (killed)
                 {
-                    if (weeping is not null) dotState.Physical.Remove(weeping);
+                    stacks.Remove(stack);
                 }
                 else if (offset < duration)
                 {
                     double next = Math.Min(duration, offset + tickStep);
                     ScheduleTick(next, next - offset, Math.Max(0, now + next - tickNow));
                 }
-                else if (weeping is not null)
-                {
-                        dotState.Physical.Remove(weeping);
-                        ShowWeepingBlack(p.Area, targetId, dotState, tickNow);
-                }
+                else PruneStack(tickNow);
             }
             if (killed)
             {
@@ -889,11 +879,11 @@ public static partial class Game
         return true;
     }
 
-    static void ShowWeepingBlack(GameArea area, uint target, ItemBowDotState state, double now)
+    static void ShowBowDot(GameArea area, uint target, ushort buff, List<BowDotStack> stacks, double now)
     {
-        var active = state.Physical.Where(stack => stack.Until > now).ToArray();
-        if (active.Length == 0) area.Buffs.Clear(target, WeepingBlackBuffRow, target);
-        else area.Buffs.Set(target, new(WeepingBlackBuffRow, target,
+        var active = stacks.Where(stack => stack.Until > now).ToArray();
+        if (active.Length == 0) area.Buffs.Clear(target, buff, target);
+        else area.Buffs.Set(target, new(buff, target,
             U68: Buff.Seconds(active.Max(stack => stack.Until) - now), Stacks: (ushort)active.Length));
     }
 }
