@@ -257,8 +257,11 @@ public static partial class Game
         var ownerStats = CharacterPlayerStats(player);
         var mods = GolemModifiers(player, prepared, ownerStats, prepared.SummonedAt);
         mods = mods with { Mods = native.Mods };
+        prepared.InheritedMods = native;
+        var pools = GolemPools.Calculate(Monsters, variety, summon.MinionLevel, prepared, ownerStats, mods.Effects);
         uint spawned = await SpawnMonster(player, variety, summon.MinionLevel,
             MonsterRarity.Normal, at.X, at.Y, friendly: true, mods: mods, extraStats: MinionStats,
+            ownedMaximumLife: pools.MaximumLife > 0 ? pools.MaximumLife : null,
             owned: (id, m) =>
             {
                 if (!Current() || !BeastPendingCurrentLocked(player, summon, rules))
