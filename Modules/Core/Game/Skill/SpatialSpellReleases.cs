@@ -90,7 +90,8 @@ public static partial class Game
                         (radius, filter, waveMore, onHit) => Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, from, aim,
                             immediate: true, sequence: sequence, repeat: repeat, damageMore: damageMore, radiusOverride: radius,
                             criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget,
-                            targetFilter: filter, hitAndAilmentMore: waveMore * beidatMore, onDirectHit: onHit)), repeat);
+                            targetFilter: filter, hitAndAilmentMore: waveMore * beidatMore, onDirectHit: onHit,
+                            extraUnnerveOnHit: extraUnnerveOnHit)), repeat);
                 }
                 else if (IsWaveOfConviction(effect))
                 {
@@ -108,7 +109,7 @@ public static partial class Game
                             null, Player, gem.Id, gem, centre, centre, immediate: true, sequence: sequence,
                             repeat: repeat, damageMore: damageMore, radiusOverride: radius, criticalRoll: critical,
                             sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget,
-                            hitAndAilmentMore: scale * beidatMore)), repeat);
+                            hitAndAilmentMore: scale * beidatMore, extraUnnerveOnHit: extraUnnerveOnHit)), repeat);
                 else if (effect == ConduitOfTheHeavens)
                 {
                     int radius = Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius));
@@ -124,11 +125,11 @@ public static partial class Game
                         return AreaSkillHitForUse(null, Player, gem.Id, gem, from, aim, immediate: true, sequence: sequence,
                             repeat: repeat, damageMore: damageMore, radiusOverride: area.Reach, criticalRoll: critical,
                             sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget, targetFilter: area.Covers,
-                            hitAndAilmentMore: beidatMore);
+                            hitAndAilmentMore: beidatMore, extraUnnerveOnHit: extraUnnerveOnHit);
                     });
                 else if (IsVortex(effect))
                     ReleaseVortexProjection(gem, from, aim, source.Stats, caster, critical, sacrifice, CurrentSource,
-                        sequence, repeat, damageMore, brandedTarget, dotMore);
+                        sequence, repeat, damageMore, brandedTarget, dotMore, extraUnnerveOnHit: extraUnnerveOnHit);
                 else if (effect == TrarthanBargain)
                 {
                     long chaos = GainTrarthanRuin(Player, Player.Id, gem.Id, source.Stats,

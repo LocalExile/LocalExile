@@ -256,7 +256,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   wired live consumers for Lab skill enchants (Vortex Frostbolt AoE, Steelskin absorb, RF spell damage, Rallying Cry
   buff effect, Lancing Steel pierce, Blade Vortex crit multi, Incinerate stage damage, Shock Nova ring damage,
   Skeleton spawn chance, Bladestorm sandstorm speed, Shattering Steel close Fortify, Smite extra target, Soulrend
-  variable Hinder, Arcanist Brand Unnerve, Rune Blast 150ms), added `unaffected_by_damaging_ailments` aliases, and
+  variable Hinder, Arcanist Brand Unnerve, Rune Blast 0.5s/1.5s), added `unaffected_by_damaging_ailments` aliases, and
   extended `ModFxData` (`fx_rules.json`) + `GameData.AddFx*` overloads with atomic rollback and cache invalidation.
 - Map stats now cover monster ailments and conversion, player fire conversion and four-second Onslaught on kill.
 - Skill modifiers extend Frost Bomb debuffs and Viper Strike poisons and scale Lightning Trap shock and sap.

@@ -70,6 +70,8 @@ public static partial class Game
                 {
                     Loot = KillLootSupport.Read(shot.SkillStats),
                     HinderSlowPct = hinderSlowPct,
+                    HinderRegenPct = hinderSlowPct > 0 ? caster.GetValueOrDefault(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct) : 0,
+                    HinderChaosTakenPct = hinderSlowPct > 0 ? caster.GetValueOrDefault(Stat.HinderEnemyChaosDamageTakenPlusPct) : 0,
                 },
             },
         };
@@ -159,20 +161,16 @@ public static partial class Game
             && target.Effects[Stat.ImmuneToHinder] == 0 && target.Effects[Stat.YouCannotBeHindered] == 0)
         {
             int pct = (int)Math.Clamp(Math.Round(cast.HinderSlowPct * (1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
-            if (pct > 0)
+            double hinderSeconds = cast.Seconds / target.RecipientDebuffRate;
+            if (pct > 0 && double.IsFinite(hinderSeconds) && hinderSeconds > 0)
             {
                 var hinders = target.WitherHinders ??= [];
-                double until = now + cast.Seconds / target.RecipientDebuffRate;
+                double until = now + hinderSeconds;
                 int same = hinders.FindIndex(h => h.Pct == pct);
                 if (same < 0) hinders.Add((until, pct));
                 else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
-                if (cast.Caster is { } caster)
-                {
-                    var stats = CharacterPlayerStats(caster);
-                    RecordHinderRegeneration(target, now, until, stats.GetValueOrDefault(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct));
-                    RecordHinderChaosTakenLocked(target, now, cast.Seconds / target.RecipientDebuffRate,
-                        stats.GetValueOrDefault(Stat.HinderEnemyChaosDamageTakenPlusPct));
-                }
+                RecordHinderRegeneration(target, now, until, cast.HinderRegenPct);
+                RecordHinderChaosTakenLocked(target, now, hinderSeconds, cast.HinderChaosTakenPct);
                 target.PresentationChanged?.Invoke();
             }
         }

@@ -74,7 +74,7 @@ public static partial class Game
 
         foreach (var row in rows)
         {
-            if (!double.IsFinite(row.Scale) || Stats.Key(row.Stat) is not uint stat || Stats.Key(row.Gives) is not uint gives)
+            if (!double.IsFinite(row.Scale) || stats.Key(row.Stat) is not uint stat || stats.Key(row.Gives) is not uint gives)
             {
                 unknown++;
                 continue;

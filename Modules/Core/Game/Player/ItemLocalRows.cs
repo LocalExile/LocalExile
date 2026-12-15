@@ -48,7 +48,7 @@ public static partial class Game
                 "right_ring" => (right, PlayerInventories.Ring2),
                 _ => ((Dictionary<uint, List<(uint Output, double Scale)>>?)null, (byte)0),
             };
-            if (bucket is not null && double.IsFinite(row.Scale) && Program.Stats.Key(row.Stat) is uint input && Program.Stats.Key(row.CountsAs) is uint output)
+            if (bucket is not null && double.IsFinite(row.Scale) && stats.Key(row.Stat) is uint input && stats.Key(row.CountsAs) is uint output)
             {
                 if (slotRow != 0 && IsHandledByRingSlotStats(slotRow, input)) continue;
                 if (!bucket.TryGetValue(input, out var list)) bucket[input] = list = [];

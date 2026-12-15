@@ -1088,7 +1088,7 @@ public static partial class Game
         {
             int more = Stat.RighteousFireSpellDamagePlusPctFinal is var key
                 ? supported.Stats.GetValueOrDefault(key) : 0;
-            int spellIncreased = supported.Stats.GetValueOrDefault(Stat.SpellDamagePlusPct);
+            int spellIncreased = supported.Stats.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPct);
             int castSpeed = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal);
             int radius = RighteousFireRadius(player, supported.Stats);
             SetRighteousFireSupportProfileLocked(player, rf, supported.Stats);
@@ -1236,7 +1236,7 @@ public static partial class Game
                     RingArt = ringAo,
                     SpellDamageMore = Stat.RighteousFireSpellDamagePlusPctFinal is var key
                         ? supported.Stats.GetValueOrDefault(key) : 0,
-                    SpellDamageIncreased = supported.Stats.GetValueOrDefault(Stat.SpellDamagePlusPct),
+                    SpellDamageIncreased = supported.Stats.GetValueOrDefault(Stat.RighteousFireSpellDamagePlusPct),
                     CastSpeedMore = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal),
                     AuraVisual = auraVisual,
                     EnergyShieldBurnPctPerMinute = Get(Stat.BaseNonlethalFireDamagePctOfMaximumEnergyShieldTakenPerMinute, scalesWithMana ? 0 : 4200),

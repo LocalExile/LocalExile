@@ -406,23 +406,24 @@ public static partial class Game
         {
             var origin = ctx.BrandOrigin ?? player.Walk.Position(AreaTime(player));
             ctx.Session.ScheduleTimedAreaSpell(ctx.Skill, ctx.Aim, 0, 0, 0xffff, ctx.Current, critical,
-                sacrifice, 1, 0, origin, ctx.AllowDead);
+                sacrifice, 1, 0, origin, ctx.AllowDead, extraUnnerveOnHit: ctx.Options.UnnerveOnHit);
             foreach (var area in SpellCascadeAreas(player, ctx.Skill.Effect, ctx.Gem.Stats, origin, ctx.Aim))
                 ctx.Session.ScheduleTimedAreaSpell(ctx.Skill, area, 0, 0, 0xffff, ctx.Current, critical,
-                    sacrifice, 1, 0, origin, ctx.AllowDead);
+                    sacrifice, 1, 0, origin, ctx.AllowDead, extraUnnerveOnHit: ctx.Options.UnnerveOnHit);
         };
     }
 
     static Action? PreparePlacedArcRoute(TriggerPayloadContext ctx) =>
         () => ScheduleTriggeredArc(ctx.Player, ctx.Session, ctx.Skill, ctx.Aim, ctx.BrandOrigin, ctx.Current,
-            ctx.PreferredTarget, ctx.BrandedTarget);
+            ctx.PreferredTarget, ctx.BrandedTarget, extraUnnerveOnHit: ctx.Options.UnnerveOnHit);
 
     static Action? PrepareStormCallRoute(TriggerPayloadContext ctx)
     {
         var sacrifice = new SacrificeUse(ctx.Player, ctx.SkillId, ctx.Skill.Effect, ctx.Skill.Gem, triggered: true);
         var critical = CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId);
         return () => ctx.Session.Enqueue(() => TriggerStormCall(ctx.Player, ctx.SkillId, ctx.Skill, ctx.Aim,
-            ctx.BrandOrigin, critical, sacrifice, ctx.Current, ctx.AllowDead, ctx.BrandedTarget));
+            ctx.BrandOrigin, critical, sacrifice, ctx.Current, ctx.AllowDead, ctx.BrandedTarget,
+            extraUnnerveOnHit: ctx.Options.UnnerveOnHit));
     }
 
     static Action? PrepareFallingStormRoute(TriggerPayloadContext ctx)
@@ -438,7 +439,8 @@ public static partial class Game
 
             void Schedule((int X, int Y) at) =>
                 ctx.Session.ScheduleFallingStorm(ctx.Skill, at, 0, ctx.Current, use, critical,
-                    brandedTarget: ctx.BrandedTarget, triggered: true, allowDead: ctx.AllowDead);
+                    brandedTarget: ctx.BrandedTarget, triggered: true, allowDead: ctx.AllowDead,
+                    extraUnnerveOnHit: ctx.Options.UnnerveOnHit);
         };
     }
 
@@ -514,7 +516,7 @@ public static partial class Game
         {
             if (ctx.Current())
                 ctx.Session.Enqueue(() => DarkBargainTriggeredCast(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill,
-                    ctx.Aim, ctx.Current, sacrifice, critical, ctx.BrandOrigin));
+                    ctx.Aim, ctx.Current, sacrifice, critical, ctx.BrandOrigin, extraUnnerveOnHit: ctx.Options.UnnerveOnHit));
         };
     }
 
@@ -543,10 +545,10 @@ public static partial class Game
                     extraUnnerveOnHit: ctx.Options.UnnerveOnHit)
                 : Task.CompletedTask);
         return () => session.Enqueue(() => ctx.Current() && ctx.Skill.Name is not null
-            ? AreaSkillHit(player, ctx.SkillId, ctx.Skill,
+            ? AreaSkillHitForUse(null, player, ctx.SkillId, ctx.Skill,
                 player.Walk.Position(AreaTime(player)), ctx.Aim, immediate: true,
                 targetId: IsBloodTendrils(effect) ? ctx.PreferredTarget : 0,
-                triggeredCurrent: ctx.Current)
+                triggeredCurrent: ctx.Current, extraUnnerveOnHit: ctx.Options.UnnerveOnHit)
             : Task.CompletedTask);
     }
 

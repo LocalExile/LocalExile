@@ -76,7 +76,9 @@ public static class ModFxData
             {
                 try
                 {
-                    handles.Add(LoadJson(modId, rank, File.ReadAllText(file), ownHandle: false));
+                    var loaded = LoadJson(modId, rank, File.ReadAllText(file), ownHandle: false);
+                    if (!ReferenceEquals(loaded, NoopDisposable.Instance))
+                        handles.Add(loaded);
                 }
                 catch (Exception ex) when (ex is IOException or JsonException or FormatException or InvalidOperationException or ArgumentException)
                 {
@@ -453,7 +455,8 @@ public static class ModFxData
     }
 
     static string RequiredString(JsonElement el, string name) =>
-        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String && prop.GetString() is { Length: > 0 } value
+        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
+        && prop.GetString() is { } value && !string.IsNullOrWhiteSpace(value)
             ? value
             : throw new FormatException($"missing required string property '{name}'");
 

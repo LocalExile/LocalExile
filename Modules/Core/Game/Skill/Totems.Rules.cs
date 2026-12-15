@@ -1345,10 +1345,10 @@ public static partial class Game
         int flameSurgeBurningMore = effect == "FlameSurge" ? skill.Stats.GetValueOrDefault(Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
         int flameSurgeExistingIgnite = effect == "FlameSurge" ? skill.Stats.GetValueOrDefault(Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
         int flameSurgeNewIgnite = effect == "FlameSurgeAltX" ? skill.Stats.GetValueOrDefault(Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
-        var ignite = SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
-        var poison = SupportedPoison(player, totem.SkillId, spell: !attack, caster, capturedInputs: inputs);
+        var ignite = SupportedIgnite(player, totem.SkillId, spell: !attack, caster, additionalIncreased: extraDamageIncreased, capturedInputs: inputs);
+        var poison = SupportedPoison(player, totem.SkillId, spell: !attack, caster, additionalIncreased: extraDamageIncreased, capturedInputs: inputs);
         var bleed = attack
-            ? SupportedBleed(player, totem.SkillId, spell: false, caster, melee: inputs.Melee, capturedInputs: inputs)
+            ? SupportedBleed(player, totem.SkillId, spell: false, caster, melee: inputs.Melee, additionalIncreased: extraDamageIncreased, capturedInputs: inputs)
             : default;
         var totemLeech = HitLeechSources(caster, attack, skill.Stats, weaponLocal, melee: inputs.Melee);
         void Contact(uint id, SpawnedMonster m)

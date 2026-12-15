@@ -126,7 +126,7 @@ public static partial class Game
             var visual = new Visual(Player.TakeObjectId(), default);
             long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
             long expires = start + ProjectileRuntime.Time(duration);
-            long travelTime = ProjectileRuntime.Time(Dist(origin, destination) / sandPace);
+            long travelTime = sandPace > 0 && destination != origin ? ProjectileRuntime.Time(Dist(origin, destination) / sandPace) : 0;
             var storm = new Bladestorm(visual, Vector(origin), Vector(destination), start, travelTime, expires,
                 radius, sand, moveIncreased, blindLess);
             bladestorms.Add(storm);

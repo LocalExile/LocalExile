@@ -53,7 +53,8 @@ public static partial class Game
             (int X, int Y) aim, double windup, Func<bool> current, SacrificeUse sacrifice, SkillCriticalRoll? critical,
             int repeat = 0, double damageMore = 1, SpawnedMonster? brandedTarget = null, PlacedAreaHit? placedHit = null,
             bool triggered = false, IReadOnlyDictionary<uint, int>? placedArea = null, TotemState.Totem? totem = null,
-            ushort sequence = 0, bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null)
+            ushort sequence = 0, bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null,
+            bool extraUnnerveOnHit = false)
         {
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
@@ -89,7 +90,8 @@ public static partial class Game
                             TotemNovaLocked(Player, this, totem, at, hitRadius, sequence, damageMore: damageMore * more, sharedCritical: critical);
                         else Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, repeat: repeat,
                             damageMore: damageMore * more, radiusOverride: hitRadius, criticalRoll: critical, sacrifice: sacrifice,
-                            triggeredCurrent: CanImpact, brandedTarget: brandedTarget, hitAndAilmentMore: beidatMore));
+                            triggeredCurrent: CanImpact, brandedTarget: brandedTarget, hitAndAilmentMore: beidatMore,
+                            extraUnnerveOnHit: extraUnnerveOnHit));
                     });
                     return;
                 }
@@ -143,7 +145,7 @@ public static partial class Game
                         else Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, repeat: repeat,
                             damageMore: damageMore, radiusOverride: radius, criticalRoll: critical, sacrifice: sacrifice,
                             triggeredCurrent: CanImpact, brandedTarget: brandedTarget, hitAndAilmentMore: beidatMore,
-                            triggeredSpellSource: source));
+                            triggeredSpellSource: source, extraUnnerveOnHit: extraUnnerveOnHit));
                         ScheduleIceImpact(due + spacing);
                     });
                 }

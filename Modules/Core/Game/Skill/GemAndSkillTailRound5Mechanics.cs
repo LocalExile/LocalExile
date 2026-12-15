@@ -1,7 +1,9 @@
 public static partial class Game
 {
-    const double StormbindRuneBlastTeleportCooldownSeconds = 0.1;
-    const double StormbindRuneBlastTeleportLongCooldownSeconds = 0.15;
+    // stat_descriptions.txt (3.29): _100_ms_cooldown is 0.5 seconds (RuneBlastAltX / Eternal Lab enchant),
+    // _150_ms_cooldown is 1.5 seconds (Merciless Lab enchant).
+    const double StormbindRuneBlastTeleportCooldownSeconds = 0.5;
+    const double StormbindRuneBlastTeleportLongCooldownSeconds = 1.5;
 
     readonly record struct SupportedGemLevelRule(uint StatKey, string? Tag1, string? Tag2 = null, string? Tag3 = null);
 
@@ -64,7 +66,7 @@ public static partial class Game
         || skillStats.GetValueOrDefault(Stat.RuneBlastTeleportsToDetonatedRuneWith150MsCooldown) != 0
         || effectId == "RuneBlastAltX";
 
-    /// <summary>Returns the teleport cooldown in seconds for Rune Blast (<c>0.1</c>s for 100ms or <c>0.15</c>s for 150ms).</summary>
+    /// <summary>Returns the teleport cooldown in seconds for Rune Blast (<c>0.5</c>s for the 100ms stat or <c>1.5</c>s for the 150ms stat, per 3.29 stat_descriptions.txt).</summary>
     public static double StormbindRuneBlastTeleportCooldown(IReadOnlyDictionary<uint, int> skillStats) =>
         skillStats.GetValueOrDefault(Stat.RuneBlastTeleportsToDetonatedRuneWith100MsCooldown) == 0
         && skillStats.GetValueOrDefault(Stat.RuneBlastTeleportsToDetonatedRuneWith150MsCooldown) != 0

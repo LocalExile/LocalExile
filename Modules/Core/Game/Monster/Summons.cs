@@ -817,12 +817,13 @@ public static partial class Game
                 else
                 {
                     int extra = GolemStat(owner, Stat.SummonSkeletonsNumAdditionalWarriorSkeletons);
-                    int pctChance = GolemStat(gem.Stats, Stat.SummonSkeletonsAdditionalWarriorSkeletonPctChance)
-                        + GolemStat(gem.Stats, Stat.SummonSkeletonsAdditionalWarriorSkeletonOneTwentiethChance) * 20;
+                    long pctChance = Math.Max(0L, GolemStat(gem.Stats, Stat.SummonSkeletonsAdditionalWarriorSkeletonPctChance))
+                        + Math.Clamp(GolemStat(gem.Stats, Stat.SummonSkeletonsAdditionalWarriorSkeletonOneTwentiethChance), 0, 5) * 20L;
                     if (pctChance > 0)
                     {
-                        extra += pctChance / 100;
-                        if (RandomRolls.Chance(pctChance % 100, 100, AreaRng(player))) extra++;
+                        extra = ActorScale.Saturate(extra + pctChance / 100);
+                        if (RandomRolls.Chance((int)(pctChance % 100), 100, AreaRng(player)))
+                            extra = ActorScale.Saturate((long)extra + 1);
                     }
                     if (extra != 0)
                         count = Math.Min(Math.Max(1, ActorScale.Add(Stat.NumberOfMeleeSkeletonsToSummon, count, extra)), SummonLimit(player, definition, gem));

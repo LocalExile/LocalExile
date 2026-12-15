@@ -2205,7 +2205,13 @@ public static partial class Game
         bool hexblastSplash = false;
         PlacedSkills.DamageProfile? normalProfile = null, blindedProfile = null;
         var placedSpider = offenseSnapshot?.Spider is { } baseSpider
-            ? (baseChaos > 0 ? baseSpider with { Raw = baseSpider.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) } : baseSpider)
+            ? (baseChaos > 0 || extraDamageIncreased != 0
+                ? baseSpider with
+                {
+                    Raw = baseChaos > 0 ? baseSpider.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) : baseSpider.Raw,
+                    ExtraIncreased = baseSpider.ExtraIncreased + extraDamageIncreased,
+                }
+                : baseSpider)
             : null;
         var nearby = selected ?? player.Area.MonstersNear(centre, radius).ToArray();
         var victims = hexblastTarget is { } primary ? nearby.Where(p => p.Key != primary.Key).Prepend(primary) : nearby;
@@ -2230,12 +2236,14 @@ public static partial class Game
             if (blockedPct == 0) continue;
             bool blinded = Blinded(player, id, now);
             var profile = offenseSnapshot is { } captured
-                ? extraDamageIncreased != 0 && captured.RecomputeProfile is { } recompute
-                    ? recompute(blinded, baseChaos, extraDamageIncreased)
-                    : blinded
-                        ? (blindedProfile ??= baseChaos > 0 && captured.BlindedWithBaseChaos is { } blindedChaos
+                ? blinded
+                    ? (blindedProfile ??= extraDamageIncreased != 0 && captured.RecomputeProfile is { } recomputeBlinded
+                        ? recomputeBlinded(true, baseChaos, extraDamageIncreased)
+                        : baseChaos > 0 && captured.BlindedWithBaseChaos is { } blindedChaos
                             ? blindedChaos(baseChaos) : captured.Blinded)
-                        : (normalProfile ??= baseChaos > 0 && captured.NormalWithBaseChaos is { } normalChaos
+                    : (normalProfile ??= extraDamageIncreased != 0 && captured.RecomputeProfile is { } recomputeNormal
+                        ? recomputeNormal(false, baseChaos, extraDamageIncreased)
+                        : baseChaos > 0 && captured.NormalWithBaseChaos is { } normalChaos
                             ? normalChaos(baseChaos) : captured.Normal)
                 : new PlacedSkills.DamageProfile(placed.Damage, MonsterIgnites.Settings.None,
                     MonsterIgnites.Settings.None, MonsterPoisons.Settings.None);

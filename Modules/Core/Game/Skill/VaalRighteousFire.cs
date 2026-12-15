@@ -68,7 +68,7 @@ public static partial class Game
 
         EndVaalRighteousFire(player);
         var state = new VaalRighteousFireState(player.Area, player.ProjectileEpoch, AreaTime(player) + seconds,
-            Own(Stat.VaalRighteousFireSpellDamagePlusPctFinal), Own(Stat.SpellDamagePlusPct));
+            Own(Stat.VaalRighteousFireSpellDamagePlusPctFinal), Own(Stat.RighteousFireSpellDamagePlusPct));
         VaalRighteousFires.AddOrUpdate(player, state);
         state.Area.Buffs.Set(player.Id, new(VaalRighteousFireBuff, player.Id, paid.Skill,
             Values: [unchecked((uint)state.SpellMore)], U68: Buff.Seconds(seconds)));

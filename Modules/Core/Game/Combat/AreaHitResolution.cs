@@ -329,10 +329,13 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> ailmentSkillStats;
         if (overlay.RemoveStunAndKnockback)
         {
-            ailmentSkillStats = new Dictionary<uint, int>(skillStats)
+            var adjusted = new Dictionary<uint, int>(skillStats)
             {
                 [global::Stat.BaseGlobalChanceToKnockbackPct] = -playerStats.GetValueOrDefault(global::Stat.BaseGlobalChanceToKnockbackPct),
             };
+            if (overlay.ExtraUnnerveOnHit)
+                adjusted[global::Stat.ChanceToUnnerveOnHitPct] = 100;
+            ailmentSkillStats = adjusted;
         }
         else if (exertKnockback != 0 || overlay.ExtraKnockbackDistancePct != 0 || overlay.ExtraUnnerveOnHit
             || (overlay.OffHandWeapon && skillStats.GetValueOrDefault(global::Stat.GlobalKnockback) != 0))

@@ -13,7 +13,8 @@ public static partial class Game
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, uint target, double windup, ushort sequence, Func<bool> commit,
             SkillCriticalRoll? critical, SacrificeUse sacrifice, double more, int repeat, (int X, int Y)? origin = null,
-            bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null)
+            bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null,
+            bool extraUnnerveOnHit = false)
         {
             var intensity = CastingIntensity(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
@@ -56,7 +57,7 @@ public static partial class Game
                                 sequence: sequence, repeat: repeat, radiusOverride: contact.Radius,
                                 criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current, targetFilter: contact.Covers,
                                 onDirectHit: contact.Hit, hitAndAilmentMore: more * beidatMore * contact.More,
-                                scheduledSession: this)));
+                                scheduledSession: this, extraUnnerveOnHit: extraUnnerveOnHit)));
                     return;
                 }
                 if (effect == VaalBladeVortexEffect)
@@ -79,7 +80,7 @@ public static partial class Game
                                 targetFilter: (id, p) => BladeVortexReaches(Player, at, radius, id, p),
                                 sacrifice: sacrifice, triggeredCurrent: Current, scheduledSession: this,
                                 extraCriticalIncrease: critIncrease, hitAndAilmentMore: scale,
-                                extraCriticalMultiplier: critMulti);
+                                extraCriticalMultiplier: critMulti, extraUnnerveOnHit: extraUnnerveOnHit);
                             if (!task.IsCompleted) throw new InvalidOperationException("Blade Vortex contact must not yield.");
                             task.GetAwaiter().GetResult();
                         });
@@ -154,7 +155,8 @@ public static partial class Game
                     {
                         var task = AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
                             sequence: sequence, sacrifice: sacrifice, triggeredCurrent: Current, scheduledSession: this,
-                            contactTargets: targets, radiusOverride: reach, onHit: struck, hitAndAilmentMore: more * beidatMore);
+                            contactTargets: targets, radiusOverride: reach, onHit: struck, hitAndAilmentMore: more * beidatMore,
+                            extraUnnerveOnHit: extraUnnerveOnHit);
                         if (!task.IsCompleted) throw new InvalidOperationException("Orb of Storms contact must not yield.");
                         task.GetAwaiter().GetResult();
                     });
@@ -189,7 +191,8 @@ public static partial class Game
                     radiusOverride: radius, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current,
                     scheduledSession: this, repeat: repeat, damageMore: more * stageMore,
                     extraCriticalIncrease: extraCriticalIncrease, hitAndAilmentMore: beidatMore,
-                    targetFilter: targetFilter, triggeredSpellSource: spellSource, hitMore: hitMore, ailmentMore: ailmentMore);
+                    targetFilter: targetFilter, triggeredSpellSource: spellSource, hitMore: hitMore, ailmentMore: ailmentMore,
+                    extraUnnerveOnHit: extraUnnerveOnHit);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled timed area spell hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
