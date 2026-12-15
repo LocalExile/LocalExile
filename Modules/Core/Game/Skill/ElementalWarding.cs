@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -46,7 +47,10 @@ public static partial class Game
                 if (debuff.Until > now && IsPlayerCurseRow(debuff.Row))
                     return true;
         }
-        return false;
+        var stats = CharacterPlayerStats(player);
+        return stats.GetValueOrDefault(Stat.SelfCursedWithLevelXVulnerability) > 0
+            && stats.GetValueOrDefault(Stat.YouAreCursedWithVulnerability) > 0
+            && !PlayerRejectsCurse(player, now, stats);
     }
 
     static void ClearPlayerCursesForWardingLocked(Player player) => RemovePlayerCurses(player);
@@ -133,33 +137,39 @@ public static partial class Game
         var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
             spell: true, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);
 
-        var centre = player.Walk.Position(now);
-        int novaReach = 45;
         if (!packet.IsZero)
         {
-            var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true, elementalSkill: true);
-            var mods = HitResistMods(playerStats, gem.Stats);
-            var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
-            var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
-            int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
-                weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
-            int baseCritMult = SupportedCriticalMultiplier(player, gem, null, playerStats);
-            foreach (var (id, monster) in player.Area.MonstersNear(centre, novaReach).ToArray())
+            string projectile = chosenElement switch
             {
-                if (monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
-                    || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > novaReach
-                    || !MonsterPresent(player, id, monster))
-                    continue;
-                if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
-                    baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
-                    continue;
-                if (accepted.StageStarts)
+                DamageType.Fire => "Metadata/Projectiles/CurseNovaFirePlayer",
+                DamageType.Cold => "Metadata/Projectiles/CurseNovaColdPlayer",
+                _ => "Metadata/Projectiles/CurseNovaLightningPlayer",
+            };
+            var centre = player.Walk.Position(now);
+            var aim = hitAt == centre ? (X: centre.X + 1, Y: centre.Y) : hitAt;
+            var actor = new ProjectileActorKey(player.Id, player.ProjectileEpoch);
+            double speed = ProjectileSpeed.CellsPerSecond(600, playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
+            var profile = GatewayProjectileDefaults.Resolve(projectile, Get, speed, attack: false) with
+            {
+                SpreadRadians = Math.Tau,
+            };
+            session.ReleaseNow(new(profile, actor, actor, 1, new(centre.X, centre.Y), new(aim.X, aim.Y))
+            {
+                Payload = new ProjectileOffense(packet, true, 0,
+                    SupportedCriticalChanceFor(player, gem, release: true, extraIncrease: 0, weaponCritical: null,
+                        extraBaseCrit: 0, caster: playerStats),
+                    SupportedCriticalMultiplier(player, gem, null, playerStats), "Elemental Warding")
                 {
-                    CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
-                    accepted = accepted with { StageStarts = false };
-                }
-                CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, "Elemental Warding", playerKill: true, skill: gem.Stats);
-            }
+                    SourceSkill = skillId,
+                    Effect = gem.Effect,
+                    Level = gem.Level,
+                    SkillStats = gem.Stats,
+                    CriticalRoll = CaptureSkillCriticalRoll(player, skillId),
+                    Penetration = Penetration.Of(playerStats, Stats, true, gem.Stats),
+                    ResistanceMods = HitResistMods(playerStats, gem.Stats),
+                    ReturnMultiplier = ProjectileReturn.DamageMore(Get),
+                },
+            });
         }
 
         var action = InstanceProtocol.InstantAction(player.Id, skillId, hitAt.X, hitAt.Y,

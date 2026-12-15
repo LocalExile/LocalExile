@@ -13,11 +13,12 @@ public static partial class Game
     const int FlaskMeteorRadius = 15; // GeometryAttack 918 (behaviour variation 941).
 
     // Both callers are inside the accepted charge transaction. The ground position belongs to that paid use.
-    static void QueueMapFlaskMeteor(Player player, double now)
+    static void QueueMapFlaskMeteor(Player player, double now, int playerChance)
     {
         if (MapRunOf(player) is not { } map) return;
         var instance = player.Instance;
-        int chance = instance.AreaStats(() => AreaLeagueStats(player)).GetValueOrDefault(Stat.MapPlayerCreateEnemyMeteorDaemonOnFlaskUsePctChance);
+        long chance = playerChance + (long)instance.AreaStats(() => AreaLeagueStats(player))
+            .GetValueOrDefault(Stat.MapPlayerCreateEnemyMeteorDaemonOnFlaskUsePctChance);
         if (chance <= 0 || chance < 100 && AreaRng(player).Next(100) >= chance) return;
         var area = player.Area;
         var frames = instance.World.Frames;

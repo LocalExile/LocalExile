@@ -330,9 +330,11 @@ returned to an empty cursor. No additional numerical stats are enabled by native
 
 ## Offline local shop, mystery/salvage boxes and JSON error
 
-- **C→S 0x012c** (`0x141fa1160`): `WStr packageId`, `WStr extra`, `u32 BE quantityOrPrice`, `u8 flags` →
-  **S→C 0x0204** (`0x1421b1f10`, `u8 isStore`, `u8 isGuild`, record, `u8 justReceived`) + **S→C 0x012d** (`u16 BE code`,
-  `WStr msg`) + **S→C 0x0131** (four `u32 BE` point balances).
+- **C→S 0x012c** (`0x141fa1160`): `WStr packageId`, `WStr extra`, `u32 BE cost`, `u8 requiresLeague` →
+  one **S→C 0x0204** (`0x1421b1f10`, `u8 isStore=0`, `u8 isGuild=0`, record, `u8 justReceived=1`) per granted record +
+  **S→C 0x012d** (`u16 BE BackendErrors code`, `WStr originalPackageId`) + **S→C 0x0131** (four `u32 BE` point balances)
+  on success; unknown packages (`242`) and refused grants (`243`) return `0x012d` echoing `originalPackageId` without
+  `0x0282` or full `0x01f4` resends (`0x0204` updates both the MTX stash and the open shop's incremental listener).
 - **C→S 0x012e** (2 B): reload shop/inventory → `0x0131` + **S→C 0x0132** (`0x1421ad4a0` / `0x1421490a0`: `u16 BE status`,
   `u16 BE blobLen`; non-empty blob is `u32 LE uncompressedSize` + LZ4 raw block over `u32 LE utf8Len + UTF-8 JSON`) + `0x01f4`.
 - **C→S 0x0130 / 0x0138** (`0x141fa1600`, 4 narrow UTF-8 strings): offline-only replies via **S→C 0x0133** (`u16 BE code`,

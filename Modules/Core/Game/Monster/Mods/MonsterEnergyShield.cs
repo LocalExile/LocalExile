@@ -50,6 +50,16 @@ public static partial class Game
         return effects.MaxEnergyShield(baseEs, maxLife);
     }
 
+    public static void RefreshMonsterMaxEnergyShieldLocked(GameArea area, uint id, SpawnedMonster monster)
+    {
+        monster.RebuildStats();
+        if (!MonsterEsEnabled || monster.Dead || monster.Life == 0) return;
+        long baseLife = monster.Variety is { } variety
+            ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
+        uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, monster.Effects);
+        SyncMonsterMaxEnergyShieldLocked(area, id, monster, maximum);
+    }
+
     static uint InitialMonsterEnergyShield(MonsterModEffects effects, uint maxEs) =>
         effects[Stat.StartAtZeroEnergyShield] != 0 ? 0 : maxEs;
 

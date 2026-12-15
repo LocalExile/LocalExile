@@ -1171,27 +1171,17 @@ public static partial class Game
         if (milliseconds > 0) m.ExcommunicatedUntil = Math.Max(m.ExcommunicatedUntil, now + milliseconds / 1000.0);
     }
 
-    // Devour Support: a killing blow recovers its flat life/mana and consumes the corpse. The kill path removes the
-    // corpse object (ConsumeDevouredCorpseLocked), so the death, its loot and its corpse-blocking cleanup run first.
+    // Record the killing blow's support before the death path decides whether the corpse can be consumed.
     public static void DevourOnKill(Player player, SpawnedMonster corpse, IReadOnlyDictionary<uint, int>? skill)
     {
-        int Get(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
-        int life = Get(Stat.KillingBlowConsumesCorpseRestoreXLife);
-        int mana = Get(Stat.KillingBlowConsumesCorpseRestoreXMana);
-        if (life > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
-        {
-            double carry = 0;
-            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref carry);
-        }
-        if (mana > 0 && player.PlayerLife > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
-            player.PlayerMana = (uint)Math.Min(UnreservedMana(player), (long)player.PlayerMana + mana);
-        // A shattered or already consumed corpse has nothing left to consume; its life/mana still recovered above, as
-        // before, but the kill sends no removal for an object that is already gone.
-        if ((life > 0 || mana > 0) && !corpse.Ailments.Shattered && IsCorpse(corpse))
-        {
-            corpse.DevourCorpse = true;
-            corpse.DevourSoulChancePerPower = Get(Stat.KillingBlowConsumesCorpseChanceToGainSoulPerPowerPermillage);
-        }
+        if (skill is null) return;
+        int life = skill.GetValueOrDefault(Stat.KillingBlowConsumesCorpseRestoreXLife);
+        int mana = skill.GetValueOrDefault(Stat.KillingBlowConsumesCorpseRestoreXMana);
+        if (life <= 0 && mana <= 0 || corpse.Ailments.Shattered || !IsCorpse(corpse)) return;
+        corpse.DevourCorpse = true;
+        corpse.DevourLife = life;
+        corpse.DevourMana = mana;
+        corpse.DevourSoulChancePerPower = skill.GetValueOrDefault(Stat.KillingBlowConsumesCorpseChanceToGainSoulPerPowerPermillage);
     }
 
     // FireBeam's duration slot (0x1419ea070) uses base cast time / cast speed, including fractional milliseconds.
