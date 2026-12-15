@@ -243,6 +243,7 @@ public static partial class Game
             replacement.RecallRate = oldGolem.RecallRate;
         }
         replacement.BlockedAt = oldGolem.BlockedAt;
+        replacement.LastNonCriticalHitAt = oldGolem.LastNonCriticalHitAt;
     }
 
     static void RetireReplacementLocked(Player player, SummonReplacementAdmission admission, double now)

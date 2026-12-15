@@ -1124,6 +1124,8 @@ public static partial class Game
                 criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
                     + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
                     + GolemBlockCriticalMultiplier(player, g, now)
+                    + (now - g.LastNonCriticalHitAt is >= 0 and <= RecentEvents.WindowSeconds
+                        ? effects[Stat.CriticalStrikeMultiplierPlusIfHaveDealtNonCritRecently] : 0)
                     + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
                     + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
                     + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
@@ -1226,6 +1228,7 @@ public static partial class Game
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
+        if (!critical) g.LastNonCriticalHitAt = now;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
         if (attackHit && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a, target);
