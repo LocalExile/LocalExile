@@ -16,6 +16,10 @@ public static partial class Game
     sealed record FriendlyAttackDamage(DamagePacket Raw, MonsterModEffects Mods, byte Level, double Effectiveness);
     static readonly RuleTable<MonsterAttack, FriendlyAttackDamage> FriendlyAttackDamageInputs = new();
 
+    internal static void TrackFriendlyAttackDamage(MonsterAttack attack, DamagePacket raw, MonsterModEffects mods,
+        byte level, double effectiveness) =>
+        FriendlyAttackDamageInputs.Add(attack, new(raw, mods, level, effectiveness));
+
     static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
         double now, DamageRange addedFire = default, int damageIncrease = 0)
     {
