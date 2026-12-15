@@ -1412,7 +1412,7 @@ public static partial class Game
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player));
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
-            int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats) : 100;
+            int criticalMultiplier = crit ? CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats, player) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(criticalMultiplier, twiceCritical));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: !attack, now, damage, takenRules);
             if (blockedPct > 0)
@@ -1431,7 +1431,7 @@ public static partial class Game
             {
                 var settings = WithRingImpaleDuration(ImpaleStats.From(caster, Stats, attack: false, skill.Stats, critical: crit), caster);
                 damage = WithImpaleHitLocked(player, m, damage, rolled, crit,
-                    BifurcatedCriticalMultiplier(sourceMultiplier + LifeCriticalMultiplier(m, caster, skill.Stats), twiceCritical), settings).Damage;
+                    BifurcatedCriticalMultiplier(sourceMultiplier + ImpaleCriticalBonus(m, caster, skill.Stats, now, player), twiceCritical), settings).Damage;
             }
             bool shockwave = SkillsFor(player).EffectId(skill.Effect) is "ShockwaveTotem" or "ShockwaveTotemAltX";
             bool cannotKill = skill.Stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0;

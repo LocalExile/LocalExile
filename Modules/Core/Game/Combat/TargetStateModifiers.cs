@@ -214,7 +214,8 @@ public readonly record struct TargetStateEffects(
 
     public bool HasAddedHitOnly => !AddedHitFire.IsZero || !AddedHitLightning.IsZero;
 
-    public bool HasConversionGain => ColdAsExtraFirePct > 0 || LightningAsExtraColdPct > 0;
+    public int PhysicalToFirePct { get; init; }
+    public bool HasConversionGain => ColdAsExtraFirePct > 0 || LightningAsExtraColdPct > 0 || PhysicalToFirePct > 0;
 
     public double GeneralMoreFactor => GeneralMorePct == 0 ? 1.0 : Math.Max(0, 1 + GeneralMorePct / 100.0);
 
@@ -247,6 +248,7 @@ public readonly record struct TargetStateEffects(
     {
         if (!HasConversionGain) return conversion;
         var clone = conversion.Clone();
+        if (PhysicalToFirePct > 0) clone.AddGlobal(DamageType.Physical, DamageType.Fire, PhysicalToFirePct);
         if (ColdAsExtraFirePct > 0) clone.AddGain(DamageType.Cold, DamageType.Fire, ColdAsExtraFirePct);
         if (LightningAsExtraColdPct > 0) clone.AddGain(DamageType.Lightning, DamageType.Cold, LightningAsExtraColdPct);
         return clone;
@@ -290,6 +292,15 @@ public static class TargetStateModifiers
         || get(Stat.AttackDamagePlusPctWhenLowerPercentageLifeThanTarget) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
         || get(Stat.MeleeDamageVsBleedingEnemiesPlusPct) != 0
+        || get(Stat.UnarmedDamagePlusPctVsBleedingEnemies) != 0
+        || get(Stat.MeleeDamagePlusPctVsFrozenEnemies) != 0
+        || get(Stat.MeleeDamagePlusPctVsShockedEnemies) != 0
+        || get(Stat.MeleeDamagePlusPctVsBurningEnemies) != 0
+        || get(Stat.DamagePlusPctVsTauntedEnemies) != 0
+        || get(Stat.DamageVsEnemiesOnFullLifePerPowerChargePlusPct) != 0
+        || get(Stat.DamageVsEnemiesOnLowLifePerPowerChargePlusPct) != 0
+        || get(Stat.ArrowDamagePlusPctVsPiercedTargets) != 0
+        || get(Stat.PhysicalDamageAsFireDamageVsIgnitedEnemiesPct) != 0
         || get(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsChilledEnemies) != 0
         || get(Stat.HitAndAilmentDamagePlusPctVsUniqueEnemies) != 0
@@ -311,6 +322,10 @@ public static class TargetStateModifiers
         || get(Stat.GlobalMaximumAddedLightningDamageVsIgnitedEnemies) != 0
         || get(Stat.MinimumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.MaximumAddedPhysicalDamageVsBleedingEnemies) != 0
+        || get(Stat.MinimumAddedPhysicalDamageVsFrozenEnemies) != 0
+        || get(Stat.MaximumAddedPhysicalDamageVsFrozenEnemies) != 0
+        || get(Stat.MinimumAddedPhysicalDamageVsPoisonedEnemies) != 0
+        || get(Stat.MaximumAddedPhysicalDamageVsPoisonedEnemies) != 0
         || get(Stat.DoubleSlashMinimumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.DoubleSlashMaximumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.BleedingDamagePlusPctVsMaimedEnemies) != 0
@@ -322,6 +337,10 @@ public static class TargetStateModifiers
         || get(Stat.DamagePlusPctVsAbyssalMonsters) != 0
         || (weaponLocal is not null && (
             weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
+            || weaponLocal.GetValueOrDefault(Stat.LocalMinimumAddedPhysicalDamageVsIgnitedEnemies) != 0
+            || weaponLocal.GetValueOrDefault(Stat.LocalMaximumAddedPhysicalDamageVsIgnitedEnemies) != 0
+            || weaponLocal.GetValueOrDefault(Stat.LocalMinimumAddedFireDamageVsBleedingEnemies) != 0
+            || weaponLocal.GetValueOrDefault(Stat.LocalMaximumAddedFireDamageVsBleedingEnemies) != 0
             || weaponLocal.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
             || weaponLocal.GetValueOrDefault(Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies) != 0
             || weaponLocal.GetValueOrDefault(Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies) != 0));
@@ -332,6 +351,7 @@ public static class TargetStateModifiers
         bool Has(uint key) => playerStats.GetValueOrDefault(key) != 0
             || (skillStats is not null && skillStats.GetValueOrDefault(key) != 0);
         return Has(Stat.GlobalCriticalStrikeChancePlusPctVsChilledEnemies)
+            || Has(Stat.CriticalStrikeChancePlusPctVsShockedEnemies)
             || Has(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure)
             || Has(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies)
             || Has(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct)
@@ -378,18 +398,37 @@ public static class TargetStateModifiers
         if (state.Bleeding)
         {
             if (context.Attack) hitIncreased += Sum(Stat.AttackDamageVsBleedingEnemiesPlusPct);
+            if (context.Attack && !context.HasWeapon) hitIncreased += Sum(Stat.UnarmedDamagePlusPctVsBleedingEnemies);
             if (context.Melee) hitIncreased += Sum(Stat.MeleeDamageVsBleedingEnemiesPlusPct);
         }
 
-        if (context.Melee && state.Ignited)
-            physicalIncreased = ActorScale.Saturate((long)physicalIncreased + Sum(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies));
+        if (context.Melee)
+        {
+            if (state.Frozen) hitIncreased += Sum(Stat.MeleeDamagePlusPctVsFrozenEnemies);
+            if (state.Shocked) hitIncreased += Sum(Stat.MeleeDamagePlusPctVsShockedEnemies);
+            // The legacy "burning" key describes ignited enemies specifically.
+            if (state.Ignited)
+            {
+                hitIncreased += Sum(Stat.MeleeDamagePlusPctVsBurningEnemies);
+                physicalIncreased = ActorScale.Saturate((long)physicalIncreased + Sum(Stat.MeleePhysicalDamagePlusPctVsIgnitedEnemies));
+            }
+        }
+        if (state.Taunted)
+        {
+            int taunted = Sum(Stat.DamagePlusPctVsTauntedEnemies);
+            hitIncreased += taunted;
+            ailmentIncreased += taunted;
+        }
 
         if (state.FullLife)
         {
             int full = Sum(Stat.DamageVsEnemiesOnFullLifePlusPct);
             hitIncreased += full;
+            hitIncreased += (long)Sum(Stat.DamageVsEnemiesOnFullLifePerPowerChargePlusPct) * Sum(Stat.CurrentPowerCharges);
             ailmentIncreased += full;
         }
+        if (state.LowLife)
+            hitIncreased += (long)Sum(Stat.DamageVsEnemiesOnLowLifePerPowerChargePlusPct) * Sum(Stat.CurrentPowerCharges);
 
         if (state.Chilled)
         {
@@ -412,11 +451,12 @@ public static class TargetStateModifiers
             ailmentIncreased += flameSurge;
         }
 
-        if (context.Attack && context.Bow && context.PiercingTarget
-            && Sum(Stat.ArrowDamagePlus50PctVsPiercedTargets) != 0)
+        if (context.Attack && context.Bow && context.PiercingTarget)
         {
-            hitIncreased += 50;
-            ailmentIncreased += 50;
+            long pierced = Sum(Stat.ArrowDamagePlusPctVsPiercedTargets)
+                + (Sum(Stat.ArrowDamagePlus50PctVsPiercedTargets) != 0 ? 50L : 0);
+            hitIncreased += pierced;
+            ailmentIncreased += pierced;
         }
 
         if (context.Projectile && state.Nearby)
@@ -448,16 +488,26 @@ public static class TargetStateModifiers
         DamageRange addedBasePhys = default, addedBaseFire = default, addedBaseCold = default, addedBaseChaos = default;
         DamageRange addedHitFire = default, addedHitLightning = default;
 
+        if (state.Frozen && isAttack)
+            addedBasePhys = addedBasePhys.Add(RangeOf(Sum(Stat.MinimumAddedPhysicalDamageVsFrozenEnemies),
+                Sum(Stat.MaximumAddedPhysicalDamageVsFrozenEnemies)));
+        if (state.Poisoned)
+            addedBasePhys = addedBasePhys.Add(RangeOf(Sum(Stat.MinimumAddedPhysicalDamageVsPoisonedEnemies),
+                Sum(Stat.MaximumAddedPhysicalDamageVsPoisonedEnemies)));
         if (state.Chilled)
             addedBaseCold = addedBaseCold.Add(RangeOf(Sum(Stat.MinimumAddedColdDamageVsChilledEnemies), Sum(Stat.MaximumAddedColdDamageVsChilledEnemies)));
         if (state.Ignited)
         {
+            addedBasePhys = addedBasePhys.Add(RangeOf(Local(Stat.LocalMinimumAddedPhysicalDamageVsIgnitedEnemies),
+                Local(Stat.LocalMaximumAddedPhysicalDamageVsIgnitedEnemies)));
             if (context.Attack)
                 addedBaseFire = addedBaseFire.Add(RangeOf(Sum(Stat.MinimumAddedFireDamageVsIgnitedEnemies), Sum(Stat.MaximumAddedFireDamageVsIgnitedEnemies)));
             addedHitLightning = addedHitLightning.Add(RangeOf(Sum(Stat.GlobalMinimumAddedLightningDamageVsIgnitedEnemies), Sum(Stat.GlobalMaximumAddedLightningDamageVsIgnitedEnemies)));
         }
         if (state.Bleeding)
         {
+            addedBaseFire = addedBaseFire.Add(RangeOf(Local(Stat.LocalMinimumAddedFireDamageVsBleedingEnemies),
+                Local(Stat.LocalMaximumAddedFireDamageVsBleedingEnemies)));
             addedBasePhys = addedBasePhys
                 .Add(RangeOf(Sum(Stat.MinimumAddedPhysicalDamageVsBleedingEnemies), Sum(Stat.MaximumAddedPhysicalDamageVsBleedingEnemies)));
             if (IsLacerateEffect(context.EffectId))
@@ -483,6 +533,7 @@ public static class TargetStateModifiers
         int critMultiplier = 0;
 
         if (state.Chilled) critIncreased += Sum(Stat.GlobalCriticalStrikeChancePlusPctVsChilledEnemies); // Cospri's Malice
+        if (state.Shocked) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsShockedEnemies);
         if (state.HasLightningExposure) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure);
         if (state.Taunted) critIncreased += Sum(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies);
         if (state.Cursed) critIncreased += Sum(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct);
@@ -503,6 +554,7 @@ public static class TargetStateModifiers
             : Sum(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife));
 
         if (state.Stunned) critMultiplier = ActorScale.Saturate((long)critMultiplier + Sum(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies));
+        if (state.Burning) critMultiplier = ActorScale.Saturate((long)critMultiplier + Sum(Stat.CriticalStrikeMultiplierPlusVsBurningEnemies));
         critMultiplier = ActorScale.Saturate((long)critMultiplier + (state.LowLife
             ? Sum(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife)
             : Sum(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife)));
@@ -573,7 +625,10 @@ public static class TargetStateModifiers
             BleedIncreased: bleedIncreased,
             BleedMorePct: bleedMorePct,
             BleedDotMultiplierPlus: bleedDotMulti,
-            IgniteIncreased: igniteIncreased);
+            IgniteIncreased: igniteIncreased)
+        {
+            PhysicalToFirePct = state.Ignited ? Math.Max(0, Sum(Stat.PhysicalDamageAsFireDamageVsIgnitedEnemiesPct)) : 0,
+        };
     }
 
     /// <summary>Zero-allocation scaling of a base critical strike chance (in permyriad 0..10000) by target-state modifiers.</summary>

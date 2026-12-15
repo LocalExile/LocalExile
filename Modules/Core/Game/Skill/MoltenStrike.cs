@@ -464,7 +464,7 @@ public static partial class Game
                 rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 int sourceMultiplier = CriticalMultiplierWithWeapon(
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
-                int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
+                int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player);
                 var resonance = WithResonanceHitLocked(player, skillStats, rolled, mods, pen, now);
                 rolled = HitRollModifiers.ApplyStrikeDamage(resonance.Packet, critical, playerStats);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
@@ -486,7 +486,7 @@ public static partial class Game
                 LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
                 int directDamage = damage;
                 var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                    sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),
+                    sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player),
                     critical ? criticalImpale : impale, more);
                 damage = impaleResult.Damage;
                 ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;

@@ -25,7 +25,7 @@ public static partial class Game
             PenetrationAgainst(player, id, now, penetration), rolls.InvertsResistance(random), random);
         if (critical)
             damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
-                CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats), twice));
+                CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice));
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
         var hit = ApplyTypedMonsterHitLocked(player, target, damage, chaos, playerStats: stats,
             critical: critical, breakdown: resisted);

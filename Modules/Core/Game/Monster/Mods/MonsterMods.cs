@@ -713,7 +713,23 @@ public static partial class Game
     {
         internal long LowLife { get; init; }
         internal long OtherLife { get; init; }
+        internal long Burning { get; init; }
+        internal long Stunned { get; init; }
         internal long LifeBonus(SpawnedMonster target) => LowLife == OtherLife || EnemyOnLowLife(target) ? LowLife : OtherLife;
+
+        // Impale stores the source's critical damage before target-side reductions.
+        internal long Against(SpawnedMonster target, double at, Player? source)
+        {
+            if (FixedMultiplier) return 0;
+            long bonus = LifeBonus(target);
+            if (target.MaxLife > 0 && target.Life >= target.MaxLife) bonus += FullLife;
+            if (target.Rarity == MonsterRarity.Unique) bonus += Unique;
+            if (target.TauntedUntil > at || target.DecoyTaunt is { } decoy && decoy.Until > at) bonus += Taunted;
+            if (target.FlinchUntil > at) bonus += Stunned;
+            if (Burning != 0 && BurningAt(target, at, source)) bonus += Burning;
+            if (Bleeding != 0 && target.Bleeds.IgnitedAt(at)) bonus += Bleeding;
+            return bonus;
+        }
 
         public static TargetCriticalBonuses From(IReadOnlyDictionary<uint, int>? player, IReadOnlyDictionary<uint, int>? own)
         {
@@ -724,6 +740,8 @@ public static partial class Game
             {
                 LowLife = Sum(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife),
                 OtherLife = Sum(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife),
+                Burning = Sum(Stat.CriticalStrikeMultiplierPlusVsBurningEnemies),
+                Stunned = Sum(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies),
             };
         }
     }
@@ -735,21 +753,17 @@ public static partial class Game
             noExtra || player is not null && CriticalHitsDealNoExtraDamage(player, own));
 
     static int CriticalMultiplierOn(SpawnedMonster m, int multiplier, double at,
-        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own = null) =>
-        CriticalMultiplierOn(m, multiplier, TargetCriticalBonuses.From(player, own), at, CriticalHitsDealNoExtraDamage(player, own));
+        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own = null, Player? source = null) =>
+        CriticalMultiplierOn(m, multiplier, TargetCriticalBonuses.From(player, own), at, CriticalHitsDealNoExtraDamage(player, own), source);
 
-    static int CriticalMultiplierOn(SpawnedMonster m, int multiplier, TargetCriticalBonuses bonuses, double at, bool noExtra)
+    static int CriticalMultiplierOn(SpawnedMonster m, int multiplier, TargetCriticalBonuses bonuses, double at, bool noExtra,
+        Player? source = null)
     {
         if (noExtra || m.Effects.NoExtraCriticalDamage || m.Effects.CannotBeCrit) return 100;
         long ordinary = 300;
         if (!bonuses.FixedMultiplier)
-        {
-            ordinary = (long)multiplier + m.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + bonuses.LifeBonus(m);
-            if (m.MaxLife > 0 && m.Life >= m.MaxLife) ordinary += bonuses.FullLife;
-            if (m.Rarity == MonsterRarity.Unique) ordinary += bonuses.Unique;
-            if (m.TauntedUntil > at) ordinary += bonuses.Taunted;
-            if (bonuses.Bleeding != 0 && m.Bleeds.IgnitedAt(at)) ordinary += bonuses.Bleeding;
-        }
+            ordinary = (long)multiplier + m.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]
+                + bonuses.Against(m, at, source);
         if (ordinary > 100)
         {
             int reduction = Math.Clamp(m.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100);
@@ -759,12 +773,9 @@ public static partial class Game
     }
 
     // For an impale's source multiplier.
-    static int LifeCriticalMultiplier(SpawnedMonster m, IReadOnlyDictionary<uint, int> player,
-        IReadOnlyDictionary<uint, int>? own)
-    {
-        var bonuses = TargetCriticalBonuses.From(player, own);
-        return ActorScale.Saturate(bonuses.LifeBonus(m) + (m.MaxLife > 0 && m.Life >= m.MaxLife ? bonuses.FullLife : 0));
-    }
+    static int ImpaleCriticalBonus(SpawnedMonster m, IReadOnlyDictionary<uint, int> player,
+        IReadOnlyDictionary<uint, int>? own, double at, Player source) =>
+        CriticalHitsDealNoExtraDamage(player, own) ? 0 : ActorScale.Saturate(TargetCriticalBonuses.From(player, own).Against(m, at, source));
 
     static int CriticalMultiplierWithWeapon(int multiplier, SpawnedMonster target, IReadOnlyDictionary<uint, int>? local)
     {

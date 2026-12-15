@@ -200,7 +200,7 @@ public static partial class Game
             if (critical)
             {
                 // The animated weapon attacks with its own critical stats. The direct effects use the player's source.
-                int multiplier = attack ? CriticalMultiplierOn(target, 150, caster) : CriticalMultiplierOn(target, 150, now, caster);
+                int multiplier = attack ? CriticalMultiplierOn(target, 150, caster) : CriticalMultiplierOn(target, 150, now, caster, null, player);
                 damage = DamageModel.CriticalDamage(damage, multiplier);
             }
             if (blockedPct > 0)

@@ -920,7 +920,7 @@ public static partial class Game
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                     rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
-                    int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
+                    int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats, player);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,
                         PenetrationAgainst(player, id, now, pen),
                         targetRoll.InvertsResistance(AreaRng(player)), AreaRng(player));
@@ -937,7 +937,7 @@ public static partial class Game
                     }
                     int directDamage = damage;
                     var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale);
+                        sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player), critical ? critImpale : impale, splashScale);
                     damage = impaleResult.Damage;
                     ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);

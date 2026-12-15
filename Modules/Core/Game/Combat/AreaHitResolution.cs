@@ -377,8 +377,6 @@ public static partial class Game
             };
 
         bool hasElusiveCrit = skillStats.GetValueOrDefault(global::Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) != 0;
-        bool hasStunnedCritMult = (long)playerStats.GetValueOrDefault(global::Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies)
-            + skillStats.GetValueOrDefault(global::Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies) != 0;
         int heavyStrikeDoubleDamage = state.EffectId == "HeavyStrike"
             ? playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
 
@@ -449,7 +447,6 @@ public static partial class Game
             OverwhelmPhysicalPct = TargetStateModifiers.OverwhelmPhysicalPct(playerStats, skillStats, local, attack: !state.Spell),
             HasTargetStateCritMod = TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, state.Spell, isMeleeSkill,
                 includeFullLifeIncrease: false),
-            HasStunnedCritMultiplier = hasStunnedCritMult,
             IsMeleeSkill = isMeleeSkill,
             IsAttackSkill = isAttackSkill,
             IsStrikeSkill = isStrikeSkill,
@@ -776,10 +773,7 @@ public static partial class Game
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, snap.CriticalDoubleDamage, lightningLuck);
             int weaponMultiplier = snap.WeaponLocal is null ? snap.BaseSourceMultiplier
                 : CriticalMultiplierWithWeapon(snap.BaseSourceMultiplier, m, snap.WeaponLocal);
-            int sourceMultiplier = snap.HasStunnedCritMultiplier
-                ? StunnedTargetCriticalMultiplier(m, weaponMultiplier, playerStats, skillStats, at)
-                : weaponMultiplier;
-            int multiplier = CriticalMultiplierOn(m, sourceMultiplier, at, playerStats, skillStats);
+            int multiplier = CriticalMultiplierOn(m, weaponMultiplier, at, playerStats, skillStats, player);
 
             var resonance = WithResonanceHitLocked(player, skillStats, rolled, snap.ResistMods,
                 snap.Penetration.ResolveTarget(blindedAtContact), at);
@@ -886,7 +880,7 @@ public static partial class Game
                 && m.Impale.LiveStacks(at) > 0;
             int directDamage = damage;
             var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                BifurcatedCriticalMultiplier(ActorScale.Saturate((long)sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats)), twiceCritical),
+                BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical),
                 critical ? snap.CriticalImpale : snap.Impale, more);
             damage = impaleResult.Damage;
             ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;

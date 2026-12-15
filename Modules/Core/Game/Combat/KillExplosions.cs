@@ -335,7 +335,7 @@ public static partial class Game
             {
                 int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
                     + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), ownerStats, source?.Skill);
-                criticalMultiplier = CriticalMultiplierOn(enemy, multiplier, now, ownerStats, source?.Skill);
+                criticalMultiplier = CriticalMultiplierOn(enemy, multiplier, now, ownerStats, source?.Skill, player);
                 damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
             }
             var taken = new HitTakenRules(0, witheredElemental, false);

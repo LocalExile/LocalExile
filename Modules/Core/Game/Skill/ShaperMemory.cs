@@ -216,9 +216,9 @@ public static partial class Game
                     double physical = rolled[DamageType.Physical].Min;
                     if (critical)
                     {
-                        int multiplier = CriticalMultiplierOn(enemy, critMultiplier, now, playerStats, own);
+                        int multiplier = CriticalMultiplierOn(enemy, critMultiplier, now, playerStats, own, player);
                         damage = DamageModel.CriticalDamage(damage, multiplier);
-                        physical *= Math.Max(0, critMultiplier + (double)LifeCriticalMultiplier(enemy, playerStats, own)) / 100d;
+                        physical *= Math.Max(0, critMultiplier + (double)ImpaleCriticalBonus(enemy, playerStats, own, now, player)) / 100d;
                     }
                     uint lifeBefore = enemy.Life;
                     var cull = Cull.Of(null, own, critical, spell: false) with { RecoverLifePct = 0 };
