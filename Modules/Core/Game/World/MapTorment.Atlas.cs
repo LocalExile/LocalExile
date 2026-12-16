@@ -106,7 +106,7 @@ public static partial class MapTorment
             if (spirits == 0) continue;
             TormentCatalog.Spirit? last = null;
             for (int i = 0; i < spirits; i++)
-                if (TormentCatalog.Pick(pool, random, AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0) is { } spirit)
+                if (PickSpirit(player, AreaLevel(player), pool, random, AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0) is { } spirit)
                     Apply(player, area, id, m, last = spirit, grip: true, now);
             if (minions && last is not null)
             {
@@ -121,12 +121,22 @@ public static partial class MapTorment
         return surround;
     }
 
+    /// <summary>A spirit from the pool; a Mirage's <c>map_faridun_tormented_spirit_%_chance_to_be_deserter</c> turns it into
+    /// the Tormented Deserter (an extra roll on <paramref name="random"/> only when the stat is set).</summary>
+    static TormentCatalog.Spirit? PickSpirit(Player player, int level, IReadOnlyList<TormentCatalog.Spirit> pool, Random random, bool lessCommon)
+    {
+        var pick = TormentCatalog.Pick(pool, random, lessCommon);
+        int chance = pick is null ? 0 : AreaStat(player, Stat.MapFaridunTormentedSpiritPctChanceToBeDeserter);
+        if (chance <= 0) return pick;
+        return RandomRolls.Chance(chance, 100, random) && TormentCatalog.Deserter(level) is { } deserter ? deserter : pick;
+    }
+
     /// <summary>The native Grip an architect receives before its life, movement and active skills are built.</summary>
     public static MonsterModSet? RollArchitectPossession(Player player, byte level, int chance, Random random)
     {
         if (!RandomRolls.Chance(chance, 100, random)) return null;
         var pool = TormentCatalog.Pool(level, AreaStat(player, Stat.MapTormentedSpiritsRareVarieties) > 0);
-        if (TormentCatalog.Pick(pool, random, AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0) is not { } spirit) return null;
+        if (PickSpirit(player, level, pool, random, AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0) is not { } spirit) return null;
         var (mods, stats) = RollGrip(player, spirit, random);
         return new(mods, [], new MonsterModEffects(stats));
     }
@@ -143,7 +153,7 @@ public static partial class MapTorment
         bool flatten = AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0;
         foreach (var (x, y) in cells)
         {
-            if (TormentCatalog.Pick(pool, Random.Shared, flatten) is not { } pick) continue;
+            if (PickSpirit(player, AreaLevel(player), pool, Random.Shared, flatten) is not { } pick) continue;
             var s = new Spirit { Index = area.Spirits!.Count, Row = pick.Row, X = x, Y = y };
             area.Spirits.Add(s);
             await Spawn(player, area, s);

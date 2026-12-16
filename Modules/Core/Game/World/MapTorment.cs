@@ -68,6 +68,8 @@ public static partial class MapTorment
     sealed class Mark
     {
         public bool Grip { get; set; }
+        /// <summary>It carries the Deserter's effect mod: the Faridun touch buffs.</summary>
+        public bool Faridun { get; set; }
         public bool Paid { get; set; }
         public int Version { get; set; }
         public byte[] Magic { get; set; } = [];
@@ -220,7 +222,7 @@ public static partial class MapTorment
             bool flatten = AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0;
             foreach (var (x, y) in cells)
             {
-                if (TormentCatalog.Pick(pool, Random.Shared, flatten) is not { } pick) continue;
+                if (PickSpirit(player, level, pool, Random.Shared, flatten) is not { } pick) continue;
                 var s = new Spirit { Index = area.Spirits.Count, Row = pick.Row, X = x, Y = y };
                 area.Spirits.Add(s);
                 spawned.Add(s);
@@ -261,7 +263,7 @@ public static partial class MapTorment
                     bool lessCommon = AreaStat(player, Stat.MapRareSpiritsMoreCommon) > 0;
                     if (pool.Count > 0)
                         foreach (var (x, y) in MapStrongboxes.Positions(player.Layout, player.Seed ^ Salt, count))
-                            if (TormentCatalog.Pick(pool, random, lessCommon) is { } pick)
+                            if (PickSpirit(player, level, pool, random, lessCommon) is { } pick)
                                 area.Spirits.Add(new() { Index = area.Spirits.Count, Row = pick.Row, X = x, Y = y });
                     RollExtras(player, area, random);
                     count = area.Spirits.Count;
@@ -365,7 +367,8 @@ public static partial class MapTorment
             {
                 ushort buffId = NextBuffId(player);
                 await SendWorldRecord(player, id, InstanceEntities.AddBuff(id, buffId,
-                    mark.Grip ? TormentCatalog.PossessedBuff : TormentCatalog.TouchedBuff),
+                    mark.Faridun ? mark.Grip ? TormentCatalog.FaridunPossessedBuff : TormentCatalog.FaridunTouchedBuff
+                        : mark.Grip ? TormentCatalog.PossessedBuff : TormentCatalog.TouchedBuff),
                     $"torment: monster 0x{id:x} {(mark.Grip ? "possessed" : "touched")}");
             }
             shown.Versions[id] = mark.Version;
@@ -543,6 +546,10 @@ public static partial class MapTorment
         RefreshTormentKit(player, m);
         Show(player, area, id, m, mark =>
         {
+            // The buff is the shown touch's: a possession shows its possessor's, a touch the Deserter's once it touched.
+            bool deserter = spirit.Variety == TormentCatalog.DeserterVariety;
+            if (grip) mark.Faridun = deserter;
+            else if (!mark.Grip) mark.Faridun |= deserter;
             mark.Grip |= grip;
             if (grip) mark.Spirits.Add(spirit.Row);
             foreach (uint stat in DropStatIds)
@@ -651,6 +658,7 @@ public static partial class MapTorment
         Show(player, area, id, m, mark =>
         {
             mark.Grip = grip;
+            mark.Faridun = TormentCatalog.IsFaridun(m.Mods, grip);
             foreach (var mod in m.Mods.Mods)
             {
                 if (Program.Items.Mods.ByHash(mod.Hash) is not { } row) continue;
