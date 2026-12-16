@@ -1,9 +1,11 @@
 public static partial class Game
 {
-    sealed class SealProgress(SupportedGem source, double now)
+    sealed class SealProgress(SupportedGem source, double now, double perSecond)
     {
         public readonly SupportedGem Source = source;
-        public double Since = now;
+        public double At = now;
+        public double PerSecond = perSecond;
+        public double Stored;
     }
 
     static readonly Store<Player, Dictionary<ushort, SealProgress>> Seals = new();
@@ -39,11 +41,14 @@ public static partial class Game
         var tracked = Seals.GetOrCreateValue(player);
         lock (tracked)
         {
+            double perSecond = 1000d * rate / milliseconds;
             if (!tracked.TryGetValue(id, out var progress) || !SameTriggerSource(progress.Source, source))
-                tracked[id] = progress = new(source, now);
-            double interval = rate == 0 ? double.PositiveInfinity : milliseconds / (1000d * rate);
-            int count = (int)Math.Min(cap, Math.Floor(Math.Max(0, now - progress.Since) / interval + 1e-9));
-            if (spend && count > 0) progress.Since = now;
+                tracked[id] = progress = new(source, now, perSecond);
+            progress.Stored = Math.Min(cap, progress.Stored + Math.Max(0, now - progress.At) * progress.PerSecond);
+            progress.At = Math.Max(now, progress.At);
+            progress.PerSecond = perSecond;
+            int count = (int)Math.Min(cap, Math.Floor(progress.Stored + 1e-9));
+            if (spend && count > 0) progress.Stored = 0;
             return count;
         }
     }

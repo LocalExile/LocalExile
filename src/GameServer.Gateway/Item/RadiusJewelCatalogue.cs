@@ -30,7 +30,11 @@ public static class RadiusJewelCatalogue
     public sealed record Variant(string Name, string ModId, int? Value = null);
     public sealed record Entry(string Name, string Base, string[] GlobalMods, string ConversionMod,
         int Limit = 0, byte Level = 1, bool Corrupted = false, int Radius = 0, Variant[]? Variants = null,
-        string[]? ExtraConversionMods = null, bool VariantKeepsConversionMod = false);
+        string[]? ExtraConversionMods = null, bool VariantKeepsConversionMod = false)
+    {
+        /// <summary>The catalogue kind: <c>radius</c> or <c>threshold</c>.</summary>
+        public string Kind { get; init; } = "radius";
+    }
 
     public static Entry[] All => GameDataCatalog.RadiusJewels;
 
@@ -43,14 +47,69 @@ public static class RadiusJewelCatalogue
             .Equals(query, StringComparison.OrdinalIgnoreCase))
         ?? All.FirstOrDefault(entry => entry.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
 
-    public static Entry? EntryOf(Item item, ModCatalog mods) =>
-        All.FirstOrDefault(entry => item.Mods.Any(mod =>
+    public static Entry? EntryOf(Item item, ModCatalog mods)
+    {
+        // Prefer the entry whose unique name matches the item's name word. Several entries share mod rows (The Light
+        // of Meaning and The Perandus Pact both carry the UniqueJewelNode* variant rows), and a Foulborn item keeps its
+        // original name word while its mods are MutatedUnique* counterparts. Fall back to the mod match for custom or
+        // synthetic items without a unique name word.
+        Entry? named = null;
+        if (item.NameWords is { Count: > 0 } words)
+            foreach (var entry in All)
+            {
+                if (WordHash(entry.Name, "data") is not uint word || !words.Contains(word)) continue;
+                if (MatchesEntryMods(item, mods, entry)) return entry;
+                named ??= entry;
+            }
+        foreach (var entry in All)
+            if (MatchesEntryMods(item, mods, entry)) return entry;
+        return named;
+    }
+
+    static bool MatchesEntryMods(Item item, ModCatalog mods, Entry entry) =>
+        item.Mods.Any(mod =>
         {
             string? id = mods.ByHash(mod.Hash)?.Id;
-            return id == entry.ConversionMod
-                || entry.ExtraConversionMods?.Contains(id) == true
-                || entry.Variants?.Any(variant => variant.ModId == id) == true;
-        }));
+            return EntryHasMod(entry, id) || FoulbornReplaces(entry, id);
+        });
+
+    static bool EntryHasMod(Entry entry, string? id) =>
+        id is not null && (id == entry.ConversionMod
+            || entry.ExtraConversionMods?.Contains(id) == true
+            || entry.Variants?.Any(variant => variant.ModId == id) == true);
+
+    sealed record FoulbornLookup(long Revision, IReadOnlyDictionary<string, string> OriginalByFoulborn);
+    static FoulbornLookup? _foulbornLookup;
+    static readonly object FoulbornLock = new();
+
+    static string? OriginalFoulbornMod(string id)
+    {
+        long revision = GameDataCatalog.Revision;
+        var lookup = Volatile.Read(ref _foulbornLookup);
+        if (lookup is null || lookup.Revision != revision)
+        {
+            lock (FoulbornLock)
+            {
+                lookup = _foulbornLookup;
+                if (lookup is null || lookup.Revision != revision)
+                {
+                    var map = new Dictionary<string, string>(StringComparer.Ordinal);
+                    foreach (var pairs in GameDataCatalog.FoulbornMods.Values)
+                        foreach (var pair in pairs)
+                            map[pair.Foulborn] = pair.Original;
+                    lookup = new(revision, map);
+                    Volatile.Write(ref _foulbornLookup, lookup);
+                }
+            }
+        }
+        return lookup.OriginalByFoulborn.GetValueOrDefault(id);
+    }
+
+    // A Foulborn jewel carries the MutatedUnique* row paired with the original mod in world.db's
+    // unique_item_foulborn_mods. Match the entry through the original so its quantity limit and identity checks
+    // keep working for Foulborn copies (for example, Foulborn Unnatural Instinct is still limited to one).
+    static bool FoulbornReplaces(Entry entry, string? id) =>
+        id is not null && OriginalFoulbornMod(id) is { } original && EntryHasMod(entry, original);
 
     public static bool IsSameEntry(Item item, Item other, ModCatalog mods) =>
         EntryOf(item, mods) is { } a && EntryOf(other, mods) is { } b && a.Name == b.Name;
@@ -130,8 +189,9 @@ public static class RadiusJewelCatalogue
         {
             int total = 0;
             foreach (var (key, value) in stats)
-                if (Sources.Contains(key)) total += value;
-            return total * ScalePercent / 100;
+                if (Sources.Contains(key))
+                    total += (int)Math.Floor(value * ScalePercent / 100.0);
+            return total;
         }
     }
 
@@ -459,16 +519,30 @@ public static class RadiusJewelCatalogue
     public static int ScaleEffect(int value, int pct) =>
         (int)Math.Truncate(value * (100 + pct) / 100.0);
 
+    /// <summary>The flat Strength, Dexterity and Intelligence a passive's stat list carries: base/additional attribute
+    /// inputs, all-attributes and attribute-pair rows, without percentage modifiers. Used by per-node counts
+    /// (Anatomical Knowledge, Tempered/Transcendent, thresholds, Might in All Forms) so +2 to all Attributes from a
+    /// radius addition counts as two of each attribute, as AttributeModifiers applies it to the character.</summary>
+    public static (int Strength, int Dexterity, int Intelligence) Attributes(IReadOnlyList<(uint Key, int Value)> stats)
+    {
+        int Get(uint key)
+        {
+            int total = 0;
+            foreach (var (k, v) in stats)
+                if (k == key) total += v;
+            return total;
+        }
+        var attributes = AttributeModifiers.FromWide(key => (long)Get(key));
+        static int Narrow(long value) => (int)Math.Clamp(value, int.MinValue, int.MaxValue);
+        return (Narrow(attributes.Strength), Narrow(attributes.Dexterity), Narrow(attributes.Intelligence));
+    }
+
     /// <summary>Might in All Forms: the Dexterity plus Intelligence on a passive, counted toward the Strength melee
     /// damage bonus (1% per 5 points, the same rate Strength itself uses in <see cref="CharacterStats"/>).</summary>
     public static int MeleeAttributes(IReadOnlyList<(uint Key, int Value)> stats)
     {
-        uint? dexterity = Stat.BaseDexterity;
-        uint? intelligence = Stat.BaseIntelligence;
-        int total = 0;
-        foreach (var (key, value) in stats)
-            if (key == dexterity || key == intelligence) total += value;
-        return total;
+        var (_, dexterity, intelligence) = Attributes(stats);
+        return dexterity + intelligence;
     }
 
     // These families encode their weapon applicability in the stat ID itself. Only move a stat if both
@@ -578,55 +652,87 @@ public static class RadiusJewelCatalogue
     public static IReadOnlyList<(uint Key, int Value)> Convert(IReadOnlyList<(uint Key, int Value)> stats,
         Conversion conversion, IReadOnlyList<(uint Key, int Value)>? sourceStats = null)
     {
-        if (conversion.Swap is { } swap)
+        if (conversion.Swap is null && conversion.Moves.Count == 0) return stats;
+        if (sourceStats is not null)
+        {
+            // Every conversion reads the passive's pre-radius mod list, as Path of Building's getSimpleConv does.
+            // Start from the current output (so earlier additions on other keys survive), remove the original source
+            // value of every moved key once, then add each conversion's targets from the source snapshot. Additions
+            // placed on a converted key remain: they are new output mods, not converted source stats.
+            int Source(uint key)
+            {
+                int total = 0;
+                foreach (var (k, v) in sourceStats)
+                    if (k == key) total += v;
+                return total;
+            }
+            var result = new List<(uint Key, int Value)>(stats.Count + conversion.Moves.Count);
+            foreach (var (key, value) in stats) Add(result, key, value);
+            var removed = new HashSet<uint>();
+            void RemoveSource(uint key)
+            {
+                if (!removed.Add(key)) return;
+                int source = Source(key);
+                if (source != 0) Add(result, key, -source);
+            }
+            if (conversion.Swap is { } swap)
+            {
+                RemoveSource(swap.From);
+                RemoveSource(swap.To);
+                Add(result, swap.To, Source(swap.From));
+                Add(result, swap.From, Source(swap.To));
+            }
+            foreach (var move in conversion.Moves)
+            {
+                RemoveSource(move.From);
+                int value = Source(move.From);
+                if (value != 0) Add(result, move.To, value * move.Factor);
+            }
+            return result;
+        }
+
+        if (conversion.Swap is { } onlySwap)
         {
             int sourceValue = 0, targetValue = 0;
             var swapped = new List<(uint Key, int Value)>(stats.Count);
             foreach (var (key, value) in stats)
             {
-                if (key == swap.From) sourceValue += value;
-                else if (key == swap.To) targetValue += value;
+                if (key == onlySwap.From) sourceValue += value;
+                else if (key == onlySwap.To) targetValue += value;
                 else swapped.Add((key, value));
             }
-            Add(swapped, swap.To, sourceValue);
-            Add(swapped, swap.From, targetValue);
+            Add(swapped, onlySwap.To, sourceValue);
+            Add(swapped, onlySwap.From, targetValue);
             return swapped;
         }
 
-        if (conversion.Moves.Count == 0) return stats;
-
         var moved = new Dictionary<uint, int>();
-        var result = new List<(uint Key, int Value)>(stats.Count + conversion.Moves.Count);
+        var sequential = new List<(uint Key, int Value)>(stats.Count + conversion.Moves.Count);
         foreach (var (key, value) in stats)
         {
             bool matched = false;
             foreach (var move in conversion.Moves)
-                if ((!move.Attribute || sourceStats is null) && move.From == key)
+                if (move.From == key)
                 {
                     moved[move.To] = moved.GetValueOrDefault(move.To) + value * move.Factor;
                     matched = true;
                 }
-            if (!matched) result.Add((key, value));
+            if (!matched) sequential.Add((key, value));
         }
-        foreach (var (target, value) in moved) Add(result, target, value);
-        if (sourceStats is not null)
-            foreach (var move in conversion.Moves)
-            {
-                if (!move.Attribute) continue;
-                int value = 0;
-                foreach (var stat in sourceStats)
-                    if (stat.Key == move.From) value += stat.Value;
-                Add(result, move.From, -value);
-                Add(result, move.To, value * move.Factor);
-            }
-        return result;
+        foreach (var (target, value) in moved) Add(sequential, target, value);
+        return sequential;
     }
 
     static void Add(List<(uint Key, int Value)> stats, uint key, int value)
     {
         if (value == 0) return;
         int at = stats.FindIndex(stat => stat.Key == key);
-        if (at >= 0) stats[at] = (key, stats[at].Value + value);
+        if (at >= 0)
+        {
+            int total = stats[at].Value + value;
+            if (total == 0) stats.RemoveAt(at);
+            else stats[at] = (key, total);
+        }
         else stats.Add((key, value));
     }
 
@@ -694,11 +800,32 @@ public static class RadiusJewelCatalogue
                 if (items.Mods.ById(globalId) is not { Stats.Count: > 0 } global) return null;
                 mods.Add(CreateMod(global));
             }
-        foreach (string extraId in entry.ExtraConversionMods ?? [])
+        // Ratio/animation/radius mods that are not part of the item's normal unique mod list (Might and Influence's
+        // current 3.11+ design draws two weapon-specific threshold mods from a five-row pool; its legacy extra mod in
+        // old catalogues is skipped).
+        var extraMods = entry.Name == "Might and Influence"
+            ? [] : entry.ExtraConversionMods ?? [];
+        foreach (string extraId in extraMods)
         {
             if (items.Mods.ById(extraId) is not { Stats.Count: > 0 } extra) return null;
             mods.Add(CreateMod(extra));
             hasRadius |= extra.Stats.Any(stat => stat.Id == Stat.LocalJewelEffectBaseRadius);
+        }
+        if (entry.Name == "Might and Influence")
+        {
+            string[] weaponMods =
+            [
+                "DualStrikeThresholdJewelAxe", "DualStrikeThresholdJewelClaw",
+                "DualStrikeThresholdJewelDagger", "DualStrikeThresholdJewelMace",
+                "DualStrikeThresholdJewelSword_",
+            ];
+            for (int i = 0; i < 2; i++)
+            {
+                int pick = Random.Shared.Next(i, weaponMods.Length);
+                (weaponMods[i], weaponMods[pick]) = (weaponMods[pick], weaponMods[i]);
+                if (items.Mods.ById(weaponMods[i]) is not { Stats.Count: > 0 } weapon) return null;
+                mods.Add(CreateMod(weapon));
+            }
         }
         if (!hasRadius && entry.Radius > 0)
         {
@@ -722,10 +849,10 @@ public static class RadiusJewelCatalogue
         };
     }
 
-    static Dictionary<string, uint> NameWords = default!;
+    static Dictionary<string, uint> NameWords = new(StringComparer.OrdinalIgnoreCase);
 
     public static uint? WordHash(string name, string folder) =>
-        folder == "data" ? NameWords.GetValueOrDefault(name) : LoadNameWords(folder).GetValueOrDefault(name);
+        (folder == "data" ? NameWords : LoadNameWords(folder)).TryGetValue(name, out uint hash) ? hash : null;
 
     static Dictionary<string, uint> LoadNameWords(string folder)
     {
@@ -733,7 +860,11 @@ public static class RadiusJewelCatalogue
         if (!ClientTables.Has("Words")) return result;
         foreach (var row in ClientTables.Table("Words"))
             if (row.Int("Wordlist") == 6)
-                result[row.Text("Text") ?? ""] = row.UInt("HASH32");
+            {
+                uint hash = row.UInt("HASH32");
+                foreach (string? text in new[] { row.TextOrNull("Text"), row.TextOrNull("Text2") })
+                    if (!string.IsNullOrWhiteSpace(text)) result[text] = hash;
+            }
         return result;
     }
 }

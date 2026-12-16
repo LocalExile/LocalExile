@@ -80,9 +80,9 @@ public static partial class Game
         }
         bool hit = false;
         var once = vaal ? null : new HashSet<uint>();
-        void Hit((int X, int Y) at, uint? single = null)
+        void Hit((int X, int Y) at, uint? single = null, (int X, int Y)? origin = null)
         {
-            var task = AreaSkillHitForUse(ruthless, player, id, gem, from, at,
+            var task = AreaSkillHitForUse(ruthless, player, id, gem, origin ?? from, at,
                 immediate: true, sequence: sequence, criticalRoll: critical, targetId: single ?? 0,
                 radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect) : WeaponFor(player).Range + 4,
                 damageMore: MeleeRepeatDamageMore(player, id, repeat), singleStrikeTarget: single,
@@ -93,10 +93,20 @@ public static partial class Game
         }
         uint primary = LightningStrikeTarget(player, from, aim, target, now);
         if (primary != 0 && player.Area.Monsters.TryGetValue(primary, out var enemy)) Hit(enemy.Walk.Position(now), primary);
-        if (ancestralTargets > 0)
+        var (spirits, echo, _) = StrikeExtrasLocked(player, id, gem.Effect, skill.Stats, from, aim, sequence, primary, now,
+            exertedTargets: ancestralTargets, recordLocation: repeat == 0);
+        if (echo is { } previous)
         {
-            var (spirits, _, _) = StrikeExtrasLocked(player, id, gem.Effect, skill.Stats, from, aim, sequence, primary, now,
-                exertedTargets: ancestralTargets);
+            uint oldTarget = LightningStrikeTarget(player, previous.Player, previous.Centre, 0, now);
+            if (oldTarget != 0 && oldTarget != primary && player.Area.Monsters.TryGetValue(oldTarget, out var oldEnemy))
+            {
+                var at = oldEnemy.Walk.Position(now);
+                Hit(at, oldTarget, previous.Player);
+                if (!centres.Contains(at)) centres.Add(at);
+            }
+        }
+        if (spirits.Count > 0)
+        {
             foreach (uint extra in spirits)
                 if (player.Area.Monsters.TryGetValue(extra, out var monster))
                 {

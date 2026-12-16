@@ -8,7 +8,18 @@ public static class BrineKing
 {
     internal const string Area = "2_6_15";
     public const string Boss = "Metadata/Monsters/BrineKing/BrineKing";
+    const string MapBoss = "Metadata/Monsters/BrineKing/BrineKingMap";
+    const string GauntletBoss = "Metadata/Monsters/BrineKing/BrineKingGauntlet";
+    const string StandaloneBoss = "Metadata/Monsters/BrineKing/BrineKingStandalone";
     const string ArenaMiddle = "Metadata/MiscellaneousObjects/ArenaMiddle";
+    static readonly uint ArenaMiddleHash = InstanceEntities.ObjectTypeHash(ArenaMiddle);
+    static readonly Store<InstanceState, ArenaMarker> ArenaMarkers = new();
+    sealed class ArenaMarker
+    {
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public GameArea? Area;
+        public uint Id;
+    }
     const string Wave = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/tidal_wave/tidal_wave";
     const string Art = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/";
     const string PhaseKey = "BrineKing";
@@ -76,6 +87,67 @@ public static class BrineKing
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
     }
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
+
+    // BrineKingMap, BrineKingGauntlet and out-of-area BrineKing start untargetable (targetable = false until
+    // rock_mode = 1). Only Act 6 (2_6_15) runs the scripted emergence for Metadata/Monsters/BrineKing/BrineKing.
+    internal static MonsterObject EnsureTargetable(string areaId, MonsterCatalog.Variety variety, MonsterObject monster)
+    {
+        if ((variety.Id is not (MapBoss or GauntletBoss) && !(IsBoss(variety) && areaId != Area))
+            || monster.StateMachine is not { } states)
+            return monster;
+        if (states.Names is null && variety.StateMachine?.Names is { } names && names.Count == states.SharedStates.Count)
+            states = states with { Names = names };
+        if (states.IndexOf("rock_mode") is int rockMode and >= 0
+            && (states.SharedStates[rockMode] != 1 || !states.Overridden.Contains(rockMode)))
+            return monster with { StateMachine = states.Set("rock_mode", 1) };
+        return ReferenceEquals(states, monster.StateMachine) ? monster : monster with { StateMachine = states };
+    }
+
+    // BrineKingUpheaval (6359/6360) and BrineKingFloodArena/Map (6361/6362) query Metadata/MiscellaneousObjects/ArenaMiddle
+    // on the client (FUN_141c75910, FUN_141c76a80) and emit [CRIT Client] when absent. Act 6 Fight.Bind owns it in 2_6_15;
+    // create and retain it once per area for Reef and other non-campaign Brine King spawns.
+    internal static async Task EnsureArenaMiddleAsync(Player player, MonsterCatalog.Variety variety, int spawnX, int spawnY)
+    {
+        if ((variety.Id is not (MapBoss or GauntletBoss or StandaloneBoss) && !(IsBoss(variety) && player.Layout.Id != Area))
+            || player.Instance is not { } instance || player.Closed || player.LeavingArea || !CurrentGameWork)
+            return;
+        var area = player.Area;
+        var marker = ArenaMarkers.GetValue(instance, _ => new());
+        await marker.Gate.WaitAsync();
+        try
+        {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea
+                || !ReferenceEquals(player.Instance, instance) || !ReferenceEquals(player.Area, area))
+                return;
+            if (marker.Id != 0 && ReferenceEquals(marker.Area, area)
+                && (area.Objects.Has(marker.Id) || (area.Owned && area.Delta.HasCreateFor(marker.Id, player))))
+                return;
+            uint existing = area.Objects.SnapshotCreates().FirstOrDefault(o => o.TypeHash == ArenaMiddleHash).Id;
+            if (existing != 0)
+            {
+                marker.Area = area;
+                marker.Id = existing;
+                return;
+            }
+            var middle = CampaignBossHelpers.AreaPlacements(player).Of(ArenaMiddle).FirstOrDefault();
+            var center = middle is null ? (X: spawnX, Y: spawnY) : (middle.X, middle.Y);
+            uint id = instance.World.TakeObjectId();
+            bool created = await SendWorldCreate(player, id,
+                () => InstanceEntities.CreateObject(id, ArenaMiddleHash,
+                    new QuestObject(center.X, center.Y, ["Positioned", "BaseEvents"]).Blob()),
+                $"[Brine King] arena middle at {center}",
+                still: () => CurrentGameWork && ReferenceEquals(player.Instance, instance)
+                    && ReferenceEquals(player.Area, area) && !player.Closed && !player.LeavingArea,
+                wake: true, awaitBirth: false);
+            if (created)
+            {
+                marker.Area = area;
+                marker.Id = id;
+            }
+        }
+        finally { marker.Gate.Release(); }
+    }
+
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
     public static StateMachineData? StartStates(MonsterCatalog.Variety variety) =>
         IsBoss(variety) ? variety.StateMachine?.Set("rock_mode", 0).Set("tide_rush", 0) : null;

@@ -286,7 +286,8 @@ Passage jewel enables a jewel socket (Thread of Hope, Intuitive Leap and Impossi
 rebuilt from the candidate allocation, and taking the jewel out is refused while a passive still depends on it.
 `PassiveTree.NodesInRing` uses the client's inclusive-inner/inclusive-outer check.
 
-**Unnatural Instinct** (Viridian, Small, limit 1) zeroes allocated small passives in radius and grants the stats of
+**Unnatural Instinct** (Viridian, Small, limit 1) zeroes allocated small passives in radius (including jewel-allocated
+nodes) and grants the stats of
 unallocated small passives in radius. The first pass adds the suppression flags; the suppression phase zeroes the
 allocated smalls before the effect scaling; the second pass copies the unallocated smalls' (possibly Might of the
 Meek-scaled) stats into the character's global sources. Notables, keystones, jewel sockets and masteries are unaffected.

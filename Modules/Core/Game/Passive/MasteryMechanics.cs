@@ -17,7 +17,6 @@ public static partial class Game
         {
             int PlayerStat(uint k) => playerStats.GetValueOrDefault(k);
             var limits = ChargeMaxima.LimitsOf(type, PlayerStat, ChargesOf(player).State.Held(type));
-            if (limits.Maximum <= 0) return false;
             int held = ChargesOf(player).State.Effective(type, limits);
             return held >= limits.Maximum || ChargeScaling.CountsAsMaximum(type, PlayerStat);
         }

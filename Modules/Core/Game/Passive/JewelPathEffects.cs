@@ -10,6 +10,7 @@ public static class JewelPathEffects
         Graph = PassiveGraphs.Links(AscendancyCatalog.NormalGraph);
         Starts = LoadStarts();
         PureTalentWord = RadiusJewelCatalogue.WordHash("Pure Talent", "data");
+        ReplicaPureTalentWord = RadiusJewelCatalogue.WordHash("Replica Pure Talent", "data");
     }
 
     public const uint EffectStat = Stat.LocalJewelPlusPctEffectPerPassiveBetweenJewelAndClassStart;
@@ -18,6 +19,7 @@ public static class JewelPathEffects
     static Dictionary<ushort, HashSet<ushort>> Graph = default!;
     static Dictionary<int, ushort> Starts = default!;
     static uint? PureTalentWord;
+    static uint? ReplicaPureTalentWord;
 
     // Classes use Characters.IntegerId. The Mods IDs also supply the fixed rolls for jewels saved before
     // the catalog included their explicit modifiers.
@@ -37,6 +39,26 @@ public static class JewelPathEffects
             Stat.BasePenetrateElementalResistancesPct, "StarterPassiveTreeJewelUnique__5"),
         (6, Stat.LocalUniqueJewelAdditionalCriticalStrikeChancePermyriadWithPassiveTreeConnectedToShadowStart,
             Stat.AdditionalBaseCriticalStrikeChance, "StarterPassiveTreeJewelUnique__3"),
+    ];
+
+    // Replica Pure Talent swaps the seven class rewards: one source stat per class, mapping to one or two native stats.
+    // Characters.IntegerId: 0 Scion, 1 Marauder, 2 Ranger, 3 Witch, 4 Duelist, 5 Templar, 6 Shadow.
+    static readonly (int Class, uint Local, (uint Key, int Multiplier)[] Granted, string Mod)[] ReplicaPureTalentEffects =
+    [
+        (1, Stat.LocalUniqueJewelLifeRegenerationRatePerMinutePctWithPassiveTreeConnectedToMarauderStart,
+            [(Stat.LifeRegenerationRatePerMinutePct, 1)], "StarterPassiveJewelUnique__8"),
+        (4, Stat.LocalUniqueJewelMeleeRangePlusWithPassiveTreeConnectedToDuelistStart,
+            [(Stat.MeleeRangePlus, 1)], "StarterPassiveJewelUnique__9_"),
+        (2, Stat.LocalUniqueJewelFlaskChargesGainedPlusPctWithPassiveTreeConnectedToRangerStart,
+            [(Stat.FlaskChargesGainedPlusPct, 1)], "StarterPassiveJewelUnique__10__"),
+        (6, Stat.LocalUniqueJewelAttackAndCastSpeedPlusPctWithPassiveTreeConnectedToShadowStart,
+            [(Stat.AttackAndCastSpeedPlusPct, 1)], "StarterPassiveJewelUnique__11__"),
+        (3, Stat.LocalUniqueJewelSkillEffectDurationPlusPctWithPassiveTreeConnectedToWitchStart,
+            [(Stat.SkillEffectDurationPlusPct, 1)], "StarterPassiveJewelUnique__12__"),
+        (5, Stat.LocalUniqueJewelSpellAndAttackBlockPctWithPassiveTreeConnectedToTemplarStart,
+            [(Stat.AdditionalBlockPct, 1), (Stat.BaseSpellBlockPct, 1)], "StarterPassiveJewelUnique__13"),
+        (0, Stat.LocalUniqueJewelDamagePlusPctWithPassiveTreeConnectedToScionStart,
+            [(Stat.DamagePlusPct, 1)], "StarterPassiveJewelUnique__14_"),
     ];
 
     static Dictionary<int, ushort> LoadStarts() =>
@@ -86,8 +108,7 @@ public static class JewelPathEffects
     internal static IReadOnlyList<(uint Key, int Value)> PureTalentStats(PassiveTree tree, ModCatalog mods,
         AscendancyFamily family, int cls, IReadOnlySet<ushort> allocated, IReadOnlyList<InventoryItem> jewels)
     {
-        if (PureTalentWord is not uint word || !Starts.TryGetValue(cls, out ushort start)
-            || jewels.FirstOrDefault(j => j.Item.Rarity == ItemRarity.Unique && j.Item.NameWords.Contains(word)) is not { } jewel)
+        if ((PureTalentWord is null && ReplicaPureTalentWord is null) || !Starts.TryGetValue(cls, out ushort start))
             return [];
 
         var links = family == AscendancyFamily.Normal ? Graph : AscendancyPolicies.Tree(family)?.Links ?? [];
@@ -106,17 +127,38 @@ public static class JewelPathEffects
                         IsMastery: false, IsProxy: false, IsExpansion: false } && reached.Add(next))
                         queue.Enqueue(next);
 
-        var local = ItemModStats.Local(jewel.Item, mods);
-        var result = new List<(uint Key, int Value)>();
-        foreach (var (characterClass, input, output, mod) in PureTalentEffects)
+        bool ClassConnected(int characterClass)
         {
-            if (!Starts.TryGetValue(characterClass, out ushort classStart) || !links.TryGetValue(classStart, out var neighbors)
-                || !neighbors.Any(node => reached.Contains(node) && tree.Find(node) is { IsStart: false, IsNotable: false,
-                    IsKeystone: false, IsJewelSocket: false }))
-                continue;
-            int value = local.TryGetValue(input, out int roll) ? roll : mods.ById(mod)?.Stats.FirstOrDefault()?.Min ?? 0;
-            if (value != 0) result.Add((output, value));
+            if (!Starts.TryGetValue(characterClass, out ushort classStart) || !links.TryGetValue(classStart, out var neighbors))
+                return false;
+            foreach (ushort node in neighbors)
+                if (reached.Contains(node) && tree.Find(node) is { IsStart: false, IsNotable: false,
+                    IsKeystone: false, IsJewelSocket: false })
+                    return true;
+            return false;
         }
+
+        var result = new List<(uint Key, int Value)>();
+        void AddEffect(Item jewel, int characterClass, uint input, IReadOnlyList<(uint Key, int Multiplier)> outputs, string mod)
+        {
+            if (!ClassConnected(characterClass)) return;
+            var local = ItemModStats.Local(jewel, mods);
+            int value = local.TryGetValue(input, out int roll) ? roll : mods.ById(mod)?.Stats.FirstOrDefault()?.Min ?? 0;
+            if (value == 0) return;
+            foreach (var (output, multiplier) in outputs)
+                result.Add((output, value * multiplier));
+        }
+
+        if (PureTalentWord is uint pureTalent && jewels.FirstOrDefault(j =>
+                j.Item.Rarity == ItemRarity.Unique && j.Item.NameWords.Contains(pureTalent)) is { } baseJewel)
+            foreach (var (characterClass, input, output, mod) in PureTalentEffects)
+                AddEffect(baseJewel.Item, characterClass, input, [(output, 1)], mod);
+
+        if (ReplicaPureTalentWord is uint replica && jewels.FirstOrDefault(j =>
+                j.Item.Rarity == ItemRarity.Unique && j.Item.NameWords.Contains(replica)) is { } replicaJewel)
+            foreach (var (characterClass, input, outputs, mod) in ReplicaPureTalentEffects)
+                AddEffect(replicaJewel.Item, characterClass, input, outputs, mod);
+
         return result;
     }
 

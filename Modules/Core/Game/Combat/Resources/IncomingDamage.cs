@@ -83,7 +83,8 @@ public static partial class Game
         if (taken.MaxTotal > 0 && player.PlayerLife > 0)
             LeechOnHitTakenLocked(player, (int)Math.Min(int.MaxValue, Math.Round(taken.MaxTotal)), now, stats);
         RecordIncomingHitLocked(player, stats, now, spell: false, blocked: false, suppressed: false,
-            lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false);
+            lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false, fireDamage: (int)taken[DamageType.Fire].Min);
+        if (taken.MaxTotal > 0) LoseGaleForceOnHitLocked(player, now, stats);
         RecentHitLifeLossOnHitLocked(player, now);
         UnhingedHitRecoveryLocked(player, now, stats);
         RecoverOnReachingLowLifeLocked(player, (uint)lifeBefore, stats);

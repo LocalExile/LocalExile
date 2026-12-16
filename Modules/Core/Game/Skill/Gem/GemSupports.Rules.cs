@@ -641,7 +641,8 @@ public static partial class Game
         var mods = ItemsFor(player).Mods;
         foreach (var (row, worn) in equipment)
         {
-            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2) || inactive?.Contains(worn.Id) == true)
+            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2 or PlayerInventories.Ring3)
+                || inactive?.Contains(worn.Id) == true)
                 continue;
             for (int n = 0; n < PearlRolls.Length; n++)
             {
@@ -1349,7 +1350,7 @@ public static partial class Game
         if (proxy && Stat.MainHandAttackSpeedPlusPct is var proxySpeed)
             stats[proxySpeed] = stats.GetValueOrDefault(proxySpeed) + Get(Stat.TotemSkillAttackSpeedPlusPct)
                 + Get(Stat.TotemsAttackSpeedPlusPctPerActiveTotem) * player.Totems.Living(AreaTime(player)).Count()
-                + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemLimit(player, skillId)
+                + Get(Stat.AttackSpeedPlusPctPerMaximumTotem) * TotemAllowance(player, gem.Effect, gem.Stats, CharacterPlayerStats(player))
                 - BallistaSpeedPenalty(player, stats, AreaTime(player));
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
@@ -1567,6 +1568,7 @@ public static partial class Game
         return Lifetap.ConvertsCostToLife(gem.Stats, stats)
             || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
             || (!NoManaCostFor(player, stats.GetValueOrDefault(Stat.NoManaCost))
+                && !CriticalOnLowLife(player, stats)
                 && PetrifiedBlood.LifeCost(player, manaCost) > 0);
     }
 
@@ -2181,7 +2183,8 @@ public static partial class Game
             if (skills.RequiresShield(gem.Effect) && skills.AttackCritChance(gem.Effect, gem.Level) is int shieldCritical)
             {
                 basis = shieldCritical;
-                int per10 = Own(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield);
+                int per10 = Own(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield)
+                    + Player(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield);
                 if (per10 != 0 && ActiveShieldDefences(player) is { EnergyShield: > 0 } shield)
                     basis = ActorScale.Saturate((long)basis + (shield.EnergyShield / 10) * (long)per10);
             }
@@ -2234,11 +2237,7 @@ public static partial class Game
             extraIncrease += Player(Stat.SigilCriticalStrikeChancePlusPct) + Own(Stat.SigilCriticalStrikeChancePlusPct);
         if (Player(Stat.SpellCriticalStrikeChancePlusPctPerRaisedSpectre) is int perSpectre and not 0)
             extraIncrease += (long)perSpectre * LivingSummons(player, "Spectre", AreaTime(player));
-        int? spellBase = skills.SpellCritChance(gem.Effect, gem.Level);
-        if (spellBase is >= 0 && (Own(Stat.BaseSpellCriticalChanceEqualToTheCriticalStrikeChanceOfMainWeapon) != 0
-                || Player(Stat.BaseSpellCriticalChanceEqualToTheCriticalStrikeChanceOfMainWeapon) != 0)
-            && WeaponProfileFor(player, activeSet: true) is { Unarmed: false } mainHand)
-            spellBase = mainHand.Critical;
+        int? spellBase = SpellBaseCritical(player, skills.SpellCritChance(gem.Effect, gem.Level), Player, Own);
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
             Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease), Player);
     }
