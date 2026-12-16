@@ -25,7 +25,12 @@ public static class BlightSpores
     public const string SporeSlowKey = "blight_spore_enemy_slow";
     public const string FungalGroundEnemyKey = "blight_fungal_ground_enemy";
 
-    public sealed record ActiveSpore(int X, int Y, double Until, BlightTables.SporeAura Aura);
+    public sealed record ActiveSpore(int X, int Y, double Until, BlightTables.SporeAura Aura)
+    {
+        public SpawnedMonster? Actor { get; init; }
+
+        public bool Active(double now) => now < Until && Actor is not ({ Dead: true } or { Life: 0 });
+    }
     public sealed record FungalPatch(int X, int Y, int Radius, double Until);
 
     // Instance-scoped Stores (ConditionalWeakTable) so closed instances are automatically reclaimed by GC.
@@ -143,13 +148,48 @@ public static class BlightSpores
     {
         if (RollSporeAura(rng) is not { } aura) return null;
         var spore = new ActiveSpore(at.X, at.Y, now + SporeDurationSeconds, aura);
+        RegisterSpore(instance, spore, now);
+        return spore;
+    }
+
+    static void RegisterSpore(InstanceState instance, ActiveSpore spore, double now)
+    {
         var list = Spores.GetValue(instance, _ => []);
         lock (list)
         {
-            list.RemoveAll(s => now >= s.Until);
+            list.RemoveAll(s => !s.Active(now));
             list.Add(spore);
         }
-        return spore;
+    }
+
+    static async Task SpawnSporeActor(Player player, InstanceState instance, (int X, int Y) at, BlightTables.SporeAura aura)
+    {
+        if (!ReferenceEquals(player.Instance, instance) || Monsters.Find("8194") is not { Supported: true } variety) return;
+        var area = player.Area;
+        await SpawnMonster(player, variety, (byte)Math.Clamp(player.Pools.Level, 1, 100), MonsterRarity.Normal, at.X, at.Y,
+            friendly: true, log: false, alone: false, instanceOwned: true, nonBlocking: true,
+            ownedCurrent: () => ReferenceEquals(player.Area, area),
+            owned: (id, actor) =>
+            {
+                actor.AlliedFighter = true;
+                actor.NoRewards = true;
+                double now = AreaTime(player);
+                var position = actor.Walk.Position(now);
+                RegisterSpore(instance, new(position.X, position.Y, now + SporeDurationSeconds, aura) { Actor = actor }, now);
+                SendAfter(player, SporeDurationSeconds, async () =>
+                {
+                    if (!ReferenceEquals(player.Area, area) || player.Closed || player.LeavingArea) return;
+                    using (ProjectileMutation(player))
+                    {
+                        if (area.Monsters.GetValueOrDefault(id) != actor || actor.Dead) return;
+                        actor.Life = 0;
+                        actor.Dead = true;
+                        area.Monsters.Remove(id);
+                        instance.World.MonsterOrigins.TryRemove(id, out _);
+                    }
+                    await SendWorldRemoval(player, id, "Blighted Spore expired");
+                });
+            });
     }
 
     /// <summary>Creates a Fungal Ground patch at <paramref name="at"/> for <paramref name="duration"/> seconds.</summary>
@@ -175,7 +215,8 @@ public static class BlightSpores
         var instance = player.Instance;
         if (instance is null || !HasBreathstealerEquipment(player)) return;
         if (PlayerStatValues(player).GetValueOrDefault(Stat.CreateBlightedSporeOnKillingRareEnemy) <= 0) return;
-        SpawnSpore(instance, kill.At, AreaTime(player), AreaRng(player));
+        if (RollSporeAura(AreaRng(player)) is { } aura)
+            kill.Later(() => SpawnSporeActor(player, instance, kill.At, aura));
     }
 
     static bool InAnyZone(List<(int X, int Y, int Radius)> zones, (int X, int Y) at)
@@ -283,7 +324,7 @@ public static class BlightSpores
         {
             lock (sporeList)
             {
-                sporeList.RemoveAll(s => now >= s.Until);
+                sporeList.RemoveAll(s => !s.Active(now));
                 if (sporeList.Count > 0) liveSpores = [.. sporeList];
             }
         }
@@ -548,7 +589,7 @@ public static class BlightSpores
         if (!Spores.TryGetValue(instance, out var list)) return [];
         lock (list)
         {
-            list.RemoveAll(s => now >= s.Until);
+            list.RemoveAll(s => !s.Active(now));
             return [.. list];
         }
     }
