@@ -2932,7 +2932,7 @@ public sealed partial class MercenaryModule
             m.Walk.Order(here.X, here.Y, now);
             if (attack.AreaAtSelf)
             {
-                if (SkillsFor(player).EffectId(skill.Effect) != "ChainHookAltMercenary")
+                if (SkillsFor(player).EffectId(skill.Effect) is not ("RemoteSlamMercenary" or "ChainHookAltMercenary"))
                     aim = here;
                 actionTargetId = null;
             }
@@ -3029,6 +3029,12 @@ public sealed partial class MercenaryModule
                         sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert,
                         lineOfSight: true);
                 });
+            return false;
+        }
+
+        if (SkillsFor(player).EffectId(effect) == "RemoteSlamMercenary")
+        {
+            ReleaseCompanionTunnelslamLocked(player, comp, pending, now);
             return false;
         }
 
@@ -4215,6 +4221,36 @@ public sealed partial class MercenaryModule
             var cell = ((int)Math.Round(point.X), (int)Math.Round(point.Y));
             ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, cell, radius,
                 ProjectileWorldTime(player), pending.UseOffHand, sequence: pending.Sequence);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
+    }
+
+    void ReleaseCompanionTunnelslamLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        var origin = actor.Walk.Position(now);
+        var end = origin;
+        foreach (var cell in ClientPathfinder.Line(origin, pending.Aim))
+        {
+            if (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
+                || !player.Layout.WalkableFor(cell.X, cell.Y, 0) || player.Barrier.Contains(cell)) break;
+            end = cell;
+        }
+        // [ESTIMATE] the burrow asset has no server-side velocity, calibrate against a client timing receipt.
+        double travel = Math.Max(.12, Dist(origin, end) / 35);
+        const string art = "Metadata/Effects/Spells/monsters_effects/BlacksmithGolem/Remote_slam/";
+        var session = ProjectilesFor(player);
+        session.TravelEffect(origin, end, art + "BSgolem_upheaval1.ao", travel);
+        var attack = pending.ScaledAttack;
+        double radius = attack.AreaRadius > 0 ? attack.AreaRadius : 15;
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        session.ScheduleContact(ProjectileRuntime.Time(now + travel), Current, () =>
+        {
+            session.RainArt(ProjectileSession.Vector(end), art + "BSgolem_upheaval_impact.ao", .5, radius);
+            ApplyCompanionAreaDamageLocked(player, comp, pending.Skill.Effect, attack, end, radius,
+                ProjectileWorldTime(player), pending.UseOffHand, sequence: pending.Sequence,
+                intimidatingExert: pending.IntimidatingExert, lineOfSight: true);
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
     }
