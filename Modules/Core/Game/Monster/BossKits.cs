@@ -1991,7 +1991,8 @@ public static class BossKits
                 Range = selfArea && !setOff ? reach : attack.Range,
                 Ground = ground,
             };
-            if (catalog.SameActionEffects(effect).Any(e => catalog.EffectId(e) == "StormCall"))
+            if (catalog.EffectId(effect) == "StormCallAltMercenary"
+                || catalog.SameActionEffects(effect).Any(e => catalog.EffectId(e) == "StormCall"))
                 return Game.StormCallStrikeOf(catalog, effect, level) is { } strike ? attack with { Strike = strike } : null;
             return attack;
         }

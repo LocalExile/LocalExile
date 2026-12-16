@@ -2088,6 +2088,9 @@ public sealed partial class MercenaryModule
             if (strike.HasVisual && strike.MarkerId != 0)
                 (removals ??= []).Add(strike.MarkerId);
             if (strike.ImpactArt is { } impact) PresentAreaImpact(player, impact, strike.At, strike.At, strike.Radius);
+            if (SkillsFor(player).EffectId(strike.Effect) == "StormCallAltMercenary")
+                PlaceCompanionBloodGroundLocked(player, comp, strike.Effect, strike.At, strike.Radius,
+                    Stat.BaseSecondarySkillEffectDuration, SkillDurationModifiers.Kinds.Secondary, defaultArt: 10);
             ApplyCompanionAreaDamageLocked(player, comp, strike.Effect, strike.Attack, strike.At, strike.Radius, now,
                 useOffHand: false, useOverrideBase: true);
         }
@@ -3615,6 +3618,29 @@ public sealed partial class MercenaryModule
         var baseAttack = UnscaledBaseAttack(comp, pending.Skill.Effect, pending.Skill.Attack) with { Strike = null };
         comp.ActiveStrikes.Add(new CompanionDelayedStrike(markerId, hasVisual, baseAttack,
             pending.Skill.Effect, aim, radius, now + strike.Seconds, strike.ImpactArt, strike.ImpactSeconds));
+    }
+
+    static void PlaceCompanionBloodGroundLocked(Player player, CompanionRuntime comp, int effect,
+        (int X, int Y) at, double radius, uint durationStat, SkillDurationModifiers.Kinds durationKind,
+        int defaultArt, double linger = 0)
+    {
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, comp.Mercenary.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Own(uint stat) => ActorScale.Saturate((long)native.GetValueOrDefault(stat) + (support?.GetValueOrDefault(stat) ?? 0));
+        int Caster(uint stat) => comp.Monster.Effects[stat];
+        int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + Caster(stat));
+        if (DamageStats.Prohibited(DamageType.Physical, Get)) return;
+        double duration = SkillDurationModifiers.Seconds(Own(durationStat), Caster, Own, durationKind);
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
+            + Get(Stat.AreaDamagePlusPct) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
+        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100;
+        double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
+            * Math.Max(0, multiplier) * DamageStats.SkillDotMore(DamageType.Physical, Get);
+        int variation = Own(Stat.GroundBloodArtVariation);
+        var session = ProjectilesFor(player);
+        session.PlaceDamageGround(ProjectileSession.Vector(at), radius, duration, DamageType.Physical,
+            dps, session.Runtime.Now, variation > 0 ? variation : defaultArt, linger: linger);
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
