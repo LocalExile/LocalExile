@@ -207,10 +207,14 @@ public static class ClusterJewelStats
         if (smalls <= 0) yield break;
         var entries = Entries(jewel);
         int effect = 100 + entries.Where(e => e.Stat == Stat.LocalAfflictionJewelSmallNodesHaveEffectPlusPct).Sum(e => e.Value);
+        static int PerSmall(long value, int effect) =>
+            (int)Math.Clamp(Math.Floor((double)value * effect / 100.0), int.MinValue, int.MaxValue);
+        static int Total(int perSmall, int smalls) =>
+            (int)Math.Clamp((long)perSmall * smalls, int.MinValue, int.MaxValue);
         if (Program.Items.ByHash(jewel.TypeHash) is { } type && ClusterJewels.ThemeOf(type, jewel) is { } theme
             && Program.Passives.FindById(theme.Passive) is { } passive)
             foreach (var (key, value) in passive.Stats)
-                yield return (key, (int)Math.Clamp(Math.Floor((double)value * smalls * effect / 100.0), int.MinValue, int.MaxValue));
+                yield return (key, Total(PerSmall(value, effect), smalls));
         var alsoGrant = Volatile.Read(ref _alsoGrantHook);
         foreach (var (stat, value) in entries)
         {
@@ -221,7 +225,7 @@ public static class ClusterJewelStats
                 try { granted = alsoGrant(key, value); }
                 catch (Exception ex) { Console.WriteLine($"[events] ClusterJewelStats.AlsoGrantHook failed for stat {key}: {ex.Message}"); }
             }
-            yield return (key, (int)Math.Clamp(Math.Floor((double)granted * smalls * effect / 100.0), int.MinValue, int.MaxValue));
+            yield return (key, Total(PerSmall(granted, effect), smalls));
         }
     }
 

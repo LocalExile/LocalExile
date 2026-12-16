@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Storage;
 using Row = System.Collections.Generic.IReadOnlyDictionary<string, object?>;
@@ -61,8 +62,9 @@ public static class GameDataCatalog
 
     public static void Reload(GameDataStore store)
     {
-        var uniques = LoadUniques(store);
-        var (radius, threshold) = LoadRadiusJewels(store);
+        var clientJewelLimits = LoadClientJewelLimits();
+        var uniques = LoadUniques(store, clientJewelLimits);
+        var (radius, threshold) = LoadRadiusJewels(store, clientJewelLimits);
         var (globals, specials) = LoadUniqueJewels(store);
         var timeless = LoadTimeless(store);
         var tattoos = LoadTattoos(store);
@@ -91,7 +93,7 @@ public static class GameDataCatalog
         Interlocked.Increment(ref _revision);
     }
 
-    static UniqueCatalog.Definition[] LoadUniques(GameDataStore store)
+    static UniqueCatalog.Definition[] LoadUniques(GameDataStore store, IReadOnlyDictionary<string, int> clientJewelLimits)
     {
         var mods = Children(store, "unique_item_mods", "name, base_type, implicit, ord", "name", "base_type");
         var ranges = Children(store, "unique_item_ranges", "name, base_type, ord", "name", "base_type");
@@ -104,8 +106,12 @@ public static class GameDataCatalog
         return [.. Enabled(store.LoadRows("unique_items", "name, base_type")).Select(row =>
         {
             string key = Key(row, "name", "base_type");
+            string name = Text(row, "name");
             var own = mods[key].ToLookup(mod => Bool(mod, "implicit"), mod => Text(mod, "mod"));
-            return new UniqueCatalog.Definition(Text(row, "name"), Text(row, "base_type"), [.. own[false]],
+            int jewelLimit = (int)Int(row, "jewel_limit");
+            if (jewelLimit <= 0)
+                jewelLimit = clientJewelLimits.GetValueOrDefault(UniqueCatalog.NameKey(name));
+            return new UniqueCatalog.Definition(name, Text(row, "base_type"), [.. own[false]],
                 (byte)Int(row, "item_level"), Bool(row, "corrupted"), Bool(row, "own_implicits") ? [.. own[true]] : null,
                 ranges[key].Any() ? [.. ranges[key].Select(r => new UniqueCatalog.RollRange(Text(r, "mod"), (int)Int(r, "stat"),
                     (int)Int(r, "min"), (int)Int(r, "max"), Bool(r, "implicit")))] : null,
@@ -116,7 +122,7 @@ public static class GameDataCatalog
                     IntOrNull(g, "high_level"), IntOrNull(g, "high_level_count"),
                     [.. options[Key(g, "name", "base_type", "grp")].Select(o => o.ContainsKey("weight") ? (int)Int(o, "weight") : 1)])
                     { Section = g.ContainsKey("section") ? (ModSection)(byte)Int(g, "section") : ModSection.Explicit })] : null,
-                (int)Int(row, "jewel_limit")) { EncounterItemLevelBonus = IntOrNull(row, "encounter_item_level_bonus"),
+                jewelLimit) { EncounterItemLevelBonus = IntOrNull(row, "encounter_item_level_bonus"),
                     RollCorruptedImplicit = row.ContainsKey("roll_corrupted_implicit") && Bool(row, "roll_corrupted_implicit"),
                     VisualIdentityId = identities.GetValueOrDefault(key),
                     Variants = variants[key].Any() ? [.. variants[key].Select(v => new UniqueCatalog.Variant(
@@ -126,21 +132,46 @@ public static class GameDataCatalog
         })];
     }
 
-    static (RadiusJewelCatalogue.Entry[] Radius, RadiusJewelCatalogue.Entry[] Threshold) LoadRadiusJewels(GameDataStore store)
+    /// <summary>The client's <c>UniqueJewelLimits</c> table, keyed by both the original and renamed unique name. These
+    /// limits are the base limits for every unique jewel, not only the radius catalogue's rows; the world tables only
+    /// need to override them when a definition differs.</summary>
+    static IReadOnlyDictionary<string, int> LoadClientJewelLimits()
+    {
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (!ClientTables.Has("UniqueJewelLimits") || !ClientTables.Has("Words")) return result;
+        var words = ClientTables.Table("Words");
+        foreach (var row in ClientTables.Table("UniqueJewelLimits"))
+        {
+            if (row.IntOrNull("JewelName") is not int key || row.IntOrNull("Limit") is not int limit || limit <= 0) continue;
+            if (words.Row(key) is not { } word) continue;
+            foreach (string? text in new[] { word.TextOrNull("Text"), word.TextOrNull("Text2") })
+                if (!string.IsNullOrWhiteSpace(text))
+                    result[UniqueCatalog.NameKey(text)] = limit;
+        }
+        return result;
+    }
+
+    static (RadiusJewelCatalogue.Entry[] Radius, RadiusJewelCatalogue.Entry[] Threshold) LoadRadiusJewels(GameDataStore store,
+        IReadOnlyDictionary<string, int> clientJewelLimits)
     {
         var mods = Children(store, "radius_jewel_mods", "kind, name, base, role, ord", "kind", "name", "base");
         var variants = Children(store, "radius_jewel_variants", "kind, name, base, ord", "kind", "name", "base");
         var entries = Enabled(store.LoadRows("radius_jewels", "kind, name, base")).Select(row =>
         {
+            string k = Text(row, "kind");
             string key = Key(row, "kind", "name", "base");
+            string name = Text(row, "name");
             var byRole = mods[key].ToLookup(mod => Text(mod, "role"), mod => Text(mod, "mod"));
-            return (Kind: Text(row, "kind"), Entry: new RadiusJewelCatalogue.Entry(Text(row, "name"), Text(row, "base"),
-                [.. byRole["global"]], Text(row, "conversion_mod"), (int)Int(row, "jewel_limit"), (byte)Int(row, "level"),
+            int limit = (int)Int(row, "jewel_limit");
+            if (limit <= 0)
+                limit = clientJewelLimits.GetValueOrDefault(UniqueCatalog.NameKey(name));
+            return (Kind: k, Entry: new RadiusJewelCatalogue.Entry(name, Text(row, "base"),
+                [.. byRole["global"]], Text(row, "conversion_mod"), limit, (byte)Int(row, "level"),
                 Bool(row, "corrupted"), (int)Int(row, "radius"),
                 variants[key].Any() ? [.. variants[key].Select(v => new RadiusJewelCatalogue.Variant(Text(v, "variant"),
                     Text(v, "mod_id"), IntOrNull(v, "value")))] : null,
                 byRole["extra_conversion"].Any() ? [.. byRole["extra_conversion"]] : null,
-                Bool(row, "variant_keeps_conversion_mod")));
+                Bool(row, "variant_keeps_conversion_mod")) { Kind = k });
         }).ToList();
         return ([.. entries.Where(e => e.Kind == "radius").Select(e => e.Entry)],
             [.. entries.Where(e => e.Kind == "threshold").Select(e => e.Entry)]);
