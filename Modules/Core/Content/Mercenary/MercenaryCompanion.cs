@@ -55,6 +55,7 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public readonly Dictionary<bool, SpawnedMonster> Skitterbots = [];
         public bool SkitterbotsSpawning;
+        public (int X, int Y)? ArcticTrailAt;
         public double DrainRecoveryCarry;
         public LeechRecoveryState? SoulrendLeech;
         public readonly List<CompanionTrap> ActiveTraps = [];
@@ -735,6 +736,7 @@ public sealed partial class MercenaryModule
         comp.WitheringStep = default;
         comp.BladefallSource = null;
         comp.IntimidatingExerts = 0;
+        comp.ArcticTrailAt = null;
         comp.VaalVitalityAura = null;
         comp.VaalVitalityEnds = 0;
         comp.ActiveSelfBuffs.Clear();
@@ -848,7 +850,21 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
-        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "TemporalAnomalyMercenary" or "BladefallAltMercenary" or "CGEOilGroundSlowMercenary" or "VaalVitalityMercenary"))
+        if (combatEffects.Contains(2335) && !baseKit.Any(k => k.Effect == 2335 && k.Attack.Use is { Shape: MonsterSkillShape.Self }))
+        {
+            const int arctic = 2335;
+            var own = GolemData.Skill(skills, arctic, merc.Level).Stats;
+            int index = baseKit.FindIndex(k => k.Effect == arctic);
+            var attack = new MonsterAttack((ushort)(0x4000 + (index < 0 ? baseKit.Count : index)),
+                skills.CastTimeMs(arctic) / 1000d, 55, DamagePacket.Empty)
+            {
+                Effect = arctic, Spell = true, Ranged = true,
+                Use = new(MonsterSkillShape.Self, BuffRows.Find("new_arctic_armour"), 4, own),
+            };
+            var skill = new MonsterKitSkill(arctic, attack, skills.CooldownMs(arctic, skills.MaxLevelAt(arctic, merc.Level)) / 1000d);
+            if (index < 0) baseKit.Add(skill); else baseKit[index] = skill;
+        }
+
         foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "VaalGraceMercenary" or "VaalArcticArmourMercenary" or "EnrageMercenary" or "TemporalAnomalyMercenary" or "BladefallAltMercenary" or "CGEOilGroundSlowMercenary" or "VaalVitalityMercenary"))
         {
             var (_, native, _, _) = GolemData.Skill(skills, effect, merc.Level);
@@ -1985,6 +2001,7 @@ public sealed partial class MercenaryModule
 
             // Keep NPC click coordinates synchronized with current walk position
             var here = m.Walk.Position(now);
+            if (!grace) StepCompanionArcticTrail(player, comp, here, now);
             lock (player.Npcs)
                 if (player.Npcs.TryGetValue(comp.EntityId, out var npc) && (npc.X != here.X || npc.Y != here.Y))
                     player.Npcs[comp.EntityId] = npc with { X = here.X, Y = here.Y };
@@ -2017,6 +2034,7 @@ public sealed partial class MercenaryModule
             {
                 var dest = NextToPlayer(player, LivingCollision.Size(m), comp.EntityId);
                 m.Walk = player.NewMonsterWalk(comp.EntityId, dest.X, dest.Y, m.Walk.Speed, LivingCollision.Size(m), false);
+                if (comp.ArcticTrailAt is not null) comp.ArcticTrailAt = dest;
                 m.ActionGeneration++;
                 m.LastTarget = null;
                 comp.TargetId = null;
@@ -3317,7 +3335,11 @@ public sealed partial class MercenaryModule
                     0, ProjectileRuntime.Time(now), Own(Stat.GroundOilArtVariation),
                     oilSlow: -Own(Stat.BaseMovementVelocityPlusPct));
             }
-            else ExecuteCompanionSelfSkillLocked(player, comp, effect, selfUse, now, ref allyStatRefresh);
+            else
+            {
+                ExecuteCompanionSelfSkillLocked(player, comp, effect, selfUse, now, ref allyStatRefresh);
+                if (effect == 2335) comp.ArcticTrailAt = m.Walk.Position(now);
+            }
             return false;
         }
 
@@ -5734,6 +5756,24 @@ public sealed partial class MercenaryModule
             centre.X, centre.Y, attack.SkillId, body.NextSequence(), player.MonsterOrderFlags),
             null, body.ObjectId, body, WorldId: body.ObjectId));
         ApplyWitherPulseLocked(player, body.ObjectId, centre, radius, wither, hinder, slow, Get, now);
+    }
+
+    static void StepCompanionArcticTrail(Player player, CompanionRuntime comp, (int X, int Y) at, double now)
+    {
+        if (comp.ArcticTrailAt is not { } previous || !comp.Monster.Walk.Moving(now) || Dist(previous, at) < 5
+            || NativeMonsterSkillStats(SkillsFor(player), 2335, comp.Monster.Level) is not { } own
+            || GroundKindOf("Ice", own.GetValueOrDefault(Stat.GroundIceArtVariation)) is not { } art)
+            return;
+        comp.ArcticTrailAt = at;
+        if (Dist(previous, at) > 25) return;
+        var last = previous;
+        foreach (var cell in ClientPathfinder.Line(previous, at))
+        {
+            if (Dist(last, cell) < 5 || !player.Layout.WalkableFor(cell.X, cell.Y, 0)) continue;
+            last = cell;
+            // shortcut: a two-second patch until the native Arctic Armour ground lifetime is captured.
+            PlaceSkillChillingGroundLocked(player, cell, 5, 2, own, art.Art);
+        }
     }
 
     void StartCompanionChargedDashLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
