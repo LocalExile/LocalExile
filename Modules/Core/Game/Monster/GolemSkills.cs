@@ -709,6 +709,10 @@ public static partial class Game
             int Raw(uint name) => GolemStat(raw, name);
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
+            if (effect == SpectreSpark
+                && (catalog.VariationProjectileInfo(effect) ?? NamedProjectile(catalog, "Metadata/Projectiles/Spark")) is { } spark)
+                projectile = spark with { Count = Math.Max(1, Math.Max(1, Raw(Stat.BaseNumberOfProjectiles))
+                    + Raw(Stat.NumberOfAdditionalProjectiles)) };
             if (effect == SpectreHydraForkArrow)
                 projectile = NamedProjectile(catalog, "Metadata/Projectiles/HydraSnipeArrow");
             if (effect == SpectreHydraBarrage

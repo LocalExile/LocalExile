@@ -24,6 +24,7 @@ public static partial class Game
     const int CycloneIceRadius = 4;
     const int SpectreHydraBarrage = 6040;
     const int SpectreLightningWarp = 1288;
+    const int SpectreSpark = 933;
     static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> GolemSaneRegeneration = new();
 
     static void BeginGolemSaneRegeneration(GolemState.Golem golem, double now)
@@ -1847,7 +1848,18 @@ public static partial class Game
         if (summonsOnLanding) profile = profile with { DirectDamage = false, EndArea = null };
         bool spiral = p.SpiralAngle != 0 && profile.Count > 1 && !nova;
         double flightCells = p.Lobbed ? distance : nova || spiral ? maxRange : distance;
-        var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(p.Metadata), flightCells / profile.Speed);
+        double flightSeconds = flightCells / profile.Speed;
+        if (a.Effect == SpectreSpark)
+        {
+            int Own(uint key) => GolemStat(a.Stats, key);
+            flightSeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => mods[key], Own);
+            profile = SparkFlight(profile, (ushort)g.Monster.ActionGeneration, g.Id, flightSeconds,
+                Own(Stat.SparkRandomDurationPct)) with
+            {
+                HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(.66)),
+            };
+        }
+        var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(p.Metadata), flightSeconds);
         if (a.Attack.Release?.Point is { } launch)
             presentation = (presentation ?? new ProjectilePresentation()) with { LaunchHeight = launch.HeightSteps };
         var offense = new ObjectProjectileOffense(a.Id, (s, contact) =>
