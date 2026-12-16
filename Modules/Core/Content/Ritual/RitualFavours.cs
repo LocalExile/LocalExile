@@ -6,7 +6,7 @@ using GameServer.Modding;
 namespace GameServer.Modules.Ritual;
 
 /// <summary>
-/// The Ritual Favour reward window: generates level- &amp; altar-themed reward pages, packs them into the 12×7 Manager-1
+/// The Ritual Favour reward window: generates level- &amp; altar-themed reward pages, packs them into the 12×10 Manager-1
 /// shop inventory (<see cref="RitualWire.ShopInventoryId"/>), reveals hidden slots as altars complete, handles Buy
 /// (<c>0x0283</c>), Defer (<c>0x0284</c>, persisted per account/league in <c>AccountData</c> under <c>ritual.deferred</c>
 /// and mirrored to Manager-0 row 57 <c>RitualSavedRewards1</c>), Reroll (<c>0x0168</c>), and Open (<c>0x0169</c> / Done altar click).
@@ -14,7 +14,8 @@ namespace GameServer.Modules.Ritual;
 public static class RitualFavours
 {
     public const string DeferredDataKey = "ritual.deferred";
-    const int GridWidth = 12, GridHeight = 7;
+    static int GridWidth => RitualWire.ShopSlot.Width;
+    static int GridHeight => RitualWire.ShopSlot.Height;
     static readonly JsonSerializerOptions Json = CharacterSaves.Opts;
 
     public sealed record DeferredEntry(
@@ -87,7 +88,7 @@ public static class RitualFavours
 
     // ---- Page generation & packing -------------------------------------------------------------------------------------
 
-    /// <summary>Builds a fresh page of offers (deferred due items + freshly rolled rewards), packed into the 12×7 grid
+    /// <summary>Builds a fresh page of offers (deferred due items + freshly rolled rewards), packed into the 12×10 grid
     /// with strictly ascending <see cref="Offer.ItemId"/> values for client binary search.</summary>
     public static List<Offer> GeneratePage(Player player, RitualEncounter.State state, Random rng, bool isReroll) =>
         GeneratePage(player, state, rng, isReroll, includeDeferred: true);
@@ -195,7 +196,7 @@ public static class RitualFavours
             candidates.Add((r.Item, price, price, RitualWire.FlagNormal, null, 0));
         }
 
-        // 4. Pack into the 12x7 (84-cell) grid using first-fit: deferred (2) and guaranteed (1) items take priority
+        // 4. Pack into the 12x10 (120-cell) grid using first-fit: deferred (2) and guaranteed (1) items take priority
         // so they are never squeezed out; rolled items cap large (>2-cell) footprint so 39..46 offers fit cleanly.
         var occupied = new bool[GridWidth, GridHeight];
         var placed = new List<(byte X, byte Y, byte W, byte H, Item Item, int BuyCost, int OrigCost, byte Flag, Guid? DeferredKey)>();

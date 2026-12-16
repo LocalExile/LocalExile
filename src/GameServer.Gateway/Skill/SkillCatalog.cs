@@ -353,10 +353,19 @@ public sealed class SkillCatalog
 
     /// <summary>The two independent GESSPL coefficients in permyriad. Missing metadata is identity;
     /// an explicit -10000 offset resolves to zero, not the missing-data fallback.</summary>
-    public (int Base, int Added) DamageCoefficients(int effectRow, int level)
+    public (int Base, int Added) DamageCoefficients(int effectRow, int level) =>
+        DamageCoefficients(effectRow, level, -1);
+
+    public (int Base, int Added) DamageCoefficients(int effectRow, int level, int additionalStatSet)
     {
         if (_tables is not { } t || effectRow < 0 || effectRow >= t.StatSets.Count) return (10000, 10000);
-        int row = PickLevel(t.StatSetsPerLevel, t.StatSets[effectRow], level);
+        int set = t.StatSets[effectRow];
+        if (additionalStatSet >= 0)
+        {
+            if (!_extraSets.TryGetValue(effectRow, out var sets) || additionalStatSet >= sets.Length) return (10000, 10000);
+            set = sets[additionalStatSet];
+        }
+        int row = PickLevel(t.StatSetsPerLevel, set, level);
         return row >= 0 && row < t.DamageCoefficients.Count ? t.DamageCoefficients[row] : (10000, 10000);
     }
 

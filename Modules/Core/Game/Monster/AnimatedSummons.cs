@@ -5,6 +5,172 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    [Flags]
+    enum GearPresence { None = 0, Unique = 1, Pinnacle = 2 }
+
+    sealed class AnimatedGearState
+    {
+        public GearPresence Watched, Applied;
+        public double CheckAfter;
+        public GameArea? Area;
+    }
+
+    // The item set lasts for the fighter's lifetime. Replacing an item creates a new fighter.
+    static readonly RuleTable<GolemState.Golem, AnimatedGearState> AnimatedGearStates = new();
+
+    static GearPresence AnimatedGearConditions(IEnumerable<Item> items, ModCatalog mods)
+    {
+        var watched = GearPresence.None;
+        foreach (var item in items)
+            foreach (var mod in ItemModStats.AllMods(item))
+                if (mods.ByHash(mod.Hash) is { } row)
+                    for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                        if (mod.Values[i] != 0)
+                            watched |= row.Stats[i].Id switch
+                            {
+                                Stat.LocalInfluenceModRequiresUniqueMonsterPresence => GearPresence.Unique,
+                                Stat.LocalInfluenceModRequiresCelestialBossPresence => GearPresence.Pinnacle,
+                                _ => GearPresence.None,
+                            };
+        return watched;
+    }
+
+    static GearPresence AnimatedEnemiesInRange(Player player, (int X, int Y) at, double now, GearPresence watched)
+    {
+        var present = GearPresence.None;
+        var area = player.Area;
+        if (watched == present || area.Monsters.Count == 0 || !double.IsFinite(now)) return present;
+        var candidates = nearbyRareCandidates ??= [];
+        candidates.Clear();
+        area.Grid.Near(at, PresenceRadius + GameArea.WalkSlack, candidates);
+        foreach (var id in candidates)
+        {
+            if (!area.Monsters.TryGetValue(id.Value, out var enemy) || !enemy.Hostile || enemy.Dead || enemy.Life == 0
+                || Dist(at, enemy.Walk.Position(now)) > PresenceRadius) continue;
+            if (enemy.Rarity == MonsterRarity.Unique) present |= GearPresence.Unique;
+            if ((watched & GearPresence.Pinnacle) != 0 && BossMods.Has(enemy.Variety, BossMods.PinnacleAtlasBoss))
+                present |= GearPresence.Pinnacle;
+            if ((present & watched) == watched) break;
+        }
+        return present & watched;
+    }
+
+    static GearPresence PresenceOfAnimatedGear(Player player, (int X, int Y) at, double now,
+        GearPresence watched, bool areaLocked)
+    {
+        if (areaLocked) return AnimatedEnemiesInRange(player, at, now, watched);
+        using (ProjectileMutation(player, advance: false))
+            return AnimatedEnemiesInRange(player, at, now, watched);
+    }
+
+    static IReadOnlyDictionary<uint, int> GuardianItemStats(GolemState.Golem fighter, ItemCatalog catalog,
+        Dictionary<string, bool>? presence)
+    {
+        // Count only the guardian's own items. GolemSkills handles the empty off hand separately,
+        // including weapons that occupy both slots.
+        var equipment = fighter.Equipment.Select(pair =>
+            (Row: pair.Key, Item: new InventoryItem(pair.Key, 0, 0, pair.Value))).ToArray();
+        var counts = EquipmentConditionValues(equipment, catalog);
+        var flags = QualifiedEquipmentItemFlags(presence ?? new(), equipment, catalog);
+        var profile = WeaponProfileFrom(row => fighter.Equipment.TryGetValue(row, out var item)
+            ? [new InventoryItem(row, 0, 0, item)] : [], static _ => false, catalog, activeSet: true, static () => false);
+        var stats = ItemModStats.Sum(fighter.Equipment.Values, catalog.Mods,
+            subject: new(DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
+                OneHanded: profile.OneHand, Axe: profile.Axe, Flags: flags,
+                Value: key => counts.TryGetValue(key, out int value) ? value : null,
+                NamedConditions: NamedItemConditionSuffixes, InfluencedEquipment: fighter.Equipment.Values),
+            statExists: Stats.Has);
+        if (counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
+            stats.Remove(Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems);
+        ItemStatAliases.Apply(stats);
+        return stats;
+    }
+
+    // WornItemSum caches by equipment identity. A conditional roll also depends on the wearer's location.
+    static void RefreshAnimatedGear(Player player, GolemState.Golem fighter, (int X, int Y) at, double now, bool areaLocked)
+    {
+        AnimatedGearState? state = null;
+        GearPresence? nearby = null;
+        if (fighter.Definition.Kind is "AnimatedGuardian" or "Clone")
+        {
+            if (AnimatedGearStates.TryGetValue(fighter, out state))
+            {
+                if (state.Watched == GearPresence.None) return;
+                if (ReferenceEquals(state.Area, player.Area) && double.IsFinite(now) && now < state.CheckAfter) return;
+                state.Area = player.Area;
+                state.CheckAfter = double.IsFinite(now) ? now + 0.25 : 0;
+                nearby = PresenceOfAnimatedGear(player, at, now, state.Watched, areaLocked);
+                if (state.Applied == nearby) return;
+            }
+            else state = AnimatedGearStates.GetOrCreateValue(fighter);
+        }
+
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
+        var catalog = ItemsFor(player);
+        bool inheritGloves = fighter.Definition.Kind == "Clone"
+            && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
+            && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
+            && PlainItemSum(quiver, catalog.Mods).GetValueOrDefault(Stat.BlinkAndMirrorArrowClonesInheritGloves) != 0;
+        IEnumerable<Item> items = fighter.Definition.Kind == "Clone"
+            ? WithQuiverModifierEffect([.. fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+                || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)], catalog, new Dictionary<uint, int>())
+            : fighter.Equipment.Values;
+        if (state is not null && state.Watched == GearPresence.None)
+            state.Watched = AnimatedGearConditions(items, catalog.Mods);
+        Dictionary<string, bool>? flags = null;
+        if (state is not null && state.Watched != GearPresence.None)
+        {
+            state.Area = player.Area;
+            state.Applied = nearby ?? PresenceOfAnimatedGear(player, at, now, state.Watched, areaLocked);
+            state.CheckAfter = double.IsFinite(now) ? now + 0.25 : 0;
+            flags = new Dictionary<string, bool>
+            {
+                [StatConditions.UniqueEnemyInPresence] = (state.Applied & GearPresence.Unique) != 0,
+                [StatConditions.CelestialBossInPresence] = (state.Applied & GearPresence.Pinnacle) != 0,
+            };
+        }
+        if (fighter.Definition.Kind == "AnimatedGuardian")
+            fighter.Gear = new(GuardianItemStats(fighter, catalog, flags));
+        else if (flags is not null)
+            fighter.Gear = new(ItemModStats.Sum(items, catalog.Mods, subject: new(Flags: flags)));
+        else
+            fighter.Gear = new(WornItemSum(player, items));
+        if (fighter.Definition.Kind == "AnimatedGuardian" || inheritGloves)
+        {
+            foreach (var (slot, defenceItem) in fighter.Equipment)
+            {
+                if (inheritGloves && slot != PlayerInventories.Gloves) continue;
+                if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
+                    or PlayerInventories.Boots or PlayerInventories.Offhand1)
+                    || catalog.ByHash(defenceItem.TypeHash) is not { } type) continue;
+                if (slot == PlayerInventories.Offhand1 && type.Class == "Shield")
+                    AddDefence(Stat.MonsterBaseBlockPct, ItemModStats.ShieldBlock(catalog, defenceItem, type));
+                if (catalog.Defences(type) is not { } defences) continue;
+                var (armour, evasion, shield) = ItemDefences.Calculate(defenceItem, defences, catalog.Mods);
+                AddDefence(Stat.BasePhysicalDamageReductionRating, armour);
+                AddDefence(Stat.BaseEvasionRating, evasion);
+                AddDefence(Stat.BaseMaximumEnergyShield, shield);
+            }
+            int conditionalShield = GolemStat(fighter.Gear, Stat.MaximumEnergyShieldPlusIfNoDefenceModifiersOnEquipmentExceptBodyArmour);
+            if (fighter.Definition.Kind == "AnimatedGuardian" && conditionalShield > 0 && !fighter.Equipment.Any(slot => slot.Key != PlayerInventories.BodyArmour
+                && HasDefenceModifier(slot.Value)))
+                AddDefence(Stat.BaseMaximumEnergyShield, conditionalShield);
+
+            bool HasDefenceModifier(Item item)
+            {
+                foreach (var mod in ItemModStats.AllMods(item))
+                    if (catalog.Mods.ByHash(mod.Hash) is { } row && row.Tags.Contains("defences")) return true;
+                return false;
+            }
+
+            void AddDefence(uint stat, int value)
+            {
+                if (value > 0)
+                    fighter.Gear[stat] = ActorScale.Saturate((long)fighter.Gear.GetValueOrDefault(stat) + value);
+            }
+        }
+    }
+
     static (byte Slot, byte X, byte Y)[] AnimatedGuardianPanelSlots = [];
 
     static void LoadAnimatedGuardianPanelSlots() =>

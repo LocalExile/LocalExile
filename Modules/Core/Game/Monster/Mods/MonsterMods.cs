@@ -178,15 +178,18 @@ public static partial class Game
 
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
-        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false)
+        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false,
+        MonsterModEffects? hitEffects = null, double criticalMore = 1)
     {
-        var e = m.Effects;
+        var e = hitEffects ?? m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
         int basePermyriad = baseCritPermyriad >= 0 ? baseCritPermyriad : MonsterBaseCritChancePermyriad;
         int fullLifeCrit = playerMaxLife > 0 && playerLife >= playerMaxLife
             ? e[Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct] : 0;
         int baseCrit = e.CriticalChanceWith(basePermyriad,
             ActorScale.Saturate((long)increasedCriticalAgainstTarget + fullLifeCrit));
+        if (criticalMore != 1 && e[Stat.AlwaysCrit] <= 0)
+            baseCrit = (int)Math.Clamp(Math.Round(baseCrit * criticalMore), 0, 10_000);
         int chance = ActorScale.Saturate((long)baseCrit + additionalCritical);
         if (m.CoveredInFrostUntil > now)
             chance = ActorScale.Saturate(chance * (100L + CoveredInFrostCriticalPct) / 100);
@@ -548,7 +551,7 @@ public static partial class Game
         DamageType.Fire => (double)effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
         DamageType.Cold => (double)effects[Stat.ColdDamageTakenPlusPct]
             + (m.CoveredInFrostUntil > now ? CoveredInFrostColdTakenPct : 0),
-        DamageType.Lightning => effects[Stat.LightningDamageTakenPlusPct],
+        DamageType.Lightning => (double)effects[Stat.LightningDamageTakenPlusPct] + ChillingAreaLightningTaken(m, now),
         _ => 0,
     };
 
@@ -865,7 +868,7 @@ public static partial class Game
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
             DamageType.Fire => (double)m.Effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
             DamageType.Cold => ElementalHitTakenPercent(m.Effects, m, DamageType.Cold, now) + m.Ailments.ColdDamageTakenFromChillPct(now),
-            DamageType.Lightning => m.Effects[Stat.LightningDamageTakenPlusPct],
+            DamageType.Lightning => ElementalHitTakenPercent(m.Effects, m, DamageType.Lightning, now),
             DamageType.Chaos => m.Effects[Stat.ChaosDamageTakenOverTimePlusPct],
             _ => 0,
         };

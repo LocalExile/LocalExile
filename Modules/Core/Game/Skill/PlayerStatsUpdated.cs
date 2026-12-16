@@ -42,6 +42,8 @@ public static partial class Game
         ConfigureSoulEater(player, stats);
         ObserveWardBreak(player, stats);
         ReconcileRampageSource(player, stats);
+        KeepChillingAreaLightning(player, player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !InTown(player)
+            ? Get(Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct) : 0);
         if (player.RageRetired || player.PlayerLife == 0) player.Rage.Clear();
         if (player.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(player, state))
         {

@@ -1018,10 +1018,12 @@ public static partial class Game
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
                 stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
-            // The next bow attack's arrows (The Gluttonous Tide): the client draws its volley from this record. A totem, a
-            // trap, a mine and a triggered skill do not fire them.
-            if (BowArrowsFor(player, effect) is int bowArrows and > 0 && own.GetValueOrDefault(Stat.SkillCanFireArrows) != 0
-                && own.GetValueOrDefault(Stat.IsTotem) == 0 && PlacedKind(supported) == default && TriggerOnlyReason(player, supported) is null)
+            // The next bow attack's arrows (The Gluttonous Tide, Spinehail): the client draws its volley from this record. A totem,
+            // a trap and a mine do not fire them, a triggered skill only those of a sacrificed minion.
+            if (own.GetValueOrDefault(Stat.SkillCanFireArrows) != 0
+                && own.GetValueOrDefault(Stat.IsTotem) == 0 && PlacedKind(supported) == default
+                && MinionArrowsFor(player, effect) + (BowArrowsFor(player, effect) is int waiting and > 0
+                    && TriggerOnlyReason(player, supported) is null ? waiting : 0) is int bowArrows and > 0)
                 stats[Stat.NumberOfAdditionalArrows] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows) + bowArrows);
             ApplyProjectilePanelStats(effect, stats, playerStats.GetValueOrDefault(Stat.MainHandWeaponType));
             // These native actions read the derived fall speed directly from the network skill record.

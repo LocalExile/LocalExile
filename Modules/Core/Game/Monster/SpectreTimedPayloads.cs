@@ -8,6 +8,112 @@ public static partial class Game
     const int AstralProjectileCast = 12736, AstralProjectileImpact = 12737,
         AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744,
         DruidicFlaskCast = 3872, DruidicFlaskImpact = 7498;
+    const int SpectreDelayedBlast = 2731, SpectreFrostBomb = 5362, SpectreSolarCannon = 8467;
+    public sealed partial class ProjectileSession
+    {
+        const string SolarCannonArt = "Metadata/Effects/Spells/monsters_effects/act8/Special_Beam_Cannon/fire/";
+        const double SolarBeamContact = .598517;
+
+        internal void MarkSpectreSolarCannon(GolemState.Action action, double windup)
+        {
+            var at = action.Aim;
+            Effect(at.X, at.Y, SolarCannonArt + "marker.ao", ProjectileRuntime.Time(windup + SolarBeamContact),
+                action.Ability.Radius);
+        }
+
+        internal void ReleaseSpectreSolarCannon(GolemState.Golem spectre, GolemState.Action action, double now)
+        {
+            var at = action.Aim;
+            bool Current() => SpectreStrikeCurrent(spectre) && spectre.Monster.ActionGeneration == action.Generation;
+            Runtime.Schedule(Math.Max(Runtime.Now, ProjectileRuntime.Time(now)), () =>
+            {
+                if (!Current()) return;
+                Effect(at.X, at.Y, SolarCannonArt + "fire_beam.ao", ProjectileRuntime.Time(1), action.Ability.Radius);
+                Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(SolarBeamContact), () =>
+                {
+                    if (!SpectreStrikeCurrent(spectre)) return;
+                    Effect(at.X, at.Y, SolarCannonArt + "firebeamnova.ao", ProjectileRuntime.Time(.75), action.Ability.Radius);
+                    HitSpectreStrike(spectre, action.Ability, at);
+                });
+            });
+        }
+
+        internal void ReleaseTentacleSnipe(GolemState.Golem fighter, GolemState.Action action, double now)
+        {
+            if (fighter.Monster.Variety is not { } variety
+                || SkillsFor(Player).MonsterContactPool(variety.Id, "Snipe")?.FirstOrDefault() is not { LengthMs: > 0 } clip
+                || NamedProjectile(SkillsFor(Player), "Metadata/Projectiles/FemaleDemonRangedGeometryProjectile") is not { } shot)
+                return;
+            bool ahead = action.Ability.Effect == TentacleSnipeAhead;
+            var events = MonsterCombos.DedupeEvents(clip.Events).Where(e => e.Name is "proj_left" or "proj_right").ToArray();
+            if (events.Length == 0) return;
+            var first = events.Min(e => e.Ms);
+            double remainder = Math.Max(0, fighter.Monster.BusyUntil - now);
+            foreach (var tick in events)
+            {
+                bool left = tick.Name == "proj_left";
+                int effect = (ahead ? 1842 : 1840) + (left ? 0 : 1);
+                double delay = remainder * Math.Max(0, tick.Ms - first) / Math.Max(1, clip.LengthMs - first);
+                Runtime.Schedule(Math.Max(Runtime.Now, ProjectileRuntime.Time(now + delay)), () =>
+                {
+                    if (!SpectreStrikeCurrent(fighter) || fighter.Monster.ActionGeneration != action.Generation
+                        || fighter.Abilities.FirstOrDefault(a => a.Effect == effect) is not { } payload) return;
+                    double at = ProjectileWorldTime(Player);
+                    if (MonsterActionFactor(fighter.Monster, at) <= 0) return;
+                    var from = fighter.Monster.Walk.Position(at);
+                    var aim = action.Victim is { Dead: false } victim ? victim.Walk.Position(at) : action.Aim;
+                    double facing = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+                    var origin = MonsterCombos.ComputeEventOrigin(from, tick.Point, facing);
+                    // GeometryProjectiles[19/20] rotate the forward version by opposite 20-degree offsets.
+                    double angle = facing + (ahead ? (left ? 20 : -20) * Math.PI / 180 : 0);
+                    var destination = (origin.X + (int)Math.Round(40 * Math.Cos(angle)),
+                        origin.Y + (int)Math.Round(40 * Math.Sin(angle)));
+                    GolemLaunch(Player, fighter, payload with { Projectile = shot }, destination, at, releaseFrom: origin);
+                });
+            }
+        }
+
+        internal void ReleaseSpectreThicketSlam(GolemState.Golem fighter, GolemState.Action action, double now)
+        {
+            var ability = action.Ability;
+            var origin = fighter.Monster.Walk.Position(now);
+            var direction = GroundSlamWave.Direction(origin, action.Aim);
+            int Get(uint key) => GolemStat(ability.Stats, key);
+            double reach = GroundSlamWave.Length((int)Math.Round(ability.Radius), Get(Stat.ActiveSkillBaseRadiusPlus));
+            double angle = GroundSlamWave.HalfAngle(Get);
+            int bonus = Get(Stat.GroundslamDamageToCloseTargetsPlusPctFinal);
+            if (reach <= 0) return;
+            long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
+            double last = -1;
+            var attempted = new HashSet<uint>();
+            Advance(start);
+
+            void Advance(long time) => Runtime.Schedule(time, () =>
+            {
+                if (!SpectreStrikeCurrent(fighter)) return;
+                var at = ProjectileWorldTime(Player);
+                double front = Math.Min(reach, (Runtime.Now - start) / (double)ProjectileRuntime.QuantaPerSecond
+                    * GroundSlamWave.CellsPerSecond);
+                bool hit = false;
+                foreach (var (id, target) in Player.Area.MonstersNear(origin, front).ToArray())
+                {
+                    var cell = target.Walk.Position(at);
+                    double distance = Dist(origin, cell);
+                    if (!target.Hostile || target.Dead || distance <= last
+                        || !GroundSlamWave.Covers(direction, origin, cell, angle, front)
+                        || TraceTerrain(Vector(origin), Vector(cell)) is not null || !attempted.Add(id)) continue;
+                    hit |= ResolveGolemHitLocked(Player, fighter, ability, id, target, at,
+                        GroundSlamWave.CloseHitMultiplier(distance, reach, bonus), false);
+                }
+                if (hit) Enqueue(() => PublishMinionOutcomes(Player));
+                last = front;
+                if (front < reach) Advance(Runtime.Now + ProjectileRuntime.Time(.025));
+            });
+        }
+
+
+    }
+
     const int AstralMineMax = 3, NavalGeyserCount = 5;
     const double NavalGeyserContactInterval = .15, NavalGeyserArm = 1;
     const string CannibalGeyserArt = "Metadata/Effects/Spells/corpse_eruption/CorpseEruptionGroundFX.ao";
@@ -81,8 +187,18 @@ public static partial class Game
                 GolemLaunch(player, spectre, MinionEchoImpact(spectre, action, impact with { Projectile = flight }), action.Aim, now);
             return true;
         }
+        if (effect == SpectreSolarCannon)
+        {
+            ProjectilesFor(player).ReleaseSpectreSolarCannon(spectre, action, now);
+            return true;
+        }
+        if (effect == SpectreFrostBomb)
+        {
+            ProjectilesFor(player).ReleaseSpectreFrostBomb(spectre, action.Ability, action.Aim);
+            return true;
+        }
         bool stormCall = effect is 3062 or 3063;
-        if (!stormCall && effect is not (AstralMineCast or PustuleCast or NavalGeyserCast or CannibalCremation)) return false;
+        if (!stormCall && effect is not (AstralMineCast or PustuleCast or NavalGeyserCast or CannibalCremation or SpectreDelayedBlast)) return false;
         if (!GolemCurrent(player, spectre)) return true;
         var markers = SpectreTimedPayloads.GetOrCreateValue(spectre);
         int group = ++markers.Group;
@@ -141,6 +257,11 @@ public static partial class Game
         if (effect == PustuleCast)
         {
             Place(at, PustuleImpact, PustuleGrowth, PustuleMarker);
+            return true;
+        }
+        if (effect == SpectreDelayedBlast && BossKits.DelayedBlastStrike is { MarkerArt: { } art } strike)
+        {
+            Place(at, effect, strike.Seconds, art);
             return true;
         }
         var origin = spectre.Monster.Walk.Position(now);

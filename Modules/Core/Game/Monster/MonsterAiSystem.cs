@@ -294,7 +294,7 @@ public static partial class Game
                         MonsterGroundHinder(area, monster, now), StepMonsterGraspingVinesLocked(area, entity.Value, monster, now),
                         MonsterOnLowLife(monster) && after[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0,
                         after.MovementPct != monster.Mods.Effects.MovementPct,
-                        tarSlow: BlockTarSlowPct(area, monster, now));
+                        tarSlow: Math.Max(BlockTarSlowPct(area, monster, now), ProjectileSession.TarGroundSlow(area, monster, now)));
                 }
                 if (frames?.View is { } swingView && monster.Attack is not null)
                     SendAttackerSlows(swingView, entity.Value);

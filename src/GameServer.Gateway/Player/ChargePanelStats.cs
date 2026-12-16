@@ -55,6 +55,7 @@ public static class ChargePanelStats
     /// <summary>Only the native maximum-equals flags, after the caller has completed the standard maxima and applied
     /// their explicit replacements. Pinned PoB CalcPerform mirrors Endurance/Frenzy/Power into Brutal/Affliction/
     /// Absorption respectively, or zero without the flag. Always emit zero to clear a removed source's native gates.
+    /// The Brine Charge maximum is the Endurance one for a character that can gain or still holds them.
     /// No direct special maximum, minimum conversion, gain-instead flag or current charge state is inferred.</summary>
     public static List<(uint Stat, int Value)> MirroredMaximums(Func<uint, int> completed)
     {
@@ -63,6 +64,8 @@ public static class ChargePanelStats
             (Stat.VirtualMaximumBrutalCharges, Mirror(Stat.MaximumBrutalChargesIsEqualToMaximumEnduranceCharges, "endurance")),
             (Stat.VirtualMaximumAfflictionCharges, Mirror(Stat.MaximumAfflictionChargesIsEqualToMaximumFrenzyCharges, "frenzy")),
             (Stat.VirtualMaximumAbsorptionCharges, Mirror(Stat.MaximumAbsorptionChargesIsEqualToMaximumPowerCharges, "power")),
+            (Stat.VirtualMaximumBrineCharges, completed(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) > 0
+                || completed(Stat.CurrentBrineCharges) > 0 ? Math.Max(0, completed(Stat.VirtualMaximumEnduranceCharges)) : 0),
         ];
         int Mirror(uint flag, string standard)
         {

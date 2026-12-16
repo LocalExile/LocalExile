@@ -15,9 +15,17 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Verify hired mercenary bonuses as a boss enters and leaves range while the owner stays outside.
+  Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
 - Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
 
+- Check guardian hits and life recovery as charges reach their cap and expire in a party.
+  Compare a hired mercenary with the same charge bonuses before and after changing equipment.
+
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
+
+- Move a guardian and a Mirror Arrow clone across a boss's presence boundary with the owner outside range.
+  Compare a hireling's reflected ring bonuses after swapping hands and changing areas.
 
 - Check Rampage and Fortification across party area transfers. Compare each player's private quest objects
   when another party member disconnects and rejoins during a timed buff.
@@ -112,7 +120,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
     The charge gains, triggers, per-charge targets and charge types [11](../docs/protocol/11-skills.md) §15 lists as
-    not modelled (Divine, Brine, Crab and Celestial Charges, and stealing).
+    not modelled (Divine, Crab and Celestial Charges, and stealing).
   - Deferred (owner's decision, 2026-10-29): Spirit and Siphoning Charges. Their only 3.29 player sources are unique
     mods (`maximum_spirit_charges_per_abyss_jewel_equipped`,
     `maximum_siphoning_charges_per_elder_or_shaper_item_equipped`), so they need unique definitions beyond
@@ -124,8 +132,10 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     duration/application and stacking. Left/right ring operators are slot-local: do not sum them globally.
   - Defences: official fractional/group arithmetic, the remaining prohibitions and conversions, all-source immediate
     Life publication, other Shaper's Touch effects, Ward and the conditional/more pool operators.
+  - Compare hired mercenary attacks with a socketed Abyss jewel before and after a weapon swap. Follow a
+    projectile that hits a different enemy and compare mark ownership, damage and suppression in party play.
   - Check mercenary hit mitigation and regeneration through shield swaps, linked defences and area changes.
-  - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
+  - Attributes: check signed equipment cycles, conversions and mercenary gates after swapping attribute gear.
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,
