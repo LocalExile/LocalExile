@@ -150,13 +150,17 @@ public static partial class Game
     public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1) =>
         GrantMonsterChargeLocked(area, id, m, type, now, count, allowFriendly: false);
 
-    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count, bool allowFriendly)
+    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count, bool allowFriendly) =>
+        GrantMonsterChargeCore(area, id, m, type, now, Random.Shared, count, allowFriendly);
+
+    static void GrantMonsterChargeCore(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now,
+        Random random, int count = 1, bool allowFriendly = false)
     {
         if (count <= 0 || m.Dead || m.Life == 0 || (!allowFriendly && !m.Hostile)) return;
         if (m.Hostile && NearbyEnemyBlocksChargeGain(area, m.Walk.Position(now), now)) return;
         var state = GetOrCreateChargeState(m);
         ReconcileMonsterCharges(m, state, now);
-        int granted = AddMonsterCharges(m, state, type, count, now);
+        int granted = AddMonsterCharges(m, state, type, count, now, random);
         SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: granted > 0 ? type : null);
         if (granted > 0) ShareNearbyActorCharge(area, m.Walk.Position(now), type, granted, now);
     }
@@ -167,7 +171,7 @@ public static partial class Game
 
     // Hit, skill and periodic grants use the same restrictions and expiry. Per-frenzy duration uses
     // the post-gain count, including a refresh at the cap. A rejected grant cannot refresh or share.
-    static int AddMonsterCharges(SpawnedMonster m, MonsterChargeState state, ChargeType type, int count, double now)
+    static int AddMonsterCharges(SpawnedMonster m, MonsterChargeState state, ChargeType type, int count, double now, Random? random = null)
     {
         var effects = m.Effects;
         int Get(uint key) => effects[key];
@@ -182,6 +186,11 @@ public static partial class Game
             _ => state.Power,
         };
         if (!m.Hostile) held = Math.Max(held, CompanionMinimum(effects.Stats, type, maximum));
+        // Resolve the roll once for direct grants, pulses and companion triggers, before
+        // calculating frenzy duration or testing the transition to maximum.
+        if ((long)held + count < maximum && Get(ChargeGains.ToMaximumStat(type)) is > 0 and var chance
+            && ChargeGains.Rolls(chance, random ?? Random.Shared))
+            count = maximum - held;
         int next = (int)Math.Min(maximum, (long)held + count);
         int duration = Charges.LimitsOf(type, Get, next, maximum).DurationMs;
         if (duration <= 0) return 0;
@@ -214,7 +223,7 @@ public static partial class Game
                 if (Get(Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges) != 0)
                     m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, static _ => 0, Get);
                 if (Get(Stat.GainFrenzyChargeOnReachingMaximumPowerCharges) != 0)
-                    AddMonsterCharges(m, state, ChargeType.Frenzy, 1, now);
+                    AddMonsterCharges(m, state, ChargeType.Frenzy, 1, now, random);
             }
             else if (type == ChargeType.Endurance && Get(Stat.LoseAllEnduranceChargesWhenReachingMaximum) != 0)
             {
@@ -279,7 +288,7 @@ public static partial class Game
         }
 
         if (spell && e[Stat.GainXPowerChargesOnCastingASpell] is int spellPower and > 0)
-            GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Power, now, spellPower);
+            GrantMonsterChargeCore(player.Area, id, m, ChargeType.Power, now, random, spellPower);
 
         if (!blocked && !protectedCharges && e[Stat.RemoveChargesOnHitPct] is int removePct and > 0
             && RandomRolls.Chance(removePct, 100, random))
@@ -310,26 +319,26 @@ public static partial class Game
         if (spell && monster.Effects[Stat.GainArcaneSurgeOnSpellHitByYouOrYourTotems] > 0)
             GrantEnemyBuff(area, id, monster, ArcaneSurgeBuffRow, ArcaneSurgeDurationMs / 1000d);
         if (RandomRolls.Chance(monster.Effects[Stat.AddEnduranceChargeOnSkillHitPct], 100, random))
-            GrantEnduranceOnSkillHitLocked(area, id, monster, now);
+            GrantEnduranceOnSkillHitLocked(area, id, monster, now, random);
 
         if (ItemEffectRules.Enabled)
         {
             foreach (var (stat, type) in ItemEffectRules.For(area.League).MonsterHitCharges)
                 if (stat != Stat.AddEnduranceChargeOnSkillHitPct && RandomRolls.Chance(monster.Effects[stat], 100, random))
-                    GrantMonsterChargeLocked(area, id, monster, type, now);
+                    GrantMonsterChargeCore(area, id, monster, type, now, random);
             return;
         }
         if (monster.Effects[Stat.AddFrenzyChargeOnSkillHitPct] is > 0 and var frenzy
             && RandomRolls.Chance(frenzy, 100, random))
-            GrantMonsterChargeLocked(area, id, monster, ChargeType.Frenzy, now);
+            GrantMonsterChargeCore(area, id, monster, ChargeType.Frenzy, now, random);
         if (monster.Effects[Stat.AddPowerChargeOnSkillHitPct] is > 0 and var power
             && RandomRolls.Chance(power, 100, random))
-            GrantMonsterChargeLocked(area, id, monster, ChargeType.Power, now);
+            GrantMonsterChargeCore(area, id, monster, ChargeType.Power, now, random);
     }
 
-    static void GrantEnduranceOnSkillHitLocked(GameArea area, uint id, SpawnedMonster source, double now)
+    static void GrantEnduranceOnSkillHitLocked(GameArea area, uint id, SpawnedMonster source, double now, Random random)
     {
-        GrantMonsterChargeLocked(area, id, source, ChargeType.Endurance, now);
+        GrantMonsterChargeCore(area, id, source, ChargeType.Endurance, now, random);
         if (source.Effects[Stat.MonsterShareChargesWithPack] == 0) return;
 
         // The arena trio is placed as distinct boss objects outside ordinary monster packs.
@@ -341,7 +350,7 @@ public static partial class Game
             bool samePack = gladiator
                 ? ally.Variety is { } member && DaressoKaomEncounters.GladiatorTrio.Contains(member.Id)
                 : ally.PackId == source.PackId;
-            if (samePack) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Endurance, now);
+            if (samePack) GrantMonsterChargeCore(area, allyId, ally, ChargeType.Endurance, now, random);
         }
     }
 
@@ -351,12 +360,12 @@ public static partial class Game
         {
             foreach (var (stat, type) in ItemEffectRules.For(player).MonsterWhenHitCharges)
                 if (RandomRolls.Chance(monster.Effects[stat], 100, AreaRng(player)))
-                    GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, type, now);
+                    GrantMonsterChargeCore(player.Area, monster.ObjectId, monster, type, now, AreaRng(player));
             return;
         }
         if (monster.Effects[Stat.ChanceToGainEnduranceChargeWhenHitPct] is > 0 and var chance
             && RandomRolls.Chance(chance, 100, AreaRng(player)))
-            GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now);
+            GrantMonsterChargeCore(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now, AreaRng(player));
     }
 
     static void GainFrenzyFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)
@@ -515,7 +524,7 @@ public static partial class Game
             {
                 state.LastEnduranceTickAt = now;
                 int gain = m.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently];
-                if (AddMonsterCharges(m, state, ChargeType.Endurance, gain, now) > 0)
+                if (AddMonsterCharges(m, state, ChargeType.Endurance, gain, now, rng) > 0)
                     refreshed = ChargeType.Endurance;
             }
 
@@ -535,7 +544,7 @@ public static partial class Game
                     var at = ally.Walk.Position(now);
                     double dx = at.X - origin.X, dy = at.Y - origin.Y;
                     if (dx * dx + dy * dy <= r2)
-                        GrantMonsterChargeLocked(area, allyId, ally, pulseType, now);
+                        GrantMonsterChargeCore(area, allyId, ally, pulseType, now, rng);
                 }
             }
 
@@ -550,9 +559,9 @@ public static partial class Game
                     int frenzyGain = m.Effects[Stat.MapMonstersGainXFrenzyChargesEvery20Seconds];
                     int enduranceGain = m.Effects[Stat.MapMonstersGainXEnduranceChargesEvery20Seconds];
                     int powerGain = m.Effects[Stat.MapMonstersGainXPowerChargesEvery20Seconds];
-                    if (frenzyGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Frenzy, now, frenzyGain);
-                    if (enduranceGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Endurance, now, enduranceGain);
-                    if (powerGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Power, now, powerGain);
+                    if (frenzyGain > 0) GrantMonsterChargeCore(area, id, m, ChargeType.Frenzy, now, rng, frenzyGain);
+                    if (enduranceGain > 0) GrantMonsterChargeCore(area, id, m, ChargeType.Endurance, now, rng, enduranceGain);
+                    if (powerGain > 0) GrantMonsterChargeCore(area, id, m, ChargeType.Power, now, rng, powerGain);
                 }
             }
 

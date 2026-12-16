@@ -85,9 +85,8 @@ public static partial class Game
                         gain.Count == ChargeGains.Gain.All ? 0 : -gain.Count);
                 else if (!ChargeTriggers.CannotGain(gain.Type, Get))
                 {
-                    bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Get(ChargeGains.ToMaximumStat(gain.Type)), random);
-                    GrantMonsterChargeLocked(player.Area, id, body, gain.Type, now,
-                        toMaximum ? MonsterChargeMaximum(body, gain.Type) : gain.Count, allowFriendly: true);
+                    GrantMonsterChargeCore(player.Area, id, body, gain.Type, now, random,
+                        gain.ToMaximum ? MonsterChargeMaximum(body, gain.Type) : gain.Count, allowFriendly: true);
                 }
             }
         }
