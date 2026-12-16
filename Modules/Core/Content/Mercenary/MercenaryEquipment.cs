@@ -870,23 +870,51 @@ public static class MercenaryEquipment
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
-        int Held(ChargeType type) => type switch
+        int Maximum(ChargeType type) => MonsterChargeLimit(stats, type);
+        int Held(ChargeType type) => Math.Min(Maximum(type), type switch
         {
             ChargeType.Endurance => charges.Endurance,
             ChargeType.Frenzy => charges.Frenzy,
             ChargeType.Power => charges.Power,
             _ => 0,
+        });
+        bool CountsAsMax(ChargeType type) => ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key));
+        int Effective(ChargeType type) => MonsterEffectiveCharges(stats, charges, type);
+        static uint MapMercenaryChargeTarget(uint stat) => stat switch
+        {
+            Stat.AdditionalBlockPct => Stat.MonsterBaseBlockPct,
+            Stat.AdditionalSpellBlockPct => Stat.BaseSpellBlockPct,
+            _ => stat,
         };
-        int Maximum(ChargeType type) => MonsterChargeLimit(stats, type);
-        bool watchCharges = ApplyMaximumChargeGear(stats, stats, Held, Maximum, guardian: false);
+        bool watchCharges = ApplyMaximumChargeGear(stats, stats, Held, Maximum, guardian: false,
+            countsAsMaximum: CountsAsMax, mapTarget: MapMercenaryChargeTarget);
         if (ChargeEffects.HasAny(stats, ChargeScaling.RuleStats))
         {
             watchCharges = true;
-            // EvaluateCompanionOffence checks the no-frenzy damage bonus at attack time.
-            int Source(uint key) => key == Stat.DamageWhileNoFrenzyChargesPlusPct ? 0 : stats.GetValueOrDefault(key);
+            // EvaluateCompanionOffence checks no-frenzy damage at attack time and Luminary.CompanionHitResistance
+            // checks no-endurance max resistance at hit time; expanding either here would double-count in combat.
+            int Source(uint key) => key is Stat.DamageWhileNoFrenzyChargesPlusPct
+                or Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges ? 0 : stats.GetValueOrDefault(key);
             foreach (var (key, bonus) in ChargeEffects.Expand(Source, Held, static _ => false,
-                ChargeScaling.Rules, maximum: Maximum, includePhysicalReduction: false))
-                stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + bonus);
+                ChargeScaling.Rules, maximum: Maximum, includePhysicalReduction: false, countsAsMax: CountsAsMax))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
+        }
+        if (HasItemChargeEffects(stats))
+        {
+            watchCharges = true;
+            foreach (var (key, bonus) in ItemChargeDefences.Expand(key => stats.GetValueOrDefault(key), Effective, static _ => false))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
+            foreach (var (key, bonus) in ItemChargeDamage.Expand(key => stats.GetValueOrDefault(key), Effective, static _ => false))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
         }
         ApplyEquippedAttributes(stats, mercLevel, conditions);
 
@@ -1022,7 +1050,9 @@ public static class MercenaryEquipment
             * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0)));
 
         int allEle = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct);
-        int maxAll = stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct); // chaos too (Resistance shrine)
+        int maxAll = stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct)
+            + (Effective(ChargeType.Endurance) == 0
+                ? stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges) : 0); // chaos too (Resistance shrine)
         int maxAllEle = maxAll + stats.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct);
         int baseFireRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Fire).Value;
         int baseColdRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Cold).Value;

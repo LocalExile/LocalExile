@@ -109,6 +109,17 @@ public static partial class Game
         g.LastStep = Math.Max(oldLastStep, now);
         int Own(uint n) => GolemStat(g.Own, n);
         int Player(uint n) => GolemStat(g.Player, n);
+        double PerChargeRegenPerMinute(IReadOnlyDictionary<uint, int>? source)
+        {
+            if (source is null || source.Count == 0) return 0;
+            int endurance = GolemStat(source, Stat.LifeRegenerationRatePerMinutePctPerEnduranceCharge);
+            int frenzy = GolemStat(source, Stat.LifeRegenerationRatePerMinutePctPerFrenzyCharge);
+            int power = GolemStat(source, Stat.LifeRegenerationRatePerMinutePctPerPowerCharge);
+            if (endurance == 0 && frenzy == 0 && power == 0) return 0;
+            return (long)MinionEffectiveCharges(g, g.Player, m.Effects.Stats, ChargeType.Endurance) * endurance
+                + (long)MinionEffectiveCharges(g, g.Player, m.Effects.Stats, ChargeType.Frenzy) * frenzy
+                + (long)MinionEffectiveCharges(g, g.Player, m.Effects.Stats, ChargeType.Power) * power;
+        }
         var inheritedShield = NecromanticShieldStats(player, g.Player);
         double regen = (g.Definition.IsGolem ? g.Definition.Kind == "Stone" ? .02 : .01 : 0) +
             (Player(Stat.MinionLifeRegenerationRatePerMinutePct) + Own(Stat.MinionLifeRegenerationRatePerMinutePct)
@@ -116,6 +127,7 @@ public static partial class Game
                 + (inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) ?? 0)
                 + (MonsterOnLowLife(m)
                     ? inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) ?? 0 : 0)
+                + PerChargeRegenPerMinute(inheritedShield)
                 + (g.Definition.IsGolem ? Player(Stat.GolemLifeRegenerationPerMinutePct) : 0)) / 6000.0;
         int RecoveryStat(uint stat) => m.Effects[stat];
         if (g.Definition.Kind == "AnimatedGuardian")
@@ -123,12 +135,7 @@ public static partial class Game
             // Percentage regeneration is removed from GolemModifiers and accrued here over elapsed time.
             double perMinute = GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct);
             if (MonsterOnLowLife(m)) perMinute += GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife);
-            if (g.CombatCharges is { } charges)
-            {
-                perMinute += (long)charges.Held(ChargeType.Endurance) * GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctPerEnduranceCharge);
-                perMinute += (long)charges.Held(ChargeType.Frenzy) * GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctPerFrenzyCharge);
-                perMinute += (long)charges.Held(ChargeType.Power) * GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctPerPowerCharge);
-            }
+            perMinute += PerChargeRegenPerMinute(g.Gear);
             regen += perMinute / 6000d;
         }
         double flatRegen = elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
@@ -1888,7 +1895,8 @@ public static partial class Game
 
     static int GolemCriticalChanceCore(GolemState.Ability ability, MonsterModSet mods, int additionalIncrease, int additionalBaseChance = 0)
     {
-        if (!ability.Attack.Spell && mods.Effects[Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance] != 0)
+        if (!ability.Attack.Spell && !ability.Attack.Secondary
+            && mods.Effects[Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance] != 0)
             return (int)Math.Clamp((long)ability.Crit + additionalBaseChance, 0, 10_000);
         long increased = additionalIncrease;
         var hand = MinionHitProfiles.TryGetValue(ability, out var hit) ? hit.Hand : default;
@@ -1931,6 +1939,7 @@ public static partial class Game
         if (ability.Attack.Spell)
             return bonus + Get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + Get(Stat.SpellCriticalStrikeMultiplierPlus);
         bonus += Get(Stat.AttackCriticalStrikeMultiplierPlus) + AttackFamilyCriticalMultiplier(hand, Get);
+        if (hand.DualWield) bonus += Get(Stat.CriticalStrikeMultiplierWhileDualWieldingPlus);
         if (hand.Melee) bonus += Get(Stat.Of("melee_critical_strike_multiplier_+"));
         if (hand.OneHandMelee) bonus += Get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus);
         if (hand.TwoHandMelee) bonus += Get(Stat.TwoHandedMeleeCriticalStrikeMultiplierPlus);

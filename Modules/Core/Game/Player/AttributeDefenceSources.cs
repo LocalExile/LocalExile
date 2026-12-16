@@ -26,12 +26,17 @@ public static class AttributeDefenceSources
         ApplyFrom(sources, sources, strength);
 
     internal static void ApplyFrom(Dictionary<uint, int> sources, IReadOnlyDictionary<uint, int> coefficients,
-        int strength)
+        int strength, bool includeEnergyShieldAndBlock = true)
     {
         foreach (var (input, output, per) in StrengthRules)
+        {
+            if (!includeEnergyShieldAndBlock
+                && input is Stat.MaximumEnergyShieldPlusPer5Strength or Stat.BlockChancePctPer50Strength)
+                continue;
             if (input is var coefficient && coefficients.TryGetValue(coefficient, out int value)
                 && value != 0 && output is var target)
                 sources[target] = ActorScale.Saturate((long)sources.GetValueOrDefault(target)
                     + (long)value * (Math.Max(0, strength) / per));
+        }
     }
 }

@@ -81,14 +81,52 @@ public static partial class Game
     static int MonsterChargeMaximum(SpawnedMonster monster, ChargeType type) =>
         MonsterChargeLimit(monster.Effects.Stats, type);
 
-    public static int MonsterChargeLimit(IReadOnlyDictionary<uint, int> stats, ChargeType type) =>
-        Math.Max(0, ActorScale.Saturate(MonsterMaxCharges + (long)(type switch
+    public static int MonsterChargeLimit(IReadOnlyDictionary<uint, int> stats, ChargeType type)
+    {
+        if (stats.GetValueOrDefault(Stat.MaximumEnduranceFrenzyPowerChargesIs0) != 0) return 0;
+        int mapBonus = type switch
         {
             ChargeType.Endurance => stats.GetValueOrDefault(Stat.MapMonsterMaximumEnduranceCharges),
             ChargeType.Frenzy => stats.GetValueOrDefault(Stat.MapMonsterMaximumFrenzyCharges),
             ChargeType.Power => stats.GetValueOrDefault(Stat.MapMonsterMaximumPowerCharges),
             _ => 0
-        })));
+        };
+        bool hasCharacterMax = stats.ContainsKey(Stat.MaxEnduranceCharges)
+            || stats.ContainsKey(Stat.MaxFrenzyCharges)
+            || stats.ContainsKey(Stat.MaxPowerCharges)
+            || stats.ContainsKey(Stat.MaximumPowerAndEnduranceChargesPlus)
+            || stats.ContainsKey(Stat.MaximumFrenzyPowerEnduranceCharges)
+            || stats.ContainsKey(Stat.MaximumEnduranceChargesIsEqualToMaximumFrenzyCharges)
+            || stats.ContainsKey(Stat.MaximumFrenzyChargesIsEqualToMaximumPowerCharges)
+            || stats.ContainsKey(Stat.MaximumEnduranceChargesPlusWhileAffectedByDetermination)
+            || stats.ContainsKey(Stat.MaximumFrenzyChargesPlusWhileAffectedByGrace)
+            || stats.ContainsKey(Stat.MaximumPowerChargesPlusWhileAffectedByDiscipline);
+        int baseMax = hasCharacterMax
+            ? ChargeMaxima.Of(type, key => stats.GetValueOrDefault(key))
+            : MonsterMaxCharges;
+        return Math.Max(0, ActorScale.Saturate((long)baseMax + mapBonus));
+    }
+
+    /// <summary>Effective charge count for a monster or companion, clamping held charges to its maximum and
+    /// respecting <see cref="ChargeScaling.CountsAsMaximum"/> (e.g. Ralakesh's Impatience).</summary>
+    public static int MonsterEffectiveCharges(SpawnedMonster m, ChargeType type) =>
+        MonsterEffectiveCharges(m.Effects.Stats, MonsterChargesOf(m), type);
+
+    public static int MonsterEffectiveCharges(IReadOnlyDictionary<uint, int> stats,
+        (int Endurance, int Frenzy, int Power) held, ChargeType type)
+    {
+        int maximum = MonsterChargeLimit(stats, type);
+        if (ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key)))
+            return maximum;
+        int count = type switch
+        {
+            ChargeType.Endurance => held.Endurance,
+            ChargeType.Frenzy => held.Frenzy,
+            ChargeType.Power => held.Power,
+            _ => 0,
+        };
+        return Math.Min(maximum, count);
+    }
 
     /// <summary>Grants <paramref name="count"/> charges of <paramref name="type"/> to <paramref name="m"/>, capped by its maximum
     /// and lasting 10 s, and immediately syncs its temporary stats and client charge buff (refreshing duration even
