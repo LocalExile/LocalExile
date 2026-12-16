@@ -61,11 +61,14 @@ public static partial class Game
         double now = ProjectileWorldTime(player);
         int key = CooldownKey(player, child.Effect, child.Id);
         var cooldown = CooldownStateLocked(player, key, plan, now);
-        if (!cooldown.TryUse(now, plan)) return;
+        if (!cooldown.Ready) return;
+        bool preventsCooldown = CooldownResetTriggered(player, child.Effect, child.Id, AreaRng(player));
+        if (!preventsCooldown && !cooldown.TryUse(now, plan)) return;
         state.StormNext = !state.StormNext;
         player.CooldownSources[child.Effect] = child.Id;
         player.SkillReadyAt[key] = now + cooldown.RemainingSeconds;
-        cooldown.ConfirmNativeUse(cooldown.UseVersion, child.Id, synchronizeProgress: true);
+        if (preventsCooldown) cooldown.SynchronizeNativeReset(child.Id, plan.BaseMilliseconds);
+        else cooldown.ConfirmNativeUse(cooldown.UseVersion, child.Id, synchronizeProgress: true);
         session.Enqueue(() => SendNativeCooldownRefresh(player));
 
         var stats = CharacterPlayerStats(player);

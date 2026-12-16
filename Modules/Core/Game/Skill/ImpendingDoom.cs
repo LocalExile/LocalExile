@@ -84,23 +84,36 @@ public static partial class Game
         var spell = SupportedSkill(player, blast.Skill);
         const string label = "Doom Blast";
         var use = (blast.Skill, blast.Effect, Name: label, spell.Level, spell.Quality, spell.SourceGem?.TypeHash ?? 0);
-        var critical = CaptureSkillCriticalRoll(player, blast.Skill);
-        ushort sequence = NextLockstepSequence(player);
-        if (!lockstep) sequence &= 0x7fff;
+        int casts = HasActiveTriggerbots(player) ? Math.Max(1, TriggerbotPositions(player, now).Count) : 1;
+        ScheduleCast(mana, life, refreshCooldown: !lockstep);
+        for (int extra = 1; extra < casts; extra++)
+        {
+            if (!Current() || !PayMana(player, blast.Skill, out uint extraMana, out uint extraLife, 100, triggered: true))
+                break;
+            ScheduleCast(extraMana, extraLife, refreshCooldown: false);
+        }
+
+        void ScheduleCast(uint paidMana, uint paidLife, bool refreshCooldown)
+        {
+            var critical = CaptureSkillCriticalRoll(player, blast.Skill);
+            ushort sequence = NextLockstepSequence(player);
+            if (!lockstep) sequence &= 0x7fff;
+            session.ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
+            {
+                session.World(player.Id, InstanceProtocol.InstantAction(player.Id, blast.Skill, centre.X, centre.Y,
+                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
+                    $"0x01ce {label} at {centre}");
+                if (paidMana > 0 || paidLife > 0)
+                    session.Enqueue(() => SendSkillCost(player, paidLife, "Doom Blast cost"));
+                if (refreshCooldown) session.Enqueue(() => SendNativeCooldownRefresh(player));
+                var hit = AreaSkillHitForUse(null, player, blast.Skill, use, centre, centre, immediate: true,
+                    sequence: sequence, melee: false, criticalRoll: critical, triggeredCurrent: Current,
+                    scheduledSession: session, cryExerted: false, nearbyOnly: true);
+                if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Doom Blast must not yield.");
+                hit.GetAwaiter().GetResult();
+            });
+        }
         bool Current() => session.Active && player.PlayerLife > 0 && !player.Paused
             && GemSourceLifetimeCurrentLocked(player, blast.Skill, blast.Effect, blast.Source);
-        session.ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
-        {
-            session.World(player.Id, InstanceProtocol.InstantAction(player.Id, blast.Skill, centre.X, centre.Y,
-                sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
-                $"0x01ce {label} at {centre}");
-            if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, "Doom Blast cost"));
-            if (!lockstep) session.Enqueue(() => SendNativeCooldownRefresh(player));
-            var hit = AreaSkillHitForUse(null, player, blast.Skill, use, centre, centre, immediate: true,
-                sequence: sequence, melee: false, criticalRoll: critical, triggeredCurrent: Current,
-                scheduledSession: session, cryExerted: false, nearbyOnly: true);
-            if (!hit.IsCompleted) throw new InvalidOperationException("A scheduled Doom Blast must not yield.");
-            hit.GetAwaiter().GetResult();
-        });
     }
 }

@@ -108,6 +108,7 @@ public static partial class Game
     public sealed record TriggerPayloadOptions
     {
         public static readonly TriggerPayloadOptions Default = new();
+        internal LightningWarpVolley? WarpVolley { get; init; }
         public TriggeredActionToken? ActionToken { get; init; }
         public Func<SkillCriticalRoll>? CriticalRollFactory { get; init; }
         public Action<bool>? ReleaseCompleted { get; init; }
@@ -180,7 +181,7 @@ public static partial class Game
         new("ambush", TriggerPayloadKind.Ambush, TriggerPayloadSources.SpellOrItem,
             l => l.Effect == AmbushEffect, PrepareAmbushRoute, WrapTriggerbots: false),
         new("lightning-warp", TriggerPayloadKind.LightningWarp, TriggerPayloadSources.SpellOrItem,
-            l => IsRegularLightningWarp(l.Effect), PrepareLightningWarpRoute, WrapTriggerbots: false),
+            l => IsRegularLightningWarp(l.Effect), PrepareLightningWarpRoute),
         new("bodyswap", TriggerPayloadKind.Bodyswap, TriggerPayloadSources.SpellOrItem,
             l => l.Effect is CorpseBodyswapEffect or BodyswapTriggeredEffect, PrepareBodyswapRoute, WrapTriggerbots: false),
         new("bodyswap-sacrifice", TriggerPayloadKind.BodyswapSacrifice, TriggerPayloadSources.SpellOrItem,

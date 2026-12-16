@@ -27,6 +27,14 @@ public static partial class Game
         internal (int X, int Y) LastWarpDestination;
     }
 
+    // Triggerbots cast together from the same travel leg and share its physical teleport.
+    internal sealed class LightningWarpVolley
+    {
+        internal (int X, int Y)? Origin;
+        internal (int X, int Y)? Departure;
+        internal long Due;
+    }
+
     const string VaalLightningWarpEffect = "VaalLightningWarpInstant";
 
     internal static bool IsLightningWarpEffect(string? effect) =>
@@ -37,7 +45,7 @@ public static partial class Game
 
     static bool ScheduleLightningWarp(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        Func<bool> current, SkillCriticalRoll? critical, double vaalDamageMore = 1, bool triggered = false)
+        Func<bool> current, SkillCriticalRoll? critical, double vaalDamageMore = 1, bool triggered = false, LightningWarpVolley? volley = null)
     {
         var session = ProjectilesFor(player);
         var source = SupportedSkill(player, gem.Id);
@@ -72,7 +80,8 @@ public static partial class Game
             if (!SourceCurrent() || !current()
                 || !vaal && session.WarpCount >= Own(Stat.MaxNumberOfLightningWarpMarkers)) return;
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
-            var origin = vaal || session.WarpCount == 0 ? player.Walk.Position(now) : session.LastWarpDestination;
+            var origin = volley?.Origin
+                ?? (vaal || session.WarpCount == 0 ? player.Walk.Position(now) : session.LastWarpDestination);
             var landing = MovementLanding(player, gem.Effect, origin, aim);
             // Repeats may use the exact destination of the preceding marker.
             if ((origin == landing && (repeat == 0 || aim != landing)) || player.Walk.Speed <= 0) return;
@@ -89,7 +98,13 @@ public static partial class Game
             }
             var castSacrifice = sacrifice ??= new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
             castSacrifice.AddedChaos(() => session.Enqueue(() => SendPlayerMana(player, "Lightning Warp sacrifice")));
-            long due = Math.Max(session.Runtime.Now, session.LastWarpTime) + ProjectileRuntime.Time(delay);
+            bool firstWarp = volley?.Origin is null;
+            long due = firstWarp ? Math.Max(session.Runtime.Now, session.LastWarpTime) + ProjectileRuntime.Time(delay) : volley!.Due;
+            if (firstWarp && volley is not null)
+            {
+                volley.Origin = origin;
+                volley.Due = due;
+            }
             session.WarpCount++;
             session.LastWarpTime = due;
             session.LastWarpDestination = landing;
@@ -99,11 +114,13 @@ public static partial class Game
                 if (!SourceCurrent()) return;
                 session.Enqueue(async () =>
                 {
-                    if (await CommitTravelLanding(player, landing, SourceCurrent) is not { } departure) return;
+                    var departure = firstWarp ? await CommitTravelLanding(player, landing, SourceCurrent) : volley!.Departure;
+                    if (firstWarp && volley is not null) volley.Departure = departure;
+                    if (departure is not { } from) return;
                     Task Hit((int X, int Y) at) => AreaSkillHit(player, gem.Id, gem, at, at,
                         immediate: true, criticalRoll: critical, repeat: repeat,
                         sacrifice: castSacrifice, triggeredCurrent: SourceCurrent);
-                    await Hit(departure);
+                    await Hit(from);
                     if (departure != landing) await Hit(landing);
                 });
             });

@@ -61,6 +61,8 @@ public static partial class Game
     public static Dictionary<uint, int> TotemCasterStats(IReadOnlyDictionary<uint, int> owner)
     {
         var caster = new Dictionary<uint, int>(owner);
+        if (caster.GetValueOrDefault(Stat.KeystoneAncestralBond) != 0)
+            caster[Stat.NumberOfAdditionalTotemsAllowed] = caster.GetValueOrDefault(Stat.NumberOfAdditionalTotemsAllowed) + 1;
         // Only owner-only prohibitions are bypassed. Gruthkul's spell prohibition still belongs to the spell.
         foreach (uint name in new[]
         {
@@ -1354,8 +1356,10 @@ public static partial class Game
                     {
                         var own = SupportedSkill(player, totem.SkillId).Stats;
                         double more = Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
-                        session.ReleaseFlameWall(totem.Id, gem.Effect, own, TotemCasterStats(CharacterPlayerStats(player)),
-                            totem.At, at, more);
+                        var caster = TotemCasterStats(CharacterPlayerStats(player));
+                        more *= Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
+                            * (double)TotemAllowance(player, gem.Effect, own, caster) / 100d);
+                        session.ReleaseFlameWall(totem.Id, gem.Effect, own, caster, totem.At, at, more);
                     }
                     else if (IsFrostWall(effect))
                         session.ReleaseFrostWall(totem.Id, gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
@@ -1369,6 +1373,8 @@ public static partial class Game
                         var spell = SupportedSkill(player, totem.SkillId);
                         var caster = TotemCasterStats(CharacterPlayerStats(player));
                         double more = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+                        more *= Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
+                            * (double)TotemAllowance(player, gem.Effect, spell.Stats, caster) / 100d);
                         var centre = IsVortex(effect) ? SpellCentre(player, gem.Effect, totem.At, at) : at;
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
                         TotemNovaLocked(player, session, totem, centre, radius, sequence);

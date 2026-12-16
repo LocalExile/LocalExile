@@ -597,7 +597,9 @@ public static partial class Game
         // its object names for the action, with the skill's stats and area radius and no pathing, so the client can play
         // what it does. A dedicated nova hits at the end of each cast (TotemNovaLocked).
         // A spell totem runs through SpellTotems.cs (Effect >= 0).
-        int radius = SkillRadius(player, own, spell: true, effect);
+        int radius = decoy
+            ? SkillRadius(player, (int)TotemTargetRange(player, skillId), own, spell: true, effect, playerStats)
+            : SkillRadius(player, own, spell: true, effect);
         GrantedSkill? action = proxy;
         TotemState.Strike? strike = null;
         if (!spellTotem && TotemProxy(player, skillId) is { } granted)
@@ -682,7 +684,7 @@ public static partial class Game
                 SkillElementalResistancePct = TotemElementalResistanceBonus(own),
                 SkillFireBurstPct = own.GetValueOrDefault(Stat.TotemPctMaximumLifeInflictedAsAoeFireDamageWhenHit),
                 SourceHost = SupportedSkill(player, skillId).Host, SourceItem = SupportedSkill(player, skillId).SourceGem,
-                DecoyRadius = decoy && grantedId != 0 ? TotemTargetRange(player, skillId) : 0, BodySize = Math.Max(0, bodySize),
+                DecoyRadius = decoy && grantedId != 0 ? radius : 0, BodySize = Math.Max(0, bodySize),
                 PlacementGroup = placementGroup,
                 Movement = walkingCrab ? new(player.NewMonsterWalk(objectId, place.X, place.Y,
                     variety.MovementSpeed * Math.Max(0, 1 + movementPct / 100d), bodySize, unique: false),

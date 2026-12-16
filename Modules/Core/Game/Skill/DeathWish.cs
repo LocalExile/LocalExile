@@ -212,6 +212,7 @@ public static partial class Game
                         CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                         accepted = accepted with { StageStarts = false };
                     }
+                    ArcaneSurgeOnSpellHitLocked(player, playerStats, monster);
                     CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, "Death Wish", playerKill: true, skill: source.Stats);
                 }
             }

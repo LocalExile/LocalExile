@@ -627,9 +627,9 @@ The quests step by step are in [act 7](../game/campaign/act7.md); the table is w
 - **a7q2/a7q3**: the Container of Sins in The Crypt drops Maligaro's Map (its `extra_flag` `a7q3-SpawnSilk` shows
   SilkSins beside the Reverie Device, `shownBy`); the map used at the device (`MaligaroOrrery`, a tile record) sets
   `a7q2-DeliveredItem` and opens Maligaro's portal (`On.Portal`: `MaligaroPortalTransition` beside the device, gated by
-  the flag). Black Death drops her venom (Silk's "Black Venom" takes it: the Obsidian Key, offer 48). With the key,
-  coming near `MaligaroSinsBarrier` sets `a7q2-ClearedSinBlock` (`On.NearWith`: its nine blockers lift, Level 2
-  opens); the key used at `MaligaroPassageCover` sets `a7q1-UsedKey` (the passage into The Den).
+  the flag). Maligaro drops the venom on his final death (Silk's "Black Venom" takes it: the Obsidian Key, offer 48).
+  With the key, coming near `MaligaroSinsBarrier` sets `a7q2-ClearedSinBlock` (`On.NearWith`: its nine blockers lift,
+  Level 2 opens); the key used at `MaligaroPassageCover` sets `a7q1-UsedKey` (the passage into The Den).
 - **a7q1**: Ralakesh's avatar (Greust, or the spared bandit lord) killed → `a7q1-KilledBoss`: The Ashen Fields' way
   north, a disabled entrance the gate creates. Sin appears where he fell (`On.Appears`).
 - **a7q7/a7q4**: the seven Fireflies' chests have no room or tile: `On.ScatteredChest` spreads them over The Dread

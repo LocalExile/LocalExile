@@ -109,7 +109,8 @@ public static partial class Game
         int accuracy = m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
         return new ProjectileUse(profile, owner, owner, 1, origin, aim)
         {
-            Payload = new MinionProjectileOffense(id, m, m.Attack!, accuracy, $"{m.Label} {projectile.Metadata}")
+            // A volley needs its own identity even when the next one reuses the native attack.
+            Payload = new MinionProjectileOffense(id, m, skill is null ? m.Attack! : m.Attack! with { }, accuracy, $"{m.Label} {projectile.Metadata}")
                 { Presentation = presentation, TemporaryAllyUntil = attack.TemporaryAllyUntil },
             TargetSplit = skill is null ? null : (target, at) =>
                 player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } victim

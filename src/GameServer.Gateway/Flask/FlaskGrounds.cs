@@ -182,6 +182,7 @@ public static class FlaskGrounds
         public bool InflictsMalediction { get; init; }
         public bool GrantsChaoticMight { get; init; }
         public int ManaRegenerationIncrease { get; init; }
+        public int AccuracyRatingPct { get; init; }
         public bool Covers((int X, int Y) at) => (at.X - X) * (at.X - X) + (at.Y - Y) * (at.Y - Y) <= Radius * Radius;
     }
 
@@ -211,6 +212,8 @@ public static class FlaskGrounds
         Dictionary<int, Coverage>? _chaosLingers;
         int _maximumChaosResistance;
         int _enhancedRegen, _lastEnhancedRegenValue;
+        Coverage _accuracyCoverage;
+        int _accuracy, _lastAccuracyValue;
         double _lastManaGround = double.NegativeInfinity;
         Coverage _manaGroundCoverage;
         int _manaRegenerationIncrease, _lastManaRegenerationIncrease;
@@ -240,7 +243,8 @@ public static class FlaskGrounds
         }
 
         bool Idle => _grounds.Count == 0 && _blinded.Count == 0 && _profane.Count == 0 && _consecrated is null
-            && !_chaoticMight && !_shieldRegeneration && _maximumChaosResistance == 0 && _stationaryRadius == 0 && _stationary is null;
+            && !_chaoticMight && !_shieldRegeneration && _maximumChaosResistance == 0 && _accuracy == 0
+            && _stationaryRadius == 0 && _stationary is null;
 
         /// <summary>The player's own <see cref="LingerStat"/> configured via <see cref="Configure"/>.</summary>
         public int LingerMs { get { lock (_lock) return _lingerMs; } }
@@ -331,6 +335,8 @@ public static class FlaskGrounds
                     _chaosLingers = null;
                     _maximumChaosResistance = 0;
                     _enhancedRegen = _lastEnhancedRegenValue = 0;
+                    _accuracy = _lastAccuracyValue = 0;
+                    _accuracyCoverage = default;
                     _lastManaGround = double.NegativeInfinity;
                     _manaGroundCoverage = default;
                     _manaRegenerationIncrease = _lastManaRegenerationIncrease = 0;
@@ -376,6 +382,24 @@ public static class FlaskGrounds
                 return coverage.Inside || now < ConsecratedLingerEnd || _shieldRegeneration || _maximumChaosResistance != 0;
             }
         }
+
+        public void SetAccuracyCoverage(double now, Coverage coverage, int accuracy,
+            Func<Coverage, Coverage, double, Coverage> resolveLinger)
+        {
+            lock (_lock)
+            {
+                if (coverage.Inside)
+                {
+                    System.Diagnostics.Debug.Assert(accuracy > 0);
+                    _lastAccuracyValue = accuracy;
+                }
+                _accuracyCoverage = resolveLinger(_accuracyCoverage, coverage, now);
+                _accuracy = coverage.Inside || now < AccuracyLingerEnd ? _lastAccuracyValue : 0;
+            }
+        }
+
+        double AccuracyLingerEnd => _accuracyCoverage.LingersUntil ?? double.NegativeInfinity;
+        public int AccuracyRatingPct { get { lock (_lock) return _accuracy; } }
 
         double ConsecratedLingerEnd => Math.Max(_lastCovered, _coverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
         double CurseLingerEnd => Math.Max(_lastCurseImmune, _curseCoverage.LingersUntil ?? double.NegativeInfinity) + _lingerSeconds;
@@ -424,6 +448,7 @@ public static class FlaskGrounds
                 if (_consecrated is not null) Next(ConsecratedLingerEnd);
                 if (_curseImmune) Next(CurseLingerEnd);
                 if (_enhancedRegen != 0) Next(EnhancedRegenLingerEnd);
+                if (_accuracy != 0) Next(AccuracyLingerEnd);
                 if (_chaosLingers is not null)
                     foreach (var value in _chaosLingers.Values)
                         if (value.LingersUntil is double chaosUntil) Next(chaosUntil);

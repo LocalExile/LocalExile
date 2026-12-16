@@ -184,7 +184,7 @@ public static partial class Game
     static Action? PrepareLightningWarpRoute(TriggerPayloadContext ctx)
     {
         var critical = CaptureSkillCriticalRoll(ctx.Player, ctx.SkillId);
-        return () => ScheduleLightningWarp(ctx.Player, ctx.Skill, ctx.Aim, ctx.Current, critical, triggered: true);
+        return () => ScheduleLightningWarp(ctx.Player, ctx.Skill, ctx.Aim, ctx.Current, critical, triggered: true, volley: ctx.Options.WarpVolley);
     }
 
     static Action? PrepareBodyswapRoute(TriggerPayloadContext ctx)

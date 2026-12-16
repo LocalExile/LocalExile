@@ -59,6 +59,7 @@ public sealed partial class MercenaryModule
         public int AttackPoolActions;
         /// <summary>When its last combat voice Function was called (<see cref="CompanionSkillVoiceLocked"/>).</summary>
         public double LastCombatVoice = double.NegativeInfinity;
+        public int TectonicSlams;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
         public double OfferingUntil;
         public readonly Queue<uint> DesecratedCorpses = new();
@@ -192,6 +193,39 @@ public sealed partial class MercenaryModule
             }
         }
     }
+    static MercenaryEquipment.Wearer ReadCompanionWearer(Player player, CompanionRuntime comp, double now,
+        MercenaryEquipment.Wearer watch = ~MercenaryEquipment.Wearer.None)
+    {
+        const MercenaryEquipment.Wearer FortMask =
+            MercenaryEquipment.Wearer.Fortified | MercenaryEquipment.Wearer.MaximumFortification;
+        var state = MercenaryEquipment.ReadWearer(comp.Monster, now, watch & ~FortMask);
+        if ((watch & FortMask) != 0)
+        {
+            var stacks = CompanionFortificationAtLocked(player, comp.Monster, now);
+            if (stacks.Current > 0)
+            {
+                state |= MercenaryEquipment.Wearer.Fortified;
+                if (stacks.Maximum > 0 && stacks.Current >= stacks.Maximum)
+                    state |= MercenaryEquipment.Wearer.MaximumFortification;
+            }
+        }
+        if ((watch & MercenaryEquipment.Wearer.Leech) == 0) return state & watch;
+        var active = comp.HitRecovery.ActiveLeech(now);
+        if (active.Life) state |= MercenaryEquipment.Wearer.LifeLeech;
+        if (active.EnergyShield || comp.SoulrendLeech?.Active(now) == true)
+            state |= MercenaryEquipment.Wearer.ShieldLeech;
+        return state & watch;
+    }
+
+    static Dictionary<uint, int> BuildCompanionOnslaughtBuffStats(MonsterModEffects effects)
+    {
+        var stats = new Dictionary<uint, int>();
+        MercenaryEquipment.ApplyMercenaryOnslaught(stats, effects[Stat.OnslaughtEffectPlusPct],
+            effects[Stat.BaseAvoidChillPctWhileHaveOnslaught]);
+        MercenaryEquipment.ApplyOnslaughtEquipment(stats, key => effects[key]);
+        return stats;
+    }
+
     const ushort CompanionOnslaughtRow = 215;
     const int CompanionOnslaughtKey = int.MaxValue;
     sealed record CompanionDelayedStrike(uint MarkerId, bool HasVisual, MonsterAttack Attack, int Effect,
@@ -470,6 +504,8 @@ public sealed partial class MercenaryModule
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
             OnBlockLocked = now => OpenCompanionRetributionLocked(player, runtime, now),
+            DivertDamageToLifeLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now,
+                enqueueDeathPackets: true, out _, out _, diverted: true),
             OnBlockedHitLocked = (attacker, source, now) => TriggerCompanionTempestShieldLocked(player, runtime, attacker, source, now),
             ExtraSpellBlock = () => CompanionTempestShieldStats(player, runtime)?.GetValueOrDefault(Stat.ShieldSpellBlockPct) ?? 0,
             OnEnemyTravelLocked = (enemy, from, now) => TriggerCompanionBindingRelicLocked(player, runtime, enemy, from, now),
@@ -1050,6 +1086,14 @@ public sealed partial class MercenaryModule
         for (int i = 0; i < baseKit.Count; i++)
         {
             var entry = baseKit[i];
+            // DonutCircleMercenary has the centre multiplier and final radius stat but no Area tag.
+            if (entry.Effect == 10045 && entry.Attack.AreaRadius <= 0
+                && NativeMonsterSkillStats(skills, entry.Effect, merc.Level) is { } crush)
+            {
+                int Get(uint key) => crush.GetValueOrDefault(key);
+                int radius = SkillArea.Radius(SkillArea.BaseRadius(skills.EffectId(entry.Effect), Get), Get, spell: false);
+                baseKit[i] = entry = entry with { Attack = entry.Attack with { AreaRadius = radius } };
+            }
             if (entry.Effect == 5463 && entry.Attack.AreaRadius <= 0)
                 baseKit[i] = entry = entry with { Attack = entry.Attack with { AreaRadius = SkillArea.BaseRadius("EarthquakeAltX", _ => 0) } };
             if (entry.Effect == 9569 && entry.Attack.AreaRadius <= 0)
@@ -1265,6 +1309,7 @@ public sealed partial class MercenaryModule
         var skillStats = native.Item2;
         double baseMult = double.IsFinite(native.Item3) ? Math.Max(0.1, native.Item3) : 1.0;
         double dmgEff = MercenaryTables.DamageEffectiveness(effect, merc.Level);
+        int frenzyCharges = effect == 367 && companion is not null ? MonsterEffectiveCharges(companion, ChargeType.Frenzy) : 0;
         if (!double.IsFinite(dmgEff) || dmgEff < 0) dmgEff = 1.0;
 
         int Get(uint stat) => avatar && stat == Stat.DealNoNonFireDamage ? 1 : ActorScale.Saturate(
@@ -1328,6 +1373,18 @@ public sealed partial class MercenaryModule
             if (hand is not null && !hand.LocalDamage.IsZero)
             {
                 damage = hand.LocalDamage.Scale(baseMult);
+                if (effect == 314 && weapons.IsDualWielding
+                    && (useOffHand ? weapons.MainHand : weapons.OffHand) is { } other)
+                {
+                    damage = damage.Add(DamageType.Lightning, new(0, computed.MaxEnergyShield
+                        * ((other.LocalStats?.GetValueOrDefault(Stat.EphemeralEdgeMaximumLightningDamageFromEsPct) ?? 0) / 100d) * dmgEff));
+                    if (target?.Poisons.Stacks(now) >= 5)
+                        damage = damage.Add(DamageType.Chaos, new DamageRange(
+                            (other.LocalStats?.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) ?? 0) * dmgEff,
+                            (other.LocalStats?.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) ?? 0) * dmgEff));
+                    foreach (var (type, range) in other.LocalDamage.Components)
+                        damage = damage.Add(type, range.Scale(baseMult));
+                }
             }
             else if (Monsters.BaseDamage(variety, merc.Level) is var (bMin, bMax))
             {
@@ -1522,10 +1579,6 @@ public sealed partial class MercenaryModule
                 }
                 if (hand.LocalStats is { } localSources)
                 {
-                    if (target?.Poisons.Stacks(now) >= 5)
-                        added = added.Add(DamageType.Chaos, new(
-                            localSources.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) * dmgEff,
-                            localSources.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) * dmgEff));
                     void AddWeaponLocalPer10(DamageType type, uint minStat, uint maxStat, uint attrStat)
                     {
                         int lo = localSources.GetValueOrDefault(minStat), hi = localSources.GetValueOrDefault(maxStat);
@@ -1759,7 +1812,8 @@ public sealed partial class MercenaryModule
             int trauma = linkOff.Trauma;
             long traumaMore = (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTrauma)
                 + Math.Min(200, (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTraumaCapped));
-            double commonMore = against.GeneralMoreFactor * Math.Max(0, 1 + traumaMore / 100d);
+            double commonMore = against.GeneralMoreFactor * Math.Max(0, 1 + traumaMore / 100d)
+                * Math.Max(0, 1 + frenzyCharges * (double)Get(Stat.FrenzySkillAttackDamagePlusPctFinalPerFrenzyCharge) / 100);
             if (effect == 12226 && target is not null && FlaskRecovery.LowLife(target.Life, target.MaxLife))
                 commonMore = MulMore(commonMore, selfBuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) ?? 0);
             if (target is not null && companion is not null) commonMore *= contact.HitMore;
@@ -1898,6 +1952,7 @@ public sealed partial class MercenaryModule
             int geplSpeedMult = MercenaryTables.AttackSpeedMultiplierPct(effect, merc.Level);
             if (geplSpeedMult != 0) speedMore *= Math.Max(0.2, 1.0 + geplSpeedMult / 100.0);
             speedMore *= Math.Max(0.2, 1.0 + Get(Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
+            speedMore *= Math.Max(.2, 1 + frenzyCharges * (double)Get(Stat.FrenzySkillAttackSpeedPlusPctFinalPerFrenzyCharge) / 100);
             if (isMelee)
             {
                 speedMore *= Math.Max(0.2, 1.0 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0);
@@ -1950,7 +2005,10 @@ public sealed partial class MercenaryModule
         if ((isBow || isWand || scaledProj is not null) && scaledRange < 45)
             scaledRange = 45;
 
-        int hits = Math.Max(1, baseAttack.Hits + (isMelee ? Math.Max(0, Get(Stat.BaseMeleeAttackRepeatCount)) : 0));
+        // Dual Strike already folds both hands into one damage packet. Keep only independent repeats.
+        int baseHits = effect == 314 && weapons.IsDualWielding
+            ? 1 + Math.Max(0, skillStats.GetValueOrDefault(Stat.BaseSkillNumberOfAdditionalHits)) : baseAttack.Hits;
+        int hits = Math.Max(1, baseHits + (isMelee ? Math.Max(0, Get(Stat.BaseMeleeAttackRepeatCount)) : 0));
 
         // Generic chance and multiplier are already on the hit snapshot. Only project
         // the typed bonuses and the active skill's own contribution into those buckets.
@@ -2150,7 +2208,7 @@ public sealed partial class MercenaryModule
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)
                     || comp.Computed.WatchedWearer != MercenaryEquipment.Wearer.None
-                        && MercenaryEquipment.ReadWearer(m, now, comp.Computed.WatchedWearer) != comp.Computed.AppliedWearer
+                        && ReadCompanionWearer(player, comp, now, comp.Computed.WatchedWearer) != comp.Computed.AppliedWearer
                     || comp.Computed.EventsChanged(comp.HitRecovery.Recent, now)
                     || comp.Computed.ChargeSnapshot is { } charges && charges != MonsterChargesOf(m)
                     || comp.Computed.Watched != MercenaryEquipment.Presence.None
@@ -2808,6 +2866,9 @@ public sealed partial class MercenaryModule
     {
         if (elapsed <= 0) return false;
         var m = comp.Monster;
+        if (player.Companion is { } chargeOwner && chargeOwner.EntityId == comp.EntityId && ReferenceEquals(chargeOwner.Monster, m))
+            comp.Charges.Step(player, chargeOwner, now - elapsed, now,
+                comp.Cyclone is not null || comp.DivineIre is not null, comp.DivineIre is not null);
         var effects = m.Effects;
         int Get(uint stat) => effects[stat];
         int ceiling = global::Game.CompanionRecoveryCeilingPct(m);
@@ -3362,7 +3423,24 @@ public sealed partial class MercenaryModule
         int gen = ++m.ActionGeneration;
         m.BusyUntil = now + duration;
         m.LastTarget = null;
+        // A skill use is one event, even if it misses or releases multiple projectiles.
+        var recent = comp.HitRecovery.Recent;
+        var catalog = SkillsFor(player);
+        if (catalog.HasType(skill.Effect, "Fire")) recent.Record(StatConditions.UsedFireSkill, now);
+        if (catalog.HasType(skill.Effect, "Cold")) recent.Record(StatConditions.UsedColdSkill, now);
+        if (catalog.IsWarcry(skill.Effect)) recent.RecordAmount(StatConditions.UsedWarcry, now);
+        if (catalog.IsVaal(skill.Effect)) recent.Record(StatConditions.UsedVaalSkill, now);
+        if (catalog.IsMovement(skill.Effect))
+        {
+            recent.Record(StatConditions.UsedMovementSkill, now);
+            string? effectId = catalog.EffectId(skill.Effect);
+            if (effectId == "DashMercenary" || IsDashEffect(effectId)) recent.Record(StatConditions.UsedDash, now);
+        }
         comp.LastUsedAt[skill.Effect] = now;
+        comp.Charges.SkillStarted(player, comp.EntityId, m, skill.Effect, attack,
+            m.Effects[Stat.GainPowerChargeOnCurseCastPct] != 0
+                && MercenaryTables.CanonicalCurseName(SkillsFor(player).EffectId(skill.Effect)) is not null,
+            offence.SkillStats, now);
         if (skill.Effect == CompanionDivineRetribution) comp.DivineRetributionUntil = 0;
         if (comp.ShieldPool.Current < comp.ShieldPool.Maximum
             && RandomRolls.Chance(m.Effects[Stat.EnergyShieldRechargesOnSkillUseChancePct], 100, AreaRng(player)))
@@ -3438,7 +3516,7 @@ public sealed partial class MercenaryModule
             if (attack.AreaAtSelf && skill.Effect is not (3306 or 6273 or 12018))
             {
                 actionTargetId = null;
-                if (skill.Effect is not (120 or 4807 or 9569 or 10478 or 10492 or 11074)
+                if (skill.Effect is not (120 or 8976 or 4807 or 9569 or 10478 or 10492 or 11074)
                     && SkillsFor(player).EffectId(skill.Effect) is not (
                         "SunderAltMercenary" or "VolcanicFissureAltMercenary" or "LacerateMercenary"
                         or "RemoteSlamMercenary" or "PerforateMercenary" or "ChainHookAltMercenary"))
@@ -3502,6 +3580,180 @@ public sealed partial class MercenaryModule
             : InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
                 attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId);
         player.Minions.OutputQueue.Add(new(action, null, comp.EntityId, m, WorldId: comp.EntityId));
+    }
+
+    sealed class MercenaryLightningArrowLegs(double speed, int redirects, int parity) : IProjectileLegs
+    {
+        // shortcut: fixed leg length and turn angle until a client trajectory measures both.
+        const double Length = 18, Angle = Math.PI / 3;
+        double heading;
+        int turns;
+
+        public double Lifetime => (redirects + 1) * Length / speed + 1;
+        public bool EndsAfterLegs => true;
+
+        public ProjectileLeg First(ProjectileVector from, ProjectileVector aim)
+        {
+            var delta = aim - from;
+            heading = Math.Atan2(delta.Y, delta.X);
+            return Leg(from);
+        }
+
+        public ProjectileLeg Next(ProjectileVector from, bool blocked) => Leg(from);
+
+        public ProjectileLegTurn? NextTurn(ProjectileVector from, bool blocked)
+        {
+            if (blocked || turns >= redirects) return null;
+            heading += ((turns++ + parity) & 1) == 0 ? Angle : -Angle;
+            return new(Leg(from));
+        }
+
+        ProjectileLeg Leg(ProjectileVector from) =>
+            new(from + new ProjectileVector(Math.Cos(heading), Math.Sin(heading)) * Length, speed);
+    }
+
+    static void ReleaseCompanionVaalGroundSlamLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        const int effect = 9580;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), actor.Effects[key], support?.GetValueOrDefault(key) ?? 0);
+        int radius = SkillArea.Radius(GroundSlamWave.VaalBaseRadius, Get, spell: false);
+        if (radius <= 0) return;
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId;
+        HashSet<uint> seen = [];
+        double reached = -1;
+        const double tick = (double)ProjectileRuntime.TickQuanta / ProjectileRuntime.QuantaPerSecond;
+        const double duration = GroundSlamWave.VaalTravelSeconds;
+        for (double frame = 0; frame < duration + tick; frame += tick)
+        {
+            double elapsed = Math.Min(frame, duration);
+            session.ScheduleContact(ProjectileRuntime.Time(now + elapsed), Current, () =>
+            {
+                double when = ProjectileWorldTime(player);
+                double front = radius * elapsed / duration;
+                foreach (var (id, enemy) in player.Area.MonstersNear(pending.From, front + 8))
+                {
+                    if (seen.Contains(id) || !MinionMayTarget(enemy)) continue;
+                    var at = enemy.Walk.Position(when);
+                    double distance = Dist(pending.From, at);
+                    double contact = Math.Max(0, distance - Math.Max(0, LivingCollision.Size(enemy)));
+                    if (contact <= reached || contact > front || !MeleeArcSight(player, pending.From, at)) continue;
+                    seen.Add(id);
+                    double more = GroundSlamWave.CloseHitMultiplier(distance, radius,
+                        Get(Stat.GroundslamDamageToCloseTargetsPlusPctFinal));
+                    var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, enemy, when, pending.UseOffHand);
+                    hit = hit with { Attack = hit.Attack with { Damage = hit.Attack.Damage.Scale(more) } };
+                    CommitCompanionSingleHitLocked(player, comp, id, enemy, hit, when, isProjectile: false,
+                        sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
+                }
+                reached = front;
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+        }
+    }
+
+    static void PruneWeaponFighters(Player player, CompanionRuntime comp, double now)
+    {
+        foreach (var (id, body) in comp.WeaponFighters.ToArray())
+            if (body.Dead || body.ExpiresAt <= now || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), body))
+                comp.WeaponFighters.Remove(id);
+    }
+
+    static void QueueCompanionHitSentinelLocked(Player player, CompanionRuntime comp, string family,
+        (int X, int Y) at, int limit, double seconds)
+    {
+        if (limit <= 0 || seconds <= 0 || Monsters.Find(family) is not { Supported: true } variety) return;
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && CurrentGameWork && !comp.Closed && !comp.Monster.Dead
+            && !player.Closed && !player.LeavingArea && player.Companion?.EntityId == comp.EntityId;
+        var spot = player.Layout.Near(at);
+        session.EnqueueLater(async () =>
+        {
+            await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, spot.X, spot.Y,
+                friendly: true, instanceOwned: true, unrisen: false, ownedCurrent: Current,
+                ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                owned: (id, sentinel) =>
+                {
+                    double born = AreaTime(player);
+                    var active = comp.WeaponFighters.Values.Where(body => body.Variety == variety && body.ExpiresAt > born
+                        && CompanionFiringTotemAlive(player, body)).OrderBy(body => body.ExpiresAt).ToArray();
+                    foreach (var old in active.Take(Math.Max(0, active.Length + 1 - limit)))
+                    {
+                        comp.WeaponFighters.Remove(old.ObjectId);
+                        if (RetireCompanionSentinelLocked(player, old.ObjectId, old))
+                            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
+                                WorldId: old.ObjectId, RemovesObject: true));
+                    }
+                    sentinel.SummonerId = comp.EntityId;
+                    sentinel.Aggro = true;
+                    sentinel.AlliedFighter = true;
+                    sentinel.NoRewards = true;
+                    sentinel.ExpiresAt = born + seconds;
+                    PruneWeaponFighters(player, comp, born);
+                    comp.WeaponFighters[id] = sentinel;
+                });
+            await PublishMinionOutcomes(player);
+        });
+    }
+
+    static void ReleaseCompanionTectonicSlamLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), actor.Effects[key], support?.GetValueOrDefault(key) ?? 0);
+        int charges = MonsterEffectiveCharges(actor, ChargeType.Endurance);
+        int chance = Get(Stat.TectonicSlamSideCrackAdditionalChancePct)
+            + charges * Get(Stat.TectonicSlamSideCrackAdditionalChancePctPerEnduranceCharge);
+        int area = charges * Get(Stat.ActiveSkillAreaOfEffectPlusPctFinalPerEnduranceCharge);
+        if (++comp.TectonicSlams == 3)
+        {
+            comp.TectonicSlams = 0;
+            SpendMonsterEnduranceChargeLocked(player.Area, actor, now);
+        }
+        double scale = SkillArea.RadiusMultiplier(area) * (100 + SkillArea.RadiusPercent(Get, spell: false)) / 100d;
+        var paths = TectonicFissures.Plan(pending.From, pending.Aim, pending.Sequence, comp.EntityId,
+            0, chance, false, extra => (float)(scale * SkillArea.RadiusMultiplier(extra)));
+        var session = ProjectilesFor(player);
+        HashSet<uint> seen = [];
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId;
+        const double tick = (double)ProjectileRuntime.TickQuanta / ProjectileRuntime.QuantaPerSecond;
+        double duration = paths.Max(path => path.Ends);
+        for (double frame = 0; frame < duration + tick; frame += tick)
+        {
+            double elapsed = Math.Min(frame, duration);
+            session.ScheduleContact(ProjectileRuntime.Time(now + elapsed), Current, () =>
+            {
+                double when = ProjectileWorldTime(player);
+                foreach (var path in paths)
+                {
+                    if (path.Starts > elapsed || path.Ends < elapsed - tick || path.ScanWidth <= 0) continue;
+                    float start = path.DistanceAt(elapsed - tick) - path.SectionLength / 2;
+                    float end = path.DistanceAt(elapsed) + path.SectionLength / 2;
+                    var centre = path.Origin + path.Direction * ((start + end) / 2);
+                    double halfWidth = path.ScanWidth / 2d;
+                    foreach (var (id, enemy) in player.Area.MonstersNear(((int)centre.X, (int)centre.Y), (end - start) / 2 + halfWidth + 8))
+                    {
+                        if (seen.Contains(id) || !MinionMayTarget(enemy)) continue;
+                        var cell = enemy.Walk.Position(when);
+                        var offset = new System.Numerics.Vector2(cell.X + .5f, cell.Y + .5f) - path.Origin;
+                        double along = System.Numerics.Vector2.Dot(offset, path.Direction);
+                        double lateral = Math.Abs(offset.X * path.Direction.Y - offset.Y * path.Direction.X);
+                        int size = Math.Max(0, LivingCollision.Size(enemy));
+                        if (along < start - size || along > end + size || lateral > halfWidth + size) continue;
+                        seen.Add(id);
+                        var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, enemy, when, pending.UseOffHand);
+                        CommitCompanionSingleHitLocked(player, comp, id, enemy, hit, when, isProjectile: false,
+                            sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
+                    }
+                }
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+        }
     }
 
     bool CommitCompanionSkillLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now,
@@ -3726,6 +3978,34 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 1017 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } wall)
+        {
+            var session = ProjectilesFor(player);
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            var own = support is null ? wall : MergeSkillStats(wall, support);
+            bool Current() => session.Active && !comp.Closed && !m.Dead && player.Companion?.EntityId == comp.EntityId;
+            session.ReleaseFrostWall(comp.EntityId, effect, own, m.Effects.Stats, pending.From, pending.Aim, Current, contact =>
+            {
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack, contact.At, contact.Radius,
+                    ProjectileWorldTime(player), pending.UseOffHand, damageScale: contact.More, sequence: pending.Sequence,
+                    contactFilter: contact.Covers, onHit: contact.Hit);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+            return false;
+        }
+
+        if (effect == 9580)
+        {
+            ReleaseCompanionVaalGroundSlamLocked(player, comp, pending, now);
+            return false;
+        }
+
+        if (effect == 8976)
+        {
+            ReleaseCompanionTectonicSlamLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (effect == 9569)
         {
             ReleaseCompanionGroundSlamLocked(player, comp, pending, now);
@@ -3794,7 +4074,7 @@ public sealed partial class MercenaryModule
             return false;
         }
 
-        if (effect == 10478)
+        if (effect is 10478 or 10479)
         {
             ReleaseCompanionConvictionLocked(player, comp, pending, now);
             return false;
@@ -4087,6 +4367,9 @@ public sealed partial class MercenaryModule
 
         if (effect == 12349)
             QueueCompanionSharpshootersLocked(player, comp, pending, now);
+        if (effect == 1511) attack = attack with { Projectile = null };
+        if (effect == 10016)
+            attack = attack with { Projectile = new("Metadata/Projectiles/LancingSteelNewProjectile", SkillsFor(player).Projectile("Metadata/Projectiles/LancingSteelNewProjectile")?.Speed ?? 1000, false, 1) };
 
         // 8. Projectiles (fire real server projectiles on ProjectileSession against hostiles!)
         if (effect == 5037 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } iceStorm
@@ -4141,7 +4424,7 @@ public sealed partial class MercenaryModule
         }
 
         // 9. Area / Nova / Slam / Rain hits (+ Ground effect)
-        if (effect != 4722 && attack.AreaRadius > 0)
+        if (effect is not (4722 or 1511) && attack.AreaRadius > 0)
         {
             var center = attack.AreaAtSelf ? m.Walk.Position(now) : pending.Aim;
             if (!attack.AreaAtSelf && effect != 66 && !pending.Target.Dead && MinionMayTarget(pending.Target))
@@ -4163,11 +4446,12 @@ public sealed partial class MercenaryModule
         // 10. Direct Single-Target / Chaining / Multi-hit attack or spell
         var target = pending.Target;
         // Lightning Strike's bolts leave the weapon as it swings, whether the strike lands or not (Game.LightningStrike).
-        bool swingVolley = SkillPoisonStats.ActiveSkillId(effect) == "lightning_strike"
+        bool flamebolt = effect == 1511;
+        bool swingVolley = !flamebolt && SkillPoisonStats.ActiveSkillId(effect) == "lightning_strike"
             && StrikeFollowUpLocked(player, comp, pending, target, target.Dead ? pending.Aim : target.Walk.Position(now), now);
         if (target.Dead || target.Life == 0 || !MinionMayTarget(target)
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(pending.TargetId), target))
-            return false;
+            return flamebolt && StrikeFollowUpLocked(player, comp, pending, target, pending.Aim, now);
 
         var offence = EvaluateForEffectLocked(player, comp, effect, attack, target, now, pending.UseOffHand);
         int hits = Math.Clamp(offence.Attack.Hits, 1, 4);
@@ -4177,14 +4461,16 @@ public sealed partial class MercenaryModule
         {
             bool hadColdAilment = effect == 290 && CompanionHasColdAilment(target, now);
             double previousFlinch = target.FlinchUntil;
-            if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged,
+            if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged && !flamebolt,
                 sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert)) continue;
             anyHit = true;
             if (!target.Dead && target.FlinchUntil > Math.Max(now, previousFlinch))
                 ReleaseCompanionBoneshatterPulse(player, comp, pending, target.FlinchUntil - now, struckAt, now);
-            if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now, hadColdAilment);
+            if (!swingVolley && !flamebolt) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now, hadColdAilment);
         }
         if (anyHit && effect == 4722) StartCompanionStaticStrikeLocked(player, comp, pending, now);
+        if (flamebolt)
+            strikeFollowUp = StrikeFollowUpLocked(player, comp, pending, target, struckAt, now, landedMelee: anyHit);
 
         if (anyHit && !attack.Spell && !attack.Ranged && !attack.Secondary)
             GainCompanionTraumaLocked(player, comp, effect, now);
@@ -4520,6 +4806,12 @@ public sealed partial class MercenaryModule
     {
         var m = comp.Monster;
         var catalog = SkillsFor(player);
+        if (effect == 12136)
+        {
+            if (TryStartMercenaryFlameLinkLocked(player, m, now, out double seconds))
+                SetCompanionSelfBuffLocked(player, comp, effect, 0, new Dictionary<uint, int>(), seconds, now);
+            return;
+        }
         if (effect == 11475)
         {
             if (CompanionProjectileSessionLocked(player, now) is { } session
@@ -4653,8 +4945,8 @@ public sealed partial class MercenaryModule
                 ApplyInfernalCryDebuffLocked(player, 0, effect, infernalOwn, here, radius, now, m);
                 GrantCompanionInfernalCryLocked(player, m, infernalOwn, here, radius, now);
             }
-            if (effect == 4836)
-                GrantInspiringCryLocked(player, comp.EntityId, use.Stats, here, 45, now, duration);
+            if (effect == 4836 && native is not null && CryStat(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) == 0)
+                GrantInspiringCryLocked(player, comp.EntityId, native, here, SkillArea.Radius(45, CryStat, spell: false), now, duration);
             if (catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
             {
                 int additional = use.Stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges);
@@ -4667,8 +4959,8 @@ public sealed partial class MercenaryModule
         if (use.RallyCharge is ChargeType rally && use.RallyCount > 0)
         {
             GrantMonsterChargeLocked(player.Area, comp.EntityId, m, rally, now, use.RallyCount, allowFriendly: true);
-            GrantNearbyChargesLocked(player, m.Walk.Position(now), now, 45,
-                new(rally, use.RallyCount, catalog.EffectId(effect) ?? "mercenary rally"), includeOwner: true);
+            GrantNearbyChargesLocked(player, m.Walk.Position(now), now, effect == 1603 ? use.Radius : 45,
+                new(rally, use.RallyCount, catalog.EffectId(effect) ?? "mercenary rally"), includeOwner: true, exceptFighter: comp.EntityId);
         }
     }
 
@@ -4795,6 +5087,30 @@ public sealed partial class MercenaryModule
                 Summon = null,
                 Range = Math.Max(45, pending.ScaledAttack.Range),
             };
+        }
+        if (effect == 10865 && NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is { } shrapnel)
+        {
+            const string bolts = "Metadata/Projectiles/CrossbowShotgunProjectile";
+            int count = Math.Max(1, shrapnel.GetValueOrDefault(Stat.BaseNumberOfArrows));
+            bodyAttack = bodyAttack with
+            {
+                Range = shrapnel.GetValueOrDefault(Stat.BaseTotemRange), Ranged = true,
+                Projectile = new(bolts, SkillsFor(player).Projectile(bolts)?.Speed ?? 1000, false, 1) { Count = count },
+            };
+            QueueCompanionFiringTotemLocked(player, comp, effect, summon, bodyAttack, placeAt, now);
+            return;
+        }
+        if (effect == 2348 && NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is { } holy)
+        {
+            const string spray = "Metadata/Projectiles/TotemHolyFireSpray";
+            bodyAttack = bodyAttack with
+            {
+                Range = holy.GetValueOrDefault(Stat.BaseTotemRange), Ranged = true,
+                Projectile = new(spray, SkillsFor(player).Projectile(spray)?.Speed ?? 900, false, 1)
+                    { Count = Math.Max(1, holy.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) },
+            };
+            QueueCompanionFiringTotemLocked(player, comp, effect, summon, bodyAttack, placeAt, now);
+            return;
         }
 
         if (effect == 11830)
@@ -5536,7 +5852,7 @@ public sealed partial class MercenaryModule
         SkillCatalog.MonsterProjectileInfo proj, (int X, int Y) from, (int X, int Y) aim, double now, bool useOffHand,
         bool useOverrideBase = false, uint excludeTarget = 0, Func<int, double, double[]>? volleyAngles = null,
         string? flightVisual = null, Func<int, (ProjectileVector[] Targets, double[] Speeds, double Seconds)>? landings = null,
-        ushort sequence = 0xffff, SpawnedMonster? emitter = null)
+        ushort sequence = 0xffff, SpawnedMonster? emitter = null, bool ignoreProjectileEvasion = false)
     {
         if (CompanionProjectileSessionLocked(player, now) is not { } session) return false;
 
@@ -5565,6 +5881,7 @@ public sealed partial class MercenaryModule
             ? proj
             : (UnscaledBaseAttack(comp, effect, attack).Projectile
                 ?? UnscaledBaseAttack(comp, effect, attack).Trap?.Projectile ?? proj);
+        if (effect == 10016) scaledProj = proj;
 
         comp.SupportStatsByEffect.TryGetValue(effect, out var supp);
         var skillStats = GolemData.TrySkill(catalog, effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : null;
@@ -5587,7 +5904,7 @@ public sealed partial class MercenaryModule
         double speed = Math.Max(1.0, ProjectileSpeed.CellsPerSecond(scaledProj.Speed, Get, Get));
         double maxRange = scaledProj.Lobbed || effect is 688 or 6873 ? distance : SystemSettings.Default.ProjectileMaximumRangeCells;
         double splashRadius = Math.Max(scaledProj.AreaRadius, off.Attack.AreaRadius);
-        bool lightningArrow = effect is 1943 or 1944;
+        bool lightningArrow = effect is 1943 or 1944 or 12345;
         int extraTargets = lightningArrow ? Get(Stat.LightningArrowMaximumNumberOfExtraTargets) : 0;
         int nearbyRadius = lightningArrow
             ? SkillArea.Radius(Math.Max(18, Get(Stat.ActiveSkillBaseAreaOfEffectRadius)), Get, spell: false) : 0;
@@ -5623,7 +5940,9 @@ public sealed partial class MercenaryModule
                 Get(stat) - (skillStats?.GetValueOrDefault(stat) ?? 0),
             _ => Get(stat),
         };
-        var profile = catalog.EffectId(effect) == "KineticBlastAltMercenary"
+        var profile = effect == 10016
+            ? GatewayProjectileSkillProfiles.Resolve("LancingSteel", scaledProj.Metadata, Get, speed, attack: true)
+            : catalog.EffectId(effect) == "KineticBlastAltMercenary"
             ? GatewayProjectileSkillProfiles.Resolve("KineticBlastAltX", scaledProj.Metadata, Get, speed, attack: true)
                 with { Radius = baseProfile.Radius, Range = baseProfile.Range, SkipDeniedContacts = true }
             : GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
@@ -5709,7 +6028,17 @@ public sealed partial class MercenaryModule
             count = angles.Length;
             nativeVolley = new() { Angles = angles };
         }
-        profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley };
+        profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley ?? profile.NativeVolley };
+        if (effect == 3730 && scaledProj.Lobbed && Get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0)
+            profile = profile with
+            {
+                GroundChains = profile.CannotChain ? 0 : Math.Max(0, profile.Chain + Get(Stat.MoltenStrikeChainCountPlus)),
+                Chain = 0, GroundBounceKeepsRange = true,
+            };
+        if (effect == 10865)
+            profile = profile with { Range = Math.Max(1, attack.Range), HitRule = new(ProjectileHitScope.Projectile), ContactArea = null };
+        HashSet<ProjectileActorKey>? steelHits = effect == 10016 ? [] : null;
+        double steelRepeat = Math.Max(0, 1 + Get(Stat.LancingSteelDamagePlusPctFinalAfterFirstHitOnTarget) / 100d);
         if (effect == 12361 && Get(Stat.ProjectilesForkAfterTravelingXUnitsDistance) is > 0 and var forkDistance)
             profile = profile with
             {
@@ -5719,6 +6048,17 @@ public sealed partial class MercenaryModule
             };
         if (effect == 10849)
             profile = profile with { Returns = true, ReturnOvershoot = 0 };
+        if (effect == 12345)
+        {
+            int redirects = Math.Max(0, Get(Stat.VaalLightningArrowNumberOfRedirects));
+            if (Get(Stat.VaalLightningArrowForkAndChainModifiersApplyToNumberOfRedirects) != 0)
+                redirects += Math.Max(0, profile.Chain) + Math.Max(0, profile.Fork);
+            profile = profile with
+            {
+                Pierce = -1, CannotChain = true, CannotFork = true, CannotReturn = true,
+                Legs = i => new MercenaryLightningArrowLegs(speed, Math.Clamp(redirects, 0, 64), sequence + i),
+            };
+        }
         if (effect == 5294)
         {
             int ordinarySpeed = Get(Stat.ProjectileSpeedPlusPct) + Get(Stat.BaseProjectileSpeedPlusPct);
@@ -5848,14 +6188,18 @@ public sealed partial class MercenaryModule
             double hitAt = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == SoulrendPulseStage && soulrend is not null)
                 return ApplySoulrendDamage(player, contact.Target.Id, victim, soulrend, hitAt);
+            if (steelHits?.Contains(contact.Target) == true)
+                contact = contact with { Multiplier = contact.Multiplier * steelRepeat };
             var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase, strikeElement,
                 piercedTarget: !contact.IsArea && contact.PiercesTarget, iceShotCone: contact.Stage == "ice-shot-cone",
                 explosiveBlast: explosiveBlast);
             double chainsMore = Math.Max(0, 1 + (double)damagePerRemainingChain * contact.Projectile.ChainsRemaining / 100);
             double phaseScale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0) * chainsMore;
             hitOff = ScaleCompanionOffence(hitOff, phaseScale * hitScale, phaseScale * (ailmentScale ?? hitScale));
+            if (ignoreProjectileEvasion) hitOff = hitOff with { IgnoreEvasion = true };
             bool hit = CommitCompanionSingleHitLocked(player, comp, contact.Target.Id, victim, hitOff, hitAt, isProjectile: !contact.IsArea,
                 sequence: sequence);
+            if (hit) steelHits?.Add(contact.Target);
             if (hit)
             {
                 if (!contact.IsArea && drain is not null && !victim.Dead && victim.Life > 0)
@@ -5875,6 +6219,7 @@ public sealed partial class MercenaryModule
         {
             Quiet = true,
             Presentation = presentation,
+            Ensnare = effect == 10872 ? CaptureEnsnare(Get, Get) : null,
             OnEnd = creepingFrost ? value =>
             {
                 if (Current())
@@ -6075,6 +6420,8 @@ public sealed partial class MercenaryModule
             var helix = SpectralHelixProfile(profile with { ContactArea = null }, Get);
             use = ReleaseSpectralHelix(use with { Profile = helix }, Get(Stat.SpectralHelixRotationsPct), useOffHand);
         }
+        if (steelHits is not null)
+            use = AimLancingSteelCluster(session, use with { CanEmit = Current }, Get(Stat.LancingSteelTargetingRangePlusPct), steelHits.Contains);
         if (effect == 6273 && ownStats is not null)
         {
             const string shardArt = "Metadata/Projectiles/TrarthanShieldThrowSecondary";
@@ -6276,7 +6623,10 @@ public sealed partial class MercenaryModule
             if (Dist(center, at) > radius + Math.Max(0, LivingCollision.Size(enemy))
                 || lineOfSight && !MeleeArcSight(player, center, at) || contactFilter?.Invoke(enemyId, at) == false) continue;
             var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase, strikeElement);
-            off = ScaleCompanionOffence(off, damageScale, damageScale * ailmentScale);
+            double more = damageScale;
+            if (attack.DamageMoreAtAreaCentre != 0 && Dist(center, at) <= radius / 3)
+                more *= Math.Max(0, 1 + attack.DamageMoreAtAreaCentre / 100d);
+            off = ScaleCompanionOffence(off, more, more * ailmentScale);
             if (unavoidable) off = off with { IgnoreEvasion = true };
             if (CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence,
                 intimidatingExert: intimidatingExert, ailmentScale: ailmentScale, immolationExplosion: immolationExplosion))
@@ -6470,9 +6820,7 @@ public sealed partial class MercenaryModule
                 || (index >= 0 && comp.Computed.Mods.Effects[Stat.CurrentlyHasOnslaught] == 0)))
             {
                 double seconds = onslaughtMs / 1000d;
-                var stats = new Dictionary<uint, int>();
-                MercenaryEquipment.ApplyMercenaryOnslaught(stats, m.Effects[Stat.OnslaughtEffectPlusPct],
-                    m.Effects[Stat.BaseAvoidChillPctWhileHaveOnslaught]);
+                var stats = BuildCompanionOnslaughtBuffStats(m.Effects);
                 ushort tag = index < 0 ? player.NextBuff++ : comp.ActiveSelfBuffs[index].Tag;
                 var buff = new ActiveSelfBuff(CompanionOnslaughtKey, CompanionOnslaughtRow, tag,
                     stats, now + seconds);
@@ -6499,6 +6847,8 @@ public sealed partial class MercenaryModule
                 target.Ailments.Shatter();
             if (target.Dead && target.Ailments.Shattered)
                 QueueCompanionHeraldOfIceLocked(player, comp, targetId, target.Walk.Position(now), now);
+            if (offence.Attack is { Effect: 367, Spell: false, Secondary: false })
+                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, 1, allowFriendly: true);
             if (offence.Attack.Effect == 1005 && !target.Dead
                 && NativeMonsterSkillStats(SkillsFor(player), 1005, m.Level) is { } iceCageNative
                 && CompanionProjectileSessionLocked(player, now) is { } iceSession)
@@ -6514,6 +6864,21 @@ public sealed partial class MercenaryModule
                     iceSession.ScheduleContact(ProjectileRuntime.Time(now), Current,
                         () => iceSession.ReleaseFrostWallRing(comp.EntityId, centre, radius, seconds, team: 2, Current));
             }
+            if (!offence.Attack.Spell && !offence.Attack.Secondary && !target.Dead && target.Life > 0
+                && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && comp.ActiveSelfBuffs.Any(buff => buff.Effect == 4033 && buff.Until > now)
+                && NativeMonsterSkillStats(SkillsFor(player), 4033, m.Level) is { } purity
+                && RandomRolls.Chance(purity.GetValueOrDefault(Stat.HeraldOfLightSummonChampionOnUniqueOrRareEnemyHitPct), 100, rng))
+                QueueCompanionHitSentinelLocked(player, comp, "Metadata/Monsters/Axis/AxisEliteSoldierHeraldOfLight",
+                    target.Walk.Position(now), purity.GetValueOrDefault(Stat.BaseNumberOfChampionsOfLightAllowed),
+                    purity.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d);
+            if (offence.Attack.Effect == 11989 && !target.Dead && target.Life > 0
+                && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && NativeMonsterSkillStats(SkillsFor(player), 11989, m.Level) is { } absolution
+                && RandomRolls.Chance(absolution.GetValueOrDefault(Stat.AbsolutionBlastChanceToSummonOnHittingRareOrUniquePct), 100, rng))
+                QueueCompanionHitSentinelLocked(player, comp, "Metadata/Monsters/TemplarJudge/AbsolutionTemplarJudge",
+                    target.Walk.Position(now), absolution.GetValueOrDefault(Stat.BaseMaxNumberOfAbsolutionSentinels),
+                    absolution.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) / 1000d);
             if (offence.Attack.Effect == 11078 && !target.Dead)
                 QueueCompanionHolyArmamentLocked(player, comp, target, now);
             if (offence.Attack.Effect == 1339 && !target.Dead)
@@ -6639,7 +7004,7 @@ public sealed partial class MercenaryModule
         => ApplyCompanionDamageLocked(player, comp, damage, now, enqueueDeathPackets, out _, out _, bypassEnergyShield);
 
     int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
-        bool enqueueDeathPackets, out List<uint>? cleanupIds, out HashSet<Player>? allyRefresh, bool bypassEnergyShield = false)
+        bool enqueueDeathPackets, out List<uint>? cleanupIds, out HashSet<Player>? allyRefresh, bool bypassEnergyShield = false, bool diverted = false)
     {
         cleanupIds = null;
         allyRefresh = null;
@@ -6658,9 +7023,11 @@ public sealed partial class MercenaryModule
             SetStats(player, comp.EntityId, [(Stat.EnergyShieldRecoveryPerMinute, esRecovery)]);
         }
 
+        if (!diverted) CompanionRecoupHitLocked(player, m, comp.Mercenary.IsPermanent, damage, comp.Recoup, now);
+
         // Guard skill absorption (Molten Shell / Steelskin) before ES & Life
         int remaining = damage;
-        if (comp.GuardPoolRemaining > 0 && now < comp.GuardUntil && comp.GuardAbsorbPct > 0)
+        if (!diverted && comp.GuardPoolRemaining > 0 && now < comp.GuardUntil && comp.GuardAbsorbPct > 0)
         {
             int absorb = Math.Min(comp.GuardPoolRemaining, remaining * comp.GuardAbsorbPct / 100);
             comp.GuardPoolRemaining -= absorb;
@@ -6668,10 +7035,7 @@ public sealed partial class MercenaryModule
             if (remaining <= 0) return 0;
         }
 
-        // Loyal Bodyguard recoup: if permanent mercenary's current Life < player's current Life, recoup 40% (HM 30%) over 4s
-        CompanionRecoupHitLocked(player, m, comp.Mercenary.IsPermanent, remaining, comp.Recoup, now);
-
-        if (comp.ShieldPool.Current > 0 && !bypassEnergyShield)
+        if (!diverted && comp.ShieldPool.Current > 0 && !bypassEnergyShield)
         {
             remaining = comp.ShieldPool.Damage(remaining, bypassEnergyShield, now);
             comp.LastSentEs = comp.ShieldPool.Current;
@@ -7029,11 +7393,15 @@ public sealed partial class MercenaryModule
     }
 
     static void PlaceCompanionConsecratedGroundLocked(Player player, (int X, int Y) at, double seconds, double now,
-        int radius, bool flush = true)
+        int radius, bool flush = true, Func<double, bool>? sourceAlive = null, bool grantsCurseImmunity = false)
     {
         if (seconds <= 0) return;
         const FlaskGrounds.Kind kind = FlaskGrounds.Kind.ConsecratedGround;
-        player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius)));
+        player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius))
+        {
+            SourceAlive = sourceAlive,
+            GrantsCurseImmunity = grantsCurseImmunity,
+        });
         PresentNearby(player);
         if (flush) CompanionProjectileSessionLocked(player, now)?.Enqueue(() => PublishFlaskChanges(player));
     }
@@ -7466,18 +7834,17 @@ public sealed partial class MercenaryModule
         if (effect != 5504 && shot is null) return;
         attack = attack with
         {
-            SkillId = 0x4000, Projectile = effect == 5504 ? null : shot! with { Lobbed = effect != 11830 },
+            SkillId = 0x4000, Projectile = effect == 5504 ? null : shot! with { Lobbed = effect is not (11830 or 10865 or 2348) },
             Summon = null, Proxy = true,
         };
-        var skills = effect == 11830
-            ? null : BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(skillEffect, attack, 0)]);
+        var skills = effect == 11830 ? null : BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(skillEffect, attack, 0)]);
         var at = player.Layout.Near(position);
         bool Current() => CompanionContactCurrent(player, session, comp);
         session.EnqueueLater(async () =>
         {
             await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
                 nonBlocking: true, ownedCurrent: Current, ownedSkills: skills,
-                extraStats: effect == 10882 ? [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)] : null,
+                extraStats: effect is 10882 or 10865 ? [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)] : null,
                 ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
                 owned: (id, body) =>
                 {
@@ -7497,9 +7864,20 @@ public sealed partial class MercenaryModule
                     body.SummonerId = comp.EntityId;
                     body.NoRewards = true;
                     // shortcut: keep the existing eight-second lifetime for the orb until native AI timings are available.
+                    if (effect is 10865 or 2348) PruneWeaponFighters(player, comp, born);
                     body.ExpiresAt = born + (effect == 11830 && !double.IsFinite(summon.Lifetime) ? 8 : summon.Lifetime);
                     comp.WeaponFighters[id] = body;
                     comp.ActiveSummons.Add(new(effect, attack, at, body.ExpiresAt, born + .3) { FiringTotem = body });
+                    if (effect == 2348 && NativeMonsterSkillStats(catalog, effect, comp.Monster.Level) is { } native)
+                    {
+                        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+                        int Get(uint key) => ActorScale.Add(key, comp.Monster.Effects[key], native.GetValueOrDefault(key),
+                            support?.GetValueOrDefault(key) ?? 0);
+                        int radius = SkillArea.Radius(16, key => Get(key) + (key == SkillArea.Increase
+                            ? Get(Stat.HolyFlameTotemConsecratedGroundAreaPlusPct) : 0), spell: true);
+                        PlaceCompanionConsecratedGroundLocked(player, at, body.ExpiresAt - born, born, radius,
+                            sourceAlive: _ => CompanionFiringTotemAlive(player, body), grantsCurseImmunity: Get(Stat.ConsecratedGroundImmuneToCurses) != 0);
+                    }
                 });
             await PublishMinionOutcomes(player);
         });
@@ -8076,9 +8454,7 @@ public sealed partial class MercenaryModule
             owned: (id, fighter) =>
             {
                 double born = AreaTime(player);
-                foreach (var (oldId, old) in comp.WeaponFighters.ToArray())
-                    if (old.Dead || old.ExpiresAt <= born || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(oldId), old))
-                        comp.WeaponFighters.Remove(oldId);
+                PruneWeaponFighters(player, comp, born);
                 var sameKind = comp.WeaponFighters.Where(pair => pair.Value.Variety?.Id == path)
                     .OrderBy(pair => pair.Value.ExpiresAt).ToArray();
                 for (int i = 0; i <= sameKind.Length - limit; i++)

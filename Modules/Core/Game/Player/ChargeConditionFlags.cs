@@ -37,7 +37,8 @@ public static partial class Game
             if (flags is not null) return;
             flags = new();
             foreach (var type in Charges.Types)
-                SetChargeConditionFlags(flags, type, held(type), 0, maximum(type), converted: false, alive: true,
+                SetChargeConditionFlags(flags, type, held(type), 0, maximum(type),
+                    converted: !guardian && gear.GetValueOrDefault(Charges.ConversionFlag(type)) != 0, alive: true,
                     countsAsMaximum: countsAsMaximum?.Invoke(type) == true);
         }
         void AddBonus(uint stat, int amount)

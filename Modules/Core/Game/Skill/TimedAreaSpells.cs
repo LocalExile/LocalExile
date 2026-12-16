@@ -39,10 +39,13 @@ public static partial class Game
                 if (effect == FlameWallEffect)
                 {
                     var from = origin ?? Player.Walk.Position(now);
+                    var caster = CharacterPlayerStats(Player);
                     double scale = more * beidatMore;
+                    if (sacrifice.Triggered)
+                        scale *= TriggerbotsDamageFactor(key => caster.GetValueOrDefault(key));
                     if (suspendExtraAreas is not null && !sacrifice.Triggered)
                         SuspendFlameWall(gem, source, from, aim, suspendExtraAreas, scale);
-                    ReleaseFlameWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player), from, aim, scale);
+                    ReleaseFlameWall(Player.Id, gem.Effect, source.Stats, caster, from, aim, scale);
                     return;
                 }
                 if (IsFrostWall(effect))

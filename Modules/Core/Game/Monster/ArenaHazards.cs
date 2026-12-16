@@ -94,7 +94,7 @@ public static class ArenaHazards
         Func<uint, bool>? contact = null)
     {
         MonsterHitOutcome? outcome = null;
-        await SendWorldRecord(p, id, [], null, atGate: () =>
+        await SendWorldBatch(p, [], admission =>
         {
             if (!CurrentGameWork || !current() || p.Closed || p.LeavingArea || p.PendingTransfer is not null
                 || p.Paused || InGracePeriod(p)) return null;
@@ -108,10 +108,18 @@ public static class ArenaHazards
             if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
                 && inside(comp.Monster.Walk.Position(now)) && contact?.Invoke(comp.EntityId) != false)
                 CompanionTakeEnemyHitLocked(p, comp, id, source, minion, now, area: true, actorSource: actorSource);
-            if (p.PlayerLife == 0 || !inside(p.Walk.Position(now)) || contact?.Invoke(p.Id) == false) return null;
-            outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
-                source.Walk.Position(now), false, p.NextActionSequence());
-            return outcome is null ? null : actorSource ? outcome.HitPacket : [];
+            var bytes = new WorldRecordBuilder(p, admission);
+            if (affectsMinions && attack.Damage.MaxTotal > 0)
+                foreach (var trap in p.Placed.All.Values.ToArray())
+                    if (!trap.Mine && trap.Landed && now >= trap.TrapProtectedUntil && now < trap.Until && inside(trap.At))
+                        RemovePlacedLocked(p, trap, bytes);
+            if (p.PlayerLife > 0 && inside(p.Walk.Position(now)) && contact?.Invoke(p.Id) != false)
+            {
+                outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
+                    source.Walk.Position(now), false, p.NextActionSequence());
+                if (actorSource && outcome is not null) bytes.World(id, outcome.HitPacket);
+            }
+            return bytes.Count > 0 ? bytes.Build() : null;
         });
         if (outcome is not null) await PresentMonsterHit(p, id, outcome);
     }

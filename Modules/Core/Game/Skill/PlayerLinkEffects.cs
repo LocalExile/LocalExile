@@ -25,7 +25,7 @@ public static partial class Game
     static void RefreshPlayerLinkStats(Player caster, Player peer, LinkSkills.Link link, IReadOnlyDictionary<uint, int> source)
     {
         long effect = Math.Max(0, 100L + source.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
-            + LinkTimingEffectIncrease(caster, link, source, AreaTime(caster))
+            + LinkTimingEffectIncrease(caster, link, key => source.GetValueOrDefault(key), AreaTime(caster))
             + PlayerStatValues(peer).GetValueOrDefault(Stat.LinkBuffEffectOnSelfPlusPct));
         int Scale(uint key) => ScaledLinkStat(link, key, effect);
         int maxBlock = caster.Pools.BlockChanceMax;
@@ -113,8 +113,56 @@ public static partial class Game
         LinkedDeathProtections.TryGetValue(peer, out var protection) && peer.ProjectileActive(protection.Epoch)
         && at >= protection.From && at < protection.Until;
 
+    sealed record MercenaryFlameLink(GameArea Area, SpawnedMonster Source, double End, int Range, int FireMin, int FireMax, int Ignite);
+    static readonly RuleTable<Player, MercenaryFlameLink> MercenaryFlameLinks = new();
+
+    public static bool TryStartMercenaryFlameLinkLocked(Player peer, SpawnedMonster mercenary, double now, out double seconds)
+    {
+        seconds = 0;
+        StepMercenaryFlameLinkLocked(peer, now);
+        int range = LinkSkills.Range(mercenary.Effects[Stat.LinkSkillRangePlusPct]);
+        if (peer.PlayerLife == 0 || peer.Closed || peer.LeavingArea || peer.Links.Incoming is not null
+            || Dist(peer.Walk.Position(now), mercenary.Walk.Position(now)) > range
+            || MercenaryFlameLinks.TryGetValue(peer, out _)
+            || NativeMonsterSkillStats(SkillsFor(peer), 12136, mercenary.Level) is not { } flame) return false;
+        seconds = SkillDurationModifiers.Seconds(flame.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            mercenary.Effects.Stats.GetValueOrDefault, flame.GetValueOrDefault);
+        if (seconds <= 0) return false;
+        long effect = Math.Max(0, 100L + mercenary.Effects[Stat.LinkSkillBuffEffectPlusPct]
+            + PlayerStatValues(peer).GetValueOrDefault(Stat.LinkBuffEffectOnSelfPlusPct));
+        long fromLife = (long)mercenary.MaxLife * flame.GetValueOrDefault(Stat.FlameLinkAddedFireDamageFromLifePct, 5) / 100;
+        int Fire(uint key) => ActorScale.Saturate((fromLife + flame.GetValueOrDefault(key)) * effect / 100);
+        int ignite = ActorScale.Saturate(flame.GetValueOrDefault(Stat.FlameLinkGrantsChanceToIgnitePct) * effect / 100);
+        MercenaryFlameLinks.Add(peer, new(peer.Area, mercenary, now + seconds, range,
+            Fire(Stat.FlameLinkMinimumFireDamage), Fire(Stat.FlameLinkMaximumFireDamage), ignite));
+        peer.Area.Buffs.Set(peer.Id, BuffRows.Spec(1949, mercenary.ObjectId, new Dictionary<uint, int>(), seconds));
+        PlayerStatBuffsChanged(peer);
+        return true;
+    }
+
+    static bool MercenaryFlameLinkActive(Player peer, MercenaryFlameLink link, double now) =>
+        now < link.End && peer.PlayerLife > 0 && !peer.Closed && !peer.LeavingArea && peer.PendingTransfer is null
+        && peer.Links.Incoming is null && ReferenceEquals(peer.Area, link.Area)
+        && peer.Companion?.EntityId == link.Source.ObjectId && !link.Source.Dead && link.Source.Life > 0
+        && ReferenceEquals(peer.Area.Monsters.GetValueOrDefault(link.Source.ObjectId), link.Source)
+        && Dist(peer.Walk.Position(now), link.Source.Walk.Position(now)) <= link.Range;
+
+    static void StepMercenaryFlameLinkLocked(Player peer, double now)
+    {
+        if (!MercenaryFlameLinks.TryGetValue(peer, out var link) || MercenaryFlameLinkActive(peer, link, now)) return;
+        MercenaryFlameLinks.Remove(peer);
+        link.Area.Buffs.Clear(peer.Id, 1949, link.Source.ObjectId);
+        PlayerStatBuffsChanged(peer);
+    }
+
     static Dictionary<uint, int> WithPlayerLinkSources(Player peer, Dictionary<uint, int> sources)
     {
+        if (MercenaryFlameLinks.TryGetValue(peer, out var link) && MercenaryFlameLinkActive(peer, link, AreaTime(peer)))
+        {
+            Add(Stat.GlobalMinimumAddedFireDamage, link.FireMin);
+            Add(Stat.GlobalMaximumAddedFireDamage, link.FireMax);
+            Add(Stat.BaseChanceToIgnitePct, link.Ignite);
+        }
         if (peer.Links.Incoming is not { } incoming
             || !PlayerLinkSnapshots.TryGetValue(incoming.Link, out var snapshot)) return sources;
         var stats = snapshot.Stats;

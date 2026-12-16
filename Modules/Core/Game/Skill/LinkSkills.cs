@@ -293,10 +293,10 @@ public static partial class Game
         }
     }
 
-    static long LinkTimingEffectIncrease(Player player, LinkSkills.Link link, IReadOnlyDictionary<uint, int> casterStats, double now)
+    static long LinkTimingEffectIncrease(Player player, LinkSkills.Link link, Func<uint, int> casterStat, double now)
     {
-        int half = now >= link.HalfAt ? casterStats.GetValueOrDefault(Stat.LinkEffectPlusPctWhen50PctExpired) : 0;
-        int recent = casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPctIfLinkedTargetRecently);
+        int half = now >= link.HalfAt ? casterStat(Stat.LinkEffectPlusPctWhen50PctExpired) : 0;
+        int recent = casterStat(Stat.LinkSkillBuffEffectPlusPctIfLinkedTargetRecently);
         return (long)half + (recent != 0 && player.RecentEvents.LastWindow(StatConditions.LinkedTarget) is { } window
             && window.From <= now && now < window.Until ? recent : 0);
     }
@@ -304,7 +304,7 @@ public static partial class Game
     internal static long LinkBuffPercent(Player player, GolemState.Golem fighter, LinkSkills.Link link,
         IReadOnlyDictionary<uint, int> casterStats, double now) =>
         Math.Max(0, 100L + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
-            + LinkTimingEffectIncrease(player, link, casterStats, now)
+            + LinkTimingEffectIncrease(player, link, key => casterStats.GetValueOrDefault(key), now)
             + fighter.InheritedMods.Effects[Stat.LinkBuffEffectOnSelfPlusPct]
             + (fighter.Definition.Kind == "AnimatedGuardian" ? casterStats.GetValueOrDefault(Stat.LinkBuffEffectPlusPctOnAnimateGuardian) : 0));
 
@@ -398,6 +398,7 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         StepGuardianNearbyChargesLocked(player, now);
+        StepMercenaryFlameLinkLocked(player, now);
         ExpireLinkedPeerFlasksLocked(player, now);
         if (player.Links.Count == 0 && player.Links.Flasks.Count == 0) { player.Links.PaidAt = now; return; }
         var playerStats = CharacterPlayerStats(player);
@@ -471,7 +472,10 @@ public static partial class Game
             }
         }
         foreach (var link in links.All) link.ManaPaidAt = now;
+        double previousTick = links.PaidAt;
         links.PaidAt = now;
+        int StatValue(uint key) => playerStats.GetValueOrDefault(key);
+        bool refreshVampiricLeech = false;
         foreach (var link in active)
         {
             string? why = all, expiryReason = null;
@@ -516,6 +520,9 @@ public static partial class Game
             if (why is null)
             {
                 if (link.PlayerTarget is { } peer) RefreshPlayerLinkStats(player, peer, link, playerStats);
+                if (link.EffectId == "VampiricLink"
+                    && LinkTimingEffectIncrease(player, link, StatValue, previousTick) != LinkTimingEffectIncrease(player, link, StatValue, now))
+                    refreshVampiricLeech = true;
                 if (position is { } endpoint) ApplyFrigidBondLocked(player, link, here, endpoint, playerStats, now);
                 continue;
             }
@@ -531,6 +538,7 @@ public static partial class Game
             MarkLinkTargetDeathForXpWaiver(player);
         }
         if (ended.Count > 0) LinksChangedLocked(player);
+        if (refreshVampiricLeech && !died) ConfigureLeech(player, StatValue, CriticalOnLowLife(player, playerStats));
         if (bytes.Count > 0) await Send(player, [.. bytes], $"0x01c2 links end: {string.Join("; ", ended)}");
         if (died) await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league, a linked target died)");
         else if (paid || lifePaid > 0) await SendSkillCost(player, lifePaid, null);

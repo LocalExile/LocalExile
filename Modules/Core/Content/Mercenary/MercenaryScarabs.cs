@@ -134,7 +134,7 @@ public sealed partial class MercenaryModule
             var effects = MercenaryEquipment.EncounterShrine(player, stats, run.Wilds.Count + 1,
                 escort
                     ? MercenaryEquipment.DuelEffects(pick.Build, area.Level, AreaLevelOf(player), equipment, difficulty, stats)
-                    : MercenaryEquipment.Effects(equipment, difficulty, stats));
+                    : MercenaryEquipment.Effects(equipment, difficulty, stats, area.Level));
             var kit = MercenaryActorSkills.RemapKit(
                 KitOf(player, variety, pick.Build, area.Level, area.Seed, wildIdentity.Skills, stats) ?? [],
                 wildIdentity.Skills, encounter: true);

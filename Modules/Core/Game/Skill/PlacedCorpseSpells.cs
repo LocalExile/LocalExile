@@ -192,7 +192,8 @@ public static partial class Game
             var conversion = DamageStats.Conversion(combined, Stats, attack: null);
             var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(supported.Effect)?.Types.ToHashSet() ?? [];
-            double multiplier = placement?.DamageMore ?? more;
+            double multiplier = (placement?.DamageMore ?? more)
+                * Math.Max(0, 1 + caster.GetValueOrDefault(Stat.DamagePlusPctFinalFromNecromancerAura) / 100.0);
             var context = new SkillDamageContext(SkillHitKind.Secondary, caster);
             if (context.Suppressed) return;
             if (totem)
@@ -234,7 +235,7 @@ public static partial class Game
                 var rolled = hitRolls.RollWithExtraRolls(contact, rng, hitRolls.DamageExtraRolls);
                 if (scavenging)
                 {
-                    rolled = hitRolls.ForCriticalStrike(critical, caster, own).ApplyDamageMultiplier(rolled, rng);
+                    rolled = (hitRolls.ForCriticalStrike(critical, caster, own) with { NecromancerAuraMorePct = 0 }).ApplyDamageMultiplier(rolled, rng);
                     rolled = WithConditionalSupportDamageLocked(Player, own, attack: false, monster,
                         GameEvents.WithOutgoingDamage(Player, caster, monster, rolled), now);
                 }
