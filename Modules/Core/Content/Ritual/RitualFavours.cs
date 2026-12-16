@@ -169,10 +169,18 @@ public static class RitualFavours
         // Nameless altar: guaranteed Omen and chance for An Audience With The King.
         if (nameless && state.Level >= 81)
         {
-            if (rng.Next(100) < (int)K("nameless_king_chance_pct", 35) + qualityBoost / 2 && catalog.Find(RitualTables.AudienceWithTheKingId) is { Supported: true } kingType)
+            if (rng.Next(100) < (int)K("nameless_king_chance_pct", 35) + qualityBoost / 2)
             {
-                int price = PriceWithModifiers(Band(rng, "nameless_king_price", 6500, 11500), state, isReroll, rng);
-                candidates.Add((ItemCatalog.Create(kingType), price, price, RitualWire.FlagNormal, null, 1));
+                Item? exclusive = null;
+                if (rng.Next(2) == 0 && UniquesFor(player).Find("Waxen Soul") is { } waxen)
+                    exclusive = UniquesFor(player).Create(waxen, rng);
+                if (exclusive is null && catalog.Find(RitualTables.AudienceWithTheKingId) is { Supported: true } kingType)
+                    exclusive = ItemCatalog.Create(kingType);
+                if (exclusive is not null)
+                {
+                    int price = PriceWithModifiers(Band(rng, "nameless_king_price", 6500, 11500), state, isReroll, rng);
+                    candidates.Add((exclusive, price, price, RitualWire.FlagNormal, null, 1));
+                }
             }
             if (RollOmen(drops, catalog, state.Level, rng) is { } omenItem)
             {
