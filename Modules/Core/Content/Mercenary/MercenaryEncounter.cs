@@ -60,9 +60,9 @@ public sealed partial class MercenaryModule
     sealed record Plan(bool Placed, int ClassRow, int BuildRow, byte Level, bool Guaranteed, WarrantBlueprint? Warrant);
 
     /// <summary>The encounters <see cref="PlanTerrain"/> decided, by character and area, until <see cref="Place"/> takes them.</summary>
-    static readonly ConcurrentDictionary<(string Character, ushort Area), Plan> Plans = new();
+    static readonly ConcurrentDictionary<(string Character, ushort Area, uint Seed), Plan> Plans = new();
 
-    static (string, ushort) PlanKey(string character, ushort area) => (character.ToLowerInvariant(), area);
+    static (string, ushort, uint) PlanKey(string character, ushort area, uint seed) => (character.ToLowerInvariant(), area, seed);
 
     /// <summary>Decides whether an instance holds a mercenary encounter, honoring retail 3.29 Act 3+ campaign rules, Warrant
     /// calls, map chances, and <see cref="GameEvents.EncounterSpawn"/> overrides (for Phase 2 mods), and picks its class.</summary>
@@ -121,7 +121,7 @@ public sealed partial class MercenaryModule
     /// a player of that name in game: <see cref="Place"/> then decides on its own and the Mercenary stands without a room.</summary>
     IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
     {
-        var key = PlanKey(request.Character, request.Area);
+        var key = PlanKey(request.Character, request.Area, request.Seed);
         Plans.TryRemove(key, out _);
         if (MercenaryTables.PluginId is not { } plugin || MercenaryTables.AreaIdOf(request.Area) is not { Length: > 0 } areaId
             || MercenaryTables.IsTownOrHideout(areaId) || !AllowsRandomLeagueEncounters(request.Area, areaId, request.Map)) return null;
@@ -130,8 +130,7 @@ public sealed partial class MercenaryModule
         if (player is null) return null;
         byte level = request.Map is { Area.Level: > 0 } map ? (byte)Math.Clamp(map.Area.Level, 1, 100)
             : (byte)Math.Clamp(MercenaryTables.AreaOf(areaId)?.AreaLevel ?? 1, 1, 100);
-        WarrantBlueprint? warrant = null;
-        if (MapDevices.IsMapArea(request.Area)) PendingWarrants.TryGetValue(request.Character, out warrant);
+        var warrant = MapWarrant(request.Map);
         var plan = Decide(player, areaId, request.Area, level, unchecked((int)request.Seed), request.AreaStats ?? new Dictionary<uint, int>(),
             request.HardMode, warrant, request.Map?.Area.Tier ?? 0);
         Plans[key] = plan;
@@ -163,8 +162,8 @@ public sealed partial class MercenaryModule
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
         // Check if this map was opened with a Mercenary Warrant rematch blueprint
-        var warrant = isMap ? ConsumePendingWarrant(player) : null;
-        var plan = Plans.TryRemove(PlanKey(CharacterName(player), layout.Hash), out var planned) ? planned
+        var warrant = isMap ? MapWarrant(MapRunOf(player)) : null;
+        var plan = Plans.TryRemove(PlanKey(CharacterName(player), layout.Hash, unchecked((uint)area.Seed)), out var planned) ? planned
             : Decide(player, layout.Id, layout.Hash, area.Level, area.Seed, MercenaryEquipment.MapStatsOf(player), LeagueFor(player).HardMode, warrant,
                 isMap ? MapRunOf(player)?.Area.Tier ?? 0 : 0);
         if (!isMap) lock (run) run.Guaranteed = plan.Guaranteed;
