@@ -327,50 +327,12 @@ public static class MonsterKitHooks
         return current;
     }
 
-    static readonly HashSet<string> LoggedNormalizeFailures = new(StringComparer.OrdinalIgnoreCase);
     static readonly ConditionalWeakTable<object, object?> LoggedHookFailures = [];
 
     static void LogHookFailureOnce(object hookKey, string message)
     {
         if (ServerTrace.Ai || LoggedHookFailures.TryAdd(hookKey, null))
             Console.WriteLine(message);
-    }
-
-    static void LogNormalizeFailureOnce(string varietyId, string message)
-    {
-        if (ServerTrace.Ai)
-        {
-            Console.WriteLine(message);
-            return;
-        }
-        bool log;
-        lock (Gate)
-            log = LoggedNormalizeFailures.Count < 256 && LoggedNormalizeFailures.Add(varietyId);
-        if (log) Console.WriteLine(message);
-    }
-
-    static MonsterKitSkill ApplyAttackOverrides(AttackOverrideContext context, MonsterKitSkill skill, KitHooks hooks)
-    {
-        ArgumentNullException.ThrowIfNull(skill);
-        if (context.Variety is null || string.IsNullOrEmpty(context.Variety.Id)) return skill;
-        var map = hooks.Overrides;
-        if (map.IsEmpty) return skill;
-        if (!map.TryGetValue((context.Variety.Id, skill.Effect), out var list) || list.IsEmpty) return skill;
-        var current = skill;
-        for (int i = 0; i < list.Length; i++)
-        {
-            var hook = list[i];
-            try
-            {
-                if (hook(context, current) is { } next && !ReferenceEquals(next, current))
-                    current = SnapshotSkill(next, null);
-            }
-            catch (Exception ex)
-            {
-                LogHookFailureOnce(hook, $"[monster-kit] AttackOverride failed for '{context.Variety.Id}' effect {skill.Effect}: {ex.GetType().Name}: {ex.Message}");
-            }
-        }
-        return current;
     }
 
     /// <summary>Applies per-skill attack overrides followed by registered <see cref="KitCustomizer"/> delegates to a
@@ -385,41 +347,27 @@ public static class MonsterKitHooks
         if (overrides.IsEmpty && customizers.IsEmpty) return kit;
 
         IReadOnlyList<MonsterKitSkill> current = kit;
-        bool changed = false;
 
-        if (!overrides.IsEmpty && current.Count > 0)
+        if (!overrides.IsEmpty && context.Variety is { } variety && !string.IsNullOrEmpty(variety.Id))
         {
             var overrideCtx = new AttackOverrideContext(context.Player, context.Variety, context.Level,
                 context.Rarity, context.Friendly, context.Modifiers);
-            MonsterKitSkill[]? copy = null;
             for (int i = 0; i < current.Count; i++)
             {
-                var entry = current[i];
-                if (entry is null) continue;
-                var updated = ApplyAttackOverrides(overrideCtx, entry, hooks);
-                if (!ReferenceEquals(updated, entry))
+                if (current[i] is not { } entry || !overrides.TryGetValue((variety.Id, entry.Effect), out var list)) continue;
+                foreach (var hook in list)
                 {
-                    if (copy is null)
+                    try
                     {
-                        copy = new MonsterKitSkill[current.Count];
-                        for (int j = 0; j < i; j++) copy[j] = current[j];
+                        if (hook(overrideCtx, current[i]) is not { } next || ReferenceEquals(next, current[i])) continue;
+                        var candidate = current.ToArray();
+                        candidate[i] = next;
+                        current = Normalize(candidate);
                     }
-                    copy[i] = updated;
-                }
-                else if (copy is not null)
-                    copy[i] = entry;
-            }
-            if (copy is not null)
-            {
-                try
-                {
-                    current = Normalize(copy);
-                    changed = true;
-                }
-                catch (Exception ex)
-                {
-                    string varietyId = context.Variety?.Id ?? "<unknown>";
-                    LogNormalizeFailureOnce(varietyId, $"[monster-kit] AttackOverride normalization failed for '{varietyId}': {ex.GetType().Name}: {ex.Message}");
+                    catch (Exception ex)
+                    {
+                        LogHookFailureOnce(hook, $"[monster-kit] AttackOverride failed for '{context.Variety.Id}' effect {entry.Effect}: {ex.GetType().Name}: {ex.Message}");
+                    }
                 }
             }
         }
@@ -439,11 +387,7 @@ public static class MonsterKitHooks
                 {
                     if (next.Count == 0 && current.Count > 0)
                         throw new ArgumentException("KitCustomizer cannot return an empty kit for a monster with skills.");
-                    if (next.Count > 0)
-                    {
-                        current = Normalize(next);
-                        changed = true;
-                    }
+                    if (next.Count > 0) current = Normalize(next);
                 }
             }
             catch (Exception ex)
@@ -453,16 +397,42 @@ public static class MonsterKitHooks
             }
         }
 
-        return changed ? current : kit;
+        return current;
 
         IReadOnlyList<MonsterKitSkill> Normalize(IReadOnlyList<MonsterKitSkill> replacement)
         {
             var normalized = NormalizeKitSkillIds(replacement);
             var catalog = Game.SkillsFor(context.Player);
+            Dictionary<ushort, int>? children = null;
             foreach (var slot in normalized)
-                if (catalog.FindByRow(slot.Attack.SkillId, slot.Effect, catalog.MaxLevelAt(slot.Effect, context.Level)) is null)
-                    throw new ArgumentException($"No actor grant for monster effect {slot.Effect}.");
+            {
+                RequireGrant(slot.Attack.SkillId, slot.Effect);
+                if (slot.Attack.ComboSteps is not { } steps) continue;
+                foreach (var step in steps)
+                {
+                    if (step.Dispatch != MonsterComboDispatch.TriggeredAction) continue;
+                    ushort id = step.ChildAttack.SkillId;
+                    if (id < MonsterCombos.ChildSkillIdBase)
+                        throw new ArgumentException($"Triggered skill {id} must use a child slot.");
+                    if (!(children ??= []).TryAdd(id, step.ChildEffect))
+                    {
+                        if (children[id] != step.ChildEffect)
+                            throw new ArgumentException($"Conflicting effects for triggered skill {id}.");
+                        continue;
+                    }
+                    if (normalized.Count + children.Count > byte.MaxValue)
+                        throw new ArgumentException("Monster kit and triggered skills exceed the actor skill limit.");
+                    RequireGrant(id, step.ChildEffect);
+                }
+            }
+
             return normalized;
+
+            void RequireGrant(ushort id, int effect)
+            {
+                if (catalog.FindByRow(id, effect, catalog.MaxLevelAt(effect, context.Level)) is null)
+                    throw new ArgumentException($"No actor grant for monster effect {effect}.");
+            }
         }
     }
 
@@ -483,22 +453,37 @@ public static class MonsterKitHooks
         return Array.AsReadOnly(normalized);
     }
 
-    static MonsterKitSkill SnapshotSkill(MonsterKitSkill skill, int? slot)
+    static MonsterKitSkill SnapshotSkill(MonsterKitSkill skill, int slot)
     {
-        string prefix = slot is int s ? $"Kit entry at slot {s}" : "AttackOverride";
+        string prefix = $"Kit entry at slot {slot}";
         if (skill?.Attack is not { } attack)
             throw new ArgumentException($"{prefix} requires a non-null skill and attack.", nameof(skill));
         double cooldownSeconds = skill.CooldownSeconds;
-        if (attack.Damage is null)
-            throw new ArgumentException($"{prefix} Attack.Damage is required.", nameof(attack));
-        if (!double.IsFinite(attack.Seconds) || attack.Seconds < 0.001 || attack.Seconds > 3600)
-            throw new ArgumentOutOfRangeException(nameof(attack), $"{prefix} Attack.Seconds must be finite and in [0.001, 3600].");
-        if (!double.IsFinite(attack.Range) || attack.Range < 0 || attack.Range > 10000)
-            throw new ArgumentOutOfRangeException(nameof(attack), $"{prefix} Attack.Range must be finite and in [0, 10000].");
-        if (!double.IsFinite(attack.AreaRadius) || attack.AreaRadius < 0 || attack.AreaRadius > 10000)
-            throw new ArgumentOutOfRangeException(nameof(attack), $"{prefix} Attack.AreaRadius must be finite and in [0, 10000].");
         if (!double.IsFinite(cooldownSeconds) || cooldownSeconds < 0 || cooldownSeconds > 86400)
             throw new ArgumentOutOfRangeException(nameof(cooldownSeconds), $"{prefix} CooldownSeconds must be finite and in [0, 86400].");
+
+        return skill with { Attack = SnapshotAttack(attack, (ushort)(0x4000 + slot)) };
+    }
+
+    static MonsterAttack SnapshotAttack(MonsterAttack attack, ushort? parentId)
+    {
+        ArgumentNullException.ThrowIfNull(attack);
+        if (attack.Damage is null)
+            throw new ArgumentException("Attack.Damage is required.", nameof(attack));
+        if (!double.IsFinite(attack.Seconds) || attack.Seconds < 0.001 || attack.Seconds > 3600)
+            throw new ArgumentOutOfRangeException(nameof(attack), "Attack.Seconds must be finite and in [0.001, 3600].");
+        if (!double.IsFinite(attack.Range) || attack.Range < 0 || attack.Range > 10000)
+            throw new ArgumentOutOfRangeException(nameof(attack), "Attack.Range must be finite and in [0, 10000].");
+        if (!double.IsFinite(attack.AreaRadius) || attack.AreaRadius < 0 || attack.AreaRadius > 10000)
+            throw new ArgumentOutOfRangeException(nameof(attack), "Attack.AreaRadius must be finite and in [0, 10000].");
+
+        static bool ValidFraction(double value) => value is >= 0 and <= 1;
+
+        // The timeline dispatches children directly, never another combo.
+        if (parentId is null && attack.ComboSteps is { Count: > 0 })
+            throw new ArgumentException("Nested monster combos are not supported.", nameof(attack));
+        if (attack.Use is { Stats: null } || attack.Ground is { Stats: null })
+            throw new ArgumentException("Monster skill uses and grounds require stats.", nameof(attack));
 
         static IReadOnlyList<MonsterDebuffSpec> Snapshot(IReadOnlyList<MonsterDebuffSpec> specs)
         {
@@ -516,14 +501,26 @@ public static class MonsterKitHooks
             return copy.MoveToImmutable();
         }
 
-        return skill with
+        return attack with
         {
-            Attack = attack with
+            SkillId = parentId ?? attack.SkillId,
+            Debuffs = Snapshot(attack.Debuffs),
+            HitDebuffs = Snapshot(attack.HitDebuffs),
+            Use = attack.Use is { } use ? use with { Stats = SpawnedMonster.SnapshotTemporaryStats(use.Stats) } : null,
+            Ground = attack.Ground is { } ground ? ground with { Stats = SpawnedMonster.SnapshotTemporaryStats(ground.Stats) } : null,
+            ComboSteps = parentId is null ? null : attack.ComboSteps?.Select(static step =>
             {
-                SkillId = slot is int index ? (ushort)(0x4000 + index) : attack.SkillId,
-                Debuffs = Snapshot(attack.Debuffs),
-                HitDebuffs = Snapshot(attack.HitDebuffs),
-            },
+                if (step is null || !ValidFraction(step.Fraction))
+                    throw new ArgumentException("Invalid monster combo step.");
+                return step with { ChildAttack = SnapshotAttack(step.ChildAttack, null) };
+            }).ToImmutableArray(),
+            ComboControls = attack.ComboControls?.Select(static control =>
+            {
+                if (control is null || !ValidFraction(control.Fraction)
+                    || control.EndFraction is { } end && !ValidFraction(end))
+                    throw new ArgumentException("Invalid monster combo control.");
+                return control;
+            }).ToImmutableArray(),
         };
     }
 
@@ -540,7 +537,6 @@ public static class MonsterKitHooks
             stateProviders = [];
             ownedKitProviders = [];
             LoggedHookFailures.Clear();
-            LoggedNormalizeFailures.Clear();
             Volatile.Write(ref kitHooks, new([], EmptyAttackOverrides));
             Interlocked.Increment(ref effectFilterVersion);
             Interlocked.Increment(ref comboProviderVersion);
