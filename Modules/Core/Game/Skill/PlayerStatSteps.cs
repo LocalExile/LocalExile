@@ -613,6 +613,9 @@ public static partial class Game
             bool fireStun = GetIn(stats, Stat.StunThresholdIncreasedByOvercappedFireResistance) != 0;
             int coldArea = GetIn(stats, Stat.Take20PctLessAreaDamageFromHitsPctChancePer2PctOvercappedColdResistance);
             int missingResistanceDamage = GetIn(stats, Stat.ElementalDamagePlusPctPerMissingLightningColdFireResistance);
+            bool fireRegeneration = GetIn(stats, Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance) != 0;
+            if (fireRegeneration)
+                stats[Stat.UncappedFireDamageResistancePct] = Resistance(player, DamageType.Fire);
             int fireMissing = GetIn(stats, Stat.FireDamagePlusPctPerMissingFireResistance);
             int coldMissing = GetIn(stats, Stat.ColdDamagePlusPctPerMissingColdResistance);
             if (firePenetration || fireStun)
@@ -639,7 +642,7 @@ public static partial class Game
                     AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(missing * missingResistanceDamage, -450, 450));
                 }
             }
-            if (firePenetration || fireStun || coldDot != 0 || coldArea != 0 || missingResistanceDamage != 0 || fireMissing != 0 || coldMissing != 0)
+            if (fireRegeneration || firePenetration || fireStun || coldDot != 0 || coldArea != 0 || missingResistanceDamage != 0 || fireMissing != 0 || coldMissing != 0)
             {
                 double now = AreaTime(player);
                 if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double expiry)
