@@ -960,7 +960,7 @@ public sealed partial class MercenaryModule
                     received = ReceivedStats(reached);
                     charges = MonsterChargesOf(reached.Monster);
                     recent = reached.HitRecovery.Recent.Snapshot(AreaTime(player));
-                    wearer = MercenaryEquipment.ReadWearer(reached.Monster, AreaTime(player));
+                    wearer = ReadCompanionWearer(player, reached, AreaTime(player));
                     esRecharging = reached.ShieldPool.Recharging;
                     var watched = equipmentChanged
                         ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle
@@ -1024,7 +1024,17 @@ public sealed partial class MercenaryModule
                 {
                     bool emptyShield = computed.StartsWithEmptyShield && !activeComp.Computed.StartsWithEmptyShield;
                     activeComp.Computed = computed;
-                    if (activeComp.ActiveSelfBuffs.Any(b => b.Effect == CompanionOnslaughtKey))
+                    bool rebuiltOnslaught = false;
+                    for (int i = 0; i < activeComp.ActiveSelfBuffs.Count; i++)
+                        if (activeComp.ActiveSelfBuffs[i].Effect == CompanionOnslaughtKey)
+                        {
+                            activeComp.ActiveSelfBuffs[i] = activeComp.ActiveSelfBuffs[i] with
+                            {
+                                Stats = BuildCompanionOnslaughtBuffStats(computed.Mods.Effects),
+                            };
+                            rebuiltOnslaught = true;
+                        }
+                    if (rebuiltOnslaught)
                         RebuildCompanionBuffStatsLocked(activeComp);
                     activeComp.Avatar.Reconcile(null, 0, computed.AvatarHosts, AreaTime(player));
                     uint esBefore = activeComp.ShieldPool.Current;

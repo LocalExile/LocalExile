@@ -32,8 +32,15 @@ public static partial class Game
         LoadMonsterPackBeaconModData();
     }
 
-    internal static bool MonsterOnLowLife(SpawnedMonster monster) =>
-        !monster.Dead && LowLife.Is(monster.Life, monster.MaxLife, LowLifeThresholdPct(monster.Effects.Stats));
+    public static bool MonsterOnLowLife(SpawnedMonster monster)
+    {
+        if (monster.Dead || monster.Life == 0 || monster.MaxLife == 0) return false;
+        var effects = monster.Effects;
+        if (LowLife.Is(monster.Life, monster.MaxLife, LowLifeThresholdPct(effects.Stats))) return true;
+        return effects[Stat.YouCountAsLowLifeWhileNotOnFullLife] != 0 && !MonsterOnFullLife(monster)
+            || effects[Stat.YouCountAsLowLifeWhileAffectedByVulnerability] != 0
+                && (effects[Stat.CursedByVulnerability] != 0 || effects[Stat.YouAreCursedWithVulnerability] != 0);
+    }
 
     internal static bool MonsterOnFullLife(SpawnedMonster monster) =>
         !monster.Dead && MonsterLifeIsFull(monster, monster.Life);

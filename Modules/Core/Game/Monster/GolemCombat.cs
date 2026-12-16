@@ -187,6 +187,8 @@ public static partial class Game
             // All equipped minions lose the percentage stat in GolemModifiers to avoid a second regeneration tick.
             double perMinute = GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct);
             if (MonsterOnLowLife(m)) perMinute += GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife);
+            if (RecoveryStat(Stat.Strength) >= 400)
+                perMinute += GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWith400OrMoreStrength);
             perMinute += PerChargeRegenPerMinute(g.Gear);
             regen += perMinute / 6000d;
         }

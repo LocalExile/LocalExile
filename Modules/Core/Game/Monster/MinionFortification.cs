@@ -7,14 +7,36 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, FortificationSession> MinionFortification = new();
     static readonly RuleTable<SpawnedMonster, FortificationSession> EnemyFortification = new();
 
-    public static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
-        EnemyFortification.TryGetValue(monster, out var state) ? state.Read(now).HitDamageFactor : 1;
+    static int MonsterAddedMaxFortification(SpawnedMonster monster) =>
+        monster.Effects[FortificationState.MaximumStat] + monster.Effects[Stat.MaxFortificationPlus1Per5] / 5;
 
-    public static double CompanionFortificationHitFactorLocked(Player player, SpawnedMonster monster, double now)
+    public static FortificationState.Value EnemyFortificationAt(SpawnedMonster monster, double now)
     {
-        int shared = MinionAllyFortificationLocked(player, null, monster.Walk.Position(now), now).ChampionFortification;
-        return Math.Min(EnemyFortificationHitFactor(monster, now), Math.Max(0, 1 - shared / 100d));
+        int added = MonsterAddedMaxFortification(monster);
+        return EnemyFortification.TryGetValue(monster, out var state)
+            ? state.Read(now, added, 0, 0)
+            : new(0, 0, FortificationState.Maximum(added), null);
     }
+
+    public static FortificationState.Value CompanionFortificationAtLocked(Player player, SpawnedMonster monster, double now)
+    {
+        int added = MonsterAddedMaxFortification(monster);
+        var ally = MinionAllyFortificationLocked(player, null, monster.Walk.Position(now), now);
+        int floor = ally.KingmakerFortify;
+        int minimumOverride = ally.ChampionFortification;
+        if (EnemyFortification.TryGetValue(monster, out var state))
+            return state.Read(now, added, floor, minimumOverride);
+        int maximum = FortificationState.Maximum(added);
+        int current = (int)Math.Clamp(Math.Max(Math.Min(Math.Max(0, floor), maximum), minimumOverride), 0, int.MaxValue);
+        return new(current, Math.Max(Math.Max(0, floor), minimumOverride), Math.Max(maximum, minimumOverride), null);
+    }
+
+    public static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
+        EnemyFortification.TryGetValue(monster, out var state)
+            ? state.Read(now, MonsterAddedMaxFortification(monster), 0, 0).HitDamageFactor : 1;
+
+    public static double CompanionFortificationHitFactorLocked(Player player, SpawnedMonster monster, double now) =>
+        CompanionFortificationAtLocked(player, monster, now).HitDamageFactor;
 
     static void EnemyFortifyOnHitLocked(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         DamagePacket damage, uint targetMaximumLife, MonsterRarity targetRarity, double now)
