@@ -179,7 +179,18 @@ public static class MercenaryEquipment
                         {
                             watched |= mask;
                             if (current[flag])
-                                foreach (var output in outputs) Add(Stat.Of(output), StatConditions.ValueForFold(name, value));
+                                foreach (var output in outputs)
+                                {
+                                    // Combat reads the base inputs, before armour and mitigation caps.
+                                    uint target = Stat.Of(output) switch
+                                    {
+                                        Stat.CannotBeStunned => Stat.BaseCannotBeStunned,
+                                        Stat.AdditionalPhysicalDamageReductionPct => Stat.BaseAdditionalPhysicalDamageReductionPct,
+                                        Stat.PhysicalDamageReductionRating => Stat.BasePhysicalDamageReductionRating,
+                                        var stat => stat,
+                                    };
+                                    Add(target, StatConditions.ValueForFold(name, value));
+                                }
                             resolved = true;
                         }
                         break;
