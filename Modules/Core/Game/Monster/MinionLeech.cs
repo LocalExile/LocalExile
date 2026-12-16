@@ -114,22 +114,30 @@ public static partial class Game
             + (claw ? effects[Stat.LeechPctIsInstantWhileWieldingClaw] : 0);
         double power = (double)(sources?.InstantLeechPerEnemyPower ?? 0) * WarcryPower(target.Rarity);
         // Cap each instance before splitting it. Life-only effects never accelerate native ES leech.
+        uint before = minion.Shield;
         if (amount.Life > 0)
         {
+            bool convert = effects[Stat.KeystoneGhostReaver] != 0 || effects[Stat.LeechEnergyShieldInsteadOfLife] != 0;
             bool instant = sources?.WeaponLifeLeechInstant == true || effects[Stat.BaseLifeLeechIsInstant] != 0
                 || effects[Stat.LifeLeechIsInstant] != 0
                 || critical && (effects[Stat.BaseLeechIsInstantOnCritical] != 0 || effects[Stat.LifeAndManaLeechIsInstantOnCritical] != 0)
-                || melee && (effects[Stat.KeystoneVaalPact] != 0 || effects[Stat.MeleeDamageLifeLeechIsInstant] != 0);
+                || !convert && melee && (effects[Stat.KeystoneVaalPact] != 0 || effects[Stat.MeleeDamageLifeLeechIsInstant] != 0);
             double fraction = instant ? 100 : common + effects[Stat.LifeLeechPctIsInstant]
                 + (claw ? effects[Stat.LifeLeechPctIsInstantPerEquippedClaw] : 0) + power;
-            GrantMinionLifeLeech(player, minion, target, amount.Life, now, fraction);
+            if (!convert)
+                GrantMinionLifeLeech(player, minion, target, amount.Life, now, fraction);
+            else if (target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
+                && !MonsterLeechFor(minion.Monster, minion.MaximumShield).Life.CannotLeech)
+            {
+                // Converted life and native ES use separate instance caps. Apply life resistance
+                // here and the destination pool's resistance once in GrantMinionShieldLeech.
+                double converted = amount.Life * LeechFactor(target.Effects[Stat.ResistLifeLeechPct]);
+                GrantMinionShieldLeech(minion, target, converted, now, attack, fraction);
+            }
         }
         if (amount.Shield > 0)
-        {
-            uint before = minion.Shield;
             GrantMinionShieldLeech(minion, target, amount.Shield, now, attack, common + power);
-            if (before != minion.Shield) PublishEnergyShieldLocked(player, minion);
-        }
+        if (before != minion.Shield) PublishEnergyShieldLocked(player, minion);
     }
 
     static void GrantMinionLifeLeech(Player player, GolemState.Golem minion, SpawnedMonster target,
