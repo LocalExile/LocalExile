@@ -269,10 +269,11 @@ static partial class Game
         {
             if (target.Id == sphereId) continue;
             int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
-            var task = AreaSkillHitForUse(state.Ruthless, player, state.SkillId, state.Gem,
-                from, target.Position, immediate: true, sequence: state.Sequence, melee: false, criticalRoll: null,
-                damageMore: more, radiusOverride: reach, singleStrikeTarget: target.Id,
-                scheduledSession: session, cryExerted: state.CryExerted, rallyingDamage: state.RallyingDamage, allowMeleeSplash: false);
+            var task = AreaSkillHitForUse(state?.Ruthless ?? RuthlessUse.None, player, gem.Id, gem,
+                from, target.Position, immediate: true, sequence: sequence, melee: false, criticalRoll: critical,
+                damageMore: more, radiusOverride: reach, targetId: target.Id, singleStrikeTarget: target.Id,
+                scheduledSession: session, cryExerted: state?.CryExerted ?? false,
+                rallyingDamage: state?.RallyingDamage, allowMeleeSplash: false, retainedAttack: attack);
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
         }
@@ -295,20 +296,22 @@ static partial class Game
             .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id);
         var result = new List<(uint Id, (int X, int Y) Position)>();
         var used = new HashSet<uint>();
-        foreach (var first in primary.Take(count))
+        foreach (var first in primary.OrderBy(p => Dist(p.Position, from)).ThenBy(p => p.Id).Take(count))
         {
-            if (!used.Add(first.Id)) continue;
+            bool fromSphere = sphere?.Id == first.Id;
+            var visited = fromSphere ? new HashSet<uint>() : used;
+            if (!visited.Add(first.Id)) continue;
             result.Add(first);
             var origin = first.Position;
             for (int chain = 0; chain < chains; chain++)
             {
                 var next = player.Area.MonstersNear(origin, chainRadius)
-                    .Where(p => !used.Contains(p.Key) && p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
+                    .Where(p => !visited.Contains(p.Key) && p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
                     .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)))
                     .Where(p => Dist(origin, p.Position) <= chainRadius)
                     .OrderBy(p => Dist(origin, p.Position)).ThenBy(p => p.Id)
                     .FirstOrDefault();
-                if (next.Id == 0 || !used.Add(next.Id)) break;
+                if (next.Id == 0 || !visited.Add(next.Id)) break;
                 result.Add(next);
                 origin = next.Position;
             }
