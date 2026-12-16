@@ -147,6 +147,7 @@ public static partial class Game
         // spell-totemified proxy.
         if (skills.HasType(effect, TotemSkillType) || TotemAuras.ContainsKey(effectId) || NativeProjectileTotem(player, effect))
             return false;
+        if (effectId == WitheringStepEffect) return true;
         if (IsProxyMovementEffectId(player, effect) && !IsProxyMovementExecutableId(player, effect)) return false;
         if (skills.IsAura(effect) || skills.IsGuard(effect) || skills.IsWarcry(effect)
             || IsSelfBuffProxyUnsupported(player, effect)
@@ -223,6 +224,7 @@ public static partial class Game
         if (id is StormCascadeEffect or "StormCascade") return "this item-triggered cascade has no spell-totem executor";
         if (IsCloneArrowEffectId(id) && CloneArrowDefinition(id) is null)
             return "this clone arrow skill has no spell-totem executor";
+        if (id == WitheringStepEffect) return null;
         if (ProxyMovementRefusal(player, gem, totem: true, "spell-totem") is { } movement) return movement;
         if (skills.IsAura(effect) || skills.HasType(effect, "Aura")) return "aura skills have no spell-totem executor";
         if (skills.IsGuard(effect) || skills.HasType(effect, "Guard"))

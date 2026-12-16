@@ -93,6 +93,7 @@ public static partial class Game
     {
         var gem = SupportedSkill(player, skill);
         if (SkillsFor(player).IsAttack(gem.Effect)) return TotemAttackSeconds(player, skill);
+        if (SkillsFor(player).EffectId(gem.Effect) == WitheringStepEffect) return TickSeconds;
         var owner = CharacterPlayerStats(player);
         var stats = MergeSkillStats(owner, gem.Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
@@ -541,6 +542,8 @@ public static partial class Game
             bool cremation = CremationEffect(effect);
             bool fallingStorm = IsFallingStorm(player, gem.Effect);
             bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
+            if (effect == WitheringStepEffect)
+                range = Math.Min(range, SkillRadius(player, WitheringStepBaseRadius, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             bool righteousFire = IsRighteousFireTotem(effect);
             int burnRadius = 0;
             if (righteousFire)
@@ -1169,6 +1172,11 @@ public static partial class Game
                     int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
                     TotemNovaLocked(player, session, totem, centre, radius, sequence, hexblastTarget: targetId);
                 });
+                continue;
+            }
+            if (effect == WitheringStepEffect)
+            {
+                StartWitheringStepTotem(player, session, totem, lifetime);
                 continue;
             }
             if (effect == WitherEffect)

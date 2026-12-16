@@ -38,7 +38,8 @@ public static partial class Game
             return null;
         }
         if (id == WitheringStepEffect)
-            return CanUseWitheringStepReadOnly(player) ? null : "cannot use Withering Step while Elusive";
+            return skillId is ushort witheringStep && IsTotemSkill(player, witheringStep) || CanUseWitheringStepReadOnly(player)
+                ? null : "cannot use Withering Step while Elusive";
         if (id == BerserkEffect)
             return CanStartBerserkReadOnly(player, skillId, effect) ? null : "not enough Rage or Berserk already active";
         if (id == PlagueBearerEffect)
