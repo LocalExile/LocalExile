@@ -60,6 +60,7 @@ public static class MercenaryEquipment
     [Flags]
     internal enum Wearer
     {
+        Fortified = 1024, MaximumFortification = 2048,
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32,
         Cursed = 64, Moving = 128,
     }
@@ -81,6 +82,16 @@ public static class MercenaryEquipment
     {
         Wearer state = Wearer.None;
         bool Needs(Wearer mask) => (watch & mask) != 0;
+        if (Needs(Wearer.Fortified | Wearer.MaximumFortification))
+        {
+            var stacks = global::Game.EnemyFortificationAt(m, now);
+            if (stacks.Current > 0)
+            {
+                state |= Wearer.Fortified;
+                if (stacks.Current >= stacks.Maximum) state |= Wearer.MaximumFortification;
+            }
+            state &= watch;
+        }
         if (Needs(Wearer.Bleeding) && m.Bleeds.BurningAt(now)) state |= Wearer.Bleeding;
         if (Needs(Wearer.Poisoned) && m.Poisons.Stacks(now) > 0) state |= Wearer.Poisoned;
         if (Needs(Wearer.Ignited) && m.Ignites.IgnitedAt(now)) state |= Wearer.Ignited;
@@ -159,6 +170,29 @@ public static class MercenaryEquipment
                     }
                 }
                 if (resolved) continue;
+                // Keep the original roll until we know which stack transitions to watch.
+                uint fortifiedTarget = id switch
+                {
+                    Stat.AttackSpeedWhileFortifiedPlusPct => Stat.AttackSpeedPlusPct,
+                    Stat.MovementSpeedPlusPctWhileFortified => Stat.BaseMovementVelocityPlusPct,
+                    Stat.GainOnslaughtWhileYouHaveFortify or Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified => id,
+                    Stat.AreaOfEffectPlusPctWhileFortified => Stat.BaseSkillAreaOfEffectPlusPct,
+                    Stat.MeleeWeaponRangePlusWhileFortified => Stat.MeleeWeaponRangePlus,
+                    Stat.ArmourAndEvasionRatingPlusWhileFortified or Stat.ArmourPlusWhileYouHaveFortify => Stat.BasePhysicalDamageReductionRating,
+                    Stat.AttackAndCastSpeedPlusPctWhileYouHaveFortify => Stat.AttackAndCastSpeedPlusPct,
+                    _ => 0,
+                };
+                if (fortifiedTarget != 0)
+                {
+                    var mask = id == Stat.AttackAndCastSpeedPlusPctWhileYouHaveFortify ? Wearer.MaximumFortification : Wearer.Fortified;
+                    watched |= mask;
+                    if ((wearer & mask) != 0)
+                    {
+                        Add(fortifiedTarget, value);
+                        if (id == Stat.ArmourAndEvasionRatingPlusWhileFortified) Add(Stat.BaseEvasionRating, value);
+                    }
+                    continue;
+                }
                 if (id == Stat.BlockChanceOnDamageTakenPct)
                     (keys ??= []).Add(StatConditions.TakenDamage);
                 else if (id == SavageHitAttackSpeed)
@@ -203,6 +237,7 @@ public static class MercenaryEquipment
             Apply(Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidColdDamagePct);
             Apply(Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidLightningDamagePct);
         }
+        if (stats.GetValueOrDefault(Stat.GainOnslaughtWhileYouHaveFortify) != 0) ApplyMercenaryOnslaught(stats);
         if (watched != Wearer.None) ApplyFlaggedItemStats(stats, current);
         return keys is null ? [] : [.. keys];
     }
@@ -753,9 +788,6 @@ public static class MercenaryEquipment
         var hands = ConditionalHands(equipment, mods: Program.Items.Mods);
         var conditions = new Dictionary<string, bool>
         {
-            // The owner being fortified does not grant fortification to the companion.
-            ["_while_fortified"] = false,
-            ["_while_you_have_fortify"] = false,
             ["_while_no_life_is_reserved"] = true,
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
@@ -769,6 +801,12 @@ public static class MercenaryEquipment
         {
             conditions[RecentlyDamagedByHitItemFlag] = recent.Contains(StatConditions.TakenDamage);
             conditions[RecentSavageHitItemFlag] = recent.Contains(StatConditions.TakenSavageHit);
+        }
+        else
+        {
+            conditions["_while_fortified"] = false;
+            conditions["_while_you_have_fortify"] = false;
+            conditions[StatConditions.MaximumFortification] = false;
         }
         foreach (var (flag, value) in rings.Flags) conditions[flag] = value;
         var flags = QualifiedEquipmentItemFlags(conditions, equipment, Program.Items);

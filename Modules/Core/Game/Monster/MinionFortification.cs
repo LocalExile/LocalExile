@@ -7,6 +7,9 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, FortificationSession> MinionFortification = new();
     static readonly RuleTable<SpawnedMonster, FortificationSession> EnemyFortification = new();
 
+    public static FortificationState.Value EnemyFortificationAt(SpawnedMonster monster, double now) =>
+        EnemyFortification.TryGetValue(monster, out var state) ? state.Read(now) : default;
+
     public static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
         EnemyFortification.TryGetValue(monster, out var state) ? state.Read(now).HitDamageFactor : 1;
 
