@@ -55,13 +55,49 @@ public static class MercenaryEquipment
     ];
     static readonly IReadOnlySet<string> NoEvents = new HashSet<string>();
 
+    [Flags]
+    internal enum Wearer
+    {
+        None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32,
+        Cursed = 64,
+    }
+
+    static readonly (string Flag, Wearer Mask, bool Absent)[] WearerFlags =
+    [
+        ("_while_bleeding", Wearer.Bleeding, false), ("_while_poisoned", Wearer.Poisoned, false),
+        ("_while_ignited", Wearer.Ignited, false), ("_while_you_are_ignited", Wearer.Ignited, false),
+        ("_while_chilled", Wearer.Chilled, false), ("_while_frozen", Wearer.Frozen, false),
+        ("_while_chilled_or_frozen", Wearer.Chilled | Wearer.Frozen, false),
+        ("_while_shocked", Wearer.Shocked, false), ("_while_cursed", Wearer.Cursed, false),
+        ("_while_not_ignited_frozen_shocked", Wearer.Ignited | Wearer.Frozen | Wearer.Shocked, true),
+    ];
+
+    internal static Wearer ReadWearer(SpawnedMonster m, double now, Wearer watch = ~Wearer.None)
+    {
+        Wearer state = Wearer.None;
+        bool Needs(Wearer mask) => (watch & mask) != 0;
+        if (Needs(Wearer.Bleeding) && m.Bleeds.BurningAt(now)) state |= Wearer.Bleeding;
+        if (Needs(Wearer.Poisoned) && m.Poisons.Stacks(now) > 0) state |= Wearer.Poisoned;
+        if (Needs(Wearer.Ignited) && m.Ignites.IgnitedAt(now)) state |= Wearer.Ignited;
+        if (Needs(Wearer.Chilled) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0) state |= Wearer.Chilled;
+        if (Needs(Wearer.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= Wearer.Frozen;
+        if (Needs(Wearer.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= Wearer.Shocked;
+        if (Needs(Wearer.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= Wearer.Cursed;
+        return state & watch;
+    }
+
     // Most conditions resolve while summing each item. Recent-event rolls also need a list of
     // dependencies to refresh on expiry. Keep the three per-contact defences on their precise clock.
     static string[] ApplyItemRolls(Dictionary<uint, int> stats, Dictionary<uint, int> rolls, StatConditions.Subject subject,
-        IReadOnlySet<string>? recent)
+        IReadOnlySet<string>? recent, Wearer wearer, out Wearer watched)
     {
+        watched = Wearer.None;
         HashSet<string>? keys = null;
         void Add(uint stat, int value) => stats[stat] = ActorScale.Saturate((long)stats.GetValueOrDefault(stat) + value);
+        var current = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var (flag, mask, absent) in WearerFlags)
+            current[flag] = ((wearer & mask) != 0) != absent;
+        var live = subject with { Flags = current };
         subject = subject with { Recent = recent, KnownRecent = KnownEvents };
         foreach (var (id, value) in rolls)
         {
@@ -69,6 +105,26 @@ public static class MercenaryEquipment
                 or Stat.AttackBlockPctIfBlockedASpellRecently or Stat.SpellBlockPctIfBlockedAnAttackRecently))
             {
                 string name = Stats.Name(id);
+                bool resolved = false;
+                if (id is Stat.DamagePlusPctPerShock or Stat.MovementVelocityPlusPctPerShock)
+                    watched |= Wearer.Shocked;
+                else if (name.Contains("_while_", StringComparison.Ordinal))
+                {
+                    foreach (var (flag, mask, _) in WearerFlags)
+                    {
+                        if (!name.EndsWith(flag, StringComparison.Ordinal)) continue;
+                        if (StatConditions.FoldAll(name, Stats.Has, live) is { Count: > 0 } outputs
+                            && StatConditions.Of(name, live) is StatConditions.State.Holds or StatConditions.State.Fails)
+                        {
+                            watched |= mask;
+                            if (current[flag])
+                                foreach (var output in outputs) Add(Stat.Of(output), StatConditions.ValueForFold(name, value));
+                            resolved = true;
+                        }
+                        break;
+                    }
+                }
+                if (resolved) continue;
                 if (id == Stat.BlockChanceOnDamageTakenPct)
                     (keys ??= []).Add(StatConditions.TakenDamage);
                 else if (id == SavageHitAttackSpeed)
@@ -89,6 +145,7 @@ public static class MercenaryEquipment
             }
             Add(id, value);
         }
+        if (watched != Wearer.None) ApplyFlaggedItemStats(stats, current);
         return keys is null ? [] : [.. keys];
     }
 
@@ -118,6 +175,8 @@ public static class MercenaryEquipment
         int EquippedUniqueCount,
         IReadOnlyList<(uint Key, int Value)> ClientStats)
     {
+        internal Wearer WatchedWearer { get; init; }
+        internal Wearer AppliedWearer { get; init; }
         internal string[] WatchedEvents { get; init; } = [];
         internal IReadOnlySet<string> AppliedEvents { get; init; } = NoEvents;
         internal bool EventsChanged(RecentEvents events, double now)
@@ -611,8 +670,9 @@ public static class MercenaryEquipment
     // Both the encounter and the follower use the equipment rows of the items they actually wear.
     static ((byte Row, InventoryItem Item)[] Equipment, Item[] Equipped,
         ConditionalHandSlots Hands, IReadOnlyDictionary<string, bool> Flags, IReadOnlyDictionary<string, bool> Conditions,
-        string[] WatchedEvents)
-        ApplyEquipmentMods(Dictionary<uint, int> stats, IReadOnlyList<InventoryItem> items, Presence nearby, bool duel, IReadOnlySet<string>? recent = null)
+        string[] WatchedEvents, Wearer WatchedWearer)
+        ApplyEquipmentMods(Dictionary<uint, int> stats, IReadOnlyList<InventoryItem> items, Presence nearby, bool duel, IReadOnlySet<string>? recent = null,
+            Wearer wearer = Wearer.None)
     {
         var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
         if (Array.FindIndex(equipment, slot => slot.Item1 is PlayerInventories.Ring1 or PlayerInventories.Ring2
@@ -655,7 +715,7 @@ public static class MercenaryEquipment
             DeferFold: duel ? null : static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"
                 or "unique_ignite_chance_%_when_in_main_hand");
         var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
-        var events = ApplyItemRolls(stats, modStats, subject, recent);
+        var events = ApplyItemRolls(stats, modStats, subject, recent, wearer, out var watchedWearer);
         if (sources.Length > equipped.Length)
         {
             AbyssJewels.Count(sources, Program.Items, Stats, stats);
@@ -697,7 +757,7 @@ public static class MercenaryEquipment
         EmptySocketPools.ApplyItemSocketScaling(equipped, Program.Items.Mods, stats);
         EmptySocketPools.ApplySocketedRedGemRecoup(equipped, Program.Items, stats);
         EmptySocketPools.ApplySocketedImmortalAmbition(equipped, Program.Items, stats);
-        return (equipment, equipped, hands, flags, conditions, events);
+        return (equipment, equipped, hands, flags, conditions, events, watchedWearer);
     }
 
     static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats)
@@ -872,11 +932,11 @@ public static class MercenaryEquipment
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
         bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges,
-        IReadOnlySet<string> recent)
+        IReadOnlySet<string> recent, Wearer wearer = Wearer.None)
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
-        var (equipment, equipped, hands, flags, conditions, events) = ApplyEquipmentMods(stats, items, nearby, duel: false, recent);
+        var (equipment, equipped, hands, flags, conditions, events, watchedWearer) = ApplyEquipmentMods(stats, items, nearby, duel: false, recent, wearer);
         var watched = RequiredPresence(equipped);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
         if (receivedAuras is not null)
@@ -1289,6 +1349,8 @@ public static class MercenaryEquipment
 
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
+            WatchedWearer = watchedWearer,
+            AppliedWearer = wearer & watchedWearer,
             WatchedEvents = events,
             AppliedEvents = recent,
             Watched = watched,

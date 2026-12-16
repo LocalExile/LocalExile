@@ -1771,6 +1771,8 @@ public sealed partial class MercenaryModule
             {
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)
+                    || comp.Computed.WatchedWearer != MercenaryEquipment.Wearer.None
+                        && MercenaryEquipment.ReadWearer(m, now, comp.Computed.WatchedWearer) != comp.Computed.AppliedWearer
                     || comp.Computed.EventsChanged(comp.HitRecovery.Recent, now)
                     || comp.Computed.ChargeSnapshot is { } charges && charges != MonsterChargesOf(m)
                     || comp.Computed.Watched != MercenaryEquipment.Presence.None
