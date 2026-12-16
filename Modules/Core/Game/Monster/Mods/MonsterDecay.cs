@@ -13,6 +13,7 @@ public static partial class Game
         public readonly MonsterIgnites Damage = new();
         public ushort? Buff;
         public double TakenCarry, Rate = 1;
+        public double[]? ShiftedCarry;
     }
     static readonly RuleTable<Player, DecayState> Decays = new();
 
@@ -164,16 +165,30 @@ public static partial class Game
 
     public static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
         bool chaosImmune, double dotTakenFactor) =>
-        AdvancePlayerDecayLocked(player, now, playerStats, chaosImmune, dotTakenFactor, null);
+        AdvancePlayerDecayLocked(player, now, playerStats, chaosImmune, dotTakenFactor, now, null);
 
     static int AdvancePlayerDecayLocked(Player player, double now, IReadOnlyDictionary<uint, int> playerStats,
-        bool chaosImmune, double dotTakenFactor, double[]? observationWeights)
+        bool chaosImmune, double dotTakenFactor, double from, HashSet<DamageType>? shiftedImmunities)
     {
         if (!Decays.TryGetValue(player, out var state) || !state.Damage.Burning) return 0;
         RetimeDecay(player, state, now, playerStats);
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         bool immune = player.Immune || chaosImmune || Get(Stat.BaseCannotBeDamaged) != 0;
-        if (immune) { state.Damage.DiscardDamageCarry(); state.TakenCarry = 0; }
+        if (immune)
+        {
+            state.Damage.DiscardDamageCarry();
+            state.TakenCarry = 0;
+            state.ShiftedCarry = null;
+        }
+        if (shiftedImmunities is not null)
+        {
+            // Shift before mitigation. Only the remaining chaos portion can bypass ordinary ES.
+            double rawFactor = immune ? 0 : PlayerAilmentDamageTakenFactor(player, now, 0) * dotTakenFactor;
+            int raw = state.Damage.Advance(now, rawFactor);
+            if (!state.Damage.Burning) DecayIcon(player, state, now);
+            return immune || raw <= 0 ? 0 : ApplyShiftedOverTimeDamageLocked(player, DamageType.Chaos, raw,
+                from, now, playerStats, shiftedImmunities, out _, out _, typedCarry: state.ShiftedCarry ??= new double[5]);
+        }
         double factor = immune ? 0 : DamageModel.Mitigate(1d, Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct), MaxResistance(player, DamageType.Chaos))
             * PlayerAilmentDamageTakenFactor(player, now, 0) * dotTakenFactor;
         int damage = state.Damage.Advance(now, factor);
@@ -182,6 +197,6 @@ public static partial class Game
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct)
                 + (player.InCausticCloud ? Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        return DamagePlayerChaosOverTime(player, damage, now, playerStats, observationWeights);
+        return DamagePlayerChaosOverTime(player, damage, now, playerStats);
     }
 }

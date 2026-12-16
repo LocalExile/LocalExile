@@ -299,8 +299,8 @@ public static partial class Game
         var immunities = PlayerImmunities(player, stats);
         bool chaosShifted = HasOverTimeShift(DamageType.Chaos, Get, out var chaosUnitShift);
         var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
-        bool poisonCanDamage = chaosShifted ? chaosProfile.Factor > 0 : !immunities.Contains(DamageType.Chaos);
-        double ailmentStart = player.IncomingAilments.LatestDamageStart(poisonCanDamage);
+        bool chaosDotCanDamage = chaosShifted ? chaosProfile.Factor > 0 : !immunities.Contains(DamageType.Chaos);
+        double ailmentStart = player.IncomingAilments.LatestDamageStart(chaosDotCanDamage);
         double dotStart = Math.Max(Math.Max(ailmentStart, player.ElementalAilments.LatestIgniteStart), PlayerDecayStarted(player));
         if (Blood.TryGetValue(player, out var blood)) dotStart = Math.Max(dotStart, blood.Started);
         int auraDamage = AdvanceEssenceAuraLocked(player, from, until, stats, immunities.Contains(DamageType.Chaos), dotStart);
@@ -417,7 +417,7 @@ public static partial class Game
             }
             int chaosDotRes = Resistance(player, chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
             int poisonRes = chaosDotRes, poisonMaxRes = MaxResistance(player, chaos);
-            bool poisonImmune = !poisonCanDamage;
+            bool poisonImmune = !chaosDotCanDamage;
             Func<int, double, int> routePoison = (poisonDmg, poisonAt) => DamagePlayerChaosOverTime(player, poisonDmg, poisonAt, stats);
             if (chaosShifted)
             {
@@ -466,18 +466,8 @@ public static partial class Game
                 damageBleed: (bleedDmg, bleedAt) => DamagePlayerNonChaosOverTime(player, physical, bleedDmg, bleedAt,
                     ailmentGet, ref player.NonChaosDotBypassCarry, reportDamage: false)));
         }
-        bool decayImmune = immunities.Contains(DamageType.Chaos);
-        double decayFactor = letheFactor;
-        if (chaosShifted)
-        {
-            decayImmune = chaosProfile.Factor <= 0;
-            int chaosDotRes = Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
-            double baseDecay = DamageModel.Mitigate(1.0, chaosDotRes, MaxResistance(player, DamageType.Chaos))
-                * BaseOverTimeFactor(DamageType.Chaos, Get, player.InCausticCloud);
-            decayFactor = !decayImmune && baseDecay > 0 ? letheFactor * (chaosProfile.Factor / baseDecay) : 0;
-        }
         lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvancePlayerDecayLocked(player, until, stats,
-            decayImmune, decayFactor, chaosProfile.Weights));
+            !chaosDotCanDamage, letheFactor, from, chaosShifted ? immunities : null));
         if (blood is not null)
         {
             bool cbImmune = immunities.Contains(DamageType.Physical);
@@ -1059,7 +1049,7 @@ public static partial class Game
 
     static int ApplyShiftedOverTimeDamageLocked(Player player, DamageType source, double rawDamage,
         double from, double until, IReadOnlyDictionary<uint, int> stats, HashSet<DamageType> immunities,
-        out int mitigatedTotal, out int chaosHealing, bool deferChaosHealing = false)
+        out int mitigatedTotal, out int chaosHealing, bool deferChaosHealing = false, double[]? typedCarry = null)
     {
         mitigatedTotal = chaosHealing = 0;
         if (rawDamage <= 0) return 0;
@@ -1081,7 +1071,8 @@ public static partial class Game
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }
             part *= PlayerDamageTaken.TypedFinalFactor(type, Get);
-            int whole = PlayerTakenOverTime(player, part, Get, ref player.NonChaosDotTakenCarry, less,
+            ref double carry = ref (typedCarry is null ? ref player.NonChaosDotTakenCarry : ref typedCarry[(int)type]);
+            int whole = PlayerTakenOverTime(player, part, Get, ref carry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
                 reductionPct: type switch
                 {
