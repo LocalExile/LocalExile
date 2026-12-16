@@ -60,7 +60,7 @@ public static partial class MapEssences
             else
             {
                 state.NextCast = now + 3.5;
-                AddGroundZone(conn, totem, aim, SpiteShockedGroundArt, radius: 14, duration: 5.0, DamagePacket.Empty,
+                AddGroundZone(conn, totem, aim, SpiteShockedGroundArt, radius: 14, duration: 1.0, DamagePacket.Empty,
                     PlayerElementalAilments.Kind.Shock, 15, scale: 1.2f);
             }
         }
