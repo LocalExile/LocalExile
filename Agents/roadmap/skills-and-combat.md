@@ -19,6 +19,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
 - Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
 
+- Check guardian hits and life recovery as charges reach their cap and expire in a party.
+  Compare a hired mercenary with the same charge bonuses before and after changing equipment.
+
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
 
 - Move a guardian and a Mirror Arrow clone across a boss's presence boundary with the owner outside range.
