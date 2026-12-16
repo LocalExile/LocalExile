@@ -20,7 +20,7 @@ using static Program;
 /// </summary>
 public static class MonsterCombos
 {
-    const int VaganLeapParent = 2616;
+    internal const int VaganLeapParent = 2616;
     const int VaganLeapRing = 9150, VaganLeapLanding = 9145;
     internal const int AtmohuaArmour = 7977, AtmohuaFirestorm = 1496;
     /// <summary>Base Actor skill id reserved for S3 triggered combo children (<c>0x4400+</c>), strictly above kit slots

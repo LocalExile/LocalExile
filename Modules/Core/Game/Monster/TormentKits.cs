@@ -82,17 +82,21 @@ public static partial class Game
         var kit = fresh ?? m.Kit;
         if (m.KitSource is { } source && (kit.Count > 0 || attack is not null))
         {
+            // In-flight combos and viewers that skipped a mark still use the original child bindings.
+            var children = Children(m.Kit).ToHashSet();
+            if (fresh is not null && !children.SetEquals(Children(fresh))) return previous;
             IReadOnlyList<GrantedSkill> updated = kit.Count > 0
                 ? BossKits.SkillsOf(player, variety, m.Level, kit, m.Mods.Effects)
                 : catalog.FindByRow(attack!.SkillId, source.Effect, m.Level,
                     MonsterActionSkillStats(player, source.Effect, m.Level, attack, m.Mods.Effects)) is { } single ? [single] : [];
             updated = MonsterCombos.WithChildSkills(player, variety, m.Level, kit, updated, m.Mods.Effects);
-            // Retire the old rotation's children, but never overwrite an independent encounter grant.
-            var owned = KitIds(m.Kit);
+            // Never overwrite an independent encounter grant.
+            var owned = m.Kit.Select(slot => slot.Attack.SkillId).ToHashSet();
+            foreach (var child in children) owned.Add(child.Id);
             if (m.Kit.Count == 0) owned.Add(attack!.SkillId);
             var extras = (previous ?? []).Where(old => !owned.Contains(old.Id)).ToArray();
             var granted = updated.Select(s => s.Id).ToHashSet();
-            if (extras.Any(old => granted.Contains(old.Id)) || !KitIds(kit).IsSubsetOf(granted)) return previous;
+            if (extras.Any(old => granted.Contains(old.Id)) || !owned.IsSubsetOf(granted)) return previous;
             skills = [.. updated, .. extras];
         }
         skills = WithTormentGrants(player, m.Mods, skills);
@@ -107,16 +111,12 @@ public static partial class Game
         }
         return skills;
 
-        static HashSet<ushort> KitIds(IReadOnlyList<MonsterKitSkill> slots)
+        static IEnumerable<(ushort Id, int Effect)> Children(IReadOnlyList<MonsterKitSkill> slots)
         {
-            var ids = new HashSet<ushort>();
             foreach (var slot in slots)
-            {
-                ids.Add(slot.Attack.SkillId);
                 foreach (var step in slot.Attack.ComboSteps ?? [])
-                    if (step.Dispatch == MonsterComboDispatch.TriggeredAction) ids.Add(step.ChildAttack.SkillId);
-            }
-            return ids;
+                    if (step.Dispatch == MonsterComboDispatch.TriggeredAction)
+                        yield return (step.ChildAttack.SkillId, step.ChildEffect);
         }
     }
 }

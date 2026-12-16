@@ -408,12 +408,17 @@ public static class MonsterKitHooks
             {
                 RequireGrant(slot.Attack.SkillId, slot.Effect);
                 if (slot.Attack.ComboSteps is not { } steps) continue;
+                if (slot.Attack.Effect == MonsterCombos.VaganLeapParent && slot.Attack.ComboControls is { } controls
+                    && controls.Any(c => c.Kind == "leave_ground") && !controls.Any(c => c.Kind == "hit_ground"))
+                    throw new ArgumentException("A leap requires a landing control.");
                 foreach (var step in steps)
                 {
                     if (step.Dispatch != MonsterComboDispatch.TriggeredAction) continue;
                     ushort id = step.ChildAttack.SkillId;
                     if (id < MonsterCombos.ChildSkillIdBase)
                         throw new ArgumentException($"Triggered skill {id} must use a child slot.");
+                    if (ReservedByEncounter(id))
+                        throw new ArgumentException($"Triggered skill {id} conflicts with an encounter skill.");
                     if (!(children ??= []).TryAdd(id, step.ChildEffect))
                     {
                         if (children[id] != step.ChildEffect)
@@ -427,6 +432,17 @@ public static class MonsterKitHooks
             }
 
             return normalized;
+
+            bool ReservedByEncounter(ushort id) => (context.Player.Layout.Id, context.Variety?.Id) switch
+            {
+                (Yugul.Area, Yugul.Boss) => id is Yugul.HideSkill or Yugul.LeapBehindSkill,
+                (SolarisLunaris.Area, SolarisLunaris.Sun) => id is SolarisLunaris.TransformSkill
+                    or SolarisLunaris.DodgeLeftSkill or SolarisLunaris.DodgeRightSkill or SolarisLunaris.DodgeBackSkill
+                    or SolarisLunaris.BackflipSkill or SolarisLunaris.SkyBeamSkill,
+                (SolarisLunaris.Area, SolarisLunaris.Moon) => id is SolarisLunaris.TransformSkill
+                    or SolarisLunaris.DodgeLeftSkill or SolarisLunaris.DodgeRightSkill or SolarisLunaris.CycloneSkill,
+                _ => false,
+            };
 
             void RequireGrant(ushort id, int effect)
             {
