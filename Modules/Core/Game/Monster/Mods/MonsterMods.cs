@@ -1231,7 +1231,7 @@ public static partial class Game
         long perMinute = 0;
         long flatPerMinute = 0;
         int regenerationIncrease = effects[Stat.LifeRegenerationRatePlusPct];
-        if (!PanelStats.ZealotsOath(key => effects[key]))
+        if (!m.IsAlliedCompanion && !PanelStats.ZealotsOath(key => effects[key]))
         {
             perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
                 + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
@@ -1260,7 +1260,7 @@ public static partial class Game
             var hinders = HinderRegenerationOf(m);
             int nearbyPct = DarkReaperRegenerationTaken(m, nearbyRegeneration?.Invoke(m) ?? 0);
             if (perMinute > 0 || flatPerMinute > 0
-                || Quantities.HasOverrides && !PanelStats.ZealotsOath(key => effects[key]))
+                || Quantities.HasOverrides && !m.IsAlliedCompanion && !PanelStats.ZealotsOath(key => effects[key]))
                 recovery = Integrate(static (first, last) => Math.Max(0, last - first),
                     rate => MonsterModEffects.LifeRegenPerSecond(m.MaxLife, perMinute, rate, flatPerMinute));
             if (rejuvenation is { } pulse)
