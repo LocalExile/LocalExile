@@ -573,8 +573,14 @@ public static class MercenaryEquipment
     static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats)
     {
         if (stats.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0) return;
+        ApplyMercenaryOnslaught(stats, stats.GetValueOrDefault(Stat.OnslaughtEffectPlusPct),
+            stats.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught));
+    }
+
+    internal static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats, int effectPct, int avoidChill)
+    {
         stats[Stat.CurrentlyHasOnslaught] = 1;
-        double effect = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.OnslaughtEffectPlusPct) / 100.0);
+        double effect = Math.Max(0, 1 + effectPct / 100.0);
         int bonus = UtilityFlasks.Scale(20, effect);
         if (bonus != 0)
         {
@@ -582,7 +588,7 @@ public static class MercenaryEquipment
             stats[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + bonus);
             stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + bonus);
         }
-        if (stats.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught) is var avoidChill and not 0)
+        if (avoidChill != 0)
             stats[Stat.BaseAvoidChillPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseAvoidChillPct) + avoidChill);
     }
 

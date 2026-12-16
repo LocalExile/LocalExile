@@ -154,12 +154,6 @@ public sealed partial class MercenaryModule
     }
     const ushort CompanionOnslaughtRow = 215;
     const int CompanionOnslaughtKey = int.MaxValue;
-    static readonly IReadOnlyDictionary<uint, int> CompanionOnslaught = new Dictionary<uint, int>
-    {
-        [Stat.AttackSpeedPlusPct] = 20,
-        [Stat.BaseCastSpeedPlusPct] = 20,
-        [Stat.BaseMovementVelocityPlusPct] = 20,
-    };
     sealed record CompanionDelayedStrike(uint MarkerId, bool HasVisual, MonsterAttack Attack, int Effect,
         (int X, int Y) At, double Radius, double StrikeAt, string? ImpactArt, double ImpactSeconds)
     {
@@ -1969,7 +1963,8 @@ public sealed partial class MercenaryModule
         Dictionary<uint, int>? sum = comp.AuraStats is { } auras ? new(auras) : null;
         foreach (var b in comp.ActiveSelfBuffs)
             if (IsShrineBuff(b))
-                foreach (var (k, v) in b.Stats)
+                if (b.Effect == CompanionOnslaughtKey && comp.Computed.Mods.Effects[Stat.CurrentlyHasOnslaught] != 0) continue;
+            foreach (var (k, v) in b.Stats)
                     (sum ??= [])[k] = ActorScale.Saturate((long)sum.GetValueOrDefault(k) + v);
         return sum;
     }
@@ -2051,6 +2046,7 @@ public sealed partial class MercenaryModule
         foreach (var b in comp.ActiveSelfBuffs)
         {
             if (IsShrineBuff(b)) continue; // already in its computed stats (ReceivedStats)
+            if (b.Effect == CompanionOnslaughtKey && comp.Computed.Mods.Effects[Stat.CurrentlyHasOnslaught] != 0) continue;
             foreach (var (k, v) in b.Stats)
                 sum[k] = ActorScale.Saturate((long)sum.GetValueOrDefault(k) + v);
         }
@@ -3977,19 +3973,23 @@ public sealed partial class MercenaryModule
         void OnCompanionCriticalHit()
         {
             int onslaughtMs = m.Effects[Stat.OnslaughtOnCritDurationMs];
-            if (onslaughtMs > 0 && (!MercenaryEquipment.MapStatsOf(player).TryGetValue(Stat.MapMercenaryHaveOnslaught, out int mapOnslaught)
-                || mapOnslaught <= 0 || comp.Mercenary.IsPermanent))
+            int index = onslaughtMs > 0 ? comp.ActiveSelfBuffs.FindIndex(buff => buff.Effect == CompanionOnslaughtKey) : -1;
+            // Refresh our own timed grant, but never add it to map or charge Onslaught.
+            if (onslaughtMs > 0 && (m.Effects[Stat.CurrentlyHasOnslaught] == 0
+                || (index >= 0 && comp.Computed.Mods.Effects[Stat.CurrentlyHasOnslaught] == 0)))
             {
                 double seconds = onslaughtMs / 1000d;
-                int index = comp.ActiveSelfBuffs.FindIndex(buff => buff.Effect == CompanionOnslaughtKey);
+                var stats = new Dictionary<uint, int>();
+                MercenaryEquipment.ApplyMercenaryOnslaught(stats, m.Effects[Stat.OnslaughtEffectPlusPct],
+                    m.Effects[Stat.BaseAvoidChillPctWhileHaveOnslaught]);
                 ushort tag = index < 0 ? player.NextBuff++ : comp.ActiveSelfBuffs[index].Tag;
                 var buff = new ActiveSelfBuff(CompanionOnslaughtKey, CompanionOnslaughtRow, tag,
-                    CompanionOnslaught, now + seconds);
+                    stats, now + seconds);
                 if (index < 0) comp.ActiveSelfBuffs.Add(buff);
                 else comp.ActiveSelfBuffs[index] = buff;
                 RebuildCompanionBuffStatsLocked(comp);
                 player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(CompanionOnslaughtRow, comp.EntityId,
-                    CompanionOnslaught, seconds, tag: tag));
+                    stats, seconds, tag: tag));
             }
 
             if (comp.Computed.Consecrate is not { } grant || now < comp.Cooldowns.GetValueOrDefault(grant.Effect)) return;
