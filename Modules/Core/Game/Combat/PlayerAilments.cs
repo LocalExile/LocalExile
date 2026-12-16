@@ -898,6 +898,48 @@ public static partial class Game
             _ => Stat.ChaosDamageTakenOverTimePlusPctFinal,
         }) / 100d);
 
+    // Both arena implementations pass an already shifted packet. Keep fractions per final type
+    // and apply guard windows before paying that type from shield, mana or life.
+    internal static int ApplyArenaGround(Player player, DamagePacket raw, IReadOnlyDictionary<uint, int> stats,
+        HashSet<DamageType> immune, double now, double seconds, double[] carry)
+    {
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        if (raw[DamageType.Fire].Min > 0 && !immune.Contains(DamageType.Fire))
+            player.TakingHazardFireUntil = Math.Max(player.TakingHazardFireUntil, now + seconds * 1.5);
+        if (raw.IsZero) return 0;
+        var reduction = PlayerDamageReduction(player, stats);
+        double final = PlayerFinalOverTimeTakenFactor(player, Get, player.FlaskEffects.CategoriesAt(now).Life);
+        long common = (long)Get(Stat.BaseDamageTakenPlusPct) + Get(Stat.DegenEffectPlusPct)
+            + IncomingResourceDefences.IncreasedWhileLeeching(Get);
+        long loss = 0;
+        foreach (var type in DamageTypes.ConversionOrder)
+        {
+            if (raw[type].Min <= 0 || immune.Contains(type)) continue;
+            double taken = GuardDamageOverTime(player, type).Seconds(now - seconds, now);
+            if (taken <= 0) continue;
+            long increased = common + TypedDotIncreasedPct(type, Get, player.InCausticCloud);
+            if (type == DamageType.Physical && player.Walk.Moving(now))
+                increased += Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving);
+            double factor = PlayerAilmentDamageTakenFactor(player, now, ActorScale.Saturate(increased))
+                * TypedDotFinalFactor(type, Get) * final;
+            if (type is DamageType.Physical or DamageType.Chaos)
+                factor *= Math.Max(0, 1 + Get(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100d);
+            else
+                factor *= Math.Max(0, 1 - reduction.Elemental / 100d);
+            double resistance = type == DamageType.Physical ? reduction.Physical
+                : Math.Min((long)Resistance(player, type) + (type == DamageType.Chaos
+                    ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(player, type));
+            int slot = (int)type;
+            double amount = raw[type].Min * Math.Max(0, 1 - resistance / 100d) * taken * factor + carry[slot];
+            int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount + 1e-9));
+            carry[slot] = Math.Max(0, amount - damage);
+            loss += type == DamageType.Chaos
+                ? DamagePlayerChaosOverTime(player, damage, now, stats)
+                : DamagePlayerNonChaosOverTime(player, type, damage, now, Get);
+        }
+        return ActorScale.Saturate(loss);
+    }
+
     static double BaseOverTimeFactor(DamageType type, Func<uint, int> get, bool inCausticCloud, int extra, bool moving)
     {
         long inc = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct)
