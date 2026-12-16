@@ -2782,6 +2782,7 @@ public sealed partial class MercenaryModule
         if (skill.CooldownSeconds > 0)
             comp.Cooldowns[skill.Effect] = now + skill.CooldownSeconds;
 
+        double travelDelay = 0;
         var aim = targetAt;
         uint? actionTargetId = targetId;
         if (attack.Use is { Shape: MonsterSkillShape.Self })
@@ -2807,9 +2808,20 @@ public sealed partial class MercenaryModule
         {
             aim = land;
             actionTargetId = null;
-            m.Walk.Teleport(land.X, land.Y, now);
-            if (land != here && SkillsFor(player).IsTravel(skill.Effect))
-                PlaceCompanionBoilingBloodLocked(player, comp, here);
+            if (SkillCatalog.ActionTypeId(skill.Effect) == "LightningWarp")
+            {
+                m.Walk.Order(here.X, here.Y, now);
+                int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(here, land) / Math.Max(0.01, m.Walk.Speed));
+                var native = NativeMonsterSkillStats(SkillsFor(player), skill.Effect, m.Level);
+                travelDelay = .1 + SkillDurationModifiers.Seconds(walkMs, k => m.Effects[k],
+                    k => (native?.GetValueOrDefault(k) ?? 0) + (supp?.GetValueOrDefault(k) ?? 0));
+            }
+            else
+            {
+                m.Walk.Teleport(land.X, land.Y, now);
+                if (land != here && SkillsFor(player).IsTravel(skill.Effect))
+                    PlaceCompanionBoilingBloodLocked(player, comp, here);
+            }
         }
         else
         {
@@ -2821,7 +2833,7 @@ public sealed partial class MercenaryModule
                 actionTargetId = null;
         }
 
-        double contactAt = now + duration * (attack.Release?.Fraction ?? 0.5);
+        double contactAt = now + duration * (attack.Release?.Fraction ?? 0.5) + travelDelay;
         // A numbered action, as a monster's (Monsters: m.NextSequence()): its hits name it, so the client plays the
         // skill's own impact art on them.
         ushort sequence = m.NextSequence();
@@ -2901,6 +2913,12 @@ public sealed partial class MercenaryModule
         // 3. Travel skill landing impact
         if (attack.Use is { Shape: MonsterSkillShape.Travel })
         {
+            if (pending.TravelLanding is { } warp && SkillCatalog.ActionTypeId(effect) == "LightningWarp")
+            {
+                var before = m.Walk.Position(now);
+                m.Walk.Teleport(warp.X, warp.Y, now);
+                if (warp != before) PlaceCompanionBoilingBloodLocked(player, comp, before);
+            }
             var landAt = pending.TravelLanding ?? m.Walk.Position(now);
             double radius = attack.AreaRadius > 0 ? attack.AreaRadius : 14.0;
             if (pending.TravelLanding.HasValue && IsLeapSlam(player, effect))
@@ -2908,7 +2926,7 @@ public sealed partial class MercenaryModule
             if (!attack.Damage.IsZero)
             {
                 var impact = attack with { Use = null };
-                if (pending.TravelLanding is not null && SkillsFor(player).EffectId(effect) == "BodyswapMercenary")
+                if (pending.TravelLanding is not null && (SkillsFor(player).EffectId(effect) == "BodyswapMercenary" || SkillCatalog.ActionTypeId(effect) == "LightningWarp"))
                     ApplyCompanionAreaDamageLocked(player, comp, effect, impact, pending.From, radius, now, pending.UseOffHand,
                         sequence: pending.Sequence);
                 ApplyCompanionAreaDamageLocked(player, comp, effect, impact, landAt, radius, now, pending.UseOffHand,
