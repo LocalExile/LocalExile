@@ -10,8 +10,6 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     const double MonsterEsBaseRechargeDelaySeconds = 4.0;
-    // Monster.ot: energy_shield_recharge_rate_per_minute_% = 2000 (33.333...%/s).
-    const double MonsterEsBaseRechargeRatePerSecond = 20.0 / 60.0;
 
     sealed class MonsterEsState
     {
@@ -110,6 +108,7 @@ public static partial class Game
         {
             state.Current = Math.Min(state.Current, newMax);
         }
+        if (state.Current >= newMax) state.RechargeCarry = state.RegenerationCarry = 0;
         area.Stats.Set(id, Stat.MaximumEnergyShield, (int)newMax);
         area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
@@ -128,22 +127,33 @@ public static partial class Game
     {
         if (damage <= 0 || !HasAreaMonsterEs(area)) return damage;
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return damage;
-        if (double.IsFinite(now)) state.LastHitAt = now;
-        state.RechargeCarry = 0;
-
+        var effects = m.Effects;
         chaosDamage = Math.Clamp(chaosDamage, 0, damage);
-        bool ci = m.Effects[Stat.KeystoneChaosInoculation] != 0;
-        if (ci)
+        if (chaosDamage > 0 && effects[Stat.KeystoneChaosInoculation] != 0)
         {
             damage -= chaosDamage;
+            if (damage == 0) return 0;
             chaosDamage = 0;
         }
-        bool chaosBypass = chaosDamage > 0
-            && m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-            && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
-
-        int shieldDamage = chaosBypass ? damage - chaosDamage : damage;
-        int bypassDamage = chaosBypass ? chaosDamage : 0;
+        bool divine = effects[Stat.KeystoneDivineFlesh] != 0;
+        if (!divine && (effects[Stat.VirtualEnergyShieldProtectsMana] != 0 || effects[Stat.KeystoneEldritchBattery] != 0))
+            return damage;
+        if (effects[Stat.EnergyShieldRechargeNotDelayedByDamage] == 0)
+        {
+            if (double.IsFinite(now)) state.LastHitAt = now;
+            state.RechargeCarry = 0;
+        }
+        if (divine) return damage;
+        int bypassDamage = (int)((long)(damage - chaosDamage) * Math.Clamp(effects[Stat.BaseNonChaosDamageBypassEnergyShieldPct], 0, 100) / 100);
+        if (chaosDamage > 0 && effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+            && effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0
+            && (effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] == 0
+                || (long)m.Life * 100 <= (long)m.MaxLife * LowLifeThresholdPct(effects.Stats)))
+        {
+            long protectedPct = (long)effects[Stat.BaseChaosDamageDamagesEnergyShieldPct] + effects[Stat.ChaosDamageDamagesEnergyShieldPct];
+            bypassDamage += (int)(chaosDamage * Math.Clamp(100 - protectedPct, 0, 100) / 100);
+        }
+        int shieldDamage = damage - bypassDamage;
         uint absorbed = state.Current > 0 && shieldDamage > 0 ? Math.Min(state.Current, (uint)shieldDamage) : 0;
         if (absorbed > 0)
         {
@@ -167,11 +177,37 @@ public static partial class Game
         return lifeDamage;
     }
 
+    // Split a long frame at curse boundaries. Overlapping blockers and Enervation only cost time once.
+    static double MonsterRechargeSeconds(SpawnedMonster monster, double from, double until)
+    {
+        if (!monster.HasCurses) return until - from - EnervationOverlap(monster, from, until);
+        double elapsed = 0;
+        while (from < until)
+        {
+            double next = until, blockedUntil = from;
+            foreach (var (applied, ends) in monster.Curses.RechargeBlockedPeriods())
+            {
+                if (ends <= from) continue;
+                if (applied <= from) blockedUntil = Math.Max(blockedUntil, ends);
+                else next = Math.Min(next, applied);
+            }
+            if (blockedUntil > from) from = blockedUntil;
+            else
+            {
+                elapsed += next - from - EnervationOverlap(monster, from, next);
+                from = next;
+            }
+        }
+        return elapsed;
+    }
+
     /// <summary>Advances a living monster's Energy Shield recharge and converted life regeneration.
     /// Recharge starts after its post-hit delay. Converted regeneration runs during that delay.</summary>
     public static void StepMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, double seconds, double now)
     {
         if (!HasAreaMonsterEs(area) || seconds <= 0 || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0) return;
+        double from = now - seconds;
+        m.ExistingCurses?.ForgetRechargeBlocksThrough(from);
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || state.Current >= state.Max) return;
         uint ceiling = MonsterRecoveryCeiling(m, state.Current, state.Max);
         if (state.Current >= ceiling)
@@ -181,30 +217,27 @@ public static partial class Game
         }
         var effects = m.Effects;
         double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
-        double from = now - seconds;
-        double rechargeStart = Math.Max(from, state.LastHitAt + delay);
-        if (m.HasCurses)
-            foreach (var curse in m.Curses.All.Values)
-                if (curse.PreventsEnergyShieldRecharge && curse.Applied < now && curse.Until > rechargeStart)
-                    rechargeStart = Math.Min(curse.Until, now);
+        // Monster.ot has a four-second base delay, but shares the 2000% per minute recharge rate.
+        int Get(uint key) => key is Stat.MapPlayersNoRegenerationIncludingEs or Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal
+            or Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap or Stat.LifeRecoverySpeedPlusPctFinalFromMap ? 0 : effects[key];
+        double rechargeStart = EnergyShield.NotDelayed(Get) ? from : Math.Max(from, state.LastHitAt + delay);
         // ElderNoEnergyShieldRecharge (including the Omnitect) leaves deliberate refills and regeneration intact.
         double rechargeSeconds = rechargeStart < now && effects[Stat.CannotRechargeEnergyShield] == 0
-            ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
-        double rechargeRate = state.Max * MonsterEsBaseRechargeRatePerSecond
-            * Math.Max(0, 1 + effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);
+            ? MonsterRechargeSeconds(m, rechargeStart, now) : 0;
+        double rechargeRate = rechargeSeconds > 0 && effects[Stat.CannotRecoverEnergyShield] == 0
+            && effects[Stat.NoEnergyShieldRecovery] == 0 ? EnergyShield.RechargePerMinute(state.Max, Get) / 60d : 0;
         double recharge = state.RechargeCarry + rechargeRate * rechargeSeconds;
-        double regeneration = 0;
-        int Get(uint key) => effects[key];
-        if (PanelStats.ZealotsOath(Get))
-        {
-            double perMinute = PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
-            if (perMinute > 0)
-                regeneration = state.RegenerationCarry + perMinute * (seconds - EnervationOverlap(m, from, now)) / 60d;
-        }
+        double perMinute = EnergyShield.RegenPerMinute(state.Max, Get);
+        if (PanelStats.ZealotsOath(Get) || effects[Stat.XPctLifeRegenerationAppliesToEnergyShield] > 0
+            || PanelStats.PiousPathActive(Get))
+            perMinute += PanelStats.LifeRegeneration(Get, m.MaxLife, state.Max).EnergyShield;
+        double regeneration = state.RegenerationCarry;
+        if (perMinute > 0)
+            regeneration += perMinute * Math.Max(0, seconds - EnervationOverlap(m, from, now)) / 60d;
 
-        double rechargeWhole = Math.Truncate(recharge), regenerationWhole = Math.Truncate(regeneration);
-        state.RechargeCarry = recharge - rechargeWhole;
-        state.RegenerationCarry = regeneration - regenerationWhole;
+        double rechargeWhole = Math.Floor(recharge + 1e-9), regenerationWhole = Math.Floor(regeneration + 1e-9);
+        state.RechargeCarry = Math.Max(0, recharge - rechargeWhole);
+        state.RegenerationCarry = Math.Max(0, regeneration - regenerationWhole);
         uint whole = (uint)Math.Min(ceiling - state.Current, rechargeWhole + regenerationWhole);
         if (whole == 0) return;
         state.Current += whole;
@@ -231,6 +264,8 @@ public static partial class Game
     {
         if (previous < 0 || previous >= parts || current <= previous
             || !MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0) return;
+        if (!reset && (m.Dead || m.Life == 0 || m.Effects[Stat.CannotRecoverEnergyShield] != 0
+            || m.Effects[Stat.NoEnergyShieldRecovery] != 0)) return;
         uint before = state.Current;
         long max = state.Max;
         long gain = max * Math.Min(current, parts) / parts - max * previous / parts;

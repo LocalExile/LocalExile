@@ -159,6 +159,7 @@ public static partial class Game
             var rows = AilmentPanelStats.Compute(new("secondary", Spell: false) { CapturePoisonAgainstVines = true }, woven, conversion, TargetStat,
                 increased + target.AilmentIncrease);
             var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
+            if (aura.EffectId == "HeraldOfThunder") ignite = VoraciousFlame(ignite, TargetStat);
             var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
             double hitMore = target.HitMore * (loneMessenger ? 2 : 1) * farewellMore;
             double ailmentMore = target.AilmentMore * (loneMessenger ? 1.5 : 1) * farewellMore;
@@ -295,6 +296,7 @@ public static partial class Game
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
         var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
+        HitResistances.Mods? tempestResistMods = tempest ? HitResistMods(playerStats, skill.Stats) : null;
         var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
             elementalSkill: IsElementalSkill(player, aura.Effect), area: SkillsFor(player).IsArea(aura.Effect));
@@ -361,7 +363,7 @@ public static partial class Game
                     cannotPenetrateOrIgnore:
                         Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances)),
                     elementalUsesLowestResistance: Player(Stat.ElementalDamageResistedByLowestElementalResistance) != 0,
-                    invertElemental: invertElemental);
+                    invertElemental: invertElemental, hitMods: tempestResistMods, strike: new(Critical: tempest && critical, Attack: false));
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var takenRules = new HitTakenRules(0, witheredElemental, false);
                 int damage = MonsterTakesMitigated(m, mitigated, spell, now, random: AreaRng(player),

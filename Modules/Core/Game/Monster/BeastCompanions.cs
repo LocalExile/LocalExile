@@ -201,14 +201,17 @@ public static partial class Game
                 && BeastSourceGenerationCurrentLocked(player, active.Source);
             if (!keep) RetireBeastCompanionLocked(player, active, now,
                 output: ReferenceEquals(active.Area, player.Instance) && ReferenceEquals(active.Lifetime, rules));
-            else if (active.RecentMovementPending && now >= active.SummonedAt + RecentEvents.WindowSeconds)
+            else if (active.RecentMovementPending && now >= active.SummonedAt + RecentEvents.WindowSeconds
+                || active.HeraldMovementBonus != BeastHeraldMovement(player, CharacterPlayerStats(player)))
             {
-                active.RecentMovementPending = false;
+                if (now >= active.SummonedAt + RecentEvents.WindowSeconds) active.RecentMovementPending = false;
                 var body = active.Monster;
                 var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
                     active.Variety, active.SkillStats, active.Intrinsic, active.Id, body);
                 combat.SummonedAt = active.SummonedAt;
-                body.Mods = GolemModifiers(player, combat, CharacterPlayerStats(player), now) with { Mods = body.Mods.Mods };
+                var stats = CharacterPlayerStats(player);
+                active.HeraldMovementBonus = BeastHeraldMovement(player, stats);
+                body.Mods = GolemModifiers(player, combat, stats, now) with { Mods = body.Mods.Mods };
                 // Frame-owned monsters keep their previous Effects until the stats phase.
                 body.AfterStatsRebuild((_, _) =>
                 {
@@ -257,8 +260,11 @@ public static partial class Game
         var ownerStats = CharacterPlayerStats(player);
         var mods = GolemModifiers(player, prepared, ownerStats, prepared.SummonedAt);
         mods = mods with { Mods = native.Mods };
+        prepared.InheritedMods = native;
+        var pools = GolemPools.Calculate(Monsters, variety, summon.MinionLevel, prepared, ownerStats, mods.Effects);
         uint spawned = await SpawnMonster(player, variety, summon.MinionLevel,
             MonsterRarity.Normal, at.X, at.Y, friendly: true, mods: mods, extraStats: MinionStats,
+            ownedMaximumLife: pools.MaximumLife > 0 ? pools.MaximumLife : null,
             owned: (id, m) =>
             {
                 if (!Current() || !BeastPendingCurrentLocked(player, summon, rules))
@@ -276,6 +282,7 @@ public static partial class Game
                     {
                         SourceSkill = summon.SkillId, SkillStats = summon.SkillStats, Intrinsic = native.Effects,
                         SummonedAt = prepared.SummonedAt,
+                        HeraldMovementBonus = BeastHeraldMovement(player, ownerStats),
                         RecentMovementPending = ownerStats.GetValueOrDefault(Stat.MinionSummonedRecentlyMovementSpeedPlusPct) != 0,
                     };
             }, ownedCurrent: () => Current() && BeastPendingCurrentLocked(player, summon, rules)
@@ -305,10 +312,14 @@ public static partial class Game
             || !ReferenceEquals(monster, active.Monster)) return attack;
         var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
-        int extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct);
-        if (extra == 0) return attack;
+        int extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct)
+            + MinionOfferingStats(player, now).GetValueOrDefault(Stat.AttackSpeedPlusPct);
+        double projectileSpeed = attack.Projectile is not null && attack.Effect is int effect
+            && MinionSupportMatches(effect, "SupportViciousProjectiles")
+            ? Math.Max(.01, 1 + GolemStat(active.SkillStats, Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100d) : 1;
+        if (extra == 0 && projectileSpeed == 1) return attack;
         double baseSpeed = 100d + monster.Effects[Stat.AttackSpeedPlusPct];
-        return attack with { Seconds = Math.Max(.1, attack.Seconds * Math.Max(1, baseSpeed) / Math.Max(1, baseSpeed + extra)) };
+        return attack with { Seconds = Math.Max(.1, attack.Seconds * Math.Max(1, baseSpeed) / Math.Max(1, baseSpeed + extra) / projectileSpeed) };
     }
 
     static GolemState.Ability? BeastSupportedAttack(Player player, uint id, SpawnedMonster monster,
@@ -380,4 +391,7 @@ public static partial class Game
         SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
         player.Minions.OutputQueue.Add(new([], "beast companion life 0", id, m, PlayerMinions.OutputKind.Life));
     }
+
+    static int BeastHeraldMovement(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        ActorScale.Saturate((long)MinionHeraldCount(player, stats) * GolemStat(stats, Stat.MinionMovementVelocityPlusPctForEachHeraldAffectingYou));
 }

@@ -681,6 +681,19 @@ public static partial class Game
         int radius = SkillRadius(player, 18, gem.Stats, spell: true, gem.Effect, playerStats);
         int baseShock = gem.Stats.GetValueOrDefault(Stat.ShockedGroundBaseMagnitudeOverride) is > 0 and var mag ? mag : 15;
 
+        if (!PlaceItemShockedGroundLocked(player, effectId, centre, now, duration, radius, baseShock, playerStats)) return false;
+        var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        return true;
+    }
+
+    static bool PlaceItemShockedGroundLocked(Player player, string effectId, (int X, int Y) centre, double now,
+        double duration, int radius, int baseShock, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        var session = ProjectilesFor(player);
+        if (!session.Active) return false;
         var patch = new ItemShockedGroundPatch
         {
             SourceId = (ulong)Interlocked.Increment(ref NextItemShockedGroundId),
@@ -719,10 +732,6 @@ public static partial class Game
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);
 
-        var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
-            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
-            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
         return true;
     }
 

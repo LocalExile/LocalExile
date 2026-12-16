@@ -144,6 +144,7 @@ public static partial class Game
         player.Fortification = OwnFortificationShareLocked(player, now);
         UpdateActionSpeedFloorShareLocked(player, now);
         SyncSharedAuraZones(player, player.SharedAuras);
+        ReconcilePlayerMinionAuraBuffs(player, now);
     }
 
     public static Task CorrectMonsterCollisions(Player player)

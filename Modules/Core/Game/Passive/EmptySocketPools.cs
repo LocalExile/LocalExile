@@ -76,7 +76,7 @@ public static class EmptySocketPools
         new(Stat.GlobalMeleeRangePlusPerWhiteSocketOnItem, SocketColour.White, false, Stat.MeleeRangePlus),
     ];
 
-    // Local (IsLocal = 1) per-socket rules (Crown of the Tyrant; applies flat added damage to the wearer; nearby ally aura projection is not modelled yet).
+    // Local (IsLocal = 1) per-socket rules for Crown of the Tyrant's flat added damage.
     static readonly ItemSocketRule[] LocalItemSocketRules =
     [
         new(Stat.LocalGrantsAuraMinimumAddedFireDamagePerRedSocket, SocketColour.Red, false, Stat.GlobalMinimumAddedFireDamage),

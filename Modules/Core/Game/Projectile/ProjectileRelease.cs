@@ -312,7 +312,8 @@ public static partial class Game
             int degrees = GolemStat(own, Stat.ProjectileSpiralNovaAngle);
             // Capture once at the cast contact. Walking after release cannot interrupt a paid spiral.
             ProjectileUse? captured = null;
-            bool SpiralCurrent() => session.Active && player.PlayerLife > 0
+            bool convertedToSplit = false;
+            bool SpiralCurrent() => !convertedToSplit && session.Active && player.PlayerLife > 0
                 && (captured is null ? Valid() && VaalAdmissionCurrent(player, paid)
                     : RetainedVaalPaymentCurrent(player, paid, skillId, gem.Effect));
             for (int i = 0; i < count; i++)
@@ -320,8 +321,17 @@ public static partial class Game
                 double turn = i / (double)count;
                 session.Schedule(ProjectileRuntime.Time(acceptedAt + delay + turn * span / 1000d), SpiralCurrent, () =>
                     {
-                        captured ??= CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
-                            sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                        if (captured is null)
+                        {
+                            convertedToSplit = (long)PlayerStat(player, Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting)
+                                + GolemStat(own, Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
+                            captured = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
+                                sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                            captured = captured with { Profile = captured.Profile with
+                            {
+                                ContactCells = SkillsFor(player).ProjectileContactCells(captured.Profile.Id) ?? 3,
+                            }};
+                        }
                         var direction = (captured.Aim - captured.Origin).Unit.Rotate(turn * degrees * Math.PI / 180);
                         return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
                     });
@@ -478,6 +488,8 @@ public static partial class Game
         int Own(uint k) => own.GetValueOrDefault(k);
         int Get(uint key) => Player(key) + Own(key);
         use = use with { Profile = ClientDrawnProfile(player, use.Profile, Get, sequence, use.Aim - use.Origin, repeatsLeft, use.Emitter.Id) };
+        if (initialOffense.GroundBlade is not null)
+            use = use with { Profile = use.Profile with { ReturnOvershoot = 0 } };
         if (CastingBeidatSpell(player, skillId) is { Projectiles: > 0 } && use.Profile.NativeVolley?.Angles is null)
             use = use with { Profile = use.Profile with { NativeVolley = new() { Nova = true } } };
         else if (GatewayProjectileSkillProfiles.IsBlazingSalvo(effect)
@@ -762,7 +774,9 @@ public static partial class Game
         if (rain)
         {
             double flight = (target - origin).Length;
-            double untilLanding = Math.Max(0.05, 0.415 - releaseDelay);
+            double untilLanding = effect == "TornadoShotAltX"
+                ? Math.Max(.4f, .6f * Math.Clamp(1 / (1 + Math.Max(-99, Get(Stat.ArrowRainFallSpeedPlusPct)) / 100f), 0, 2.4f))
+                : Math.Max(0.05, 0.415 - releaseDelay);
             profile = profile with { Speed = Math.Max(0.001, flight / untilLanding) };
         }
         if (!spell) profile = NativeVolley(profile, Get, sequence, target - origin, totem?.Id ?? player.Id, repeatsLeft);

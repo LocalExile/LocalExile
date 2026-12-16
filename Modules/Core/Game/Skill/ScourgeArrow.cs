@@ -164,6 +164,7 @@ public static partial class Game
             int variation = SkillArtVariation(Player, shot.Gem);
             var thorn = new ProjectileProfile(Art.Projectile(ScourgeThorn, variation))
             {
+                ContactCells = SkillsFor(Player).ProjectileContactCells(ScourgeThorn),
                 Speed = thornSpeed, Range = Math.Min(rangeCap, reachBeforeExpiry), Count = Math.Min(256, thorns),
                 Lifetime = ProjectileRuntime.Time(thornLife), NativeVolley = new() { Nova = true },
                 Pierce = -1, CannotPierce = arrow.Profile.CannotPierce,

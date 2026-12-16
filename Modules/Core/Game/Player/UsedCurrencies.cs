@@ -14,13 +14,33 @@ public static partial class Game
     const string UsedCurrenciesKey = "game.used-currencies.v1";
     const ushort PlayerUsedCurrencyFlag = 0x200;
 
-    /// <summary>The account's used-currency bits (+0x1e8), all clear for none or no account.</summary>
+    static Func<Player, byte[], byte[]>? _usedCurrencyBitsHook;
+
+    /// <summary>A mod's used-currency bits: receives the player and the account's bits (9 bytes) and returns the bits to
+    /// use, both for the Cosmetics tab's offer and for the picks the server keeps. A mod sets it when it loads and puts
+    /// null back when it unloads.</summary>
+    public static Func<Player, byte[], byte[]>? UsedCurrencyBitsHook
+    {
+        get => Volatile.Read(ref _usedCurrencyBitsHook);
+        set => Volatile.Write(ref _usedCurrencyBitsHook, value);
+    }
+
+    /// <summary>The account's used-currency bits (+0x1e8), all clear for none or no account, as
+    /// <see cref="UsedCurrencyBitsHook"/> changes them.</summary>
     public static byte[] UsedCurrencyBits(Player player)
     {
         var bits = new byte[9];
-        if (player.Character.Account is not { } account) return bits;
-        foreach (int bit in ParseUsedCurrencies(AccountStash.For(account, ItemsFor(player)).ModuleData(UsedCurrenciesKey)))
-            bits[bit >> 3] |= (byte)(1 << (bit & 7));
+        if (player.Character.Account is { } account)
+            foreach (int bit in ParseUsedCurrencies(AccountStash.For(account, ItemsFor(player)).ModuleData(UsedCurrenciesKey)))
+                bits[bit >> 3] |= (byte)(1 << (bit & 7));
+        if (Volatile.Read(ref _usedCurrencyBitsHook) is { } hook)
+        {
+            try
+            {
+                if (hook(player, (byte[])bits.Clone()) is { Length: 9 } changed) return changed;
+            }
+            catch (Exception ex) { Console.WriteLine($"[events] Game.UsedCurrencyBitsHook failed: {ex.Message}"); }
+        }
         return bits;
     }
 

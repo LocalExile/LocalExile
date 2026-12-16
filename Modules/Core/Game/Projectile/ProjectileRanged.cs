@@ -281,7 +281,10 @@ public static partial class Game
             Stat.SkillCanFireWandProjectiles when projectileId == OrdinaryRangedAttack.Wand => 1,
             _ => get(key),
         };
-        return GatewayProjectileDefaults.Resolve(ranged?.Id ?? projectileId, Get, speed, attack: true, arrows: bow);
+        var profile = GatewayProjectileDefaults.Resolve(ranged?.Id ?? projectileId, Get, speed, attack: true, arrows: bow);
+        return projectileId == OrdinaryRangedAttack.Wand
+            ? profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectileId) }
+            : profile;
     }
 
     /// <summary>

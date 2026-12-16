@@ -300,6 +300,8 @@ public static partial class Game
                 CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                 accepted = accepted with { StageStarts = false };
             }
+            if (accepted.Life > 0)
+                WitherOnHitLocked(monster, Get, now, rng, player.Id);
             CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
         }
     }

@@ -58,7 +58,12 @@ public static partial class Game
     {
         int perCorpse = stats.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently);
         if (perCorpse <= 0) return 0;
-        return (int)Math.Min(200L, Math.Min(player.RecentEvents.Amount(StatConditions.ConsumedCorpse, now), 200L) * perCorpse);
+        long cap = Math.Max(0, StatCaps.Of(StatCaps.CorpsePactSpeed, 200));
+        if (cap == 0) return 0;
+        long corpses = Math.Max(0L, player.RecentEvents.Amount(StatConditions.ConsumedCorpse, now));
+        if (corpses == 0) return 0;
+        if (corpses >= (cap + perCorpse - 1) / perCorpse) return (int)cap;
+        return (int)(corpses * perCorpse);
     }
 
     /// <summary>What a step hands on that is not a stat: the recovery baseline (the Recovery step's).</summary>
@@ -395,7 +400,6 @@ public static partial class Game
                 AddTo(stats, Stat.DamagePlusPct, GetIn(stats, Stat.DamagePlusPctWhileInBloodStance));
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
-            KeepOnlyAdditionalTyrantAuraStats(player, auras);
             if (ManaStaffAura(player) is { } staff && WeaponRestricted(player, staff.Effect) is null)
             {
                 var (manaCost, block) = ManaStaffGrants(staff);
@@ -431,6 +435,8 @@ public static partial class Game
                 AddTo(stats, Stat.DamagePlusPct, (long)damagePerAura * count);
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
+            KeepOnlyAdditionalTyrantAuraStats(player, auras);
+            KeepOnlyAdditionalTyrantMinionAuraStats(player, minionAuras);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
             bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
             bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;

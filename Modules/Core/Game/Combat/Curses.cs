@@ -198,6 +198,8 @@ public static partial class Game
         int chillingAreaEffect = Get(Stat.ChillingAreasAlsoGrantCurseEffectPlusPct);
         if (chillingAreaEffect != 0 && !InOwnedChillingArea(player, monster, now)) chillingAreaEffect = 0;
         int casterIncreased = CasterCurseEffect(effect, definition.Mark, playerStats, curseStats) + addedEffect + chillingAreaEffect;
+        if (definition.Mark && ElusiveFactor(player) > 0)
+            casterIncreased += Get(Stat.MarkSkillsCurseEffectPlusPctWhileAffectedByElusive);
         int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct]
             + (effect == "TemporalChains" ? recipientEffects[Stat.TemporalChainsEffecivenessPlusPct] : 0);
         // Doedre's Skin supplies this modifier globally or through its legacy socketed Hex support.
@@ -233,6 +235,8 @@ public static partial class Game
         int sourceEffect = transferred?.SkillEffect ?? (skillSource is { Active: true } ? skillSource.Effect : 0);
         int damageTaken = GolemStat(playerStats, Stat.EnemiesDamageTakenPlusPctWhileCursed);
         int hinder = Get(Stat.EnemiesYouCurseHave15PctHinder) != 0 ? 15 : 0;
+        int hinderRegeneration = Math.Clamp(-Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct), 0, 100);
+        int hinderChaosTaken = Math.Max(0, Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
         bool unnerves = casterId is null && Get(Stat.EnemiesYouCurseAreUnnerved) != 0;
         bool preventsCritical = Get(definition.Mark ? Stat.MarkedEnemiesCannotDealCriticalStrikes : Stat.HexedEnemiesCannotDealCriticalStrikes) != 0;
         int limit = curseLimit ?? CurseLimit(player, playerStats);
@@ -289,6 +293,7 @@ public static partial class Game
         if (aura && monster.Curses.FindApplication(caster, effect, ignoresLimit) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
             && existing.HinderPct == hinder
+            && existing.HinderRegenerationReduction == hinderRegeneration && existing.HinderChaosTaken == hinderChaosTaken
             && existing.Unnerves == unnerves
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit
             && existing.PreventsEnergyShieldRecharge == preventsRecharge
@@ -325,6 +330,8 @@ public static partial class Game
             CursedDamageTaken = damageTaken,
             LifeRegenerationPct = Get(Stat.EnemiesCursedByYouHaveLifeRegenerationRatePlusPct),
             HinderPct = hinder,
+            HinderRegenerationReduction = hinderRegeneration,
+            HinderChaosTaken = hinderChaosTaken,
             Unnerves = unnerves,
             PreventsCriticalStrikes = preventsCritical,
             PreventsEnergyShieldRecharge = preventsRecharge,

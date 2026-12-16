@@ -47,6 +47,49 @@ public static partial class Game
         }, source: CombatLifetime);
     }
 
+    static readonly RuleTable<TotemState.Totem, MapThornsWindow> TotemMapThornsReceived = new();
+
+    static void TotemElementalMapThornsOnHitLocked(Player player, TotemState.Totem totem, uint enemy,
+        SpawnedMonster monster, DamagePacket hit, Func<uint, int> stats, bool critical, double now)
+    {
+        int basis = monster.Effects[Stat.ElementalThornsBaseDamage];
+        if (monster.Rarity != MonsterRarity.Rare || basis <= 0 || MapThornsElement(hit) is not { } type) return;
+        var activated = MapThornsActivated.GetOrCreateValue(monster);
+        var received = TotemMapThornsReceived.GetOrCreateValue(totem);
+        if (!MapThornsActiveLocked(player, enemy, monster, 2760, now, ref activated.ElementalAt, received.ElementalAt)
+            || !totem.Alive(now) || stats(Stat.DamageCannotBeReflected) != 0 || stats(Stat.ElementalDamageCannotBeReflected) != 0
+            || critical && stats(Stat.CriticalStrikeDamageCannotBeReflected) != 0) return;
+        var snapshot = player.Instance?.PlayersSnapshot;
+        var defences = HasAnyDefensiveSharedAura(player, snapshot)
+            ? TotemDefensiveAuras(player, totem.At, now, snapshot) : default;
+        var ownerStats = CharacterPlayerStats(player);
+        int eleResBonus = ActorScale.Saturate((long)TotemElementalResistanceBonus(ownerStats) + totem.SkillElementalResistancePct);
+        int resistance = TotemUncappedResistance(Monsters.Find(totem.VarietyId), totem.Level, type, eleResBonus);
+        var (added, maximum) = type switch
+        {
+            DamageType.Fire => (defences.FireResistance, defences.FireMaxResistance),
+            DamageType.Cold => (defences.ColdResistance, defences.ColdMaxResistance),
+            DamageType.Lightning => (defences.LightningResistance, defences.LightningMaxResistance),
+            _ => (0, 0),
+        };
+        int damage = (int)Math.Round(basis * .2 * (1 - DamageModel.Capped(resistance + added, DamageModel.DefaultMaxResistance + maximum) / 100d));
+        if (damage <= 0) return;
+        received.ElementalAt = now;
+        int lifeDamage = damage;
+        if (defences.MaxEnergyShield > 0 || TotemVitality.TryGetValue(totem, out _))
+        {
+            var vitality = TotemVitality.GetOrCreateValue(totem);
+            SyncTotemShieldMaximum(vitality, defences.MaxEnergyShield, refill: false);
+            if (vitality.Shield.Maximum > 0)
+                lifeDamage = vitality.Shield.Damage(damage, bypass: false, now);
+        }
+        totem.Life = (uint)Math.Max(0, (long)totem.Life - lifeDamage);
+        if (totem.Life != 0) return;
+        TotemVitality.Remove(totem);
+        totem.DiedAt = now;
+        TotemsDiedLocked(player, now, ownerStats);
+    }
+
     static void CompanionMapThornsOnHitLocked(Player player, ActiveCompanion companion, uint enemy,
         SpawnedMonster monster, DamagePacket hit, bool critical, double now)
     {
