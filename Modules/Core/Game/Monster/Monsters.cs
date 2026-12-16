@@ -3103,7 +3103,7 @@ public static partial class Game
                 m.Walk.Teleport(from.X, from.Y, now);
                 m.ClientActionWalkStop = null;
                 if (wasMoving)
-                    stopTeleport = InstanceProtocol.Teleport(id, from.X, from.Y, worldZ: InstanceProtocol.FollowTerrainZ);
+                    stopTeleport = MonsterPositionCorrection(id, m, from);
             }
             if (wheelAttack && a.Effect == MonsterNativeCombatCues.BoulderThrow) projectileAim = playerAt;
             byte[] actionBytes;

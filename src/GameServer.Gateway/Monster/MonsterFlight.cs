@@ -15,7 +15,7 @@ public static class MonsterFlight
         !player.Closed && !player.LeavingArea && !monster.Dead && monster.Life > 0 && monster.ObjectId == id
         && (!player.Area.Driven || player.Area.Owned) && player.Area.Monsters.GetValueOrDefault(id) == monster;
 
-    static Player OriginOwner(Player player, uint id, SpawnedMonster monster)
+    internal static Player OriginOwner(Player player, uint id, SpawnedMonster monster)
     {
         if (player.Instance is not null && (monster.OwnerId.HasValue || monster.IsAlliedCompanion))
             foreach (var peer in player.Instance.PlayersSnapshot)

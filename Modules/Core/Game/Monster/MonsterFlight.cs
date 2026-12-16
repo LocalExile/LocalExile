@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol.Instance;
+
 public static partial class Game
 {
     static bool IsLiveAreaViewer(Player player, GameArea area, InstanceState? instance) =>
@@ -47,11 +49,19 @@ public static partial class Game
         ChangeFlightAsync(player, id, monster, airborne, stance, !airborne || worldZ.HasValue, worldZ,
             meleeUntargetable, actionKey, log);
 
+    static byte[] MonsterPositionCorrection(uint id, SpawnedMonster monster, (int X, int Y) at, uint orderKey = 0)
+    {
+        var height = MonsterFlight.ToFixedHeight(monster.FixedElevationZ);
+        return InstanceProtocol.Teleport(id, at.X, at.Y, height is { } h ? (uint)h.I : InstanceProtocol.FollowTerrain,
+            height?.F ?? InstanceProtocol.FollowTerrainZ, orderKey, 0);
+    }
+
     sealed class FlightOutput
     {
-        // Keep unadmitted packets for a replacement transition or an identical retry.
+        // A pending elevation follows the monster, even if it walks before admission.
         public long Version;
-        public byte[]? Stance, Elevation;
+        public byte[]? Stance;
+        public bool ElevationPending;
         public GameArea? Area;
         public uint Id;
     }
@@ -73,19 +83,21 @@ public static partial class Game
         {
             FlightOutput output;
             long version;
-            byte[]? stancePacket, heightPacket;
+            byte[]? stancePacket;
+            bool elevationPending;
             lock (monster.FlightGate)
             {
                 if (!IsLiveAreaViewer(player, area, instance) || !MonsterFlight.IsCurrent(player, id, monster)) return;
                 output = FlightOutputs.GetOrCreateValue(monster);
                 if (output.Area != area || output.Id != id)
                 {
-                    output.Stance = output.Elevation = null;
+                    output.Stance = null;
+                    output.ElevationPending = false;
                     output.Area = area;
                     output.Id = id;
                 }
-                if (changeHeight && MonsterFlight.TrySetElevation(player, id, monster, worldZ, out var height, AreaTime(player)))
-                    output.Elevation = height;
+                if (changeHeight && MonsterFlight.TrySetElevation(player, id, monster, worldZ, out _, AreaTime(player)))
+                    output.ElevationPending = true;
                 if (stance is byte next && MonsterFlight.TrySetStance(player, id, monster, next, out var packet, actionKey))
                     output.Stance = packet;
                 if (airborne is bool flying)
@@ -96,12 +108,12 @@ public static partial class Game
                 }
                 version = ++output.Version;
                 stancePacket = output.Stance;
-                heightPacket = output.Elevation;
+                elevationPending = output.ElevationPending;
             }
-            if (stancePacket is not null) await Publish(stancePacket, true);
-            if (heightPacket is not null) await Publish(heightPacket, false);
+            if (stancePacket is not null) await Publish(isStance: true);
+            if (elevationPending) await Publish(isStance: false);
 
-            async Task Publish(byte[] bytes, bool isStance)
+            async Task Publish(bool isStance)
             {
                 var viewer = ResolveLiveAreaViewer(player, area, instance);
                 for (int attempt = 0; attempt < 2 && viewer is not null; attempt++)
@@ -111,13 +123,22 @@ public static partial class Game
                     if (!Current()) return;
                     try
                     {
-                        if (await SendWorldRecord(viewer, id, () => Current() ? bytes : null, log, Current))
+                        byte[]? Record()
+                        {
+                            lock (monster.FlightGate)
+                            {
+                                if (!Current()) return null;
+                                return isStance ? stancePacket : MonsterPositionCorrection(id, monster,
+                                    monster.Walk.Position(AreaTime(viewer)), InstanceProtocol.WorldOrderKey(id));
+                            }
+                        }
+                        if (await SendWorldRecord(viewer, id, Record, log, Current))
                         {
                             lock (monster.FlightGate)
                                 if (output.Version == version)
                                 {
                                     if (isStance) output.Stance = null;
-                                    else output.Elevation = null;
+                                    else output.ElevationPending = false;
                                 }
                             return;
                         }

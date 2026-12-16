@@ -1004,7 +1004,7 @@ public static partial class Game
                 var parts = m.Invulnerable ? null : m.Parts;
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage, hitCull, rampageSource, playerStats);
                 if (parts is not null && directDamage > 0)
-                    ProcessMonsterPartHitLocked(player, m, parts, directDamage, target, player.Walk.Position(contactAt), contactAt);
+                    ProcessMonsterPartHitLocked(player, m, parts, directDamage, m.Walk.Position(contactAt), player.Walk.Position(contactAt), contactAt);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);

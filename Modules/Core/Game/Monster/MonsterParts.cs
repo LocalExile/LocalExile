@@ -34,11 +34,10 @@ public static partial class Game
         lock (parts)
         {
             parts.Reset();
-            bool changed = false;
             foreach (var part in parts.All)
             {
                 if (part.Definition.BreakStats is { Count: > 0 })
-                    changed |= monster.RemoveTemporaryStats($"part_break:{part.Definition.Id}");
+                    monster.RemoveTemporaryStats($"part_break:{part.Definition.Id}");
                 if (part.SeveredPropObjectId is uint id && PartPropAreas.TryGetValue(part, out var area))
                 {
                     RetirePartProp(area, id);
@@ -46,7 +45,6 @@ public static partial class Game
                 }
                 part.SeveredPropObjectId = null;
             }
-            if (changed) monster.RebuildStats();
         }
     }
 
@@ -299,7 +297,6 @@ public static partial class Game
             dict[statKey] = (int)Math.Clamp((long)dict.GetValueOrDefault(statKey) + value, int.MinValue, int.MaxValue);
         }
         monster.SetTemporaryStats($"part_break:{hit.PartId}", dict);
-        monster.RebuildStats();
     }
 
     static void NotifyPartHooks(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now, Func<bool> current)

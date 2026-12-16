@@ -301,25 +301,27 @@ public static partial class Game
             int Stat(uint k) => skillStats.GetValueOrDefault(k);
             if (Stat(global::Stat.BaseDealNoDamage) != 0) return;
 
+            static bool CanStrike(SpawnedMonster m) =>
+                m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null && MonsterFlight.IsMeleeReachable(m);
             var targets = new List<(uint Id, SpawnedMonster Monster, bool IsStrikeTarget)>();
             var struck = new HashSet<uint>();
             uint? primaryId = targetId != 0
                 ? targetId
                 : repeat > 0 && repeatTargets is not null ? null : MoltenStrikeGeometry.SelectGroundStrikeTarget(
-                    player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null)
+                    player.Area.Monsters.Where(e => CanStrike(e.Value))
                         .Select(e => (e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value))),
                     playerAt, to, weapon.Range);
             if (primaryId is uint pid && player.Area.Monsters.TryGetValue(pid, out var pm)
-                && pm.Hostile && !pm.Dead && pm.Life > 0 && pm.OwnerId is null
+                && CanStrike(pm)
                 && Dist(playerAt, pm.Walk.Position(now)) <= weapon.Range + Math.Max(0, LivingCollision.Size(pm)) + 2
                 && struck.Add(pid))
                 targets.Add((pid, pm, true));
             foreach (uint sid in spirit)
-                if (struck.Add(sid) && player.Area.Monsters.TryGetValue(sid, out var sm) && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null)
+                if (player.Area.Monsters.TryGetValue(sid, out var sm) && CanStrike(sm) && struck.Add(sid))
                     targets.Add((sid, sm, true));
             if (echo?.Centre is { } echoAt
                 && MoltenStrikeGeometry.SelectGroundStrikeTarget(
-                    player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !struck.Contains(e.Key))
+                    player.Area.Monsters.Where(e => CanStrike(e.Value) && !struck.Contains(e.Key))
                         .Select(e => (e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value))),
                     echoAt, echoAt, weapon.Range) is uint eid
                 && player.Area.Monsters.TryGetValue(eid, out var em) && struck.Add(eid))
@@ -333,7 +335,7 @@ public static partial class Game
                 {
                     var splashAt = strikeMonster.Walk.Position(now);
                     foreach (var (sid, sm) in player.Area.Monsters)
-                        if (sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
+                        if (CanStrike(sm) && !sm.WorldHidden
                             && Dist(sm.Walk.Position(now), splashAt) <= splash.Radius && struck.Add(sid))
                         {
                             targets.Add((sid, sm, false));
@@ -412,7 +414,7 @@ public static partial class Game
 
             foreach (var (id, m, isStrikeTarget) in targets)
             {
-                if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
+                if (!CanStrike(m) || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
                     continue;
                 var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
                 int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats);

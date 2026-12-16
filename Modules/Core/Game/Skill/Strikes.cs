@@ -22,7 +22,7 @@ public static partial class Game
         StrikeExtrasLocked(Player player, ushort skillId,
         int effect, IReadOnlyDictionary<uint, int> ownStats, (int X, int Y) playerAt, (int X, int Y) centre, ushort sequence,
         uint mainTarget, double now, Func<uint>? groundTarget = null, int exertedTargets = 0, bool recordLocation = true,
-        bool hitHydrosphere = false, bool meleeOnly = false)
+        bool hitHydrosphere = false, bool meleeOnly = true)
     {
         var skills = SkillsFor(player);
         if (effect < 0 || !skills.IsStrike(effect)) return ([], null, null);

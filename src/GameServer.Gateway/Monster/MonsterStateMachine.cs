@@ -76,7 +76,8 @@ public static class MonsterStateMachine
         monster.States = updated;
         if (player.Instance?.World.MonsterOrigins is { } origins && origins.TryGetValue(id, out var origin))
             origins[id] = origin with { Object = origin.Object with { StateMachine = updated } };
-        if (player.MinionOrigins.TryGetValue(id, out var minionOrigin))
-            player.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { StateMachine = updated } };
+        var owner = MonsterFlight.OriginOwner(player, id, monster);
+        if (owner.MinionOrigins.TryGetValue(id, out var minionOrigin))
+            owner.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { StateMachine = updated } };
     }
 }
