@@ -667,7 +667,12 @@ public static partial class Game
     public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
         GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire,
-        DamageType? randomAddedElement = null)
+        DamageType? randomAddedElement = null) =>
+        BuildGolemAbilities(player, variety, level, golem, playerStats, at, ownerResistances, prismatic, randomAddedElement, null);
+
+    static IReadOnlyList<GolemState.Ability> BuildGolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
+        GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at,
+        GolemOwnerResistances? ownerResistances, DamageType prismatic, DamageType? randomAddedElement, int? weaponRollSeed)
     {
         if (golem.Definition.Id == MistyReflectionEffect) return [];
         var catalog = SkillsFor(player); var result = new List<GolemState.Ability>();
@@ -839,13 +844,17 @@ public static partial class Game
                 var result = new DamageConversion();
                 if (randomAddedElement is { } convertedElement)
                     result.AddGlobal(DamageType.Physical, convertedElement, mods[Stat.BaseConvertPctPhysicalDamageToRandomElement]);
-                if (!spell && golem.Definition.Kind == "Clone" && golem.Weapon is { } cloneWeapon)
-                    SupportedAttackDamage.WithWeaponGains(result, cloneWeapon);
-                if (!spell && catalog.IsAttack(effect) && golem.Weapon is { WieldingWand: true })
+                if (!spell && catalog.IsAttack(effect) && golem.Weapon is { } weapon)
                 {
-                    // Only the attacking minion's stats apply. Clones above import local weapon rolls only.
-                    result.AddGlobal(DamageType.Physical, DamageType.Lightning, mods[Stat.WandPhysicalDamagePctToConvertToLightning]);
-                    SupportedAttackDamage.AddWandGains(result, key => mods[key]);
+                    SupportedAttackDamage.WithWeaponGains(result, weapon);
+                    // A reserved strike and its contact rebuild must use the same elements.
+                    if (weaponRollSeed is int seed && result.HasRandomElementGain)
+                        result = result.ResolveRandomElement(new Random(seed));
+                    if (weapon.WieldingWand)
+                    {
+                        result.AddGlobal(DamageType.Physical, DamageType.Lightning, mods[Stat.WandPhysicalDamagePctToConvertToLightning]);
+                        SupportedAttackDamage.AddWandGains(result, key => mods[key]);
+                    }
                 }
                 foreach (var type in DamageTypes.ConversionOrder.Where(t => t != DamageType.Physical))
                 {
@@ -884,9 +893,6 @@ public static partial class Game
                 {
                     result.AddGain(DamageType.Physical, DamageType.Fire, mods[Stat.AttackPhysicalDamagePctToAddAsFire]);
                     result.AddGain(DamageType.Physical, DamageType.Lightning, mods[Stat.AttackPhysicalDamagePctToAddAsLightning]);
-                }
-                if (!spell && golem.Definition.Kind == "AnimatedGuardian")
-                {
                     result.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
                     if (randomAddedElement is { } element) result = result.WithRandomElement(element);
                 }
@@ -1052,7 +1058,10 @@ public static partial class Game
             }
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
                 Math.Clamp(effect == NavalGeyserCast ? 2.85633 / 4.67 : contactFraction ?? .5, SpectreFireSpray(effect) ? .001 : .05, 1), projectile, crit)
-            { RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null };
+            {
+                RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null,
+                WeaponRollSeed = spell ? null : weaponRollSeed,
+            };
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
                 && GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite) != 0;

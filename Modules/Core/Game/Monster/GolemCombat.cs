@@ -466,24 +466,29 @@ public static partial class Game
         SpawnedMonster? victim, (int X, int Y) aim, double now)
     {
         var m = g.Monster;
+        bool attack = !ability.Attack.Spell && !ability.Attack.Secondary;
+        DamageType? added = null;
         if (m.Effects[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0
-            || !ability.Attack.Spell && g.Definition.Kind == "AnimatedGuardian"
-                && m.Effects[Stat.PhysicalDamagePctToAddAsRandomElement] > 0)
-        {
-            var element = (DamageType)(AreaRng(player).Next(3) + (int)DamageType.Lightning);
-            ability = GolemAbilities(player, m.Variety!, m.Level, g, g.Player, now, randomAddedElement: element)
-                .Single(a => a.Effect == ability.Effect);
-        }
+            || attack && m.Effects[Stat.PhysicalDamagePctToAddAsRandomElement] > 0)
+            added = (DamageType)(AreaRng(player).Next(3) + (int)DamageType.Lightning);
+        int? weaponSeed = null;
+        if (attack && g.Weapon?.LocalSources is { } local
+            && (local.GetValueOrDefault(Stat.WeaponPhysicalDamagePctToAddAsRandomElement) > 0
+                || local.GetValueOrDefault(Stat.LocalPhysicalDamagePctToConvertToARandomElement) > 0
+                || local.GetValueOrDefault(Stat.LocalPhysicalDamagePctToGainAsColdOrLightning) > 0))
+            weaponSeed = AreaRng(player).Next();
+        var prismatic = DamageType.Fire;
         if (ability.Effect == ElementalHitCloneShot)
         {
             var last = g.LastPrismaticElement;
             int roll = AreaRng(player).Next(last is null ? 3 : 2) + (int)DamageType.Lightning;
             if (last is { } previous && roll >= (int)previous) roll++;
-            var element = (DamageType)roll;
-            ability = GolemAbilities(player, m.Variety!, m.Level, g, g.Player, prismatic: element)
-                .Single(a => a.Effect == ElementalHitCloneShot);
-            g.LastPrismaticElement = element;
+            prismatic = (DamageType)roll;
+            g.LastPrismaticElement = prismatic;
         }
+        if (added is not null || weaponSeed is not null || ability.Effect == ElementalHitCloneShot)
+            ability = BuildGolemAbilities(player, m.Variety!, m.Level, g, g.Player, now, null, prismatic, added, weaponSeed)
+                .Single(a => a.Effect == ability.Effect);
         ResetMinionStuck(g);
         int generation = ++m.ActionGeneration;
         g.Pending = new(ability, target, victim, aim, now + ability.Attack.Seconds * ability.Contact, generation);
@@ -1319,6 +1324,19 @@ public static partial class Game
         }
     }
 
+    static GolemState.Ability RefreshReservedElements(Player player, GolemState.Golem g,
+        GolemState.Ability accepted, GolemState.Ability current, IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        if (accepted.Effect != ElementalHitCloneShot && accepted.RandomAddedElement is null && accepted.WeaponRollSeed is null)
+            return current;
+        var prismatic = DamageType.Fire;
+        if (accepted.Effect == ElementalHitCloneShot)
+            prismatic = new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning }.First(type =>
+                GolemStat(accepted.Stats, Stat.Of($"elemental_hit_cannot_roll_{type.ToString().ToLowerInvariant()}_damage")) == 0);
+        return BuildGolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, playerStats, now, null,
+            prismatic, accepted.RandomAddedElement, accepted.WeaponRollSeed).Single(ability => ability.Effect == accepted.Effect);
+    }
+
     public static bool GolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now)
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
@@ -1358,16 +1376,7 @@ public static partial class Game
         }
         if (supported is null || !supported.RequirementsMet || supported.Level <= 0 || supported.Quality < 0
             || supported.Effect != g.Definition.Effect) return false;
-        if (a.Effect == ElementalHitCloneShot)
-        {
-            var element = new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning }
-                .First(type => GolemStat(a.Stats, Stat.Of($"elemental_hit_cannot_roll_{type.ToString().ToLowerInvariant()}_damage")) == 0);
-            current = GolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, currentPlayer, now,
-                prismatic: element).Single(ability => ability.Effect == a.Effect);
-        }
-        if (a.RandomAddedElement is { } randomAddedElement)
-            current = GolemAbilities(player, g.Monster.Variety!, g.Monster.Level, g, currentPlayer, now,
-                randomAddedElement: randomAddedElement).Single(ability => ability.Effect == a.Effect);
+        current = RefreshReservedElements(player, g, a, current, currentPlayer, now);
         if ((fuseBlast || !projectile && a.Effect == SpectreDockhandIceShot) && MinionHitProfiles.TryGetValue(current, out var areaProfile)
             && areaProfile.ContactArea is { } contactArea)
             current = contactArea;
