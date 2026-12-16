@@ -4673,6 +4673,7 @@ public static partial class Game
         {
             damage = (int)Math.Round(damage * partyScale);
             chaosDamage = (int)Math.Round(chaosDamage * partyScale);
+            impaleBonus = (int)Math.Round(impaleBonus * partyScale);
             breakdown = breakdown?.Scale(partyScale);
             if (impale is { } unscaled) impale = unscaled with { Physical = unscaled.Physical * partyScale };
         }

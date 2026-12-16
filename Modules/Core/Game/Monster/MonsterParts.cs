@@ -245,7 +245,8 @@ public static partial class Game
             && area.Monsters.GetValueOrDefault(id) == monster;
         foreach (var hit in hits)
         {
-            if (!Current() || ResolveLiveAreaViewer(player, area, instance) is not { } viewer) return;
+            if (!Current()) return;
+            if (ResolveLiveAreaViewer(player, area, instance) is not { } viewer) break;
             NotifyPartHooks(viewer, id, monster, hit, now, Current);
         }
         foreach (var hit in hits)

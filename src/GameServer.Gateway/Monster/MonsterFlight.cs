@@ -41,16 +41,6 @@ public static class MonsterFlight
         return BlobWriter.FixedHeight(clamped);
     }
 
-    /// <summary>Returns the <c>0x1ba</c> <c>MoveTo</c> height marker for <paramref name="monster"/>: fixed-height marker
-    /// when <see cref="SpawnedMonster.FixedElevationZ"/> is set, or <see cref="InstanceProtocol.FollowTerrain"/>.</summary>
-    public static uint MoveHeightMarker(SpawnedMonster monster)
-    {
-        ArgumentNullException.ThrowIfNull(monster);
-        return monster.FixedElevationZ is float z && float.IsFinite(z)
-            ? (uint)BlobWriter.FixedHeight(Math.Clamp(z, MinWorldZ, MaxWorldZ)).I
-            : InstanceProtocol.FollowTerrain;
-    }
-
     /// <summary>Whether ground melee attacks can reach <paramref name="monster"/>.</summary>
     public static bool IsMeleeReachable(SpawnedMonster monster)
     {
