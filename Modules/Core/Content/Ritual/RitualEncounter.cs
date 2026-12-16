@@ -423,8 +423,9 @@ public sealed class RitualEncounter
         }
 
         foreach (var cell in cells) state.Altars.Add(MakeAltar(cell, rune, level, rng));
-        // Where the altars stand, kept with the instance's other encounters: a Mirage's region takes them in, so all of
-        // them stand inside it, as in 3.30 (3.28's Favour multiplier for the altars a Mirage left out is not needed).
+        // Where the altars stand, kept with the instance's other encounters ("Ambush/boxes", "Essence/monoliths"): a JSON
+        // array of { X, Y } cells, absent in instances made before it was written. A Mirage's region takes them in, so all
+        // of them stand inside it, as in 3.30 (3.28's Favour multiplier for the altars a Mirage left out is not needed).
         instance.ContentState[AltarsKey] = JsonSerializer.Serialize(cells.Select(c => new { c.X, c.Y }));
         bool isOwner = IsOwner(player, state);
         if (isOwner)
