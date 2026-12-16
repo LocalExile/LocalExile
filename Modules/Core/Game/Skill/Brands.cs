@@ -2282,6 +2282,8 @@ public static partial class Game
         if (SkillsFor(player).IsBrand(gem.Effect) && BrandMonsterMarks.TryGetValue(m, out var bm) && bm.AttachedCount > 0)
             brandSpecific += BrandStat(playerStats, "sigil_attached_target_damage_+%");
         var contact = ContactDamage(player, m, now, inputs.Caster);
+        var targetState = TargetStateSnapshotLocked(player, monsterId, m, now, blinded: blinded);
+        int igniteIncreased = TargetStateModifiers.Evaluate(in targetState, new(Spell: true), inputs.Caster, gem.Stats).IgniteIncreased;
         var hit = SupportedHitFrom(inputs, suppress: true, additionalIncreased: vsBlinded + brandSpecific + contact.HitIncrease,
             addedPhysical: PoachersAddedPhysical(m, now).Add(MasterOfMetalAddedPhysical(playerStats, m)), contact: contact);
         hitMore *= contact.HitMore;
@@ -2393,7 +2395,8 @@ public static partial class Game
                 blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: playerHit,
                 decay: totem is not null ? new(DecayActor.Totem)
                     : placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
-            var ignite = SupportedIgnite(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
+            var ignite = SupportedIgnite(player, skillId, spell: true, playerStats,
+                additionalIncreased: vsBlinded + contact.AilmentIncrease + igniteIncreased, capturedInputs: inputs);
             if (ignite.Max > 0)
             {
                 if (ailmentMore != 1.0)
