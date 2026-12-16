@@ -119,6 +119,25 @@ public static partial class Game
         owner.PlayerLife > 0 && !owner.Closed && !owner.LeavingArea
         && HasGravebind(owner) && Dist(owner.Walk.Position(now), deathAt) <= GravebindRadius;
 
+    static Player? GravebindPartyRecipient(Player source, uint id, (int X, int Y) at, double now)
+    {
+        if (source.Instance is not { } instance || !instance.World.MonsterOrigins.ContainsKey(id)
+            || GravebindCreditsKill(source, at, now)) return null;
+        Player? recipient = null;
+        double closest = double.PositiveInfinity;
+        foreach (var other in instance.Presence.PlayersExcept(source.Id))
+        {
+            if (other is not { Closed: false, LeavingArea: false, Connection.PlayerSent: true, PlayerLife: > 0 }
+                || !ReferenceEquals(source.Area, other.Area) || HardcoreProgressBlocked(other)) continue;
+            double distance = Dist(other.Walk.Position(now), at);
+            if (distance > GravebindRadius || distance > closest
+                || distance == closest && recipient is not null && recipient.Id < other.Id || !HasGravebind(other)) continue;
+            recipient = other;
+            closest = distance;
+        }
+        return recipient;
+    }
+
     static bool ClaimGravebindPartyKill(SpawnedMonster monster)
     {
         lock (GravebindPartyClaims)
