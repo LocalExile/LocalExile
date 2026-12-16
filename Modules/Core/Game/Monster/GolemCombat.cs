@@ -2147,7 +2147,9 @@ public static partial class Game
     static GolemState.Ability ReserveMinionChargeUse(GolemState.Golem fighter, GolemState.Ability ability)
     {
         var effects = fighter.Monster.Effects;
-        if (effects[Stat.AddFrenzyChargeOnSkillHitPct] == 0 && effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0)
+        if (effects[Stat.AddFrenzyChargeOnSkillHitPct] == 0 && effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0
+            && GolemStat(ability.Stats, Stat.AddFrenzyChargeOnSkillHitPct) == 0
+            && GolemStat(ability.Stats, Stat.AddPowerChargeOnCriticalStrikePct) == 0)
             return ability;
         var reserved = ability with { };
         if (MinionHitProfiles.TryGetValue(ability, out var profile)) MinionHitProfiles.Add(reserved, profile);
@@ -2158,13 +2160,22 @@ public static partial class Game
     static void MinionItemHitChargesLocked(Player player, GolemState.Golem fighter, SpawnedMonster target,
         GolemState.Ability accepted, bool critical, bool spell, bool melee, bool killed, double now, Random random)
     {
-        if (!target.Hostile || !HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        if (!target.Hostile) return;
+        // The monster's own granted effect can grant charges even without gear.
+        // Summon supports are separate and are handled by MinionHitChargesLocked.
+        var skill = accepted.Stats;
+        if (!HasMinionChargeSources(fighter) && fighter.Definition.Kind != "AnimatedGuardian"
+            && GolemStat(skill, Stat.AddFrenzyChargeOnSkillHitPct) == 0
+            && GolemStat(skill, Stat.AddPowerChargeOnSkillHitPct) == 0
+            && GolemStat(skill, Stat.AddEnduranceChargeOnSkillHitPct) == 0
+            && GolemStat(skill, Stat.AddPowerChargeOnCriticalStrikePct) == 0
+            && GolemStat(skill, Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct) == 0) return;
         var body = fighter.Monster;
         var effects = body.Effects;
         MinionChargeUses.TryGetValue(accepted, out var use);
         bool primary = use?.Hit != true;
         if (use is not null) use.Hit = true;
-        var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: killed, Primary: primary,
+        var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: killed, Skill: skill.GetValueOrDefault, Primary: primary,
             Frozen: target.FrozenAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
             Bleeding: target.Bleeds.DiedBurning || target.Bleeds.BurningAt(now),
             Marked: target.MarkCastersAtDeath?.Contains(fighter.Id) ?? (target.HasCurses && target.Curses.HasMark(fighter.Id, now)),
