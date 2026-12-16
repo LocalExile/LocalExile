@@ -4933,7 +4933,8 @@ public static partial class Game
         long luck = PlayerHitMitigation.BlockLuck(stats.GetValueOrDefault, spell,
             player.RecentEvents.Happened(StatConditions.Blocked, now));
         bool forceLucky = spell ? player.ForceSpellBlockLucky : player.ForceAttackBlockLucky;
-        return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0);
+        bool stable = stats.GetValueOrDefault(Stat.LuckyOrUnluckyEffectsAreInsteadUnexciting) != 0;
+        return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0, stable);
     }
 
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
