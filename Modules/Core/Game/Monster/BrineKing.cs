@@ -8,6 +8,8 @@ public static class BrineKing
 {
     internal const string Area = "2_6_15";
     public const string Boss = "Metadata/Monsters/BrineKing/BrineKing";
+    const string MapBoss = "Metadata/Monsters/BrineKing/BrineKingMap";
+    const string GauntletBoss = "Metadata/Monsters/BrineKing/BrineKingGauntlet";
     const string ArenaMiddle = "Metadata/MiscellaneousObjects/ArenaMiddle";
     const string Wave = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/tidal_wave/tidal_wave";
     const string Art = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/";
@@ -77,11 +79,20 @@ public static class BrineKing
     }
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
 
-    // BrineKingMap starts untargetable. Only Act 6 runs the emergence that would enable targeting.
-    internal static MonsterObject ReefSpawn(MonsterCatalog.Variety variety, MonsterObject monster) =>
-        variety.Id == "Metadata/Monsters/BrineKing/BrineKingMap" && monster.StateMachine is { } states
-            ? monster with { StateMachine = states.Set("rock_mode", 1) }
-            : monster;
+    // BrineKingMap, BrineKingGauntlet and out-of-area BrineKing start untargetable (targetable = false until
+    // rock_mode = 1). Only Act 6 (2_6_15) runs the scripted emergence for Metadata/Monsters/BrineKing/BrineKing.
+    internal static MonsterObject EnsureTargetable(string areaId, MonsterCatalog.Variety variety, MonsterObject monster)
+    {
+        if ((variety.Id is not (MapBoss or GauntletBoss) && !(IsBoss(variety) && areaId != Area))
+            || monster.StateMachine is not { } states)
+            return monster;
+        if (states.Names is null && variety.StateMachine?.Names is { } names && names.Count == states.SharedStates.Count)
+            states = states with { Names = names };
+        if (states.IndexOf("rock_mode") is int rockMode and >= 0
+            && (states.SharedStates[rockMode] != 1 || !states.Overridden.Contains(rockMode)))
+            return monster with { StateMachine = states.Set("rock_mode", 1) };
+        return ReferenceEquals(states, monster.StateMachine) ? monster : monster with { StateMachine = states };
+    }
 
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
     public static StateMachineData? StartStates(MonsterCatalog.Variety variety) =>
