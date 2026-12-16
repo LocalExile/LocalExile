@@ -2,19 +2,13 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using GameServer.Core;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
 
-/// <summary>
-/// The LECE client handshake, for the mods' new areas (Agents/docs/dev/modding.md, "New areas"). A LECE client sends a
-/// <c>ClientHandshake</c> envelope on ruleset <see cref="Client.DefaultRulesetId"/> after each connection, with
-/// <c>areaRowsDigest</c>, the digest of the WorldAreas rows its mods add (<see cref="ModAreaDigest"/>). When this
-/// server has mod areas, it answers with a <c>ServerHandshake</c> carrying its own digest, and travel to a mod area is
-/// refused for a connection whose digest did not match, or that sent no handshake (a stock client never sends one; it
-/// hears the "not confirmed yet" text of <see cref="Refusal"/>): a client without the same rows cannot load the area.
-/// The handshake still reaches the other ruleset handlers (LECE server mods read it too), so the client may get more
-/// than one <c>ServerHandshake</c>. A server without mod areas leaves the handshake alone. Only a handshake in one
-/// <c>NMOD</c> frame counts: LECE's chat fallback and chunked (<c>NMCK</c>) handshakes count as none.
-/// </summary>
+/// <summary>LECE host ruleset negotiation. Mod areas require their independent digest for travel.
+/// Gameplay tables require confirmation before the first monster preload or area header on every connection.</summary>
 public static class LeceHandshake
 {
     const uint EnvelopeMagic = 0x4E4D4F44; // "NMOD", LECE MessageCodec.EncodeEnvelope
@@ -22,29 +16,99 @@ public static class LeceHandshake
 
     static IReadOnlyDictionary<ushort, ModArea> areas = new Dictionary<ushort, ModArea>();
     static string? expected;
-    static readonly ConditionalWeakTable<Player, string> Sent = new(); // expected digest on a match, empty otherwise
+    public sealed record ClientHandshakeInfo(ushort Protocol, string? SentAreaDigest, string? SentContentDigest,
+        string? SentGameplayDigest, string? SentCosmeticDigest);
 
-    /// <summary>The server's mod areas and their digest; null or no areas turns the handshake off.</summary>
+    static readonly ConditionalWeakTable<Player, ClientHandshakeInfo> Sent = new();
+
+    public static ClientHandshakeInfo? Negotiated(Player player) => Sent.TryGetValue(player, out var info) ? info : null;
+    public static bool HasConfirmedHandshake(Player player) => Negotiated(player) is not null;
+
     public static void Configure(IReadOnlyList<ModArea> modAreas, string? digest)
     {
         areas = modAreas.ToDictionary(a => a.Hash16);
         expected = modAreas.Count > 0 ? digest : null;
     }
 
-    /// <summary>Reads a <c>ClientHandshake</c> on the host ruleset: records whether the areas match and answers. True
-    /// when it answered; false for anything else, or when this server has no mod areas. It never consumes the packet.</summary>
+    static bool Matches(string? mine, string? theirs) =>
+        !string.IsNullOrWhiteSpace(mine) && string.Equals(mine, theirs, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsContentCompatible(Player player) => ContentRefusal(player) is null;
+
+    public static string? ContentRefusal(Player player)
+    {
+        if (MergedContentSnapshot.Current is not { HasGameplayContent: true } snapshot) return null;
+        var map = snapshot.Map;
+        var sent = Negotiated(player);
+        if (Matches(map.GameplayDigest, sent?.SentGameplayDigest) || Matches(map.Digest, sent?.SentContentDigest)) return null;
+        string why = sent is null
+            ? "missing LECE handshake (install or update LECE)"
+            : "missing or mismatched LECE content digest";
+        return $"{why}. Expected gameplayContentDigest {map.GameplayDigest ?? "none"} or contentRowMapDigest {map.Digest ?? "none"}. "
+            + $"Install the server mods ({string.Join(", ", map.Mods)}) and rebuild the merged cache.";
+    }
+
+    public static string Summary()
+    {
+        if (MergedContentSnapshot.Current is not { } snapshot) return $"stock tables, area digest {expected ?? "none"}";
+        var map = snapshot.Map;
+        var changes = snapshot.Tables.Select(t =>
+        {
+            var info = map.Tables[t.Key];
+            int stock = info.StockRowCount > 0 ? info.StockRowCount : ClientTables.StockTableOrNull(t.Key)?.Count ?? 0;
+            string edits = info.ReportsModifications ? info.ModifiedRows.Count.ToString() : "unknown";
+            return $"{t.Key} {t.Value.Count} (+{t.Value.Count - stock}, {edits} modified)";
+        });
+        return $"mods [{string.Join(", ", map.Mods)}], content {map.Digest ?? "none"}, gameplay {map.GameplayDigest ?? "none"}, "
+            + $"cosmetic {map.CosmeticDigest ?? "none"}, areas {expected ?? "none"}, tables [{string.Join(", ", changes)}]";
+    }
+
     internal static async Task<bool> ObserveAsync(IClientChannel channel, ReadOnlyMemory<byte> payload)
     {
-        if (expected is not { } mine || !TryReadClientHandshake(payload.Span, out ushort protocol, out string? theirs))
-            return false;
-        bool same = string.Equals(theirs, mine, StringComparison.OrdinalIgnoreCase);
-        Sent.AddOrUpdate(channel.Player, same ? mine : "");
-        string clientDigest = theirs is null ? "none"
-            : theirs.Length == 64 && theirs.All(char.IsAsciiHexDigit) ? theirs[..8] : "invalid";
-        Console.WriteLine($"[lece] {channel.Player.Character.Name}: handshake, mod areas " + (same
-            ? "match" : $"differ (client {clientDigest}, server {mine[..Math.Min(8, mine.Length)]}): no travel to them"));
-        await channel.SendRuleset(Client.DefaultRulesetId, ServerHandshake(protocol, mine), "lece ServerHandshake");
+        var map = MergedContentSnapshot.Current?.Map;
+        if ((expected is null && map is null) || !TryReadClientHandshake(payload.Span, out var info)) return false;
+        var player = channel.Player;
+        // The admission read leaves the original frame in the inbox for normal mod dispatch.
+        if (Negotiated(player) == info) return true;
+        Sent.AddOrUpdate(player, info);
+        string area = expected is null ? "none" : Matches(expected, info.SentAreaDigest) ? "match" : "mismatch, travel blocked";
+        string? refusal = ContentRefusal(player);
+        Console.WriteLine($"[lece] {player.Character.Name}: areas {area}, content {refusal ?? "compatible"}");
+        await channel.SendRuleset(Client.DefaultRulesetId, ServerHandshake(info.Protocol, expected, map), "lece ServerHandshake");
         return true;
+    }
+
+    // Only inspect complete host actions. Retain all plaintext, including a partial last frame, for OnClientData.
+    // Admission cannot run a mod handler, enter the simulation or emit a gameplay packet before a match.
+    internal static async Task<string?> AdmitAsync(Player player, Stream stream, byte[] initial, CancellationToken timeout)
+    {
+        var session = player.Connection.Session;
+        var channel = Client.For(player);
+        using var pending = new MemoryStream();
+        byte[] part = initial;
+        byte[] carry = [];
+        var buffer = new byte[8192];
+        while (pending.Length + part.Length <= InstanceProtocol.MaxClientCarryBytes)
+        {
+            session.Ciphers.Receive.Process(part);
+            pending.Write(part);
+            var frames = InstanceProtocol.SplitClientMessages([.. carry, .. part], out carry, out var unknown);
+            foreach (var (id, bytes) in frames)
+            {
+                if (id != InstanceRulesets.ActionId) continue;
+                var (row, payload) = InstanceRulesets.ReadAction(bytes);
+                if (row != Client.DefaultRulesetId || !await ObserveAsync(channel, payload)) continue;
+                session.Carry = pending.ToArray();
+                return ContentRefusal(player) ?? Refusal(player, player.Layout.Hash);
+            }
+            if (unknown.Length > 0) break;
+            int n;
+            try { n = await stream.ReadAsync(buffer, timeout); }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { break; }
+            if (n == 0) break;
+            part = buffer[..n];
+        }
+        return ContentRefusal(player) ?? "LECE handshake required";
     }
 
     /// <summary>Why <paramref name="player"/> may not go to <paramref name="area"/> (HASH16), or null. Each area change is
@@ -52,19 +116,27 @@ public static class LeceHandshake
     public static string? Refusal(Player player, ushort area)
     {
         if (!areas.TryGetValue(area, out var a) || expected is null) return null;
-        if (!Sent.TryGetValue(player, out string? theirs))
+        if (ContentRefusal(player) is { } refusal) return refusal;
+        if (!Sent.TryGetValue(player, out var theirs))
             return $"your client has not confirmed the mod area {a.Name} yet: try again in a moment (needs the LECE mod package)";
-        return theirs == expected ? null : $"your client does not have the mod area {a.Name} (LECE mod package missing or different)";
+        return Matches(expected, theirs.SentAreaDigest) ? null : $"your client does not have the mod area {a.Name} (LECE mod package missing or different)";
     }
 
     /// <summary>Reads a LECE <c>__host</c>/<c>ClientHandshake</c> envelope:
     /// <c>[u32 magic][u16 protocol][u16+utf8 channel][u16+utf8 type][u32+utf8 json][i64 sequence]</c>, big-endian.</summary>
     internal static bool TryReadClientHandshake(ReadOnlySpan<byte> frame, out ushort protocol, out string? areaRowsDigest)
     {
-        protocol = 0;
-        areaRowsDigest = null;
+        bool ok = TryReadClientHandshake(frame, out var info);
+        protocol = info?.Protocol ?? 0;
+        areaRowsDigest = info?.SentAreaDigest;
+        return ok;
+    }
+
+    internal static bool TryReadClientHandshake(ReadOnlySpan<byte> frame, out ClientHandshakeInfo info)
+    {
+        info = null!;
         if (frame.Length < 4 + 2 + 2 + 2 + 4 + 8 || BinaryPrimitives.ReadUInt32BigEndian(frame) != EnvelopeMagic) return false;
-        protocol = BinaryPrimitives.ReadUInt16BigEndian(frame[4..]);
+        ushort protocol = BinaryPrimitives.ReadUInt16BigEndian(frame[4..]);
         int at = 6;
         if (!Text(frame, ref at, 2, out string channel) || channel != HostChannel
             || !Text(frame, ref at, 2, out string type) || type != "ClientHandshake"
@@ -74,16 +146,25 @@ public static class LeceHandshake
         {
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            string? area = null, content = null, gameplay = null, cosmetic = null;
             foreach (var p in doc.RootElement.EnumerateObject())
-                if (p.Name.Equals("areaRowsDigest", StringComparison.OrdinalIgnoreCase)) // LECE reads JSON case-insensitively
-                    areaRowsDigest = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : null;
+            {
+                string? value = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : null;
+                switch (p.Name.ToLowerInvariant())
+                {
+                    case "arearowsdigest": area = value; break;
+                    case "contentrowmapdigest": content = value; break;
+                    case "gameplaycontentdigest": gameplay = value; break;
+                    case "cosmeticcontentdigest": cosmetic = value; break;
+                }
+            }
+            info = new(protocol, area, content, gameplay, cosmetic);
             return true;
         }
         // JsonDocument defers decoding escaped property names and strings until they are read.
         // An unpaired surrogate there throws InvalidOperationException even after parsing succeeded.
         catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
-            areaRowsDigest = null;
             return false;
         }
     }
@@ -102,8 +183,15 @@ public static class LeceHandshake
 
     /// <summary>The <c>ServerHandshake</c> envelope (LECE <c>ServerHandshake</c> record, camelCase JSON): host ruleset
     /// transport, no required mods, and <c>expectedAreaRowsDigest</c>.</summary>
-    internal static byte[] ServerHandshake(ushort protocol, string digest)
+    internal static byte[] ServerHandshake(ushort protocol, string digest) => ServerHandshake(protocol, digest, null);
+
+    static readonly JsonSerializerOptions JsonOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    static byte[] ServerHandshake(ushort protocol, string? digest, ContentRowMap? map)
     {
+        var capabilities = new List<string>();
+        if (digest is not null) capabilities.Add("mod.areas");
+        if (map is not null) capabilities.Add("mod.content");
         string json = JsonSerializer.Serialize(new
         {
             serverVersion = "LocalExile",
@@ -112,9 +200,11 @@ public static class LeceHandshake
             hostRulesetId = Client.DefaultRulesetId,
             preferredTransport = 1, // NetTransportKind.HostRuleset
             requiredMods = Array.Empty<string>(),
-            serverCapabilities = new[] { "mod.areas" },
+            serverCapabilities = capabilities,
             expectedAreaRowsDigest = digest,
-        });
+            expectedContentRowMapDigest = map?.Digest,
+            expectedGameplayContentDigest = map?.GameplayDigest,
+        }, JsonOptions);
         byte[] channel = Encoding.UTF8.GetBytes(HostChannel), type = Encoding.UTF8.GetBytes("ServerHandshake"), body = Encoding.UTF8.GetBytes(json);
         byte[] frame = new byte[4 + 2 + 2 + channel.Length + 2 + type.Length + 4 + body.Length + 8];
         var s = frame.AsSpan();
