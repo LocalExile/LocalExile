@@ -384,11 +384,7 @@ public static class MonsterKitHooks
             {
                 var view = Array.AsReadOnly(current.Select(HookInput).ToArray());
                 if (hook(context, view) is { } next && !ReferenceEquals(next, view))
-                {
-                    if (next.Count == 0 && current.Count > 0)
-                        throw new ArgumentException("KitCustomizer cannot return an empty kit for a monster with skills.");
-                    if (next.Count > 0) current = Normalize(next);
-                }
+                    current = Normalize(next);
             }
             catch (Exception ex)
             {
@@ -402,6 +398,12 @@ public static class MonsterKitHooks
         IReadOnlyList<MonsterKitSkill> Normalize(IReadOnlyList<MonsterKitSkill> replacement)
         {
             var normalized = NormalizeKitSkillIds(replacement);
+            if (normalized.Count == 0)
+            {
+                if (current.Count > 0)
+                    throw new ArgumentException("KitCustomizer cannot return an empty kit for a monster with skills.");
+                return current;
+            }
             ReadOnlySpan<ushort> reserved = (context.Player.Layout.Id, context.Variety?.Id) switch
             {
                 (Yugul.Area, Yugul.Boss) => [Yugul.HideSkill, Yugul.LeapBehindSkill],
@@ -603,6 +605,8 @@ public static class MonsterKitHooks
                 var spec = specs[i];
                 if (spec?.Stats is null)
                     throw new ArgumentException("Debuffs require a non-null entry and stats.", nameof(specs));
+                if (spec.Row != 0 && BuffRows.Of(spec.Row) is null)
+                    throw new ArgumentException($"Unknown monster debuff row {spec.Row}.", nameof(specs));
                 if (!ValidDuration(spec.Seconds) || spec.Seconds == 0)
                     throw new ArgumentOutOfRangeException(nameof(specs), "Debuff duration must be finite and in (0, 86400] seconds.");
                 copy.Add(spec with { Stats = SnapshotStats(spec.Stats) });
