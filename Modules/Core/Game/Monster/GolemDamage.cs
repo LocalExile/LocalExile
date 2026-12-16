@@ -194,14 +194,21 @@ public static partial class Game
         int Cap(int extra) => Math.Max(0, Math.Min(DamageModel.BlockChanceCap,
             DamageModel.DefaultMaxBlockChance + extra) - (versatile ? 10 : 0));
         int attackCap = Cap(effects[Stat.MaximumBlockPct]);
+        int spellCap = Cap(effects[Stat.BaseMaximumSpellBlockPct]);
+        var weapons = golem.Weapon is not null || golem.Equipment.Count > 0 ? MinionWeaponProfile(player, golem) : default;
+        var block = EquipmentBlockChances(effects.Stats, weapons);
+        bool recent = now - golem.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds;
+        double factor = Math.Max(0, 1 + effects[Stat.BlockChancePlusPct] / 100d)
+            * Math.Max(0, 1 + effects[Stat.BlockChancePlusPctFinal] / 100d)
+            * (effects[Stat.KeystoneGlancingBlows] != 0 ? 2 : 1);
         long Raw(bool forSpell)
         {
             long chance = forSpell
-                ? GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
+                ? (long)GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + block.Spell
                     + (MonsterOnLowLife(golem.Monster) ? effects[Stat.SpellBlockPctWhileOnLowLife] : 0)
                     + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
                         ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
-                : GolemStat(golem.Player, Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
+                : (long)GolemStat(golem.Player, Stat.MinionBlockPct) + block.Attack
                     + (projectileContact ? effects[Stat.AdditionalBlockChanceAgainstProjectilesPct] : 0)
                     + (attacker?.Curses.HasActive(now) == true ? effects[Stat.BlockChancePctVsCursedEnemies] : 0)
                     + (Math.Max(0, effects[Stat.Strength]) / 50) * effects[Stat.BlockChancePctPer50Strength]
@@ -213,13 +220,23 @@ public static partial class Game
             int per200 = effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently];
             if (!forSpell && per200 != 0 && GolemFireHits.TryGetValue(golem, out var fireHits))
                 chance += Math.Min(int.MaxValue, fireHits.Amount(FireHitDamage, now) / 200) * per200;
-            return effects[Stat.KeystoneGlancingBlows] != 0 ? 2L * chance : chance;
+            return (long)Math.Clamp(Math.Round(chance * factor), 0, int.MaxValue);
         }
-        if (!spell) return (int)Math.Clamp(Raw(false), 0, attackCap);
+
+        int CappedAttack(long raw) => !recent && effects[Stat.MaxChanceToBlockAttacksIfNotBlockedRecently] > 0
+            ? attackCap : (int)Math.Min(raw, attackCap);
+        if (!spell) return CappedAttack(Raw(false));
+        if (!recent && effects[Stat.SpellBlockIsMaximumIfNotBlockedRecently] > 0) return spellCap;
         long spellChance = Raw(true);
-        if (versatile && !protective && effects[Stat.CannotBlockAttacks] == 0)
-            spellChance += 2 * Math.Max(0, Raw(false) - attackCap);
-        return (int)Math.Clamp(spellChance, 0, Cap(effects[Stat.BaseMaximumSpellBlockPct]));
+        int perFive = effects[Stat.SpellBlockPctPer5AttackBlock];
+        if ((versatile || perFive != 0) && effects[Stat.CannotBlockAttacks] == 0)
+        {
+            long rawAttack = protective ? 0 : Raw(false);
+            int attack = protective ? GolemBlockChance(player, golem, false, true, now) : CappedAttack(rawAttack);
+            spellChance += (long)(attack / 5) * perFive;
+            if (versatile && !protective) spellChance += 2 * Math.Max(0, rawAttack - attackCap);
+        }
+        return (int)Math.Clamp(spellChance, 0, spellCap);
     }
 
     sealed class SpectreShell(GolemState.Ability ability, double until, double threshold)

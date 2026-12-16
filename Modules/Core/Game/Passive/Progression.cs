@@ -3055,6 +3055,31 @@ public static partial class Game
         }
     }
 
+    static (int Attack, int Spell) EquipmentBlockChances(IReadOnlyDictionary<uint, int> stats, WeaponProfile weapons)
+    {
+        int Get(uint k) => stats.GetValueOrDefault(k);
+        int blockWhileDualOrShield = weapons is { Shield: true } or { DualWield: true } ? Get(Stat.DualWieldOrShieldBlockPct) : 0;
+        int shieldBlock = weapons.Shield ? Get(Stat.ShieldBlockPct) + Get(Stat.BlockChancePctWhileHoldingShield) : 0;
+        int staffBlock = weapons.Staff ? Get(Stat.StaffBlockPct) + Get(Stat.AdditionalStaffBlockPct) : 0;
+        // 20 is the inherent dual-wield block chance (PoB Misc.lua); the Dual Wielding Mastery can remove it.
+        bool doubleDualWield = Get(Stat.DualWieldInherentBonusesAreDoubled) != 0;
+        int dualBlock = weapons.DualWield
+            ? Get(Stat.BlockWhileDualWieldingPct) + (weapons.DualClaws ? Get(Stat.BlockWhileDualWieldingClawsPct) : 0)
+                + (Get(Stat.NoInherentChanceToBlockWhileDualWielding) != 0 ? 0 : doubleDualWield ? 40 : 20)
+            : 0;
+        int bowBlock = weapons.Bow ? Get(Stat.WithBowAdditionalBlockPct) : 0;
+        // Spell block has the matching weapon-specific stats; the staff-or-shield stat is shared.
+        int staffOrShieldSpell = weapons is { Staff: true } or { Shield: true } ? Get(Stat.SpellBlockChancePctWhileHoldingStaffOrShield) : 0;
+        int shieldSpellBlock = weapons.Shield ? Get(Stat.ShieldSpellBlockPct) + Get(Stat.BlockSpellsChancePctWhileHoldingShield) : 0;
+        int staffSpellBlock = weapons.Staff ? Get(Stat.SpellBlockWithStaffPct) : 0;
+        int dualSpellBlock = weapons.DualWield ? Get(Stat.SpellBlockWhileDualWieldingPct) : 0;
+        int bowSpellBlock = weapons.Bow ? Get(Stat.SpellBlockWithBowPct) : 0;
+        return (Get(Stat.AdditionalBlockPct) + Get(Stat.AttackBlockPct) + Get(Stat.MonsterBaseBlockPct)
+                + blockWhileDualOrShield + shieldBlock + staffBlock + dualBlock + bowBlock,
+            Get(Stat.BaseSpellBlockPct) + Get(Stat.AdditionalSpellBlockPct) + staffOrShieldSpell
+                + shieldSpellBlock + staffSpellBlock + dualSpellBlock + bowSpellBlock);
+    }
+
     // What the allocated passives add to the pools: attributes (base_* and additional_*, all attributes and the pairs),
     // flat and increased life, mana and accuracy, flat and increased armour and evasion, energy shield and melee physical
     // damage, the base resistances (base_resist_all_elements_% applies to fire, cold and lightning), the shield-specific
@@ -3080,22 +3105,7 @@ public static partial class Game
         // - block_while_dual_wielding_% / _claws: dual wielding (the latter with two claws);
         // - staff_block_% / additional_staff_block_%: a staff;
         // - shield_block_% / block_chance_%_while_holding_shield: a shield.
-        int blockWhileDualOrShield = weapons is { Shield: true } or { DualWield: true } ? Get(Stat.DualWieldOrShieldBlockPct) : 0;
-        int shieldBlock = weapons.Shield ? Get(Stat.ShieldBlockPct) + Get(Stat.BlockChancePctWhileHoldingShield) : 0;
-        int staffBlock = weapons.Staff ? Get(Stat.StaffBlockPct) + Get(Stat.AdditionalStaffBlockPct) : 0;
-        // 20 is the inherent dual-wield block chance (PoB Misc.lua); the Dual Wielding Mastery can remove it.
-        bool doubleDualWield = Get(Stat.DualWieldInherentBonusesAreDoubled) != 0;
-        int dualBlock = weapons.DualWield
-            ? Get(Stat.BlockWhileDualWieldingPct) + (weapons.DualClaws ? Get(Stat.BlockWhileDualWieldingClawsPct) : 0)
-                + (Get(Stat.NoInherentChanceToBlockWhileDualWielding) != 0 ? 0 : doubleDualWield ? 40 : 20)
-            : 0;
-        int bowBlock = weapons.Bow ? Get(Stat.WithBowAdditionalBlockPct) : 0;
-        // Spell block has the matching weapon-specific stats; the staff-or-shield stat is shared.
-        int staffOrShieldSpell = weapons is { Staff: true } or { Shield: true } ? Get(Stat.SpellBlockChancePctWhileHoldingStaffOrShield) : 0;
-        int shieldSpellBlock = weapons.Shield ? Get(Stat.ShieldSpellBlockPct) + Get(Stat.BlockSpellsChancePctWhileHoldingShield) : 0;
-        int staffSpellBlock = weapons.Staff ? Get(Stat.SpellBlockWithStaffPct) : 0;
-        int dualSpellBlock = weapons.DualWield ? Get(Stat.SpellBlockWhileDualWieldingPct) : 0;
-        int bowSpellBlock = weapons.Bow ? Get(Stat.SpellBlockWithBowPct) : 0;
+        var block = EquipmentBlockChances(stats, weapons);
         // Attack speed passives, conditional on the equipped weapon shape as in PoB's ModFlags: generic, melee,
         // one-/two-handed melee, all one-handed, the weapon families, shields and dual wielding. Minion, totem and
         // timed/conditional stats are not player attack speed here.
@@ -3252,10 +3262,7 @@ public static partial class Game
             MovementVelocityPct: ActorScale.Saturate(
                 (100L + Get(Stat.BaseMovementVelocityPlusPct) + Get(Stat.MovementVelocityPlusPct))
                 * Math.Max(0L, 100L + Get(Stat.GraspingVinesMovementSpeedPlusPctFinal)) / 100 - 100),
-            BlockChance: Get(Stat.AdditionalBlockPct) + Get(Stat.AttackBlockPct) + Get(Stat.MonsterBaseBlockPct)
-                + blockWhileDualOrShield + shieldBlock + staffBlock + dualBlock + bowBlock,
-            SpellBlockChance: Get(Stat.BaseSpellBlockPct) + Get(Stat.AdditionalSpellBlockPct) + staffOrShieldSpell
-                + shieldSpellBlock + staffSpellBlock + dualSpellBlock + bowSpellBlock,
+            BlockChance: block.Attack, SpellBlockChance: block.Spell,
             BlockChanceMax: Get(Stat.MaximumBlockPct), SpellBlockChanceMax: Get(Stat.BaseMaximumSpellBlockPct),
             // Glancing Blows doubles attack and spell block, a 100% more (PoB ModParser), before the caps.
             BlockChanceInc: Get(Stat.BlockChancePlusPct), BlockChanceMore: Get(Stat.KeystoneGlancingBlows) != 0
