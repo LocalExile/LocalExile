@@ -210,6 +210,10 @@ public static partial class Game
                 state.PowerUntil = until;
                 break;
         }
+        if (!m.Hostile && type is ChargeType.Power or ChargeType.Frenzy
+            && CompanionEvents.TryGetValue(m, out var events) && !Charges.Converted(type, Get))
+            events.Record(type == ChargeType.Power ? StatConditions.GainedPowerCharge : StatConditions.GainedFrenzyCharge, now);
+
         // Trigger once on the transition to maximum, never on a duration refresh at the cap.
         if (held < maximum && next == maximum)
         {

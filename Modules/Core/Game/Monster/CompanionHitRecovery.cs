@@ -6,6 +6,9 @@ public static partial class Game
     sealed record CompanionDefence(CompanionHitRecovery Recovery, EnergyShield Shield, Func<(bool Staff, bool Shield)> Equipment);
     static readonly RuleTable<ActiveCompanion, CompanionDefence> CompanionDefences = new();
 
+    // Charge grants (including shared charges) reach the body without the active handle.
+    static readonly RuleTable<SpawnedMonster, RecentEvents> CompanionEvents = new();
+
     // Owned by one hired mercenary. Its attacks share limits and timed recovery with its spells.
     public sealed class CompanionHitRecovery
     {
@@ -58,8 +61,11 @@ public static partial class Game
             return lifeRecoup.Take(now);
         }
 
-        public void Bind(ActiveCompanion companion, EnergyShield shield, Func<(bool Staff, bool Shield)> equipment) =>
+        public void Bind(ActiveCompanion companion, EnergyShield shield, Func<(bool Staff, bool Shield)> equipment)
+        {
             CompanionDefences.AddOrUpdate(companion, new(this, shield, equipment));
+            CompanionEvents.AddOrUpdate(companion.Monster, Recent);
+        }
 
         internal void StartBlockRegen(double now, double amount, Func<uint, int> get) =>
             BeginOneSecondRegeneration(blockRegen ??= new(), now, amount, get);

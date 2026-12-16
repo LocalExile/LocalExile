@@ -52,6 +52,7 @@ public static class MercenaryEquipment
         StatConditions.NonCrit, StatConditions.KilledEnemy, StatConditions.KilledCursedEnemy, StatConditions.BeenHit,
         StatConditions.Blocked, StatConditions.BlockedAttack, StatConditions.BlockedSpell, StatConditions.SuppressedSpell,
         StatConditions.TakenDamage, StatConditions.TakenSpellDamage, StatConditions.TakenSavageHit,
+        StatConditions.GainedPowerCharge, StatConditions.GainedFrenzyCharge,
     ];
     static readonly IReadOnlySet<string> NoEvents = new HashSet<string>();
 
@@ -209,7 +210,11 @@ public static class MercenaryEquipment
                     int amount = StatConditions.Counted(name, value, state, subject, Stats.Has, out var targets);
                     if (targets is not null)
                     {
-                        foreach (string target in targets) Add(Stat.Of(target), amount);
+                        foreach (string target in targets)
+                        {
+                            uint stat = Stat.Of(target);
+                            Add(stat == Stat.SkillAreaOfEffectPlusPct ? Stat.BaseSkillAreaOfEffectPlusPct : stat, amount);
+                        }
                         continue;
                     }
                 }
