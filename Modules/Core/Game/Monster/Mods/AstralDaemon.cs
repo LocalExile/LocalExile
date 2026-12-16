@@ -14,15 +14,43 @@ public static partial class Game
 
     static readonly RuleTable<GameArea, HashSet<uint>> AstralDaemonBosses = new();
 
+    /// <summary>What an area's Astral-touched bosses left when it had no player: the bosses whose spells paused, and the mine
+    /// markers nobody was left to remove. A player entering resumes the one and removes the other.</summary>
+    sealed class AstralPause
+    {
+        public readonly HashSet<uint> Bosses = [];
+        public readonly List<uint> Markers = [];
+    }
+    static readonly RuleTable<GameArea, AstralPause> AstralDaemonParked = new();
+
     /// <summary>Starts the periodic spells of an Astral-touched boss (once per boss). The loop wakes every
     /// 8 to 13 s (seeded by the boss id, so a run repeats), and casts only while the boss is awake and aggroed with a player
     /// within reach: a nova around the boss, or three mines (an arming marker each) in a line through the nearest player.
-    /// It ends at the boss's death or when its area no longer has a player.</summary>
+    /// It ends at the boss's death, and pauses while its area has no player (<see cref="ResumeAstralDaemons"/>).</summary>
     static void StartAstralDaemon(Player player, uint id)
     {
         var set = AstralDaemonBosses.GetOrCreateValue(player.Area);
         lock (set) if (!set.Add(id)) return;
         _ = AstralDaemonLoop(player, id, set);
+    }
+
+    /// <summary>On entering an area, resumes the spells of its living Astral-touched bosses that paused while it was empty,
+    /// and removes the mine markers a cast left standing.</summary>
+    internal static async Task ResumeAstralDaemons(Player player)
+    {
+        if (!AstralDaemonParked.TryGetValue(player.Area, out var parked)) return;
+        uint[] bosses, markers;
+        lock (parked)
+        {
+            bosses = [.. parked.Bosses];
+            markers = [.. parked.Markers];
+            parked.Bosses.Clear();
+            parked.Markers.Clear();
+        }
+        foreach (uint marker in markers) await SendWorldRemoval(player, marker, null);
+        foreach (uint id in bosses)
+            if (player.Area.Monsters.TryGetValue(id, out var boss) && !boss.Dead && boss.Life > 0 || player.Area.DormantMonsters.ContainsKey(id))
+                StartAstralDaemon(player, id);
     }
 
     static async Task AstralDaemonLoop(Player player, uint id, HashSet<uint> set)
@@ -38,13 +66,22 @@ public static partial class Game
             if (Here(player)) return player;
             return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent);
         }
+        // Out of the running set before it is parked, so a player entering in between starts it again.
+        bool parkedOut = false;
+        void Park()
+        {
+            parkedOut = true;
+            lock (set) set.Remove(id);
+            var parked = AstralDaemonParked.GetOrCreateValue(area);
+            lock (parked) parked.Bosses.Add(id);
+        }
         try
         {
             while (true)
             {
-                if (Runner() is not { } waiter) return;
+                if (Runner() is not { } waiter) { Park(); return; }
                 await AreaDelay(waiter, AstralDaemonMinSeconds + random.NextDouble() * AstralDaemonJitterSeconds);
-                if (Runner() is not { } runner) return;
+                if (Runner() is not { } runner) { Park(); return; }
                 if (!area.Monsters.TryGetValue(id, out var boss))
                 {
                     if (area.DormantMonsters.ContainsKey(id)) continue;
@@ -65,8 +102,8 @@ public static partial class Game
                 var packet = DamagePacket.Of(DamageType.Physical, min, max);
                 bool nova = random.Next(2) == 0;
                 Console.WriteLine($"[map-content] astral-touched boss 0x{id:x} casts {(nova ? "the nova" : "the mines")} at ({at.X}, {at.Y})");
-                if (nova) await AstralNova(runner, boss, at, packet);
-                else await AstralMines(runner, boss, at, near[0].Spot, packet);
+                if (nova) await AstralNova(runner, Runner, boss, at, packet);
+                else await AstralMines(runner, Runner, boss, at, near[0].Spot, packet);
             }
         }
         catch (Exception ex)
@@ -75,23 +112,27 @@ public static partial class Game
         }
         finally
         {
-            lock (set) set.Remove(id);
+            if (!parkedOut) lock (set) set.Remove(id);
         }
     }
 
     static double AstralDistance((int X, int Y) a, (int X, int Y) b) =>
         Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
-    static async Task AstralNova(Player runner, SpawnedMonster boss, (int X, int Y) at, DamagePacket packet)
+    // A cast outlives its delays, so it asks for a player still in the area after each (as a strongbox daemon's storm does):
+    // the one who started it may have left.
+    static async Task AstralNova(Player runner, Func<Player?> current, SpawnedMonster boss, (int X, int Y) at, DamagePacket packet)
     {
         await AreaDelay(runner, AstralNovaCast);
-        if (boss.Dead || boss.Life == 0) return;
-        await AstralArt(runner, at, AstralNovaArt, 1.2, play: true);
-        await AstralHit(runner, boss, at, AstralNovaRadius, packet, chains: 0);
+        if (boss.Dead || boss.Life == 0 || current() is not { } member) return;
+        await AstralArt(member, at, AstralNovaArt, 1.2, play: true);
+        await AstralHit(member, boss, at, AstralNovaRadius, packet, chains: 0);
     }
 
-    static async Task AstralMines(Player runner, SpawnedMonster boss, (int X, int Y) at, (int X, int Y) target, DamagePacket packet)
+    static async Task AstralMines(Player runner, Func<Player?> current, SpawnedMonster boss, (int X, int Y) at, (int X, int Y) target,
+        DamagePacket packet)
     {
+        var area = runner.Area;
         double length = Math.Max(1, AstralDistance(at, target));
         double dx = (target.X - at.X) / length, dy = (target.Y - at.Y) / length;
         var mines = new List<(int X, int Y)>();
@@ -109,9 +150,16 @@ public static partial class Game
         await AreaDelay(runner, AstralMineTelegraph);
         for (int i = 0; i < mines.Count; i++)
         {
-            if (!boss.Dead && boss.Life > 0) await AstralHit(runner, boss, mines[i], AstralMineRadius, packet, AstralDaemonChains);
-            await SendWorldRemoval(runner, markers[i], null);
-            if (i + 1 < mines.Count) await AreaDelay(runner, AstralMineStep);
+            // Nobody is left to send the removal through: the next player to enter removes the markers still standing.
+            if (current() is not { } member)
+            {
+                var parked = AstralDaemonParked.GetOrCreateValue(area);
+                lock (parked) parked.Markers.AddRange(markers.Skip(i));
+                return;
+            }
+            if (!boss.Dead && boss.Life > 0) await AstralHit(member, boss, mines[i], AstralMineRadius, packet, AstralDaemonChains);
+            await SendWorldRemoval(member, markers[i], null);
+            if (i + 1 < mines.Count) await AreaDelay(member, AstralMineStep);
         }
     }
 
