@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -9,7 +10,10 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class ObjectTypes
 {
-    /// <summary>Runtime metadata overlay for a custom or overridden <c>.ot</c> object type.</summary>
+    /// <summary>Runtime metadata overlay for a custom or overridden <c>.ot</c> object type.
+    /// <paramref name="Components"/> must contain only server-serialized (wire) components (the first <c>read</c>
+    /// components of the <c>.ot</c>), never client-only <c>client { }</c>/<c>.otc</c> components such as
+    /// <c>Render</c> or <c>Targetable</c>.</summary>
     public sealed record TypeOverlay(
         string Type,
         IReadOnlyList<string> Components,
@@ -19,6 +23,50 @@ public static class ObjectTypes
         bool Blocking = false,
         string? Model = null,
         bool Static = false);
+
+    // Client-only .ot/.otc components appended in the client pass (after type+0x80 / read) and never deserialized
+    // from the server's 0x2bb blob (client.db object_types components[read:] and Agents/docs/re/components.json).
+    static readonly FrozenSet<string> ClientOnlyComponents = new string[]
+    {
+        "Render", "Targetable", "WorldDescription", "Wheels", "WobblePoint",
+        "Counter", "CritterAI", "GlobalAudioParamEvents", "ObjectSpawner", "ProximityTrigger", "ScaleParent",
+        "SoundParameterBreach", "SoundParameterDistance", "SoundEmitter", "SoundEvents", "SoundParams",
+        "PortalClient", "RenderItem", "AnimationController", "AnimatedRender", "SkinMesh", "FixedMesh",
+        "BaseAnimationEvents", "AttachedAnimatedObject", "Hull", "EffectDrivenEvent", "Melee", "AOSet",
+        "Locators", "ObjectHiding", "BoneGroups", "ParticleEffects", "TrailsEffects", "VolumetricEffects",
+        "DecalEvents", "Lights", "EffectPack", "ScreenShake", "ScreenCapture", "WindEvents", "TimelineParameters",
+        "ClientActor", "ClientAnimationController", "ClientAreaTransition", "ClientAttachedAnimatedObject",
+        "ClientBeam", "ClientBeamController", "ClientBetrayalChoice", "ClientBreachObject", "ClientChest",
+        "ClientDelveLight", "ClientDelveNode", "ClientHeistRewardDisplay", "ClientHideoutDoodad", "ClientHull",
+        "ClientItemDisplayCase", "ClientMagnetic", "ClientMelee", "ClientMercenary",
+        "ClientMonolith", "ClientNPC", "ClientPlayer", "ClientPointer", "ClientProximityTrigger",
+        "ClientSector", "ClientShrine", "ClientWorldItem",
+        "ClientInternalActor", "ClientInternalGroundEffect", "ClientInternalPortal",
+        "ClientInternalStateMachine", "ClientInternalStats", "ClientInternalTransitionable",
+        "ClientInternalTriggerableBlockage",
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True when <paramref name="component"/> is a client-only <c>.ot</c>/<c>.otc</c> component
+    /// (loaded in the client pass after <c>read</c>, never deserialized from the server's 0x2bb blob, e.g.
+    /// <c>Render</c> or <c>Targetable</c>).</summary>
+    public static bool IsClientOnlyComponent(string component) =>
+        !string.IsNullOrEmpty(component) && ClientOnlyComponents.Contains(component);
+
+    internal static void ValidateWireComponents(IReadOnlyList<string> components, string paramName, string label)
+    {
+        for (int i = 0; i < components.Count; i++)
+        {
+            string? c = components[i];
+            if (string.IsNullOrWhiteSpace(c))
+                throw new ArgumentException($"{label} must not contain null or empty component names.", paramName);
+            if (c.Length != c.Trim().Length)
+                throw new ArgumentException($"{label} must not contain leading or trailing whitespace ('{c}').", paramName);
+            if (IsClientOnlyComponent(c))
+                throw new ArgumentException(
+                    $"{label} must contain only server-serialized (wire) components, not client-only .ot component '{c}' (omit client {{ }} / .otc components such as Render and Targetable).",
+                    paramName);
+        }
+    }
 
     sealed record RegisteredOverlay(long Id, string Owner, TypeOverlay Overlay);
     sealed record Snapshot(long Revision, Dictionary<string, TypeOverlay> ByType);
@@ -41,6 +89,9 @@ public static class ObjectTypes
         if (string.IsNullOrWhiteSpace(overlay.Type))
             throw new ArgumentException("ObjectTypes.TypeOverlay.Type must be non-empty.", nameof(overlay));
         ArgumentNullException.ThrowIfNull(overlay.Components);
+        string[] snapshot = [.. overlay.Components];
+        ValidateWireComponents(snapshot, nameof(overlay), "ObjectTypes.TypeOverlay.Components");
+        overlay = overlay with { Components = snapshot };
         long id = Interlocked.Increment(ref _nextId);
         ImmutableInterlocked.Update(ref _overlays, list => list.Add(new(id, owner, overlay)));
         Interlocked.Increment(ref _revision);

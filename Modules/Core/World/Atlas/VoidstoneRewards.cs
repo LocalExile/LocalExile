@@ -121,7 +121,7 @@ internal static class VoidstoneRewards
             || !(run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards)
                 || player.Character.LeagueQuestFlags.Contains(MemoryTears.LqfDreadDefeated))) return;
         var mods = global::Game.MapModsOf(player) ?? run.Mods;
-        double chancePct = OriginatorStrandDrops.ChancePct(MemoryStrandsChancePct, mods);
+        double chancePct = OriginatorStrandDrops.ChancePct(MemoryStrandsChancePct, mods, player);
         int lucky = mods.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);
         roll.Changes.Add((drop, random) =>
             drop.Item.MemoryStrands == 0 && OriginatorStrandDrops.Eligible(drop) && random.NextDouble() * 100 < chancePct

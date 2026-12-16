@@ -212,6 +212,8 @@ public static partial class AtlasAnomalies
         GameEvents.PlayerDied.Add(owner, (player, _) => ClearOfferWindow(player));
         GameEvents.PlayerLeaving.Add(owner, (player, _) => ClearOfferWindow(player));
         GameEvents.Packet(WorldObjectQuickActionId).Add(owner, TryLockpick);
+        GameEvents.Packet(InstanceItems.UseItemOnObjectId).Add(owner, UseItemOnVentorsBox);
+        GameEvents.Packet(InstanceItems.UseItemTypeOnObjectId).Add(owner, UseItemTypeOnVentorsBox);
         GameEvents.Packet(InstanceNpcs.BuyId).Add(owner, HandleOfferBuy);
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(owner, HandleOfferCtrlBuy);
         GameEvents.MonsterKilled.Add(owner, kill => OnMonsterKilled(kill.Player));
