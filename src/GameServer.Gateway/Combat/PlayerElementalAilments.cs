@@ -555,9 +555,11 @@ public sealed class PlayerElementalAilments
                 Math.Max(Source(Stat.ChillMinimumSlowPct), Source(Stat.ChillMinimumSlowPctFromSkill))));
             double chill = MonsterElementalAilments.Effectiveness(chilling * AsThough(MonsterElementalAilments.Kind.Chill), 1, chillMod,
                 MonsterElementalAilments.ChillCap(Source), minimumChill);
-            if (!settings.NeverChill && chill >= 5) Add(Kind.Chill, chill, MonsterElementalAilments.ChillBaseSeconds
+            double ChillSeconds() => MonsterElementalAilments.ChillBaseSeconds
                 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal)
-                * Duration(Stat.ChillDurationPlusPct, settings.ChillDurationPlusPct));
+                * Duration(Stat.ChillDurationPlusPct, settings.ChillDurationPlusPct);
+            long priorChills = addedCounts[(int)Kind.Chill];
+            if (!settings.NeverChill && chill >= 5) Add(Kind.Chill, chill, ChillSeconds());
             int freezeChance = wasChilled ? ActorScale.Saturate((long)settings.FreezeChance + Source(Stat.AdditionalChanceToFreezeChilledEnemiesPct))
                 : settings.FreezeChance;
             if (wasChilled) freeze *= Math.Max(0, 1 + Source(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
@@ -582,10 +584,21 @@ public sealed class PlayerElementalAilments
                 Math.Max(settings.MinimumShock, Source(Stat.ShockMinimumDamageTakenIncreasePct)));
             int shockChance = wasChilled ? ActorScale.Saturate((long)settings.ShockChance + Source(Stat.ChanceToShockChilledEnemiesPct))
                 : settings.ShockChance;
+            double ShockSeconds() => MonsterElementalAilments.ShockBaseSeconds
+                * Math.Max(0, 1 + WithMonster(settings.ShockDurationFinalPct, Stat.ActiveSkillShockDurationPlusPctFinal) / 100.0)
+                * Duration(Stat.ShockDurationPlusPct, settings.ShockDurationPlusPct);
+            long priorShocks = addedCounts[(int)Kind.Shock];
             if (!settings.NeverShock && shock >= 5 && (forcedNonDamaging || RandomRolls.Chance(shockChance, 100, random)))
-                Add(Kind.Shock, shock, MonsterElementalAilments.ShockBaseSeconds
-                    * Math.Max(0, 1 + WithMonster(settings.ShockDurationFinalPct, Stat.ActiveSkillShockDurationPlusPctFinal) / 100.0)
-                    * Duration(Stat.ShockDurationPlusPct, settings.ShockDurationPlusPct));
+                Add(Kind.Shock, shock, ShockSeconds());
+
+            // Only accepted natural applications can grant an equivalent ailment.
+            // Snapshot both results first so the granted effect cannot trigger its inverse.
+            bool chilled = addedCounts[(int)Kind.Chill] != priorChills;
+            bool shocked = addedCounts[(int)Kind.Shock] != priorShocks;
+            if (chilled && !settings.NeverShock && Source(Stat.InflictEquivalentShockOnInflictingChillWithHits) != 0)
+                Add(Kind.Shock, chill, ShockSeconds());
+            if (shocked && !settings.NeverChill && Source(Stat.InflictEquivalentChillOnInflictingShockWithHits) != 0)
+                Add(Kind.Chill, shock, ChillSeconds());
         }
     }
 
