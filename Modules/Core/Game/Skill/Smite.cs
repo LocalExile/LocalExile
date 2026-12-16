@@ -59,6 +59,8 @@ public static partial class Game
     {
         var skill = SupportedSkill(player, id);
         bool vaal = SkillsFor(player).IsVaal(gem.Effect);
+        var weapon = HandWeapon(player, AttackHandFor(player, id, sequence));
+        int strikeReach = MeleeSkillReach(player, weapon, gem.Effect, skill.Stats);
         double now = ProjectileWorldTime(player);
         int range = Math.Max(1, GolemStat(skill.Stats, Stat.SmiteLightningTargetRange));
         var stats = CharacterPlayerStats(player);
@@ -84,20 +86,21 @@ public static partial class Game
         {
             var task = AreaSkillHitForUse(ruthless, player, id, gem, origin ?? from, at,
                 immediate: true, sequence: sequence, criticalRoll: critical, targetId: single ?? 0,
-                radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect) : WeaponFor(player).Range + 4,
+                radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect)
+                    : strikeReach + Math.Max(4, player.Area.Monsters.GetValueOrDefault(single.Value)?.StopRange ?? 0),
                 damageMore: MeleeRepeatDamageMore(player, id, repeat), singleStrikeTarget: single,
                 once: once, onHit: victim => { hit = true; once?.Add(victim); }, scheduledSession: session, repeat: repeat, cryExerted: cryExerted,
                 allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse);
             if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Smite contact must not yield.");
             task.GetAwaiter().GetResult();
         }
-        uint primary = LightningStrikeTarget(player, from, aim, target, now);
+        uint primary = LightningStrikeTarget(player, from, aim, target, now, contactReach: strikeReach);
         if (primary != 0 && player.Area.Monsters.TryGetValue(primary, out var enemy)) Hit(enemy.Walk.Position(now), primary);
         var (spirits, echo, _) = StrikeExtrasLocked(player, id, gem.Effect, skill.Stats, from, aim, sequence, primary, now,
             exertedTargets: ancestralTargets, recordLocation: repeat == 0);
         if (echo is { } previous)
         {
-            uint oldTarget = LightningStrikeTarget(player, previous.Player, previous.Centre, 0, now);
+            uint oldTarget = LightningStrikeTarget(player, previous.Player, previous.Centre, 0, now, contactReach: strikeReach);
             if (oldTarget != 0 && oldTarget != primary && player.Area.Monsters.TryGetValue(oldTarget, out var oldEnemy))
             {
                 var at = oldEnemy.Walk.Position(now);
