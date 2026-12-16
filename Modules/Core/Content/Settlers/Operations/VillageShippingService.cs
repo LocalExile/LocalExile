@@ -986,7 +986,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             }
         }
 
-        int currencyRolls = Math.Clamp((int)Math.Round(totalRolls * (0.35 + cropShare * 0.45)), 2, 32);
+        int currencyRolls = oreVal == 0 ? 0 : Math.Clamp((int)Math.Round(totalRolls * oreShare), 1, 32);
         var currencyCounts = new Dictionary<uint, (ItemCatalog.BaseType Type, int Count)>();
         for (int i = 0; i < currencyRolls; i++)
         {
@@ -1018,7 +1018,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             }
         }
 
-        int equipRolls = Math.Clamp((int)Math.Round(totalRolls * (0.20 + oreShare * 0.45)), 1, 16);
+        int equipRolls = cropVal == 0 ? 0 : Math.Clamp((int)Math.Round(totalRolls * cropShare), 1, 16);
         int itemLevel = Math.Clamp(Math.Max(75, (int)player.Pools.Level + 2), 68, 86);
         var equipBases = catalog.All.Where(t =>
             t.Supported && !t.Stackable && t.DropLevel <= itemLevel
