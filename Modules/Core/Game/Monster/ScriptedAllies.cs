@@ -108,6 +108,8 @@ public static partial class Game
             impale: impale) is not { } hit) return false;
         if (player.Companion?.EntityId == sourceId)
         {
+            if (!target.Dead && damage > 0)
+                ExposureOnHitLocked(target, key => source.Effects[key], mitigated, now, random);
             if (!attack.Spell && !attack.Secondary)
                 StealMonsterChargesOnHitLocked(player, target, now,
                     source.Effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
