@@ -469,7 +469,23 @@ public static partial class Game
             foreach (var (stat, value) in UtilityFlasks.Strongest(utility))
                 AddStat(stat, value);
         if (values.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0)
-            AddStat(Stat.BaseAvoidChillPct, values.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught));
+        {
+            int During(uint stat) => values.GetValueOrDefault(stat);
+            int combined = During(Stat.AvoidFreezeChillIgnitePctWhileHaveOnslaught);
+            void Avoid(uint target, uint baseChance, uint chance, int extra = 0) =>
+                AddStat(target, ActorScale.Saturate((long)During(baseChance) + During(chance) + extra));
+            Avoid(Stat.BaseAvoidChillPct, Stat.BaseAvoidChillPctWhileHaveOnslaught, Stat.AvoidChillPctWhileHaveOnslaught, combined);
+            Avoid(Stat.BaseAvoidFreezePct, Stat.BaseAvoidFreezePctWhileHaveOnslaught, Stat.AvoidFreezePctWhileHaveOnslaught, combined);
+            Avoid(Stat.BaseAvoidIgnitePct, Stat.BaseAvoidIgnitePctWhileHaveOnslaught, Stat.AvoidIgnitePctWhileHaveOnslaught, combined);
+            Avoid(Stat.BaseAvoidShockPct, Stat.BaseAvoidShockPctWhileHaveOnslaught, Stat.AvoidShockPctWhileHaveOnslaught);
+            int speed = During(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught);
+            AddStat(Stat.BaseMovementVelocityPlusPct, speed);
+            AddStat(Stat.AttackAndCastSpeedPlusPct, ActorScale.Saturate((long)speed + During(Stat.AttackAndCastSpeedPlusPctDuringOnslaught)));
+            AddStat(Stat.AccuracyRatingPlusPct, During(Stat.AccuracyRatingPlusPctDuringOnslaught));
+            AddStat(Stat.CombinedArmourAndEvasionRatingPlusPct, During(Stat.ArmourAndEvasionPlusPctDuringOnslaught));
+            AddStat(Stat.PhysicalDamageReductionRatingPlusPct, During(Stat.ArmourPlusPctDuringOnslaught));
+            AddStat(Stat.AttackDamagePlusPct, During(Stat.AttackDamagePlusPctWhileOnslaughtActive));
+        }
         bool MinionCountsAsMax(ChargeType type) => ChargeScaling.CountsAsMaximum(type, key => GolemStat(values, key));
         bool anyCountedMax = MinionCountsAsMax(ChargeType.Endurance)
             || MinionCountsAsMax(ChargeType.Frenzy)
