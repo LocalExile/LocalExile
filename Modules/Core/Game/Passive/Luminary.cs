@@ -544,8 +544,9 @@ public static partial class Game
                 DamageType.Chaos => m.Effects[Stat.ZeroChaosResistance],
                 _ => 0,
             }) != 0;
-        int maxResWithoutEndurance = MonsterChargesOf(m).Endurance == 0
-            ? m.Effects[Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges] : 0;
+        int maxResWithoutEndurance = m.Effects[Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges] is not 0 and var noEnduranceMaxRes
+            && MonsterEffectiveCharges(m, ChargeType.Endurance) == 0
+            ? noEnduranceMaxRes : 0;
         int typedMaxRes = type switch
         {
             DamageType.Fire => m.Effects[Stat.BaseMaximumFireDamageResistancePct],
@@ -726,7 +727,9 @@ public static partial class Game
                 extraRolls: 0, extraRollType: DamageType.Lightning,
                 typeExtraRolls: m.Effects[Stat.EnemiesExtraDamageRollsWithLightningDamage]),
             m.Life, m.MaxLife, random, out bool critical, now: now,
-            selfCriticalReduction: () => SelfCriticalReduction(stat => m.Effects[stat]),
+            selfCriticalReduction: () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
+                ? MonsterEffectiveCharges(m, ChargeType.Power)
+                : m.Effects[stat]),
             cannotCrit: effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
             baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)

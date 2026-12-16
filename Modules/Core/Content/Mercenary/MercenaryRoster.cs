@@ -951,10 +951,12 @@ public sealed partial class MercenaryModule
             Dictionary<uint, int>? received = null;
             bool esRecharging = false;
             var nearby = MercenaryEquipment.Presence.None;
+            (int Endurance, int Frenzy, int Power) charges = default;
             using (ProjectileMutation(player))
                 if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key)
                 {
                     received = ReceivedStats(reached);
+                    charges = MonsterChargesOf(reached.Monster);
                     esRecharging = reached.ShieldPool.Recharging;
                     var watched = equipmentChanged
                         ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle
@@ -965,8 +967,8 @@ public sealed partial class MercenaryModule
                         nearby = PresenceAtLocked(player, reached.Monster.Walk.Position(now), now, watched);
                     }
                 }
-            var computed = MercenaryEquipment.ComputeEquipped(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
-                merc.Skills, received, esRecharging, nearby);
+            var computed = MercenaryEquipment.ComputeActive(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
+                merc.Skills, received, esRecharging, nearby, charges);
 
             uint entityId = 0;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;
@@ -996,6 +998,7 @@ public sealed partial class MercenaryModule
 
                 // Update monster's server-side mods, MaxLife, MaxES, Kit, Actor.Skills, and ActiveCompanion unique count
                 monster.Mods = computed.Mods;
+                RefreshMonsterChargeStatsLocked(player.Area, entityId, monster, AreaTime(player));
                 monster.MaxLife = computed.MaxLife;
                 if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
                 life = monster.Life;
