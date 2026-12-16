@@ -473,7 +473,8 @@ public static partial class Game
     /// <summary>Applies an enemy melee, area, or projectile hit to the player's active companion, delegating final
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
-        SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true)
+        SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true,
+        bool projectileContact = false)
     {
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
             || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0)
@@ -481,8 +482,7 @@ public static partial class Game
         var m = comp.Monster;
         var random = player.IncomingHitRandom;
         double armourAtImpact = CompanionArmour(m.Effects, comp.CurrentEnergyShield?.Invoke() == 0);
-        double fullShieldFactor = comp.EnergyShieldFull?.Invoke() == true
-            ? DamageFactor(m.Effects[Stat.DamageTakenPlusPctWhileEsFull]) : 1;
+        bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
         if (!attack.Spell && !attack.Secondary)
         {
             int evasion = m.Effects.Evasion(Monsters.BaseEvasion(m.Level) ?? 0);
@@ -586,9 +586,15 @@ public static partial class Game
         double suppressionFactor = 1;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
         double fortificationFactor = Math.Max(0, 1 - sharedFortification / 100d);
-        double ailmentTakenFactor = Math.Max(0, 1 + ((effects[Stat.UnaffectedByShock] == 0
+        int Get(uint stat) => effects[stat];
+        bool spellHit = attack.Spell && !attack.Secondary;
+        bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null && !projectileContact;
+        double increased = (effects[Stat.UnaffectedByShock] == 0
             ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
-            + m.Ailments.ChillDamageTakenPct(now)) / 100d);
+            + m.Ailments.ChillDamageTakenPct(now);
+        if (fullShield) increased += Get(Stat.DamageTakenPlusPctWhileEsFull);
+        if (MonsterOnLowLife(m)) increased += Get(Stat.DamageTakenPlusPctOnLowLife);
+        if (area) increased += Get(Stat.AreaDamageTakenFromHitsPlusPct);
         if (!blocked && suppression > 0 && attack.Spell && !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Suppresses(suppression, random, lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0))
         {
@@ -618,9 +624,9 @@ public static partial class Game
             if (blocked) value = (int)Math.Round(value * (PlayerDamageTaken.BlockedPct(type, stat => m.Effects[stat]) / 100d));
             value = (int)Math.Clamp((long)value + PlayerDamageTaken.Flat(type, !attack.Spell && !attack.Secondary,
                 stat => effects[stat]), 0, int.MaxValue);
-            value = (int)Math.Round(value * linkDef.DamageTakenFactor * blindedSpellFactor * fullShieldFactor
-                * suppressionFactor * ailmentTakenFactor * fortificationFactor
-                * (area ? Math.Max(0, 1 + m.Effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
+            double taken = Math.Max(0, 1 + (increased + PlayerDamageTaken.IncreasedPct(type, melee, Get, spellHit, projectileContact)) / 100d);
+            value = (int)Math.Clamp(Math.Round(value * linkDef.DamageTakenFactor * blindedSpellFactor * taken
+                * suppressionFactor * fortificationFactor * PlayerDamageTaken.TypedFinalFactor(type, Get)), 0, int.MaxValue);
             if (value > 0 && DamageTypes.IsElemental(type) && m.Effects[Stat.BaseElementalDamageHeals] != 0)
             {
                 if (RecoverMinionElementalDamageAsLife(m, value))
