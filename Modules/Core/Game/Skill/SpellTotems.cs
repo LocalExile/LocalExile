@@ -1356,6 +1356,8 @@ public static partial class Game
                         var spell = SupportedSkill(player, totem.SkillId);
                         var caster = TotemCasterStats(CharacterPlayerStats(player));
                         double more = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
+                        more *= Math.Max(0, 1 + caster.GetValueOrDefault(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem)
+                            * (double)TotemAllowance(player, gem.Effect, spell.Stats, caster) / 100d);
                         var centre = IsVortex(effect) ? SpellCentre(player, gem.Effect, totem.At, at) : at;
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
                         TotemNovaLocked(player, session, totem, centre, radius, sequence);
