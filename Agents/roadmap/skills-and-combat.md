@@ -15,6 +15,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
+
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
 
 - Move a guardian and a Mirror Arrow clone across a boss's presence boundary with the owner outside range.

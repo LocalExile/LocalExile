@@ -72,11 +72,19 @@ public static class SupportedAttackDamage
     // These weapon-scoped stats belong to attacks by their source hand; base weapon construction reads the local packet.
     public static IReadOnlyDictionary<uint, int> WeaponSources(Item item, ModCatalog mods)
     {
-        var sources = ItemModStats.Local(item, mods);
+        return WithWeaponStats(item, mods, ItemModStats.Local(item, mods)).ToFrozenDictionary();
+    }
+
+    public static Dictionary<uint, int> WeaponSources(Item item, ModCatalog mods, StatConditions.Subject subject,
+        Func<string, bool> statExists) =>
+        WithWeaponStats(item, mods, ItemModStats.Local(item, mods, subject, statExists));
+
+    static Dictionary<uint, int> WithWeaponStats(Item item, ModCatalog mods, Dictionary<uint, int> sources)
+    {
         var other = Game.PlainItemSum(item, mods);
         for (int i = 0; i < WeaponScopedStats.Length; i++)
             if (other.TryGetValue(WeaponScopedStats[i], out int value)) sources[WeaponScopedStats[i]] = value;
-        return sources.ToFrozenDictionary();
+        return sources;
     }
 
     // The tree's "with <weapon type>" rows for the attacking hand (issue #1102, batch 1), including ModParser's
