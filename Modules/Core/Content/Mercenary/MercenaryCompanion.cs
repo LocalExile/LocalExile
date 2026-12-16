@@ -1213,6 +1213,7 @@ public sealed partial class MercenaryModule
             // 4. Resolve each conversion path before merging equal destination types.
             // The shared hit resolver owns generic, attack/spell, aura and damage-type modifiers.
             long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
+            if (Get(Stat.LightRadiusAdditiveModifiersApplyToDamage) != 0) extraInc += Get(Stat.LightRadiusPlusPct);
             if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
                 extraInc += Get(Stat.DamageWhileNoFrenzyChargesPlusPct);
             Func<uint, int> hitStat = AddedStat;
@@ -1386,7 +1387,8 @@ public sealed partial class MercenaryModule
         double scaledSeconds = Math.Clamp(baseSec / Math.Max(0.2, 1.0 + speedInc / 100.0) / Math.Max(0.2, speedMore), 0.15, 4.0);
 
         // 6. Area, Projectiles, Penetration, Crit, & Special Support Modifiers
-        double aoeInc = 1.0 + Get(Stat.BaseSkillAreaOfEffectPlusPct) / 100.0;
+        long lightArea = (long)Get(Stat.LightRadiusPlusPct) * Get(Stat.LightRadiusAdditiveModifiersApplyToAreaPctValue) / 100;
+        double aoeInc = 1.0 + (Get(Stat.BaseSkillAreaOfEffectPlusPct) + lightArea) / 100.0;
         double aoeMore = 1.0 + Get(Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal) / 100.0;
         double areaScale = Math.Sqrt(Math.Clamp(aoeInc * aoeMore, 0.2, 6.0));
         double scaledArea = baseAttack.AreaRadius > 0 ? baseAttack.AreaRadius * areaScale : 0;
