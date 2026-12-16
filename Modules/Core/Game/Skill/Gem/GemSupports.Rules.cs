@@ -1288,8 +1288,9 @@ public static partial class Game
     }
 
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
-        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true)
+        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true)
     {
+        double actionSpeed = !proxy && includeActionSpeed ? PlayerActionFactor(player) : 1;
         var stats = new Dictionary<uint, int>(SupportedStats(player, skillId));
         int Get(uint k) => stats.GetValueOrDefault(k);
         var gem = SupportedSkill(player, skillId);
@@ -1428,7 +1429,7 @@ public static partial class Game
             int speed = (offHand ?? WeaponFor(player)).IncreasedAttackSpeed(stats);
             more *= Math.Max(.01, 1 + gem.Stats.GetValueOrDefault(Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100d);
             return (SkillAttackTiming.Seconds(swingMilliseconds, speed, more, additional,
-                proxy ? 1 : PlayerActionFactor(player), clampToTick), speed, more);
+                actionSpeed, clampToTick), speed, more);
         }
         if (additional != 0)
         {
@@ -1437,18 +1438,18 @@ public static partial class Game
             // (Progression's attackSpeedMore), so neither hand strips a local multiplier from it here.
             int speed = weapon.IncreasedAttackSpeed(stats);
             return (SkillAttackTiming.Seconds(weapon.AttackMs, speed, more, additional,
-                proxy ? 1 : PlayerActionFactor(player), clampToTick), speed, more);
+                actionSpeed, clampToTick), speed, more);
         }
         // ItemWeaponStats already includes each hand's local speed in AttackMs; MainHandAttackSpeedPlusPct never
         // carries LocalAttackSpeedPct, so the off hand must not divide it back out.
         int baseSpeed = (offHand ?? WeaponFor(player)).IncreasedAttackSpeed(stats);
         if (!clampToTick && offHand is not null)
             return (SkillAttackTiming.Seconds(offHand.AttackMs, baseSpeed, more,
-                actionSpeed: proxy ? 1 : PlayerActionFactor(player), clampToTick: false), baseSpeed, more);
+                actionSpeed: actionSpeed, clampToTick: false), baseSpeed, more);
         double seconds = offHand is null ? WeaponFor(player).AttackSeconds(stats) : DualWieldPanel.OffHandSeconds(offHand, baseSpeed);
         // Preserve the zero-additional-time path's existing minimum and integer final-speed rounding.
         double paced = seconds * Math.Max(.01, 1 + baseSpeed / 100.0)
-            / (1 + SkillAttackTiming.FinalSpeedPercent(baseSpeed, more) / 100.0) / (proxy ? 1 : PlayerActionFactor(player));
+            / (1 + SkillAttackTiming.FinalSpeedPercent(baseSpeed, more) / 100.0) / actionSpeed;
         return (clampToTick ? Math.Max(TickSeconds, paced) : Math.Max(.001, paced), baseSpeed, more);
     }
 

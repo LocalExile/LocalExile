@@ -32,7 +32,7 @@ public static partial class Game
         int limit = Math.Max(1, Own(Stat.Of("rage_slash_maximum_vortices")));
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
         double speedFactor = Math.Max(1.0, 1 + Own(Stat.Of("rage_slash_vortex_attack_speed_+%_final")) / 100d);
-        double cadence = Math.Max(TickSeconds, Math.Max(TickSeconds, attackSeconds) / speedFactor);
+        double cadence = Math.Max(TickSeconds, WeaponStormAttackSeconds(player, gem.Id, hand) / speedFactor);
 
         int baseRadius;
         double duration;

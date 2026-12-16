@@ -509,15 +509,18 @@ public static partial class Game
     public static double SupportedAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
         AttackSecondsForHand(player, skillId, hand, startingPair: false);
 
+    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
+        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false);
+
     static double StartingAttackSeconds(Player player, ushort skillId, ushort sequence) =>
         AttackSecondsForHand(player, skillId, AttackHandFor(player, skillId, sequence), startingPair: true);
 
     static double AttackSecondsForHand(Player player, ushort skillId, AttackHand hand, bool startingPair,
-        int? doubleStrikeStages = null, bool selfUsed = true)
+        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true)
     {
         double Seconds(SkillCatalog.Unarmed? weapon) =>
             SupportedAttackTiming(player, skillId, weapon, clampToTick: true, proxy: false,
-                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed).Seconds;
+                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed).Seconds;
         if (hand == AttackHand.Main || EquippedOffhandWeaponFor(player) is not { } off) return Seconds(null);
         double offSeconds = Seconds(off);
         if (hand == AttackHand.Off) return offSeconds;
