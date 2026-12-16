@@ -51,6 +51,7 @@ public sealed partial class MercenaryModule
         public double LastCombatVoice = double.NegativeInfinity;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
+        public double DrainRecoveryCarry;
         public readonly List<CompanionTrap> ActiveTraps = [];
         public readonly List<(uint Id, double RemoveAt)> RetiringTrapVisuals = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
@@ -4682,6 +4683,41 @@ public sealed partial class MercenaryModule
         if (flightVisual is not null)
             presentation = (presentation ?? new ProjectilePresentation()) with { FlightVisual = flightVisual };
 
+        MonsterEssenceDrain.Cast? drain = null;
+        if (effect == 5513 && skillStats is not null && !DamageStats.Prohibited(DamageType.Chaos, Get))
+        {
+            int Own(uint key) => skillStats.GetValueOrDefault(key) + (supp?.GetValueOrDefault(key) ?? 0);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => m.Effects[key], Own)
+                * Math.Max(0, 1 + Get(Stat.SiphonDurationPlusPct) / 100d);
+            double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get)
+                + Get(Stat.ChaosDamagePlusPct) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
+                + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.EssenceDrainDamagePlusPct);
+            double multiplier = 1 + (Get(Stat.DotMultiplierPlus) + (double)Get(Stat.ChaosDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
+            double dps = Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
+                * Math.Max(0, multiplier) * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+            if (dps > 0 && seconds > 0)
+                drain = new(dps, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), attack.SkillId)
+                {
+                    SourceId = comp.EntityId, CanSpread = false,
+                    RecoverLife = life =>
+                    {
+                        if (!Current() || player.Companion?.EntityId != comp.EntityId || m.Life == 0
+                            || m.Effects[Stat.CannotRecoverLife] != 0) return;
+                        if (m.Life == m.MaxLife)
+                        {
+                            comp.DrainRecoveryCarry = 0;
+                            return;
+                        }
+                        double recovery = life + comp.DrainRecoveryCarry;
+                        uint gained = (uint)Math.Min(m.MaxLife - m.Life, Math.Floor(recovery));
+                        m.Life += gained;
+                        comp.DrainRecoveryCarry = m.Life == m.MaxLife ? 0 : recovery - gained;
+                        if (gained > 0) player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                    },
+                };
+        }
+
         bool creepingFrost = catalog.EffectId(effect) == "CreepingFrostTrapMercenary" && skillStats is not null;
         var offense = new ObjectProjectileOffense($"mercenary 0x{comp.EntityId:x} {scaledProj.Metadata}", (s, contact) =>
         {
@@ -4702,7 +4738,8 @@ public sealed partial class MercenaryModule
                 sequence: sequence);
             if (hit)
             {
-                if (!creepingFrost && attack.Ground is { } ground)
+                if (!contact.IsArea && drain is not null && !victim.Dead && victim.Life > 0)
+                    EssenceDrainOnHitLocked(contact.Target.Id, victim, drain, hitAt);
                 {
                     var unscaledGround = useOverrideBase ? attack : UnscaledBaseAttack(comp, effect, attack);
                     AddCompanionGroundLocked(comp, effect, unscaledGround, victim.Walk.Position(hitAt), ground.Radius, ground.Seconds, hitAt);
