@@ -85,9 +85,9 @@ public static partial class Game
     static double? TotemCastSeconds(Player player, TotemState.Totem totem, double now) =>
         TotemCastSeconds(player, totem.SkillId,
             AllyArcaneSurges.TryGetValue(totem, out var surge) && surge.Area == player.Area
-                ? StrongestArcaneSurge(surge.Instances, now).CastSpeed : 0);
+                ? StrongestArcaneSurge(surge.Instances, now).CastSpeed : 0, totem.Ailments.ActionFactor(now));
 
-    static double? TotemCastSeconds(Player player, ushort skill, int arcaneSurgeCastSpeed)
+    static double? TotemCastSeconds(Player player, ushort skill, int arcaneSurgeCastSpeed, double actionRate = 1)
     {
         var gem = SupportedSkill(player, skill);
         if (SkillsFor(player).IsAttack(gem.Effect)) return TotemAttackSeconds(player, skill);
@@ -101,7 +101,7 @@ public static partial class Game
             + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct) + arcaneSurgeCastSpeed
             + TaggedCastSpeedBonusPct(player, gem.Effect, owner.GetValueOrDefault, gem.Stats.GetValueOrDefault));
         return SpellCastTiming.ForSkill(SkillsFor(player), gem.Effect, speed)?.DurationMilliseconds is int ms
-            ? Math.Max(TickSeconds, ms / 1000d / TotemActionSpeedFactor(1.0, owner)) : null;
+            ? Math.Max(TickSeconds, ms / 1000d / TotemActionSpeedFactor(actionRate, owner)) : null;
     }
 
     // The creation record precedes activation. Once a totem exists its proxy follows its own buff changes.

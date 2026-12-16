@@ -400,7 +400,6 @@ public static partial class Game
                 AddTo(stats, Stat.DamagePlusPct, GetIn(stats, Stat.DamagePlusPctWhileInBloodStance));
             List<AuraCatalog.Aura> auras;
             auras = AffectingAuras(player);
-            KeepOnlyAdditionalTyrantAuraStats(player, auras);
             if (ManaStaffAura(player) is { } staff && WeaponRestricted(player, staff.Effect) is null)
             {
                 var (manaCost, block) = ManaStaffGrants(staff);
@@ -436,6 +435,8 @@ public static partial class Game
                 AddTo(stats, Stat.DamagePlusPct, (long)damagePerAura * count);
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
+            KeepOnlyAdditionalTyrantAuraStats(player, auras);
+            KeepOnlyAdditionalTyrantMinionAuraStats(player, minionAuras);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
             bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
             bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;

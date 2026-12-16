@@ -341,7 +341,6 @@ public static partial class Game
     static bool BleedCountsAsMoving(SpawnedMonster monster, double now)
     {
         if (monster.Walk.Moving(now)) return true;
-        if (!monster.Hostile || !BleedAreas.TryGetValue(monster, out var presence)) return false;
         var ailments = monster.Ailments;
         if (!monster.Ignites.IgnitedAt(now)
             && ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0
@@ -349,6 +348,8 @@ public static partial class Game
             && ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) <= 0
             && !HasAlternateElementalAilment(monster.RuleAilments, now)) return false;
 
+        if (monster.Effects[Stat.EnemiesInPresenceAndYouCountAsMovingWhenAffectedByElementalAilments] != 0) return true;
+        if (!monster.Hostile || !BleedAreas.TryGetValue(monster, out var presence)) return false;
         var at = monster.Walk.Position(now);
         if (presence.Origin.TryGetTarget(out var origin) && WearsBootsHere(origin)) return true;
         if (presence.Instance is { } instance)
@@ -372,7 +373,8 @@ public static partial class Game
     // Rupture changes the target's running bleed clocks, including the bleed from the hit that applied it.
     // GGG's mechanics Q&A: https://www.pathofexile.com/forum/view-thread/3123794
     public static double BleedingExpiryRate(SpawnedMonster target, double now) =>
-        target.RecipientDebuffRate * target.Ruptures.TimePassedMultiplier(now);
+        target.RecipientDebuffRate * target.Ruptures.TimePassedMultiplier(now)
+        * (target.Walk.Moving(now) ? Math.Max(.25, 1 + target.Effects[Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving] / 100d) : 1);
 
     static void SetBleedingExpiryRate(SpawnedMonster target, double now)
     {

@@ -55,16 +55,17 @@ public static partial class Game
 
     static DamagePacket MitigateMonsterHit(SpawnedMonster target, DamagePacket packet, double now,
         Penetration.PerType penetration = default, int cannotPenetrateOrIgnore = 0, bool elementalUsesLowestResistance = false,
-        Random? random = null, bool invertElemental = false)
+        Random? random = null, bool invertElemental = false, HitResistances.Mods? hitMods = null,
+        HitResistances.Strike strike = default)
     {
-        var mods = ImpurityHitMods(target, now, new(0, 0, 0, cannotPenetrateOrIgnore)
+        var mods = ImpurityHitMods(target, now, hitMods ?? new(0, 0, 0, cannotPenetrateOrIgnore)
             { ElementalUsesLowestResistance = elementalUsesLowestResistance });
-        var elemental = ReadElementalHitResistances(target, packet, now, penetration, default, mods);
+        var elemental = ReadElementalHitResistances(target, packet, now, penetration, strike, mods);
         return packet.Select((type, range) =>
         {
             if (range.IsZero || target.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(target, random)) return default;
-            var (resistanceType, value) = ElementalHitResistance(target, type, penetration, now, default, mods, elemental);
-            return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, default, mods, invertElemental) / 100));
+            var (resistanceType, value) = ElementalHitResistance(target, type, penetration, now, strike, mods, elemental);
+            return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, strike, mods, invertElemental) / 100));
         });
     }
 }

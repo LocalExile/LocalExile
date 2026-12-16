@@ -491,7 +491,7 @@ public static partial class Game
 
     static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
         IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell, int additionalIncreased,
-        double hitMore)
+        double hitMore, int additionalFlat = 0)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell)
@@ -500,7 +500,7 @@ public static partial class Game
         int value = Math.Max(0, PlayerHitMitigation.AfterResistance(player.Pools, type, resisted,
             reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
             imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
-            + PlayerDamageTaken.Flat(type, attack, Get));
+            + PlayerDamageTaken.Flat(type, attack, Get) + additionalFlat);
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)

@@ -72,6 +72,7 @@ public sealed class TotemState
             else stationaryAt = destination;
         }
         public uint MaxLife { get; } = maxLife;
+        public MonsterElementalAilments Ailments { get; } = new();
         public int PhysicalDamageReductionPct { get; init; }
         public int SkillElementalResistancePct { get; init; }
         public int SkillFireBurstPct { get; init; }

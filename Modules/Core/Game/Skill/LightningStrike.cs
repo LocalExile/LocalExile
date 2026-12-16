@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using GameServer.Core.Projectiles;
+using GameServer.Core.World;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Protocol.Instance;
 
@@ -62,6 +63,8 @@ static partial class Game
         bool Valid() => session.Active && player.ActionInterruptionGeneration == recoveryGeneration
             && (ticket?.Current(player) ?? PlayerStateAllowsAction(player))
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
+        DamageType? wildStrikeElement = null;
+        DamageType? WildStrikeElement() => wildStrikeElement ??= SelectWildStrikeElement(player, gem.Effect, CharacterPlayerStats(player));
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int index = repeat;
@@ -83,11 +86,11 @@ static partial class Game
             if (wildStrike)
                 session.Schedule(contactAt, RepeatValid, () =>
                     aimedRepeat && swingAim.Target == 0 ? null : ReleaseWildStrike(player, session, skillId, gem, swingFrom, swingAim.At, swingAim.Target,
-                        criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, traumaUse));
+                        criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, WildStrikeElement, traumaUse));
             else
                 session.ScheduleContact(contactAt, RepeatValid, () =>
                     ReleaseProjectileStrike(player, session, skillId, gem, swingFrom, swingAim.At, swingAim.Target,
-                        criticalRoll, sequence, index, cryExerted, ruthless, frostBlades, swingExtras, ancestralTargets, rallyingDamage, traumaUse, aimedRepeat));
+                        criticalRoll, sequence, index, cryExerted, ruthless, frostBlades, swingExtras, ancestralTargets, rallyingDamage, traumaUse, aimedRepeat, (uint)(repeats - index)));
         }
         return Task.CompletedTask;
     }
@@ -96,7 +99,7 @@ static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, SkillCriticalRoll criticalRoll, ushort sequence,
         int repeat, bool cryExerted, RuthlessUse ruthlessUse, bool frostBlades, List<ExtraProjectileStrike>? extras, int ancestralTargets, int? rallyingDamage,
-        TraumaUse? traumaUse, bool aimedRepeat)
+        TraumaUse? traumaUse, bool aimedRepeat, uint repeatsLeft)
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         var source = SupportedSkill(player, skillId);
@@ -145,7 +148,7 @@ static partial class Game
 
         if (frostBlades && !primaryHit && extraHits is not { Count: > 0 }) return;
         var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence: sequence,
-            cryExerted: cryExerted, otherWarcryExertions: ancestralTargets > 0 ? 1 : 0, rallyingDamage: rallyingDamage,
+            repeatsLeft: repeatsLeft, cryExerted: cryExerted, otherWarcryExertions: ancestralTargets > 0 ? 1 : 0, rallyingDamage: rallyingDamage,
             ancestralExerted: ancestralTargets > 0);
         if (traumaUse is { Gained: false } && use.Payload is ProjectileOffense offense)
             use = use with { Payload = offense with { Trauma = traumaUse, TraumaSource = source } };
@@ -194,8 +197,24 @@ static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         ProjectileUse use, ushort sequence, ProjectileStrikeContact contact, bool hit, double more)
     {
-        use = ClientDrawnVolley(player, session, skillId, gem, use, sequence, 0);
+        use = ClientDrawnVolley(player, session, skillId, gem, use, sequence, use.RepeatsLeft);
         var shot = (ProjectileOffense)use.Payload!;
+        if (SkillsFor(player).EffectId(gem.Effect) == "LightningStrike")
+        {
+            float main = use.Profile.SpeedVariationPercent / 100f;
+            float off = (shot.SkillStats.GetValueOrDefault(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand)
+                + CharacterPlayerStats(player).GetValueOrDefault(Stat.ActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand)) / 200f;
+            var speeds = new double[use.Profile.Count];
+            for (int i = 0; i < speeds.Length; i++)
+            {
+                var rng = new AnimationVariantSelector.NativeRandom([sequence, unchecked((byte)(2 + i)),
+                    use.Emitter.Id, use.RepeatsLeft, 0, 0, 0, 0]);
+                float offDraw = rng.Range(-off, off);
+                float mainDraw = rng.Range(-main, main);
+                speeds[i] = use.Profile.Speed * ((1 + offDraw) * (1 + mainDraw));
+            }
+            use = use with { ProjectileSpeeds = speeds };
+        }
         return use with
         {
             Payload = shot with
