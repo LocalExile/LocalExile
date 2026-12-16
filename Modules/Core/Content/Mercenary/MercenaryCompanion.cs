@@ -3907,22 +3907,28 @@ public sealed partial class MercenaryModule
         int defaultArt, double linger = 0)
     {
         if (NativeMonsterSkillStats(SkillsFor(player), effect, comp.Mercenary.Level) is not { } native) return;
+        var (dps, duration, variation) = CompanionBloodDamage(comp, effect, native, durationStat, durationKind, area: true);
+        var session = ProjectilesFor(player);
+        session.PlaceDamageGround(ProjectileSession.Vector(at), radius, duration, DamageType.Physical,
+            dps, session.Runtime.Now, variation > 0 ? variation : defaultArt, linger: linger);
+    }
+
+    static (double Dps, double Seconds, int Art) CompanionBloodDamage(CompanionRuntime comp, int effect,
+        IReadOnlyDictionary<uint, int> native, uint durationStat, SkillDurationModifiers.Kinds durationKind, bool area)
+    {
         comp.SupportStatsByEffect.TryGetValue(effect, out var support);
         int Own(uint stat) => ActorScale.Saturate((long)native.GetValueOrDefault(stat) + (support?.GetValueOrDefault(stat) ?? 0));
         int Caster(uint stat) => comp.Monster.Effects[stat];
         int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + Caster(stat));
-        if (DamageStats.Prohibited(DamageType.Physical, Get)) return;
+        if (DamageStats.Prohibited(DamageType.Physical, Get)) return default;
         double duration = SkillDurationModifiers.Seconds(Own(durationStat), Caster, Own, durationKind);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
-            + Get(Stat.AreaDamagePlusPct) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
+            + (area ? Get(Stat.AreaDamagePlusPct) : 0) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100;
         double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, multiplier) * DamageStats.SkillDotMore(DamageType.Physical, Get);
-        int variation = Own(Stat.GroundBloodArtVariation);
-        var session = ProjectilesFor(player);
-        session.PlaceDamageGround(ProjectileSession.Vector(at), radius, duration, DamageType.Physical,
-            dps, session.Runtime.Now, variation > 0 ? variation : defaultArt, linger: linger);
+        return (dps, duration, Own(Stat.GroundBloodArtVariation));
     }
 
     static void PlaceCompanionBoilingBloodLocked(Player player, CompanionRuntime comp, (int X, int Y) from)
@@ -4617,6 +4623,17 @@ public sealed partial class MercenaryModule
 
         if (hit)
         {
+            if (!target.Dead && offence.Attack.Effect is int bloodEffect
+                && SkillsFor(player).EffectId(bloodEffect) is ("ExsanguinateMercenary" or "ReapMercenary")
+                && NativeMonsterSkillStats(SkillsFor(player), bloodEffect, m.Level) is { } bloodStats)
+            {
+                bool reap = SkillsFor(player).EffectId(bloodEffect) == "ReapMercenary";
+                var (dps, seconds, _) = CompanionBloodDamage(comp, bloodEffect, bloodStats,
+                    Stat.BaseSkillEffectDuration, SkillDurationModifiers.Kinds.None, area: reap);
+                if (dps > 0 && seconds > 0)
+                    ApplyBloodSpellLocked(player.Area, targetId, target,
+                        new BloodSpellCast(player, offence.Attack.SkillId, dps, seconds, reap, BloodCharges: false, Type: DamageType.Physical, SourceId: comp.EntityId), now);
+            }
             if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
                 SyncCompanionSoulsLocked(player, comp, now, rareOrUniqueHit: true);
             var at = m.Walk.Position(now);
