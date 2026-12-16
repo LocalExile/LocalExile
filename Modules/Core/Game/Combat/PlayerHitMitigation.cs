@@ -20,11 +20,14 @@ public static class PlayerHitMitigation
     /// base_armour_applies_to_chaos_damage; else "X% of Armour applies to Fire, Cold and Lightning / Chaos Damage from
     /// Hits" (Kahuturoa's Leadership).</summary>
     public static int ArmourPercent(CharacterStats.Pools pools, DamageType type, Func<uint, int> get)
+        => ArmourPercent(type, get, pools.ArmourAppliesToChaosDamage);
+
+    internal static int ArmourPercent(DamageType type, Func<uint, int> get, bool chaos)
     {
         int raw = type switch
         {
             DamageType.Physical => get(Stat.KeystonePrismaticBulwark) == 0 && get(Stat.NoPhysicalDamageReduction) == 0 ? 100 : 0,
-            DamageType.Chaos => pools.ArmourAppliesToChaosDamage ? 100 : get(ArmourPercentToChaos),
+            DamageType.Chaos => chaos ? 100 : get(ArmourPercentToChaos),
             DamageType.Lightning when get(Stat.BaseArmourAppliesToLightningDamage) != 0 => 100,
             _ when DamageTypes.IsElemental(type) => get(Stat.KeystonePrismaticBulwark) != 0 ? 100 : get(ArmourPercentToElemental),
             _ => 0,
@@ -49,13 +52,19 @@ public static class PlayerHitMitigation
         int physicalReduction, int elementalReduction, int? effectiveArmour, int? armourPercent,
         bool imbalancedGuard, int overwhelm)
     {
-        int armour = effectiveArmour ?? pools.Armour;
+        int share = armourPercent ?? (type == DamageType.Physical || type == DamageType.Chaos && pools.ArmourAppliesToChaosDamage ? 100 : 0);
+        return AfterResistance(type, damage, physicalReduction, elementalReduction, effectiveArmour ?? pools.Armour, share, imbalancedGuard, overwhelm);
+    }
+
+    internal static int AfterResistance(DamageType type, int damage, int physicalReduction, int elementalReduction,
+        int rating, int share, bool imbalancedGuard, int overwhelm)
+    {
+        int armour = rating;
         int cap = imbalancedGuard ? 50 : DamageModel.DamageReductionCap;
         if (imbalancedGuard) armour = ActorScale.Saturate(2L * armour);
         if (Quantities.HasOverrides)
             armour = (int)Math.Clamp(Quantities.Of("player_hit_armour_imbalanced_doubled", armour, DoubledArmourInputs,
-                [effectiveArmour ?? pools.Armour, imbalancedGuard ? 1 : 0]), int.MinValue, int.MaxValue);
-        int share = armourPercent ?? (type == DamageType.Physical || type == DamageType.Chaos && pools.ArmourAppliesToChaosDamage ? 100 : 0);
+                [rating, imbalancedGuard ? 1 : 0]), int.MinValue, int.MaxValue);
         int scaledArmour = (int)((long)armour * share / 100);
         if (Quantities.HasOverrides && share > 0)
             scaledArmour = (int)Math.Clamp(Quantities.Of("player_hit_armour_scaled_rating", scaledArmour, ScaledArmourInputs, [armour, share]), int.MinValue, int.MaxValue);
