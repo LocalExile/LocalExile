@@ -269,13 +269,17 @@ public static partial class Game
         bool unwavering = effects[Stat.KeystoneUnwaveringStance] != 0;
         bool meleeThornsContact = !reflectedPhysical && !attack.Spell && !attack.Secondary && !attack.Ranged
             && attack.Projectile is null;
-        if (!attack.Spell && !attack.Secondary && !unwavering)
+        int Evasion()
         {
             int evasion = GolemEvasion(m.Level, m, key => effects[key], now);
             if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
+            return evasion;
+        }
+        if (!attack.Spell && !attack.Secondary && !unwavering)
+        {
             int accuracy = MonsterBlindRating(player, attacker, source,
                 source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
-            if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
+            if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(Evasion(), accuracy))) return false;
         }
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = effects[Stat.KeystoneAcrobatics] != 0;
@@ -364,8 +368,10 @@ public static partial class Game
             if (g.Shield < g.MaximumShield && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
             {
                 int fromArmour = effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
+                int fromEvasion = effects[Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock];
                 double recovery = effects[Stat.EnergyShieldGainedOnBlock]
-                    + (fromArmour > 0 ? GolemArmour(g, now) * fromArmour / 100 : 0);
+                    + (fromArmour > 0 ? GolemArmour(g, now) * fromArmour / 100 : 0)
+                    + (fromEvasion > 0 ? Evasion() * (double)fromEvasion / 100 : 0);
                 if (recovery >= 1)
                 {
                     g.ShieldPool.Recover((uint)Math.Min(recovery, uint.MaxValue));
