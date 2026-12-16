@@ -863,9 +863,84 @@ public static partial class Game
     public static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now = double.NaN) =>
         MonsterDotTaken(m, type, now, maimTaken: null);
 
+    static DamageModel.ResistanceValue AdjustedDotResistance(SpawnedMonster m, DamageType type, double now,
+        DamageModel.ResistanceValue resistance)
+    {
+        if (type == DamageType.Physical) return resistance;
+        var effects = m.Effects;
+        if (type == DamageType.Lightning && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0)
+            return resistance with { Value = 0 };
+        if (MonsterResistanceIsZero(effects, type)
+            || type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
+            return resistance;
+        if (type == DamageType.Fire && MonsterOnLowLife(m))
+            resistance = resistance with { Value = ActorScale.Add(Stat.FireDamageResistancePctWhenOnLowLife,
+                resistance.Value, effects[Stat.FireDamageResistancePctWhenOnLowLife]) };
+        if (type == DamageType.Chaos)
+            resistance = resistance with { Value = ActorScale.Saturate((long)resistance.Value
+                + effects[Stat.AdditionalChaosResistanceAgainstDamageOverTimePct]
+                + (!m.Walk.Moving(now) ? effects[Stat.ChaosDamageResistancePctWhenStationary] : 0)) };
+        int maximum = effects[type switch
+        {
+            DamageType.Fire => Stat.BaseMaximumFireDamageResistancePct,
+            DamageType.Cold => Stat.BaseMaximumColdDamageResistancePct,
+            DamageType.Lightning => Stat.BaseMaximumLightningDamageResistancePct,
+            _ => Stat.BaseMaximumChaosDamageResistancePct,
+        }];
+        return resistance with { Maximum = (int)Math.Clamp((long)resistance.Maximum + maximum, 0, 90) };
+    }
+
+    static double MonsterDotIncrease(SpawnedMonster m, GolemState.Golem? minion, DamageType type, double now)
+    {
+        var effects = m.Effects;
+        double increase = 0;
+        if (MonsterOnFullLife(m)) increase += effects[Stat.DamageTakenPlusPctOnFullLife];
+        if (MonsterOnLowLife(m)) increase += effects[Stat.DamageTakenPlusPctOnLowLife];
+        if (minion is not null && minion.MaximumShield > 0 && minion.ShieldPool.Full) increase += effects[Stat.DamageTakenPlusPctWhileEsFull];
+        // MonsterDamageTaken adds the current shock. Unaffected actors still count as shocked.
+        if (effects[Stat.UnaffectedByShock] != 0
+            || minion is not null && effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(minion, now))
+            increase -= m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+        if (type == DamageType.Physical)
+        {
+            increase += (long)effects[Stat.BasePhysicalDamageOverTimeTakenPlusPct] + effects[Stat.PhysicalDamageOverTimeTakenPlusPct];
+            if (m.Walk.Moving(now)) increase += effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
+        }
+        else if (type == DamageType.Chaos)
+            increase += effects[Stat.ChaosDamageTakenPlusPct];
+        else if (!m.Walk.Moving(now))
+            increase += effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
+        return increase;
+    }
+
+    static double MonsterDotFinalFactor(SpawnedMonster m, DamageType type, double now, bool minion)
+    {
+        double factor = 1;
+        if (type == DamageType.Physical && m.Effects[Stat.NoPhysicalDamageReduction] == 0)
+        {
+            long reduction = (long)m.Effects.PhysicalReduction - CrushReduction(m, now)
+                + (m.Walk.Moving(now) ? m.Effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving]
+                    : minion ? m.Effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving] : 0);
+            factor *= (100 - Math.Clamp(reduction, 0, minion ? DamageModel.DamageReductionCap : MonsterModEffects.MaxPhysicalReduction)) / 100d;
+        }
+        double More(uint stat) => Math.Max(0, 1 + m.Effects[stat] / 100d);
+        if (DamageTypes.IsElemental(type))
+            factor *= GolemElementalReductionFactor(m.Effects) * More(Stat.ElementalDamageTakenPlusPctFinal);
+        uint typed = type switch
+        {
+            DamageType.Physical => Stat.PhysicalDamageTakenOverTimePlusPctFinal,
+            DamageType.Fire => Stat.FireDamageTakenOverTimePlusPctFinal,
+            DamageType.Cold => Stat.ColdDamageTakenOverTimePlusPctFinal,
+            DamageType.Lightning => Stat.LightningDamageTakenOverTimePlusPctFinal,
+            _ => Stat.ChaosDamageTakenOverTimePlusPctFinal,
+        };
+        return factor * More(Stat.DamageTakenOverTimePlusPctFinal) * More(typed)
+            * GolemSaneDamageFactor(m.Effects, type);
+    }
+
     static DamageModel.ResistanceValue MonsterDotResistance(SpawnedMonster m, DamageType type, double now)
     {
-        var resistance = MonsterHitResistance(m, type, default, now);
+        var resistance = AdjustedDotResistance(m, type, now, MonsterHitResistance(m, type, default, now));
         // Ramako, Sun's Light: nearby enemies' Fire Resistance against Damage over Time is -20% (0% in Hardmode) while stationary.
         if (type == DamageType.Fire && RamakoFireDotResistance(m) is int ramakoResist)
             resistance = resistance with { Value = ramakoResist };
@@ -877,7 +952,6 @@ public static partial class Game
     {
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects.IsImmuneTo(type)) return 0;
         var resistance = MonsterDotResistance(m, type, now);
-        if (minion is not null) resistance = MinionDotResistance(m, type, now, resistance);
         double increasedTaken = type switch
         {
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
@@ -888,14 +962,15 @@ public static partial class Game
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);
-        if (minion is not null) increasedTaken += MinionDotIncrease(minion, type, now);
+        increasedTaken += MonsterDotIncrease(m, minion, type, now);
         double factor = (100 - DamageModel.Capped(resistance.Value, resistance.Maximum)) / 100.0
             * MonsterDamageTaken(m, spell: false, now, DamageTypes.IsElemental(type), hit: false,
                 chaos: type == DamageType.Chaos, increasedPct: increasedTaken, overTime: true, maimTaken: maimTaken);
         // Pride is a separate more multiplier; Flesh and Stone's Blood Stance affects hits only.
         if (type == DamageType.Physical)
             factor *= 1 + Math.Max(0, PhysicalEnemyAuraTaken(m, now, hit: false).Pride) / 100.0;
-        return factor * Math.Max(0, 1 + m.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] / 100d);
+        return factor * MonsterDotFinalFactor(m, type, now, minion is not null)
+            * Math.Max(0, 1 + m.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] / 100d);
     }
 
     // Monsters with life regeneration regain life in the area's frame (MonsterRegeneration).
