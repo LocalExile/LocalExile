@@ -102,9 +102,11 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         limits = value;
         convertLifeToEnergyShield = replacement(Stat.VirtualLeechEnergyShieldInsteadOfLife) is int converted
             ? converted != 0 : get(Stat.KeystoneGhostReaver) != 0 || get(Stat.LeechEnergyShieldInsteadOfLife) != 0;
-        bool redirect = get(Stat.KeystoneSoulTether) != 0;
+        bool redirect = replacement(Stat.VirtualLifeLeechAppliesToEnergyShieldOnFullLife) is int route
+            ? route != 0 : get(Stat.KeystoneSoulTether) != 0 || get(Stat.LifeLeechAppliesToEnergyShieldOnFullLife) != 0
+                || get(Stat.VirtualLifeLeechAppliesToEnergyShieldOnFullLife) != 0;
         if (redirect && !immortalAmbition) routedAt = now;
-        if (!redirect) pendingShieldRecovery = 0;
+        // Active(now) settled the old route. Previously earned ES still belongs to the next payout.
         immortalAmbition = redirect;
         keepLife = immortalAmbition || (replacement(Stat.VirtualLifeLeechDoesNotStopAtFullLife) is int lifeOverleech
             ? lifeOverleech != 0 : get(Stat.LifeLeechDoesNotStopAtFullLife) != 0
@@ -301,6 +303,10 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     {
         // Full Life, not Low Life: Petrified Blood ignores leech recovery above Low Life without removing the
         // instance, so it keeps its full-pool cap and can resume when Life drops.
+        // Keep the instances, not recovery earned while the destination was full.
+        // SettleRedirectedLife has already credited any eligible Life interval to ES.
+        if (fullLife && !life && !lifeRecoveryRedirected) Life.TakeRecovery(now);
+        if (fullShield && !shield) EnergyShield.TakeRecovery(now);
         fullLife = life; fullShield = shield;
         if (life)
         {
