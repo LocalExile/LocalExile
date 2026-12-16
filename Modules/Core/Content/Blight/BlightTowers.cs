@@ -475,13 +475,17 @@ public static class BlightTowers
                 Add(stats, Stat.LifeRegenerationRatePerMinutePct, (int)Math.Round(600 * mult));
         }
         if (state.GrantsStunImmunity) Add(stats, Stat.BaseCannotBeStunned, 1);
-        if (state.TemporalActionMinusPct != 0) Add(stats, Stat.ActionSpeedMinusPct, state.TemporalActionMinusPct);
+
     }
 
     /// <summary>Clears a player's Imbuing/Temporal Tower aura (when leaving an area or on encounter finish / unload).</summary>
+    static readonly object TemporalPlayerSpeed = new();
+
     public static async Task ClearPlayerImbuement(Player player)
     {
         if (!_playerAuras.TryRemove(player, out var prev)) return;
+        if (prev.TemporalActionMinusPct != 0)
+            player.Area.RemoveStatBuff(new(player.Id), TemporalPlayerSpeed);
         if (prev.GrantsOnslaught)
             player.Area.RemoveStatBuff(new EntityId(player.Id), ImbuingOnslaughtBuff);
         if (prev.BuffInstance != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
@@ -1607,6 +1611,12 @@ public static class BlightTowers
                 inst = member.NextBuff++;
                 if (inst == 0) inst = member.NextBuff++;
                 await SendWorldRecord(member, member.Id, InstanceEntities.AddBuff(member.Id, inst, row, sourceId), $"0x01c1 add Blight Imbuing aura (tier {bestImbue})");
+            }
+            if ((cur?.TemporalActionMinusPct ?? 0) != actionMinus)
+            {
+                if (actionMinus == 0) member.Area.RemoveStatBuff(new(member.Id), TemporalPlayerSpeed);
+                else member.Area.SetStatBuff(new(member.Id), TemporalPlayerSpeed,
+                    new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = actionMinus });
             }
             _playerAuras[member] = new PlayerAuraState(bestImbue, inst, row, sourceId, imbueEffect, imbueExtraDmg, imbueExtraCrit, grantOnslaught, grantStun, actionMinus);
             if (grantOnslaught != (cur?.GrantsOnslaught ?? false))
