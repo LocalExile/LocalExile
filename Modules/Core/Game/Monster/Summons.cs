@@ -1797,7 +1797,7 @@ public static partial class Game
         Dictionary<string, int>? byFamily = null)
     {
         // The living minions the client's minion roster draws from (SentinelOwnershipPresentation), each source once: a
-        // summon, a golem, a reservation minion, an elemental relic. A permanent one has no duration.
+        // summon, a golem, a beast, a reservation minion, an elemental relic. A permanent one has no duration.
         int minions = 0, permanent = 0;
         double earliestExpiry = double.PositiveInfinity;
         foreach (var (id, fighter) in player.Summons.Fighters)
@@ -1842,6 +1842,12 @@ public static partial class Game
                 if (double.IsPositiveInfinity(relic.Until)) permanent++;
                 else earliestExpiry = Math.Min(earliestExpiry, relic.Until);
             }
+        if (player.Beasts.Active is { } beast && BeastBodyCurrent(player, beast))
+        {
+            minions++;
+            permanent++;
+            if (byFamily is not null) byFamily["Beast"] = 1;
+        }
         return (minions, permanent, earliestExpiry);
     }
 
@@ -1869,6 +1875,7 @@ public static partial class Game
         ["Reaper"] = Stat.NumberOfActiveReapers, ["VaalAnimatedWeapon"] = Stat.NumberOfActiveVaalAnimatedWeapons,
         ["AnimatedWeapon"] = Stat.NumberOfActiveAnimatedWeapons, ["AnimatedGuardian"] = Stat.NumberOfActiveAnimatedArmour,
         ["HolyArmament"] = Stat.NumberOfActiveHolyStrikeAnimatedWeapons,
+        ["Beast"] = Stat.NumberOfActiveBeastMinions,
         ["SpectralWolf"] = Stat.NumberOfActiveWolves, ["SpectralTiger"] = Stat.NumberOfActiveTigers,
         ["Spider"] = Stat.NumberOfActiveSpiderMinions, [SpectralSpiritFamily] = Stat.NumberOfActiveEssenceSpirits,
         [VoidSpawnFamily] = Stat.NumberOfActiveVoidSpawn, ["Purity"] = Stat.NumberOfActiveHeraldOfLightMinions,

@@ -251,7 +251,12 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || player.Beasts.Active is not { } active) return false;
         ReconcileBeastCompanionsLocked(player);
-        return ReferenceEquals(player.Beasts.Active, active)
+        return BeastBodyCurrent(player, active);
+    }
+
+    // Stat evaluation must not reconcile equipment or retire a companion mid-read.
+    static bool BeastBodyCurrent(Player player, BeastCompanions.ActiveBeast active) =>
+        ReferenceEquals(player.Beasts.Active, active)
             && ReferenceEquals(active.Lifetime, CombatLifetime)
             && ReferenceEquals(active.Area, player.Instance)
             && player.Minions.Owns(active.Id, active.Monster)
@@ -259,7 +264,6 @@ public static partial class Game
             && ReferenceEquals(held, active.Monster)
             && !active.Monster.Dead && active.Monster.Life > 0
             && BeastSourceGenerationCurrentLocked(player, active.Source);
-    }
 
     /// <summary>Rejects a stale worn-host activation before cooldown or resource payment.</summary>
     public static bool BeastCompanionAdmissionCurrent(Player player, SupportedGem gem, ushort skillId) =>
@@ -467,6 +471,9 @@ public static partial class Game
                         HeraldMovementBonus = BeastHeraldMovement(player, ownerStats),
                         RecentMovementPending = HasRecentCreationEffects(ownerStats),
                     };
+                player.Minions.StatRevision++;
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+                MarkPlayerStats(player, PlayerStatStep.Golems);
                 BeastSnapshots.Add(player.Beasts.Active, new(m.Mods.Effects)
                 {
                     OwnerInputs = BeastOwnerInputs(ownerStats, recent: true),
@@ -562,7 +569,13 @@ public static partial class Game
 
     static void RetireBeastCompanionLocked(Player player, BeastCompanions.ActiveBeast active, double now, bool output)
     {
-        if (ReferenceEquals(player.Beasts.Active, active)) player.Beasts.Active = null;
+        if (ReferenceEquals(player.Beasts.Active, active))
+        {
+            player.Beasts.Active = null;
+            player.Minions.StatRevision++;
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            MarkPlayerStats(player, PlayerStatStep.Golems);
+        }
         if (BeastCharges.Remove(active) && ReferenceEquals(active.Area, player.Instance))
         {
             player.Area.Buffs.Clear(active.Id, ChargeBuffs.Row(ChargeType.Power), active.Id);
