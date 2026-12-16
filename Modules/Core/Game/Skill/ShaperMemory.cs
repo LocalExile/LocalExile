@@ -312,7 +312,7 @@ public static partial class Game
         {
             int repeatCount = 1 + Math.Max(0, GolemStat(own, Stat.SkillRepeatCount));
             var plan = SkillHitPlan.ForSkill(catalog, effect, level, 0);
-            var conversion = new DamageConversion();
+            var conversion = DamageStats.Conversion(stats, Stats, attack: false);
             double effectiveness = AddedEffectiveness(player, effect, level);
             var raw = SpellHit.Resolve(plan, stats, own, conversion, effectiveness, default);
             const string projectile = "Metadata/Projectiles/ShaperProjectileLegacyRose";
