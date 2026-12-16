@@ -13,11 +13,19 @@ public static partial class Game
     static void EnemyFortifyOnHitLocked(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         DamagePacket damage, uint targetMaximumLife, MonsterRarity targetRarity, double now)
     {
-        if (attack.Spell || attack.Ranged || attack.Secondary || !monster.Hostile || monster.Dead || monster.Life == 0) return;
+        if (attack.Spell || attack.Ranged || attack.Secondary || (!monster.Hostile && !monster.IsAlliedCompanion) || monster.Dead || monster.Life == 0) return;
         int chance = attack.FortifyOnMeleeHitPct + monster.Effects[Stat.ChanceToFortifyOnMeleeHitPlusPct];
-        if (chance <= 0) return;
+        int duration = monster.IsAlliedCompanion && attack.Effect is int effect
+            ? NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
+                FortificationSession.DirectMeleeHitDurationMilliseconds) : 0;
+        if (chance <= 0 && duration <= 0) return;
         var state = EnemyFortification.GetOrCreateValue(monster);
-        int Get(uint key) => key == FortificationSession.ChanceOnMeleeHit ? chance : monster.Effects[key];
+        int Get(uint key) => key switch
+        {
+            FortificationSession.ChanceOnMeleeHit => chance,
+            FortificationSession.DirectMeleeHitDurationMilliseconds when duration > 0 => duration,
+            _ => monster.Effects[key],
+        };
         if (!state.Hit(now, RawFortificationDamage(damage, false, 100), targetMaximumLife, targetRarity,
                 Get, player.IncomingHitRandom)) return;
         var value = state.Read(now);

@@ -745,7 +745,7 @@ public static partial class Game
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         double suppressionFactor = 1;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
-        double fortificationFactor = Math.Max(0, 1 - sharedFortification / 100d);
+        double fortificationFactor = Math.Min(EnemyFortificationHitFactor(m, now), Math.Max(0, 1 - sharedFortification / 100d));
         bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null && !projectileContact;
         double increased = (effects[Stat.UnaffectedByShock] == 0
             ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
