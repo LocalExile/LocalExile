@@ -794,7 +794,7 @@ public static partial class Game
                         m, stats, null, now, rng);
                     if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: stats, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromExplosion, breakdown: resisted) is not { } applied) continue;
-                    StunHit? stun = null;
+                    StunHit? stun = damage > 0 ? rolledStun : null;
                     if (applied.Life > 0 && damage > 0)
                     {
                         var poisonOnTarget = default(MonsterPoisons.Settings);
@@ -808,7 +808,6 @@ public static partial class Game
                         ApplySecondaryExplosionOnHitLocked(player, targetId, m, resisted, critical, criticalMultiplier,
                             stats, null, -1, true, centreNow, now, rng, poisonOnTarget, blind);
                         SecondaryExplosionIgnite(player, targetId, m, igniteOnTarget, contact, critical, now, stats, null, true);
-                        stun = rolledStun;
                     }
                     if (applied.StageStarts)
                     {

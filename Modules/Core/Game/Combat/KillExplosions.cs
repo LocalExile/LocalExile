@@ -391,8 +391,8 @@ public static partial class Game
                     ApplySecondaryExplosionOnHitLocked(player, id, enemy, resisted, critical, criticalMultiplier,
                         ownerStats, source?.Skill, -1, hitOwned, at, now, rng, poison, blind,
                         playerHit: hitOwned, playerAilmentOwned: hitOwned);
-                    stunMs = RollActionHitRecoveryLocked(player, id, enemy, stun, now, rng);
                 }
+                stunMs = RollActionHitRecoveryLocked(player, id, enemy, stun, now, rng);
                 if (enemy.NativeKnockbackPending is not null || stunMs > 0 || hit.Life == 0)
                 {
                     var targetAt = enemy.Walk.Position(now);
