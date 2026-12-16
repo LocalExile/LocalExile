@@ -327,7 +327,7 @@ public static partial class Game
 
         // Unlinked Snipe (or Assailum with no socketed bow skill): fire Snipe's own default arrow with per-stage multipliers.
         {
-            if (!session.Active || player.PlayerLife == 0 || ResolveProjectileDefinition(snipeGem.Effect) is null) return 0;
+            if (!session.Active || player.PlayerLife == 0 || ResolveProjectileDefinition(player, snipeGem.Effect) is null) return 0;
             var (hitFactor, ailmentFactor) = SnipeStageMultipliers(snipeSupported.Stats, stages);
             var critical = CaptureSkillCriticalRoll(player, skillId);
             var use = CaptureGemProjectile(player, session, skillId, snipeGem, aim, critical);

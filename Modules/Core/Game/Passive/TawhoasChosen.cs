@@ -335,7 +335,7 @@ public static partial class Game
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
             double factor = chieftain.DamageFactor;
 
-            bool hasProjectiles = UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
+            bool hasProjectiles = UsesProjectileRuntime(player, gem.Effect) && ResolveProjectileDefinition(player, gem.Effect) is not null;
             uint meleeExcludedId = 0;
 
             if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,

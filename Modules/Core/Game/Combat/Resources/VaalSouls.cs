@@ -99,7 +99,7 @@ public static partial class Game
             (pools.Level, pools.Strength, pools.Dexterity, pools.Intelligence), player.PlayerLife > 0, player.God,
             character.Passives, character.Passives.Count, character.MainAscendancy,
             character.DescendancyNodes.Count, character.ClusterPassives.Count, character.TattooRevision,
-            character.MasteryEffects, GameEvents.GrantedSkillExecutable.Revision, GameEvents.RequirementExemptions.Revision);
+            character.MasteryEffects, GameHooks.SkillHooksRevision, GameEvents.RequirementExemptions.Revision);
         var cache = VaalRefreshCaches.GetOrCreateValue(player);
         if (cache.Inputs == inputs && (!cache.HasCandidates && !player.VaalSouls.HasSources
             || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
@@ -112,7 +112,7 @@ public static partial class Game
         cache.AttackRows?.Clear();
         cache.HarvestRows?.Clear();
         foreach (var gem in PlayerSkillSourcesAt(character.Name, requirements.Equipment, requirements.Inactive, league,
-            GrantedSkillsOf(player), WornGrantedSkillsOf(player, requirements.Equipment)))
+            GrantedSkillsOf(player), WornGrantedSkillsOf(player, requirements.Equipment), ModGrantsFor(player)))
         {
             if (skills.VaalBudget(gem.Effect, gem.Level) is null) continue;
             hasCandidates = true;

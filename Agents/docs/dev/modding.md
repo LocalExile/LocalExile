@@ -267,6 +267,10 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `HeistCurioRoll` | Grand Heist Blueprint curio display case offers are rolled (`Player`, `AreaLevel`, `Random`, mutable `Offers` list of `HeistCurioOffer`) | inspect or replace `Offer.Item`, `Type`, `Category`, and `Label` before persistence |
 | `MtxCatalog.RegisterOverlay`, `CosmeticEffects.RegisterOverlay` | registering runtime microtransaction records and visual effects for LECE-patched cosmetics (`owner`, record / `(mtxTypeHash, Effect)`) | appends/replaces `MtxCatalog` and `CosmeticEffects` entries across reloads until `owner` unloads |
 | `AtlasExtraPointsSpent`, `AtlasPresetChanged` | building Atlas passive slots / checking point budgets, and after switching or changing an Atlas preset | `AtlasExtraPointsSpent` deducts extra mod-tree spent points from the shared Atlas point pool; `AtlasPresetChanged` notifies subscribers |
+| `GameEvents.SkillGrants` | Building the player's skill list | Return a `ModSkillGrant` per active source. The subscription supplies its owner. Keep the source key stable across reloads and let the server allocate the wire ID unless a client extension requires one. |
+| `GameHooks.RegisterSkillHandler`, `RegisterSupportModifier`, `RegisterProjectileSkill` | Resolving and executing a granted effect | Register by GrantedEffects ID. The last applicable handler and projectile definition win. Support modifiers compose in subscription order. `SkillHandler` receives paid channel events and `SkillModHelpers` exposes hits, damage over time, projectile release and timed buffs. |
+| `GemVendorStock.Register`, `GemSources.RegisterOverlay`, `GemSources.RegisterReward` | Building stock, drop pools and quest choices | Vendor and drop entries use base type IDs. Reward entries use merged offer and item rows. |
+| `AnimationContacts.RegisterOverlay`, `RegisterClipContacts` | Resolving clips on an animated object | Runtime registrations override the schema 1 rigs in `.merged-cache/animation-contacts.json` until disposal or owner unload. |
 | `GameHooks.SkillTypes`, `GameHooks.Supports`, `GameHooks.SkillStats`, `GameHooks.MapAtlas` | `Modules/Core/Game` hooks for socketed skill support resolution and Atlas map stat composition (same owner/league `GameEvent<T>` lifecycle) | extra active skill types, modified `GemSupports.Applied` lists, post-support skill stats, and composed Atlas map stats |
 | `GameHooks.AreaPackScale`, `GameHooks.AreaPackDensity` | a new instance's packs are planned, in a map or outside one (kept instances come back as they were) | the `AreaPopulation.PackScale` to use (pack size, extra and upgraded packs) and the scattered-pack density after `InstancePacks`; invalid density changes are ignored. Subscribers chain and must tolerate a retry if the plan changes during loading |
 | `ItemModsWire` | serializing an item's `Mods` component (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | flag-only bits, bit-6 bytes before `RelicStyle`, and bit-7 bytes between `MagicProperties` and `MemoryStrands` (core masks its own bits and derives bits 6/7 from non-empty payloads) |
@@ -298,6 +302,27 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `EffectRules.RegisterTrigger(owner, name, onTrigger)` | registers a scoped custom `fx_rules` trigger name and/or attaches an owner-scoped callback to a custom or built-in trigger (`area_enter`, `interval`, `hit`, …) with league/player filtering, zero-alloc `.Any` guard, and table revision invalidation on unload |
 | `EffectRules.RegisterCondition(owner, name, check)`, `RegisterValue`, `RegisterAction`, `RegisterCounter`, `RegisterCounterFamily`, `RuleCounterValue` | owner-scoped `IDisposable` rule extensibility hooks and counter accessors (`counter:<name>` / `RuleCounterValue`) for mods and `ModFxData` overlays; automatically released and invalidated on unload |
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
+
+### Executable skill grants
+
+A provider returns one grant for each active source. Its owner, source key and effect identify the skill across
+reloads. A new registration retires old casts. The server rejects an explicit ID outside the available
+`0x0103`–`0x3fff` pool or one already held by a different source. High legacy wire records remain display-only.
+
+The server caches provider results. Registration, disposal and equipment changes invalidate the relevant caches.
+When a provider depends on other state, such as a quest flag or a temporary unlock, its owner must call
+`GameHooks.InvalidateSkillGrants()` after changing that state. The next skill read rebuilds the cached grants.
+This invalidates all players and sends no packets itself. A normal character-stat refresh publishes the change.
+
+Virtual skills check the effect's level requirement and the matching gem's attributes unless the grant sets
+`IgnoreRequirements`. The skill type, support and stat hooks see the matching gem variant in a synthetic host
+with type hash zero. Effects without a gem use a placeholder with type hash zero. `CooldownMs` sets the base
+before cooldown modifiers and recovery.
+
+Handlers receive `SkillExecution.Delivery` and `Emitter` for direct, triggered, totem, trap and mine uses.
+`DealSkillHit` and `SpawnSkillProjectile` use the supplied context for proxy damage and origin. Custom damage
+over time keeps the strongest application per player, effect and damage type. Managed buffs are scoped to
+their owner and definition, with a maximum of 256 stacks or the definition's lower limit.
 
 ### Merged client tables
 

@@ -17,6 +17,7 @@ public sealed class MergedContentSnapshot
         Tables = tables.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
+    internal AnimationContacts.Overlay? Animations { get; init; }
     public ContentRowMap Map { get; }
     public IReadOnlyDictionary<string, ClientTable> Tables { get; }
     public bool HasGameplayContent { get; }
@@ -117,11 +118,20 @@ public static class MergedContentLoader
                 throw new InvalidDataException($"{name}: invalid merged DAT at {path}: {e.Message}", e);
             }
         }
-        return new(map, tables);
+        string contacts;
+        try { contacts = Resolve(directory, "animation-contacts.json", optional: true); }
+        catch (FileNotFoundException) { return new(map, tables); }
+        string contactsJson;
+        try { contactsJson = File.ReadAllText(contacts); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"animation-contacts.json: unable to read {contacts}: {e.Message}", e);
+        }
+        return new(map, tables) { Animations = AnimationContacts.ReadOverlay(contactsJson) };
     }
 
     // Accept Windows cache separators on Unix. Resolve one component at a time, without traversal or links.
-    static string Resolve(string directory, string relative)
+    static string Resolve(string directory, string relative, bool optional = false)
     {
         string path = directory;
         foreach (string part in relative.Replace('\\', '/').Split('/'))
@@ -147,6 +157,8 @@ public static class MergedContentLoader
                     insensitiveCount++;
                 }
             }
+            if (optional && exact is null && insensitiveCount == 0)
+                throw new FileNotFoundException(null, relative);
             string? match = exact ?? (insensitiveCount == 1 ? insensitive : null);
             if (match is null || (File.GetAttributes(match) & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException($"Missing, ambiguous or linked merged path: {relative}");

@@ -28,7 +28,7 @@ public static class EmptySocketPools
             for (int s = 0; s < sockets.Count; s++)
             {
                 var socket = sockets[s];
-                if (socket.Colour == colour && socket.Gem is null) count++;
+                if (socket.Colour == colour && !socket.HasAnyGem) count++;
             }
         }
         return count;
@@ -98,7 +98,7 @@ public static class EmptySocketPools
             var socket = sockets[i];
             if (emptyGemSocket)
             {
-                if (socket.Colour is not (SocketColour.Abyss or SocketColour.Delve) && socket.Gem is null) count++;
+                if (socket.Colour is not (SocketColour.Abyss or SocketColour.Delve) && !socket.HasAnyGem) count++;
             }
             else if (socket.Colour == colour)
                 count++;

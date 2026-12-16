@@ -235,7 +235,7 @@ public static partial class Game
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph || build.Gems is null) return;
         var items = ItemsOf(player);
-        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes, GameHooks.SkillHooksRevision,
+        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes, build.HooksRevision,
             build.Gems, new(build.Supported), [.. final]));
     }
 

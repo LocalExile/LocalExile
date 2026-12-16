@@ -1000,10 +1000,44 @@ public static class CharacterSaves
     static void Update(string character, Func<Save, Save> change) =>
         Saves.Atomically(() => Write(character, change(Load(character) ?? new Save([]))));
 
+    // An unavailable socket stays empty on the wire, but retains the original save payload until its mod returns.
+    static ItemSocket RestoreSocket(SavedSocket saved, ItemCatalog catalog)
+    {
+        if (saved.Gem is not { } gem) return new(saved.Colour);
+        if (catalog.ByHash(gem.Type) is not null) return new(saved.Colour, FromSaved(gem, catalog));
+        Console.WriteLine($"[saves] keeping unavailable socketed item 0x{gem.Type:x8} until its content returns");
+        return new(saved.Colour) { UnavailableGem = gem };
+    }
+
+    internal const string SavedGemMarker = "LocalExile/SkillGem";
+    internal static bool UnavailableGem(SavedItem item, ItemCatalog catalog) =>
+        item.ContentData?.ContainsKey(SavedGemMarker) == true && catalog.ByHash(item.Type) is null;
+
+    internal static SavedPlacement PendingGem(SavedPlacement placement) => placement with
+    {
+        Item = placement.Item with { ContentData = new Dictionary<string, string>(placement.Item.ContentData ?? [], StringComparer.Ordinal) { [SavedGemMarker] = "pending" } }
+    };
+
+    static Dictionary<string, string>? SaveContent(Item item)
+    {
+        var data = item.ContentData is { Count: > 0 } content ? new Dictionary<string, string>(content, StringComparer.Ordinal) : null;
+        if (item.Components.Contains("SkillGem")) (data ??= [])[SavedGemMarker] = "1";
+        return data;
+    }
+
+    static Dictionary<string, string>? RestoreContent(SavedItem saved)
+    {
+        if (saved.ContentData is not { Count: > 0 } data) return null;
+        var result = new Dictionary<string, string>(data, StringComparer.Ordinal);
+        result.Remove(SavedGemMarker);
+        return result.Count == 0 ? null : result;
+    }
+
     // The art is saved for uniques and for corrupted items: a Vaal Orb or Djinn-touched brick keeps the unique's art on
     // the rare it makes. Everything else loads its base type's art.
     public static SavedItem ToSaved(Item i, ModCatalog? mods = null) => new(i.TypeHash, i.ItemLevel, i.Quality, i.Charges, i.StackSize,
-        i.Sockets.Count == 0 ? null : [.. i.Sockets.Select(s => new SavedSocket(s.Colour, s.Gem is null ? null : ToSaved(s.Gem, mods)))],
+        i.Sockets.Count == 0 ? null : [.. i.Sockets.Select(s =>
+            new SavedSocket(s.Colour, s.Gem is not null ? ToSaved(s.Gem, mods) : (SavedItem?)s.UnavailableGem))],
         i.Links is null ? null : [.. i.Links], i.GemExperience, i.Rarity, i.Identified,
         [.. i.Mods.Select(m => new SavedMod(mods?.ByHash(m.Hash)?.Id ?? $"0x{m.Hash:x4}", m.Section, [.. m.Values]))],
         i.NameWords.Count == 0 ? null : [.. i.NameWords], i.GemVariant, i.Corrupted, i.FracturedCount, i.Mirrored, i.GemFlags, i.Rarity == ItemRarity.Unique || i.Corrupted ? i.VisualIdentity : null,
@@ -1015,10 +1049,10 @@ public static class CharacterSaves
             BrequelFruitLevel = i.BrequelFruitLevel, Foulborn = i.Foulborn,
             MercenaryContract = i.MercenaryContract, MercenaryLocked = i.MercenaryLocked,
             Note = i.Note, CustomName = i.CustomName, SkillBarGemId = i.SkillBarGemId,
-            ContentData = i.ContentData is { Count: > 0 } data ? new(data, StringComparer.Ordinal) : null, MapKey = i.MapKey,
+            ContentData = SaveContent(i), MapKey = i.MapKey,
             SupportGemIndex = i.SupportGemIndex };
 
-    /// <summary>The item again, with its socketed gems and mods. A type, gem or mod the game data doesn't know throws
+    /// <summary>The item again, with its socketed gems and mods. Unknown socket contents stay attached to the saved host. An unknown host type or mod throws
     /// <see cref="UnknownSavedItemException"/>: dropping it would lose it at the next save.</summary>
     public static Item FromSaved(SavedItem s, ItemCatalog catalog)
     {
@@ -1049,7 +1083,7 @@ public static class CharacterSaves
             StackSize = fragmentUpgrade is not null ? Math.Clamp(s.StackSize, (ushort)1, Math.Max((ushort)1, t.MaxStack)) : s.StackSize,
             GemExperience = s.GemExperience, GemVariant = s.GemVariant, GemFlags = s.GemFlags,
             Sockets = emptyResonator ? ItemCatalog.ResonatorSocketList(t)
-                : [.. (s.Sockets ?? []).Select(k => new ItemSocket(k.Colour, k.Gem is null ? null : FromSaved(k.Gem, catalog)))],
+                : [.. (s.Sockets ?? []).Select(k => RestoreSocket(k, catalog))],
             Links = emptyResonator ? null : s.Links, Rarity = s.Rarity, Identified = s.Identified, NameWords = s.Name ?? [], Corrupted = s.Corrupted, FracturedCount = s.Fractured, Mirrored = s.Mirrored,
             OriginalItem = s.OriginalItem is null ? null : FromSaved(s.OriginalItem, catalog),
             SkinTransferSource = s.SkinTransferSource is not { } source ? null : source.SkinTransferSource is null
@@ -1063,7 +1097,7 @@ public static class CharacterSaves
             Foreseeing = s.Foreseeing, ForeseeSeed = s.ForeseeSeed, AlternateQualityType = s.AlternateQualityType,
             MemoryStrands = s.MemoryStrands, Intangibility = s.Intangibility,
             RelicStyle = s.RelicStyle, ScryingAreaHash = s.ScryingAreaHash, Note = s.Note, CustomName = s.CustomName, SkillBarGemId = s.SkillBarGemId,
-            ContentData = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null,
+            ContentData = RestoreContent(s),
             MapKey = s.MapKey, SupportGemIndex = s.SupportGemIndex,
         };
         if (s.Mods is not null)
@@ -1090,7 +1124,7 @@ public static class CharacterSaves
         }
         item = item with { RequiredLevel = s.RequiredLevel };
         // Older Stygian Vises could be saved with missing or ordinary sockets. Preserve every occupied layout.
-        if (t.Id == AbyssJewels.StygianVise && item.Sockets.All(socket => socket.Gem is null)
+        if (t.Id == AbyssJewels.StygianVise && item.Sockets.All(socket => !socket.HasAnyGem)
             && !item.Sockets.Any(socket => socket.Colour == SocketColour.Abyss))
         {
             var local = ItemModStats.Local(item, catalog.Mods);

@@ -470,7 +470,7 @@ public static class BlightAnointing
         if (!target.Identified) { reason = "cannot extract oil from an unidentified item"; return false; }
         if (target.Mirrored) { reason = "cannot extract oil from a mirrored item"; return false; }
         if (target.SkinTransferSource is not null) { reason = "cannot extract oil from an item with a skin transfer applied"; return false; }
-        if (target.Sockets.Any(s => s.Gem is not null)) { reason = "cannot extract oil from an item with socketed gems"; return false; }
+        if (target.Sockets.Any(s => s.HasAnyGem)) { reason = "cannot extract oil from an item with socketed gems"; return false; }
         if (catalog.ByHash(target.TypeHash) is { } targetBt && CurrencyEffects.IsMap(target, targetBt))
         {
             reason = "cannot extract oil from a map";

@@ -143,6 +143,7 @@ public static partial class Game
         if (!skills.IsSpell(effect) || skills.IsAttack(effect)) return false;
         string? effectId = skills.EffectId(effect);
         if (effectId is null) return false;
+        if (SkillExecutionRegistry.Find(player, effectId) is not null) return true;
         // Dedicated totem skills (ShockwaveTotem, DecoyTotem, ballistae) use the local TotemUseLocked path, not a
         // spell-totemified proxy.
         if (skills.HasType(effect, TotemSkillType) || TotemAuras.ContainsKey(effectId) || NativeProjectileTotem(player, effect))
@@ -183,7 +184,7 @@ public static partial class Game
                 or "VaalFlameblast" or VaalBlightEffect or "VaalDetonateDead" or "VaalColdSnap"
                 or "VaalLightningWarpInstant"
             || IsProxyMovementExecutableId(player, effect)
-            || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null;
+            || UsesProjectileRuntime(player, effect) && ResolveProjectileDefinition(player, effect) is not null;
     }
 
     static SummonCatalog.Definition? TotemSummonEffect(Player player, string effectId) =>
@@ -196,6 +197,7 @@ public static partial class Game
         string? id = skills.EffectId(effect);
         if (id is null) return "skill has no effect";
         if (TriggerOnlyReason(player, gem) is { } trigger) return trigger;
+        if (SkillExecutionRegistry.Find(player, id) is not null) return null;
         // Dedicated totem skills (Shockwave/Decoy/Devouring/ballistae/auras) have their own local path.
         bool earthbreaker = GolemStat(gem.Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0
             && skills.IsAttack(effect);
@@ -215,7 +217,7 @@ public static partial class Game
                     return "this ballista skill has no totem executor";
             }
             if (earthbreaker && WeaponRestricted(player, effect) is { } weapon) return weapon;
-            if (NativeProjectileTotem(player, effect) && ResolveProjectileDefinition(effect) is null)
+            if (NativeProjectileTotem(player, effect) && ResolveProjectileDefinition(player, effect) is null)
                 return "this projectile totem has no projectile recipe";
             return null;
         }
@@ -250,6 +252,7 @@ public static partial class Game
         string kind = mine ? "mine" : "trap";
         if (id is null) return $"skill has no {kind} executor";
         if (TriggerOnlyReason(player, gem) is { } trigger) return trigger;
+        if (SkillExecutionRegistry.Find(player, id) is not null) return null;
         if (IsVaalMinion(id) && (id != "VaalSummonSkeletons" || GolemStat(gem.Stats, Stat.IsTotem) != 0))
             return "This Vaal minion skill has no executor for the linked proxy";
         if (IsUnsupportedVaalProxy(player, gem, totem: false)) return $"this Vaal skill has no {kind} executor";
@@ -284,7 +287,7 @@ public static partial class Game
             || TriggerBrandSpell(player, effect)
             || VolatileDeadEffect(id) || DetonateDeadEffect(id)
             || CremationEffect(id) || IsFallingStorm(player, effect) || IsStormCall(id)
-            || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(effect)
+            || ArcProxyEffect(id) || PlacedUtilityPayload(id) || UsesProjectileRuntime(player, effect)
             || IsProxyMovementExecutableId(player, effect)
             || id is VaalArcEffect or "VaalIceNova" or VaalStormCallEffect or VaalFirestormEffect
                 or "VaalDetonateDead" or VaalRainOfArrowsEffect

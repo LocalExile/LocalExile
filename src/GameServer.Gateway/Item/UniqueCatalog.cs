@@ -566,7 +566,7 @@ public sealed partial class UniqueCatalog
     public Item? Reforge(Item item, Func<string, double> weight, Random random)
     {
         if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored
-            || item.Sockets.Any(s => s.Gem is not null) || items.ByHash(item.TypeHash) is not { } current
+            || item.Sockets.Any(s => s.HasAnyGem) || items.ByHash(item.TypeHash) is not { } current
             || !ItemDrops.EquipmentClasses.Contains(current.Class) || current.Class is "Jewel" or "AbyssJewel")
             return null;
         var candidates = new List<(Definition Definition, double Weight)>();

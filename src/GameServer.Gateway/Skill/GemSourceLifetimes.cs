@@ -5,6 +5,8 @@
 /// </summary>
 public sealed class GemSourceLifetimes
 {
+    static long GrantRevision => GameEvents.SkillGrants.Revision + GameEvents.GrantedSkills.Revision;
+
     /// <summary>The physical lifetimes shared by every connection using one loaded inventory. Socket mutations and owner
     /// replacement retire markers here; dictionary access uses only this short lock and never a connection's Monsters.</summary>
     public sealed class SourceStore
@@ -13,6 +15,16 @@ public sealed class GemSourceLifetimes
         readonly Dictionary<(string Namespace, ushort Skill), ActivationOwner> _writers = [];
         readonly Lock _lock = new();
         bool _retired;
+        long _revision = GrantRevision;
+
+        void PruneRevoked()
+        {
+            long revision = GrantRevision;
+            if (_revision == revision) return;
+            _revision = revision;
+            foreach (var pair in _current.Where(p => p.Value.Key.Revoked).ToArray()) _current.Remove(pair.Key);
+            foreach (var pair in _writers.Where(p => p.Value.Marker.Retired).ToArray()) _writers.Remove(pair.Key);
+        }
 
         public readonly record struct ActivationOwner(SourceMarker Marker, Guid Owner);
 
@@ -22,7 +34,8 @@ public sealed class GemSourceLifetimes
         {
             lock (_lock)
             {
-                if (_retired) return null;
+                PruneRevoked();
+                if (_retired || key.Revoked) return null;
                 if (_current.GetValueOrDefault(key) is { Retired: false } current) return current;
                 _current[key] = current = new(key, this);
                 return current;
@@ -63,6 +76,7 @@ public sealed class GemSourceLifetimes
         {
             lock (_lock)
             {
+                PruneRevoked();
                 if (_retired) return null;
                 var key = (saveNamespace, skill);
                 if (!_writers.TryGetValue(key, out var writer)) return null;
@@ -91,7 +105,7 @@ public sealed class GemSourceLifetimes
         public GemSkillIds.Gem Key { get; } = key;
         public SourceStore Owner { get; } = owner;
         bool _retired;
-        public bool Retired => Volatile.Read(ref _retired) || Owner.Retired;
+        public bool Retired => Volatile.Read(ref _retired) || Owner.Retired || Key.Revoked;
         public void Retire() => Volatile.Write(ref _retired, true);
     }
 
@@ -100,15 +114,27 @@ public sealed class GemSourceLifetimes
         public GemSkillIds.Gem Key { get; } = key;
         public SourceMarker? Parent { get; } = parent;
         bool _retired = retired;
-        public bool Retired => Volatile.Read(ref _retired) || Parent is { Retired: true };
+        public bool Retired => Volatile.Read(ref _retired) || Parent is { Retired: true } || Key.Revoked;
 
         public void Retire() => Volatile.Write(ref _retired, true);
     }
 
     readonly Dictionary<GemSkillIds.Gem, SourceLifetime> _current = [];
 
+    long _revision = GrantRevision;
+
+    public void PruneRevoked()
+    {
+        long revision = GrantRevision;
+        if (_revision == revision) return;
+        _revision = revision;
+        foreach (var pair in _current.Where(p => p.Value.Key.Revoked).ToArray()) _current.Remove(pair.Key);
+    }
+
     public SourceLifetime Capture(GemSkillIds.Gem key)
     {
+        PruneRevoked();
+        if (key.Revoked) return CaptureRetired(key);
         if (_current.GetValueOrDefault(key) is not { Retired: false } current)
             _current[key] = current = new(key);
         return current;
@@ -116,7 +142,9 @@ public sealed class GemSourceLifetimes
 
     public SourceLifetime Capture(GemSkillIds.Gem key, SourceMarker parent)
     {
-        if (parent.Key != key) throw new ArgumentException("the shared marker belongs to another gem source", nameof(parent));
+        PruneRevoked();
+        if (key.Revoked || parent.Retired) return CaptureRetired(key);
+        if (parent.Key != key || parent.Key.GrantRegistration != key.GrantRegistration) throw new ArgumentException("the shared marker belongs to another gem source", nameof(parent));
         if (_current.GetValueOrDefault(key) is { Retired: false } current
             && ReferenceEquals(current.Parent, parent))
             return current;
@@ -125,15 +153,19 @@ public sealed class GemSourceLifetimes
 
     public SourceLifetime CaptureRetired(GemSkillIds.Gem key) => new(key, retired: true);
 
-    public SourceLifetime? Current(GemSkillIds.Gem key) => _current.GetValueOrDefault(key);
+    public SourceLifetime? Current(GemSkillIds.Gem key)
+    {
+        PruneRevoked();
+        return key.Revoked ? null : _current.GetValueOrDefault(key);
+    }
 
     public bool IsCurrent(SourceLifetime lifetime) =>
-        !lifetime.Retired && _current.GetValueOrDefault(lifetime.Key) is { } current
+        Current(lifetime.Key) is { } current && !lifetime.Retired
         && ReferenceEquals(current, lifetime);
 
     public void Retire(GemSkillIds.Gem key)
     {
-        if (_current.Remove(key, out var lifetime)) lifetime.Retire();
+        if (!key.Revoked && _current.Remove(key, out var lifetime)) lifetime.Retire();
     }
 }
 

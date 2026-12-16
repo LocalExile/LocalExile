@@ -119,18 +119,20 @@ public static partial class Game
             : overlay.Boneshatter?.Pulse ?? (overlay.InfernalBlast is not null ? true
                 : state.InfernalStrike || state.PestilentStrike || state.EffectId == "StaticStrike" ? false
                 : IsSmite(gem.Effect) ? overlay.SingleStrikeTarget is null : (bool?)null);
+        bool totem = overlay.Delivery == SkillDelivery.Totem;
+        uint? totemLife = totem ? player.Totems.All.FirstOrDefault(t => t.Id == overlay.Emitter)?.MaxLife : null;
         var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, area: hitArea,
             weapon: sourceWeapon, charges: state.Discharge?.Charges, capturedGem: state.AdmittedGem,
-            projectile: false, addedChaos: 0, totem: false, projectileTotemLife: null,
-            baseExtra: overlay.BaseExtra, meleeSplash: forceArea);
+            projectile: false, addedChaos: 0, totem: totem, projectileTotemLife: totemLife,
+            baseExtra: overlay.BaseExtra, meleeSplash: forceArea, delivery: overlay.Delivery);
         if (capturedInputs is null)
             return null;
 
         var bothOff = shield is null && state.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
         var offInputs = bothOff is not null
             ? SupportedHitInputsFor(player, skillId, area: hitArea, weapon: bothOff, charges: state.Discharge?.Charges,
-                capturedGem: state.AdmittedGem, projectile: false, addedChaos: 0, totem: false, projectileTotemLife: null,
-                meleeSplash: forceArea)
+                capturedGem: state.AdmittedGem, projectile: false, addedChaos: 0, totem: totem, projectileTotemLife: totemLife,
+                meleeSplash: forceArea, delivery: overlay.Delivery)
             : null;
         if (forceArea && state.ColdOnlySplash)
         {
@@ -1537,12 +1539,12 @@ public static partial class Game
                 overlay.InfernalBlast is not null ? $"{gem.Name} charge explosion"
                     : overlay.RetainedAttack is null ? gem.Name : $"{gem.Name} ({overlay.RetainedAttack.Phase})",
                 settleKill: overlay.SingleStrikeTarget is not null, hitCode: outcome.HitCode, knockback: outcome.NativeKnockback,
-                actionHit: overlay.InfernalBlast is null && state.PresentAttacker, proxyActor: overlay.RetainedAttack?.ProxyActor,
+                actionHit: overlay.InfernalBlast is null && state.PresentAttacker, proxyActor: state.ProxyActor,
                 playerKill: state.OwnerContact, meleeKill: state.Snapshot?.IsMeleeSkill == true, skillStats: state.SkillStats);
             if (outcome.ImpaleReflected && state.PresentAttacker)
             {
                 double now = ProjectileWorldTime(player);
-                var actorPos = overlay.RetainedAttack?.ProxyActor?.At ?? player.Walk.Position(now);
+                var actorPos = state.ProxyActor?.At ?? player.Walk.Position(now);
                 var victimPos = m.Walk.Position(now);
                 var impaleOrder = HitOrder(player, player.Id);
                 scheduled.World(player.Id, SecondaryHitFeedback(player.Id, id,

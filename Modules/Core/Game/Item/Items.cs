@@ -2929,7 +2929,7 @@ public static partial class Game
             if (type?.Id == CurrencyEffects.JewellersOrb && ItemsFor(player).ByHash(target.Item.TypeHash) is { } refusedType)
                 Console.WriteLine($"[gateway] Jeweller target {target.Id}: {refusedType.Id}, class {refusedType.Class}, ilvl {target.Item.ItemLevel}, " +
                     $"sockets {target.Item.Sockets.Count}, roll cap {CurrencyEffects.MaximumSockets(target.Item, refusedType)}, " +
-                    $"base cap {CurrencyEffects.SocketCapacity(target.Item, refusedType)}, gems {target.Item.Sockets.Count(s => s.Gem is not null)}");
+                    $"base cap {CurrencyEffects.SocketCapacity(target.Item, refusedType)}, gems {target.Item.Sockets.Count(s => s.HasAnyGem)}");
             string? refusedAction = type is not null ? ItemsFor(player).CurrencyAction(type) : null;
             if (type?.Id == VaalCorruption.VolatileOrb && target.Item.Rarity != ItemRarity.Unique)
                 await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotUnique);
@@ -2992,7 +2992,7 @@ public static partial class Game
                     && (tainted ? target.Item.Corrupted : !ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods));
                 if (socketEligible)
                 {
-                    if (target.Item.Sockets.Any(s => s.Gem is not null))
+                    if (target.Item.Sockets.Any(s => s.HasAnyGem))
                         await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
                     else if (type?.Id == CurrencyEffects.OrbOfFusing || refusedAction == "reroll_socket_links")
                     {
@@ -3045,7 +3045,7 @@ public static partial class Game
     static Item? RollTaintedMythic(Player player, Item target, Random rng)
     {
         if (!target.Corrupted || target.Mirrored || target.Vestigial || target.Rarity == ItemRarity.Unique
-            || target.StackSize > 1 || target.Sockets.Any(socket => socket.Gem is not null)) return null;
+            || target.StackSize > 1 || target.Sockets.Any(socket => socket.HasAnyGem)) return null;
         var items = ItemsFor(player);
         if (items.ByHash(target.TypeHash) is not { Supported: true, Unmodifiable: false } type
             || CurrencyEffects.IsMap(target, type)) return null;

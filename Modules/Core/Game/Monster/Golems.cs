@@ -66,7 +66,7 @@ public static partial class Game
         string name = CharacterName(player);
         var equipment = ItemsOf(player).EquipmentSnapshot();
         return PlayerSkillSourcesAt(name, equipment, InactiveItems.GetValueOrDefault(name), LeagueFor(player),
-            GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
+            GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment), ModGrantsFor(player));
     }
 
     static PlayerSkillSource? CurrentPlayerSkillSourceLocked(Player player, ushort source) =>

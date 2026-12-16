@@ -5,7 +5,7 @@ using GameServer.Core.Protocol.Instance;
 /// <see cref="AtlasPassives.Node"/>). Subscribers are scoped by owner/league just like <see cref="GameEvents"/> and
 /// automatically removed when a mod unloads or reloads.
 /// </summary>
-public static class GameHooks
+public static partial class GameHooks
 {
     /// <summary>Presentation accompanying an ActorOnKill record, including nonlethal releases.</summary>
     public static readonly GameEvent<Action<Game.KillPresentation>> ActorKill = new();
@@ -72,6 +72,11 @@ public static class GameHooks
     /// keep their spacing). A kept instance's monsters come back as they were.</summary>
     public static readonly GameEvent<Func<Player, double, double>> AreaPackDensity = new();
 
+    static long grantRevision;
+
+    /// <summary>Invalidate cached grants for all players after a provider's external inputs change.</summary>
+    public static void InvalidateSkillGrants() => Interlocked.Increment(ref grantRevision);
+
     // Gem levels and quality can change on a formula reload with identical equipment and player stats.
     internal static long SkillHooksRevision =>
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
@@ -79,6 +84,7 @@ public static class GameHooks
         + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
         + GameEvents.EquipmentHandRules.Revision
         + GameEvents.ItemExtraMods.Revision + GameEvents.FinalStatsBuilding.Revision
+        + Volatile.Read(ref grantRevision) + GameEvents.SkillGrants.Revision + SkillExecutionRegistry.Revision
         + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision + Quantities.Version;
 
     internal static IReadOnlyList<int>? ResolveSkillTypes(Player player, Item gem) =>

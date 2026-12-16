@@ -12,6 +12,8 @@ public static partial class Game
     // Executable definitions add resources and release/presentation policy to the shared parameter rules.
     public sealed record ProjectileSkillDefinition(string Metadata, ProjectileSkillParameters Parameters)
     {
+        public bool? ClientDrawsPrimaryProjectile { get; init; }
+        public uint? ObjectTypeHash { get; init; }
         public bool RequiresTerrain { get; init; }
         public bool CancelWindupOnNewAction { get; init; }
         public Func<Player, string?>? Unavailable { get; init; }
@@ -102,8 +104,10 @@ public static partial class Game
         return (definitions, requireExplicit);
     }
 
-    public static ProjectileSkillDefinition? ProjectileDefinition(string effect) =>
-        ProjectileDefinitions.Definitions.GetValueOrDefault(effect);
+    public static ProjectileSkillDefinition? ProjectileDefinition(string effect) => ProjectileDefinition(null, effect);
+
+    static ProjectileSkillDefinition? ProjectileDefinition(Player? player, string effect) =>
+        SkillExecutionRegistry.Projectile(effect, player) ?? ProjectileDefinitions.Definitions.GetValueOrDefault(effect);
 
     // Catalog metadata permits only the basic approximation. Providers can require explicit recipes;
     // that is an admission policy, never a choice of simulator or production entry point.
@@ -119,7 +123,12 @@ public static partial class Game
     // resolved flight/damage profile: every release still evaluates its current player and supported-skill stats.
     // Module reload replaces this dictionary together with the providers that define the recipes.
     static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ProjectileSkillDefinition?> ProjectileRecipes = new();
-    public static ProjectileSkillDefinition? ResolveProjectileDefinition(int effect) =>
+    public static ProjectileSkillDefinition? ResolveProjectileDefinition(int effect) => ResolveProjectileDefinition(null, effect);
+
+    static ProjectileSkillDefinition? ResolveProjectileDefinition(Player? player, int effect) =>
+        SkillExecutionRegistry.Projectile(Skills.EffectId(effect), player) ?? StockProjectileDefinition(effect);
+
+    static ProjectileSkillDefinition? StockProjectileDefinition(int effect) =>
         ProjectileRecipes.GetOrAdd(effect, static row =>
         {
             string id = Skills.EffectId(row) ?? "";
@@ -132,7 +141,7 @@ public static partial class Game
             if (ScourgeProjectileDefinition(id) is { } scourge) return scourge;
             if (id == SomaticShellEffect) return SomaticShellProjectile;
             if (IsWildStrike(id)) return WildStrikeProjectile;
-            return ProjectileDefinition(id) ?? (ProjectileDefinitions.RequireExplicitProfiles ? null
+            return ProjectileDefinitions.Definitions.GetValueOrDefault(id) ?? (ProjectileDefinitions.RequireExplicitProfiles ? null
                 : CatalogProjectileDefinition(row) ?? WeaponProjectileDefinition(row));
         });
 
@@ -145,17 +154,17 @@ public static partial class Game
     }
 
     // Missing native art must not hide known stats or turn a panel calculation into an executable recipe.
-    static ProjectileSkillParameters? ResolveProjectilePanelParameters(int effect) =>
-        ResolveProjectileDefinition(effect)?.Parameters
+    static ProjectileSkillParameters? ResolveProjectilePanelParameters(Player? player, int effect) =>
+        ResolveProjectileDefinition(player, effect)?.Parameters
         ?? (Skills.IsProjectile(effect) && Skills.EffectId(effect) is { } id
             ? CatalogProjectileParameters(effect, id) : null);
 
-    static ProjectilePresentation PresentationFor(ProjectileEntity p) =>
+    static ProjectilePresentation PresentationFor(Player player, ProjectileEntity p) =>
         (p.Use.Payload as ProjectileOffense)?.Presentation
         ?? (p.Use.Payload as HostileProjectileOffense)?.Presentation
         ?? (p.Use.Payload as MinionProjectileOffense)?.Presentation
         ?? (p.Use.Payload as ObjectProjectileOffense)?.Presentation
         ?? (p.Use.Payload is ProjectileOffense shot && Skills.EffectId(shot.Effect) is { } effect
-            ? ProjectileDefinition(effect)?.Presentation?.Invoke(p) : null)
+            ? ProjectileDefinition(player, effect)?.Presentation?.Invoke(p) : null)
         ?? new();
 }

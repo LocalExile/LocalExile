@@ -172,7 +172,7 @@ public static partial class Game
     {
         int count = 0;
         for (int s = 0; s < item.Sockets.Count; s++)
-            if (item.Sockets[s].Colour != SocketColour.Abyss && item.Sockets[s].Gem is null) count++;
+            if (item.Sockets[s].Colour != SocketColour.Abyss && !item.Sockets[s].HasAnyGem) count++;
         return count;
     }
 }

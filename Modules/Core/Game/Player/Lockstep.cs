@@ -12,6 +12,7 @@ public static partial class Game
         player.Connection.LockstepClient && player.LockstepSkill.Held
             && player.LockstepSkill.Channel == player.ChannelSkillSequence
             && (player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill
+                || ModChannels.TryGetValue(player, out _)
                 || CurrentChargedDash(player) is not null
                 || CurrentDivineIre(player) is not null
                 || CurrentStormbind(player) is not null
@@ -32,6 +33,7 @@ public static partial class Game
             var click = InstanceProtocol.ReadLockstepMoveStart(bytes);
             // An object interaction owns this press. A ground pickup releases it once the item is gone; a stationary
             // interactable (chest/stash/waypoint/transition) releases it once the walk-up/interaction finishes.
+            if (SkillsFor(player).IsGemSkill(click.SkillId) && !IsExecutableSkillId(player, click.SkillId)) return;
             bool move = SkillsFor(player).ActionName(click.SkillId) == "Move";
             if (move && (click.Flags & InstanceTransfer.InitialPressFlag) == 0 && player.LockstepInteractionTarget is uint used
                 && LockstepInteractionActive(player, used)) return;
@@ -80,15 +82,17 @@ public static partial class Game
         {
             var (target, skill, flags, _) = InstanceProtocol.ReadLockstepUseOnObject(bytes);
             skill = InteractionSkill(player, target, skill);
+            bool cast = SkillsFor(player).IsGemSkill(skill);
+            var requested = cast ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) : default;
+            if (cast && requested.Name is null) return;
             if (skill == 0x266 && (flags & InstanceTransfer.InitialPressFlag) == 0
                 && (player.LockstepUse?.TargetId == target || RepeatedInteraction(player, target))) return;
             player.LockstepInteractionTarget = null;
             player.LockstepHold.Clear();
             player.LockstepSkill.Clear(finishChannel: true);
-            if (SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId)
+            if (cast || skill == SkillCatalog.FirstSkillId)
             {
-                int effect = SkillsFor(player).IsGemSkill(skill)
-                    ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
+                int effect = cast ? requested.Effect : -1;
                 var animated = AnimatedCastDefinition(player, effect);
                 // An inaccessible equipment click must not become an untargeted cast or proxy placement.
                 if (animated is not null && AnimatedGroundTargetHidden(player, target)) return;
@@ -806,7 +810,7 @@ public static partial class Game
             }
             LockstepAttackOver(player, action);
             double? swingAt = decided.Start;
-            bool projectileRuntime = UsesProjectileRuntime(gem.Effect);
+            bool projectileRuntime = UsesProjectileRuntime(player, gem.Effect);
             Task<bool>? attackTask = projectileRuntime ? CastGemSkill(player, skill, decided.From, aim,
                 sequence: sequence, actionToken: action, cooldownUse: cooldownUse, swingAt: swingAt) : null;
             if (attackTask is { IsCompletedSuccessfully: true, Result: false }) return;
@@ -1052,7 +1056,7 @@ public static partial class Game
         effect = null;
         if (skillId == 0) return false;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
-        if (gem.Name is null) return true;
+        if (gem.Name is null) return !SkillsFor(player).IsGemSkill(skillId);
         effect = gem.Effect;
         if (GemSkillInstanceDisabled(player, gem.Effect, skillId) is { } disabled)
         {

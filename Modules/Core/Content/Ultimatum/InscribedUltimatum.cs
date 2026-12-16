@@ -126,7 +126,7 @@ public sealed partial class UltimatumModule
 
     static bool Matches(Player p, UltimatumTrialData trial, Item item)
     {
-        if (item.Sockets.Any(s => s.Gem is not null) || item.SkinTransferSource is not null
+        if (item.Sockets.Any(s => s.HasAnyGem) || item.SkinTransferSource is not null
             || item.Stolen || item.MercenaryLocked || item.Reservation is not null) return false;
         if (trial.RewardType == 3) return item.Rarity == ItemRarity.Rare && RollsFor(p).Mirror(item) is not null;
         if (trial.RewardType == 4)

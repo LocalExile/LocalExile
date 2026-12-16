@@ -65,7 +65,7 @@ public sealed class BenchCrafting
         if (socketCraft)
         {
             // Client rejects socketed gems on Sockets (FUN_141d51ba0), Links (FUN_141d54f70) and Colours (FUN_141d51d50).
-            if (item.Sockets.Any(s => s.Gem is not null)) return null;
+            if (item.Sockets.Any(s => s.HasAnyGem)) return null;
             int capacity = CurrencyEffects.LocalSocketCapacity(item, type, catalog.Mods);
             bool allLinked = ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalAllSocketsLinked) != 0;
             var requirements = catalog.Requirements(type);
@@ -215,7 +215,7 @@ public sealed class BenchCrafting
             // Client FUN_141d50e60:83-140 refuses uniques, socketed gems, synthesised, fractured, Eldritch implicits,
             // and Runesmithing enchants (Tags "village_runesmithing_enchant").
             if (item.Rarity == ItemRarity.Unique
-                || item.Sockets.Any(s => s.Gem is not null)
+                || item.Sockets.Any(s => s.HasAnyGem)
                 || item.Synthesised
                 || item.FracturedCount > 0
                 || rolls.HasEldritchImplicit(item)

@@ -124,7 +124,8 @@ public static partial class Game
         var currentGem = SupportedSkill(player, skillId);
         state.AdmittedGem = state.Lacerate?.Source ?? overlay.FlurryRelease?.Source ?? overlay.InfernalBlast?.Source
             ?? overlay.RetainedAttack?.Gem ?? overlay.SuspendedSpell?.Source ?? overlay.TriggeredSpellSource ?? currentGem;
-        state.ProxyActor = overlay.RetainedAttack?.ProxyActor
+        state.ProxyActor = overlay.Delivery is SkillDelivery.Totem or SkillDelivery.Trap or SkillDelivery.Mine
+            ? (overlay.Emitter, state.From) : overlay.RetainedAttack?.ProxyActor
             ?? (overlay.SuspendedSpell is { } mirage ? (mirage.Actor, mirage.Origin ?? state.From) : null);
         state.OwnerContact = state.ProxyActor is null;
         state.LinkedSource = state.OwnerContact && (overlay.RetainedAttack is null && overlay.InfernalBlast is null

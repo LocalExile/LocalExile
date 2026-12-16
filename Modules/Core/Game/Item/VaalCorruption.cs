@@ -243,7 +243,7 @@ public static class VaalCorruption
         {
             // A socket holding a gem keeps its colour, as every Vaal socket outcome leaves socketed gems where they are.
             var colourable = Enumerable.Range(0, item.Sockets.Count)
-                .Where(i => item.Sockets[i].Colour != SocketColour.Abyss && item.Sockets[i].Gem is null).ToList();
+                .Where(i => item.Sockets[i].Colour != SocketColour.Abyss && !item.Sockets[i].HasAnyGem).ToList();
             if (colourable.Count == 0) return item with { Corrupted = true };
             var sockets = item.Sockets.ToArray();
             int at = colourable[random.Next(colourable.Count)];
@@ -321,7 +321,7 @@ public static class VaalCorruption
     /// none (not fractured, no Eldritch implicit, a class with influence), or <see cref="Destroyed"/>. Null when refused.</summary>
     public static Item? DoubleCorrupt(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog uniques, Item item, Random random)
     {
-        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || item.Sockets.Any(s => s.Gem is not null)
+        if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || item.Sockets.Any(s => s.HasAnyGem)
             || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
             || !item.Components.Contains("Mods")
             || catalog.ByHash(item.TypeHash) is not { Supported: true } type || !type.Components.Contains("Mods")
@@ -465,6 +465,7 @@ public static class VaalCorruption
             ItemLevel = item.ItemLevel, Quality = item.Quality, Corrupted = true, Identified = true,
             SkinTransferSource = item.SkinTransferSource,
         };
+        if (created.TypeHash != item.TypeHash && item.Sockets.Any(s => s.HasAnyGem)) return item with { Corrupted = true };
         return created.TypeHash == item.TypeHash ? created with { Sockets = item.Sockets, Links = item.Links } : created;
     }
 
@@ -509,7 +510,7 @@ public static class VaalCorruption
     // Replacing a socket-granting base implicit (Stygian Vise / Unset Ring) removes empty implicit sockets.
     static Item WithoutLostImplicitSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item replaced)
     {
-        if (replaced.Sockets.Count > 0 && !replaced.Sockets.Any(s => s.Gem is not null)
+        if (replaced.Sockets.Count > 0 && !replaced.Sockets.Any(s => s.HasAnyGem)
             && (type.Id == AbyssJewels.StygianVise || type.HasOneSocket))
         {
             var local = ItemModStats.Local(replaced, catalog.Mods);
@@ -571,7 +572,7 @@ public static class VaalCorruption
     // Stygian Vise loses its unique's abyssal sockets).
     static Item RerollSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item bricked, Random random, bool maxLinkChance)
     {
-        if (!bricked.Sockets.Any(s => s.Gem is not null))
+        if (!bricked.Sockets.Any(s => s.HasAnyGem))
         {
             int capacity = CurrencyEffects.SocketCapacity(bricked, type);
             if (capacity >= 2 && !type.HasOneSocket && type.Id != AbyssJewels.StygianVise)

@@ -96,6 +96,7 @@ public sealed partial class AccountStash
     {
         public SavedTab Saved = saved;
         public readonly List<InventoryItem> Items = [];
+        public readonly List<CharacterSaves.SavedPlacement> UnavailableGems = [];
         public uint Revision;
         // A Breach page (AccountStash.Breach): its grid is not in the client data; 12 × 8 fills the panel's frame (run
         // 20261208-142814: a 12 × 12 grid ran four rows past it), ESTIMATED.
@@ -108,6 +109,7 @@ public sealed partial class AccountStash
 
     readonly string _account;
     readonly List<TabState> _tabs = [];
+    const string PendingRecoveryKey = "LocalExile/PendingGemRecovery";
     readonly Lock _lock = new();
     int _lastTab;
     uint _nextItemId = FirstItemId;
@@ -290,6 +292,9 @@ public sealed partial class AccountStash
             var added = save is null ? [] : starter.Where(s => s.Type is not (0 or 1 or 2 or 7) ? headers.All(h => h.Type != s.Type)
                 : s.Type == 0 && headers.All(h => h.Type != 0 || h.Name != s.Name)).ToList();
             if (added.Count > 0) headers = [.. headers, .. added];
+            PlayerInventories.Shape? Shape(Item item) => catalog.ByHash(item.TypeHash) is { } type
+                ? new(type.Width, type.Height, type.Class) : null;
+            List<(int Tab, CharacterSaves.SavedPlacement Placement)> pending = [];
             for (int i = 0; i < headers.Count; i++)
             {
                 // A merchant tab is always Public (retail); one saved before that rule gets the flag here.
@@ -301,28 +306,74 @@ public sealed partial class AccountStash
                 // and its first save gives every tab its row.
                 var items = Saves.LoadStashTab(name, i);
                 if (items is null && headers[i].Items.Count > 0) stash._itemsInHeader = true;
+                // Hidden gems are written after visible items. If their cell was reused while the mod was absent,
+                // restore them into free space without displacing an item or losing the original saved payload.
                 foreach (var p in items ?? headers[i].Items)
                 {
-                    var loadedItem = CharacterSaves.FromSaved(p.Item, catalog);
-                    if (loadedItem.Note is null && itemNotes.TryGetValue(p.Id, out var note))
-                        loadedItem = loadedItem with { Note = note };
-                    tab.Items.Add(new InventoryItem(p.Id, p.X, p.Y, loadedItem));
+                    if (CharacterSaves.UnavailableGem(p.Item, catalog))
+                    {
+                        tab.UnavailableGems.Add(p);
+                        Console.WriteLine($"[saves] stash tab {i}: preserving unavailable gem 0x{p.Item.Type:x8}");
+                        continue;
+                    }
+                    if (p.Item.ContentData?.GetValueOrDefault(CharacterSaves.SavedGemMarker) == "pending")
+                        pending.Add((i, p));
+                    else tab.Items.Add(new(p.Id, p.X, p.Y, Restore(p)));
                 }
                 stash._tabs.Add(tab);
             }
+            Item Restore(CharacterSaves.SavedPlacement p)
+            {
+                var item = CharacterSaves.FromSaved(p.Item, catalog);
+                return item.Note is null && itemNotes.TryGetValue(p.Id, out var note) ? item with { Note = note } : item;
+            }
+
+            // Resolve collisions only after every visible item has claimed its cell. Persist both sides of a move together.
+            HashSet<int> changed = [];
+            List<CharacterSaves.SavedPlacement> retry = [];
+            if (stash._moduleData.Remove(PendingRecoveryKey, out var json))
+                foreach (var p in JsonSerializer.Deserialize<List<CharacterSaves.SavedPlacement>>(json, Opts) ?? [])
+                    pending.Add((-1, p));
+            foreach (var (original, p) in pending)
+            {
+                if (original >= 0) changed.Add(original);
+                if (CharacterSaves.UnavailableGem(p.Item, catalog)) { retry.Add(p); continue; }
+                var item = Restore(p);
+                int destination = original;
+                (byte X, byte Y)? cell = null;
+                if (original >= 0 && stash._tabs[original] is { Saved.Hidden: false } tab
+                    && (tab.Saved.Type != StashRules.Trade || stash.IsTrade) && Shape(item) is { } shape)
+                {
+                    if (stash.InTheWay(tab, p.X, p.Y, shape, Shape).Count == 0) cell = (p.X, p.Y);
+                    else cell = stash.CellFor(original, item, Shape) ?? stash.FreeAnySlot(original, item);
+                }
+                for (int i = 0; cell is null && i < stash._tabs.Count; i++)
+                {
+                    var header = stash._tabs[i].Saved;
+                    if (header.Hidden || !StashRules.IsGrid(header.Type) || header.Type == StashRules.Trade && !stash.IsTrade) continue;
+                    destination = i;
+                    cell = stash.CellFor(i, item, Shape);
+                }
+                // A completely full stash retries on the next load, independently of the original tab's lifetime.
+                if (cell is not { } free) { retry.Add(p); continue; }
+                stash._tabs[destination].Items.Add(new(p.Id, free.X, free.Y, item));
+                changed.Add(destination);
+            }
+            if (retry.Count > 0) stash._moduleData[PendingRecoveryKey] = JsonSerializer.Serialize(retry, Opts);
             stash._lastTab = Math.Clamp(save?.LastTab ?? 0, 0, Math.Max(0, stash._tabs.Count - 1));
             // Never below an id handed out before (an item that left for a character keeps its stash id).
-            uint used = stash._tabs.SelectMany(t => t.Items).Select(i => i.Id).Where(stash.OwnId).DefaultIfEmpty(firstItemId - 1).Max();
+            uint used = stash._tabs.SelectMany(t => t.Items.Select(i => i.Id).Concat(t.UnavailableGems.Select(i => i.Id)))
+                .Concat(retry.Select(p => p.Id)).Where(stash.OwnId).DefaultIfEmpty(firstItemId - 1).Max();
             stash._nextItemId = Math.Max(save?.NextItemId is uint next && stash.OwnId(next) ? next : firstItemId, used + 1);
             stash._gold = save?.Gold ?? 0;
             stash._leagueQuestFlags = [.. save?.LeagueQuestFlags ?? []];
             // A save from before Delve was a module: its equipment becomes that module's text.
             if (save?.Delve is { } legacy) stash._moduleData.TryAdd("delve", legacy.GetRawText());
             stash._unknown = save?.Unknown;
-            if (save is null) stash.Persist([.. Enumerable.Range(0, stash._tabs.Count)]);
-            else if (added.Count > 0) stash.Persist([.. Enumerable.Range(stash._tabs.Count - added.Count, added.Count)]);
-            else if (stash.Repair(i => catalog.ByHash(i.TypeHash) is { } t ? new PlayerInventories.Shape(t.Width, t.Height, t.Class) : null) is { Count: > 0 } repaired)
-                stash.Persist([.. repaired]);
+            if (save is null) changed.UnionWith(Enumerable.Range(0, stash._tabs.Count));
+            else if (added.Count > 0) changed.UnionWith(Enumerable.Range(stash._tabs.Count - added.Count, added.Count));
+            else changed.UnionWith(stash.Repair(Shape));
+            if (changed.Count > 0) stash.Persist([.. changed]);
             // A map tab gets a page per tier (#477): the client shows a map only on a page of its own.
             stash.EnsureMapChildren();
             stash.EnsureBreachChildren();
@@ -375,7 +426,8 @@ public sealed partial class AccountStash
                 [.. _leagueQuestFlags]) { Unknown = _unknown };
             var write = _itemsInHeader ? Enumerable.Range(0, _tabs.Count) : changedTabs.Distinct();
             tabs = [.. write.Select(i => (i,
-                _tabs[i].Items.Select(it => new CharacterSaves.SavedPlacement(it.Id, it.X, it.Y, CharacterSaves.ToSaved(it.Item, _mods))).ToList()))];
+                _tabs[i].Items.Select(it => new CharacterSaves.SavedPlacement(it.Id, it.X, it.Y, CharacterSaves.ToSaved(it.Item, _mods)))
+                    .Concat(_tabs[i].UnavailableGems.Select(CharacterSaves.PendingGem)).ToList()))];
             _itemsInHeader = false;   // a rollback drops this whole copy
         }
         Saves.PutStash(_account, header, this);
@@ -753,6 +805,8 @@ public sealed partial class AccountStash
         lock (_lock)
         {
             if (tab < 0 || tab >= _tabs.Count || _tabs[tab].Saved is not { UniqueCategory: 0, Hidden: false }) return null;
+            if (_tabs[tab].UnavailableGems.Count > 0 || _tabs.Any(t => t.Saved.UniqueCategory != 0
+                && t.Saved.Parent == tab && t.UnavailableGems.Count > 0)) return null;
             for (int i = 0; i < _tabs.Count; i++)
             {
                 var t = _tabs[i];

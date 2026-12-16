@@ -772,7 +772,7 @@ public static partial class Game
 
             // Projectile component for hybrid melee skills (Lightning Strike, Molten Strike, Frost Blades, Volcanic Fissure, etc.).
             bool hasProjectiles = wildStrikeFollowup is not null
-                || (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null);
+                || (UsesProjectileRuntime(player, gem.Effect) && ResolveProjectileDefinition(player, gem.Effect) is not null);
             bool frostBlades = IsFrostBlades(gem.Effect);
             ProjectileStrikeContact? frostContact = null;
             ProjectileStrikeContact? wildStrikeContact = null;

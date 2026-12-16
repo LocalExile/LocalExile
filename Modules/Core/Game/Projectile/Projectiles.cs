@@ -112,7 +112,9 @@ public static partial class Game
 
     // Everything a flight object's or an area effect's create sends. A projectile's blob wakes it during the create, so it
     // gets no 0x1a9; an effect is created asleep and gets its 0x1a9 in the same send (07 section 3).
-    public static byte[] CreateProjectileObject(uint id, ProjectileObject obj)
+    public static byte[] CreateProjectileObject(uint id, ProjectileObject obj) => CreateProjectileObject(id, obj, null);
+
+    public static byte[] CreateProjectileObject(uint id, ProjectileObject obj, uint? objectTypeHash)
     {
         if (obj.StateMachine is null && ProjectileStateMachines.TryGetValue(obj.TypePath, out var machine))
             obj = obj with { StateMachine = machine };
@@ -124,7 +126,7 @@ public static partial class Game
         // the row's own state, in the type's own read order (LoadProjectileTransitionables).
         if (obj.Transitionable is null && ProjectileTransitionables.TryGetValue(obj.TypePath, out var transitionable))
             obj = obj with { Transitionable = transitionable.State, TransitionableAfterStateMachine = transitionable.AfterStateMachine };
-        return InstanceEntities.CreateInWakeZone(id, InstanceEntities.ObjectTypeHash(obj.TypePath), obj.Blob(), headerU32: uint.MaxValue);
+        return InstanceEntities.CreateInWakeZone(id, objectTypeHash ?? InstanceEntities.ObjectTypeHash(obj.TypePath), obj.Blob(), headerU32: uint.MaxValue);
     }
 
     public static byte[] CreateEffectObject(uint id, EffectObject effect) =>
@@ -1129,7 +1131,7 @@ public static partial class Game
             ProjectileAimHeight.Ray? primary = p.Profile.TerrainSteps is { } steps
                 ? Height((int)Math.Round(origin.X), (int)Math.Round(origin.Y)) is int ground
                     ? new(origin, p.Direction, ground + steps.LaunchHeight, 0) : null
-                : ProjectileAimHeight.Primary(origin, p.Use.Aim, LaunchStepsFor(p, PresentationFor(p)), gridHeight);
+                : ProjectileAimHeight.Primary(origin, p.Use.Aim, LaunchStepsFor(p, PresentationFor(Player, p)), gridHeight);
             if (primary is not { } launch)
                 return null;
             var ray = launch.WithLeg(p.Position, p.Direction);
@@ -1877,7 +1879,7 @@ public static partial class Game
                     Enqueue(() => CampaignChests.BreakablesAlongSegment(Player, segFrom, (x, y), 3));
                 }
             }
-            var presentation = PresentationFor(p);
+            var presentation = PresentationFor(Player, p);
             // A gem skill's server-drawn projectile plays its rig's impact clip where it stops (Projectiles.dat
             // ImpactAnimationIds: Fireball's fireball_explode), as a monster's does. Without one the object was only
             // removed, so a triggered, totem, trap or mine Fireball showed no explosion, while the client plays it for
@@ -2014,12 +2016,12 @@ public static partial class Game
             // areas and continuation children, which do get objects). Client-predicted zig-zag secondaries stay hidden too.
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.HideVisual) return;
             if (value.Kind == ProjectileEventKind.Spawn && p.Use.Payload is ProjectileOffense primary
-                && ((p.ParentId == 0 && (primary.ClientPredicted
+                && ((p.ParentId == 0 && (primary.ClientDrawsPrimaryProjectile ?? (primary.ClientPredicted
                         // A mirage's shot is not the player's own action: the client draws nothing for it (Caustic Arrow
                         // from a Mirage Archer flew invisible).
                         || !primary.FromTotem && !primary.FromTrapOrMine && !primary.Mirage
-                            && ActionDrawsPrimaryProjectile(SkillsFor(Player).EffectId(primary.Effect), primary.PlayerAction)))
-                    || (primary.ClientPredicted && p.Profile.HidePredictedVisual))) return;
+                            && ActionDrawsPrimaryProjectile(SkillsFor(Player).EffectId(primary.Effect), primary.PlayerAction))))
+                    || (primary.ClientDrawsPrimaryProjectile != false && primary.ClientPredicted && p.Profile.HidePredictedVisual))) return;
             if (value.Kind == ProjectileEventKind.Spawn)
             {
                 string? flightVisual = (p.Use.Payload as ProjectileOffense)?.FlightVisual ?? presentation.FlightVisual;
@@ -2055,7 +2057,7 @@ public static partial class Game
                         Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile visual use={p.UseId} entity={p.Id} object={id}"
                             + $" metadata={p.Profile.Id} created={at} simulated={p.Position} direction={p.Direction}"
                             + $" lagMs={(Runtime.Now - p.CreatedAt) / 120d:0.###} height={(obj.Height is int h ? h.ToString() : "terrain")}");
-                    return CreateProjectileObject(id, obj);
+                    return CreateProjectileObject(id, obj, (p.Use.Payload as ProjectileOffense)?.ObjectTypeHash);
                 }, () =>
                 {
                     var anim = presentation.FlightClip is { } clip
@@ -2242,7 +2244,7 @@ public static partial class Game
 
         void UpdateForm(ProjectileEntity p, Visual visual)
         {
-            if (PresentationFor(p).SecondFormClip is not { } clip) return;
+            if (PresentationFor(Player, p).SecondFormClip is not { } clip) return;
             World(visual.Id, () =>
             {
                 if (visual.Ended || !visual.Created || p.Form == 0 || visual.SecondFormStarted) return null;
@@ -2264,7 +2266,7 @@ public static partial class Game
                 return;
             }
             int start = p.GroundBounces == 0
-                ? FlightHeightAt(startGround, PresentationFor(p)).Marker
+                ? FlightHeightAt(startGround, PresentationFor(Player, p)).Marker
                 : startGround;
             var arc = new ProjectileArc(p.Distance, p.Remaining, start, endGround, p.Profile.ArcHeight);
             visual.Arc = arc;
@@ -2346,7 +2348,7 @@ public static partial class Game
                 }
                 else if (visual.Height != ProjectileHeight.Terrain)
                 {
-                    var presentation = PresentationFor(p);
+                    var presentation = PresentationFor(Player, p);
                     if (!first && TerrainHeightAt(start) is int startGround)
                     {
                         startHeight = FlightHeightAt(startGround, presentation);

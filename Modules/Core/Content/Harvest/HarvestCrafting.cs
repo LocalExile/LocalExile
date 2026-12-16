@@ -488,7 +488,7 @@ public sealed class HarvestCrafting
     static bool HasSocketedGems(Item item)
     {
         foreach (var socket in item.Sockets)
-            if (socket.Gem is not null) return true;
+            if (socket.HasAnyGem) return true;
         return false;
     }
 

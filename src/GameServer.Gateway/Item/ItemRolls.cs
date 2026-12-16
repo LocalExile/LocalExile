@@ -641,7 +641,7 @@ public sealed class ItemRolls
     public Item? Mirror(Item item) =>
         item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
         && TryModifiable(item, out var type) && MirrorTarget(type)
-            ? item with { Mirrored = true, Sockets = [.. item.Sockets.Select(socket => socket with { Gem = null })] }
+            ? item with { Mirrored = true, Sockets = [.. item.Sockets.Select(socket => new ItemSocket(socket.Colour))] }
             : null;
 
     /// <summary>Why Reflecting Mist (CurrencyItems Action reflect_jewelry) refuses the item, as the client's error code

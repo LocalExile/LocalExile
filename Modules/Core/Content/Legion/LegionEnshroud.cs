@@ -56,7 +56,7 @@ static class LegionEnshroud
             (context.Refusal, context.ErrorCode) = ($"{name} cannot enshroud a Foulborn item", ItemErrorCannotApplyToFoulbornItem);
         // OUR choice (the wiki does not say what happens to socketed gems): the Enshrouded item is a new item without the
         // unique's sockets, so a unique that still holds a gem is refused rather than losing it.
-        else if (target.Sockets.Any(s => s.Gem is not null))
+        else if (target.Sockets.Any(s => s.HasAnyGem))
             (context.Refusal, context.ErrorCode) = ($"{name} needs a unique with empty sockets", ItemErrorSocketsNotEmpty);
         else if (target.Vestigial)
             (context.Refusal, context.ErrorCode) = ($"{name} cannot enshroud a Vestigial item", ItemErrorCannotApplyToVestigialItem);

@@ -50,7 +50,18 @@ public sealed class ItemCatalog
         Dictionary<int, Tinctures.Definition> Tinctures,
         HashSet<int> NativeTinctureRows,
         long LocalRevision,
-        long SharedRevision);
+        long SharedRevision)
+    {
+        // Virtual grants use the corresponding gem variant for requirement shares and item-based skill hooks.
+        public readonly Dictionary<int, (BaseType Type, GemType Gem, GemVariant Variant)> ByEffect =
+            Gems.Where(pair => !pair.Value.IsSupport && ByRow.ContainsKey(pair.Key))
+                .SelectMany(pair => pair.Value.Variants.Select(v => (Type: ByRow[pair.Key], Gem: pair.Value, Variant: v)))
+                .Where(row => row.Variant.Effect >= 0).GroupBy(row => row.Variant.Effect)
+                .ToDictionary(group => group.Key, group => group.First());
+    }
+
+    public (BaseType Type, GemType Gem, GemVariant Variant)? GemForEffect(int effect) =>
+        CurrentSnapshot().ByEffect.TryGetValue(effect, out var gem) ? gem : null;
 
     static ImmutableArray<RegisteredBaseOverlay> _sharedBaseOverlays = [];
     static ImmutableArray<RegisteredVisualOverlay> _sharedVisualOverlays = [];
@@ -779,6 +790,7 @@ public sealed class ItemCatalog
     public IEnumerable<int> GemEffects(Item gem)
     {
         if (ByHash(gem.TypeHash) is not { } t || Gem(t) is not { } g || g.Variants.Count == 0) yield break;
+        if ((uint)gem.GemVariant >= g.Variants.Count) yield break;
         var v = g.Variant(gem.GemVariant);
         if (_activeGemEffects.Contains(v.Effect)) yield return v.Effect;
         if (_activeGemEffects.Contains(v.Effect2)) yield return v.Effect2;
@@ -1018,7 +1030,10 @@ public sealed class ItemCatalog
                 bool creatable = rowCreatable && !name.StartsWith("[DNT]");
                 if (vaal && effect2 >= 0)
                 {
-                    creatable &= regular.TryGetValue(effect2, out var baseSkill);
+                    // A merged Vaal gem can supply its own regular effect without a separate base gem.
+                    bool known = regular.TryGetValue(effect2, out var baseSkill);
+                    creatable &= known || MergedContentSnapshot.Current?.Map.Tables.GetValueOrDefault("GrantedEffects")
+                        is { } table && effect2 >= table.StockRowCount && effect2 < ClientTables.Table("GrantedEffects").Count;
                     if (i > 0 && baseSkill is not null) name = "Vaal " + baseSkill;
                 }
                 exceptional |= hasGemTags && effects[v].Ints("GemTags").Any(exceptionalTags.Contains);

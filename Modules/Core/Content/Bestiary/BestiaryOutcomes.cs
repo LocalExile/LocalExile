@@ -467,7 +467,7 @@ public static class BestiaryOutcomes
         var type = Type(ctx, slot);
         if (slot.Rarity != ItemRarity.Unique || type is null || slot.Corrupted || slot.Mirrored || slot.Vestigial || !slot.Identified)
             return Result.Refused("Place an identified, uncorrupted, unmirrored unique item in the Blood Altar.");
-        if (slot.Sockets.Any(s => s.Gem is not null))
+        if (slot.Sockets.Any(s => s.HasAnyGem))
             return Result.Refused("Remove socketed gems before sacrificing this item.");
         var current = ctx.Uniques.All.FirstOrDefault(d => d.BaseTypeId == type.Id && ctx.Uniques.NameWord(d) is uint w && slot.NameWords.Contains(w));
         // Another unique of the same item class [ESTIMATE: the class rule], any unique when the class has no other.
@@ -535,7 +535,7 @@ public static class BestiaryOutcomes
     {
         if (slot is null) return Result.Refused(NeedItem);
         var type = Type(ctx, slot);
-        if (type is null || slot.Corrupted || slot.Mirrored || slot.Vestigial || slot.Sockets.Count == 0 || slot.Sockets.Any(s => s.Gem is not null))
+        if (type is null || slot.Corrupted || slot.Mirrored || slot.Vestigial || slot.Sockets.Count == 0 || slot.Sockets.Any(s => s.HasAnyGem))
             return Result.Refused("Place an uncorrupted, unmirrored socketed item with no gems in the Blood Altar.");
         if (Has(recipe.Description, "Links"))
         {

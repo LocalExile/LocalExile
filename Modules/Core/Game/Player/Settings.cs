@@ -22,7 +22,7 @@ public static partial class Game
     public static void LoadSettingsData()
     {
         Npcs = NpcCatalog.Load();
-        GemSkillIdPool = [.. Skills.SkillIds().Skip(1).Where(Skills.IsGemSkill)];
+        GemSkillIdPool = [.. Skills.SkillIds().Where(Skills.IsGemSkill)];
         MapDevices = MapDevice.Load("data", row => Items.Row(row)?.Hash, Items);
     }
 
@@ -91,7 +91,7 @@ public static partial class Game
     public static readonly uint[] SuppressionChanceKeys = [.. new[] { Stat.SpellSuppressionChancePct,
         Stat.BaseSpellSuppressionChancePct, Stat.CombinedSpellSuppressionChancePct }.Select(n => (n)).OfType<uint>()];
     // Per character: the skill ids of the socketed gems (GemSkillIds), and the ids gem skills may use (after the default
-    // attack, the ids below FirstSkillId + 64 that no basic action uses: SkillCatalog.IsGemSkill; 55 in 3.29.3c).
+    // attack, the safe 14-bit ids shared by both catalogues).
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, GemSkillIds> GemSkillIdsOf = GemSkillIds.ByCharacter;
     public static ushort[] GemSkillIdPool = default!;
     // Maps.dat: which area each map opens (MapDevice.cs); loaded with the first Activate.

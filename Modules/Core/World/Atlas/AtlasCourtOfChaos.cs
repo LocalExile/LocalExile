@@ -31,7 +31,7 @@ public static partial class AtlasAnomalies
         var input = items.Items(row).FirstOrDefault(i => i.Id == item);
         if (items.IsOffered(item) || input?.Item is not { Rarity: ItemRarity.Unique, Identified: true, MercenaryLocked: false,
             SkinTransferSource: null, Mirrored: false, Vestigial: false, Stolen: false, Reservation: null, StackSize: 1 } unique
-            || unique.Sockets.Any(s => s.Gem != null) || !unique.Components.Contains("Mods"))
+            || unique.Sockets.Any(s => s.HasAnyGem) || !unique.Components.Contains("Mods"))
         {
             await PlayerOf(p).Tell("Offer an identified Unique Item without socketed gems or a skin transfer.");
             return true;

@@ -806,12 +806,12 @@ public static class ExpeditionRog
             case "use_x_jeweller":
             {
                 int maxSockets = CurrencyEffects.MaximumSockets(item, type);
-                return maxSockets >= 2 && item.Sockets.Count < maxSockets && item.Sockets.All(s => s.Gem is null);
+                return maxSockets >= 2 && item.Sockets.Count < maxSockets && item.Sockets.All(s => !s.HasAnyGem);
             }
 
             case "use_x_fuse":
             {
-                if (item.Sockets.Count < 2 || item.Sockets.Any(s => s.Gem is not null)) return false;
+                if (item.Sockets.Count < 2 || item.Sockets.Any(s => s.HasAnyGem)) return false;
                 int ordinary = item.Sockets.Count(s => s.Colour != SocketColour.Abyss);
                 if (ordinary < 2) return false;
                 int largest = item.Links is { Count: > 0 } ? item.Links.Max() : 1;
@@ -1115,7 +1115,7 @@ public static class ExpeditionRog
     {
         int trials = Math.Max(1, ParseLeadingInt(args, 10));
         int max = CurrencyEffects.MaximumSockets(item, type);
-        if (max == 0 || item.Sockets.Any(s => s.Gem is not null)) return item;
+        if (max == 0 || item.Sockets.Any(s => s.HasAnyGem)) return item;
 
         var abyss = item.Sockets.Where(s => s.Colour == SocketColour.Abyss).ToArray();
         if (abyss.Length > 0 && ItemModStats.Local(item, catalog.Mods).ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets))
@@ -1168,7 +1168,7 @@ public static class ExpeditionRog
         int trials = Math.Max(1, ParseLeadingInt(args, 10));
         int count = item.Sockets.Count;
         if (count < 2 || count > 6 || count > CurrencyEffects.SocketCapacity(item, type)) return item;
-        if (item.Sockets.Any(s => s.Gem is not null)) return item;
+        if (item.Sockets.Any(s => s.HasAnyGem)) return item;
 
         double[] weights = [0, 500, 3500, 4500, 1400, 90, 10];
         int blockedEdges = 0;

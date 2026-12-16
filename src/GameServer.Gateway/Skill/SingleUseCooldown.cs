@@ -54,7 +54,12 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
 
     public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own, int additionalMilliseconds,
-        int minimumUses, bool managesActivePause)
+        int minimumUses, bool managesActivePause) =>
+        ForSkill(skills, catalog, effect, level, player, own, additionalMilliseconds, minimumUses, managesActivePause, null);
+
+    public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
+        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own, int additionalMilliseconds,
+        int minimumUses, bool managesActivePause, int? baseOverrideMs)
     {
         int Get(IReadOnlyDictionary<uint, int> values, uint name) => name is var key ? values.GetValueOrDefault(key) : 0;
         int native = skills.CooldownMs(effect, level);
@@ -63,12 +68,12 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
             : Get(player, Stat.SkillCooldownTimeOverrideMs);
         bool warcry = skills.IsWarcry(effect);
         // "Warcry Skills' Cooldown Time is 4 seconds" (the Reliquarian's Al Dhih) is the warcry-only form of the 4 s rule.
-        int baseMs = overrideMs > 0
+        int baseMs = baseOverrideMs ?? (overrideMs > 0
             ? overrideMs
             : (Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0
                 || warcry && (Get(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0 || Get(player, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
                 ? 4000
-                : native;
+                : native);
         int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds
             + Get(player, Stat.VirtualCooldownModifierMs) + Get(own, Stat.VirtualCooldownModifierMs));
         // Attack Mastery: "Stance Skills have +6 seconds to Cooldown".

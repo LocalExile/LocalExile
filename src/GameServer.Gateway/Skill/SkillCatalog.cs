@@ -145,14 +145,15 @@ public sealed class SkillCatalog
     /// the default attack would replace one.</summary>
     public IEnumerable<ushort> SkillIds()
     {
-        var taken = _actionIds;
-        for (int id = FirstSkillId; id <= 0x3fff; id++)
-            if (!taken.Contains((ushort)id)) yield return (ushort)id;
+        if (!_actionIds.Contains(FirstSkillId)) yield return FirstSkillId;
+        for (int id = FirstSkillId + 1; id <= 0x3fff; id++)
+            if (IsGemSkill((ushort)id)) yield return (ushort)id;
     }
 
-    /// <summary>Whether an id is one of the gem skills' (<see cref="SkillIds"/> after the default attack, the first 64), not a
+    /// <summary>Whether an id is one of the gem skills' (<see cref="SkillIds"/> after the default attack), not a
     /// basic action such as Move.</summary>
-    public bool IsGemSkill(ushort id) => id > FirstSkillId && id < FirstSkillId + 64 && !_actionIds.Contains(id);
+    public bool IsGemSkill(ushort id) => id > FirstSkillId && id <= 0x3fff
+        && id is not (0x266 or 0x300 or 0xb00 or 0x2909 or TutorialObjects.WashedUpSkillId) && !_actionIds.Contains(id);
 
     private readonly HashSet<ushort> _actionIds;
 
@@ -172,10 +173,20 @@ public sealed class SkillCatalog
     /// thousandths, times the gem's quality, rounded toward zero (the wiki: rounded down;
     /// the 16 negative values are unverified). No modifiers yet: the base values are the final ones.
     /// </summary>
-    public IReadOnlyList<(uint, int)> EffectStats(int effectRow, int level, int quality = 0)
+    public IReadOnlyList<(uint, int)> EffectStats(int effectRow, int level, int quality = 0) =>
+        EffectStats(effectRow, level, quality, null);
+
+    public IReadOnlyList<(uint, int)> EffectStats(int effectRow, int level, int quality, uint? statSetsPerLevelRow)
     {
         if (_tables is not { } t || effectRow < 0 || effectRow >= t.Effects.Count) return [];
         var e = t.Effects[effectRow];
+        int gesspl = PickLevel(t.StatSetsPerLevel, e.StatSet, level);
+        if (statSetsPerLevelRow is uint row)
+        {
+            if (row >= t.StatSetsPerLevel.Count) return [];
+            gesspl = (int)row;
+            e.StatSet = t.StatSetsPerLevel[gesspl].StatSet;
+        }
         var stats = new Dictionary<uint, int>();
         var resolved = new HashSet<uint>();
         if (e.StatSet >= 0 && e.StatSet < t.StatSetBase.Count)
@@ -184,7 +195,6 @@ public sealed class SkillCatalog
             foreach (int s in implicits) stats[(uint)s + 1] = 1;
             foreach (var (s, v) in constants) { stats[(uint)s + 1] = v; resolved.Add((uint)s + 1); }
         }
-        int gesspl = PickLevel(t.StatSetsPerLevel, e.StatSet, level);
         // Per-level entries add to constants and to earlier per-level entries. Vortex of Projection has a resolved
         // cold damage rate and a negative additional entry for that same stat. Implicit flags are still replaced.
         if (gesspl >= 0)

@@ -73,18 +73,19 @@ public static partial class Game
         if (PlayerActionBlocked(player, requestedAt, AreaTime(player))) return;
         ushort skill = InteractionSkill(player, use.TargetId, use.SkillId);
         if (skill != use.SkillId) use = use with { SkillId = skill };
-        if (SkillsFor(player).IsGemSkill(use.SkillId))
+        bool cast = SkillsFor(player).IsGemSkill(use.SkillId);
+        if (cast)
         {
             var requested = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
-            if (requested.Name is not null && GemSkillInstanceDisabled(player, requested.Effect, use.SkillId) is not null) return;
+            if (requested.Name is null || GemSkillInstanceDisabled(player, requested.Effect, use.SkillId) is not null) return;
         }
         if (LyingOnBeach(player))
         {
             await WakeUpOnBeach(player, null, TutorialObjects.GetUpSequence, 0, requestedAt);
             return;
         }
-        if (InTown(player) && (SkillsFor(player).IsGemSkill(use.SkillId) || use.SkillId == SkillCatalog.FirstSkillId)) return;
-        if (SkillsFor(player).IsGemSkill(use.SkillId) || use.SkillId == SkillCatalog.FirstSkillId)
+        if (InTown(player) && (cast || use.SkillId == SkillCatalog.FirstSkillId)) return;
+        if (cast || use.SkillId == SkillCatalog.FirstSkillId)
             await EndGracePeriod(player, action: true);
         // An encounter actor can acquire an NPC component's dialogue without changing its monster identity.
         if (use.SkillId == 0x266)
@@ -116,17 +117,18 @@ public static partial class Game
             return;
         }
         // Self-casts and links to another player are stationary actions on a player entity.
-        var recipient = !SkillsFor(player).IsGemSkill(use.SkillId) ? null
+        var recipient = !cast ? null
             : use.TargetId == player.Id ? player : LivePlayerLinkTarget(player, use.TargetId, use.SkillId);
         if (recipient is not null)
         {
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
+            if (gem.Name is null) return;
             bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
-            bool detonateDead = gem.Name is not null && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
+            bool detonateDead = NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
             double at = AreaTime(player);
             (int X, int Y) self = default, aim = default;
             if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
-                gem.Name is null ? null : CooldownForSkill(player, use.SkillId), false,
+                CooldownForSkill(player, use.SkillId), false,
                 () =>
                 {
                     Interlocked.Increment(ref player.ActionCount);
@@ -158,7 +160,7 @@ public static partial class Game
                 actionToken: cooldownUse?.ActionToken, cooldownUse: cooldownUse);
             return;
         }
-        if (SkillsFor(player).IsGemSkill(use.SkillId) && await AnimateObject(player, use, requestedAt)) return;
+        if (cast && await AnimateObject(player, use, requestedAt)) return;
         if (player.Instance.Ground.Get(use.TargetId) is { } ground)
         {
             if (await GameEvents.AnyGroundItemUse(player, use.TargetId, ground, use, requestedAt)) return;
@@ -426,9 +428,11 @@ public static partial class Game
 
     static bool GroundPlaceableGemSkill(Player player, ushort skillId)
     {
-        if (skillId == 0x266 || !SkillsFor(player).IsGemSkill(skillId)) return false;
+        if (skillId == 0x266 || !IsExecutableSkillId(player, skillId)) return false;
         var supported = SupportedSkill(player, skillId);
-        return supported.Effect >= 0 && (IsTotemSkill(player, skillId) || PlacedKind(supported) is (true, _) or (_, true));
+        return supported.Effect >= 0 && (supported.ModGrant?.SkillFlags.HasFlag(ModSkillFlags.GroundPlaceable) == true
+            || SkillExecutionRegistry.GroundPlaceable(player, supported.Effect)
+            || IsTotemSkill(player, skillId) || PlacedKind(supported) is (true, _) or (_, true));
     }
 
     internal static (int X, int Y)? ResolveObjectAimCell(Player player, uint targetId, SpawnedMonster? monster, double now)
@@ -493,7 +497,7 @@ public static partial class Game
         }
         if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
             CooldownForSkill(player, use.SkillId), false, StartAction, out cooldownUse, requestedAt: requestedAt)) return;
-        bool projectileRuntime = UsesProjectileRuntime(gem.Effect);
+        bool projectileRuntime = UsesProjectileRuntime(player, gem.Effect);
         Task<bool>? castTask = projectileRuntime ? CastGemSkill(player, use.SkillId,
             (px, py), aim, sequence: use.Sequence, actionToken: cooldownUse?.ActionToken ?? action, cooldownUse: cooldownUse) : null;
         if (castTask is { IsCompletedSuccessfully: true, Result: false }) return;
