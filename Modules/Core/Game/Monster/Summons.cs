@@ -1775,6 +1775,11 @@ public static partial class Game
         if (changed) SaveSummons(player);
     }
 
+    // Cleanup can run after hit resolution, so registry membership alone is insufficient.
+    static bool LivingSummonAt(Player player, GolemState.Golem summon, double now) =>
+        !summon.Monster.Dead && summon.Monster.Life > 0 && player.Summons.Until.TryGetValue(summon.Id, out double until)
+        && now < until && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(summon.Id), summon.Monster);
+
     static int LivingSummons(Player player, string family, double now)
     {
         int count = 0;

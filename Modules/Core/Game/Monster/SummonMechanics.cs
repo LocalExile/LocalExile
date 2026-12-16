@@ -80,7 +80,8 @@ public static partial class Game
     static void HolyRelicsOnHitLocked(Player player, uint target, SpawnedMonster victim, double now)
     {
         if (player.PlayerLife == 0 || InTown(player)) return;
-        foreach (var relic in player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "HolyRelic" && !g.Monster.Dead && g.Pending is null))
+        foreach (var relic in player.Summons.Fighters.Values.Where(g => g.Definition.Kind == "HolyRelic"
+            && g.Pending is null && LivingSummonAt(player, g, now)))
             if (relic.Abilities.FirstOrDefault(a => a.Effect is 9927 or 9928) is { } nova && GolemReady(relic, nova, now))
             {
                 if (GolemStat(relic.Own, Stat.HolyRelicTargetsNearestEnemy) != 0)

@@ -808,13 +808,13 @@ public static partial class Game
         return (int)Math.Min(int.MaxValue, (long)localShield * percent / 100);
     }
 
-    static int GuardianAnimatedWeaponDamage(Player player, GolemState.Golem guardian, IReadOnlyDictionary<uint, int> playerStats)
+    static int GuardianAnimatedWeaponDamage(Player player, GolemState.Golem guardian, IReadOnlyDictionary<uint, int> playerStats, double now)
     {
         if (guardian.Definition.Kind != "AnimatedGuardian") return 0;
         int perWeapon = playerStats.GetValueOrDefault(Stat.AnimateGuardianDamagePlusPctPerAnimatedWeapon);
         if (perWeapon == 0) return 0;
         int weapons = player.Summons.Fighters.Values.Count(minion =>
-            (minion.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon") && !minion.Monster.Dead && minion.Monster.Life > 0);
+            (minion.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon") && LivingSummonAt(player, minion, now));
         return ActorScale.Saturate((long)perWeapon * weapons);
     }
 
@@ -838,7 +838,7 @@ public static partial class Game
         var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances, spawnLevel: level).Effects;
         bool brined = HasAllyBrine(golem.Monster);
         int shieldChaos = SkeletonShieldChaos(player, golem, playerStats);
-        int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats);
+        int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats, now);
         int devourDamage = now - golem.LastDevouredCorpseAt < 4
             ? GolemStat(golem.Own, Stat.DamagePlusPctIfYouHaveConsumedACorpseRecently) : 0;
         bool avatarOfFire = golem.Definition.Kind switch
@@ -1724,7 +1724,7 @@ public static partial class Game
         hash.Add(SharedGuardianDefences(player, golem, playerStats));
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
-        hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
+        hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats, now));
         if (!golem.Definition.IsGolem) hash.Add(SummonFamilyStats(golem.Definition.Kind, playerStats));
         if (golem.AnimatedLingeringBlade)
             hash.Add(GolemStat(playerStats, Stat.AnimatedEtherealBladesHaveAdditionalCriticalStrikeChance));
