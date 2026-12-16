@@ -301,6 +301,8 @@ public sealed partial class BetrayalEncounter
             return;
         }
         if (!AllowsRandomLeagueEncounters(player)) return;
+        // A Mirage copies its map's terrain (the job index too) but not Jun's mission.
+        if (IsRecreatedArea(player)) return;
         Job? plannedJob = null;
         if (instance.KeptAreaStats is { } stats && stats.TryGetValue(Stat.BetrayalJobIndex, out int mask))
         {

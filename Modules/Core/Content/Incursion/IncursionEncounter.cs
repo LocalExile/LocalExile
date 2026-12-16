@@ -233,7 +233,8 @@ public sealed class IncursionEncounter
     {
         if (incursionArea) return false;
         int S(uint stat) => stats.GetValueOrDefault(stat);
-        if (S(Stat.MapDisableMissions) > 0 || IncursionTables.LeagueRow is >= 0 and < 31 && (S(Stat.MapDisableLeagues) & (1 << IncursionTables.LeagueRow)) != 0
+        // A Mirage (map_is_djinn_recreated_area) does not copy Alva's mission (poewiki Mirage).
+        if (S(Stat.MapDisableMissions) > 0 || S(Stat.MapIsDjinnRecreatedArea) > 0 || IncursionTables.LeagueRow is >= 0 and < 31 && (S(Stat.MapDisableLeagues) & (1 << IncursionTables.LeagueRow)) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0 || S(Stat.MapAreaUnderlevelled) > 0) return false;
         int chance;
         if (forced is int test) chance = test;

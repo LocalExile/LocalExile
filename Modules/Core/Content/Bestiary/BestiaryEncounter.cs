@@ -164,6 +164,8 @@ public sealed partial class BestiaryEncounter
         int S(uint stat) => stats.GetValueOrDefault(stat);
         if (BestiaryTables.LeagueRow < 0
             || S(Stat.MapDisableMissions) != 0
+            // A Mirage does not copy Einhar's mission (poewiki Mirage).
+            || S(Stat.MapIsDjinnRecreatedArea) != 0
             || (S(Stat.MapDisableLeagues) & (1 << BestiaryTables.LeagueRow)) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) != 0
             || S(Stat.MapNukeEverything) != 0
