@@ -15,6 +15,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- In a party, compare guardian recovery at each mask threshold with full and depleted energy shield.
+  Check companion and bow clone hits as the target starts bleeding and recovers.
+
 - Verify hired mercenary bonuses as a boss enters and leaves range while the owner stays outside.
   Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
 - Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.

@@ -234,6 +234,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mercenary duels and hired companions use equipment conditions and attribute bonuses. Server tests cover
   charge changes on combat events, timed recovery from hits and kills, and equipment effects that expire
   when the hireling stops moving or loses an ailment. Party transitions still need a live check.
+- Server checks cover minion attack range, conversion and ailment bonuses against changing targets.
+  They also cover companion hits and guardian recovery from shield thresholds and overlapping ignites.
 
 - Hired mercenaries use their own position for unique and pinnacle enemy conditions and their own final attributes
   for equipment bonuses. Server tests cover range boundaries and attribute thresholds.

@@ -145,6 +145,8 @@ public static partial class Game
         now < minion.OnslaughtUntil || GolemStat(minion.Auras, Stat.CurrentlyHasOnslaught) != 0
         || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
             && AfflictedMinions.TryGetValue(minion, out _)
+        || GolemStat(minion.Gear, Stat.GainOnslaughtWhileOnLowLife) != 0
+            && minion.Monster is { } wearer && MonsterOnLowLife(wearer)
         || MinionAtMaximumEnduranceOnslaught(minion, ownerStats, stats);
 
     static bool MinionAtMaximumEnduranceOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats,
@@ -188,7 +190,7 @@ public static partial class Game
         int poisonChance = effects[Stat.BaseChanceToPoisonOnHitPct]
             + (damage[DamageType.Chaos].Max > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0);
         var profile = new MinionHitProfile(ignite, MonsterIgnites.Settings.None, poison, poisonChance,
-            effects[Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies], penetration, DamagePacket.Empty, DamagePacket.Empty);
+            effects[Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies], penetration);
         int effect = SkillsFor(player).EffectRow(AfflictionEffect);
         foreach (var (id, target) in player.Area.MonstersNear(at, radius + 10).ToArray())
         {
