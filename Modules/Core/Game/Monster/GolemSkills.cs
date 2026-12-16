@@ -474,8 +474,7 @@ public static partial class Game
             values[Stat.AdditionalElementalDamageReductionPct] = values.GetValueOrDefault(Stat.AdditionalElementalDamageReductionPct)
                 + 4 * endurance;
         }
-        // Animated weapons and clones use their own charge counts, including inherited gloves.
-        // Guardians have separate charge handling below. A missing charge state still means zero.
+        // Weapons and clones already combine per-charge rolls with skill coefficients before applying caps.
         bool chargeGear = golem.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon" or "Clone"
             || golem.SkeletonWeapon is not null;
         if (golem.Own.Count > 0 || chargeGear && golem.Gear.Count > 0)
@@ -502,6 +501,9 @@ public static partial class Game
                 AddStat(Stat.MaximumLifePlusPct, life);
                 AddStat(Stat.BaseLifeRegenerationRatePerMinute, regen);
             }
+        }
+        if ((chargeGear || golem.Definition.Kind == "AnimatedGuardian") && golem.Gear.Count != 0)
+        {
             int frenzy = MinionEffectiveCharges(golem, playerStats, values, ChargeType.Frenzy);
             if (frenzy > 0 && GolemStat(golem.Gear, Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is > 0 and var poisonChance)
             {
@@ -515,27 +517,24 @@ public static partial class Game
                         maxEndurance, converted: false, MinionCountsAsMax(ChargeType.Endurance)))
                     AddStat(Stat.BaseImmuneToShock, 1);
             }
-            // Equipment also has effects at zero charges. Only expand the guardian's own gear here.
-            if (golem.Gear.Count > 0)
+            // Maximum-charge gates and item-only rules are separate from ChargeEffects.Expand.
+            using var leagueScope = new GameEvents.ItemLeagueScope(player);
+            int Held(ChargeType type) => MinionHeldCharges(golem, playerStats, values, type);
+            int Maximum(ChargeType type) => MinionChargeMaximum(golem, playerStats, values, type);
+            int Effective(ChargeType type) => MinionEffectiveCharges(golem, playerStats, values, type);
+            ApplyMaximumChargeGear(golem.Gear, values, Held, Maximum, guardian: true,
+                countsAsMaximum: MinionCountsAsMax, mapTarget: ProjectShieldStatKey);
+            if (!chargeGear && ChargeEffects.HasAny(golem.Gear, ChargeScaling.RuleStats))
+                foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Gear, key),
+                    Held, static _ => false, ChargeScaling.Rules, maximum: Maximum,
+                    includePhysicalReduction: false, countsAsMax: MinionCountsAsMax))
+                    AddStat(ProjectShieldStatKey(stat), value);
+            if (HasItemChargeEffects(golem.Gear))
             {
-                using var leagueScope = new GameEvents.ItemLeagueScope(player);
-                int Held(ChargeType type) => MinionHeldCharges(golem, playerStats, values, type);
-                int Maximum(ChargeType type) => MinionChargeMaximum(golem, playerStats, values, type);
-                int Effective(ChargeType type) => MinionEffectiveCharges(golem, playerStats, values, type);
-                ApplyMaximumChargeGear(golem.Gear, values, Held, Maximum, guardian: true,
-                    countsAsMaximum: MinionCountsAsMax, mapTarget: ProjectShieldStatKey);
-                if (ChargeEffects.HasAny(golem.Gear, ChargeScaling.RuleStats))
-                    foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Gear, key),
-                        Held, static _ => false, ChargeScaling.Rules, maximum: Maximum,
-                        includePhysicalReduction: false, countsAsMax: MinionCountsAsMax))
-                        AddStat(ProjectShieldStatKey(stat), value);
-                if (HasItemChargeEffects(golem.Gear))
-                {
-                    foreach (var (stat, value) in ItemChargeDefences.Expand(key => GolemStat(golem.Gear, key), Effective, static _ => false))
-                        AddStat(ProjectShieldStatKey(stat), value);
-                    foreach (var (stat, value) in ItemChargeDamage.Expand(key => GolemStat(golem.Gear, key), Effective, static _ => false))
-                        AddStat(ProjectShieldStatKey(stat), value);
-                }
+                foreach (var (stat, value) in ItemChargeDefences.Expand(key => GolemStat(golem.Gear, key), Effective, static _ => false))
+                    AddStat(ProjectShieldStatKey(stat), value);
+                foreach (var (stat, value) in ItemChargeDamage.Expand(key => GolemStat(golem.Gear, key), Effective, static _ => false))
+                    AddStat(ProjectShieldStatKey(stat), value);
             }
         }
         if (values.GetValueOrDefault(Stat.AdditiveLifeModifiersApplyToAttackDamageAt30PctValue) != 0)
