@@ -41,6 +41,7 @@ public sealed class RitualEncounter
     const double ScanSeconds = 0.5;
     const double RevealSeconds = 0.25;
     const ushort WispMoveSkillId = 0x2909;
+    const ushort ColdBeamSkillId = 0x4000, DeathlyChillBuffRow = 1711;
     const double WispFirstMoveDelaySeconds = 1.5;
     static readonly string[] OwnerFlags = [MapOwnerFlag], NoFlags = [];
 
@@ -104,6 +105,7 @@ public sealed class RitualEncounter
         public readonly List<uint> Daemons = [];
         public int DaemonsDue;
         public double NextHazardAt;
+        internal ColdBeam? Beam;
         public uint Wisp;
         public PlayerWalk? WispWalk;
         public double NextWispMoveAt;
@@ -116,6 +118,21 @@ public sealed class RitualEncounter
         public int Killed;
 
         public (int X, int Y)? WispPosition(double now) => Wisp != 0 ? WispWalk?.Position(now) : null;
+    }
+
+    internal sealed record ColdBeam(uint Id, (int X, int Y) Origin, double StartsAt, int Count, double Rotation,
+        double DebuffSeconds, IReadOnlyDictionary<uint, int> Damage)
+    {
+        public readonly Dictionary<uint, double> NextDebuffAt = [];
+
+        public bool Touches((int X, int Y) cell, double now)
+        {
+            if (now < StartsAt) return false;
+            double x = cell.X - Origin.X, y = cell.Y - Origin.Y;
+            double angle = Math.IEEERemainder(Math.Atan2(y, x) - (now - StartsAt) * Rotation, Math.Tau / Count);
+            // shortcut: two-cell contact half-width until the beam bounds can be calibrated against the client.
+            return Math.Abs(Math.Sin(angle)) * Math.Sqrt(x * x + y * y) <= 2;
+        }
     }
 
     public sealed class State
@@ -642,6 +659,12 @@ public sealed class RitualEncounter
                 run.AliveEntities.Remove(id);
             }
             run.Daemons.Clear();
+            if (run.Beam is not null)
+            {
+                run.Beam = null;
+                run.DaemonsDue = 0;
+                run.NextHazardAt = 0;
+            }
             double areaNow = AreaTime(player);
             var wispCell = run.WispWalk?.Position(areaNow) ?? state.Altars[run.Altar].Cell;
             ClearWispBlessings(player, run);
@@ -669,7 +692,6 @@ public sealed class RitualEncounter
             }
             if (state.Done) return;
             await Sync(runner, state);
-            state.Now += Math.Max(0, seconds);
             double now = AreaTime(runner);
             if (state.Now >= state.RevealAt && HasUnshownAltar(state.Altars))
             {
@@ -1243,9 +1265,10 @@ public sealed class RitualEncounter
             await UpdateWispBlessings(player, run, areaNow);
         }
 
-        // 1. Daemon spawning & combat hazard pulses.
+        // 1. Daemon spawning and hazards.
         if (altar.Rune.Daemon is { Varieties.Count: > 0, EveryMs: > 0 } daemon)
         {
+            bool isColdBeam = daemon.Id is "ColdRotatingBeam" or "ColdRotatingBeamUber";
             while (run.DaemonsDue < Math.Max(1, daemon.Max) && t >= run.DaemonsDue * daemon.EveryMs / 1000.0)
             {
                 var spots = RitualTables.LocatorsOf(altar.Rune.Ao).Daemon;
@@ -1253,7 +1276,12 @@ public sealed class RitualEncounter
                 run.DaemonsDue++;
                 if (Snap(layout, RitualTables.LocatorCell(altar.Cell, altar.Rotation, xy), run.Arena) is not { } c) continue;
                 int row = daemon.Varieties[run.Rng.Next(daemon.Varieties.Count)];
-                if (row >= 0 && row < Monsters.All.Count && Monsters.All[row] is { Supported: true } variety
+                if (isColdBeam)
+                {
+                    run.Beam = await StartColdBeam(player, state, row, c, t);
+                    if (run.Beam is { } beam) run.Daemons.Add(beam.Id);
+                }
+                else if (row >= 0 && row < Monsters.All.Count && Monsters.All[row] is { Supported: true } variety
                     && RitualTables.IsMonsterType(variety)
                     && await Spawn(player, state, row, MonsterRarity.Normal, c, mine: true, rune: altar.Rune, altar: run.Altar) is uint monster and not 0)
                 {
@@ -1263,7 +1291,9 @@ public sealed class RitualEncounter
                 else if (await CreateDaemon(player, state, row, c) is uint id and not 0)
                     run.Daemons.Add(id);
             }
-            if (run.Daemons.Count > 0 && t >= run.NextHazardAt)
+            if (run.Beam is { } coldBeam && t >= coldBeam.StartsAt)
+                await StepColdBeam(player, altar, coldBeam, t);
+            if (!isColdBeam && run.Daemons.Count > 0 && t >= run.NextHazardAt)
             {
                 double period = Math.Clamp(daemon.EveryMs / 1000.0, 2.5, 6.0);
                 run.NextHazardAt = t + period;
@@ -1373,6 +1403,40 @@ public sealed class RitualEncounter
     }
 
     /// <summary>Executes the rune's daemon arena hazard (elemental/chaos/physical pulses, or golden coin tribute).</summary>
+    async Task<ColdBeam?> StartColdBeam(Player player, State state, int row, (int X, int Y) cell, double now)
+    {
+        if (row < 0 || row >= Monsters.All.Count
+            || Monsters.All[row] is not { Supported: true, GrantedEffects.Count: > 0 } variety) return null;
+        int effect = variety.GrantedEffects[0];
+        var catalog = SkillsFor(player);
+        byte level = (byte)Math.Clamp(state.Level, 1, 100);
+        if (!GolemData.TrySkill(catalog, effect, level, out var native)) return null;
+        var stats = native.Stats;
+        if (stats.GetValueOrDefault(Stat.ArchitectBloodBeamCount) is not (> 0 and var count)
+            || stats.GetValueOrDefault(Stat.ArchitectBloodBeamRotationPctPerSecond) is not (> 0 and var rotation)
+            || stats.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) is not (> 0 and var duration)
+            || stats.GetValueOrDefault(Stat.BaseColdDamageToDealPerMinute) is not (> 0 and var damage)
+            || catalog.FindByRow(ColdBeamSkillId, effect, level, stats.Select(pair => (pair.Key, pair.Value)).ToArray()) is not { } skill)
+            return null;
+
+        uint id = await CreateDaemon(player, state, row, cell, blocking: false, skill: skill);
+        return id == 0 ? null : new(id, cell, now + catalog.CastTimeMs(effect) / 1000.0, count,
+            rotation * Math.Tau / 100, duration / 1000.0, new Dictionary<uint, int> { [Stat.BaseColdDamageTakenPerMinute] = damage });
+    }
+
+    async Task StepColdBeam(Player player, Altar altar, ColdBeam beam, double now)
+    {
+        foreach (var target in InstanceClients(player))
+        {
+            if (target.PlayerLife <= 0 || target.Immune || InGracePeriod(target)
+                || now < beam.NextDebuffAt.GetValueOrDefault(target.Id)) continue;
+            var at = target.Walk.Position(AreaTime(target));
+            if (Distance(at, altar.Cell) > RitualTables.RadiusCells || !beam.Touches(at, now)) continue;
+            await AddPlayerDebuff(target, DeathlyChillBuffRow, beam.Id, beam.Damage, beam.DebuffSeconds);
+            beam.NextDebuffAt[target.Id] = now + beam.DebuffSeconds / 2;
+        }
+    }
+
     async Task PulseDaemonHazard(Player player, State state, Altar altar, Run run)
     {
         string id = altar.Rune.Id;
@@ -1779,7 +1843,8 @@ public sealed class RitualEncounter
         run.NextWispMoveAt = AreaTime(player) + WispFirstMoveDelaySeconds;
     }
 
-    async Task<uint> CreateDaemon(Player player, State state, int row, (int X, int Y) cell, bool blocking = true)
+    async Task<uint> CreateDaemon(Player player, State state, int row, (int X, int Y) cell, bool blocking = true,
+        GrantedSkill? skill = null)
     {
         var all = Monsters.All;
         if (row < 0 || row >= all.Count || all[row] is not { Supported: true } variety || !InMap(player.Layout, cell)) return 0;
@@ -1810,13 +1875,22 @@ public sealed class RitualEncounter
         }
         uint id = player.TakeObjectId();
         state.Mine.Add(id);
-        var blob = new MonsterObject(cell.X, cell.Y, 1, variety.ComponentsOrBase, StateMachine: variety.StateMachine)
+        var blob = new MonsterObject(cell.X, cell.Y, 1, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
+            Skills: skill is null ? null : [skill])
         {
             Blocking = blocking,
         }.Blob();
-        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level)), blob),
-            $"0x2bb Ritual daemon 0x{id:x} {variety.Id.Split('/')[^1]}", wake: true, awaitBirth: false);
-        return id;
+        bool created = await SendWorldCreate(player, id,
+            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level)), blob),
+            $"0x2bb Ritual daemon 0x{id:x} {variety.Id.Split('/')[^1]}", wake: true, awaitBirth: false,
+            afterCreation: skill is null ? null : () =>
+            [
+                InstanceProtocol.ActionStarted(id, cell.X, cell.Y, cell.X + 1, cell.Y, skill.Id,
+                    player.NextActionSequence(), player.MonsterOrderFlags)
+            ]);
+        if (created) return id;
+        state.Mine.Remove(id);
+        return 0;
     }
 
     static bool Alive(Player player, uint id) =>
