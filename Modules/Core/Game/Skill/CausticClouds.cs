@@ -334,9 +334,9 @@ public static partial class Game
             placed.OilSlow = oilSlow;
         }
 
-        internal static int TarGroundSlow(GameArea area, SpawnedMonster monster, double now)
+        internal static (int Tar, int Oil) GroundSlow(GameArea area, SpawnedMonster monster, double now)
         {
-            if (!monster.Hostile || !DamageGroundsByArea.TryGetValue(area, out var state)) return 0;
+            if (!monster.Hostile || !DamageGroundsByArea.TryGetValue(area, out var state)) return (0, 0);
             long at = ProjectileRuntime.Time(now);
             var point = Vector(monster.Walk.Position(now));
             int slow = 0, oil = 0;
@@ -347,7 +347,7 @@ public static partial class Game
                     slow = Math.Max(slow, ground.TarSlow);
                     oil = Math.Max(oil, ground.OilSlow);
                 }
-            return slow + oil;
+            return (slow, oil);
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,

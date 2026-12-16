@@ -137,7 +137,7 @@ public sealed class TotemState
     public void PlaceMercenaryDecoy(Totem totem, int limit, double now)
     {
         var same = _totems.Where(t => ReferenceEquals(t.MercenaryOwner, totem.MercenaryOwner) && t.Alive(now)).ToArray();
-        foreach (var old in same.Take(same.Length - limit + 1)) old.DiedAt = now;
+        foreach (var old in same.Take(Math.Max(0, same.Length - Math.Max(1, limit) + 1))) old.DiedAt = now;
         _totems.Add(totem);
     }
     public void Clear()

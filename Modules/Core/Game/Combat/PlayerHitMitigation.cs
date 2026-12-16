@@ -48,7 +48,7 @@ public static class PlayerHitMitigation
     /// CalcDefence 16de4b82, applyDmgTakenConversion) and its rating is that share of armour; it adds to the elemental
     /// damage reduction under the shared cap; additional physical reduction stays physical. A per-hit armour decision
     /// overrides only this calculation and never writes the permanent pools.</summary>
-    internal static int AfterResistance(CharacterStats.Pools pools, DamageType type, int damage,
+    public static int AfterResistance(CharacterStats.Pools pools, DamageType type, int damage,
         int physicalReduction = 0, int elementalReduction = 0, int? effectiveArmour = null, int? armourPercent = null,
         bool imbalancedGuard = false) =>
         AfterResistance(pools, type, damage, physicalReduction, elementalReduction, effectiveArmour, armourPercent,

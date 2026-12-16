@@ -40,7 +40,7 @@ public static partial class Game
             : SkillArea.Radius(InfernalCryExplosionRadius,
                 key => ActorScale.Add(key, playerStats.GetValueOrDefault(key), own.GetValueOrDefault(key)), spell: false);
         uint source = companion?.ObjectId ?? player.Id;
-        var supported = skillId == 0 ? null : SupportedSkill(player, skillId);
+        var supported = companion is null && skillId != 0 ? SupportedSkill(player, skillId) : null;
         var supports = supported?.Supports ?? [];
         int baseCrit = effect >= 0 ? SkillsFor(player).SpellCritChance(effect, supported?.Level ?? 1) ?? 0 : 0;
         foreach (var (id, enemy) in player.Area.MonstersNear(at, warcryRadius))

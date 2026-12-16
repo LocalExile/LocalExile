@@ -708,6 +708,13 @@ public static partial class Game
                 InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
                     SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30));
             }
+            if (comp.IsPermanent && MinionMayTarget(source)
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
+                && RandomRolls.Chance(m.Effects[Stat.ApplyCoveredInAshToAttackerWhenHitPct], 100, random))
+            {
+                source.CoveredInAshUntil = Math.Max(source.CoveredInAshUntil, now + HitDebuffSeconds / source.RecipientDebuffRate);
+                source.PresentationChanged?.Invoke();
+            }
         }
         if (blocked)
         {
@@ -785,13 +792,6 @@ public static partial class Game
                 return false;
             }
         }
-        if (comp.IsPermanent && !attack.Secondary && MinionMayTarget(source)
-            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
-            && RandomRolls.Chance(m.Effects[Stat.ApplyCoveredInAshToAttackerWhenHitPct], 100, random))
-        {
-            source.CoveredInAshUntil = Math.Max(source.CoveredInAshUntil, now + HitDebuffSeconds / source.RecipientDebuffRate);
-            source.PresentationChanged?.Invoke();
-        }
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random,
                 extraRolls: 0, extraRollType: DamageType.Lightning,
                 typeExtraRolls: m.Effects[Stat.EnemiesExtraDamageRollsWithLightningDamage]),
@@ -855,8 +855,6 @@ public static partial class Game
             value = (int)Math.Clamp(Math.Round(value * linkDef.DamageTakenFactor * taken
                 * suppressionFactor * fortificationFactor * finalFactor * PlayerDamageTaken.TypedFinalFactor(type, Get)
                 * (blocked ? PlayerDamageTaken.BlockedPct(type, Get) / 100d : 1)), 0, int.MaxValue);
-            if (type == DamageType.Physical && comp.PhysicalAegis.Exists)
-                value = comp.PhysicalAegis.Absorb(value, now);
             if (value > 0 && DamageTypes.IsElemental(type) && m.Effects[Stat.BaseElementalDamageHeals] != 0)
             {
                 uint lifeCeiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
@@ -874,9 +872,20 @@ public static partial class Game
         int nonChaosDamage = (int)Math.Clamp(Math.Round(nonChaosTotal), 0, int.MaxValue);
         int chaosDamage = (int)Math.Clamp(Math.Round(chaosTotal), 0, int.MaxValue);
         int finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
-        // Preserve the typed hit before Ward and resource routing divide it into separate payments.
+        // Preserve the typed hit before Aegis, Ward and resource routing divide it into separate payments.
         if (finalDamage > 0 && CompanionDefences.TryGetValue(comp, out var connected))
             connected.Recovery.Recoup(m, connected.Shield, mitigated, now, suppressed, critical, source.Hostile);
+        if (comp.PhysicalAegis.Exists && mitigated[DamageType.Physical].Min > 0)
+        {
+            int physMitigated = (int)Math.Clamp(Math.Round(mitigated[DamageType.Physical].Min), 0, int.MaxValue);
+            int absorbedAegis = physMitigated - comp.PhysicalAegis.Absorb(physMitigated, now);
+            if (absorbedAegis > 0)
+            {
+                nonChaosDamage = Math.Max(0, nonChaosDamage - absorbedAegis);
+                nonChaosTotal = Math.Max(0, nonChaosTotal - absorbedAegis);
+                finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
+            }
+        }
         int absorbedWard = finalDamage - comp.Ward.Damage(finalDamage, now, stat => m.Effects[stat]);
         int wardNonChaos = Math.Min(nonChaosDamage, absorbedWard);
         nonChaosDamage -= wardNonChaos;

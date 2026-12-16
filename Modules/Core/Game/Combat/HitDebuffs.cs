@@ -867,8 +867,11 @@ public static partial class Game
     {
         if (slow <= 0 || seconds <= 0 || monster.Effects[Stat.YouCannotBeHindered] != 0
             || monster.Effects[Stat.ImmuneToHinder] != 0) return;
-        monster.AbyssalHinderedUntil = now + seconds / monster.RecipientDebuffRate;
-        monster.AbyssalHinderPct = slow;
+        double until = now + seconds / monster.RecipientDebuffRate;
+        if (monster.AbyssalHinderedUntil > now && monster.AbyssalHinderPct > slow && monster.AbyssalHinderedUntil >= until) return;
+        monster.AbyssalHinderPct = monster.AbyssalHinderedUntil > now && monster.AbyssalHinderedUntil > until
+            ? Math.Max(monster.AbyssalHinderPct, slow) : slow;
+        monster.AbyssalHinderedUntil = Math.Max(monster.AbyssalHinderedUntil, until);
         monster.PresentationChanged?.Invoke();
     }
 

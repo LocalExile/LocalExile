@@ -302,7 +302,7 @@ public static partial class Game
         {
             onAttackHit?.Invoke(mitigated, damage);
             if (source.IsAlliedCompanion)
-                EnemyFortifyOnHitLocked(player, sourceId, source, attack, rolled, target.MaxLife, target.Rarity, now);
+                EnemyFortifyOnHitLocked(player, sourceId, source, attack, rolled, AilmentThresholdOf(target), target.Rarity, now);
             if (powerChargeOnRareHit > 0 && hit.Life > 0 && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                 && RandomRolls.Chance(powerChargeOnRareHit, 100, random))
                 GrantMonsterChargeLocked(player.Area, sourceId, source, ChargeType.Power, now, count: 1, allowFriendly: true);

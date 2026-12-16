@@ -7,17 +7,22 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public static Task CreateMercenaryDecoyTotem(Player player, uint sourceId, SpawnedMonster source, int effect,
-        int varietyRow, (int X, int Y) at, int limit)
+        int varietyRow, (int X, int Y) at, int limit, IReadOnlyDictionary<uint, int>? supportStats = null)
     {
         var catalog = SkillsFor(player);
         var (skillLevel, native, _, _) = GolemData.Skill(catalog, effect, source.Level);
+        int Get(uint stat) => ActorScale.Saturate((long)native.GetValueOrDefault(stat)
+            + source.Effects[stat] + (supportStats?.GetValueOrDefault(stat) ?? 0));
         int radius = native.GetValueOrDefault(Stat.BaseTotemRange);
-        double duration = native.GetValueOrDefault(Stat.BaseTotemDuration) / 1000d;
+        double duration = native.GetValueOrDefault(Stat.BaseTotemDuration) / 1000d
+            * TotemDurationFactor(Get(Stat.TotemDurationPlusPct));
         double cast = Math.Max(0.1, catalog.CastTimeMs(effect) / 1000d);
         if (radius <= 0 || duration <= 0 || Monsters.Find(varietyRow.ToString()) is not { } variety)
             return Task.CompletedTask;
         byte level = source.Level;
-        uint life = (uint)Math.Max(1, Monsters.BaseLife(variety, level) ?? 1);
+        int baseLife = Monsters.BaseLife(variety, level) ?? 1;
+        double moreLife = Math.Max(0, 1 + Get(Stat.TotemLifePlusPctFinal) / 100d);
+        uint life = (uint)Math.Clamp(baseLife * Math.Max(0, 100d + Get(Stat.TotemLifePlusPct)) / 100d * moreLife, 1, int.MaxValue);
         int size = Math.Clamp(variety.ObjectSize - 1, 0, 127);
         var skills = new Dictionary<uint, int>(native)
         {
@@ -516,8 +521,10 @@ public static partial class Game
             if (type == DamageType.Physical)
             {
                 int physHit = (int)Math.Clamp(Math.Round(range.Average), 0, int.MaxValue);
-                int inherited = ActorScale.Saturate((long)player.Pools.ArmourAt(player.Walk.Moving(now))
-                    * Math.Max(0, PlayerStat(player, Stat.TotemsGainPctOfPlayersArmour)) / 100);
+                int inherited = totem.MercenaryOwner is null
+                    ? ActorScale.Saturate((long)player.Pools.ArmourAt(player.Walk.Moving(now))
+                        * Math.Max(0, PlayerStat(player, Stat.TotemsGainPctOfPlayersArmour)) / 100)
+                    : 0;
                 int armour = ActorScale.Saturate((long)defences.Armour + inherited);
                 int armourPdr = armour > 0 && physHit > 0
                     ? DamageModel.ArmourReduction(armour, physHit) : 0;
@@ -572,7 +579,7 @@ public static partial class Game
             && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
             StunDecoyTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
         if (totem.MercenaryOwner is null) RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
-        if (attacker.Hostile) OnUniqueHitTotemHitLocked(player, totem, PlayerStatValues(player), clock);
+        if (attacker.Hostile && totem.MercenaryOwner is null) OnUniqueHitTotemHitLocked(player, totem, PlayerStatValues(player), clock);
         if (attacker.Hostile && totem.Life > 0 && FlamewoodTotems.TryGetValue(totem, out var flamewood))
         {
             if (attackerId == 0)
@@ -596,7 +603,7 @@ public static partial class Game
             Guaranteed = attacker.Effects[Stat.AlwaysStun] != 0,
         };
         double chance = HitReaction.EffectiveChance(stun, totem.MaxLife, hadEnergyShield);
-        if (chance <= 0 || PlayerStat(player, Stat.TotemsCannotBeStunned) != 0
+        if (chance <= 0 || (totem.MercenaryOwner is null && PlayerStat(player, Stat.TotemsCannotBeStunned) != 0)
             || chance < 100 && random.NextDouble() * 100 >= chance) return;
         double seconds = .35 * Math.Max(0, 1 + stun.DurationPct / 100d) * (stun.Melee ? 1.5 : 1);
         if (seconds <= 0) return;

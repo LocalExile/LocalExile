@@ -740,9 +740,9 @@ public static partial class Game
     public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now) => MaimedMovementFactor(m, now, 0);
 
     static int MonsterLifeMovementPct(SpawnedMonster m) =>
-        MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife]
-        : m.IsAlliedCompanion && m.Life > 0 && m.Life >= m.MaxLife ? m.Effects[Stat.MovementVelocityPlusPctWhenOnFullLife]
-        : 0;
+        ActorScale.Saturate(
+            (MonsterOnLowLife(m) ? (long)m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] : 0)
+            + (m.IsAlliedCompanion && m.Life > 0 && m.Life >= m.MaxLife ? m.Effects[Stat.MovementVelocityPlusPctWhenOnFullLife] : 0));
 
     static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder, int tarSlow = 0, int extraMovementPct = 0)
     {
@@ -1603,7 +1603,8 @@ public static partial class Game
         StepExtinguishedBuffLocked(player.Area, id, m, now);
         int groundHinder = MonsterGroundHinder(player.Area, m, now);
         StepGroundHinderModifiersLocked(player.Area, m, now, groundHinder > 0);
-        int tarSlow = Math.Max(BlockTarSlowPct(player.Area, m, now), ProjectileSession.TarGroundSlow(player.Area, m, now));
+        var (groundTar, groundOil) = ProjectileSession.GroundSlow(player.Area, m, now);
+        int tarSlow = Math.Max(BlockTarSlowPct(player.Area, m, now), groundTar) + groundOil;
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lifeMovement = MonsterLifeMovementPct(m) != 0;
         bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct

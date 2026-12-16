@@ -820,7 +820,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Hindered by a spell hit until when, shown with the client's hinder buff (ReminderTextHinder: 4 seconds);
     // hindered enemies have 30% reduced movement speed (Game.HinderSeconds and the walk factor).
     public double HinderedUntil = double.NegativeInfinity, HinderShownUntil;
-    public double AbyssalHinderedUntil;
+    public double AbyssalHinderedUntil = double.NegativeInfinity;
     public int AbyssalHinderPct;
     public double TotemHinderedUntil = double.NegativeInfinity;
     public List<(double Until, int Pct)>? WitherHinders;

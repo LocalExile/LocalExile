@@ -7,8 +7,14 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, FortificationSession> MinionFortification = new();
     static readonly RuleTable<SpawnedMonster, FortificationSession> EnemyFortification = new();
 
-    static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
+    public static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
         EnemyFortification.TryGetValue(monster, out var state) ? state.Read(now).HitDamageFactor : 1;
+
+    public static double CompanionFortificationHitFactorLocked(Player player, SpawnedMonster monster, double now)
+    {
+        int shared = MinionAllyFortificationLocked(player, null, monster.Walk.Position(now), now).ChampionFortification;
+        return Math.Min(EnemyFortificationHitFactor(monster, now), Math.Max(0, 1 - shared / 100d));
+    }
 
     static void EnemyFortifyOnHitLocked(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         DamagePacket damage, uint targetMaximumLife, MonsterRarity targetRarity, double now)
@@ -18,7 +24,7 @@ public static partial class Game
         int duration = monster.IsAlliedCompanion && attack.Effect is int effect
             ? NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
                 FortificationSession.DirectMeleeHitDurationMilliseconds) : 0;
-        if (chance <= 0 && duration <= 0) return;
+        if (chance <= 0 && duration <= 0 && monster.Effects[FortificationSession.OnMeleeHit] == 0) return;
         var state = EnemyFortification.GetOrCreateValue(monster);
         int Get(uint key) => key switch
         {
