@@ -251,6 +251,8 @@ public static partial class Game
         }
         else
             rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
+        var flame = source.IsAlliedCompanion && !attack.Spell && !attack.Secondary
+            ? AddHallowingFlameDamageLocked(player, target, ref rolled, now, isMinion: true) : null;
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(effects));
         DamagePacket mitigated;
         int damage;
@@ -314,6 +316,7 @@ public static partial class Game
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
+        if (flame is not null) ConsumeHallowingFlameLocked(player, target, flame, now);
         if (damage > 0) onDamage?.Invoke(mitigated, damage, critical);
         if (player.Companion?.EntityId == sourceId)
         {

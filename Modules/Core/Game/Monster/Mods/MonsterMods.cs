@@ -756,11 +756,11 @@ public static partial class Game
         long swordReduce = MasteryMechanics.SwordReduceEnemyBlockPct(
             skill, attacker, weaponClass ?? weapon?.ItemClass, weaponLocal ?? weapon?.LocalSources, spell);
         long globalReduce = spell ? 0 : Math.Max(0L, (long)Skill(skill, Stat.GlobalReduceEnemyBlockPct)
-            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0)
-            + swordReduce);
-        long chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
+            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0));
+        double chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
-        if (chance <= 0 || random.Next(100) >= chance) return false;
+        chance *= Math.Max(0, 100 - swordReduce) / 100d;
+        if (chance <= 0 || (swordReduce == 0 ? random.Next(100) : random.NextDouble() * 100) >= chance) return false;
         if (Skill(skill, Stat.ApplyOverpoweredOnEnemyBlockReducedBlockAndSpellBlockPct) is var overpowered and > 0
             && Skill(skill, Stat.SupportOverpoweredBaseDurationMs) is var duration and > 0)
         {
@@ -847,7 +847,7 @@ public static partial class Game
             long bonus = LifeBonus(target);
             if (target.MaxLife > 0 && target.Life >= target.MaxLife) bonus += FullLife;
             if (target.Rarity == MonsterRarity.Unique) bonus += Unique;
-            if (target.TauntedUntil > at || target.DecoyTaunt is { } decoy && decoy.Until > at) bonus += Taunted;
+            if (Taunted != 0 && Game.IsTauntedForHit(target, at)) bonus += Taunted;
             if (target.FlinchUntil > at) bonus += Stunned;
             if (Burning != 0 && BurningAt(target, at, source)) bonus += Burning;
             if (Bleeding != 0 && target.Bleeds.IgnitedAt(at)) bonus += Bleeding;

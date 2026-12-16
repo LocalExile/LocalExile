@@ -4,24 +4,24 @@ public static partial class Game
 {
     // EnduranceChargeSlam (0xba29): the main fissure has four branch slots and one at its end.
     // A detached branch has its own action detail, dimensions, travel time and chance to divide again.
-    internal static class TectonicFissures
+    public static class TectonicFissures
     {
         internal const ushort Action = 0xba29;
         const double MainSeconds = .4;
         const double BranchSeconds = .5;
         const float Behind = 3;
 
-        internal readonly record struct Path(Vector2 Origin, Vector2 Direction, float Length, float SectionLength,
+        public readonly record struct Path(Vector2 Origin, Vector2 Direction, float Length, float SectionLength,
             int ScanWidth, double Starts, double Seconds, int Level, uint Detail)
         {
             internal Vector2 End => Origin + Length * Direction;
-            internal double Ends => Starts + Seconds;
+            public double Ends => Starts + Seconds;
             internal float FirstDistance => Level == 0 ? -Behind : 0;
-            internal float DistanceAt(double time) => FirstDistance + (Length - FirstDistance)
+            public float DistanceAt(double time) => FirstDistance + (Length - FirstDistance)
                 * (float)Math.Clamp((time - Starts) / Seconds, 0, 1);
         }
 
-        internal static List<Path> Plan((int X, int Y) from, (int X, int Y) aim, ushort sequence, uint owner,
+        public static List<Path> Plan((int X, int Y) from, (int X, int Y) aim, ushort sequence, uint owner,
             uint repeatsLeft, int chance, bool extraBranchLevel, Func<int, float> size)
         {
             var origin = new Vector2(from.X + 1, from.Y + 1);

@@ -119,11 +119,11 @@ The linked group catalogues track subsequent additions.
 | **Replica Reckless Defence** | 3 | 2 | 67% | 1 unread (freeze/shock/ignite chance) |
 | **Izaro's Turmoil** | 4 | 2 | 50% | 2 panel only (ailment chances) |
 | **Ancestral Vision** | 2 | 1 | 50% | 1 unread (suppression to ailment avoidance) |
-| **Firesong** | 2 | 1 | 50% | 1 unread (ignite duration to all ailments) |
+| **Firesong** | 2 | 2 | 100% | ignite duration on self applies to all elemental ailments |
 | **Poacher's Aim** | 2 | 1 | 50% | 1 unread (pierce) |
 | **Stormshroud** | 2 | 1 | 50% | 1 unread (avoid shock to all ailments) |
 | **Warlord's Reach** | 2 | 1 | 50% | 1 unread (melee range) |
-| **Survival Instincts** | 3 | 1 | 33% | 2 unread (flask charges, the survival limit) |
+| **Survival Instincts** | 3 | 3 | 100% | flask charges and the shared one-Survival-jewel limit |
 | **Soul's Wick** | 6 | 0 | 0% | 6 unread (no spectre model) |
 | **To Dust** | 5 | 0 | 0% | 4 unread, 1 panel only (no skeleton model) |
 | **Apparitions** | 2 | 0 | 0% | 2 unread (no minion model) |
@@ -315,7 +315,7 @@ Each line is one mod of the 42 Global jewels; the effect text is the same as the
 | **Emperor's Wit** | `CriticalStrikeChanceUnique__1` | 30% increased Global Critical Strike Chance | works |
 | **Emperor's Wit** | `ActorSizeUnique__1` | 3% increased Character Size | works |
 | **Firesong** | `FireResistUnique__31` | +(10-15)% to Fire Resistance | works |
-| **Firesong** | `SelfIgniteDurationAllElementalAilmentsUnique__1` | Modifiers to Ignite Duration on you apply to all Elemental Ailments | not read |
+| **Firesong** | `SelfIgniteDurationAllElementalAilmentsUnique__1` | Modifiers to Ignite Duration on you apply to all Elemental Ailments | works |
 | **Fragility** | `ReducedMaximumEnduranceChargeUniqueCorruptedJewel17` | -1 to Maximum Endurance Charges | works |
 | **From Dust** | `SummonSkeletonsNumberOfSkeletonsToSummonUnique__1` | Summon 2 additional Skeletons with Summon Skeletons | not read |
 | **From Dust** | `SummonSkeletonsCooldownTimeUnique__1` | Summon 4 additional Skeletons with Summon Skeletons | not read |
@@ -356,9 +356,9 @@ Each line is one mod of the 42 Global jewels; the effect text is the same as the
 | **Soul's Wick** | `SpectreHaveBaseDurationUnique__1` | Raised Spectres have a Base Duration of 20 seconds | not read |
 | **Stormshroud** | `LightningResistUnique__28` | +(10-15)% to Lightning Resistance | works |
 | **Stormshroud** | `ShockAvoidanceAllElementalAilmentsUnique__1` | Modifiers to Chance to Avoid being Shocked apply to all Elemental Ailments | not read |
-| **Survival Instincts** | `FlaskChargesUniqueJewel___8` | +20 to Dexterity | not read |
-| **Survival Instincts** | `FlaskDurationUniqueJewel_____8` | +6% to all Elemental Resistances | works |
-| **Survival Instincts** | `ItemLimitUniqueJewel9` | 20% reduced Flask Charges gained | not read |
+| **Survival Instincts** | `FlaskChargesUniqueJewel___8` | 20% reduced Flask Charges gained | works |
+| **Survival Instincts** | `FlaskDurationUniqueJewel_____8` | 50% increased Flask Effect Duration | works |
+| **Survival Instincts** | `ItemLimitUniqueJewel9` | Survival (shared one-jewel limit) | works |
 | **To Dust** | `SkeletonDurationUniqueJewel1_` | (10-20)% reduced Skeleton Duration | not read |
 | **To Dust** | `MinionDamageUniqueJewel1` | Minions deal (8-12)% increased Damage | works |
 | **To Dust** | `MaximumMinionCountUniqueJewel1` | 2% increased Skeleton Attack Speed | not read |
@@ -390,8 +390,8 @@ Their unconditional stats would work, but the condition is not modelled. **No mo
 | **Grand Spectrum** | Viridian Jewel | - | 12% chance to Avoid Elemental Ailments per Grand Spectrum<br>5% increased Elemental Damage per Grand Spectrum<br>4% increased Elemental Damage per Grand Spectrum<br>12% increased Elemental Damage per Grand Spectrum<br>15% increased Elemental Damage per Grand Spectrum<br>+1 to Minimum Frenzy Charges per Grand Spectrum | One variant per jewel; scales with all socketed Grand Spectra, limited to three |
 | **Hidden Potential** | Viridian Jewel | - | (20-25)% increased Damage for each Magic Item Equipped | Conditional; variants; limited to 1 |
 | **Hotheaded** | Viridian Jewel | - | (10-15)% increased Movement Speed while Ignited<br>(10-20)% increased Movement Speed while Ignited<br>(10-20)% increased Attack Speed while Ignited<br>(10-20)% increased Cast Speed while Ignited | Conditional; variants; limited to 1 |
-| **Hungry Abyss** | Viridian Jewel | - | With 5 Corrupted Items Equipped: Life Leech recovers based on your Chaos Damage instead | Conditional; limited to 1 |
-| **Lord of Steel** | Viridian Jewel | - | Impale Damage dealt to Enemies Impaled by you Overwhelms 10% Physical Damage Reduction<br>10% chance to Impale Enemies on Hit with Attacks<br>5% increased Impale Effect<br>Call of Steel deals Reflected Damage with (40-50)% increased Area of Effect<br>Call of Steel has (80-100)% increased Use Speed<br>Call of Steel causes (40-50)% increased Reflected Damage<br>Call of Steel causes (20-25)% increased Reflected Damage | Conditional; variants; limited to 1 |
+| **Hungry Abyss** | Viridian Jewel | - | With 5 Corrupted Items Equipped: Life Leech recovers based on your Chaos Damage instead | Implemented: with 5 corrupted items equipped, life leech uses the hit's Chaos damage; limited to 1 |
+| **Lord of Steel** | Viridian Jewel | - | Impale Damage dealt to Enemies Impaled by you Overwhelms 10% Physical Damage Reduction<br>10% chance to Impale Enemies on Hit with Attacks<br>5% increased Impale Effect<br>Call of Steel deals Reflected Damage with (40-50)% increased Area of Effect<br>Call of Steel has (80-100)% increased Use Speed<br>Call of Steel causes (40-50)% increased Reflected Damage<br>Call of Steel causes (20-25)% increased Reflected Damage | Implemented: three retail variants (Impale Chance, Impale Effect, Overwhelm); limited to 1 |
 | **Malicious Intent** | Cobalt Jewel | - | 5% chance to Gain Unholy Might for 4 seconds on Melee Kill | Conditional |
 | **Mantra of Flames** | Crimson Jewel | - | Adds (3-5) to (8-12) Fire Attack Damage per Buff on you<br>Adds (2-3) to (5-8) Fire Spell Damage per Buff on you | Conditional; limited to 1 |
 | **Nadir Mode** | Cobalt Jewel | - | Item Level: 82<br>(20-25)% increased Spell Damage<br>Spells have 30% increased Critical Strike Chance per Intensity<br>Spells have (30-50)% increased Critical Strike Chance per Intensity<br>Spells which have gained Intensity Recently lose 1 Intensity every 0.5 Seconds | Conditional; variants; limited to 1 |
@@ -404,7 +404,7 @@ Their unconditional stats would work, but the condition is not modelled. **No mo
 | **Replica Fragile Bloom** | Crimson Jewel | - | Maximum 5 Fragile Regrowth<br>0.7% of Life Regenerated per second per Fragile Regrowth<br>Gain up to maximum Fragile Regrowth when Hit<br>Lose 1 Fragile Regrowth each second | Conditional; limited to 1 |
 | **Replica Hotheaded** | Viridian Jewel | - | (10-20)% increased Attack Speed while Chilled<br>(10-20)% increased Cast Speed while Chilled<br>(10-20)% increased Movement Speed while Chilled | Conditional; limited to 1 |
 | **Replica Primordial Might** | Crimson Jewel | - | -1 to maximum number of Summoned Golems<br>(25-30)% increased Damage if you Summoned a Golem in the past 8 seconds<br>Golems Summoned in the past 8 seconds deal (100-125)% increased Damage<br>Golems have (18-22)% increased Maximum Life<br>Primordial<br>Summoned Golems are Aggressive | Conditional |
-| **Replica Pure Talent** | Viridian Jewel | - | While your Passive Skill Tree connects to a class' starting location, you gain:<br>Marauder: 1% of Life Regenerated per second<br>Duelist: +2 to Melee Strike Range<br>Ranger: 20% increased Flask Charges gained<br>Shadow: 12% increased Attack and Cast Speed<br>Witch: 20% increased Skill Effect Duration<br>Templar: +4% Chance to Block Attack and Spell Damage<br>Scion: 30% increased Damage | Conditional; limited to 1 |
+| **Replica Pure Talent** | Viridian Jewel | - | While your Passive Skill Tree connects to a class' starting location, you gain:<br>Marauder: 1% of Life Regenerated per second<br>Duelist: +2 to Melee Strike Range<br>Ranger: 20% increased Flask Charges gained<br>Shadow: 12% increased Attack and Cast Speed<br>Witch: 20% increased Skill Effect Duration<br>Templar: +4% Chance to Block Attack and Spell Damage<br>Scion: 30% increased Damage | Implemented: seven class-start rewards; limited to 1 |
 | **Replica Unstable Payload** | Cobalt Jewel | - | Recover (20-30) Life when your Trap is triggered by an Enemy | Conditional |
 | **Sacrificial Harvest** | Viridian Jewel | - | (20-30)% chance to gain an additional Vaal Soul on Kill | Conditional; limited to 1 |
 | **Seething Fury** | Viridian Jewel | - | (10-15)% increased Attack Damage while holding a Shield<br>+0.2% to Off Hand Critical Strike Chance per 10 Maximum Energy Shield on Shield<br>+0.15% to Off Hand Critical Strike Chance per 10 Maximum Energy Shield on Shield<br>+4% to Off Hand Critical Strike Multiplier per 10 Maximum Energy Shield on Shield | Conditional; variants; limited to 1; requires level 20 |
@@ -412,7 +412,7 @@ Their unconditional stats would work, but the condition is not modelled. **No mo
 | **Split Personality** | Crimson Jewel | - | Has Alt Variant: true<br>This Jewel's Socket has 25% increased effect per Allocated Passive Skill between<br>it and your Class' starting location<br>+5 to Strength<br>+5 to Dexterity<br>+5 to Intelligence<br>+40 to Accuracy Rating<br>+40 to Armour<br>+40 to Evasion Rating<br>+5 to maximum Energy Shield<br>+5 to maximum Life<br>+5 to maximum Mana | Done; allocated paths through ordinary and nested cluster sockets; variants; limited to 2 |
 | **Survival Secrets** | Cobalt Jewel | - | Regenerate 3 Mana per second<br>10% increased Elemental Damage<br>Flasks applied to you have 20% reduced Effect<br>Flasks gain 3 Charges every 3 seconds while they are inactive<br>Survival | Conditional; variants; limited to 1 Survival |
 | **Survival Skills** | Crimson Jewel | - | 10% increased Global Physical Damage<br>+50 to Armour<br>Flasks gain 2 Charges when you hit a Non-Unique Enemy, no more than once per second<br>80% less Flask Charges gained from Kills<br>Survival | Conditional; variants; limited to 1 Survival |
-| **The Anima Stone** | Prismatic Jewel | - | +1 to maximum number of Summoned Golems<br>+1 to maximum number of Summoned Golems if you have 3 Primordial Items Socketed or Equipped | Conditional; variants; limited to 1 |
+| **The Anima Stone** | Prismatic Jewel | - | +1 to maximum number of Summoned Golems<br>+1 to maximum number of Summoned Golems if you have 3 Primordial Items Socketed or Equipped | Implemented: unconditional and 3-Primordial golem limits; variants; limited to 1 |
 | **The Golden Rule** | Viridian Jewel | - | (30-40)% increased Armour while Bleeding<br>Bleeding you inflict is Reflected to you<br>+1% to Chaos Resistance per Poison on you<br>Poison you inflict is Reflected to you if you have fewer than 100 Poisons on you | Conditional; variants |
 | **Witchbane** | Cobalt Jewel | - | +(5-15) to Intelligence<br>When you Kill an Enemy Cursed with a Non-Aura Hex, become Immune to<br>Curses for remaining Hex Duration | Conditional |
 
@@ -494,7 +494,7 @@ which effects still need client checks.
 | **Transcendent Mind** | Cobalt Jewel | Medium | -1 Intelligence per 1 Intelligence on Allocated Passives in Radius<br>Regenerate 0.4% of Energy Shield per Second for<br>every 10 Intelligence on Allocated Passives in Radius<br>+100 to Accuracy Rating per 10 Intelligence on Unallocated Passives in Radius<br>+125 to Accuracy Rating per 10 Intelligence on Unallocated Passives in Radius<br>+3% to Damage over Time Multiplier per 10 Intelligence on Unallocated Passives in Radius<br>3% increased Mana Recovery Rate per 10 Intelligence on Allocated Passives in Radius<br>2% reduced Mana Recovery Rate per 10 Intelligence on Unallocated Passives in Radius | Radius; per-node scaling pilot (partial) |
 | **Transcendent Spirit** | Viridian Jewel | Medium | -1 Dexterity per 1 Dexterity on Allocated Passives in Radius<br>2% increased Movement Speed per 10 Dexterity on Allocated Passives in Radius<br>3% increased Movement Speed per 10 Dexterity on Allocated Passives in Radius<br>+15 to Maximum Mana per 10 Dexterity on Unallocated Passives in Radius<br>+125 to Accuracy Rating per 10 Dexterity on Unallocated Passives in Radius<br>2% reduced Movement Speed per 10 Dexterity on Unallocated Passives in Radius | Radius; per-node scaling pilot |
 | **Unending Hunger** | Cobalt Jewel | Medium | Minions have (5-8)% increased Area of Effect<br>Minions have (6-8)% increased Area of Effect<br>With at least 40 Intelligence in Radius, Raised Spectres have a 50% chance to gain Soul Eater for 20 seconds on Kill | Radius; variants; limited to 2 |
-| **Unnatural Instinct** | Viridian Jewel | Small | Allocated Small Passive Skills in Radius grant nothing<br>Grants all bonuses of Unallocated Small Passive Skills in Radius | Radius; small swap pilot; limited to 1 |
+| **Unnatural Instinct** | Viridian Jewel | Small | Allocated Small Passive Skills in Radius grant nothing<br>Grants all bonuses of Unallocated Small Passive Skills in Radius | Radius; small swap with unallocated-node transforms; limited to 1 |
 | **Violent Dead** | Cobalt Jewel | Medium | Minions deal (10-15)% increased Damage<br>With at least 40 Intelligence in Radius, Raised<br>Zombies' Slam Attack has 100% increased Cooldown Recovery Rate<br>With at least 40 Intelligence in Radius, Raised Zombies' Slam<br>Attack deals 30% increased Damage | Radius; limited to 2 |
 | **Volley Fire** | Viridian Jewel | Medium | (6-10)% increased Projectile Damage<br>(7-10)% increased Projectile Damage<br>With at least 40 Dexterity in Radius, Barrage fires an additional 2 projectiles simultaneously on the first and final attacks<br>With at least 40 Dexterity in Radius, Barrage fires an additional 6 projectiles simultaneously on the first and final attacks | Radius; variants; limited to 1 |
 | **Warrior's Tale** | Crimson Jewel | Medium | 100% increased effect of Tattoos in Radius | Doubles supported tattoo stats in radius |

@@ -35,7 +35,8 @@ public static partial class MapEssences
         foreach (var player in PlayersNear(conn, at, radius).ToArray())
         {
             if (player.Immune || InGracePeriod(player)) continue;
-            int amount = (int)Math.Clamp(damage.Roll(Random.Shared).MinTotal, 0, int.MaxValue);
+            int extraRolls = BoneFeederHitUnlucky(monster, AreaTime(player)) ? -1 : 0;
+            int amount = (int)Math.Clamp(damage.Roll(Random.Shared, extraRolls).MinTotal, 0, int.MaxValue);
             if (amount > 0 && TrySyntheticEnemyHit(player, DamageType.Cold, amount, block: true, spell: true, suppress: true,
                 out _, monster))
             {

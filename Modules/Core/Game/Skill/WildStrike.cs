@@ -21,19 +21,18 @@ public static partial class Game
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         uint primary = LightningStrikeTarget(player, from, aim, targetId, now);
-        if (primary == 0 || !player.Area.Monsters.TryGetValue(primary, out var monster)) return null;
+        player.Area.Monsters.TryGetValue(primary, out var monster);
         var source = SupportedSkill(player, skillId);
         var playerStats = CharacterPlayerStats(player);
         var element = selectElement();
         if (element is null) return null;
 
-        var at = monster.Walk.Position(now);
-        var excluded = session.ActorKey(primary, monster);
+        var at = monster?.Walk.Position(now) ?? aim;
         var contacts = new List<(ProjectileActorKey Actor, (int X, int Y) At)>();
         double more = MeleeRepeatDamageMore(player, skillId, repeat);
         var contact = AreaSkillHitForUse(ruthless, player, skillId, gem, from, at,
             immediate: true, sequence: sequence, criticalRoll: critical, targetId: primary,
-            radiusOverride: WeaponFor(player).Range + monster.StopRange, damageMore: more,
+            radiusOverride: WeaponFor(player).Range + (monster?.StopRange ?? 0), damageMore: more,
             onHit: NoteContact, scheduledSession: session, cryExerted: cryExerted, repeat: repeat,
             targetFilter: (id, _) => id == primary, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
             traumaUse: traumaUse);
@@ -52,8 +51,7 @@ public static partial class Game
 
         void NoteContact(uint id)
         {
-            if (id == primary) contacts.Add((excluded, at));
-            else if (player.Area.Monsters.TryGetValue(id, out var target))
+            if (player.Area.Monsters.TryGetValue(id, out var target))
                 contacts.Add((session.ActorKey(id, target), target.Walk.Position(now)));
         }
     }

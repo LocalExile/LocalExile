@@ -369,7 +369,10 @@ internal sealed class VilentaEncounter : IEncounter
                     if (await CastAction(runner, bossId, boss, VilentaEffects, slashEffect, aim, now, DamageType.Fire, 1.35, 22, "Vilenta", forceSpell: false) is { } slash)
                     {
                         double facing = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
-                        attacks.Add(new(now + 0.85, bossId, boss, slash.Attack, pos, aim, facing, 22, AttackShape.Cone, ComboExplodeArt));
+                        double speed = Formulas.ActionFactor(boss, now);
+                        if (speed <= 0) return;
+                        boss.BusyUntil = now + (boss.BusyUntil - now) / speed;
+                        attacks.Add(new(now + 0.85 / speed, bossId, boss, slash.Attack, pos, aim, facing, 22, AttackShape.Cone, ComboExplodeArt));
                         return;
                     }
                 }

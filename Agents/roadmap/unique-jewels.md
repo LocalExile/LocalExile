@@ -30,10 +30,10 @@ change.
 
 - Remaining source/version gaps need per-item evidence.
   Client name, limit and weight rows are not a playable catalogue.
-- No conditional-stat engine: today every non-local mod is applied unconditionally, so "if you have", "recently",
-  "on kill", per-charge and threshold mods would be wrong.
+- Conditional jewels: the shared stat-condition engine covers the mapped conditions; the remaining unread or partial
+  stat consumers stay listed per row in [unique-jewels.md](../docs/game/unique-jewels.md).
 - Check native threshold tooltips and nearby party grants across socket changes.
-- No timeless-jewel (Legion) seed, alternate tree or keystone substitution.
+- Timeless jewels are implemented (see §5); remaining work is the per-Devotion stat consumers.
 - Abyss jewels belong in abyss sockets on items and are a separate feature (see the items status).
 - Cluster jewels (expansion sockets, proxy passives and notables) are a separate PR.
 
@@ -97,8 +97,11 @@ Full classification, mechanics, radius/ring model and reuse notes:
 - **Wiki gap check (2026-10-29):** of the poewiki names this catalogue lacked, Bound By Destiny, Megalomaniac,
   Sublime Vision, The Balance of Terror and Watcher's Eye now have item generation (their encounter drop rates and
   conditional-stat consumers are partial).
-  Forbidden Flame and Forbidden Flesh roll their notable, including the Uber Eldritch variants; a matching pair grants
-  the notable with its skills.
+  Forbidden Flame and Forbidden Flesh roll their notable, including the Uber Eldritch variants (boss drops use the
+  Uber pool); a matching pair grants the notable with its skills.
+  Unique-jewel limits come from the client's `UniqueJewelLimits` and are enforced on socketing, save normalization and
+  imports; generation uses exact multi-base selection (Grand Spectrum), shared Perandus Pact rolls, two random
+  weapon rows for Might and Influence, Replica Pure Talent's seven class rows and Lord of Steel's three variants.
 - **Generated specials:** Impossible Escape (`/impossible_escape`, 48 keystone variants) is implemented with the
   keystone-radius allocation bypass; Rational Doctrine's `/unique_jewel` source and its stationary consecrated /
   critical-strike profane ground mechanics are implemented (see [status](../status/progression.md)).
@@ -146,8 +149,8 @@ Reference, measurements and live evidence: [timeless-jewels](../docs/game/timele
   one-Historic limit, save/load, the live client check, Militant Faith's two random devotion mods on the item, and the
   `DevotionStats` scaling of those mods by `floor(Devotion / 10)`.
 - Remaining: check Supreme Grandstanding in co-op, unmapped cluster cells and all five legacy revisions live.
-- Per-Devotion consumers are still missing for curse duration, minions, totems, brands, channelled skills, mana cost
-  and shield defences. Future per-node stat overrides are shared with radius unique jewels.
+- Per-Devotion consumers are still missing for curse duration, minions, totems, brands and mana cost. Future per-node
+  stat overrides are shared with radius unique jewels.
 - Next done point: exercise the conqueror keystones in live combat and retain the existing alternate-tree replacement.
 
 ### 6. Abyss jewels and cluster jewels

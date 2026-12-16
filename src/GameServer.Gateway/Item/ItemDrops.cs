@@ -1796,7 +1796,7 @@ public sealed class ItemDrops
                     if (pick < row.WeightOrChance) break;
                     pick -= row.WeightOrChance;
                 }
-                if (chosenPool is not null && MaterializeBossRow(chosenPool, uniqueItemLevel, random) is { } uDrop)
+                if (chosenPool is not null && MaterializeBossRow(chosenPool, uniqueItemLevel, random, isUber) is { } uDrop)
                     result.Add(uDrop);
             }
 
@@ -1823,7 +1823,7 @@ public sealed class ItemDrops
                         if (pick < row.WeightOrChance) break;
                         pick -= row.WeightOrChance;
                     }
-                    if (chosenFrag is not null && MaterializeBossRow(chosenFrag, dropLevel, random) is { } fDrop)
+                    if (chosenFrag is not null && MaterializeBossRow(chosenFrag, dropLevel, random, isUber) is { } fDrop)
                         result.Add(fDrop);
                 }
             }
@@ -1835,7 +1835,7 @@ public sealed class ItemDrops
                 if (row.UberOnly && !isUber) continue;
                 if (row.PoolGroup is not ("independent" or "guaranteed_currency" or "uber_independent")) continue;
                 if (row.WeightOrChance < 1.0 && random.NextDouble() >= row.WeightOrChance) continue;
-                if (MaterializeBossRow(row, uniqueItemLevel, random) is { } extra)
+                if (MaterializeBossRow(row, uniqueItemLevel, random, isUber) is { } extra)
                     result.Add(extra);
             }
         }
@@ -1896,6 +1896,8 @@ public sealed class ItemDrops
         }
         if (uniquePool is { Count: > 0 } && uniques is not null && Pick(uniquePool, random) is { } chosen)
         {
+            if (isUber && ForbiddenJewels.Is(chosen.Name))
+                chosen = chosen with { CreationVariant = "Uber" };
             int bonus = chosen.EncounterItemLevelBonus ?? ItemLevelBonus(MonsterRarity.Unique);
             byte uqLevel = (byte)Math.Clamp(monsterLevel + (long)bonus, 1, 100);
             if (uniques.Create(chosen with { ItemLevel = uqLevel }, random) is { } item
@@ -1905,14 +1907,16 @@ public sealed class ItemDrops
         return result;
     }
 
-    Drop? MaterializeBossRow(GameDataStore.BossPoolRow row, byte itemLevel, Random rng)
+    Drop? MaterializeBossRow(GameDataStore.BossPoolRow row, byte itemLevel, Random rng, bool isUber)
     {
         if (row.ItemKind == "unique")
         {
             // Rolled at the drop's item level (its level-dependent mods and implicits) with natural drop sockets, as
             // the unique pools roll theirs.
-            if (uniques?.Find(row.ItemId) is not { } definition
-                || uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } item
+            if (uniques?.Find(row.ItemId) is not { } definition) return null;
+            if ((isUber || row.UberOnly) && ForbiddenJewels.Is(definition.Name))
+                definition = definition with { CreationVariant = "Uber" };
+            if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } item
                 || catalog.ByHash(item.TypeHash) is not { } type) return null;
             item = UniqueCatalog.WithUniqueSockets(item, type, catalog, rng, naturalDropSockets: true);
             return new Drop(item with { Identified = false }, type);
@@ -1925,7 +1929,11 @@ public sealed class ItemDrops
         return new Drop(ItemCatalog.Create(baseType) with { ItemLevel = itemLevel, StackSize = stack }, baseType);
     }
 
-    public IReadOnlyList<Drop> EncounterJewels(string bossId, int monsterLevel, Random random, DropDataProvider.Snapshot data)
+    public IReadOnlyList<Drop> EncounterJewels(string bossId, int monsterLevel, Random random, DropDataProvider.Snapshot data) =>
+        EncounterJewels(bossId, monsterLevel, random, data, uberForbidden: false);
+
+    public IReadOnlyList<Drop> EncounterJewels(string bossId, int monsterLevel, Random random, DropDataProvider.Snapshot data,
+        bool uberForbidden)
     {
         if (uniques is null || data.Bosses.TryGetValue(bossId, out var boss) && !boss.Enabled) return [];
         var result = new List<Drop>();
@@ -1937,6 +1945,8 @@ public sealed class ItemDrops
                 || random.NextDouble() >= chance) continue;
             int bonus = definition.EncounterItemLevelBonus ?? ItemLevelBonus(MonsterRarity.Unique);
             byte itemLevel = (byte)Math.Clamp(monsterLevel + (long)bonus, 1, 100);
+            if (uberForbidden && ForbiddenJewels.Is(definition.Name))
+                definition = definition with { CreationVariant = "Uber" };
             if (uniques.Create(definition with { ItemLevel = itemLevel }, random) is not { } jewel
                 || catalog.ByHash(jewel.TypeHash) is not { } type) continue;
             result.Add(new(jewel with { Identified = false }, type));

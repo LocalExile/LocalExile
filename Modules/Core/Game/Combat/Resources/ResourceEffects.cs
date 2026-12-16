@@ -559,7 +559,10 @@ public static partial class Game
         while (state.DelayedHitLifeLoss.TryPeek(out uint amount, out double due) && due <= now)
         {
             state.DelayedHitLifeLoss.Dequeue();
-            player.PlayerLife = VaalImmortalCallLife(player, player.PlayerLife - Math.Min(player.PlayerLife, amount), due);
+            uint life = VaalImmortalCallLife(player, player.PlayerLife - Math.Min(player.PlayerLife, amount), due);
+            if (life == 0 && GameEvents.PreventsDeferredDeath(player, due))
+                life = 1;
+            player.PlayerLife = life;
             if (player.PlayerLife > 0) continue;
             state.DelayedHitLifeLoss.Clear();
             player.InvalidateIncomingHits();

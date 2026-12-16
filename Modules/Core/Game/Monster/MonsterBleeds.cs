@@ -305,10 +305,10 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool? ownHit = null,
-        ulong impaleToken = 0, int ignitedBleedChance = 0)
+        ulong impaleToken = 0, int ignitedBleedChance = 0, bool exerted = false)
     {
         if (BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
-            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, ownHit: ownHit, impaleToken: impaleToken,
+            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, exerted, ownHit: ownHit, impaleToken: impaleToken,
             ignitedBleedChance: ignitedBleedChance)
             is { Count: > 0 } packets)
             QueueDotBuff(session, packets, BleedingLog(id, target, critical, now));
