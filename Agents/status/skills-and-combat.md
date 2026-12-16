@@ -230,6 +230,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Hired mercenaries use their own position for unique and pinnacle enemy conditions and their own final attributes
+  for equipment bonuses. Server tests cover range boundaries and attribute thresholds.
+
 - Flask recovery, tincture burn and critical-hit rewards now use the event clock and current charge limits.
   Server checks cover delayed frames, mixed recovery and overlapping effects.
   Client timing and party play still need coverage.
