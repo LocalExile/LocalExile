@@ -3376,6 +3376,7 @@ public static partial class Game
                     Sacrifice = sacrifice,
                     DamageMore = (repeat == 0 ? fistMore : 1) * reoccurrenceScale
                         * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
+                    AilmentMore = reoccurrenceScale,
                     Discharge = discharge, CryExerted = cryExerted,
                     HitAndAilmentMore = (beidat?.More ?? 1) * useDamageMore,
                     SeismicExerted = seismicArea.HasValue, AncestralTargets = ancestralTargets,
