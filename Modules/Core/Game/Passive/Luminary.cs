@@ -438,6 +438,13 @@ public static partial class Game
             + (long)body.Level * effects[Stat.LifeRegenerationRatePerMinutePerLevel];
         long percent = effects[Stat.LifeRegenerationRatePerMinutePct]
             + (long)(maxShield / 500) * effects[Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield];
+        if (effects[Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou] is int perKind and not 0)
+        {
+            int kinds = System.Numerics.BitOperations.PopCount((uint)ElementalHitAilmentsOn(body, now));
+            if (body.Bleeds.BurningAt(now)) kinds++;
+            if (body.Poisons.Stacks(now) > 0) kinds++;
+            percent += (long)kinds * perKind;
+        }
         if (maxShield >= 500) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast500MaximumEnergyShield];
         if (maxShield >= 1000) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1000MaximumEnergyShield];
         if (maxShield >= 1500) flat += effects[Stat.LifeRegenerationPerMinuteIfYouHaveAtLeast1500MaximumEnergyShield];
@@ -471,7 +478,7 @@ public static partial class Game
 
     static long CompanionGlobalDefences(MonsterModEffects effects) =>
         (long)effects[Stat.GlobalDefencesPlusPct] + effects[Stat.CombinedGlobalDefencesPlusPct]
-        + effects[Stat.CombinedArmourAndEvasionRatingPlusPct];
+        + effects[Stat.CombinedArmourAndEvasionRatingPlusPct] + effects[Stat.EvasionAndPhysicalDamageReductionRatingPlusPct];
 
     public static double CompanionArmour(MonsterModEffects effects, bool emptyShield) =>
         CompanionArmour(effects, emptyShield, 0, 0);

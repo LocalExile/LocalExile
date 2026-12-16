@@ -1039,6 +1039,12 @@ public static class MercenaryEquipment
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
+        if (stats.GetValueOrDefault(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int sharedRecovery and not 0)
+        {
+            AddBonus(Stat.LifeRecoveryRatePlusPct, sharedRecovery);
+            AddBonus(Stat.EnergyShieldRecoveryRatePlusPct, sharedRecovery);
+        }
+
         int Maximum(ChargeType type) => MonsterChargeLimit(stats, type);
         int Held(ChargeType type) => Math.Min(Maximum(type), type switch
         {
@@ -1189,6 +1195,14 @@ public static class MercenaryEquipment
                 (long)Math.Floor(Math.Max(0, ActorScale.Saturate((long)DefaultMonsterBaseMana + stats.GetValueOrDefault(Stat.BaseMaximumMana)))
                     * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.MaximumManaPlusPct) / 100.0)),
                 0L, int.MaxValue);
+
+        // Scale from the wearer's final pools, including any keystone overrides.
+        void AddBonus(uint key, long amount)
+        {
+            if (amount != 0) stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + amount);
+        }
+        AddBonus(Stat.BaseEvasionRating, (long)stats.GetValueOrDefault(Stat.EvasionRatingPlusPer10PlayerLife) * (maxLife / 10));
+        AddBonus(Stat.EvasionRatingPlusPct, (long)stats.GetValueOrDefault(Stat.EvasionRatingPlusPctPer500MaximumMana) * (maxMana / 500));
 
         int baseEs = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield);
         int incEs = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct);
