@@ -113,6 +113,8 @@ static partial class QuestobjectsRules
             picked.AddRange(all.Where(o => IsCorruptedGemCraft(o) && !picked.Contains(o)));
         if (tier >= 4 && all.FirstOrDefault(o => o.Script == "exchange_gem_for_exceptional_gem") is { } exceptional)
             picked.Add(exceptional);
+        if (tier >= 4 && all.FirstOrDefault(o => o.Script == "sacrifice_gem_for_treasure_keys") is { } keys)
+            picked.Add(keys);
         return picked;
     }
 
@@ -261,6 +263,13 @@ static partial class QuestobjectsRules
             if (stored > 0)
                 await CommitDivineFontGem(player, session, slotItem,
                     ItemCatalog.Create(lens) with { StackSize = 1, GemExperience = stored }, $"Divine Font Lens ({stored} XP)");
+            return;
+        }
+
+        if (option.Script == "sacrifice_gem_for_treasure_keys")
+        {
+            if (catalog.Find(TreasureKeyType) is { Supported: true } key)
+                await CommitDivineFontGem(player, session, slotItem, ItemCatalog.Create(key), "Divine Font Treasure Key");
             return;
         }
 
