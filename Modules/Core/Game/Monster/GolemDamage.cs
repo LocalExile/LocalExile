@@ -840,6 +840,14 @@ public static partial class Game
                     _ => effects[stat],
                 };
                 var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
+                if (ailments.Count > 0 && WatchesItemEvent(g, GearCondition.BeenFrozen | GearCondition.BeenShocked))
+                    foreach (var ailment in ailments)
+                    {
+                        if (ailment.Kind == MonsterElementalAilments.Kind.Freeze)
+                            MinionItemEvents.GetOrCreateValue(g).Record(StatConditions.BeenFrozen, now);
+                        if (ailment.Kind == MonsterElementalAilments.Kind.Shock)
+                            MinionItemEvents.GetOrCreateValue(g).Record(StatConditions.BeenShocked, now);
+                    }
                 int reflectRadius = effects[Stat.ReflectShocksToEnemiesInRadius];
                 if (reflectRadius > 0 && ailments.FirstOrDefault(e => e.Kind == MonsterElementalAilments.Kind.Shock) is { } reflectedShock)
                 {

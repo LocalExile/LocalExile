@@ -4,7 +4,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     [Flags]
-    enum GearCondition
+    enum GearCondition : ulong
     {
         None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32, Cursed = 64,
         Hit = 128, Critical = 256, Killed = 512, KilledCursed = 1024,
@@ -16,6 +16,8 @@ public static partial class Game
         Leech = LifeLeech | ShieldLeech,
         Critical8Seconds = 134217728,
         StunnedEnemy = 1 << 28, FrozeEnemy = 1 << 29, IgnitedEnemy = 1 << 30,
+        BeenFrozen = 1UL << 31, BeenShocked = 1UL << 32, BeenIgnited = 1UL << 33,
+        Received = BeenFrozen | BeenShocked | BeenIgnited,
         Inflicted = StunnedEnemy | FrozeEnemy | IgnitedEnemy,
         Offence = Hit | Critical | Critical8Seconds, Kill = Killed | KilledCursed,
         Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage,
@@ -24,6 +26,9 @@ public static partial class Game
     readonly record struct GearEffect(GearCondition When, uint Source, uint Target, bool Absent = false);
     static readonly GearEffect[] ConditionalGearEffects =
     [
+        new(GearCondition.BeenFrozen, Stat.DamageTakenPlusPctIfHaveBeenFrozenRecently, Stat.BaseDamageTakenPlusPct),
+        new(GearCondition.BeenShocked, Stat.CriticalStrikeChancePlusPctIfHaveBeenShockedRecently, Stat.CriticalStrikeChancePlusPct),
+        new(GearCondition.BeenIgnited, Stat.DamagePlusPctIfHaveBeenIgnitedRecently, Stat.DamagePlusPct),
         new(GearCondition.StunnedEnemy, Stat.ChanceToDealDoubleDamagePctIfHaveStunnedAnEnemyRecently, Stat.ChanceToDealDoubleDamagePct),
         new(GearCondition.StunnedEnemy, Stat.AreaOfEffectPlusPctIfHaveStunnedAnEnemyRecently, Stat.BaseSkillAreaOfEffectPlusPct),
         new(GearCondition.FrozeEnemy, Stat.DamagePlusPctIfYouHaveFrozenEnemyRecently, Stat.DamagePlusPct),
@@ -207,6 +212,14 @@ public static partial class Game
 
         public bool Needs(GearCondition kind) => (watch & kind) != 0;
 
+        // Hash the two halves separately so simultaneous changes in bits n and n+32 cannot cancel.
+        public void AddToHash(ref HashCode hash, Player player, GolemState.Golem fighter, double now)
+        {
+            ulong bits = (ulong)Read(player, fighter, now);
+            hash.Add(unchecked((uint)bits));
+            hash.Add((uint)(bits >> 32));
+        }
+
         public GearCondition Read(Player player, GolemState.Golem fighter, double now)
         {
             var m = fighter.Monster;
@@ -228,7 +241,9 @@ public static partial class Game
                 if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
                 if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
             }
-            if (Needs(GearCondition.Inflicted | GearCondition.Offence | GearCondition.Kill | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain) && MinionItemEvents.TryGetValue(fighter, out var events))
+            if (Needs(GearCondition.Received | GearCondition.Inflicted | GearCondition.Offence | GearCondition.Kill
+                    | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain)
+                && MinionItemEvents.TryGetValue(fighter, out var events))
             {
                 void Check(GearCondition kind, string key)
                 {
@@ -236,6 +251,9 @@ public static partial class Game
                 }
                 Check(GearCondition.PowerGain, StatConditions.GainedPowerCharge);
                 Check(GearCondition.FrenzyGain, StatConditions.GainedFrenzyCharge);
+                Check(GearCondition.BeenFrozen, StatConditions.BeenFrozen);
+                Check(GearCondition.BeenShocked, StatConditions.BeenShocked);
+                Check(GearCondition.BeenIgnited, StatConditions.BeenIgnited);
                 Check(GearCondition.StunnedEnemy, StatConditions.StunnedEnemy);
                 Check(GearCondition.FrozeEnemy, StatConditions.FrozeEnemy);
                 Check(GearCondition.IgnitedEnemy, StatConditions.IgnitedEnemy);
