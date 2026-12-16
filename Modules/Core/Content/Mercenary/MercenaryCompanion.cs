@@ -4892,16 +4892,22 @@ public sealed partial class MercenaryModule
                         session.World(comp.EntityId, InstanceProtocol.Teleport(comp.EntityId, target.X, target.Y,
                             worldZ: InstanceProtocol.FollowTerrainZ), "mercenary Blink Arrow landing");
                     }
+                    const int cloneAttackEffect = 469; // BlinkMirrorArrowMelee
                     var cloneAt = blink ? here : target;
                     var basic = new MonsterAttack(0x4000, Math.Max(.15, pending.ScaledAttack.Seconds), 60, hand.LocalDamage)
                     {
                         Effect = effect, Ranged = true, Projectile = new(arrow, 1000, false, 1),
                     };
-                    var skills = BuildCompanionActorSkills(player, variety, comp.Mercenary, [new(effect, basic, 0)]);
+                    var skills = BossKits.SkillsOf(player, variety, actor.Level,
+                        [new(cloneAttackEffect, basic with { Effect = cloneAttackEffect }, 0)]);
                     session.EnqueueLater(async () =>
                     {
+                        var items = PlayerInventories.MercenaryRowForKey(comp.Mercenary.Key) is byte row
+                            ? ItemsOf(player).Items(row) : [];
+                        var looks = MercenaryEquipment.VisualsFromItems(comp.Kind, comp.Build, items);
                         await SpawnMonster(player, variety, actor.Level, MonsterRarity.Normal, cloneAt.X, cloneAt.Y,
                             friendly: true, nonBlocking: true, scripted: true, ownedCurrent: Current, ownedSkills: skills,
+                            ownedLooks: looks, extraStats: [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)],
                             ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
                             owned: (id, body) =>
                             {
@@ -7456,7 +7462,8 @@ public sealed partial class MercenaryModule
         if (Monsters.Find(summon.Variety.ToString()) is not { Supported: true } variety
             || CompanionProjectileSessionLocked(player, now) is not { } session) return;
         var catalog = SkillsFor(player);
-        var shot = attack.Projectile ?? BossKits.ArtShot(catalog, effect, comp.Monster.Level);
+        int skillEffect = attack.Effect ?? effect;
+        var shot = attack.Projectile ?? BossKits.ArtShot(catalog, skillEffect, comp.Monster.Level);
         if (effect != 5504 && shot is null && catalog.Projectile(mortar) is { } asset)
             shot = new(mortar, asset.Speed, true, 1);
         if (effect != 5504 && shot is null) return;
@@ -7465,13 +7472,14 @@ public sealed partial class MercenaryModule
             SkillId = 0x4000, Projectile = effect == 5504 ? null : shot! with { Lobbed = effect != 11830 },
             Summon = null, Proxy = true,
         };
-        var skills = BuildCompanionActorSkills(player, variety, comp.Mercenary, [new(effect, attack, 0)]);
+        var skills = BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(skillEffect, attack, 0)]);
         var at = player.Layout.Near(position);
         bool Current() => CompanionContactCurrent(player, session, comp);
         session.EnqueueLater(async () =>
         {
             await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
                 nonBlocking: true, ownedCurrent: Current, ownedSkills: skills,
+                extraStats: effect == 10882 ? [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)] : null,
                 ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
                 owned: (id, body) =>
                 {
