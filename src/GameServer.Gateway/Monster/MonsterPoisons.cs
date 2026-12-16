@@ -13,7 +13,8 @@ public sealed class MonsterPoisons
         FasterInputs = ["faster_poison", "faster_ailments"],
         EffectiveUntilInputs = ["now", "seconds", "expiry_rate"],
         SegmentMitigatedInputs = ["sum_dps", "factor"],
-        RemainingDamageInputs = ["dps", "until", "at", "expiry_rate"];
+        RemainingDamageInputs = ["dps", "until", "at", "expiry_rate"],
+        DpsFromPerMinuteInputs = ["per_minute", "faster"];
 
     double expiryRate = 1;
     public void SetExpiryRate(double now, double rate)
@@ -95,13 +96,20 @@ public sealed class MonsterPoisons
             var r = rows.ToDictionary(x => x.Stat, x => x.Value);
             double faster = Faster(get);
             if (faster <= 0) return None;
+            bool hasOverrides = Quantities.HasOverrides;
+            double DpsFromPerMinute(int perMinute)
+            {
+                double code = perMinute / 60.0 * faster;
+                return !hasOverrides ? code
+                    : Quantities.OfDouble("poison_dps_from_per_minute", code, DpsFromPerMinuteInputs, [perMinute, faster]);
+            }
             double Row(string bound, string kind) =>
-                r.GetValueOrDefault(Stat.Of($"{bound}_poison_damage_to_deal_per_minute_from_{kind}_{hand}_damage")) / 60.0 * faster;
+                DpsFromPerMinute(r.GetValueOrDefault(Stat.Of($"{bound}_poison_damage_to_deal_per_minute_from_{kind}_{hand}_damage")));
             MonsterIgnites.DamageRanges ReadRanges(int conditions, bool vines)
             {
-                double Bound(bool maximum, bool critical) => r.GetValueOrDefault(conditions == 0
+                double Bound(bool maximum, bool critical) => DpsFromPerMinute(r.GetValueOrDefault(conditions == 0
                     ? VinePoisonDamageRow(hand, maximum, critical)
-                    : ContactPoisonDamageRow(hand, conditions, vines, maximum, critical)) / 60.0 * faster;
+                    : ContactPoisonDamageRow(hand, conditions, vines, maximum, critical)));
                 return new(Bound(false, false), Bound(true, false), Bound(false, true), Bound(true, true));
             }
             bool againstVines = get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0;
@@ -120,7 +128,7 @@ public sealed class MonsterPoisons
             }
             int rawChance = get(Stat.BaseChanceToPoisonOnHitPct), chaosChance = get(Stat.ChaosDamageChanceToPoisonPct);
             int chance = (int)Math.Clamp((long)rawChance + chaosChance, 0, 100);
-            if (Quantities.HasOverrides)
+            if (hasOverrides)
                 chance = (int)Math.Clamp(Quantities.Of("poison_chance_clamped", chance, ChanceInputs, [rawChance, chaosChance]), 0, 100);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;

@@ -343,6 +343,7 @@ public static partial class EffectRules
         public bool HasPhasingOnKillRule { get; init; }
         public bool HasIntervalRules { get; init; }
         public bool HasDuringFlaskWorn { get; init; }
+        public bool HasAreaTargetGrants { get; init; }
         public IReadOnlySet<string> RememberedEvents { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     }
 
@@ -363,6 +364,7 @@ public static partial class EffectRules
     /// <summary>What areas give because of their own stats (FxRules.AreaGrants).</summary>
     public static IReadOnlyList<FxRules.AreaGrant> AreaGrants => Current().AreaGrants;
     internal static IReadOnlyList<FxRules.AreaGrant> AreaGrantsFor(LeagueRuntime? league) => Current(league).AreaGrants;
+    internal static bool HasAreaTargetGrantsFor(Player? player) => Enabled && CurrentFor(player).HasAreaTargetGrants;
 
     /// <summary>Rules whose giver is a monster (kind "monster", or stat rules with who "monster").</summary>
     public static IReadOnlyList<FxRules.MonsterRule> MonsterRules => Current().MonsterRules;
@@ -1114,6 +1116,7 @@ public static partial class EffectRules
                 HasPhasingOnKillRule = byId.ContainsKey("phasing_for_4_seconds_on_kill_%") || byStat.ContainsKey("phasing_for_4_seconds_on_kill_%"),
                 HasIntervalRules = rules.Any(r => r.When == What.Interval),
                 HasDuringFlaskWorn = rules.Any(r => r.When == What.Worn && r.Checks.Any(c => c.Fact.StartsWith("during_flask:", StringComparison.Ordinal))),
+                HasAreaTargetGrants = areaGrants.Any(g => g.Target == "area"),
                 RememberedEvents = remembered,
             };
             table.EmptyLive.Table = table;

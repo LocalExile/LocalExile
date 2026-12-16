@@ -1025,8 +1025,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Player and hostile monster skill hits share the Frenzy and Power charge rules.
   The separate Power-on-hit roll is player-only.
   Ice Bite uses the same frozen-kill rule for a player and a supported minion; the killer gains the Frenzy Charge.
-  The unified effect-rules engine adds general triggers, actions, standing grants, `fx_reads_as`, `effect_skills`,
-  `effect_buffs`, and league-scoped `ModFxData` (`fx_rules.json`) data-only mod overlays.
+  The unified effect-rules engine adds general triggers, actions (`summon`, `projectile`, mercenary-safe `item`,
+  `area`, and data-driven `curse` `"effect"` for `curse_flammability_on_block`), `item_self`/`item_target`/`area`
+  grants, `fx_reads_as`, `effect_skills`, `effect_buffs`, `587` audited `fx_quantities` formulas, and league-scoped
+  `ModFxData` (`fx_rules.json`) overlays (verified by unit tests; not checked live).
 - Skill casts and AoE sweeps run through the decomposed `SkillCastContext` pipeline reusing scoped gem/player stats.
   Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.

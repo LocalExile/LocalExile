@@ -70,9 +70,9 @@ public static partial class Game
             Prepare = BuffSpecOf,
         });
 
-        // Stats the target has while a "worn" rule stands ("stats": stat name to value): for self.
+        // Stats the target has while a "worn" rule stands ("stats": stat name to value): for self, item_self, or area.
         // "percent": how much of each listed number is given (100 unless said).
-        EffectRules.Register(new("stats", ["percent"], ["to"], _ => { }, (_, word) => word == "self")
+        EffectRules.Register(new("stats", ["percent"], ["to"], _ => { }, (_, word) => word is "self" or "item_self" or "area")
         {
             Defaults = new Dictionary<string, double> { ["percent"] = 100 },
             NameDefaults = new Dictionary<string, string> { ["to"] = "self" },
@@ -92,7 +92,9 @@ public static partial class Game
                 double percent = standing.Values[0];
                 var scaled = percent == 100 ? listed
                     : listed.Select(s => (s.Item1, ActorScale.Saturate((long)Math.Round(s.Item2 * percent / 100, MidpointRounding.AwayFromZero)))).ToArray();
-                GainStandingStats(standing.Conn, scaled, standing.On);
+                string to = standing.Word("to") ?? "self";
+                if (to == "self") GainStandingStats(standing.Conn, scaled, standing.On);
+                else StandListedStats(standing.Conn, standing.Source, to, scaled, standing.On);
             },
             StandOnly = true,
         });
@@ -102,7 +104,7 @@ public static partial class Game
             (parameter, word) => parameter switch
             {
                 "to" => word is "enemies_area" or "enemies_near" or "enemy" or "self" or "players_area"
-                    or "allies_near" or "minions",
+                    or "allies_near" or "minions" or "item_self" or "item_target" or "area",
                 "of" => OriginWord(word),
                 _ => true,
             })
@@ -148,7 +150,7 @@ public static partial class Game
         });
 
         // A hex on enemy / enemies_near / enemies_area, as a cast of it at gem "level" would put it.
-        EffectRules.Register(new("curse", ["level", "refresh_after", "radius", "count"], ["curse", "ignore", "to", "of"], fire =>
+        EffectRules.Register(new("curse", ["level", "effect", "refresh_after", "radius", "count"], ["curse", "ignore", "to", "of"], fire =>
         {
             bool unlimited = EffectLimits.Ignores(fire, EffectLimits.CurseLimit);
             var hit = fire.Event as HitLanded;
@@ -159,17 +161,14 @@ public static partial class Game
             if (enemies.Count == 0) return;
             var stats = hit?.PlayerStats ?? taken?.PlayerStats ?? StatSourceValues(fire.Conn);
             int level = (int)Math.Round(fire.Number("level"));
+            int addedEffect = (int)Math.Round(fire.Number("effect"));
             double refresh = fire.Number("refresh_after");
             string? curseName = fire.Word("curse");
             var rng = AreaRng(fire.Conn);
             foreach (var enemy in enemies)
             {
                 string hex = HexNamed(curseName, rng);
-                if (taken is ChargeEvent.Block && hex == "Flammability"
-                    && fire.Stat == Stat.CurseOnBlockPctChanceFlammabilityWithPlus20PctEffect)
-                    ApplyItemCurseLocked(fire.Conn, enemy.Monster, hex, level, now, stats, unlimited, addedEffect: 20);
-                else
-                    CurseOnHitLocked(fire.Conn, enemy.Monster, hex, level, stats, now, refresh, unlimited);
+                CurseOnHitLocked(fire.Conn, enemy.Monster, hex, level, stats, now, refresh, unlimited, addedEffect);
             }
         }, (parameter, word) => parameter switch
         {
@@ -178,7 +177,7 @@ public static partial class Game
             _ => true,
         })
         {
-            Defaults = new Dictionary<string, double> { ["level"] = 1, ["refresh_after"] = 1, ["radius"] = 0, ["count"] = 0 },
+            Defaults = new Dictionary<string, double> { ["level"] = 1, ["effect"] = 0, ["refresh_after"] = 1, ["radius"] = 0, ["count"] = 0 },
             NameDefaults = new Dictionary<string, string> { ["ignore"] = "", ["to"] = "enemy", ["of"] = "self" },
         });
 
@@ -491,6 +490,26 @@ public static partial class Game
             NameDefaults = new Dictionary<string, string> { ["change"] = "add", ["to"] = "self", ["of"] = "self", ["flags"] = "" },
         });
 
+        // Summons minion(s) for the actor at self, enemy, or ground point(s), respecting "limit".
+        EffectRules.Register(new("summon", ["count", "limit", "seconds", "spread"], ["which", "at", "of"], fire =>
+        {
+            double now = AreaTime(fire.Conn);
+            int count = Math.Max(1, (int)Math.Round(fire.Number("count")));
+            int limit = Math.Max(0, (int)Math.Round(fire.Number("limit")));
+            var points = GroundPointsLocked(fire.Conn, fire.Event, fire.Word("at") ?? "self", fire.Word("of") ?? "self",
+                count, fire.Number("spread"), now);
+            SummonByRuleLocked(fire.Conn, fire.Word("which") ?? "", points, count, limit, fire.Number("seconds"), now);
+        }, (parameter, word) => parameter switch
+        {
+            "at" => word is "self" or "enemy" or "random",
+            "of" => OriginWord(word),
+            _ => true,
+        })
+        {
+            Defaults = new Dictionary<string, double> { ["count"] = 1, ["limit"] = 0, ["seconds"] = 0, ["spread"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["at"] = "self", ["of"] = "self" },
+        });
+
         // Drops item(s) on walkable ground at self, enemy, or ground point(s).
         EffectRules.Register(new("drop", ["count", "stack", "spread"], ["what", "at", "of"], fire =>
         {
@@ -509,6 +528,62 @@ public static partial class Game
         {
             Defaults = new Dictionary<string, double> { ["count"] = 1, ["stack"] = 1, ["spread"] = 0 },
             NameDefaults = new Dictionary<string, string> { ["at"] = "self", ["of"] = "self" },
+        });
+
+        // Fires projectile(s) in aim, fan, or nova pattern from the actor.
+        EffectRules.Register(new("projectile", ["count", "spread", "speed", "range", "damage"], ["which", "pattern", "damage_type"], fire =>
+        {
+            double now = ProjectileWorldTime(fire.Conn);
+            int count = Math.Max(1, (int)Math.Round(fire.Number("count")));
+            FireRuleProjectilesLocked(fire.Conn, fire.Event, fire.Word("which") ?? "", fire.Word("pattern") ?? "aim",
+                count, fire.Number("spread"), fire.Number("speed"), fire.Number("range"),
+                fire.Word("damage_type") ?? "physical", fire.Number("damage"), now);
+        }, (parameter, word) => parameter switch
+        {
+            "pattern" => word is "aim" or "fan" or "nova",
+            "damage_type" => word is "physical" or "fire" or "cold" or "lightning" or "chaos",
+            _ => true,
+        })
+        {
+            Defaults = new Dictionary<string, double> { ["count"] = 1, ["spread"] = 45, ["speed"] = 80, ["range"] = 60, ["damage"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["which"] = "projectile", ["pattern"] = "aim", ["damage_type"] = "physical" },
+        });
+
+        // Modifies item_self or item_target (sockets, quality, corrupt, rarity, mods, use_up).
+        EffectRules.Register(new("item", ["value"], ["what", "param", "to"], fire =>
+            ModifyItemByRuleLocked(fire.Conn, fire.Source, fire.Event, fire.Word("to") ?? "item_target",
+                fire.Word("what") ?? "", fire.Word("param") ?? "", fire.Number("value")),
+            (parameter, word) => parameter switch
+            {
+                "what" => word is "set_sockets" or "set_quality" or "add_quality" or "corrupt" or "set_rarity"
+                    or "add_mod" or "remove_mod" or "clear_mods" or "reroll_mods" or "use_up",
+                "to" => word is "item_self" or "item_target",
+                _ => true,
+            })
+        {
+            Defaults = new Dictionary<string, double> { ["value"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["param"] = "", ["to"] = "item_target" },
+            Stand = standing =>
+            {
+                double val = standing.Values[0];
+                ModifyItemByRuleLocked(standing.Conn, standing.Source, null, standing.Word("to") ?? "item_self",
+                    standing.Word("what") ?? "", standing.Word("param") ?? "", val);
+            },
+        });
+
+        // Modifies the target area (add_stat / change_drops, add_patches, add_packs).
+        EffectRules.Register(new("area", ["value", "radius", "seconds"], ["what", "param"], fire =>
+            ModifyAreaByRuleLocked(fire.Conn, fire.Word("what") ?? "", fire.Word("param") ?? "",
+                fire.Number("value"), fire.Number("radius"), fire.Number("seconds"), AreaTime(fire.Conn)),
+            (parameter, word) => parameter != "what" || word is "add_stat" or "change_drops" or "add_patches" or "add_packs")
+        {
+            Defaults = new Dictionary<string, double> { ["value"] = 1, ["radius"] = 0, ["seconds"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["param"] = "" },
+            Stand = standing =>
+            {
+                ModifyAreaByRuleLocked(standing.Conn, standing.Word("what") ?? "", standing.Word("param") ?? "",
+                    standing.Values[0], standing.Values[1], standing.Values[2], AreaTime(standing.Conn), standing.On);
+            },
         });
 
         // Standing data-driven resistance override ("zero" or "equal_to_source") on self or nearby enemies (any damage type).

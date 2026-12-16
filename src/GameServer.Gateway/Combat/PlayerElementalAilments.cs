@@ -22,6 +22,8 @@ public sealed class PlayerElementalAilments
         public bool AllDamageCanChill { get; init; }
         public bool PhysicalDamageCanChill { get; init; }
         public double ColdThreshold { get; init; }
+        public uint ColdThresholdMaxEs { get; init; }
+        public int ColdThresholdEsPct { get; init; }
         public bool AllDamageCanShock { get; init; }
         public int IgniteDamageIncreasedPct { get; init; }
         public int IgniteDurationPlusPct { get; init; }
@@ -325,6 +327,7 @@ public sealed class PlayerElementalAilments
     static readonly string[] s_playerAilmentReflectedMagnitudeInputs = ["magnitude", "cap", "self_pct"];
     static readonly string[] s_playerAilmentSolipsismReductionInputs = ["intel"];
     static readonly string[] s_playerAilmentSelfDurationFactorInputs = ["use_ignite", "reduction", "abberath_pct"];
+    static readonly string[] s_playerAilmentColdThresholdInputs = ["max_life", "max_es", "es_pct"];
 
     public double TotalActionFactor(double now, double statReduction, int groundChill)
     {
@@ -458,6 +461,9 @@ public sealed class PlayerElementalAilments
             }
             if (maxLife == 0) return;
             double coldThreshold = settings.ColdThreshold > 0 ? settings.ColdThreshold : maxLife;
+            if (hasOverrides)
+                coldThreshold = Math.Max(1.0, Quantities.OfDouble("player_ailment_cold_threshold", coldThreshold,
+                    s_playerAilmentColdThresholdInputs, [maxLife, settings.ColdThresholdMaxEs, settings.ColdThresholdEsPct]));
             // Resolve type permissions and prohibitions against the mitigated packet, including
             // target-side Changing Seasons and explicit overrides on skills without a stat reader.
             bool allChill = settings.AllDamageCanChill || get(Stat.AllDamageTakenCanChill) != 0;

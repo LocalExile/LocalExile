@@ -141,6 +141,7 @@ public static partial class EffectRules
             Live(Charges.Name(type) + "_charges", (p, _) => Game.ChargesOf(p).Effective(type));
         Live("charges", (p, _) => Game.ChargesOf(p) is var c ? c.Effective(ChargeType.Endurance) + c.Effective(ChargeType.Frenzy) + c.Effective(ChargeType.Power) : 0);
         Live("minions", (p, _) => Game.LivingMinions(p).Count);
+        Live("rule_projectiles", (p, _) => Game.RuleProjectilesOf(p).Count);
         Live("nearby_enemies", (p, e) => Game.ResolveEnemiesLocked(p, e, "enemies_near", "self", 60, 0, Game.ProjectileWorldTime(p)).Count);
         Live("nearby_allies", (p, _) => Game.ResolvePlayersLocked(p, "allies_near", 60, excludeSelf: true, Game.ProjectileWorldTime(p)).Count
             + Game.ResolveMinionsLocked(p, "allies_near", [], 60, playersOnly: false, Game.ProjectileWorldTime(p)).Count);

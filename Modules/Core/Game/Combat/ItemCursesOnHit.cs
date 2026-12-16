@@ -30,16 +30,16 @@ public static partial class Game
     /// "Curse Enemies with X on Hit" does, and the effect rules' "curse". <paramref name="resend"/>: a hit within this
     /// many seconds of the last application leaves the running curse alone (0: every hit applies it again).</summary>
     internal static void CurseOnHitLocked(Player player, SpawnedMonster target, string effect, int level,
-        IReadOnlyDictionary<uint, int> hitStats, double now, double resend, bool ignoreCurseLimit = false)
+        IReadOnlyDictionary<uint, int> hitStats, double now, double resend, bool ignoreCurseLimit = false, int addedEffect = 0)
     {
         if (level <= 0 || target.Dead || target.Life == 0 || player.Reservations.Secondary) return;
-        if (resend > 0 && target.Curses.FindApplication(player.Id, effect, ignoreCurseLimit) is { } held && now < held.Until && now - held.Applied < resend) return;
+        if (resend > 0 && addedEffect == 0 && target.Curses.FindApplication(player.Id, effect, ignoreCurseLimit) is { } held && now < held.Until && now - held.Applied < resend) return;
         var curse = ItemCurseOnHitGemStats.GetValue(SkillsFor(player), static _ => new()).GetOrAdd((effect, level),
             static IReadOnlyDictionary<uint, int> (key, catalog) => catalog.EffectRow(key.Effect) is int row and >= 0
                 ? catalog.EffectStats(row, key.Level).ToDictionary(p => p.Item1, p => p.Item2) : new Dictionary<uint, int>(),
             SkillsFor(player));
         if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, hitStats,
-            ignoresLimit: ignoreCurseLimit);
+            addedEffect: addedEffect, ignoresLimit: ignoreCurseLimit);
     }
 
     // In the area's frame, with the other on-hit curses. Each qualifying hit reapplies the hex for its full duration.

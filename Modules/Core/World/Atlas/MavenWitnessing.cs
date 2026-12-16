@@ -31,6 +31,7 @@ public static class MavenWitnessing
 
     /// <summary>Rulesets.dat row 112 (<c>MavenBossFightRules</c>): handles S→C 0x001e ring strings and 0x02c9 sub-ids 0,1,2.</summary>
     public const byte MavenBossRulesetRow = 112;
+    static readonly string[] PercentChanceClampedInputs = ["raw_pct"];
 
     /// <summary>S→C 0x001e ruleset string event opcode (<c>0x1421a44a0</c>).</summary>
     public const ushort RulesetEventId = 0x001e;
@@ -546,6 +547,9 @@ public static class MavenWitnessing
             {
                 state.ExtraBossesSpawned = true;
                 int extraChance = global::Game.MapModsOf(p)?.Get(Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct) ?? 0;
+                if (Quantities.HasOverrides)
+                    extraChance = (int)Math.Clamp(Quantities.Of("wave13_percent_chance_clamped",
+                        Math.Clamp(extraChance, 0, 100), PercentChanceClampedInputs, [extraChance], LeagueFor(p)), 0, 100);
                 if (extraChance > 0 && (extraChance >= 100 || global::Game.AreaRng(p).Next(100) < extraChance))
                 {
                     var rng = global::Game.AreaRng(p);

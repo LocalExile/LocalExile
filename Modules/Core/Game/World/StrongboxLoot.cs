@@ -134,7 +134,7 @@ public static class StrongboxLoot
         // Official PoE: Area/Map IIQ and IIR (including additive Eldritch Altars) scale Strongboxes; Player IIQ/IIR
         // NEVER apply to chests or strongboxes. Party quantity applies to eligible strongboxes except Cartographer's
         // (Map), Diviner's (Card), and fixed-content unique boxes (e.g. Vaults of Atziri).
-        var (areaIiq, areaIir) = AreaQuantityRarityPct(stats, player.Instance);
+        var (areaIiq, areaIir) = AreaQuantityRarityPct(player, stats, player.Instance);
         var boxLoot = LootModifiers.Neutral with { AreaIiqPct = areaIiq, AreaIirPct = areaIir };
         bool partyExempt = box.Kind is Contents.Map or Contents.Card || boxStat("chest_no_regular_drops") != 0
             || boxStat("map_disable_chest_drop_scaling") != 0;
