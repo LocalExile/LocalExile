@@ -432,7 +432,12 @@ public static partial class Game
         await SendRage(player);
         await ClearDeathDebuffs(player);
         await EndAurasOnDeath(player);
-        decimal xpPenalty = await GameEvents.ResolveDeathPenaltyPct(player, DeathExperiencePenaltyPercent(player));
+        int nominalPenalty = DeathExperiencePenaltyPercent(player);
+        uint experience = player.Character.Experience;
+        int deathLevel = GameServer.Core.World.Progression.LevelFor(experience, CharacterStats.LevelStarts);
+        decimal xpPenalty = nominalPenalty > 0 && deathLevel >= 1 && deathLevel < CharacterStats.LevelStarts.Count
+            && experience > CharacterStats.LevelStarts[deathLevel - 1]
+            ? await GameEvents.ResolveDeathPenaltyPct(player, nominalPenalty) : 0;
         var (xpPenaltyPct, xpBefore, xpAfter) = ApplyDeathExperiencePenalty(player, xpPenalty);
         ClearLinkTargetDeathXpWaiver(player);
         if (xpAfter != xpBefore)
