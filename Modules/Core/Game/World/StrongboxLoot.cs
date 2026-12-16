@@ -202,9 +202,9 @@ public static class StrongboxLoot
         // The contents the box's mods and the area add.
         int normal = boxStat("chest_drop_additional_normal_items_up_to"), magic = boxStat("chest_drop_additional_magic_items_up_to");
         int rare = boxStat("chest_drop_additional_rare_items_up_to") + Stat("map_strongboxes_drop_x_additional_rare_items");
-        for (int i = 0; i < normal; i++) if (Equipment(Bases(_ => true), ItemRarity.Normal) is { } d) result.Add(d);
-        for (int i = 0; i < magic; i++) if (Equipment(Bases(_ => true), ItemRarity.Magic) is { } d) result.Add(d);
-        for (int i = 0; i < rare; i++) if (Equipment(Bases(_ => true), ItemRarity.Rare) is { } d) result.Add(d);
+        for (int i = 0; i < normal; i++) if (ExtraItem(ItemRarity.Normal) is { } d) result.Add(d);
+        for (int i = 0; i < magic; i++) if (ExtraItem(ItemRarity.Magic) is { } d) result.Add(d);
+        for (int i = 0; i < rare; i++) if (ExtraItem(ItemRarity.Rare) is { } d) result.Add(d);
         int uniques = boxStat("chest_drop_additional_unqiue_items"), poolUniques = boxStat("chest_drop_additional_number_of_uniques_of_drop_pool_types");
         for (int i = 0; i < uniques; i++) if (Unique(_ => true) is { } d) result.Add(d);
         for (int i = 0; i < poolUniques; i++) if (Unique(KindClass) is { } d) result.Add(d);
@@ -434,7 +434,10 @@ public static class StrongboxLoot
             [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && ItemDrops.EquipmentClasses.Contains(t.Class) && kind(t))];
 
         // A generic map key honoring Voidstones, Atlas completion bonus, map drop rarity, 8-mod corruption, and Nightmare conversion.
-        ItemDrops.Drop? Map()
+        ItemDrops.Drop? ExtraItem(ItemRarity rarity) => box.Kind == Contents.Map
+            ? Map(rarity) : Equipment(Bases(_ => true), rarity);
+
+        ItemDrops.Drop? Map(ItemRarity? forcedRarity = null)
         {
             int tier = MapRunOf(player)?.Area.Tier is int open and > 0 ? open : Math.Clamp(level - 67, 1, 16);
             int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
@@ -448,7 +451,8 @@ public static class StrongboxLoot
                 uniqueMapPermillage: uniqueMapPermillage,
                 nightmareDroppedInArea: LootStateIfAny(player.Instance)?.NightmareMapsDropped ?? 0,
                 goldQuantityFactor: boxLoot.AreaQuantityFactor, goldIncreasedRarity: boxLoot.AreaIirPct,
-                equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null);
+                equity: player.Instance is { } equityInstance ? LootStateOf(equityInstance).Equity : null,
+                forcedRarity: forcedRarity);
         }
     }
 }

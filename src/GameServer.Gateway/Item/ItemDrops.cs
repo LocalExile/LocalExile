@@ -2036,7 +2036,7 @@ public sealed class ItemDrops
         int voidstones = 0, double chanceFactor = 1, int tierUpgradePermillage = 0, int increasedRarity = 0,
         bool corruptEightMods = false, int nightmareChancePermyriad = 0, bool? elevatedRegion = null, int uniqueMapPermillage = 0,
         int nightmareDroppedInArea = 0, double goldQuantityFactor = 1.0, int goldIncreasedRarity = 0,
-        bool useTierDistribution = false, MapDropEquity? equity = null, double goldMultiplier = 1.0)
+        bool useTierDistribution = false, MapDropEquity? equity = null, double goldMultiplier = 1.0, ItemRarity? forcedRarity = null)
     {
         if (maps is null || (mapTier <= 0 && monsterLevel < MinCampaignMapDropLevel())) return null;
         double chance = monster switch { MonsterRarity.Normal => 0.004, MonsterRarity.Magic => 0.012, MonsterRarity.Rare => 0.05, _ => 0.20 };
@@ -2113,13 +2113,13 @@ public sealed class ItemDrops
             }
         }
         // Atlas "unique map conversion" (map_dropped_map_as_random_unique_map_permilliage).
-        if (uniqueMapPermillage > 0 && rng.Next(1000) < uniqueMapPermillage
+        if (forcedRarity is null && uniqueMapPermillage > 0 && rng.Next(1000) < uniqueMapPermillage
             && UniqueMapDrop(monsterLevel, rng, itemLevel: monsterLevel + ItemLevelBonus(monster)) is { } uMap)
             return uMap.Type.Class == "MapKey" && maps?.KeyOfTier(tier) is uint keyHash
                 && catalog.ByHash(keyHash) is { Supported: true } keyType
                 ? uMap with { Item = uMap.Item with { TypeHash = keyType.Hash }, Type = keyType }
                 : uMap;
-        return MapAtTier(area, prepare, tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign: mapTier <= 0);
+        return MapAtTier(area, prepare, tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign: mapTier <= 0, forcedRarity: forcedRarity);
     }
 
     public Drop? MapAtTier(int tier, int monsterLevel, MonsterRarity monster, Random rng, int increasedRarity,
@@ -2127,12 +2127,12 @@ public sealed class ItemDrops
         MapAtTier(null, null, tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign);
 
     public Drop? MapAtTier(MapMods? area, MapBaseRoll? prepare, int tier, int monsterLevel, MonsterRarity monster,
-        Random rng, int increasedRarity, bool corruptEightMods, bool fromCampaign = false)
+        Random rng, int increasedRarity, bool corruptEightMods, bool fromCampaign = false, ItemRarity? forcedRarity = null)
     {
         if (maps?.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
             || (fromCampaign && monsterLevel < type.DropLevel)) return null;
         var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(monsterLevel + ItemLevelBonus(monster), 1, 100) };
-        if (!corruptEightMods && !fromCampaign && rng.NextDouble() < Math.Min(0.05, UniqueMapChance * Math.Max(0, 100 + increasedRarity) / 100.0)
+        if (forcedRarity is null && !corruptEightMods && !fromCampaign && rng.NextDouble() < Math.Min(0.05, UniqueMapChance * Math.Max(0, 100 + increasedRarity) / 100.0)
             && UniqueMapDrop(monsterLevel, rng, item.ItemLevel) is { } uniqueMap)
             // On the tier the map drop rolled: unique maps drop at varied tiers and play at their key's.
             return uniqueMap.Type.Class == "MapKey"
@@ -2148,6 +2148,11 @@ public sealed class ItemDrops
                     Identified = true,
                 }
                 : item with { Corrupted = true };
+        }
+        else if (forcedRarity is { } rarity)
+        {
+            if (rolls is not null && rarity != ItemRarity.Normal)
+                item = rolls.Roll(item, rarity, rng) with { Identified = false };
         }
         else if (rolls is not null)
         {
