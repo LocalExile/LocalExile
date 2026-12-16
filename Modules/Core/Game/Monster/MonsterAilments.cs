@@ -1427,6 +1427,11 @@ public static partial class Game
                 elementalSkillPoison = ActorScale.Saturate(sum);
             }
         }
+        int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
+            : (ownHit ?? playerHit) && sourceEffect >= 0
+                && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
+                && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
+        List<double>? reflectedPoison = reflectionCap > 0 ? [] : null;
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
                 elementalSkillChance: elementalSkillPoison, ownHit: owned, wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
@@ -1440,14 +1445,10 @@ public static partial class Game
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
             if (sourceTotem is { Ballista: true } && Player(Stat.PoisonReflectedToSelf) != 0)
                 ReflectBallistaPoisonLocked(player, sourceTotem, now, poisonDps, poisonSeconds, m.Poisons.Stacks(now) - poisonStacksBefore);
-            int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
-                : (ownHit ?? playerHit) && sourceEffect >= 0
-                    && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
-                    && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
-            if (reflectionCap > 0 && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0
+            if (reflectedPoison is { Count: > 0 } && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0
                 && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now))
             {
-                int accepted = m.Poisons.Stacks(now) - poisonStacksBefore;
+                int accepted = reflectedPoison.Count;
                 if (Player(Stat.CannotHaveMoreThan1DamagingAilment) != 0) accepted = Math.Min(accepted, 1);
                 var victim = DamagingAilmentDefencesAt(player, now, Player);
                 for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)
