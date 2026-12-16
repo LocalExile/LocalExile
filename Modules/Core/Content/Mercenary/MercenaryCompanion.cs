@@ -3176,6 +3176,9 @@ public sealed partial class MercenaryModule
                 LeapSlamDisplaceOccupants(player, landAt, radius, now, pending.From, LivingCollision.Size(m));
             if (!attack.Damage.IsZero)
             {
+                if (effect == 1251 && pending.TravelLanding.HasValue)
+                    ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, pending.From, radius, now,
+                        pending.UseOffHand, sequence: pending.Sequence, lineOfSight: true);
                 ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence);
             }
