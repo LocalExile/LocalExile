@@ -254,6 +254,7 @@ public static partial class Game
         var flame = source.IsAlliedCompanion && !attack.Spell && !attack.Secondary
             ? AddHallowingFlameDamageLocked(player, target, ref rolled, now, isMinion: true) : null;
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(effects));
+        rolled = LimitMonsterHitTypes(rolled, attack, effects, skillStats, hitEffects is null ? null : offHand);
         DamagePacket mitigated;
         int damage;
         HitTakenRules taken;
