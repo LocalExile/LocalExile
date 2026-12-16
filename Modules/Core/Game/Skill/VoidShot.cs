@@ -5,6 +5,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     public const string VoidShotEffect = "VoidShot";
+    const string VoidShotProjectile = "Metadata/Projectiles/VoidShotProjectile";
     // BuffDefinitions row 33 (void_arrow, ShowCount=1, Visual=46).
     public const ushort VoidArrowBuffRow = 33;
 
@@ -141,12 +142,14 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.SpiritCharges);
         PresentStats(player);
 
-        const string projectile = "Metadata/Projectiles/VoidShotProjectile";
+        var stats = MergeSkillStats(playerStats, gem.Stats);
+        int Get(uint stat) => GolemStat(stats, stat);
+        ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
         var origin = ProjectileSession.Vector(player.Walk.Position(now));
         var destination = ProjectileSession.Vector(aim);
         double distance = Math.Max(.001, (destination - origin).Length);
         double speed = ProjectileSpeed.CellsPerSecond(1800, playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
-        var profile = new ProjectileProfile(projectile)
+        var profile = GatewayProjectileDefaults.Resolve(VoidShotProjectile, Get, speed, attack: true, arrows: true) with
         {
             Speed = speed,
             Acceleration = -.9 * speed * speed / (2 * distance),
@@ -157,6 +160,7 @@ public static partial class Game
         };
         var actor = new ProjectileActorKey(player.Id, player.ProjectileEpoch);
         int epoch = player.ProjectileEpoch;
+        profile = NativeVolley(profile, Get, sequence, destination - origin, player.Id);
         session.ReleaseNow(new(profile, actor, actor, 1, origin, destination)
         {
             Payload = new ProjectileOffense(DamagePacket.Empty, false, 0, 0, 0, "Void Shot")
@@ -170,7 +174,7 @@ public static partial class Game
         });
 
         var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
-            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            sequence: sequence,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Void Shot triggered on bow attack"));
     }
