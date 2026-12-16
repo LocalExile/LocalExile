@@ -1848,7 +1848,10 @@ public static partial class Game
             permanent++;
             if (byFamily is not null) byFamily["Beast"] = 1;
         }
-        return (minions, permanent, earliestExpiry);
+        // Manifested weapons have no duration and are owned by Rampage, not PlayerMinions.
+        int dervishes = LivingDancingDervishes(player);
+        if (byFamily is not null) byFamily["DancingDervish"] = dervishes;
+        return (minions + dervishes, permanent + dervishes, earliestExpiry);
     }
 
     static void AddSummonCounts(Player player, StatMap stats)
@@ -1876,6 +1879,7 @@ public static partial class Game
         ["AnimatedWeapon"] = Stat.NumberOfActiveAnimatedWeapons, ["AnimatedGuardian"] = Stat.NumberOfActiveAnimatedArmour,
         ["HolyArmament"] = Stat.NumberOfActiveHolyStrikeAnimatedWeapons,
         ["Beast"] = Stat.NumberOfActiveBeastMinions,
+        ["DancingDervish"] = Stat.NumberOfActiveManifestedUniqueWeapons,
         ["SpectralWolf"] = Stat.NumberOfActiveWolves, ["SpectralTiger"] = Stat.NumberOfActiveTigers,
         ["Spider"] = Stat.NumberOfActiveSpiderMinions, [SpectralSpiritFamily] = Stat.NumberOfActiveEssenceSpirits,
         [VoidSpawnFamily] = Stat.NumberOfActiveVoidSpawn, ["Purity"] = Stat.NumberOfActiveHeraldOfLightMinions,
