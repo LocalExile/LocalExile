@@ -288,7 +288,12 @@ public static partial class Game
             AddStat(Stat.BaseSpellSuppressionChancePct, GolemStat(golem.Gear, Stat.SpellSuppressionChancePctWhileOffHandEmpty));
         }
         if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } guardian && MonsterOnLowLife(guardian))
+        {
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
+            AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife));
+        }
+        if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { Life: > 0 } full && full.Life == full.MaxLife)
+            AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife));
         if (MinionShockedRecently(golem, at))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently));
         if (golem.Monster is { Life: > 0 } fighter && fighter.Life == fighter.MaxLife)
@@ -1264,9 +1269,11 @@ public static partial class Game
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
         if (GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife) != 0
-            || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0)
+            || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0
+            || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife) != 0)
             hash.Add(golem.Monster is { Life: > 0 } full && full.Life == full.MaxLife);
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0
