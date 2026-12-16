@@ -1184,7 +1184,7 @@ public static partial class Game
             var customizeCtx = new MonsterKitHooks.KitCustomizeContext(player, variety, level, rarity, friendly, mods.Effects);
             if (kit.Count > 0)
             {
-                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, kit);
+                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, kit, stageSkill is not null);
                 if (!ReferenceEquals(customized, kit))
                 {
                     kit = customized;
@@ -1194,7 +1194,7 @@ public static partial class Game
             else if (skill is not null && (MonsterKitHooks.HasAttackOverride(variety.Id, effect) || MonsterKitHooks.HasKitCustomizers))
             {
                 IReadOnlyList<MonsterKitSkill> seed = [new MonsterKitSkill(effect, attack with { SkillId = (ushort)0x4000 }, 0)];
-                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, seed);
+                var customized = MonsterKitHooks.CustomizeKit(customizeCtx, seed, stageSkill is not null);
                 if (!ReferenceEquals(customized, seed))
                 {
                     kit = customized;

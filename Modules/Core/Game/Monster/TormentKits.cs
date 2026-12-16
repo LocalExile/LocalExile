@@ -71,6 +71,14 @@ public static partial class Game
     {
         var attack = m.Attack;
         var fresh = refresh ? BuildTormentKit(player, m, out attack) : null;
+        // In-flight combos and viewers that skipped a mark still use the original child bindings.
+        var children = Children(m.Kit).ToHashSet();
+        bool remapped = fresh is not null && !children.SetEquals(Children(fresh));
+        if (remapped)
+        {
+            fresh = null;
+            attack = m.Attack;
+        }
         if (fresh is null && fallback is not null)
         {
             fallback();
@@ -80,11 +88,8 @@ public static partial class Game
         var catalog = SkillsFor(player);
         var skills = previous;
         var kit = fresh ?? m.Kit;
-        if (m.KitSource is { } source && (kit.Count > 0 || attack is not null))
+        if ((!remapped || fallback is not null) && m.KitSource is { } source && (kit.Count > 0 || attack is not null))
         {
-            // In-flight combos and viewers that skipped a mark still use the original child bindings.
-            var children = Children(m.Kit).ToHashSet();
-            if (fresh is not null && !children.SetEquals(Children(fresh))) return previous;
             IReadOnlyList<GrantedSkill> updated = kit.Count > 0
                 ? BossKits.SkillsOf(player, variety, m.Level, kit, m.Mods.Effects)
                 : catalog.FindByRow(attack!.SkillId, source.Effect, m.Level,
@@ -101,7 +106,7 @@ public static partial class Game
         }
         skills = WithTormentGrants(player, m.Mods, skills);
         if (skills is { Count: > byte.MaxValue }) return previous;
-        if (skills is not null)
+        if (skills is not null && !ReferenceEquals(skills, previous))
             m.SkillIds = [.. skills.Select(s => (catalog.EffectsPerLevel((int)s.EffectsPerLevelRow)?.Effect ?? -1, s.Id))
                 .Where(s => s.Item1 >= 0)];
         if (fresh is not null && m.Kit is MonsterKitSkill[] current)

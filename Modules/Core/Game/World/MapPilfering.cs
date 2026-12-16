@@ -481,8 +481,10 @@ public static class MapPilfering
                 nextKit[i] = baseKit[i] with { Attack = scaled };
                 if (activeSkillId is ushort sid && scaled.SkillId == sid) activeAttack = scaled;
             }
+            var cooldowns = monster.KitReadyAtSlot;
             monster.SetKit(nextKit, activeAttack ?? (mState.BaseAttack is { } baseAttack
                 ? baseAttack with { Damage = baseAttack.Damage.Scale(ratio).Round() } : null));
+            monster.KitReadyAtSlot = cooldowns;
         }
         else if (mState.BaseAttack is { } baseAttack)
             monster.Attack = baseAttack with { Damage = baseAttack.Damage.Scale(ratio).Round() };

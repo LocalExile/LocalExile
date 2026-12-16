@@ -338,7 +338,11 @@ public static class MonsterKitHooks
     /// <summary>Applies per-skill attack overrides followed by registered <see cref="KitCustomizer"/> delegates to a
     /// non-scripted monster's kit, normalizing actor <see cref="MonsterAttack.SkillId"/> slots when the kit changes.
     /// Returns the original <paramref name="kit"/> reference when nothing changed.</summary>
-    public static IReadOnlyList<MonsterKitSkill> CustomizeKit(KitCustomizeContext context, IReadOnlyList<MonsterKitSkill> kit)
+    public static IReadOnlyList<MonsterKitSkill> CustomizeKit(KitCustomizeContext context, IReadOnlyList<MonsterKitSkill> kit) =>
+        CustomizeKit(context, kit, hasStageSkill: false);
+
+    internal static IReadOnlyList<MonsterKitSkill> CustomizeKit(KitCustomizeContext context,
+        IReadOnlyList<MonsterKitSkill> kit, bool hasStageSkill)
     {
         ArgumentNullException.ThrowIfNull(kit);
         var hooks = Volatile.Read(ref kitHooks);
@@ -402,6 +406,19 @@ public static class MonsterKitHooks
         IReadOnlyList<MonsterKitSkill> Normalize(IReadOnlyList<MonsterKitSkill> replacement)
         {
             var normalized = NormalizeKitSkillIds(replacement);
+            ReadOnlySpan<ushort> reserved = (context.Player.Layout.Id, context.Variety?.Id) switch
+            {
+                (Yugul.Area, Yugul.Boss) => [Yugul.HideSkill, Yugul.LeapBehindSkill],
+                (SolarisLunaris.Area, SolarisLunaris.Sun) => [SolarisLunaris.TransformSkill,
+                    SolarisLunaris.DodgeLeftSkill, SolarisLunaris.DodgeRightSkill, SolarisLunaris.DodgeBackSkill,
+                    SolarisLunaris.BackflipSkill, SolarisLunaris.SkyBeamSkill],
+                (SolarisLunaris.Area, SolarisLunaris.Moon) => [SolarisLunaris.TransformSkill,
+                    SolarisLunaris.DodgeLeftSkill, SolarisLunaris.DodgeRightSkill, SolarisLunaris.CycloneSkill],
+                _ => [],
+            };
+            int childSlots = byte.MaxValue - normalized.Count - reserved.Length - (hasStageSkill ? 1 : 0);
+            if (childSlots < 0)
+                throw new ArgumentException("Monster kit leaves no room for required actor skills.");
             var catalog = Game.SkillsFor(context.Player);
             Dictionary<ushort, int>? children = null;
             foreach (var slot in normalized)
@@ -417,7 +434,7 @@ public static class MonsterKitHooks
                     ushort id = step.ChildAttack.SkillId;
                     if (id < MonsterCombos.ChildSkillIdBase)
                         throw new ArgumentException($"Triggered skill {id} must use a child slot.");
-                    if (ReservedByEncounter(id))
+                    if (reserved.Contains(id))
                         throw new ArgumentException($"Triggered skill {id} conflicts with an encounter skill.");
                     if (!(children ??= []).TryAdd(id, step.ChildEffect))
                     {
@@ -425,24 +442,13 @@ public static class MonsterKitHooks
                             throw new ArgumentException($"Conflicting effects for triggered skill {id}.");
                         continue;
                     }
-                    if (normalized.Count + children.Count > byte.MaxValue)
+                    if (children.Count > childSlots)
                         throw new ArgumentException("Monster kit and triggered skills exceed the actor skill limit.");
                     RequireGrant(id, step.ChildEffect);
                 }
             }
 
             return normalized;
-
-            bool ReservedByEncounter(ushort id) => (context.Player.Layout.Id, context.Variety?.Id) switch
-            {
-                (Yugul.Area, Yugul.Boss) => id is Yugul.HideSkill or Yugul.LeapBehindSkill,
-                (SolarisLunaris.Area, SolarisLunaris.Sun) => id is SolarisLunaris.TransformSkill
-                    or SolarisLunaris.DodgeLeftSkill or SolarisLunaris.DodgeRightSkill or SolarisLunaris.DodgeBackSkill
-                    or SolarisLunaris.BackflipSkill or SolarisLunaris.SkyBeamSkill,
-                (SolarisLunaris.Area, SolarisLunaris.Moon) => id is SolarisLunaris.TransformSkill
-                    or SolarisLunaris.DodgeLeftSkill or SolarisLunaris.DodgeRightSkill or SolarisLunaris.CycloneSkill,
-                _ => false,
-            };
 
             void RequireGrant(ushort id, int effect)
             {
