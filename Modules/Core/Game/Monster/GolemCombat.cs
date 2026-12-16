@@ -130,9 +130,9 @@ public static partial class Game
                 + PerChargeRegenPerMinute(inheritedShield)
                 + (g.Definition.IsGolem ? Player(Stat.GolemLifeRegenerationPerMinutePct) : 0)) / 6000.0;
         int RecoveryStat(uint stat) => m.Effects[stat];
-        if (g.Definition.Kind == "AnimatedGuardian")
+        if (g.Gear.Count > 0)
         {
-            // Percentage regeneration is removed from GolemModifiers and accrued here over elapsed time.
+            // All equipped minions lose the percentage stat in GolemModifiers to avoid a second regeneration tick.
             double perMinute = GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct);
             if (MonsterOnLowLife(m)) perMinute += GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife);
             perMinute += PerChargeRegenPerMinute(g.Gear);
@@ -172,7 +172,8 @@ public static partial class Game
                     * Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100d);
         }
         else if (RecoveryStat(Stat.NoLifeRegeneration) == 0)
-            recovery += flatRegen + m.MaxLife * proportionalRegen;
+            recovery += (flatRegen + m.MaxLife * proportionalRegen)
+                * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100d);
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
         if (LifeRecovery.NonLeechBlocked(RecoveryStat)) { recovery = 0; g.Regeneration = 0; }
         g.Regeneration += recovery * recoveryRate;

@@ -307,6 +307,11 @@ public static partial class Game
                 if (present != effect.Absent) AddStat(effect.Target, GolemStat(golem.Gear, effect.Source));
             }
         }
+        if (values.GetValueOrDefault(Stat.LifeAndEnergyShieldRecoveryRatePlusPct) is int recovery and not 0)
+        {
+            AddStat(Stat.LifeRecoveryRatePlusPct, recovery);
+            AddStat(Stat.EnergyShieldRecoveryRatePlusPct, recovery);
+        }
         MonsterModEffects.FoldArmourAndEvasion(values); // a quiver's "+X to Armour and Evasion Rating" on a clone
         if ((golem.Definition.Kind is "AnimatedGuardian" or "AnimatedWeapon" or "VaalAnimatedWeapon" || golem.SkeletonWeapon is not null)
             && !golem.Equipment.ContainsKey(PlayerInventories.Offhand1)
