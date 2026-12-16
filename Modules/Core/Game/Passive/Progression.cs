@@ -2559,7 +2559,7 @@ public static partial class Game
             + (activeWeapon.Shield ? RawCriticalSum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
             + (activeWeapon.Bow ? RawCriticalSum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
             + (activeWeapon.Staff ? RawCriticalSum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
-        long groundAccuracy = OwnConsecratedGroundAccuracy(player, sources.GetValueOrDefault);
+        long groundAccuracy = player.FlaskGrounds.AccuracyRatingPct;
         long RawAccuracy(uint name)
         {
             long value = sources.GetValueOrDefault(name);

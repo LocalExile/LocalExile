@@ -679,7 +679,7 @@ public static partial class Game
             int groundEffect = FlaskGet(Stat.ConsecratedGroundEffectPlusPct);
             var running = UtilityStats(player, FlaskGet)
                 .Concat(player.FlaskGrounds.PlayerStats(groundEffect)).ToList();
-            if (OwnConsecratedGroundAccuracy(player, FlaskGet) is long accuracy and not 0)
+            if (player.FlaskGrounds.AccuracyRatingPct is int accuracy and not 0)
                 AddTo(stats, Stat.AccuracyRatingPlusPct, accuracy);
             AddItemUtilityFlaskRawStats(stats, running, Stats);
             if (TimedUnholyMightActive(player, AreaTime(player))
