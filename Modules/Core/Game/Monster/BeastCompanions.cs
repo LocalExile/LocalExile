@@ -413,6 +413,24 @@ public static partial class Game
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
         var ownerStats = CharacterPlayerStats(player);
         combat.Player = new(ownerStats);
+        // A supported attack is rebuilt for each contact. Give it the live charge counts before
+        // expanding per-charge stats, conversion gains and the inherent frenzy multiplier.
+        if (GolemStat(ownerStats, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0)
+        {
+            combat.ChargesFollowOwner = true;
+            combat.CombatCharges = new();
+            foreach (var type in Charges.Types)
+            {
+                var limits = ChargeMaxima.LimitsOf(type, key => GolemStat(ownerStats, key));
+                int count = BeastChargeCount(player, id, monster, now, type);
+                combat.CombatCharges.Set(type, count, now, limits);
+            }
+        }
+        else if (BeastCharges.TryGetValue(active, out var charges))
+        {
+            ExpireBeastChargesLocked(player, active, now);
+            combat.CombatCharges = charges;
+        }
         combat.RecentSkillIgnites = active.RecentSkillIgnites;
         combat.Utility = MinionOfferingStats(player, now);
         combat.SummonedAt = active.SummonedAt;
