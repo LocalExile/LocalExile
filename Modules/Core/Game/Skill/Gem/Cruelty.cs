@@ -37,10 +37,13 @@ public static partial class Game
         int pct = CrueltyPctFor(Math.Min(damage, lifeBefore), maximumLife, Get(Stat.CrueltyEffectPlusPct));
         if (pct <= 0) return;
         var state = player.SupportGems;
-        double durationMs = Get(Stat.SupportBaseCrueltyDurationMs);
+        int durationMs = Get(Stat.SupportBaseCrueltyDurationMs);
         if (durationMs <= 0) durationMs = CrueltyDurationMs;
-        double duration = durationMs / 1000.0 * Math.Max(0, 1 + Get(Stat.CrueltyDurationPlusPct) / 100.0);
-        double until = now + duration / RecipientEffectTime.Rate(1, PlayerStatValues(player).GetValueOrDefault);
+        var playerStats = PlayerStatValues(player);
+        double duration = SkillDurationModifiers.Seconds(durationMs, playerStats.GetValueOrDefault, Get)
+            * Math.Max(0, 1 + Get(Stat.CrueltyDurationPlusPct) / 100.0);
+        if (duration <= 0) return;
+        double until = now + duration / RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
         var (before, _) = state.CrueltyActiveAt(now);
         state.CrueltyInstances[pct] = Math.Max(until, state.CrueltyInstances.GetValueOrDefault(pct));
         // An ended instance, or a weaker one that ends no later than a stronger one, can never apply again.
