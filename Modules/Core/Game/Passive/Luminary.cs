@@ -578,7 +578,8 @@ public static partial class Game
         int Get(uint stat) => effects[stat];
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = Get(Stat.KeystoneAcrobatics) != 0;
-        bool suppressedRecently = Get(Stat.SpellSuppressionChancePctIfSuppressedSpellRecently) != 0
+        bool suppressedRecently = (Get(Stat.SpellSuppressionChancePctIfSuppressedSpellRecently) != 0
+            || Get(Stat.SpellDamagePctSuppressedIfNotSuppressedSpellRecently) != 0)
             && CompanionDefences.TryGetValue(comp, out var events)
             && events.Recovery.Recent.Happened(StatConditions.SuppressedSpell, now);
         int suppression = ActorScale.Saturate(MinionSuppressionChance(effects, suppressedRecently));
@@ -788,8 +789,8 @@ public static partial class Game
         if (!acrobatics && suppression > 0 && spellHit && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Suppresses(suppression, random, lucky: effects[Stat.SpellSuppressionChanceIsLucky] != 0))
         {
-            int prevented = (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
-            suppressionFactor -= prevented / 100d;
+            suppressionFactor -= AllySuppressionEffect(effects, suppressedRecently) / 100d;
+            if (actorSource) AllySuppressedSpellLocked(player, comp.EntityId, attacker, source, effects, now);
             suppressed = true;
         }
         double nonChaosTotal = 0, chaosTotal = 0;
@@ -939,6 +940,19 @@ public static partial class Game
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             }
             lifeDamage = lifeBeforeDamage > m.Life ? lifeBeforeDamage - m.Life : 0;
+        }
+        if (suppressed && !m.Dead && m.Life > 0)
+        {
+            long recovery = Math.Max(0, Get(Stat.RecoverXLifeOnSuppressingSpell))
+                + m.MaxLife * (long)Math.Max(0, Get(Stat.RecoverPctMaximumLifeOnSuppressingSpell)) / 100;
+            if (recovery > 0 && m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(Get))
+            {
+                m.Life = (uint)Math.Min(MonsterRecoveryCeiling(m, m.Life, m.MaxLife), m.Life + recovery);
+                player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+            }
+            if (Get(Stat.RecoverXEnergyShieldOnSuppressingSpell) is > 0 and var restore
+                && Get(Stat.CannotRecoverEnergyShield) == 0 && Get(Stat.NoEnergyShieldRecovery) == 0)
+                comp.RecoverEnergyShieldLocked?.Invoke(player, (uint)restore);
         }
         ChillAttackerWhenHit();
         RecordIncoming(finalDamage > 0, suppressed, lifeDamage);

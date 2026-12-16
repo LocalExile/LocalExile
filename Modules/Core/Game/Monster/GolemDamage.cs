@@ -377,6 +377,19 @@ public static partial class Game
             stat => PanelStats.Of(stat, Source), Defender, random, attack: !spellHit);
     }
 
+    static int AllySuppressionEffect(MonsterModEffects effects, bool recent) =>
+        (int)Math.Clamp((long)DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed]
+            + (recent ? 0 : effects[Stat.SpellDamagePctSuppressedIfNotSuppressedSpellRecently]), 0, 100);
+
+    static void AllySuppressedSpellLocked(Player player, uint ally, uint attacker, SpawnedMonster source,
+        MonsterModEffects effects, double now)
+    {
+        if (!GolemBlockAttackerCurrent(player, attacker, source)) return;
+        if (effects[Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell] is > 0 and var duration)
+            ApplyDebilitateLocked(player, attacker, source, now, duration / 1000d, ally);
+        SuppressionExposure(source, effects.Stats, now, recordPlayerEvent: false);
+    }
+
     static bool AllyBlocksElementalAilments(SpawnedMonster source, MonsterModEffects target, bool suppressed, double now) =>
         !CanInflictAilmentFromSpellHit(suppressed, target.Stats)
         || BlockedByCursedEnemyAilmentImmunity(source, target.Stats, now)
@@ -699,15 +712,13 @@ public static partial class Game
                 extraRolls: effects[Stat.SpellSuppressionChanceIsLucky] != 0 ? 1 : 0);
             if (suppressed)
             {
-                int firstSuppression = suppressedRecently ? 0 : effects[Stat.SpellDamagePctSuppressedIfNotSuppressedSpellRecently];
-                prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed] + firstSuppression, 0, 100);
+                prevented = AllySuppressionEffect(effects, suppressedRecently);
                 g.SuppressedAt = now;
             }
         }
         bool blocksAilments = AllyBlocksElementalAilments(source, effects, suppressed, now);
-        if (suppressed && actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source)
-            && effects[Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell] is > 0 and var debilitateMs)
-            ApplyDebilitateLocked(player, attacker, source, now, debilitateMs / 1000d);
+        if (suppressed && actorSource && !reflectedPhysical)
+            AllySuppressedSpellLocked(player, g.Id, attacker, source, effects, now);
         var rejuvenation = RejuvenationTotemAt(player, m.Walk.Position(now));
         uint shieldBefore = g.Shield;
         long fireTaken = 0, keptNonChaos = 0;
@@ -906,6 +917,8 @@ public static partial class Game
             long recovery = Math.Max(0, effects[Stat.RecoverXLifeOnSuppressingSpell])
                 + m.MaxLife * (long)Math.Max(0, effects[Stat.RecoverPctMaximumLifeOnSuppressingSpell]) / 100;
             RecoverMinionLifeLocked(player, g, recovery);
+            if (effects[Stat.RecoverXEnergyShieldOnSuppressingSpell] is > 0 and var recoverShield)
+                RecoverMinionShieldLocked(player, g, recoverShield, now);
         }
         if (!blocked)
         {

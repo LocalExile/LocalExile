@@ -1009,13 +1009,13 @@ public static partial class Game
     }
 
     static void Expose(SpawnedMonster m, int i, int magnitude, double now, double seconds = ExposureSeconds,
-        double refreshWindow = 0)
+        double refreshWindow = 0, bool recordPlayerEvent = true)
     {
         var key = (ExposureTypes[i], magnitude);
         double until = now + seconds / m.RecipientDebuffRate;
         m.Exposures[key] = Math.Max(m.Exposures.GetValueOrDefault(key, double.NegativeInfinity), until);
         m.ExposureUntil[i] = Math.Max(m.ExposureUntil[i], until);
-        Program.ActingPlayer.Value?.RecentEvents.Record("inflicted_exposure", now);
+        if (recordPlayerEvent) Program.ActingPlayer.Value?.RecentEvents.Record("inflicted_exposure", now);
         if (refreshWindow == 0 || m.ExposureBuff[i] == 0 || m.ExposureShownUntil[i] <= now
             || m.ExposureUntil[i] - m.ExposureShownUntil[i] >= refreshWindow)
             m.PresentationChanged?.Invoke();
