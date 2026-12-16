@@ -61,6 +61,8 @@ public static partial class Game
     public static Dictionary<uint, int> TotemCasterStats(IReadOnlyDictionary<uint, int> owner)
     {
         var caster = new Dictionary<uint, int>(owner);
+        if (caster.GetValueOrDefault(Stat.KeystoneAncestralBond) != 0)
+            caster[Stat.NumberOfAdditionalTotemsAllowed] = caster.GetValueOrDefault(Stat.NumberOfAdditionalTotemsAllowed) + 1;
         // Only owner-only prohibitions are bypassed. Gruthkul's spell prohibition still belongs to the spell.
         foreach (uint name in new[]
         {
