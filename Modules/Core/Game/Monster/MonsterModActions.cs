@@ -44,12 +44,12 @@ public static partial class Game
             return null;
         if (!player.Connection.WorldOutput.Closed && MonsterPresent(player, monsterId, monster))
             return player;
-        if (player.Frames.View is { } view && MonsterPresent(view, monsterId, monster))
+        if (player.Frames.View is { } view && ReferenceEquals(view.Area, area) && MonsterPresent(view, monsterId, monster))
             return view;
         if (player.Instance is not { } instance)
             return null;
         foreach (var peer in instance.PlayersExcept(player.Id))
-            if (!peer.Connection.WorldOutput.Closed && MonsterPresent(peer, monsterId, monster))
+            if (ReferenceEquals(peer.Area, area) && !peer.Connection.WorldOutput.Closed && MonsterPresent(peer, monsterId, monster))
                 return peer;
         return null;
     }
@@ -60,9 +60,13 @@ public static partial class Game
         string log, Func<Player, bool> eligible, Func<Player, byte[]?> commit)
     {
         var area = player.Area;
+        var binding = monster.Binding;
+        if (binding is null || binding.Id != monsterId || !ReferenceEquals(binding.Area, area)) return false;
+        int expectedAction = monster.ActionGeneration;
+        bool Current() => ReferenceEquals(monster.Binding, binding) && monster.ActionGeneration == expectedAction;
         for (int attempt = 0; attempt < 64; attempt++)
         {
-            if (ResolveMonsterViewer(area, player, monsterId, monster) is not { } viewer
+            if (!Current() || ResolveMonsterViewer(area, player, monsterId, monster) is not { } viewer
                 || (viewer.Paused && AreaUpdateContext.Value is null) || !eligible(viewer))
                 return false;
 
@@ -73,8 +77,10 @@ public static partial class Game
                 {
                     using (ProjectileMutation(viewer, phase: "send"))
                     {
-                        if (viewer.Paused || !MonsterPresent(viewer, monsterId, monster)) return null;
-                        var packet = eligible(viewer) ? commit(viewer) : null;
+                        if (!Current()) { result = false; return null; }
+                        if (!ReferenceEquals(viewer.Area, area) || viewer.Paused || !MonsterPresent(viewer, monsterId, monster))
+                            return null;
+                        var packet = eligible(viewer) && Current() ? commit(viewer) : null;
                         result = packet is not null;
                         return packet;
                     }
@@ -96,11 +102,10 @@ public static partial class Game
         monster.ScriptHeld || monster.WorldHidden || monster.EntranceGrace || monster.Asleep
         || StagedAttack.HeldGeneral(monster);
 
-    static bool CanQueueMonsterAction(Player player, uint monsterId, SpawnedMonster monster, int expectedAction)
+    static bool CanQueueMonsterAction(Player player, uint monsterId, SpawnedMonster monster)
     {
         if (!MonsterPresent(player, monsterId, monster) || monster.Dead || monster.Life == 0
-            || monster.StageRunning || monster.ActionGeneration != expectedAction
-            || MonsterHeld(monster)
+            || monster.StageRunning || MonsterHeld(monster)
             || !(monster.Hostile || KingInMists.IsFetish(monster.Variety) || player.Minions.Owns(monsterId, monster)))
             return false;
         double now = AreaTime(player);
@@ -174,10 +179,9 @@ public static partial class Game
         if (!double.IsFinite(duration) || duration <= 0) duration = 1.0;
         duration = Math.Clamp(duration, 0.1, 30.0);
 
-        int expectedAction = monster.ActionGeneration;
         return await SendMonsterModAction(player, monsterId, monster,
             log ?? $"0x01ab+0x01ac monster 0x{monsterId:x} queued action effect {effect}",
-            viewer => CanQueueMonsterAction(viewer, monsterId, monster, expectedAction), Commit);
+            viewer => CanQueueMonsterAction(viewer, monsterId, monster), Commit);
 
         byte[]? Commit(Player viewer)
         {
@@ -278,7 +282,7 @@ public static partial class Game
             throw new ArgumentOutOfRangeException(nameof(buffDurationSeconds), "Buff duration must be finite and in (0, 86400] seconds (or null for indefinite).");
         if (visualBuffRow is ushort rowCheck and > 0 && global::BuffRows.Of(rowCheck) is null)
             throw new ArgumentOutOfRangeException(nameof(visualBuffRow), $"Unknown BuffDefinitions row {rowCheck}.");
-        if (monster.ActiveArea is not { } area || monster.Dead || monster.Life == 0)
+        if (monster.Binding is not { Area: var area } binding || monster.Dead || monster.Life == 0)
             return false;
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area))
             return false;
@@ -292,7 +296,7 @@ public static partial class Game
         bool Apply(GameArea targetArea)
         {
             if (!CurrentGameWork || rules is not { IsActive: true } || !ReferenceEquals(CombatLifetime, rules)
-                || !ReferenceEquals(monster.ActiveArea, targetArea)
+                || !ReferenceEquals(monster.Binding, binding) || binding.Id != monsterId
                 || !ReferenceEquals(targetArea.Monsters.GetValueOrDefault(monsterId), monster)
                 || monster.Dead || monster.Life == 0)
                 return false;
@@ -305,7 +309,7 @@ public static partial class Game
             {
                 OnLeave = (departed, id) =>
                 {
-                    if (ReferenceEquals(departed, targetArea) && id == monsterId)
+                    if (ReferenceEquals(departed, targetArea) && id == monsterId && !ReferenceEquals(monster.Binding, binding))
                         RemoveTemporaryEntry(monster, sourceKey, entry);
                 },
                 Timer = new AreaTimer
@@ -323,15 +327,16 @@ public static partial class Game
                 lock (map)
                     if (map.GetValueOrDefault(sourceKey) != entry) return;
                 if (!targetArea.Driven || targetArea.Owned)
-                    ClearMonsterTemporaryStatsOnArea(targetArea, initialFrames, monsterId, monster, sourceKey, entry);
+                    ClearMonsterTemporaryStatsOnArea(binding, initialFrames, monsterId, monster, sourceKey, entry);
                 else if (CurrentGameWork && rules.IsActive && ReferenceEquals(CombatLifetime, rules))
-                    targetArea.Defer(a => ClearMonsterTemporaryStatsOnArea(a, initialFrames, monsterId, monster, sourceKey, entry));
+                    targetArea.Defer(_ => ClearMonsterTemporaryStatsOnArea(binding, initialFrames, monsterId, monster, sourceKey, entry));
                 else
                     RemoveTemporaryEntry(monster, sourceKey, entry);
             }
 
             lock (map)
             {
+                if (!ReferenceEquals(monster.Binding, binding)) return false;
                 var old = map.GetValueOrDefault(sourceKey);
                 if (visualBuffRow is ushort row and > 0)
                 {
@@ -364,6 +369,7 @@ public static partial class Game
                 return false;
             }
             monster.RebuildStats();
+            if (!ReferenceEquals(monster.Binding, binding)) return false;
             SyncMonsterStatEffectsChange(targetArea, initialFrames, monsterId, monster, beforeMovementPct, monster.Effects);
             monster.PresentationChanged?.Invoke();
             return true;
@@ -388,7 +394,7 @@ public static partial class Game
         ArgumentNullException.ThrowIfNull(monster);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceKey);
 
-        if (monster.ActiveArea is not { } area)
+        if (monster.Binding is not { Area: var area } binding)
         {
             bool removed = RemoveTemporaryEntry(monster, sourceKey, null);
             if (removed) monster.RebuildStats();
@@ -397,24 +403,27 @@ public static partial class Game
 
         var frames = ReferenceEquals(player.Area, area) ? player.Frames : null;
         if (!area.Driven || area.Owned)
-            return ClearMonsterTemporaryStatsOnArea(area, frames, monsterId, monster, sourceKey);
+            return ClearMonsterTemporaryStatsOnArea(binding, frames, monsterId, monster, sourceKey);
         var rules = CombatLifetime;
-        area.Defer(a =>
+        area.Defer(_ =>
         {
             if (CurrentGameWork && rules is { IsActive: true } && ReferenceEquals(CombatLifetime, rules))
-                ClearMonsterTemporaryStatsOnArea(a, frames, monsterId, monster, sourceKey);
+                ClearMonsterTemporaryStatsOnArea(binding, frames, monsterId, monster, sourceKey);
         });
         return true;
     }
 
-    static bool ClearMonsterTemporaryStatsOnArea(GameArea area, AreaFrames? frames, uint id,
+    static bool ClearMonsterTemporaryStatsOnArea(SpawnedMonster.AreaBinding binding, AreaFrames? frames, uint id,
         SpawnedMonster monster, string key, TemporaryStatEntry? expected = null)
     {
-        if (!ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)
-            || (expected is null && !ReferenceEquals(monster.ActiveArea, area))) return false;
+        var area = binding.Area;
+        if (!ReferenceEquals(monster.Binding, binding) || binding.Id != id
+            || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster))
+            return expected is not null && RemoveTemporaryEntry(monster, key, expected);
         int beforeMovementPct = monster.Effects.MovementPct;
-        if (!RemoveTemporaryEntry(monster, key, expected)) return false;
+        if (!ReferenceEquals(monster.Binding, binding) || !RemoveTemporaryEntry(monster, key, expected)) return false;
         monster.RebuildStats();
+        if (!ReferenceEquals(monster.Binding, binding)) return true;
         SyncMonsterStatEffectsChange(area, frames, id, monster, beforeMovementPct, monster.Effects);
         monster.PresentationChanged?.Invoke();
         return true;

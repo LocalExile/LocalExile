@@ -138,9 +138,13 @@ public static class MonsterKitHooks
     /// <summary>Monotonic version incremented whenever combo binding providers change (for cache-key invalidation).</summary>
     public static int ComboProviderVersion => Volatile.Read(ref comboProviderVersion);
 
+    // Equal delegates may be registered more than once, even across Clear and reload.
+    static T Registration<T>(T hook) where T : Delegate => (T)hook.Clone();
+
     public static IDisposable AddEffectFilter(EffectFilter filter)
     {
         ArgumentNullException.ThrowIfNull(filter);
+        filter = Registration(filter);
         lock (Gate)
         {
             effectFilters = effectFilters.Add(filter);
@@ -150,7 +154,9 @@ public static class MonsterKitHooks
         {
             lock (Gate)
             {
-                effectFilters = effectFilters.Remove(filter);
+                var updated = effectFilters.Remove(filter, ReferenceEqualityComparer.Instance);
+                if (updated == effectFilters) return;
+                effectFilters = updated;
                 Interlocked.Increment(ref effectFilterVersion);
             }
         });
@@ -159,6 +165,7 @@ public static class MonsterKitHooks
     public static IDisposable AddComboBindings(ComboBindingProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        provider = Registration(provider);
         lock (Gate)
         {
             comboProviders = comboProviders.Add(provider);
@@ -168,7 +175,9 @@ public static class MonsterKitHooks
         {
             lock (Gate)
             {
-                comboProviders = comboProviders.Remove(provider);
+                var updated = comboProviders.Remove(provider, ReferenceEqualityComparer.Instance);
+                if (updated == comboProviders) return;
+                comboProviders = updated;
                 Interlocked.Increment(ref comboProviderVersion);
             }
         });
@@ -177,36 +186,41 @@ public static class MonsterKitHooks
     public static IDisposable AddClipEventObserver(ClipEventObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
+        observer = Registration(observer);
         lock (Gate) clipObservers = clipObservers.Add(observer);
-        return new Token(() => { lock (Gate) clipObservers = clipObservers.Remove(observer); });
+        return new Token(() => { lock (Gate) clipObservers = clipObservers.Remove(observer, ReferenceEqualityComparer.Instance); });
     }
 
     public static IDisposable AddActionLifecycleObserver(ActionLifecycleObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
+        observer = Registration(observer);
         lock (Gate) actionObservers = actionObservers.Add(observer);
-        return new Token(() => { lock (Gate) actionObservers = actionObservers.Remove(observer); });
+        return new Token(() => { lock (Gate) actionObservers = actionObservers.Remove(observer, ReferenceEqualityComparer.Instance); });
     }
 
     public static IDisposable AddContactOwner(ContactOwner owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
+        owner = Registration(owner);
         lock (Gate) contactOwners = contactOwners.Add(owner);
-        return new Token(() => { lock (Gate) contactOwners = contactOwners.Remove(owner); });
+        return new Token(() => { lock (Gate) contactOwners = contactOwners.Remove(owner, ReferenceEqualityComparer.Instance); });
     }
 
     public static IDisposable AddStateTransitions(StateTransitionProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        provider = Registration(provider);
         lock (Gate) stateProviders = stateProviders.Add(provider);
-        return new Token(() => { lock (Gate) stateProviders = stateProviders.Remove(provider); });
+        return new Token(() => { lock (Gate) stateProviders = stateProviders.Remove(provider, ReferenceEqualityComparer.Instance); });
     }
 
     public static IDisposable AddOwnedKitProvider(OwnedKitProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        provider = Registration(provider);
         lock (Gate) ownedKitProviders = ownedKitProviders.Add(provider);
-        return new Token(() => { lock (Gate) ownedKitProviders = ownedKitProviders.Remove(provider); });
+        return new Token(() => { lock (Gate) ownedKitProviders = ownedKitProviders.Remove(provider, ReferenceEqualityComparer.Instance); });
     }
 
     /// <summary>Registers a non-scripted kit customizer that runs after stock <c>BossKits</c>/<c>MonsterKits</c>
@@ -214,10 +228,11 @@ public static class MonsterKitHooks
     public static IDisposable AddKitCustomizer(KitCustomizer customizer)
     {
         ArgumentNullException.ThrowIfNull(customizer);
+        customizer = Registration(customizer);
         lock (Gate) Volatile.Write(ref kitHooks, kitHooks with { Customizers = kitHooks.Customizers.Add(customizer) });
         return new Token(() =>
         {
-            lock (Gate) Volatile.Write(ref kitHooks, kitHooks with { Customizers = kitHooks.Customizers.Remove(customizer) });
+            lock (Gate) Volatile.Write(ref kitHooks, kitHooks with { Customizers = kitHooks.Customizers.Remove(customizer, ReferenceEqualityComparer.Instance) });
         });
     }
 
@@ -227,6 +242,7 @@ public static class MonsterKitHooks
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(varietyId);
         ArgumentNullException.ThrowIfNull(transform);
+        transform = Registration(transform);
         var key = (varietyId, effect);
         lock (Gate)
         {
@@ -240,7 +256,7 @@ public static class MonsterKitHooks
             {
                 var current = kitHooks.Overrides;
                 if (!current.TryGetValue(key, out var existing)) return;
-                var updated = existing.Remove(transform);
+                var updated = existing.Remove(transform, ReferenceEqualityComparer.Instance);
                 Volatile.Write(ref kitHooks, kitHooks with { Overrides = updated.IsEmpty ? current.Remove(key) : current.SetItem(key, updated) });
             }
         });
@@ -487,10 +503,17 @@ public static class MonsterKitHooks
         static IReadOnlyList<MonsterDebuffSpec> Snapshot(IReadOnlyList<MonsterDebuffSpec> specs)
         {
             ArgumentNullException.ThrowIfNull(specs);
-            var copy = specs.ToImmutableArray();
-            if (copy.Any(spec => spec is null))
-                throw new ArgumentException("Debuff entries cannot be null.", nameof(specs));
-            return copy;
+            if (specs.Count == 0) return [];
+            var copy = ImmutableArray.CreateBuilder<MonsterDebuffSpec>(specs.Count);
+            foreach (var spec in specs)
+            {
+                if (spec?.Stats is null)
+                    throw new ArgumentException("Debuffs require a non-null entry and stats.", nameof(specs));
+                if (!double.IsFinite(spec.Seconds) || spec.Seconds <= 0 || spec.Seconds > 86400)
+                    throw new ArgumentOutOfRangeException(nameof(specs), "Debuff duration must be finite and in (0, 86400] seconds.");
+                copy.Add(spec with { Stats = SpawnedMonster.SnapshotTemporaryStats(spec.Stats) });
+            }
+            return copy.MoveToImmutable();
         }
 
         return skill with

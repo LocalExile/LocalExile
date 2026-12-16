@@ -19,7 +19,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         {
             area.AssertOwner();
             if (TryGetValue(id, out var previous) && ReferenceEquals(previous, value)) previous = null;
-            if (previous is not null) Detach(previous);
+            if (previous is not null) Detach(id, previous);
             base[id] = value;
             Join(id, value);
             area.MonstersVersion++;
@@ -42,7 +42,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     {
         area.AssertOwner();
         if (!TryGetValue(id, out monster!) || !base.Remove(id)) return false;
-        Detach(monster);
+        Detach(id, monster);
         area.Grid.Remove(new(id));
         area.MonstersVersion++;
         monster.OnLeftArea(area, id);
@@ -55,7 +55,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         var departing = this.ToArray();
         foreach (var (id, monster) in departing)
         {
-            Detach(monster);
+            Detach(id, monster);
             area.Grid.Remove(new(id));
         }
         base.Clear();
@@ -64,13 +64,14 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         foreach (var (id, monster) in departing) monster.OnLeftArea(area, id);
     }
 
-    void Detach(SpawnedMonster monster)
+    void Detach(uint id, SpawnedMonster monster)
     {
+        if (monster.Binding is { } current && ReferenceEquals(current.Area, area) && current.Id != id) return;
         marked.TryRemove(monster, out _);
         // A transfer can attach the body to the next area before the old table lets go.
         if (!ReferenceEquals(monster.StatsMarked, marked)) return;
         monster.StatsMarked = null;
-        monster.ActiveArea = null;
+        monster.binding = null;
         monster.LifeChanged = null;
         monster.LifeReservedChanged = null;
     }
@@ -81,7 +82,8 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     {
         if (!monster.Dead) area.Grid.Set(new(id), monster.Walk.Position(area.Time), monster.StopRange);
         else area.Grid.Remove(new(id));
-        monster.ActiveArea = area;
+        if (monster.Binding is not { } current || !ReferenceEquals(current.Area, area) || current.Id != id)
+            monster.binding = new(area, id);
         monster.StatsMarked = marked;
         monster.LifeChanged = () =>
         {

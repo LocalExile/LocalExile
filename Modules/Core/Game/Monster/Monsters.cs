@@ -2269,6 +2269,7 @@ public static partial class Game
 
     public static bool MonsterPresent(Player player, uint id, SpawnedMonster m) =>
         CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired && player.PendingTransfer is null && !m.Dead && m.Life > 0
+        && m.Binding is { } binding && binding.Id == id && ReferenceEquals(binding.Area, player.Area)
         && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m);
 
     // Apply the stage effect and end recovery on the area game clock, at the actual send gate. Hot-reloaded

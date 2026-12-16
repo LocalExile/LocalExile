@@ -392,7 +392,12 @@ public sealed class AreaBuffs(GameArea area)
                         continue;
                     }
                     bool timed = buff.U68 is not null;
-                    if (had && !timed && was.Buff.Same(buff)) continue;
+                    if (had && !timed && was.Buff.Same(buff))
+                    {
+                        // ClearIfCurrent follows the latest owner even when the wire value is unchanged.
+                        written[key] = (was.Instance, buff, was.Ends);
+                        continue;
+                    }
                     // Client 0x141e14d80: bit 6 (replace=true) rebuilds the existing buff instance in place (0x141e09e20),
                     // restarting its countdown and updating Values without RemoveBuff+AddBuff churn or icon flicker.
                     // KeepInstance leaves bit 6 clear so Winter Orb / Cyclone / Rampage keep their running countdown clock.

@@ -723,7 +723,15 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     void MarkStats(int layer) { Graph.MarkLayer(layer); StatsDirty = true; StatsMarked?.TryAdd(this, 0); }
     /// <summary>Where its world lists the monsters a change marked (MonsterTable).</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<SpawnedMonster, byte>? StatsMarked;
-    public GameArea? ActiveArea { get; internal set; }
+    // A rejoin under the same ID is a new binding for work queued on the previous visit.
+    public sealed class AreaBinding(GameArea area, uint id)
+    {
+        public GameArea Area { get; } = area;
+        public uint Id { get; } = id;
+    }
+    internal volatile AreaBinding? binding;
+    public AreaBinding? Binding => binding;
+    public GameArea? ActiveArea => binding?.Area;
     public event Action<GameArea, uint>? LeftArea;
     internal void OnLeftArea(GameArea area, uint id)
     {

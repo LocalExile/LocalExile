@@ -106,7 +106,7 @@ public static partial class Game
     {
         public bool RebuildPending;
     }
-    static readonly ConditionalWeakTable<SpawnedMonster, MonsterAreaStatBuffSync> AreaStatBuffSyncs = new();
+    static readonly ConditionalWeakTable<SpawnedMonster.AreaBinding, MonsterAreaStatBuffSync> AreaStatBuffSyncs = new();
     const string AreaStatBuffsKey = "area_stat_buffs";
 
     public static void StartMonsterAi(GameArea area, Player player, object source)
@@ -272,20 +272,22 @@ public static partial class Game
     /// Monsters without active <see cref="AreaStatBuffs"/> never receive <see cref="StatBuffsChanged"/> (zero-alloc hot path).</summary>
     public static void SyncMonsterAreaStatBuffs(GameArea area, MonsterTable monsters, AreaFrames? frames, EntityId entity)
     {
-        if (!monsters.TryGetValue(entity.Value, out var monster)) return;
+        if (!monsters.TryGetValue(entity.Value, out var monster) || monster.Binding is not { } binding
+            || !ReferenceEquals(binding.Area, area) || binding.Id != entity.Value) return;
         var combined = area.CombinedStatBuffs(entity);
         int beforeMovementPct = monster.Effects.MovementPct;
         if (combined is { Count: > 0 })
             monster.SetTemporaryStats(AreaStatBuffsKey, combined);
         else if (!monster.RemoveTemporaryStats(AreaStatBuffsKey))
             return;
-        var sync = AreaStatBuffSyncs.GetValue(monster, static _ => new());
+        var sync = AreaStatBuffSyncs.GetValue(binding, static _ => new());
         if (!sync.RebuildPending)
         {
             sync.RebuildPending = true;
             monster.AfterStatsRebuild((_, after) =>
             {
                 sync.RebuildPending = false;
+                if (!ReferenceEquals(monster.Binding, binding)) return;
                 SyncMonsterStatEffectsChange(area, frames, entity.Value, monster, beforeMovementPct, after);
             });
         }
@@ -307,7 +309,7 @@ public static partial class Game
                 after.MovementPct != monster.Mods.Effects.MovementPct,
                 tarSlow: Math.Max(BlockTarSlowPct(area, monster, now), groundTar) + groundOil);
         }
-        if (monster.Attack is not null && ResolveAreaView(area, frames) is { } swingView)
+        if (monster.Attack is not null && ResolveAreaView(area, frames) is { } swingView && ReferenceEquals(swingView.Area, area))
             SendAttackerSlows(swingView, monsterId);
     }
 
