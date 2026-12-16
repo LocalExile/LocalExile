@@ -217,6 +217,8 @@ public static partial class Game
         if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
         if (checkReach && Dist(at, targetAt) > MinionReach(a, t) + 2) return null;
         bool activeBeast = player.Beasts.Active is { } companion && companion.Id == id && ReferenceEquals(companion.Monster, m);
+        // Another contact may have granted a charge after the last companion tick.
+        if (activeBeast) RefreshBeastModifiers(player, player.Beasts.Active!, now);
         if ((m.TemporarilyAllied || activeBeast) && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
         {
             bool usesOwnerAccuracy = activeBeast && PlayerStat(player, Stat.MinionsAccuracyIsEqualToYours) != 0;
@@ -301,7 +303,7 @@ public static partial class Game
             critical = CanCritTarget(t, effects.Stats, now) && !GolemCannotCrit(supported, m.Mods)
                 && (effects[Stat.AlwaysCrit] != 0 || AlwaysCritShockedTarget(t, effects.Stats, supported.Stats, now)
                     || roll < GolemCriticalChanceCore(supported, m.Mods,
-                        ActorScale.Saturate(against.CritChanceIncreased + MinionPowerChargeCritIncrease * powerCharges
+                        ActorScale.Saturate(against.CritChanceIncreased
                             + IcicleMineCriticalChance(t, now) + GolemStat(beast.Utility, Stat.CriticalStrikeChancePlusPct)),
                         ActorScale.Saturate(against.BaseCritPermyriad + HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now)),
                         against.CritChanceMoreFactor) + BrittleCriticalChance(t, now));

@@ -682,7 +682,9 @@ public static partial class Game
                 + Get(Stat.NonGolemMinionGlobalMinimumAddedPhysicalDamage);
             values[Stat.GlobalMaximumAddedPhysicalDamage] = values.GetValueOrDefault(Stat.GlobalMaximumAddedPhysicalDamage)
                 + Get(Stat.NonGolemMinionGlobalMaximumAddedPhysicalDamage);
-            values[Stat.AttackSpeedPlusPct] = values.GetValueOrDefault(Stat.AttackSpeedPlusPct) + values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct);
+            // Beast companions use the native monster planner, which adds the combined speed itself.
+            bool beast = IsBeastCompanionKind(golem.Definition.Kind);
+            if (!beast) AddStat(Stat.AttackSpeedPlusPct, values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct));
             values[Stat.BaseMovementVelocityPlusPct] = values.GetValueOrDefault(Stat.Of("movement_speed_+%")) + values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
             if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
             {
@@ -708,7 +710,8 @@ public static partial class Game
             }
             MinionAndThresholdMechanics.ApplyMinionExtraStatsInto(Get, golem.Definition.Kind, isGolem: false,
                 k => values.GetValueOrDefault(k), (k, v) => values[k] = v);
-            values.Remove(Stat.LifeRegenerationRatePerMinutePct);
+            // Only the golem tick supplies its own proportional regeneration.
+            if (!beast) values.Remove(Stat.LifeRegenerationRatePerMinutePct);
             return golem.InheritedMods with { Effects = new(values) };
         }
         string family = golem.Definition.Kind == "Carrion" ? "bone" : golem.Definition.Kind.ToLowerInvariant();
@@ -905,10 +908,11 @@ public static partial class Game
                 && (projectile is not null || Raw(Stat.BaseIsProjectile) != 0 || catalog.IsProjectile(effect));
             double seconds = (spell || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
                 ? catalog.CastTimeMs(effect) / 1000.0 : attackMs / 1000.0;
-            // AttackAndCastSpeed is already folded into AttackSpeed in GolemModifiers.
+            // Only beasts keep attack and combined speed separate in GolemModifiers.
             long increasedSpeed = spell
                 ? (long)mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct] + Raw(Stat.BaseCastSpeedPlusPct)
                 : (long)mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)
+                        + (IsBeastCompanionKind(golem.Definition.Kind) ? mods[Stat.AttackAndCastSpeedPlusPct] : 0)
                         + (long)Raw(Stat.BaseAttackSpeedPlusPctPerFrenzyCharge) * MinionEffectiveCharges(golem, playerStats, mods.Stats, ChargeType.Frenzy);
             if (!spell && catalog.IsAttack(effect))
                 increasedSpeed += MinionAttackSpeed(minionHand, key => mods[key], melee);

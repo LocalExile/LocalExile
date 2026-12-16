@@ -265,6 +265,65 @@ public static partial class Game
             { SkillStats = new Dictionary<uint, int>(gem.Stats) };
     }
 
+    static void SetBeastCombatCharges(Player player, BeastCompanions.ActiveBeast active, GolemState.Golem combat,
+        IReadOnlyDictionary<uint, int> ownerStats, double now)
+    {
+        if (GolemStat(ownerStats, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0)
+        {
+            combat.ChargesFollowOwner = true;
+            combat.CombatCharges = new();
+            foreach (var type in Charges.Types)
+            {
+                var limits = ChargeMaxima.LimitsOf(type, key => GolemStat(ownerStats, key));
+                int count = BeastChargeCount(player, active.Id, active.Monster, now, type);
+                combat.CombatCharges.Set(type, count, now, limits);
+            }
+        }
+        else if (BeastCharges.TryGetValue(active, out var charges))
+            combat.CombatCharges = charges;
+    }
+
+    sealed class BeastModifiers(MonsterModEffects initial)
+    {
+        // The native attack durations on the monster were computed once, at spawn.
+        public readonly MonsterModEffects Initial = initial;
+        public (bool Owner, int Endurance, int Frenzy, int Power) Charges;
+    }
+
+    static readonly RuleTable<BeastCompanions.ActiveBeast, BeastModifiers> BeastSnapshots = new();
+
+    static void RefreshBeastModifiers(Player player, BeastCompanions.ActiveBeast active, double now)
+    {
+        ExpireBeastChargesLocked(player, active, now);
+        var body = active.Monster;
+        var stats = CharacterPlayerStats(player);
+        var snapshot = BeastSnapshots.GetValue(active, static b => new(b.Monster.Mods.Effects));
+        bool follows = GolemStat(stats, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0;
+        int Count(ChargeType type) => BeastChargeCount(player, active.Id, body, now, type);
+        var counts = follows || BeastCharges.TryGetValue(active, out _)
+            ? (follows, Count(ChargeType.Endurance), Count(ChargeType.Frenzy), Count(ChargeType.Power))
+            : default;
+        int herald = BeastHeraldMovement(player, stats);
+        if (snapshot.Charges == counts && active.HeraldMovementBonus == herald
+            && (!active.RecentMovementPending || now < active.SummonedAt + RecentEvents.WindowSeconds)) return;
+        snapshot.Charges = counts;
+        if (now >= active.SummonedAt + RecentEvents.WindowSeconds) active.RecentMovementPending = false;
+        active.HeraldMovementBonus = herald;
+        var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
+            active.Variety, active.SkillStats, active.Intrinsic, active.Id, body);
+        combat.SummonedAt = active.SummonedAt;
+        SetBeastCombatCharges(player, active, combat, stats, now);
+        body.Mods = GolemModifiers(player, combat, stats, now) with { Mods = body.Mods.Mods };
+        // Frame-owned monsters keep their previous Effects until the stats phase.
+        body.AfterStatsRebuild((_, _) =>
+        {
+            if (body.Dead) return;
+            double at = Math.Max(now, AreaTime(player));
+            double speed = GolemWalkSpeed(combat, at, MonsterActionFactor(body, at));
+            if (speed > 0) body.Walk.SetSpeed(speed, at);
+        });
+    }
+
     public static async Task TickBeastCompanions(Player player, double now, object? rules)
     {
         bool Current() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules);
@@ -279,29 +338,9 @@ public static partial class Game
                 && player.Area.Monsters.TryGetValue(active.Id, out var held) && ReferenceEquals(held, active.Monster);
             bool keep = !InTown(player) && present && player.PlayerLife > 0 && !active.Monster.Dead && active.Monster.Life > 0
                 && BeastSourceGenerationCurrentLocked(player, active.Source);
-            if (keep) ExpireBeastChargesLocked(player, active, now);
             if (!keep) RetireBeastCompanionLocked(player, active, now,
                 output: ReferenceEquals(active.Area, player.Instance) && ReferenceEquals(active.Lifetime, rules));
-            else if (active.RecentMovementPending && now >= active.SummonedAt + RecentEvents.WindowSeconds
-                || active.HeraldMovementBonus != BeastHeraldMovement(player, CharacterPlayerStats(player)))
-            {
-                if (now >= active.SummonedAt + RecentEvents.WindowSeconds) active.RecentMovementPending = false;
-                var body = active.Monster;
-                var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
-                    active.Variety, active.SkillStats, active.Intrinsic, active.Id, body);
-                combat.SummonedAt = active.SummonedAt;
-                var stats = CharacterPlayerStats(player);
-                active.HeraldMovementBonus = BeastHeraldMovement(player, stats);
-                body.Mods = GolemModifiers(player, combat, stats, now) with { Mods = body.Mods.Mods };
-                // Frame-owned monsters keep their previous Effects until the stats phase.
-                body.AfterStatsRebuild((_, _) =>
-                {
-                    if (body.Dead) return;
-                    double at = Math.Max(now, AreaTime(player));
-                    double speed = GolemWalkSpeed(combat, at, MonsterActionFactor(body, at));
-                    if (speed > 0) body.Walk.SetSpeed(speed, at);
-                });
-            }
+            else RefreshBeastModifiers(player, active, now);
         }
 
         if (InTown(player))
@@ -389,18 +428,30 @@ public static partial class Game
 
     static MonsterAttack BeastAttackTiming(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, double now)
     {
-        if (attack.Spell || player.Beasts.Active is not { } active || active.Id != id
+        if (player.Beasts.Active is not { } active || active.Id != id
             || !ReferenceEquals(monster, active.Monster)) return attack;
-        var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
-            active.Variety, active.SkillStats, active.Intrinsic, id, monster);
-        int extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct)
-            + MinionOfferingStats(player, now).GetValueOrDefault(Stat.AttackSpeedPlusPct);
-        double projectileSpeed = attack.Projectile is not null && attack.Effect is int effect
+        RefreshBeastModifiers(player, active, now);
+        int Speed(MonsterModEffects mods) => attack.Spell ? mods.CastSpeedPct
+            : mods[Stat.AttackSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct];
+        int extra = 0;
+        if (!attack.Spell)
+        {
+            var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
+                active.Variety, active.SkillStats, active.Intrinsic, id, monster);
+            extra = MinionAuraStats(player, combat).GetValueOrDefault(Stat.AttackSpeedPlusPct)
+                + MinionOfferingStats(player, now).GetValueOrDefault(Stat.AttackSpeedPlusPct);
+        }
+        double projectileSpeed = !attack.Spell && attack.Projectile is not null && attack.Effect is int effect
             && MinionSupportMatches(effect, "SupportViciousProjectiles")
             ? Math.Max(.01, 1 + GolemStat(active.SkillStats, Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100d) : 1;
-        if (extra == 0 && projectileSpeed == 1) return attack;
-        double baseSpeed = 100d + monster.Effects[Stat.AttackSpeedPlusPct];
-        return attack with { Seconds = Math.Max(.1, attack.Seconds * Math.Max(1, baseSpeed) / Math.Max(1, baseSpeed + extra) / projectileSpeed) };
+        // MonsterBuffedSkillSeconds still handles temporary layers relative to the current mods.
+        var current = monster.Mods.Effects;
+        var initial = BeastSnapshots.TryGetValue(active, out var snapshot) ? snapshot.Initial : current;
+        double before = Math.Max(10, 100d + Speed(initial)), after = Math.Max(10, 100d + Speed(current));
+        if (before == after && extra == 0 && projectileSpeed == 1) return attack;
+        double effective = 100d + Speed(monster.Effects);
+        double scale = before / after * Math.Max(10, effective) / Math.Max(10, effective + extra);
+        return attack with { Seconds = Math.Max(.1, attack.Seconds * scale / projectileSpeed) };
     }
 
     static GolemState.Ability? BeastSupportedAttack(Player player, uint id, SpawnedMonster monster,
@@ -409,28 +460,14 @@ public static partial class Game
         combat = null;
         if (player.Beasts.Active is not { } active || active.Id != id || !ReferenceEquals(active.Monster, monster)
             || monster.Variety is not { } variety) return null;
+        ExpireBeastChargesLocked(player, active, now);
         combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
         var ownerStats = CharacterPlayerStats(player);
         combat.Player = new(ownerStats);
         // A supported attack is rebuilt for each contact. Give it the live charge counts before
         // expanding per-charge stats, conversion gains and the inherent frenzy multiplier.
-        if (GolemStat(ownerStats, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0)
-        {
-            combat.ChargesFollowOwner = true;
-            combat.CombatCharges = new();
-            foreach (var type in Charges.Types)
-            {
-                var limits = ChargeMaxima.LimitsOf(type, key => GolemStat(ownerStats, key));
-                int count = BeastChargeCount(player, id, monster, now, type);
-                combat.CombatCharges.Set(type, count, now, limits);
-            }
-        }
-        else if (BeastCharges.TryGetValue(active, out var charges))
-        {
-            ExpireBeastChargesLocked(player, active, now);
-            combat.CombatCharges = charges;
-        }
+        SetBeastCombatCharges(player, active, combat, ownerStats, now);
         combat.RecentSkillIgnites = active.RecentSkillIgnites;
         combat.Utility = MinionOfferingStats(player, now);
         combat.SummonedAt = active.SummonedAt;
