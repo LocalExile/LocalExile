@@ -1940,7 +1940,7 @@ public static partial class Game
         if (totem && Get(Stat.SupportAncestorSlamTotemDamagePlusPctFinal) is int earthbreakerMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + earthbreakerMore / 100d));
         if (totem && Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem) is int totemMore and not 0)
-            raw = raw.Scale(Math.Max(0, 1 + totemMore * (double)TotemAllowance(player, gem.Effect, own: gem.Stats, stats) / 100));
+            raw = raw.Scale(TotemDamageMorePerAllowance(player, gem.Effect, gem.Stats, stats, totemMore));
         // Phase Run's damage buff: more physical damage for the player's own melee attacks (a totem's are not its own).
         if (attack && !totem && types.Contains(19) && Get(Stat.PhaseRunMeleePhysicalDamagePlusPctFinal) is int phase and not 0)
             raw = raw.Add(GameServer.Core.World.DamageType.Physical,

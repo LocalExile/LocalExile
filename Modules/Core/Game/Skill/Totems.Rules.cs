@@ -1382,11 +1382,16 @@ public static partial class Game
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
         bool reap = IsReap(effect);
-        var bloodDebuff = !attack && IsBloodSpell(effect)
-            ? CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
-                reap ? damageMore * BloodChargeDamageMore(player, skill.Stats.GetValueOrDefault) : damageMore,
-                ProjectileWorldTime(player), totem: true)
-            : null;
+        BloodSpellCast? bloodDebuff = null;
+        if (!attack && IsBloodSpell(effect))
+        {
+            uint perTotem = Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem;
+            double bloodMore = damageMore * TotemDamageMorePerAllowance(player, skill.Effect, skill.Stats, ownerStats,
+                ActorScale.Add(perTotem, caster.GetValueOrDefault(perTotem), skill.Stats.GetValueOrDefault(perTotem)));
+            if (reap) bloodMore *= BloodChargeDamageMore(player, skill.Stats.GetValueOrDefault);
+            bloodDebuff = CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
+                bloodMore, ProjectileWorldTime(player), totem: true);
+        }
         ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
