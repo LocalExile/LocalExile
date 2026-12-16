@@ -195,12 +195,14 @@ public static partial class Game
                     friendlyFired.Add(trap);
                     continue;
                 }
-                var target = entrants.FirstOrDefault(peer => Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
+                var target = entrants.FirstOrDefault(peer => trap.Monster.CanFight(peer)
+                    && Dist(peer.Walk.Position(now), trap.At) <= trap.TriggerRadius);
                 GolemState.Golem? minion = null;
                 ActiveCompanion? companion = null;
                 if (target is null)
                     foreach (var peer in entrants)
                     {
+                        if (!trap.Monster.CanFight(peer)) continue;
                         minion = peer.Golems.All.Values.Concat(peer.Reservations.Fighters.Values)
                             .Concat(peer.Summons.Fighters.Values).FirstOrDefault(g => !g.Monster.Dead && g.Monster.Life > 0
                                 && Dist(g.Monster.Walk.Position(now), trap.At) <= trap.TriggerRadius);

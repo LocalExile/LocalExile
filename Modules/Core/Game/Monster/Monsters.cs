@@ -4459,7 +4459,7 @@ public static partial class Game
     {
         bool InSameArea() => !peer.Closed && !peer.LeavingArea && !peer.Immune && peer.PendingTransfer is null
             && ReferenceEquals(peer.Area, area) && !StagedAttack.HeldGeneral(monster);
-        if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
+        if (!monster.CanFight(peer) || !InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
             return Task.CompletedTask;
         return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, monster, attack with { Ground = null },
             aim, radius, sequence, InSameArea, pathFrom, reaveFrom, hitOnce, covers));
@@ -4988,7 +4988,7 @@ public static partial class Game
         double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence = MonsterActionSequence)
     {
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
-        if (!CurrentGameWork) return null;
+        if (!CurrentGameWork || !m.CanFight(player)) return null;
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
         bool spellHit = a.Spell && !a.Secondary, attackHit = !a.Spell && !a.Secondary;
         bool projectile = a.Projectile is not null;

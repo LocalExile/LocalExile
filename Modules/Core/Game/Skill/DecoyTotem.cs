@@ -116,7 +116,7 @@ public static partial class Game
             totem.TauntAt = null;
             ApplyDecoyTauntLocked(player, totem, now);
         }
-        if (!player.Area.Monsters.Values.Any(m => DecoyCanTaunt(m, totem, totem.DecoyRadius, now))
+        if (!player.Area.Monsters.Values.Any(m => m.CanFight(player) && DecoyCanTaunt(m, totem, totem.DecoyRadius, now))
             || (totem.DecoyCastSeconds ?? TotemCastSeconds(player, totem, now)) is not double seconds) return;
         totem.TauntAt = now + seconds;
         bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, totem.At.X, totem.At.Y,
@@ -132,7 +132,7 @@ public static partial class Game
         foreach (var (id, monster) in player.Area.Monsters)
         {
             // Its orders go to the owner's client, which must have been shown the monster (MonsterTargetsLocked).
-            if (MonsterAsleep(player, id)
+            if (!monster.CanFight(player) || MonsterAsleep(player, id)
                 || !DecoyCanTaunt(monster, totem, radius, now)
                 || monster.TauntedUntil > now
                 || DecoyTarget(monster, now) is { } previous && !ReferenceEquals(previous.Source, totem)) continue;

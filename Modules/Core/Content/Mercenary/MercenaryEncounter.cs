@@ -549,7 +549,8 @@ public sealed partial class MercenaryModule
             List<string>? duelFlags = null;
             if (!ClientHasQuestFlag(player, FirstMercenarySeenFlag)) (duelFlags ??= []).Add(FirstMercenarySeenFlag);
             if (!ClientHasQuestFlag(player, FirstMercenaryMetFlag)) (duelFlags ??= []).Add(FirstMercenaryMetFlag);
-            if (!ClientHasQuestFlag(player, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
+            if ((IsDuelInitiator(player, run) || run.OptedInPlayers.Contains(CharacterName(player), StringComparer.OrdinalIgnoreCase))
+                && !ClientHasQuestFlag(player, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
             if (duelFlags is not null) await SetQuestFlags(player, duelFlags);
         }
     }
@@ -672,7 +673,8 @@ public sealed partial class MercenaryModule
     async Task<bool> Choose(Player player, byte[] payload)
     {
         if (!InstanceMercenaries.TryReadEncounterAction(payload, out var action)) return false;
-        if (Peek(player) is not { Stage: Stage.Talk } run) return false;
+        if (Peek(player) is not { } run || (run.Stage != Stage.Talk
+            && !(action.Kind == InstanceMercenaries.EncounterActionKind.OptIn && run.Stage == Stage.Countdown))) return false;
         if (!Alive(player)) return true;
 
         // Opt-In is sent by a non-owner party member
@@ -680,21 +682,20 @@ public sealed partial class MercenaryModule
         {
             if (IsEncounterOwner(player, run)) return true;
             string name = CharacterName(player);
+            uint? remaining = null;
             lock (run)
             {
-                if (run.Stage != Stage.Talk || run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+                if (run.Stage != Stage.Talk && (run.Stage != Stage.Countdown || run.Steps >= MercenaryWire.CountdownFrames.Length)
+                    || run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+                if (run.WagerCost > 0)
+                {
+                    remaining = PersonalStashOf(player).TrySpendGold(run.WagerCost);
+                    if (remaining is null) return true;
+                }
                 run.OptedInPlayers.Add(name);
             }
-            if (run.WagerCost > 0)
-            {
-                uint? left = PersonalStashOf(player).TrySpendGold(run.WagerCost);
-                if (left is null)
-                {
-                    lock (run) run.OptedInPlayers.RemoveAll(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
-                    return true;
-                }
-                await Send(player, InstanceEntities.Gold(left.Value), $"0x026e gold {left.Value} after mercenary opt-in wager");
-            }
+            if (remaining is uint left)
+                await Send(player, InstanceEntities.Gold(left), $"0x026e gold {left} after mercenary opt-in wager");
             Save(player, run);
             await Send(player, InstanceMercenaries.EncounterOptIn(true), "0x02c9 ruleset 0xa1 sub 2 opted in");
             return true;
@@ -915,10 +916,15 @@ public sealed partial class MercenaryModule
             || Monsters.Find(kind.Path) is not { Supported: true } variety || States(variety, MercenaryWire.DuelStates) is not { } duel
             || !Alive(player)) return false;
         uint id;
+        HashSet<string> participants;
         lock (run)
         {
             if (run.Stage != Stage.Countdown) return false;
             id = run.Body;
+            participants = new(run.OptedInPlayers, StringComparer.OrdinalIgnoreCase)
+            {
+                string.IsNullOrEmpty(run.DuelInitiator) ? CharacterName(player) : run.DuelInitiator,
+            };
         }
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var body) || body.Dead || body.Life == 0
             || body.Variety is null || body.Variety.Id != kind.Path) return false;
@@ -934,6 +940,7 @@ public sealed partial class MercenaryModule
                 KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats) ?? [], run.Skills, encounter: true);
             if (builtKit.Count > 0) duelKit = builtKit;
         }
+        body.CombatParticipants = participants;
         if (!await ActivateHostileMonster(player, id, body, kit: duelKit,
             extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
             return false;
@@ -956,14 +963,15 @@ public sealed partial class MercenaryModule
                 : SendWorldRecord(member, id, InstanceEntities.ComponentUpdate(id, (byte)npcIndex, [0, 0]),
                     $"0x02bc mercenary 0x{id:x} NPC (0, 0)"));
 
-        await JoinEscorts(player, run);
+        await JoinEscorts(player, run, participants);
         Save(player, run);
         foreach (var member in Members(player))
         {
             List<string>? duelFlags = null;
             if (!ClientHasQuestFlag(member, FirstMercenarySeenFlag)) (duelFlags ??= []).Add(FirstMercenarySeenFlag);
             if (!ClientHasQuestFlag(member, FirstMercenaryMetFlag)) (duelFlags ??= []).Add(FirstMercenaryMetFlag);
-            if (!ClientHasQuestFlag(member, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
+            if (participants.Contains(CharacterName(member)) && !ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
+                (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
             if (duelFlags is not null) await SetQuestFlags(member, duelFlags);
         }
         context.Log($"{player.Layout.Id}: mercenary 0x{id:x} duels in place (offer={run.ChosenOffer})");
@@ -972,7 +980,7 @@ public sealed partial class MercenaryModule
 
     /// <summary>The Trarthan Scarab of Infamy's two escorts join the duel as it starts: each idle body activates in place
     /// on the same entity id (falling back to a fresh hostile spawn only if the idle body is missing).</summary>
-    async Task JoinEscorts(Player player, Run run)
+    async Task JoinEscorts(Player player, Run run, IReadOnlySet<string> participants)
     {
         Wild[] escorts;
         lock (run)
@@ -993,6 +1001,7 @@ public sealed partial class MercenaryModule
             if (oldBody != 0 && player.Area.Monsters.TryGetValue(oldBody, out var idle) && !idle.Dead && idle.Life > 0
                 && idle.Variety?.Id == kind.Path)
             {
+                idle.CombatParticipants = participants;
                 if (!await ActivateHostileMonster(player, oldBody, idle,
                     kit: idle.Kit.Count == 0 && kit.Count > 0 ? kit : null,
                     extraStats: [(Stat.IsEncounterMercenary, 0)], clearNpcDialogue: true))
@@ -1023,6 +1032,7 @@ public sealed partial class MercenaryModule
                 : null;
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, animationSeedFromId: true,
                 instanceOwned: true, ownedLooks: looks, extraMods: duelMods,
+                owned: (_, escort) => escort.CombatParticipants = participants,
                 ownedSkills: actorSkills, ownedKit: kit.Count > 0 ? kit : null, shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
