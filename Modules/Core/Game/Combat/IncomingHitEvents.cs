@@ -163,11 +163,12 @@ public static partial class Game
             {
                 player.RecentEvents.Record(DamagedByHitEvent, now);
                 if (spell) player.RecentEvents.Record(StatConditions.TakenSpellDamage, now);
-                if (fireDamage > 0) player.RecentEvents.RecordAmount(StatConditions.TakenFireHitDamage, now, fireDamage);
                 if (projectile) player.RecentEvents.Record(TakenProjectileDamage, now);
             }
             if (lifeDamage > 0) GainDefianceOnLifeLossLocked(player, now, stats);
         }
+        if (damaged && fireDamage > 0)
+            player.RecentEvents.RecordAmount(StatConditions.TakenFireHitDamage, now, fireDamage);
         bool losesKintsugiProtection = !player.RecentEvents.Happened(StatConditions.BeenHit, now)
             && PlayerStatValues(player).GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0;
         player.RecentEvents.Record(StatConditions.BeenHit, now);

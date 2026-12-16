@@ -112,7 +112,7 @@ public sealed class PlayerElementalAilments
 
     public (bool Ignite, int Chill, bool Freeze, int Shock) Snapshot(double now) =>
         (Magnitude(Kind.Ignite, now) > 0, (int)Magnitude(Kind.Chill, now), Magnitude(Kind.Freeze, now) > 0,
-            (int)Magnitude(Kind.Shock, now));
+            Math.Max(IsProtected(Kind.Shock, now) || immune[(int)Kind.Shock] ? 0 : GroundShockPct, (int)Magnitude(Kind.Shock, now)));
 
     public void CollectPeriods(double from, double until, List<(double From, double Until)> periods)
     {

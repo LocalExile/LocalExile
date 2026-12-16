@@ -357,7 +357,8 @@ public static partial class Game
         // Previously generated copies do not carry the missing explicit row. Their native unique name still identifies them.
         const uint zanaName = 2258649698;
         var items = ItemsOf(player);
-        return OldRing(PlayerInventories.Ring1) || OldRing(PlayerInventories.Ring2);
+        return OldRing(PlayerInventories.Ring1) || OldRing(PlayerInventories.Ring2)
+            || (OldRing(PlayerInventories.Ring3) && Ring3Enabled(player, items.EquipmentSnapshot()));
 
         bool OldRing(byte row) => items.Items(row).Any(entry => entry.Item.Rarity == ItemRarity.Unique
             && entry.Item.NameWords.Contains(zanaName) && !IsInactive(player, entry.Id));
@@ -526,6 +527,32 @@ public static partial class Game
         if (endurance) MonsterChargeLoss(player.Area, monster.ObjectId, monster, source, ChargeType.Endurance, source.Endurance + 1, source.Endurance, now, ref refreshMask);
         if (power) MonsterChargeLoss(player.Area, monster.ObjectId, monster, source, ChargeType.Power, source.Power + 1, source.Power, now, ref refreshMask);
         SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now, refreshMask);
+    }
+
+    public static bool SpendMonsterEnduranceChargeLocked(GameArea area, SpawnedMonster monster, double now)
+    {
+        if (!MonsterCharges.TryGetValue(monster, out var state)) return false;
+        int refreshMask = 0;
+        ReconcileMonsterCharges(area, monster.ObjectId, monster, state, now, ref refreshMask);
+        if (!monster.Hostile && Charges.Converted(ChargeType.Endurance, key => monster.Effects[key]))
+        {
+            if (refreshMask != 0) SyncMonsterChargeStatsLocked(area, monster.ObjectId, monster, state, now, refreshMask);
+            return false;
+        }
+        int floor = monster.Hostile ? 0 : CompanionMinimum(monster.Effects.Stats, ChargeType.Endurance, MonsterChargeMaximum(monster, ChargeType.Endurance));
+        if (state.Endurance <= floor || now >= state.EnduranceUntil)
+        {
+            if (refreshMask != 0) SyncMonsterChargeStatsLocked(area, monster.ObjectId, monster, state, now, refreshMask);
+            return false;
+        }
+        int before = state.Endurance;
+        int next = before - 1;
+        if (next <= floor) next = 0;
+        state.Endurance = next;
+        MonsterChargeLoss(area, monster.ObjectId, monster, state, ChargeType.Endurance, before, next, now, ref refreshMask);
+        if (next > 0) refreshMask |= 1 << (int)ChargeType.Endurance;
+        SyncMonsterChargeStatsLocked(area, monster.ObjectId, monster, state, now, refreshMask);
+        return true;
     }
 
     /// <summary>Steps monster charge expiry and periodic generators (<c>of Endurance</c>, <c>Charged</c>,

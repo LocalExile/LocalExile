@@ -23,6 +23,8 @@ public static partial class Game
     {
         public bool Consumed;
         internal uint LifeCost;
+        internal (int X, int Y) At;
+        internal int Radius;
     }
     sealed record CryGift(InstancePresence Instance, double Until, int Movement);
     sealed class CryRuntime
@@ -165,15 +167,21 @@ public static partial class Game
         int key = CooldownKey(player, source.Effect, source.Level);
         var cooldown = CooldownStateLocked(player, key, plan, now);
         if (!cooldown.Ready || !PayMana(player, source.Id, out _, out uint lifeCost, 100, triggered: true)) return null;
-        if (!cooldown.TryUse(now, plan)) return null;
+        bool preventsCooldown = CooldownResetTriggered(player, source.Effect, source.Id, AreaRng(player));
+        if (!preventsCooldown && !cooldown.TryUse(now, plan)) return null;
         loss.Consumed = true;
         loss.LifeCost = lifeCost;
         player.SkillReadyAt[key] = now + cooldown.RemainingSeconds;
-        cooldown.ConfirmNativeUse(cooldown.UseVersion, source.Id, synchronizeProgress: true);
-        ApplyIntimidatingCryLocked(player, gem.Stats, CharacterPlayerStats(player), now, applyMovementBuff: true, skillId: source.Id);
+        if (preventsCooldown) cooldown.SynchronizeNativeReset(source.Id, plan.BaseMilliseconds);
+        else cooldown.ConfirmNativeUse(cooldown.UseVersion, source.Id, synchronizeProgress: true);
+        var stats = CharacterPlayerStats(player);
+        int radius = SkillRadius(player, WarcryRadius, gem.Stats, spell: false, source.Effect, stats);
+        ApplyIntimidatingCryLocked(player, gem.Stats, stats, now, applyMovementBuff: true, skillId: source.Id, radiusOverride: radius);
         Console.WriteLine($"[gateway] Cat Stealth loss triggers Intimidating Cry skill=0x{source.Id:x4} source={grant.Host} t={now:0.000000}");
-        var at = player.Walk.Position(now);
-        return InstanceProtocol.InstantAction(player.Id, source.Id, at.X, at.Y,
+        loss.At = player.Walk.Position(now);
+        loss.Radius = radius;
+        ReleaseCorruptingCryLocked(player, source.Id, source.Effect, "IntimidatingCry", gem.Stats, stats, loss.At, radius, now);
+        return InstanceProtocol.InstantAction(player.Id, source.Id, loss.At.X, loss.At.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
     }
@@ -419,10 +427,11 @@ public static partial class Game
         exerted ? modifiers with { DoubleDamageChance = Math.Max(100, modifiers.DoubleDamageChance) } : modifiers;
 
     static HitRollModifiers WithExertedAttackRollModifiers(HitRollModifiers modifiers, bool intimidating,
-        int warcries, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)
+        int warcries, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool ambush = false)
     {
         var next = WithIntimidatingCryExert(modifiers, intimidating);
-        if (warcries <= 0) return next;
+        if (warcries <= 0 && !ambush) return next;
         long bonusDouble = (long)playerStats.GetValueOrDefault(Stat.EmpoweredAttackDoubleDamagePctChance)
             + (skillStats?.GetValueOrDefault(Stat.EmpoweredAttackDoubleDamagePctChance) ?? 0);
         if (bonusDouble <= 0) return next;
@@ -548,8 +557,7 @@ public static partial class Game
             {
                 await SendSkillCost(player, loss.LifeCost, "triggered Intimidating Cry cost");
                 await SendChargeStats(player, "Intimidating Cry");
-                var at = player.Walk.Position(AreaTime(player));
-                await WarcryReleased(player, at, WarcryRadius, loss.Epoch);
+                await WarcryReleased(player, loss.At, loss.Radius, loss.Epoch, "IntimidatingCry");
             }
         }
         state = CryOf(player);

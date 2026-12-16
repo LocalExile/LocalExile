@@ -75,7 +75,7 @@ public static partial class Game
                 gravebind = true;
             if (!fungalOnKill && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayTriggerLevelXCreateFungalGroundOnKill) > 0)
                 fungalOnKill = true;
-            if (row is PlayerInventories.Ring1 or PlayerInventories.Ring2
+            if (row is PlayerInventories.Ring1 or PlayerInventories.Ring2 or PlayerInventories.Ring3
                 && equipped.Item.Sockets.Any(socket => socket.Gem is not null)
                 && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayChanceToTriggerSocketedSpellOnKillPct)
                     is > 0 and var chance)

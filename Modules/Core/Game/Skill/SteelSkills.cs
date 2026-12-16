@@ -267,15 +267,18 @@ public static partial class Game
     }
 
     static ProjectileUse AimLancingSteelCluster(ProjectileReleaseContext context, ProjectileUse use, ProjectileOffense.LancingSteelHitSeries series)
+        => AimLancingSteelCluster(context.Session, use, context.Get(Stat.LancingSteelTargetingRangePlusPct), series.Targets.Contains);
+
+    public static ProjectileUse AimLancingSteelCluster(ProjectileSession session, ProjectileUse use,
+        int targetingRangePct, Func<ProjectileActorKey, bool> alreadyHitTarget)
     {
-        var session = context.Session;
         var ray = use.Aim - use.Origin;
         var forward = ray.Unit;
         // A small forward offset gives the cluster its own origin. Keep the cast origin if the offset meets terrain.
         var origin = use.Origin + forward * Math.Min(4, ray.Length / 2);
         if (session.TraceTerrain(use.Origin, origin) is not null) origin = use.Origin;
         double range = use.Profile.Range;
-        double search = range * Math.Clamp(1 + context.Get(Stat.LancingSteelTargetingRangePlusPct) / 100d, 0, 2);
+        double search = range * Math.Clamp(1 + targetingRangePct / 100d, 0, 2);
         return use with { Origin = origin, InitialAim = Select };
 
         ProjectileVector? Select(ProjectileVector from)
@@ -292,7 +295,7 @@ public static partial class Game
                 double distance = offset.Length;
                 if (distance <= 0 || distance > search || (offset.Dot(forward) < 0 && !TargetAccuracy.InCloseRange(distance)))
                     continue;
-                bool alreadyHit = series.Targets.Contains(target.Key);
+                bool alreadyHit = alreadyHitTarget(target.Key);
                 if (best is not null && (alreadyHit && !seen || alreadyHit == seen && distance >= nearest)) continue;
                 if (session.TraceTerrain(from, aim) is not null) continue;
                 (best, nearest, seen) = (aim, distance, alreadyHit);

@@ -43,6 +43,7 @@ public sealed class PlacedSkills
         // The detonation sequence that set the mine off last (PlacedSkills.Sequences numbers them); it stays when the mine arms again.
         public int Sequence;
         public double LandAt;
+        public double TrapProtectedUntil { get; init; }
         public bool Landed = true;
         // How near a hostile monster sets a trap off, in cells (the Game module's TrapTriggerRadius).
         public double TriggerRadius = 10;
