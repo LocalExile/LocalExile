@@ -517,12 +517,24 @@ public sealed class RitualEncounter
 
     // ---- Entering & Re-entry Replay ------------------------------------------------------------------------------------
 
-    public void Leaving(Player player)
+    public async Task Leaving(Player player)
     {
         if (Of(player) is not { } state) return;
         lock (state.EntryPairSentTo) state.EntryPairSentTo.Remove(player.Id);
         lock (state.ShopSentTo) state.ShopSentTo.Remove(player.Id);
+        if (state.Run is null) return;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Run is { } run && !HasLivingParticipant(player, state.Altars[run.Altar], player))
+                await Finish(player, state, run, failed: true);
+        }
+        finally { state.Gate.Release(); }
     }
+
+    bool HasLivingParticipant(Player player, Altar altar, Player? leaving = null) =>
+        InstanceClients(player).Any(p => p != leaving && Current(p) && p.PlayerLife > 0
+            && Distance(p.Walk.Position(AreaTime(p)), altar.Cell) <= RitualTables.RadiusCells);
 
     public async Task Entered(Player player)
     {
@@ -1194,8 +1206,7 @@ public sealed class RitualEncounter
         }
         if (run.Arena.Abandoned(state.Now, occupied))
         {
-            await Retire(player, run, run.Alive.Keys.ToArray());
-            await Finish(player, state, run);
+            await Finish(player, state, run, failed: true);
             return;
         }
         if (!occupied) return;
@@ -1329,7 +1340,9 @@ public sealed class RitualEncounter
                 altar.Faded.RemoveAt(i);
             }
         }
-        if (run.Next >= run.Monsters.Count && run.Alive.Count == 0 && run.Waves.Count > 0 && t >= first)
+        if (!HasLivingParticipant(player, altar))
+            await Finish(player, state, run, failed: true);
+        else if (run.Next >= run.Monsters.Count && run.Alive.Count == 0 && run.Waves.Count > 0 && t >= first)
             await Finish(player, state, run);
     }
 
@@ -1408,9 +1421,10 @@ public sealed class RitualEncounter
         if (removed) await SendRemainingMonsters(player);
     }
 
-    async Task Finish(Player player, State state, Run run)
+    async Task Finish(Player player, State state, Run run, bool failed = false)
     {
         var altar = state.Altars[run.Altar];
+        if (failed) await Retire(player, run, run.Alive.Keys.ToArray());
         altar.State = Done;
         state.Completed++;
 
@@ -1473,7 +1487,7 @@ public sealed class RitualEncounter
             state.Done = true;
             if (state.Altars.Count > 0 && MapModsOf(player)?.Get(Stat.MapReliquaryMustCompleteRituals) > 0)
                 player.Instance.ContentState.TryAdd(AllAltarsCompleteKey, "1");
-            if (state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
+            if (!failed && state.VesselDropChancePct > 0 && run.Rng.Next(100) < state.VesselDropChancePct
                 && BuildBloodFilledVessel(player, state, altar) is { } vessel)
                 await DropMadeItem(player, vessel, altar.Cell, "Sacrificial Due final Ritual altar");
             foreach (var peer in InstanceClients(player))
