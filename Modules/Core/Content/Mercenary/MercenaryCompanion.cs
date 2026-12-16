@@ -2930,7 +2930,12 @@ public sealed partial class MercenaryModule
         else
         {
             m.Walk.Order(here.X, here.Y, now);
-            if (attack.AreaAtSelf) { aim = here; actionTargetId = null; }
+            if (attack.AreaAtSelf)
+            {
+                if (SkillsFor(player).EffectId(skill.Effect) != "ChainHookAltMercenary")
+                    aim = here;
+                actionTargetId = null;
+            }
             // A spell or non-melee ranged projectile attack is cast where it stands, at the target's cell: an action
             // naming an object makes the client walk the actor toward it first, so the Mercenary slid while casting.
             else if (attack.Spell || (attack.Projectile is not null && !SkillsFor(player).IsMelee(skill.Effect)))
@@ -3012,6 +3017,18 @@ public sealed partial class MercenaryModule
         if (SkillsFor(player).EffectId(effect) == "KineticRainAltXMercenary")
         {
             ReleaseCompanionKineticRainLocked(player, comp, pending);
+            return false;
+        }
+
+        if (SkillsFor(player).EffectId(effect) == "ChainHookAltMercenary")
+        {
+            AttachCompanionTrarthusLocked(player, m, attack.SkillId, effect, pending.Aim, pending.TargetId, now,
+                (at, radius, when) =>
+                {
+                    ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, radius, when, pending.UseOffHand,
+                        sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert,
+                        lineOfSight: true);
+                });
             return false;
         }
 
@@ -4377,14 +4394,15 @@ public sealed partial class MercenaryModule
 
     void ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
         (int X, int Y) center, double radius, double now, bool useOffHand, bool useOverrideBase = false, double damageScale = 1.0,
-        uint excludeTarget = 0, ushort sequence = 0xffff, bool intimidatingExert = false)
+        uint excludeTarget = 0, ushort sequence = 0xffff, bool intimidatingExert = false, bool lineOfSight = false)
     {
         if (attack.Damage.IsZero || radius <= 0) return;
         foreach (var (enemyId, enemy) in player.Area.MonstersNear(center, radius + 8).ToArray())
         {
             if (enemyId == excludeTarget || !MinionMayTarget(enemy)) continue;
             var at = enemy.Walk.Position(now);
-            if (Dist(center, at) > radius + Math.Max(0, LivingCollision.Size(enemy))) continue;
+            if (Dist(center, at) > radius + Math.Max(0, LivingCollision.Size(enemy))
+                || lineOfSight && !MeleeArcSight(player, center, at)) continue;
             var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase);
             if (Math.Abs(damageScale - 1.0) > 1e-6)
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
