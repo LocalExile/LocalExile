@@ -2876,6 +2876,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (SkillsFor(player).EffectId(effect) == "VolcanicFissureAltMercenary")
+        {
+            ReleaseCompanionSnakingFissureLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (SkillsFor(player).EffectId(effect) == "SunderAltMercenary")
         {
             ReleaseCompanionSunderLocked(player, comp, pending, now);
@@ -4279,6 +4285,39 @@ public sealed partial class MercenaryModule
         }
 
         session.ScheduleContact(ProjectileRuntime.Time(now), Current, Advance);
+    }
+
+    static void ReleaseCompanionSnakingFissureLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        var skills = SkillsFor(player);
+        if (skills.ActionHash(effect) is not ushort action
+            || NativeMonsterSkillStats(skills, effect, actor.Level) is not { } own) return;
+        var session = ProjectilesFor(player);
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => ActorScale.Add(key, ActorScale.Add(key, own.GetValueOrDefault(key), actor.Effects[key]),
+            support?.GetValueOrDefault(key) ?? 0);
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        ScheduleSnakingFissureContacts(player, session, comp.EntityId, pending.ScaledAttack.SkillId, action, pending.Sequence,
+            actor.Walk.Position(now), pending.Aim, now, Get, 1, Current, Hit, triggerOwnerSpikes: false);
+
+        void Hit((int X, int Y) _, int _radius, List<uint> targets, Action<uint>? onHit, string _phase)
+        {
+            double at = ProjectileWorldTime(player);
+            bool changed = false;
+            foreach (uint id in targets)
+            {
+                if (!player.Area.Monsters.TryGetValue(id, out var target)) continue;
+                var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, target, at, pending.UseOffHand);
+                if (!CommitCompanionSingleHitLocked(player, comp, id, target, hit, at, false,
+                        pending.Sequence)) continue;
+                onHit?.Invoke(id);
+                changed = true;
+            }
+            if (changed) session.Enqueue(() => PublishMinionOutcomes(player));
+        }
     }
 
 }
