@@ -387,6 +387,7 @@ public static partial class Game
                 && GuardianFortified(player, golem, now);
             AttributeOffenceSources.ApplyFrom(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence,
                 GameData.CurrentLeague(), fortified);
+            ApplyEldritchAttributeBonuses(values, golem.Gear, finalStrength, finalDexterity);
             // GolemPools (ES per 5 Str) and GolemDamage (Block per 50 Str) evaluate those two rules from final Strength.
             AttributeDefenceSources.ApplyFrom(values, golem.Gear, finalStrength, includeEnergyShieldAndBlock: false);
             // There is no body yet while building the first set of abilities.
