@@ -9,6 +9,9 @@ public static class PlayerHitDamage
 {
     public const uint VsBlindedDamageStat = Stat.HitAndAilmentDamagePlusPctVsBlindedEnemies;
 
+    public static double PreciseTechniqueMore(int enabled, int accuracy, long maximumLife) =>
+        enabled != 0 && accuracy > maximumLife ? 1.4 : 1;
+
     // Each damage type's increased stat ({type}_damage_+%), by DamageType.
     static readonly uint[] TypedIncreased = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"{t.ToString().ToLowerInvariant()}_damage_+%"))];
 
@@ -84,9 +87,8 @@ public static class PlayerHitDamage
         if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowHitAndAilmentDamagePlusPct)
             + get(Stat.DamagePlusPctWithBowSkills);
         bool attack = !spell && !secondary;
-        // Precise Technique: "40% more Attack Damage if Accuracy Rating is higher than Maximum Life".
-        bool preciseTechnique = attack && get(Stat.KeystonePreciseTechnique) != 0
-            && get(Stat.AccuracyRating) > get(Stat.MaximumLife);
+        double preciseTechnique = attack
+            ? PreciseTechniqueMore(get(Stat.KeystonePreciseTechnique), get(Stat.AccuracyRating), get(Stat.MaximumLife)) : 1;
         var typed = DamageTypes.ConversionOrder.Select(type =>
             (History: DamageTypes.HistoryOf(type), Increased: get(TypedIncreased[(int)type]))).ToArray();
         int elemental = get(Stat.ElementalDamagePlusPct)
@@ -208,7 +210,7 @@ public static class PlayerHitDamage
                 range = range.Scale(MoreFactor(get(get(Stat.InSandStance) != 0
                     ? Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinalInSandStance
                     : Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinalInBloodStance)));
-            if (preciseTechnique) range = range.Scale(1.4);
+            if (preciseTechnique != 1) range = range.Scale(preciseTechnique);
             // Elemental Overload: "40% more Elemental Damage with Hits and Ailments" while its window is open. The
             // stat is the client's own carrier, published by the live stat view; a converted portion is elemental by
             // its history, as the other elemental buckets are.

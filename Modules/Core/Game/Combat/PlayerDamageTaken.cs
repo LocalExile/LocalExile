@@ -232,14 +232,12 @@ public static class PlayerDamageTaken
         long elemInc = DamageTypes.IsElemental(type) ? (long)get(ElementalIncreased) + get(ItemChargeDefences.ElementalHitTaken) : 0;
         int meleeInc = melee ? get(MeleeIncreased) : 0, spellInc = spell ? get(SpellIncreased) : 0,
             projInc = projectile ? get(Stat.ProjectileDamageTakenPlusPct) : 0,
-            leechInc = get(Leeching) != 0 ? get(WhileLeeching) : 0;
+            leechInc = IncomingResourceDefences.IncreasedWhileLeeching(get);
         int code = ActorScale.Saturate((long)genericInc + typedInc + elemInc + meleeInc + spellInc + projInc + leechInc);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.Of("player_taken_increased_pct", code, IncreasedInputs,
                 [genericInc, typedInc, elemInc, meleeInc, spellInc, projInc, leechInc]), int.MinValue, int.MaxValue);
     }
-
-    const uint Leeching = Stat.IsLeeching, WhileLeeching = Stat.DamageTakenPlusPctWhileLeeching;
 
     /// <summary>"+X Physical Damage taken from Hits" and the other types' (PoB's takenFlat), plus "... Physical Damage taken
     /// from Attack Hits" for an attack, added to the type's damage after resistance and armour.</summary>

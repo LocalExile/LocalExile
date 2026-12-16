@@ -26,7 +26,7 @@ public static partial class Game
         public readonly List<CorruptedBloodStack> Stacks = new(MonsterCorruptedBloodMaxStacks);
         public double Until, Settled, Accrued, Carry;
         public ushort Skill;
-        public uint SourcePlayer;
+        public uint SourceActor;
         public bool Shown;
 
         public bool ActiveAt(double now) => Stacks.Count > 0 && now < Until;
@@ -238,12 +238,13 @@ public static partial class Game
     }
 
     static void ApplyMonsterCorruptedBloodLocked(Player player, uint targetId, SpawnedMonster monster,
-        ushort skill, int count, double dps, double seconds, double now, KillLootSupport loot)
+        ushort skill, int count, double dps, double seconds, double now, KillLootSupport loot, uint? sourceId = null)
     {
+        uint source = sourceId ?? player.Id;
         double duration = seconds / Math.Max(0.01, monster.RecipientDebuffRate);
         var cb = MonsterCorruptedBloods.GetValue(monster, static _ => new());
         cb.Settle(now);
-        dps *= RavenousDealtFactor(player, monster);
+        if (sourceId is null) dps *= RavenousDealtFactor(player, monster);
         var stack = new CorruptedBloodStack(dps, new(now, loot));
         for (int i = 0; i < count; i++)
         {
@@ -259,12 +260,12 @@ public static partial class Game
         cb.Until = now + duration;
         cb.Settled = now;
         cb.Skill = skill;
-        if (cb.Shown && cb.SourcePlayer != player.Id)
-            player.Area.Buffs.Clear(targetId, MonsterCorruptedBloodBuffRow, cb.SourcePlayer);
-        cb.SourcePlayer = player.Id;
+        if (cb.Shown && cb.SourceActor != source)
+            player.Area.Buffs.Clear(targetId, MonsterCorruptedBloodBuffRow, cb.SourceActor);
+        cb.SourceActor = source;
         cb.Shown = true;
         ActiveCorruptedBloodAreas.GetValue(player.Area, static _ => []).Add(targetId);
-        player.Area.Buffs.Set(targetId, new(MonsterCorruptedBloodBuffRow, player.Id, skill,
+        player.Area.Buffs.Set(targetId, new(MonsterCorruptedBloodBuffRow, source, skill,
             U68: Buff.Seconds(duration), Stacks: (ushort)cb.Stacks.Count, KeepInstance: true));
     }
 
@@ -293,7 +294,7 @@ public static partial class Game
                 }
                 if (m.Dead || m.Life == 0)
                 {
-                    if (cb.Shown) player.Area.Buffs.Clear(id, MonsterCorruptedBloodBuffRow, cb.SourcePlayer);
+                    if (cb.Shown) player.Area.Buffs.Clear(id, MonsterCorruptedBloodBuffRow, cb.SourceActor);
                     cb.Clear();
                     (done ??= []).Add(id);
                     continue;
@@ -314,7 +315,7 @@ public static partial class Game
                 {
                     if (cb.Shown)
                     {
-                        player.Area.Buffs.Clear(id, MonsterCorruptedBloodBuffRow, cb.SourcePlayer);
+                        player.Area.Buffs.Clear(id, MonsterCorruptedBloodBuffRow, cb.SourceActor);
                         cb.Shown = false;
                     }
                     cb.Carry = 0;
@@ -333,7 +334,7 @@ public static partial class Game
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     CollectVaalSoulAtDeathLocked(player, m);
-                    if (cb.Shown) player.Area.Buffs.Clear(id, MonsterCorruptedBloodBuffRow, cb.SourcePlayer);
+                    if (cb.Shown) player.Area.Buffs.Clear(id, MonsterCorruptedBloodBuffRow, cb.SourceActor);
                     cb.Clear();
                     (done ??= []).Add(id);
                 }
