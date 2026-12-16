@@ -1734,7 +1734,7 @@ public static partial class Game
                     blind: WithWeaponHandBlind(shot.Blind, player, shot.SkillStats, shot.OffHandWeapon),
                     playerHit: !shot.FromTotem,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
-                    hitOrigin: emitterTotem?.At,
+                    hitOrigin: emitterTotem?.At, sourceTotem: emitterTotem,
                     attackerSize: emitterTotem?.BodySize ?? LivingCollision.PlayerSize,
                     attackerHasReversedStat: emitterTotem is null, projectileDamage: true, projectileFreezeChance: projectileFreezeChance,
                     areaHit: contact.IsArea, sourceEffect: shot.Effect, ownHit: ownHit, playerAilmentOwned: playerAilmentOwned,

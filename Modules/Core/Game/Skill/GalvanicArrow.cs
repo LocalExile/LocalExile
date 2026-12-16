@@ -32,7 +32,7 @@ static partial class Game
         {
             Count = energy ? 0 : arrow.Count,
             Speed = arrow.Speed * speedFactor,
-            Range = Math.Min(arrow.Range, Math.Max(1, 28 * flightFactor)),
+            Range = Math.Min(arrow.Range, Math.Max(1, (effect == "GalvanicArrow" ? 40 : 28) * flightFactor)),
             LaunchArea = surging ? null : cone,
             EndArea = surging ? cone : null,
             EndAreaReasons = surging ? SurgingEndReasons : null,

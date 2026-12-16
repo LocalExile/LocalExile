@@ -148,7 +148,7 @@ public static partial class Game
                 removedOnslaught |= old.EffectId == ForestWarriorOnslaught;
                 foreach (var id in ZoneMembers(owner, source.Id, MinionAuraZones, old.BuffRow))
                 {
-                    owner.Area.Buffs.Clear(id.Value, old.BuffRow, source.Id);
+                    if (old.BuffRow != 0) owner.Area.Buffs.Clear(id.Value, old.BuffRow, source.Id);
                     emitter.PublishedSpectreBuffs?.Remove((id.Value, old.BuffRow));
                     (changedRecipients ??= []).Add(id);
                 }
@@ -188,6 +188,7 @@ public static partial class Game
         {
             bool inside = active && ReachesFromMinionAura(emitter, aura, recipient);
             if (registered && recipient == owner.Id) source.OwnerBuff = inside ? (ushort)1 : (ushort)0;
+            if (aura.BuffRow == 0) continue;
             if (inside)
             {
                 emitter.PublishedSpectreBuffs?.Add((recipient, aura.BuffRow));
@@ -219,7 +220,7 @@ public static partial class Game
         foreach (var aura in emitter.Auras)
             foreach (var recipient in ZoneMembers(owner, source, MinionAuraZones, aura.BuffRow))
             {
-                owner.Area.Buffs.Clear(recipient.Value, aura.BuffRow, source);
+                if (aura.BuffRow != 0) owner.Area.Buffs.Clear(recipient.Value, aura.BuffRow, source);
                 recipients.Add(recipient);
             }
         DropZones(owner, source, MinionAuraZones);

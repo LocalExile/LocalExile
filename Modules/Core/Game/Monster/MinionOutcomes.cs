@@ -32,7 +32,8 @@ public static partial class Game
                 ApplyMinionOnKillLocked(player, fighter, monster, monster.Walk.Position(now), now);
             }
         }
-        if (!damageOverTime && monster.Hostile && source is not null)
+        if (!damageOverTime && monster.Hostile && source is not null
+            && (ReferenceEquals(source, fighter?.Monster) || player.Minions.Owns(source.ObjectId, source)))
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player,
                 fighter is { Definition.Kind: "Zombie" } && ReferenceEquals(source, fighter.Monster));
         CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill,
@@ -40,9 +41,17 @@ public static partial class Game
             extraKillIiq: minionGearIiq, extraKillIir: minionGearIir, killerId: slayer != 0 ? slayer : fighter?.Id ?? source?.ObjectId ?? 0, destroyCorpse: destroyCorpse);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);
-        if (hit.Life == 0 && !damageOverTime && !secondary && monster.Hostile && fighter is { Definition.Kind: "Zombie" }
-            && ReferenceEquals(source, fighter.Monster))
-            ResolveZombieKillExplosionLocked(player, id, monster, fighter, now);
+        if (hit.Life == 0 && !secondary && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
+        {
+            if (!damageOverTime && fighter.Definition.Kind == "Zombie")
+                ResolveZombieKillExplosionLocked(player, id, monster, fighter, now);
+            if (fighter.Definition.Kind == "AnimatedGuardian" && (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now)))
+            {
+                int percent = fighter.Monster.Effects[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage];
+                ResolveOwnedKillExplosionLocked(player, id, monster, fighter, now, DamageType.Lightning, percent,
+                    LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius);
+            }
+        }
         if (hit.Life == 0 && source is not null) ResolveCursedMinionKillLocked(player, id, monster, source, skill, now);
         if (hit.Life == 0 && !damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
@@ -57,8 +66,12 @@ public static partial class Game
         (int X, int Y) at, double now)
     {
         CurseCharges(player, victim, death: true, now, fighter);
-        if (fighter.Definition.Kind == "AnimatedGuardian" && fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
-            GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
+        if (fighter.Definition.Kind == "AnimatedGuardian")
+        {
+            if (fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
+                GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
+            ApplyGuardianDeathsOathLocked(player, fighter, now);
+        }
         if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
             && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
             && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")
@@ -67,6 +80,10 @@ public static partial class Game
         MinionUnholyMightOnKillLocked(player, fighter, now);
         RecoverMinionOnKillLocked(player, fighter, victim, now);
         var effects = fighter.Monster.Effects;
+        if ((effects[Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently] != 0
+                || effects[Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently] != 0)
+            && (victim.ShockedAtDeath == true || victim.Ailments.ShockedAtDeath(now)))
+            (fighter.RecentShockedKills ??= []).Enqueue(now);
         if (effects[Stat.EnemyShockOnKill] != 0 && !victim.Ailments.Shattered && !victim.CorpseConsumed)
         {
             int Get(uint stat) => effects[stat];

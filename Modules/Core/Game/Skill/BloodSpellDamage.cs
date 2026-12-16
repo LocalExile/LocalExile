@@ -168,6 +168,8 @@ public static partial class Game
         if (reap)
         {
             increased += (double)Get(Stat.AreaDamagePlusPct) + Get(Stat.BloodreapDamagePlusPct);
+            int opportunistic = Get(Stat.DamagePlusPctFinalIfThereIsAtMost1RareOrUniqueEnemyNearby);
+            if (opportunistic != 0 && AtMostOneRareEnemy(player, now)) more *= Factor(opportunistic);
             more *= Factor(Own(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal))
                 * Factor(Own(Stat.IncAoePlusMoreAreaDamagePlusPctFinal));
         }

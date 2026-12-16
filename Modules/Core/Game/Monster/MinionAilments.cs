@@ -8,18 +8,23 @@ public static partial class Game
         MonsterPoisons.Settings Poison, int PoisonChance, int AdditionalPoisons, Penetration.PerType Penetration,
         DamagePacket LifeLeech, DamagePacket ShieldLeech, GolemState.Ability? AgainstIgnited = null)
     {
+        public GolemState.Ability? AgainstPierced { get; init; }
+        public GolemState.Ability? AgainstBlinded { get; init; }
+        public DamageRange AddedPhysicalAgainstBleeding { get; init; }
         public GolemState.Ability? AgainstAbyssal { get; init; }
-        public Func<DamageRange, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
+        public Func<DamageRange, DamageRange, DamageRange, int, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }
     }
     static readonly RuleTable<GolemState.Ability, MinionHitProfile> MinionHitProfiles = new();
 
     static DamagePacket MinionHitAgainst(GolemState.Ability ability, MinionHitProfile? profile,
-        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default)
+        SpawnedMonster target, double now, DamageRange addedFire = default, DamageRange addedPhysical = default, DamageRange addedChaos = default, int hitIncrease = 0, DamageRange addedLightning = default)
     {
         if (profile?.HitWithAddedDamage is not { } resolve) return ability.Attack.Damage;
         var added = PoachersAddedPhysical(target, now).Add(addedPhysical);
-        if (added.IsZero && addedFire.IsZero) return ability.Attack.Damage;
-        var hit = resolve(added, addedFire);
+        if (!profile.AddedPhysicalAgainstBleeding.IsZero && target.Bleeds.IgnitedAt(now))
+            added = added.Add(profile.AddedPhysicalAgainstBleeding);
+        if (added.IsZero && addedFire.IsZero && addedChaos.IsZero && addedLightning.IsZero && hitIncrease == 0) return ability.Attack.Damage;
+        var hit = resolve(added, addedFire, addedChaos, hitIncrease, addedLightning);
         return MinionDamageScalings.TryGetValue(ability, out var scaling) && scaling.HitMore != 1
             ? hit.Scale(scaling.HitMore) : hit;
     }
@@ -87,10 +92,13 @@ public static partial class Game
         double igniteMore = controlledBlaze ? ControlledBlazeIgniteFactor(
             GolemStat(own, Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal),
             GolemStat(own, Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum), recentIgnites) : 1;
+        bool alwaysIgnites = minion.Monster.Effects[Stat.AlwaysIgniteWhileBurning] != 0
+            && BurningTarget(player, minion.Monster, now);
         var ignite = profile.Ignite with
         {
             Loot = loot,
-            Chance = ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
+            Chance = alwaysIgnites && minion.Monster.Effects[Stat.NeverIgnite] == 0
+                ? 100 : ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
             CriticalNeedsIgniteChance = profile.Ignite.CriticalNeedsIgniteChance
                 || target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0,
             Seconds = profile.Ignite.Seconds * MonsterIgnites.SelfDuration(n => target.Effects[n]),
@@ -106,6 +114,8 @@ public static partial class Game
                 if (!skills.TryGetValue(effect, out var ignites)) skills.Add(effect, ignites = new());
                 ignites.Enqueue(now);
             }
+            if (attackHit && minion.Monster.Effects[Stat.GainFrenzyChargeIfAttackIgnites] != 0)
+                GrantMinionChargeLocked(player, minion, ChargeType.Frenzy, 1, now);
             int recoverPct = minion.Monster.Effects[Stat.RecoverPctMaximumLifeOnEnemyIgnited];
             if (recoverPct > 0)
                 RecoverMinionLifeLocked(player, minion, (long)minion.Monster.MaxLife * recoverPct / 100);

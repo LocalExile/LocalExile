@@ -15,6 +15,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Compare guardian gear effects across area changes and simultaneous kills by different minions.
+
 - Check Rampage and Fortification across party area transfers. Compare each player's private quest objects
   when another party member disconnects and rejoins during a timed buff.
 

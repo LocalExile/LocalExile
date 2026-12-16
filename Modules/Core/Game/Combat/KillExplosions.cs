@@ -962,27 +962,32 @@ public static partial class Game
     static void ResolveZombieKillExplosionLocked(Player player, uint corpseId, SpawnedMonster corpse,
         GolemState.Golem zombie, double now)
     {
-        if (!corpse.Hostile || player.Closed || player.LeavingArea || player.PlayerLife == 0
-            || HardcoreProgressBlocked(player)) return;
-        var playerStats = CharacterPlayerStats(player);
-        int percent = playerStats.GetValueOrDefault(Stat.ZombieExplodeOnKillPctFireDamageToDeal);
-        if (percent <= 0) return;
-        if (corpse.CorpseConsumed || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpseId), corpse)) return;
+        int percent = CharacterPlayerStats(player).GetValueOrDefault(Stat.ZombieExplodeOnKillPctFireDamageToDeal);
+        ResolveOwnedKillExplosionLocked(player, corpseId, corpse, zombie, now, DamageType.Fire, percent,
+            KillExplosionAo, "zombie fire kill explosion", MinionFireRadius(zombie, 22));
+    }
+
+    static void ResolveOwnedKillExplosionLocked(Player player, uint corpseId, SpawnedMonster corpse,
+        GolemState.Golem fighter, double now, DamageType type, int percent, string art, string label, double radius)
+    {
+        if (percent <= 0 || !corpse.Hostile || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || HardcoreProgressBlocked(player) || corpse.CorpseConsumed
+            || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpseId), corpse)) return;
         var at = corpse.Walk.Position(now);
         corpse.CorpseConsumed = true;
         player.Area.Monsters.Remove(corpseId);
-        player.Minions.OutputQueue.Add(new([], "zombie kill explosion removes corpse", WorldId: corpseId, RemovesObject: true));
+        player.Minions.OutputQueue.Add(new([], $"{label} removes corpse", WorldId: corpseId, RemovesObject: true));
         if (player.Connection.Connected && TakeExplosionArt(player, now))
-            QueueExplosionEffect(player, at, KillExplosionAo, "zombie fire kill explosion");
-        double factor = MinionAreaDamageFactor(zombie.Monster, DamageType.Fire, zombie.Own)
-            * MinionNecromancerCorpseDamage(zombie.Monster.Effects)
-            * (1 + 0.04 * (zombie.CombatCharges?.Held(ChargeType.Frenzy) ?? 0));
+            QueueExplosionEffect(player, at, art, label);
+        var playerStats = CharacterPlayerStats(player);
+        double factor = MinionAreaDamageFactor(fighter.Monster, type, fighter.Own)
+            * MinionNecromancerCorpseDamage(fighter.Monster.Effects)
+            * (1 + 0.04 * (fighter.CombatCharges?.Held(ChargeType.Frenzy) ?? 0));
         if (factor <= 0) return;
         double raw = corpse.MaxLife * (percent / 100d) * factor;
-        var packet = DamagePacket.Of(DamageType.Fire, raw, raw);
-        var penetration = Penetration.Of(zombie.Monster.Effects.Stats, Stats, attack: false, zombie.Own);
-        double radius = MinionFireRadius(zombie, 22);
-        int cannotPenetrate = zombie.Monster.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
+        var packet = DamagePacket.Of(type, raw, raw);
+        var penetration = Penetration.Of(fighter.Monster.Effects.Stats, Stats, attack: false, fighter.Own);
+        int cannotPenetrate = fighter.Monster.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
         foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
         {
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
@@ -996,8 +1001,8 @@ public static partial class Game
                 CommitBossStage(player, targetId, target, now);
                 hit = hit with { StageStarts = false };
             }
-            CommitMinionHitLocked(player, targetId, target, hit, damage, now, "zombie fire kill explosion",
-                source: zombie.Monster, skill: zombie.Own, fighter: zombie, secondary: true);
+            CommitMinionHitLocked(player, targetId, target, hit, damage, now, label,
+                source: fighter.Monster, skill: fighter.Own, fighter: fighter, secondary: true);
         }
     }
 

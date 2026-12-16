@@ -88,7 +88,7 @@ public static partial class Game
     }
 
     static void GrantMinionLifeLeech(Player player, GolemState.Golem minion, SpawnedMonster target, DamagePacket coefficients,
-        DamagePacket mitigated, int damage, double now, int extraPermyriad)
+        DamagePacket mitigated, int damage, double now, int extraPermyriad, bool instant)
     {
         var monster = minion.Monster;
         if ((ReferenceEquals(coefficients, DamagePacket.Empty) && extraPermyriad <= 0)
@@ -99,6 +99,18 @@ public static partial class Game
         if (amount <= 0) return;
         var rules = MonsterLeechFor(monster);
         if (rules.Life.CannotLeech) return;
+        if (instant)
+        {
+            long recovered = (long)Math.Min(amount, rules.Life.MaximumPerInstance);
+            uint ceiling = MonsterRecoveryCeiling(monster, monster.Life, monster.MaxLife);
+            if (recovered <= 0 || monster.Dead || monster.Life == 0 || monster.Life >= ceiling
+                || !GolemCurrent(player, minion) || monster.Effects[Stat.CannotRecoverLife] != 0
+                || monster.Effects[Stat.KeystoneStrengthOfBlood] != 0) return;
+            monster.Life = (uint)Math.Min(ceiling, (long)monster.Life + recovered);
+            if (monster.Life == monster.MaxLife) ClearMinionLifeLeechOnFullLocked(player, minion, now);
+            player.Minions.OutputQueue.Add(new([], null, minion.Id, monster, PlayerMinions.OutputKind.Life));
+            return;
+        }
         var leech = MinionLifeLeeches.GetOrCreateValue(minion);
         ConfigureMinionLifeLeech(player, minion, leech.Timed, rules, now);
         leech.Timed.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance);

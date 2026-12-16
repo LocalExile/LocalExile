@@ -57,6 +57,7 @@ public static partial class Game
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
             * Game.SupportedDotMore(DamageType.Cold, get)
+            * DamageStats.ElementalMore(get(Stat.OccultistColdDamagePlusPctFinal))
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
     }
 
