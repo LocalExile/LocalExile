@@ -634,7 +634,7 @@ public static partial class Game
                 }
             }
             else if (DamageTypes.IsElemental(type))
-                value = (int)Math.Round(value * ((100 - Math.Clamp(CompanionElementalReduction(m, now), 0, DamageModel.DamageReductionCap)) / 100d));
+                value = (int)Math.Round(value * MonsterElementalReductionFactor(m, now));
             long flat = effects[PlayerDamageTaken.TypedFlat(type)];
             bool physicalAttack = type == DamageType.Physical && !reflectedPhysical && !attack.Spell && !attack.Secondary;
             if (type == DamageType.Physical && actorSource && !reflectedPhysical && source.Variety is { } beast

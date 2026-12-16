@@ -608,8 +608,8 @@ public static partial class Game
         PhysicalAfterReduction(1, MonsterPhysicalReduction(m, physical, now),
             rules.IgnorePhysicalReduction || m.Effects[Stat.NoPhysicalDamageReduction] != 0, rules.OverwhelmPhysicalReduction);
 
-    static double MonsterTypedFinal(SpawnedMonster m, DamageType type) =>
-        (DamageTypes.IsElemental(type) ? GolemElementalReductionFactor(m.Effects) : 1)
+    static double MonsterTypedFinal(SpawnedMonster m, DamageType type, double now) =>
+        (DamageTypes.IsElemental(type) ? MonsterElementalReductionFactor(m, now) : 1)
         * MonsterFinalTakenFactor(m.Effects, type);
 
     static double MonsterFinalTakenFactor(MonsterModEffects e, DamageType type)
@@ -626,7 +626,14 @@ public static partial class Game
         double family = DamageTypes.IsElemental(type)
             ? More(Stat.ElementalDamageTakenPlusPctFinal)
             : GolemSaneDamageFactor(e, type);
-        return family * More(typed) * More(Stat.DamageTakenPlusPctFinal);
+        int str = e[IncomingResourceDefences.LessPerStrength];
+        int dex = e[IncomingResourceDefences.LessPerDexterity];
+        int intel = e[IncomingResourceDefences.LessPerIntelligence];
+        int less = str > 0 || dex > 0 || intel > 0
+            ? IncomingResourceDefences.AttributeLessTakenPct(e[Stat.Strength], e[Stat.Dexterity], e[Stat.Intelligence], str, dex, intel)
+            : 0;
+        return family * More(typed) * More(Stat.DamageTakenPlusPctFinal) * More(IncomingResourceDefences.TakenStat)
+            * Math.Max(0, 1 - less / 100d);
     }
 
     static double MonsterMovingTaken(SpawnedMonster m, DamageType type, double now) =>
@@ -645,7 +652,7 @@ public static partial class Game
         if (MonsterOnFullLife(m)) increased += e[Stat.DamageTakenPlusPctOnFullLife];
         if (MonsterOnLowLife(m)) increased += e[Stat.DamageTakenPlusPctOnLowLife];
         if (e[Stat.UnaffectedByShock] != 0) increased -= m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
-        double factor = MonsterTypedFinal(m, type) * MonsterHitOnlyFactor(m, type, now);
+        double factor = MonsterTypedFinal(m, type, now) * MonsterHitOnlyFactor(m, type, now);
         if (type == DamageType.Physical)
         {
             increased += (double)e[Stat.PhysicalDamageTakenPlusPct] + FortifyPhysicalTakenPct(m) + MaimedPhysicalTaken(m, now);
@@ -1014,7 +1021,7 @@ public static partial class Game
             _ => Stat.ChaosDamageTakenOverTimePlusPctFinal,
         };
         return factor * More(Stat.DamageTakenOverTimePlusPctFinal) * More(typed)
-            * MonsterTypedFinal(m, type);
+            * MonsterTypedFinal(m, type, now);
     }
 
     static DamageModel.ResistanceValue MonsterDotResistance(SpawnedMonster m, DamageType type, double now)

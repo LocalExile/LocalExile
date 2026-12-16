@@ -53,8 +53,12 @@ public static class IncomingResourceDefences
     /// <summary>The final "less Damage Taken" share from the attribute implicits: each stat's attribute total divided by
     /// its X, added together and capped at 100%. The attribute totals include the item's own attributes.</summary>
     public static int LessTakenPct(CharacterStats.Pools pools, Func<uint, int> get) =>
-        Per(pools.Strength, get(LessPerStrength)) + Per(pools.Dexterity, get(LessPerDexterity))
-        + Per(pools.Intelligence, get(LessPerIntelligence));
+        AttributeLessTakenPct(pools.Strength, pools.Dexterity, pools.Intelligence,
+            get(LessPerStrength), get(LessPerDexterity), get(LessPerIntelligence));
+
+    public static int AttributeLessTakenPct(int strength, int dexterity, int intelligence,
+        int perStrength, int perDexterity, int perIntelligence) =>
+        Per(strength, perStrength) + Per(dexterity, perDexterity) + Per(intelligence, perIntelligence);
 
     static readonly string[] PerAttrInputs = ["attribute", "per"];
     static readonly string[] FinalTakenBaseInputs = ["taken_pct", "conditional_pct", "less_pct"];

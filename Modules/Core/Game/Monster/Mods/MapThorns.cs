@@ -197,7 +197,7 @@ public static partial class Game
             {
                 var resistance = MonsterHitResistance(body, type, default, now);
                 mitigated = DamageModel.Mitigate(DamagePacket.Of(type, basis, basis), _ => resistance)[type].Min
-                    * GolemElementalReductionFactor(effects);
+                    * MonsterElementalReductionFactor(body, now);
             }
             int damage = (int)Math.Min(int.MaxValue, Math.Round(mitigated * reflectable * taken
                 * effects.DamageTaken(false, body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now)
