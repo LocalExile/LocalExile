@@ -163,9 +163,10 @@ public static partial class Game
             .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
             .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(source.Effect)?.Types.ToHashSet() ?? [];
+        var spellBase = DamagePacket.Of(DamageType.Fire, minFire, maxFire);
         var spellPacket = maxFire > 0
             ? new SkillDamageContext(SkillHitKind.Spell, playerStats).Hit(
-                PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, minFire, maxFire), Get, conversion,
+                PlayerHitDamage.Resolve(spellBase, Get, conversion,
                     spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types)).Scale(stageMore)
             : DamagePacket.Empty;
 
@@ -174,6 +175,10 @@ public static partial class Game
         var mods = HitResistMods(playerStats, source.Stats);
         var penetration = Penetration.Of(playerStats, Stats, attack: false, source.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
+        var ignite = WithOverheat(player, skillId, WithIgniteSpread(
+            IgniteWithTargetCondition(AilmentPanelStats.Ignite(new("spell", Spell: true), spellBase, conversion, Get, additionalIncreased: 0),
+                new("spell", Spell: true), spellBase, conversion, Get, Get, 0, player: player),
+            playerStats, source.Stats, spell: true, "spell")).ScaleDamage(stageMore);
         int critChance = SupportedCriticalChanceFor(player, source, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = SupportedCriticalMultiplier(player, source, null, playerStats);
@@ -205,8 +210,11 @@ public static partial class Game
                         || !MonsterPresent(player, id, monster))
                         continue;
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, source, false, critChance,
-                        baseCritMult, criticalRoll, hitRolls, spellPacket, mods, penetration, rng, out int damage) is not { } accepted)
+                        baseCritMult, criticalRoll, hitRolls, spellPacket, mods, penetration, rng, out int damage, out bool critical, out _, out _, out _) is not { } accepted)
                         continue;
+                    if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts && ignite.Max > 0)
+                        foreach (var packet in IgniteOnHitLocked(player, id, monster, ignite, critical, now) ?? [])
+                            player.Minions.OutputQueue.Add(new(packet, "Death Wish ignite", id, monster));
                     if (accepted.StageStarts)
                     {
                         CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
