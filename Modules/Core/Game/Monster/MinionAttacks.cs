@@ -217,7 +217,11 @@ public static partial class Game
         if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
         if (checkReach && Dist(at, targetAt) > MinionReach(a, t) + 2) return null;
         bool activeBeast = player.Beasts.Active is { } companion && companion.Id == id && ReferenceEquals(companion.Monster, m);
-        if ((m.TemporarilyAllied || activeBeast) && !a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
+        bool attackHit = !a.Spell && !a.Secondary;
+        if (attackHit && t.Effects[Stat.AttacksNeverHitYou] != 0) return null;
+        if ((m.TemporarilyAllied || activeBeast) && attackHit && !TargetCannotEvade(t.Effects.Stats)
+            && !AttackAccuracyProfile.AlwaysHits(m.Effects.Stats, beastAttack?.Stats)
+            && !TauntPreventsAttackEvasion(player, t, now))
         {
             bool usesOwnerAccuracy = activeBeast && PlayerStat(player, Stat.MinionsAccuracyIsEqualToYours) != 0;
             int hitAccuracy = usesOwnerAccuracy ? player.Pools.Accuracy

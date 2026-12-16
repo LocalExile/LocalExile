@@ -96,15 +96,17 @@ public static partial class Game
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), target)) return false;
         var effects = hitEffects ?? source.Effects;
         if (projectile && MonsterAvoidsProjectile(target, random)) return false;
-        if (!attack.Spell && !ignoreEvasion)
+        bool attackHit = !attack.Spell && !attack.Secondary;
+        if (attackHit && target.Effects[Stat.AttacksNeverHitYou] != 0) return false;
+        if (attackHit && !ignoreEvasion && !TargetCannotEvade(target.Effects.Stats)
+            && !AttackAccuracyProfile.AlwaysHits(effects.Stats, skillStats, weaponLocal))
         {
             int accuracy = effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
-            if (hitEffects is not null && !attack.Secondary)
+            if (hitEffects is not null)
             {
                 // Contact can be later than release. Use this ally's position and mark,
                 // never the summoner's location or the target chosen at release.
-                ignoreEvasion = (weaponLocal?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0
-                    || weaponLocal?.GetValueOrDefault(Stat.LocalAlwaysHitBurningEnemies) is > 0 && BurningTarget(player, target, now)
+                ignoreEvasion = weaponLocal?.GetValueOrDefault(Stat.LocalAlwaysHitBurningEnemies) is > 0 && BurningTarget(player, target, now)
                     || effects[Stat.HitsCannotBeEvadedVsBlindedEnemies] != 0 && Blinded(player, targetId, now);
                 int close = effects[Stat.AccuracyRatingPlusPctFinalVsEnemiesInCloseRangeFromMastery];
                 int unique = effects[Stat.AccuracyRatingPlusPctFinalVsUniqueEnemiesFromMastery];
@@ -227,7 +229,6 @@ public static partial class Game
         HitTakenRules taken;
         if (hitEffects is not null)
         {
-            bool attackHit = !attack.Spell && !attack.Secondary;
             var mods = HitResistMods(effects.Stats, skillStats, weaponLocal);
             if (ignorePhysicalReduction) mods = mods with { IgnorePhysicalReduction = true };
             bool invertElemental = (attackHit && offHand && OffHandInvertsElementalResistance(AttackHand.Off, effects.Stats))

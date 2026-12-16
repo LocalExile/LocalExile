@@ -4922,11 +4922,13 @@ public static partial class Game
         return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0);
     }
 
-    static bool MonsterAttackCannotBeEvaded(MonsterModEffects source, IReadOnlyDictionary<uint, int> target) =>
+    static bool TargetCannotEvade(IReadOnlyDictionary<uint, int> target) =>
         target.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || target.GetValueOrDefault(Stat.CannotEvade) != 0
         || target.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || target.GetValueOrDefault(Stat.MapCannotEvade) != 0
-        || target.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0 || source[Stat.GlobalAlwaysHit] != 0
-        || source[Stat.ResoluteTechnique] != 0 || source[Stat.MapMonstersAlwaysHit] != 0;
+        || target.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0;
+
+    static bool MonsterAttackCannotBeEvaded(MonsterModEffects source, IReadOnlyDictionary<uint, int> target) =>
+        TargetCannotEvade(target) || AttackAccuracyProfile.AlwaysHits(source.Stats) || source[Stat.MapMonstersAlwaysHit] != 0;
 
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
     // evasion rating, the cannot-evade list and the attack-only evade terms. Shared by monster hits and map Thorns.
