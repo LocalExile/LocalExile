@@ -976,6 +976,8 @@ public static partial class BreachGenesisTree
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
         int count = RollItemCount(StatVal(stats, Stat.BrequelEquipmentFruitAdditionalItemPct), rng);
+        // shortcut: 3.29 confirms an inherent chance; use 10% until the rate is measured.
+        if (rng.Next(100) < 10) count++;
         int addIlvlPct = StatVal(stats, Stat.BrequelEquipmentFruitAdditionalItemLevelPct);
         int modTierRating = StatVal(stats, Stat.BrequelEquipmentFruitModTierRatingPlus);
         int divineRolls = StatVal(stats, Stat.BrequelEquipmentFruitXDivineRolls);
