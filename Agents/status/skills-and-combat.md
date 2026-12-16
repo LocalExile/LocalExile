@@ -227,6 +227,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Flask recovery, tincture burn and critical-hit rewards now use the event clock and current charge limits.
+  Server checks cover delayed frames, mixed recovery and overlapping effects.
+  Client timing and party play still need coverage.
+
 - Server checks cover Fortification expiry and transfer, map Rampage duration, skill-specific modifiers,
   monster replacement and private object replay. Live checks cover a subset of combat.
 
@@ -375,6 +379,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
 - Weapon-conditioned attack damage, bow bleeding, attack ignite and spell poison read their qualifying stats.
   Trap and mine damage, Battlemage, Perseverance, physical reduction bypass and elemental ailment swaps apply offline.
+- Offline checks cover incoming ailment restrictions, accrued damage at cleanse, minion poison and replacement timers.
 - Acrobatics, The Agnostic, Solipsism, Runebinder, Ghost Dance, Divine Shield, Imbalanced Guard, Wicked Ward,
   Corrupted Soul and Transcendence resolve their defences and drawbacks (not checked live).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.

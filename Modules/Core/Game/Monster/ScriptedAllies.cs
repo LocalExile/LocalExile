@@ -59,7 +59,10 @@ public static partial class Game
             ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(baseHit, random)
             : baseHit.Roll(random);
         var rolled = MonsterModHit(source, rolledBase, target.Life, target.MaxLife, random, out bool critical,
-            () => source.Effects[Stat.NoCriticalStrikeMultiplier] != 0 || target.Effects.NoExtraCriticalDamage
+            () => source.Effects[Stat.NoCriticalStrikeMultiplier] != 0
+                || source.Effects[Stat.CriticalStrikeMultiplierIs100] != 0
+                || source.Effects[Stat.VirtualCriticalStrikesDealNoExtraDamage] != 0
+                || target.Effects.NoExtraCriticalDamage
                 ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit);
         rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);

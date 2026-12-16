@@ -213,9 +213,7 @@ public static partial class Game
         int critCount = 0;
         for (int i = 0; i < outcomes.Count; i++)
             if (outcomes[i].Hit.Critical) critCount++;
-        await GainFlaskCharges(player, (_, local) =>
-            local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit) * hitCount
-            + local.GetValueOrDefault(Stat.LocalRechargeOnTakeCrit) * critCount, "hit");
+        await GainFlaskChargesWhenHit(player, hitCount, critCount);
         for (int i = 0; i < outcomes.Count; i++)
             if (outcomes[i].Hit.Debuffs is { } debuffs)
                 foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);

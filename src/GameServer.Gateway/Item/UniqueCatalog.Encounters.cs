@@ -38,7 +38,7 @@ public sealed partial class UniqueCatalog
                 var chosen = options[pick];
                 options.RemoveAt(pick);
                 if (items.Mods.ById(chosen.Id) is not { } mod) return false;
-                mods.Add(mod.Roll(pool.Section, random));
+                mods.Add(RollOwn(mod, pool.Section, random, stat => RollOf(definition, mod, pool.Section, stat)));
             }
         }
         return true;

@@ -106,9 +106,19 @@ public sealed class AreaGrid
     /// <paramref name="center"/> (centre distance at most radius plus its body).</summary>
     public void Near((int X, int Y) center, int radius, List<EntityId> into)
     {
+        if (entries.Count == 0) return;
         int reach = radius + MaxBody;
         int x0 = (center.X - reach) >> Shift, x1 = (center.X + reach) >> Shift;
         int y0 = (center.Y - reach) >> Shift, y1 = (center.Y + reach) >> Shift;
+        if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > entries.Count)
+        {
+            foreach (var (id, entry) in entries)
+            {
+                long dx = entry.At.X - center.X, dy = entry.At.Y - center.Y, r = (long)radius + entry.Body;
+                if (dx * dx + dy * dy <= r * r) into.Add(id);
+            }
+            return;
+        }
         for (int x = x0; x <= x1; x++)
             for (int y = y0; y <= y1; y++)
             {
@@ -116,7 +126,7 @@ public sealed class AreaGrid
                 foreach (var id in list)
                 {
                     var entry = entries[id];
-                    long dx = entry.At.X - center.X, dy = entry.At.Y - center.Y, r = radius + entry.Body;
+                    long dx = entry.At.X - center.X, dy = entry.At.Y - center.Y, r = (long)radius + entry.Body;
                     if (dx * dx + dy * dy <= r * r) into.Add(id);
                 }
             }

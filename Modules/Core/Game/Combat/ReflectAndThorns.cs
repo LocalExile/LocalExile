@@ -434,14 +434,26 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, bool ownedHit)
     {
         if (!ownedHit || added.Count == 0) return false;
-        if (playerStats.GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) != 0)
+        if (playerStats.GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) != 0
+            || playerStats.GetValueOrDefault(Stat.NonDamagingAilmentsReflectedToSelf) != 0)
             return true;
-        if (playerStats.GetValueOrDefault(Stat.ShocksReflectedToSelf) != 0)
+        bool chill = playerStats.GetValueOrDefault(Stat.ChillReflectedToSelf) != 0;
+        bool freeze = playerStats.GetValueOrDefault(Stat.FreezeReflectedToSelf) != 0;
+        bool shock = playerStats.GetValueOrDefault(Stat.ShocksReflectedToSelf) != 0
+            || playerStats.GetValueOrDefault(Stat.VirtualShocksReflectedToSelf) != 0;
+        if (!chill && !freeze && !shock) return false;
+        for (int i = added.Count - 1; i >= 0; i--)
         {
-            added.RemoveAll(static effect => effect.Kind != MonsterElementalAilments.Kind.Shock);
-            return added.Count > 0;
+            bool reflect = added[i].Kind switch
+            {
+                MonsterElementalAilments.Kind.Chill => chill,
+                MonsterElementalAilments.Kind.Freeze => freeze,
+                MonsterElementalAilments.Kind.Shock => shock,
+                _ => false,
+            };
+            if (!reflect) added.RemoveAt(i);
         }
-        return false;
+        return added.Count > 0;
     }
 
     /// <summary>The Fulcrum (<c>elemental_ailments_reflected_to_self</c>) and Skysunder
@@ -455,7 +467,8 @@ public static partial class Game
             return;
         var stats = playerStats ?? PlayerStatValues(player);
         if (stats.GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) == 0
-            && stats.GetValueOrDefault(Stat.IgnitesReflectedToSelf) == 0) return;
+            && stats.GetValueOrDefault(Stat.IgnitesReflectedToSelf) == 0
+            && stats.GetValueOrDefault(Stat.VirtualIgnitesReflectedToSelf) == 0) return;
         var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
         var rng = random ?? AreaRng(player);
         ApplyPlayerAilmentsLocked(player, now, ailments =>

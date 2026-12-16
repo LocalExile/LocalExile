@@ -59,6 +59,7 @@ public static partial class Game
     {
         bool Flag(uint key) => player.GetValueOrDefault(key) != 0 || (own?.GetValueOrDefault(key) ?? 0) != 0;
         return weaponLocal?.GetValueOrDefault(Stat.LocalNoCriticalStrikeMultiplier) > 0 || Flag(Stat.NoCriticalStrikeMultiplier)
+            || Flag(Stat.CriticalStrikeMultiplierIs100) || Flag(Stat.VirtualCriticalStrikesDealNoExtraDamage)
             || Flag(Stat.KeystoneElementalOverload) || Flag(Stat.KeystoneAilmentCrit);
     }
 
