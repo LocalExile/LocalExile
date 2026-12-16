@@ -71,20 +71,48 @@ public static partial class Game
     readonly record struct MinionAilmentHit(int ElementalChance, int FreezeDuration,
         int BleedChance, int PoisonChance, bool AlwaysPoison)
     {
-        public int Adjust(uint stat, int value) => stat switch
+        public int ShockChance { get; init; }
+        public int CriticalEffect { get; init; }
+        public int ColdEffect { get; init; }
+        public int LightningEffect { get; init; }
+        public int ShockEffect { get; init; }
+        public bool AlwaysShock { get; init; }
+        public bool ChaosAilments { get; init; }
+        public int MinimumChill { get; init; }
+        public IReadOnlyDictionary<uint, int>? Weapon { get; init; }
+
+        public int Adjust(uint stat, int value)
         {
-            Stat.ChanceToShockPct or Stat.ChanceToFreezePct => ActorScale.Saturate((long)value + ElementalChance),
-            Stat.VirtualFreezeDurationPlusPct => ActorScale.Saturate((long)value + FreezeDuration),
-            _ => value,
-        };
+            if (stat is Stat.ChanceToShockPct or Stat.ChanceToFreezePct)
+            {
+                int chance = ActorScale.Saturate((long)value + ElementalChance + (stat == Stat.ChanceToShockPct ? ShockChance : 0));
+                return Weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) > 0 ? Math.Max(100, chance) : chance;
+            }
+            return stat switch
+            {
+                Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal or Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal
+                    => Weapon?.GetValueOrDefault(stat) ?? 0,
+                Stat.VirtualFreezeDurationPlusPct => ActorScale.Saturate((long)value + FreezeDuration),
+                Stat.VirtualShockEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect + ShockEffect + LightningEffect),
+                Stat.VirtualSapEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect + LightningEffect),
+                Stat.VirtualChillEffectPlusPct or Stat.VirtualFrostburnEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect + ColdEffect),
+                Stat.VirtualScorchEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect),
+                Stat.ChillMinimumSlowPct => Math.Max(value, MinimumChill),
+                Stat.AlwaysShock when AlwaysShock => 1,
+                Stat.ChaosDamageCanChill or Stat.ChaosDamageCanShock when ChaosAilments => 1,
+                _ => value,
+            };
+        }
     }
 
     static MinionAilmentHit MinionAilmentConditions(Player player, SpawnedMonster target, double now, bool attack,
-        int chaosDamage, Func<uint, int> get, IReadOnlyDictionary<uint, int>? local = null)
+        bool spell, bool critical, int chaosDamage, Func<uint, int> get, IReadOnlyDictionary<uint, int>? local = null)
     {
         bool cursed = target.HasCurses && target.Curses.HasActive(now);
         int chance = cursed ? get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) : 0;
         int freeze = cursed ? get(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) : 0;
+        int Against(uint key, MonsterElementalAilments.Kind kind) =>
+            get(key) is int amount and not 0 && target.Ailments.Magnitude(kind, now) > 0 ? amount : 0;
         long bleed = 0;
         if (attack)
         {
@@ -98,7 +126,18 @@ public static partial class Game
         if (cursed) poison += get(Stat.ChanceToPoisonPctVsCursedEnemies);
         if (chaosDamage > 0) poison += get(Stat.ChaosDamageChanceToPoisonPct);
         return new(chance, freeze, ActorScale.Saturate(bleed), ActorScale.Saturate(poison),
-            cursed && get(Stat.PoisonCursedEnemiesOnHit) != 0 || chaosDamage > 0 && get(Stat.ChaosDamagePoisons) != 0);
+            cursed && get(Stat.PoisonCursedEnemiesOnHit) != 0 || chaosDamage > 0 && get(Stat.ChaosDamagePoisons) != 0)
+        {
+            ShockChance = spell ? Against(Stat.SpellChanceToShockFrozenEnemiesPct, MonsterElementalAilments.Kind.Freeze) : 0,
+            CriticalEffect = critical && get(Stat.KeystoneElementalOverload) == 0 ? get(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0,
+            ColdEffect = Against(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies, MonsterElementalAilments.Kind.Shock),
+            LightningEffect = Against(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies, MonsterElementalAilments.Kind.Chill),
+            ShockEffect = cursed ? get(Stat.ShockEffectAgainstCursedEnemiesPlusPct) : 0,
+            AlwaysShock = get(Stat.AlwaysShockLowLifeEnemies) != 0 && MonsterOnLowLife(target),
+            ChaosAilments = get(Stat.ChaosDamageCanIgniteChillAndShock) != 0,
+            MinimumChill = get(Stat.ChillMinimumSlowPctFromMastery),
+            Weapon = local,
+        };
     }
 
     static void MinionAilmentsLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,

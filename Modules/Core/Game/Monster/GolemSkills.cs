@@ -1101,6 +1101,7 @@ public static partial class Game
             var targetContext = new TargetStateContext(Spell: spell, Melee: types.Contains(19), Projectile: projectileSkill,
                 Bow: golem.Weapon is { Bow: true }, HasWeapon: golem.Weapon is not null, EffectId: id);
             bool checkTarget = MinionHasTargetCritical(mods.Stats, raw, targetContext)
+                || (mods[Stat.IgniteDamagePlusPctVsChilledEnemies] | Raw(Stat.IgniteDamagePlusPctVsChilledEnemies)) != 0
                 || TargetStateModifiers.HasAnyHitModifier(key => mods[key] | Raw(key), weaponLocal)
                 || mods[Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies] != 0
                 || Raw(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies) != 0
@@ -1202,7 +1203,18 @@ public static partial class Game
                     BleedDotMultiplierPlus = against.BleedDotMultiplierPlus,
                     IgniteIncreased = against.IgniteIncreased,
                 }, source.Scale(more), against.ApplyConversionGain(iceCone ? coneConversion! : conversion), AilmentStat);
-                var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, ailmentHand, AilmentStat),
+                var ignite = IgniteSettingsFrom(rows, ailmentHand, AilmentStat);
+                if (!secondary && !spell && weaponLocal is not null)
+                {
+                    int chanceOnHit = weaponLocal.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) != 0
+                        ? 100 : weaponLocal.GetValueOrDefault(Stat.UniqueIgniteChancePctWhenInMainHand);
+                    ignite = ignite with
+                    {
+                        Chance = (int)Math.Clamp((long)ignite.Chance + chanceOnHit, 0, 100),
+                        WeaponSpread = weaponLocal.GetValueOrDefault(Stat.LocalEmberglowIgniteProliferationRadius),
+                    };
+                }
+                ignite = WithIgniteSpread(ignite,
                     mods.Stats, raw, spell && !secondary, ailmentHand, includeActorBaseArea: true);
                 double elementalMore = MinionElementalArmyMore(golem.Own);
                 ignite = ignite with { Min = ignite.Min * elementalMore, Max = ignite.Max * elementalMore,
