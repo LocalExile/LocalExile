@@ -42,6 +42,7 @@ public static class RitualFavours
         public bool Purchased;
         public bool DeferredThisPage;
         public Guid? DeferredKey;
+        public RitualEncounter.CorpseReward? Corpse;
         public int RevealAtAltar;
     }
 
@@ -130,15 +131,16 @@ public static class RitualFavours
             }
         }
 
-        // 2. Guarantee extra Itemised Corpses from Ritual Scarab of Corpses (ScarabRitual4).
-        for (int c = 0; c < state.ExtraCorpses && RitualTables.ItemisedCorpses.Count > 0; c++)
-        {
-            string corpseId = RitualTables.ItemisedCorpses[rng.Next(RitualTables.ItemisedCorpses.Count)];
-            if (catalog.Find(corpseId) is { Supported: true } ct)
+        // Reserve space for each corpse so its defeat can add it to the current page without moving other items.
+        var corpseRewards = new Dictionary<Item, RitualEncounter.CorpseReward>(ReferenceEqualityComparer.Instance);
+        foreach (var altar in state.Altars)
+            foreach (var corpse in altar.CorpseRewards)
             {
-                var item = ItemCatalog.Create(ct) with { ItemLevel = (byte)Math.Clamp(state.Level, 1, 100) };
+                if (isReroll && corpse.Defeated) continue;
+                var item = ItemCatalog.Create(corpse.Item) with { ItemLevel = (byte)Math.Clamp(state.Level, 1, 100) };
                 int price = PriceWithModifiers(Band(rng, "scarab_corpse_price", 1800, 4200), state, isReroll, rng);
                 candidates.Add((item, price, price, RitualWire.FlagNormal, null, 1));
+                corpseRewards.Add(item, corpse);
             }
         }
 
@@ -246,7 +248,7 @@ public static class RitualFavours
         int finalRevealAltar = Math.Max(1, totalAltars - 1);
         var offers = new List<Offer>(placed.Count);
         uint nextId = 1;
-        int nonDeferredTotal = placed.Count(p => p.DeferredKey is null);
+        int nonDeferredTotal = placed.Count(p => p.DeferredKey is null && !corpseRewards.ContainsKey(p.Item));
         int[] revealRanks = new int[nonDeferredTotal];
         for (int i = 0; i < nonDeferredTotal; i++) revealRanks[i] = i;
         for (int i = nonDeferredTotal - 1; i > 0; i--)
@@ -262,8 +264,9 @@ public static class RitualFavours
             var hiddenType = catalog.Find(hiddenId) ?? catalog.Find("Metadata/Items/MicrotransactionCurrency/HiddenItem1x1Ritual");
             var hiddenItem = hiddenType is { Supported: true } ht ? ItemCatalog.Create(ht) : p.Item;
 
+            var corpse = corpseRewards.GetValueOrDefault(p.Item);
             int revealAt;
-            if (state.AllRewardsRevealed || p.DeferredKey is not null || totalAltars <= 1)
+            if (corpse is not null || state.AllRewardsRevealed || p.DeferredKey is not null || totalAltars <= 1)
                 revealAt = 0;
             else
             {
@@ -273,7 +276,7 @@ public static class RitualFavours
                     : Math.Clamp(1 + (int)((frac - revealFrac) / (1.0 - revealFrac) * finalRevealAltar), 1, finalRevealAltar);
             }
 
-            bool revealed = state.AllRewardsRevealed || p.DeferredKey is not null || revealAt <= state.Completed;
+            bool revealed = corpse?.Defeated ?? (state.AllRewardsRevealed || p.DeferredKey is not null || revealAt <= state.Completed);
             offers.Add(new Offer
             {
                 ItemId = nextId++,
@@ -289,6 +292,7 @@ public static class RitualFavours
                 Revealed = revealed,
                 RevealAtAltar = revealAt,
                 DeferredKey = p.DeferredKey,
+                Corpse = corpse,
             });
         }
 
@@ -550,7 +554,7 @@ public static class RitualFavours
         var rows = new List<(uint, ushort, ushort, byte)>(state.Offers.Count);
         foreach (var offer in state.Offers)
         {
-            if (offer.Purchased) continue;
+            if (offer.Purchased || (offer.Corpse is not null && !offer.Revealed)) continue;
             if (!offer.Revealed)
                 rows.Add((offer.ItemId, ushort.MaxValue, ushort.MaxValue, RitualWire.FlagNormal));
             else
@@ -569,7 +573,7 @@ public static class RitualFavours
         var items = new List<InventoryItem>(state.Offers.Count);
         foreach (var offer in state.Offers)
         {
-            if (offer.Purchased) continue;
+            if (offer.Purchased || (offer.Corpse is not null && !offer.Revealed)) continue;
             items.Add(new InventoryItem(offer.ItemId, offer.X, offer.Y, offer.Revealed ? offer.RealItem : offer.HiddenItem));
         }
         return items;
@@ -671,7 +675,7 @@ public static class RitualFavours
         foreach (var offer in state.Offers)
         {
             if (offer.Purchased || offer.Revealed) continue;
-            if (state.AllRewardsRevealed || offer.RevealAtAltar <= state.Completed)
+            if (offer.Corpse?.Defeated ?? (state.AllRewardsRevealed || offer.RevealAtAltar <= state.Completed))
             {
                 offer.Revealed = true;
                 newlyRevealed.Add(offer);
@@ -679,7 +683,7 @@ public static class RitualFavours
         }
         if (newlyRevealed.Count == 0) return;
         uint rev = ++state.ShopRevision;
-        var removedIds = newlyRevealed.Select(o => o.ItemId).ToList();
+        var removedIds = newlyRevealed.Where(o => o.Corpse is null).Select(o => o.ItemId).ToList();
         var addedItems = newlyRevealed.Select(o => new InventoryItem(o.ItemId, o.X, o.Y, o.RealItem)).ToList();
         var change = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, removedIds, addedItems, NpcShops.Manager);
         var peers = clients(player).ToList();
@@ -1050,7 +1054,7 @@ public static class RitualFavours
 
             state.Tribute -= cost;
             state.RerollsUsed++;
-            var oldIds = state.Offers.Where(o => !o.Purchased).Select(o => o.ItemId).ToList();
+            var oldIds = state.Offers.Where(o => !o.Purchased && (o.Corpse is null || o.Revealed)).Select(o => o.ItemId).ToList();
             var rng = new Random(HashCode.Combine(state.Seed, state.RerollsUsed, 0x5245524F));
             state.Offers = GeneratePage(player, state, rng, isReroll: true);
             var newItems = BuildInventoryItems(state);

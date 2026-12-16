@@ -44,6 +44,14 @@ public sealed class RitualEncounter
     const double WispFirstMoveDelaySeconds = 1.5;
     static readonly string[] OwnerFlags = [MapOwnerFlag], NoFlags = [];
 
+    public sealed class CorpseReward(ItemCatalog.BaseType item, int monsterRow)
+    {
+        public ItemCatalog.BaseType Item { get; } = item;
+        public int MonsterRow { get; } = monsterRow;
+        public SpawnedMonster? Monster;
+        public bool Defeated;
+    }
+
     public sealed class Altar
     {
         public required (int X, int Y) Cell;
@@ -56,6 +64,7 @@ public sealed class RitualEncounter
         public bool Bottled;
         public readonly HashSet<uint> Tied = [];
         public readonly HashSet<uint> Dead = [];
+        public readonly List<CorpseReward> CorpseRewards = [];
         public readonly List<(string Path, MonsterRarity Rarity)> Credit = [];
         public readonly List<uint> Pools = [];
         public readonly List<(uint Pool, double At)> Faded = [];
@@ -141,7 +150,6 @@ public sealed class RitualEncounter
         public int MaxAlivePct;              // map_ritual_maximum_monsters_alive_at_once_+%
         public int VesselDropChancePct;      // map_ritual_%_chance_to_drop_vessel_from_final_encounter
         public bool SpawnWisp;               // ritual_altars_spawn_wisp (ScarabRitual2)
-        public int ExtraCorpses;             // map_ritual_x_additional_itemised_corpses_encountered (ScarabRitual4)
         public bool OpenedWithBloodVessel;
         public int VesselCount;
         public readonly List<(string Path, MonsterRarity Rarity)> VesselMonsters = [];
@@ -403,7 +411,6 @@ public sealed class RitualEncounter
             MaxAlivePct = S(Stat.MapRitualMaximumMonstersAliveAtOncePlusPct),
             VesselDropChancePct = S(Stat.MapRitualPctChanceToDropVesselFromFinalEncounter),
             SpawnWisp = S(Stat.RitualAltarsSpawnWisp) > 0,
-            ExtraCorpses = Math.Max(0, S(Stat.MapRitualXAdditionalItemisedCorpsesEncountered)),
             OpenedWithBloodVessel = vessels.Count > 0,
             VesselCount = vessels.Count,
             Area = player.Area,
@@ -425,6 +432,26 @@ public sealed class RitualEncounter
         }
 
         foreach (var cell in cells) state.Altars.Add(MakeAltar(cell, rune, level, rng));
+        int extraCorpses = S(Stat.MapRitualXAdditionalItemisedCorpsesEncountered);
+        if (extraCorpses > 0)
+        {
+            var catalog = ItemsFor(player);
+            var corpses = new List<(ItemCatalog.BaseType Item, int MonsterRow)>();
+            foreach (var row in ClientTables.TableOrEmpty("ItemisedCorpse"))
+            {
+                int monster = row.Int("MonsterVariety");
+                if (catalog.Row(row.Int("BaseItem")) is { Supported: true } item && item.DropLevel <= level
+                    && (uint)monster < (uint)Monsters.All.Count && Monsters.All[monster].Supported)
+                    corpses.Add((item, monster));
+            }
+            if (corpses.Count > 0)
+                foreach (var altar in state.Altars)
+                    for (int i = 0; i < extraCorpses; i++)
+                    {
+                        var (item, monster) = corpses[rng.Next(corpses.Count)];
+                        altar.CorpseRewards.Add(new(item, monster));
+                    }
+        }
         bool isOwner = IsOwner(player, state);
         if (isOwner)
         {
@@ -761,15 +788,29 @@ public sealed class RitualEncounter
                 int row = pack[m];
                 var c = Snap(layout, (at.X + rng.Next(-RitualTables.GuardScatter, RitualTables.GuardScatter + 1),
                     at.Y + rng.Next(-RitualTables.GuardScatter, RitualTables.GuardScatter + 1))) ?? at;
-                // Promote first monster of pack 0 to Magic/Rare with ScarabRitual4 or naturally for richer tribute.
-                var rarity = p == 0 && m == 0 && state.ExtraCorpses > 0 ? MonsterRarity.Rare
-                    : m == 0 && rng.Next(4) == 0 ? MonsterRarity.Magic
-                    : MonsterRarity.Normal;
+                var rarity = m == 0 && rng.Next(4) == 0 ? MonsterRarity.Magic : MonsterRarity.Normal;
                 uint id = await Spawn(player, state, row, rarity, c, mine: false, rune: altar.Rune);
                 if (id == 0) continue;
                 state.Tie[id] = (k, Monsters.All[row].Id, rarity);
                 altar.Tied.Add(id);
             }
+        }
+        for (int i = 0; i < altar.CorpseRewards.Count; i++)
+        {
+            var reward = altar.CorpseRewards[i];
+            double angle = rng.NextDouble() * Math.Tau;
+            var proposed = ((int)Math.Round(altar.Cell.X + Math.Cos(angle) * RitualTables.GuardDistanceMin),
+                (int)Math.Round(altar.Cell.Y + Math.Sin(angle) * RitualTables.GuardDistanceMin));
+            var at = Snap(layout, proposed) ?? altar.Cell;
+            var variety = Monsters.All[reward.MonsterRow];
+            uint id = await SpawnEncounterMonster(player, variety, (byte)Math.Clamp(state.Level, 1, 100),
+                MonsterRarity.Rare, at.Item1, at.Item2, state.ModSet ?? MonsterModSet.None, () => Current(player), spawned =>
+                {
+                    if (player.Area.Monsters.TryGetValue(spawned, out var monster)) reward.Monster = monster;
+                });
+            if (id == 0) continue;
+            state.Tie[id] = (k, variety.Id, MonsterRarity.Rare);
+            altar.Tied.Add(id);
         }
     }
 
@@ -815,6 +856,22 @@ public sealed class RitualEncounter
         }
         if (died is not null)
             foreach (var (k, path, rarity) in died) await Credit(player, state, k, path, rarity);
+
+        bool revealCorpse = false;
+        foreach (var altar in state.Altars)
+            foreach (var reward in altar.CorpseRewards)
+                if (!reward.Defeated && reward.Monster is { Dead: true, Life: 0 })
+                {
+                    reward.Defeated = true;
+                    reward.Monster = null;
+                    revealCorpse = true;
+                }
+        if (revealCorpse)
+        {
+            await RitualFavours.RevealForProgress(player, state, InstanceClients);
+            await Broadcast(player, RitualWire.Favours(state.Tribute, state.RerollsUsed, RitualFavours.BuildRows(state),
+                state.Altars.Count, state.Completed), "0x166 Ritual corpse favours");
+        }
     }
 
     async Task Credit(Player player, State state, int k, string path, MonsterRarity rarity)
