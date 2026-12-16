@@ -5374,6 +5374,7 @@ public sealed partial class MercenaryModule
         long beforePools = reaping || bearTrap ? (long)target.Life + MonsterEnergyShieldOf(target).Current : 0;
         bool attackDamageDealt = false;
         var attack = intimidatingExert ? offence.Attack with { IntimidatingExert = true } : offence.Attack;
+        double priorIgnite = offence.Attack.Effect == 3224 ? target.Ignites.PerSecond(now) : 0;
         bool hit = ScriptedAllyHitLocked(player, comp.EntityId, m, targetId, target, attack, now, rng,
             projectile: isProjectile,
             baseCritPermyriad: offence.BaseCritPermyriad,
@@ -5441,6 +5442,12 @@ public sealed partial class MercenaryModule
             },
             skillStats: offence.SkillStats, offHand: offence.OffHand);
 
+            if (hit && priorIgnite > 0 && NativeMonsterSkillStats(SkillsFor(player), 3224, m.Level) is { } surge)
+            {
+                var own = supportStats is null ? surge : MergeSkillStats(surge, supportStats);
+                double dps = priorIgnite * own.GetValueOrDefault(Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) / 100d;
+                ProjectilesFor(player).PlaceFlameSurgeGround(target, 3224, combusting: false, now, dps, own, m.Effects.Stats, companion: true);
+            }
         void RecoverFromChill()
         {
             if (m.Dead || LifeRecovery.NonLeechBlocked(key => m.Effects[key])) return;
