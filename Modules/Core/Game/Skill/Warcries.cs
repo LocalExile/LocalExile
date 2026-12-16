@@ -105,6 +105,31 @@ public static partial class Game
         return values;
     }
 
+    public const ushort BastionPrismplateBuffRow = 2609;
+    public const ushort BastionInvulnerabilityBuffRow = 848;
+
+    public static void GrantBastionProtectionLocked(Player recipient, ActiveCompanion? companion, uint caster,
+        bool invulnerable, double seconds, double now)
+    {
+        ushort row = invulnerable ? BastionInvulnerabilityBuffRow : BastionPrismplateBuffRow;
+        (uint Key, int Value)[] stats = invulnerable
+            ? [(Stat.BaseCannotBeDamaged, 1), (Stat.CannotDie, 1)]
+            : [(Stat.ArmourPctAppliesToFireColdLightningDamage, 10)];
+        var gift = new WarcryGrant(recipient.Area, row, caster, now + seconds, stats);
+        if (companion is not null)
+            ReceiveWarcry(recipient.Area, companion.EntityId, MinionWarcryGrants.GetOrCreateValue(companion.Monster), gift, now);
+        else
+        {
+            ReceiveWarcry(recipient.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            UpdateWarcryStats(recipient);
+        }
+    }
+
+    public static int BastionProtectionStat(GameArea area, SpawnedMonster recipient, ushort row, double now) =>
+        MinionWarcryGrants.TryGetValue(recipient, out var grants)
+            ? grants.Where(grant => grant.Area == area && grant.Row == row && grant.Until > now)
+                .Select(grant => grant.Values[0].Value).DefaultIfEmpty().Max() : 0;
+
     sealed record WarcryGrant(GameArea Area, ushort Row, uint Source, double Until, (uint Key, int Value)[] Values, long Strength = 0)
     {
         public double ContinuousSince { get; init; }
@@ -132,7 +157,7 @@ public static partial class Game
         if (grants is null) return;
         AddWarcryStats(grants, area, now, stats, stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
         foreach (var grant in grants)
-            if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow or InspiringCryBuffRow && grant.Area == area && grant.Until > now)
+            if (grant.Row is VengefulCryBuffRow or EnduringCryBuffRow or InspiringCryBuffRow or BastionPrismplateBuffRow or BastionInvulnerabilityBuffRow && grant.Area == area && grant.Until > now)
                 StatsChangeIn(grant.Until - now);
         AddEscalation(grants, area, now, stats);
     }
@@ -175,7 +200,7 @@ public static partial class Game
         grants.RemoveAll(g => g.Until <= now || g.Row == gift.Row && g.Source == gift.Source);
         grants.Add(gift with { ContinuousSince = since });
         double seconds = gift.Until - now;
-        if (gift.Row is VengefulCryBuffRow or InspiringCryBuffRow)
+        if (gift.Row is VengefulCryBuffRow or InspiringCryBuffRow or BastionPrismplateBuffRow or BastionInvulnerabilityBuffRow)
         {
             area.Buffs.Set(entity, BuffRows.Spec(gift.Row, gift.Source,
                 gift.Values.ToDictionary(v => v.Key, v => v.Value), seconds));

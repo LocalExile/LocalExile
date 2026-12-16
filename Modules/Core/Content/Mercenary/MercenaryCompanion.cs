@@ -2689,6 +2689,10 @@ public sealed partial class MercenaryModule
             && (s.Effect != 9792 || !comp.HolyRelicSpawning && !CompanionRelicAlive(player, comp))
             && (!comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt);
 
+        if (BastionProtectionTargets(player, comp, here, now).Any())
+            foreach (var skill in comp.Kit)
+                if (IsBastionProtection(skill.Effect) && IsReady(skill))
+                    return (skill, null);
         // A skill aimed at the target needs a clear line to it: in reach behind a wall, a projectile hit the wall and a
         // strike swung at it. Without one it closes in instead (the tick's approach), or the blocked-target backoff moves
         // it on to an enemy it can see.
@@ -2699,7 +2703,7 @@ public sealed partial class MercenaryModule
         double ownerDist = Dist(here, ownerAt);
         foreach (var skill in comp.Kit)
         {
-            if (skill.TriggerThreshold > 0 || skill.Attack.Use is not { Shape: MonsterSkillShape.Self }) continue;
+            if (IsBastionProtection(skill.Effect) || skill.TriggerThreshold > 0 || skill.Attack.Use is not { Shape: MonsterSkillShape.Self }) continue;
             if (!IsReady(skill)) continue;
             if (MercenaryTables.AllyBuffOf(catalog.EffectId(skill.Effect)) is { } allySpec)
             {
@@ -2887,7 +2891,15 @@ public sealed partial class MercenaryModule
 
         var aim = targetAt;
         uint? actionTargetId = targetId;
-        if (attack.Use is { Shape: MonsterSkillShape.Self })
+        uint protectionTarget = 0;
+        if (IsBastionProtection(skill.Effect))
+        {
+            var ally = BastionProtectionTargets(player, comp, here, now).FirstOrDefault();
+            protectionTarget = ally.Id;
+            actionTargetId = protectionTarget == 0 ? null : protectionTarget;
+            aim = protectionTarget == 0 ? here : ally.At;
+            m.Walk.Order(here.X, here.Y, now);
+        }
         {
             if (MercenaryTables.AllyBuffOf(SkillsFor(player).EffectId(skill.Effect)) is not null)
             {
@@ -2961,6 +2973,23 @@ public sealed partial class MercenaryModule
         if (m.Dead || m.Life == 0) return false;
         var attack = pending.ScaledAttack;
         int effect = pending.Skill.Effect;
+
+        if (IsBastionProtection(effect))
+        {
+            var recipient = BastionProtectionTargets(player, comp, m.Walk.Position(now), now)
+                .FirstOrDefault(ally => ally.Id == pending.ProtectionTarget);
+            if (recipient.Id != 0 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } stats)
+            {
+                double seconds = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                    key => m.Effects[key], stats.GetValueOrDefault, SkillDurationModifiers.Kinds.Buff);
+                if (seconds > 0)
+                {
+                    GrantBastionProtectionLocked(recipient.Owner, recipient.Companion, comp.EntityId, effect == 8959, seconds, now);
+                    comp.Cooldowns[effect] = Math.Max(now + seconds, comp.Cooldowns.GetValueOrDefault(effect));
+                }
+            }
+            return false;
+        }
 
         if (effect == SteelskinAllyEffect && attack.Use is { } guard)
         {
@@ -4762,6 +4791,26 @@ public sealed partial class MercenaryModule
             off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(more) } };
             CommitCompanionSingleHitLocked(player, comp, id, enemy, off, now, false, state.Attack.Sequence);
         }
+    }
+
+    static bool IsBastionProtection(int effect) => effect is 6868 or 8959;
+
+    static IEnumerable<(Player Owner, ActiveCompanion? Companion, uint Id, (int X, int Y) At)> BastionProtectionTargets(
+        Player player, CompanionRuntime source, (int X, int Y) from, double now)
+    {
+        const int reach = 45;
+        var allies = new List<(Player Owner, ActiveCompanion? Companion, uint Id, (int X, int Y) At)>();
+        foreach (var peer in (player.Instance?.PlayersExcept(player.Id) ?? []).Prepend(player))
+        {
+            if (peer.Area != player.Area || peer.PlayerLife == 0 || peer.Closed || peer.LeavingArea) continue;
+            var at = peer.Walk.Position(now);
+            if (Dist(from, at) <= reach && MeleeArcSight(player, from, at)) allies.Add((peer, null, peer.Id, at));
+            if (peer.Companion is not { } companion || companion.EntityId == source.EntityId
+                || !CompanionAliveInArea(peer, companion)) continue;
+            at = companion.Monster.Walk.Position(now);
+            if (Dist(from, at) <= reach && MeleeArcSight(player, from, at)) allies.Add((peer, companion, companion.EntityId, at));
+        }
+        return allies.OrderBy(ally => Dist(from, ally.At)).ThenBy(ally => ally.Id);
     }
 
     const int CompanionTempestShield = 1571;
