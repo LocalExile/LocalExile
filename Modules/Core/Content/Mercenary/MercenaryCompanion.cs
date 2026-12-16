@@ -4596,6 +4596,7 @@ public sealed partial class MercenaryModule
         string? nativeProjectile = effect switch
         {
             11456 => "SplittingSteel",
+            10038 => "ShatteringSteel",
             _ => null,
         };
         if (nativeProjectile is not null)
