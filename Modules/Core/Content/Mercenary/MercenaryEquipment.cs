@@ -641,7 +641,6 @@ public static class MercenaryEquipment
             dex = Math.Max(0, ActorScale.Saturate((long)dex * (100L + Get(Stat.DexterityPlusPctIfStrengthHigherThanIntelligence)) / 100));
         stats[Stat.Dexterity] = dex;
         stats[Stat.Intelligence] = intel;
-        Add(Stat.ElementalDamagePlusPct, (long)Get(Stat.ElementalDamagePlusPctPer10Dexterity) * (dex / 10));
 
         bool noAllInherent = Get(Stat.KeystoneSupremeProdigy) != 0;
         bool magebane = Get(Stat.KeystoneMagebane) != 0;
