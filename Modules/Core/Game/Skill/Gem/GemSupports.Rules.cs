@@ -1382,7 +1382,7 @@ public static partial class Game
         int barrageTime = Get(Stat.SupportBarrageAttackTimePlusPctPerProjectileFired);
         if (barrageTime > 0)
         {
-            int extraArrows = !proxy && usedYourself ? BowArrowsFor(player, gem.Effect) : 0;
+            int extraArrows = !proxy && usedYourself ? BowArrowsFor(player, gem.Effect) + MinionArrowsFor(player, gem.Effect) : 0;
             Func<uint, int> barrageGet = extraArrows == 0 ? Get
                 : k => k == Stat.NumberOfAdditionalArrows ? ActorScale.Saturate((long)Get(k) + extraArrows) : Get(k);
             // The native final-speed consumer divides by 1 + the per-projectile time penalty before rounding.
@@ -1579,7 +1579,7 @@ public static partial class Game
     internal static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area,
         SkillCatalog.Unarmed? weapon, IReadOnlyDictionary<ChargeType, int>? charges, SupportedGem? capturedGem,
         bool projectile, int addedChaos, bool totem, uint? projectileTotemLife,
-        GameServer.Core.World.DamagePacket? baseExtra = null, bool meleeSplash = false)
+        GameServer.Core.World.DamagePacket? baseExtra = null, bool meleeSplash = false, int nonProjectileStatSet = -1)
     {
         var gem = capturedGem ?? SupportedSkill(player, skillId);
         bool wildStrike = IsWildStrike(gem.Effect);
@@ -1734,6 +1734,7 @@ public static partial class Game
         if (volcanicFissure) types.Remove(projectile ? 19 : 2);
         if (area is true) types.Add(7);
         else if (area is false) types.Remove(7);
+        if (nonProjectileStatSet >= 0) types.Remove(2);
         if (area is true && IsGalvanicArrow(SkillsFor(player).EffectId(gem.Effect))
             && Get(Stat.GalvanicArrowAreaDamagePlusPct) is int galvanic and not 0)
             stats[Stat.AreaDamagePlusPct] = ActorScale.Saturate((long)Get(Stat.AreaDamagePlusPct) + galvanic);
@@ -1789,7 +1790,7 @@ public static partial class Game
             }
         }
         var attackWeapon = attack ? weapon ?? WeaponFor(player) : null;
-        var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
+        var coefficients = skills.DamageCoefficients(gem.Effect, gem.Level, nonProjectileStatSet);
         double addedDamageEffectiveness = attackWeapon is not null && !secondary ? coefficients.Added / 10000d
             : AddedEffectiveness(player, gem.Effect, gem.Level);
         int attackAccuracy = attackWeapon is null || secondary ? 0 : WeaponAccuracyFor(player, weapon, caster, gem.Stats, gem.Effect);

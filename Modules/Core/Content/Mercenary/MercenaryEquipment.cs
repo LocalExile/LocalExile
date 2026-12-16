@@ -73,6 +73,7 @@ public static class MercenaryEquipment
     {
         internal Presence Watched { get; init; }
         internal Presence Applied { get; init; }
+        internal (int Endurance, int Frenzy, int Power)? ChargeSnapshot { get; init; }
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
@@ -562,6 +563,22 @@ public static class MercenaryEquipment
         return new([], [], new MonsterModEffects(stats));
     }
 
+    static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats)
+    {
+        if (stats.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0) return;
+        stats[Stat.CurrentlyHasOnslaught] = 1;
+        double effect = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.OnslaughtEffectPlusPct) / 100.0);
+        int bonus = UtilityFlasks.Scale(20, effect);
+        if (bonus != 0)
+        {
+            stats[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + bonus);
+            stats[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + bonus);
+            stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + bonus);
+        }
+        if (stats.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught) is var avoidChill and not 0)
+            stats[Stat.BaseAvoidChillPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseAvoidChillPct) + avoidChill);
+    }
+
     /// <summary>The map's stats on a Mercenary in a map. Faith in Arms, Trarthan Vapours and the Aura Effect / Cooldown
     /// Recovery small nodes ("Mercenaries found in your Maps") apply to encounter/wild Mercenaries and temporary Mercenaries
     /// hired in that map (<paramref name="foundInMap"/>), not permanent Luminary followers brought from the roster. Contract
@@ -579,11 +596,7 @@ public static class MercenaryEquipment
             Add(Stat.BaseCooldownSpeedPlusPct, area.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct));
             // shortcut: Onslaught is applied as its BuffDefinitions row 215 stats (no buff icon on the Mercenary).
             if (area.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0)
-            {
-                Add(Stat.AttackSpeedPlusPct, 20);
-                Add(Stat.BaseCastSpeedPlusPct, 20);
-                Add(Stat.BaseMovementVelocityPlusPct, 20);
-            }
+                ApplyMercenaryOnslaught(stats);
         }
         if (allied)
         {
@@ -678,7 +691,14 @@ public static class MercenaryEquipment
     internal static ComputedStats ComputeEquipped(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
-        bool esRecharging, Presence nearby)
+        bool esRecharging, Presence nearby) =>
+        ComputeActive(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras,
+            esRecharging, nearby, default);
+
+    internal static ComputedStats ComputeActive(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
+        byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
+        bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges)
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
@@ -699,15 +719,44 @@ public static class MercenaryEquipment
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
         };
+        var counts = EquipmentConditionValues(equipment, Program.Items);
+        var main = equipment.Where(e => e.Item1 == PlayerInventories.Weapon1).Select(e => e.i).ToArray();
+        var off = equipment.Where(e => e.Item1 == PlayerInventories.Offhand1).Select(e => e.i).ToArray();
+        var profile = WeaponProfileFrom(row => row == PlayerInventories.Weapon1 ? main : off,
+            static _ => false, Program.Items, activeSet: true, static () => false);
+        foreach (var (flag, value) in rings.Flags) conditions[flag] = value;
+        var flags = QualifiedEquipmentItemFlags(conditions, equipment, Program.Items);
+        // Socketed eyes contribute their own rolls, scaled by the host. Only the host occupies
+        // an equipment slot for influence, unique item and corruption requirements.
+        var sources = AbyssJewels.Sources(equipped, Program.Items).ToArray();
         var subject = new StatConditions.Subject(
-            ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key),
-            Flags: conditions);
-        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods, subject: subject);
+            DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
+            OneHanded: profile.OneHand, OffHandEmpty: off.Length == 0, Axe: profile.Axe,
+            Value: key => counts.TryGetValue(key, out int value) ? value : null,
+            ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), Flags: flags, NamedConditions: NamedItemConditionSuffixes,
+            InfluencedEquipment: equipped,
+            // The hit builder reads these dual-wield and striking-hand stats directly.
+            DeferFold: static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"
+                or "unique_ignite_chance_%_when_in_main_hand");
+        var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        if (sources.Length > equipped.Length)
+        {
+            AbyssJewels.Count(sources, Program.Items, Stats, stats);
+            ApplyAbyssJewelBonuses(stats);
+            int count = stats.GetValueOrDefault(Stat.NumberOfAbyssJewels);
+            void AddPool(uint target, uint perJewel)
+            {
+                if (stats.GetValueOrDefault(perJewel) is int bonus and not 0)
+                    stats[target] = ActorScale.Saturate(stats.GetValueOrDefault(target) + (long)bonus * count);
+            }
+            AddPool(Stat.MaximumLifePlusPct, Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou);
+            AddPool(Stat.MaximumManaPlusPct, Stat.MaximumManaPlusPctPerAbyssalJewelAffectingYou);
+        }
         const uint conflux = Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
         if (stats.ContainsKey(conflux)
-            && EquipmentConditionValues(equipment, Program.Items)["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
+            && counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
             stats.Remove(conflux);
         ItemStatAliases.Apply(stats);
         if (rings.Left is not null || rings.Right is not null)
@@ -715,6 +764,10 @@ public static class MercenaryEquipment
         ApplyItemLocalRows(equipment, NoInactive, Program.Items.Mods, stats);
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
         EmptySocketPools.Apply(equipped, stats);
+        // Per-item rules read only the sockets on the item that owns the roll.
+        EmptySocketPools.ApplyItemSocketScaling(equipped, Program.Items.Mods, stats);
+        EmptySocketPools.ApplySocketedRedGemRecoup(equipped, Program.Items, stats);
+        EmptySocketPools.ApplySocketedImmortalAmbition(equipped, Program.Items, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
         if (receivedAuras is not null)
             foreach (var (k, v) in receivedAuras)
@@ -736,7 +789,7 @@ public static class MercenaryEquipment
         WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
         {
             if (skillCatalog.WeaponBase(bt.Row) is not var (ms, min, max, range)) return null;
-            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key));
+            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key), Flags: flags);
             var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods, hand, Stats.Has, mercLevel);
             var local = SupportedAttackDamage.WeaponSources(item, Program.Items.Mods, hand, Stats.Has);
             if (hands.Value(item, "in_off_hand") != 1)
@@ -744,7 +797,8 @@ public static class MercenaryEquipment
             int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
                 Program.Items.WeaponCritical(bt),
                 local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct));
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
+                local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0);
             if (baseCrit <= 0) baseCrit = MonsterModEffects.DefaultBaseCriticalChance;
             int effRange = Math.Max(1, range + local.GetValueOrDefault(Stat.LocalWeaponRangePlus));
             bool isBow = string.Equals(bt.Class, "Bow", StringComparison.OrdinalIgnoreCase);
@@ -828,6 +882,74 @@ public static class MercenaryEquipment
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
+        int Maximum(ChargeType type) => MonsterChargeLimit(stats, type);
+        int Held(ChargeType type) => Math.Min(Maximum(type), type switch
+        {
+            ChargeType.Endurance => charges.Endurance,
+            ChargeType.Frenzy => charges.Frenzy,
+            ChargeType.Power => charges.Power,
+            _ => 0,
+        });
+        bool CountsAsMax(ChargeType type) => ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key));
+        int Effective(ChargeType type) => MonsterEffectiveCharges(stats, charges, type);
+        static uint MapMercenaryChargeTarget(uint stat) => stat switch
+        {
+            Stat.AdditionalBlockPct => Stat.MonsterBaseBlockPct,
+            Stat.AdditionalSpellBlockPct => Stat.BaseSpellBlockPct,
+            _ => stat,
+        };
+        bool watchCharges = ApplyMaximumChargeGear(stats, stats, Held, Maximum, guardian: false,
+            countsAsMaximum: CountsAsMax, mapTarget: MapMercenaryChargeTarget);
+        if (ChargeEffects.HasAny(stats, ChargeScaling.RuleStats))
+        {
+            watchCharges = true;
+            // EvaluateCompanionOffence checks no-frenzy damage at attack time and Luminary.CompanionHitResistance
+            // checks no-endurance max resistance at hit time; expanding either here would double-count in combat.
+            int Source(uint key) => key is Stat.DamageWhileNoFrenzyChargesPlusPct
+                or Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges ? 0 : stats.GetValueOrDefault(key);
+            foreach (var (key, bonus) in ChargeEffects.Expand(Source, Held, static _ => false,
+                ChargeScaling.Rules, maximum: Maximum, includePhysicalReduction: false, countsAsMax: CountsAsMax))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
+        }
+        if (HasItemChargeEffects(stats))
+        {
+            watchCharges = true;
+            foreach (var (key, bonus) in ItemChargeDefences.Expand(key => stats.GetValueOrDefault(key), Effective, static _ => false))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
+            foreach (var (key, bonus) in ItemChargeDamage.Expand(key => stats.GetValueOrDefault(key), Effective, static _ => false))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
+        }
+        if (stats.GetValueOrDefault(Stat.GainOnslaughtWhileAtMaximumEnduranceCharges) != 0)
+        {
+            watchCharges = true;
+            if (StandardChargesAtMaximum(Held(ChargeType.Endurance), Maximum(ChargeType.Endurance),
+                    converted: false, CountsAsMax(ChargeType.Endurance)))
+                ApplyMercenaryOnslaught(stats);
+        }
+        // Ralakesh's Impatience ("count as having maximum charges"): grant inherent monster charge stats here so
+        // the Defence panel matches combat; SyncMonsterChargeStatsLocked skips counted-max types to avoid double-counting.
+        if (CountsAsMax(ChargeType.Endurance) && Maximum(ChargeType.Endurance) is > 0 and var countedEndurance)
+        {
+            stats[Stat.BaseResistAllElementsPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseResistAllElementsPct) + 15L * countedEndurance);
+            stats[Stat.BaseAdditionalPhysicalDamageReductionPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseAdditionalPhysicalDamageReductionPct) + 15L * countedEndurance);
+        }
+        if (CountsAsMax(ChargeType.Frenzy) && Maximum(ChargeType.Frenzy) is > 0 and var countedFrenzy)
+        {
+            stats[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 15L * countedFrenzy);
+            stats[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + 15L * countedFrenzy);
+            stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + 5L * countedFrenzy);
+        }
+        if (CountsAsMax(ChargeType.Power) && Maximum(ChargeType.Power) is > 0 and var countedPower)
+            stats[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + 200L * countedPower);
         ApplyEquippedAttributes(stats, mercLevel, conditions);
 
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
@@ -962,7 +1084,9 @@ public static class MercenaryEquipment
             * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0)));
 
         int allEle = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct);
-        int maxAll = stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct); // chaos too (Resistance shrine)
+        int maxAll = stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct)
+            + (Effective(ChargeType.Endurance) == 0
+                ? stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges) : 0); // chaos too (Resistance shrine)
         int maxAllEle = maxAll + stats.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct);
         int baseFireRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Fire).Value;
         int baseColdRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Cold).Value;
@@ -1096,6 +1220,7 @@ public static class MercenaryEquipment
         {
             Watched = watched,
             Applied = nearby & watched,
+            ChargeSnapshot = watchCharges ? charges : null,
             Weapons = weapons,
             MaxWard = maxWard,
             MaxMana = maxMana,

@@ -194,6 +194,47 @@ public static partial class Game
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
     }
 
+    static void PulseSpectreBlight(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        var ability = action.Ability;
+        var effects = fighter.Monster.Effects;
+        int Own(uint key) => GolemStat(ability.Stats, key);
+        int Get(uint key) => effects[key];
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Get, Own);
+        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Get, Own,
+            SkillDurationModifiers.Kinds.Secondary);
+        int limit = Own(Stat.DisplayMaxBlightStacks);
+        if (seconds <= 0 || limit <= 0) return;
+        var (_, unitDps, increase) = MinionHazardDamage(player, fighter, now,
+            Own(Stat.BaseChaosDamageToDealPerMinute) / 60d, area: true);
+        double increased = (double)increase + Get(Stat.ChaosDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
+            + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
+        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
+        double more = ChaosAreaDotSupportMore.Aggregate(1d, (factor, key) => factor * Math.Max(0, 1 + Get(key) / 100d));
+        double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
+            : unitDps * Math.Max(0, 1 + increased / 100d)
+                * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
+                * more * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
+        var cast = new BlightCast(player, dps, limit, Spreads: false);
+        var origin = fighter.Monster.Walk.Position(now);
+        var direction = new AimedPulseChannel(ability.Skill, action.Generation, action.Aim).DirectionFrom(origin);
+        int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
+        foreach (var (id, enemy) in player.Area.MonstersNear(origin, ability.Radius))
+        {
+            if (enemy is not { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                || ArenaHazards.Untargetable(player, enemy)) continue;
+            var at = enemy.Walk.Position(now);
+            if (!AimedPulseChannel.InFront(origin, direction, at) || Dist(origin, at) > ability.Radius) continue;
+            var state = BlightOn(player.Area, id, enemy, now);
+            state.Accrue(enemy, now);
+            double rate = Math.Max(.25, enemy.RecipientDebuffRate);
+            if (state.Layers.Count == 0 && state.HinderUntil <= now)
+                ApplyBlightHinderLocked(enemy, state, slow, hinder / rate, 0, 0, now);
+            state.Add(new(cast, now + seconds / rate));
+            PresentBlight(player.Area, id, state);
+        }
+    }
+
     static void ApplyBlightHinderLocked(SpawnedMonster monster, BlightDebuff state, int slow, double duration,
         int regeneration, int chaosTaken, double now)
     {

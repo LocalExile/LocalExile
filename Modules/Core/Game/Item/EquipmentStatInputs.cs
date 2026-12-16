@@ -136,8 +136,9 @@ public static partial class Game
         return null;
     }
 
-    sealed class StatEquipment(IReadOnlyList<(byte Row, InventoryItem Item)> items) : IReadOnlyList<(byte Row, InventoryItem Item)>
+    sealed class StatEquipment(IReadOnlyList<(byte Row, InventoryItem Item)> items, uint? lockedRing3) : IReadOnlyList<(byte Row, InventoryItem Item)>
     {
+        public uint? LockedRing3 { get; } = lockedRing3;
         public int Count => items.Count;
         public (byte Row, InventoryItem Item) this[int index] => items[index];
         public IEnumerator<(byte Row, InventoryItem Item)> GetEnumerator() => items.GetEnumerator();
@@ -152,13 +153,19 @@ public static partial class Game
         if (equipment is StatEquipment) return equipment;
         var effective = EnergyBladeEquipment(player, equipment);
         bool? ring3Enabled = null;
-        bool hasRing3 = false;
+        uint? lockedRing3 = null;
         for (int i = 0; i < effective.Count; i++)
-            if (effective[i].Row == PlayerInventories.Ring3) { hasRing3 = true; break; }
-        if (hasRing3 && !(ring3Enabled = Ring3Enabled(player, effective)).Value)
-            effective = effective.Where(e => e.Row != PlayerInventories.Ring3).ToArray();
+            if (effective[i].Row == PlayerInventories.Ring3)
+            {
+                if (!(ring3Enabled = Ring3Enabled(player, effective)).Value)
+                {
+                    lockedRing3 = effective[i].Item.Id;
+                    effective = effective.Where(e => e.Row != PlayerInventories.Ring3).ToArray();
+                }
+                break;
+            }
         if (!GameEvents.ItemStatSources.Any)
-            return ReferenceEquals(equipment, effective) ? equipment : new StatEquipment(effective);
+            return ReferenceEquals(equipment, effective) ? equipment : new StatEquipment(effective, lockedRing3);
         var result = new List<(byte Row, InventoryItem Item)>(effective);
         var ids = equipment.Select(e => e.Item.Id).ToHashSet();
         foreach (var (owner, run) in GameEvents.ItemStatSources.Subscribers(player))
@@ -170,6 +177,6 @@ public static partial class Game
                         && ids.Add(entry.Item.Id))
                         result.Add(entry);
             });
-        return new StatEquipment(result);
+        return new StatEquipment(result, lockedRing3);
     }
 }

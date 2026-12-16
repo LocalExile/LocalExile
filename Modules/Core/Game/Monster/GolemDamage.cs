@@ -222,6 +222,59 @@ public static partial class Game
         return (int)Math.Clamp(spellChance, 0, Cap(effects[Stat.BaseMaximumSpellBlockPct]));
     }
 
+    sealed class SpectreShell(GolemState.Ability ability, double until, double threshold)
+    {
+        public GolemState.Ability Ability { get; } = ability;
+        public double Until { get; } = until;
+        public double Remaining = threshold;
+    }
+    static readonly RuleTable<GolemState.Golem, SpectreShell> SpectreShells = new();
+
+    static bool TryReserveSpectreMoltenShell(Player player, GolemState.Golem fighter, (int X, int Y) here, double now)
+    {
+        if (LiveSpectreShell(player, fighter, now) is not null
+            || fighter.Abilities.FirstOrDefault(a => a.Effect == SpectreMoltenShell && GolemReady(fighter, a, now)) is not { } shell
+            || !player.Area.MonstersNear(here, 35).Any(p => p.Value is { Hostile: true, Dead: false, Invulnerable: false }))
+            return false;
+        GolemReserveLocked(player, fighter, shell, 0, null, here, now);
+        return true;
+    }
+
+    static void StartSpectreMoltenShell(Player player, GolemState.Golem fighter, GolemState.Ability ability, double now)
+    {
+        const ushort buffRow = 113;
+        int Own(uint key) => GolemStat(ability.Stats, key);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => fighter.Monster.Effects[key], Own);
+        int threshold = Own(Stat.FireShieldDamageThreshold);
+        int armour = Own(Stat.BasePhysicalDamageReductionRating);
+        if (seconds <= 0 || threshold <= 0 || armour <= 0) return;
+        if (SpectreShells.TryGetValue(fighter, out var previous)) RemoveMinionStatBuffs(player, fighter, previous);
+        var shell = new SpectreShell(ability, now + seconds, threshold);
+        SpectreShells.AddOrUpdate(fighter, shell);
+        AddMinionStatBuff(player, fighter, shell, buffRow, fighter.Id,
+            new Dictionary<uint, int> { [Stat.BasePhysicalDamageReductionRating] = armour }, seconds);
+    }
+
+    static SpectreShell? LiveSpectreShell(Player player, GolemState.Golem fighter, double now)
+    {
+        if (!SpectreShells.TryGetValue(fighter, out var shell)) return null;
+        if (now < shell.Until) return shell;
+        SpectreShells.Remove(fighter);
+        RemoveMinionStatBuffs(player, fighter, shell);
+        return null;
+    }
+
+    static void ChargeSpectreMoltenShell(Player player, GolemState.Golem fighter, SpectreShell? shell, double prevented, double now)
+    {
+        if (shell is null || prevented <= 0 || (shell.Remaining -= prevented) > 0) return;
+        SpectreShells.Remove(fighter);
+        RemoveMinionStatBuffs(player, fighter, shell);
+        var centre = fighter.Monster.Walk.Position(now);
+        foreach (var (id, target) in player.Area.MonstersNear(centre, shell.Ability.Radius + 8).ToArray())
+            if (Dist(centre, target.Walk.Position(now)) <= shell.Ability.Radius + LivingCollision.Size(target))
+                ResolveGolemHitLocked(player, fighter, shell.Ability, id, target, now, 1, projectile: false);
+    }
+
     static void PlaceGuardianBlockDesecrationLocked(Player player, GolemState.Golem guardian, double now)
     {
         var effects = guardian.Monster.Effects;
@@ -256,9 +309,11 @@ public static partial class Game
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
-        if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
+        if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)
+            || !reflectedPhysical && FriendlyCastShieldBlocksLocked(player, source, g.Monster.Walk.Position(now), now)) return false;
         using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
+        var moltenShell = reflectedPhysical ? null : LiveSpectreShell(player, g, now);
         ExpireMinionChargesLocked(player, g, now);
         RefreshGolemLocked(player, g, currentPlayer, now);
         if (g.Monster.Dead || g.Monster.Life == 0 || g.Monster.Effects[Stat.BaseCannotBeDamaged] != 0) return false;
@@ -391,13 +446,15 @@ public static partial class Game
             if (meleeThornsContact && !partialBlock)
                 ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
-            if (!partialBlock && (reflectedPhysical || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
+            if (!partialBlock && moltenShell is null && (reflectedPhysical || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
         int CriticalReduction() => effects.NoExtraCriticalDamage ? 100
             : ActorScale.Saturate((long)effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct]
-                - (source.Poisons.Stacks(now) > 0 ? effects[Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy] : 0));
+                - (source.Poisons.Stacks(now) > 0 ? effects[Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy] : 0)
+                - (effects[Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct] is not 0 and var noPowerCrit
+                    && MinionEffectiveCharges(g, g.Player, effects.Stats, ChargeType.Power) == 0 ? noPowerCrit : 0));
         bool critical = false;
         int baseCrit = attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
             : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
@@ -479,6 +536,7 @@ public static partial class Game
             interceptedPct = Math.Clamp(ScaledLinkStat(link, Stat.SoulLinkGrantsTakePctOfHitDamageFromSoulLinkSourceEnergyShieldBeforeYou,
                 linkEffect), 0, 100);
         }
+        double physicalPreventedByArmour = 0;
         var damageToMitigate = PlayerDamageTaken.Shift(rolled, name => effects[name]);
         damageToMitigate = PlayerDamageTaken.Avoid(damageToMitigate, name => effects[name], random, out var avoided);
         var landed = PlayerDamageTaken.Landed(rolled, name => effects[name], avoided);
@@ -502,9 +560,11 @@ public static partial class Game
             if (type == DamageType.Physical)
             {
                 double armour = GolemArmour(g, now);
-                double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value)
-                    + (effects.PhysicalReduction - CrushReduction(m, now) + (moving ? movingPhysical : 0)
-                        + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0);
+                double flatReduction = (effects.PhysicalReduction - CrushReduction(m, now) + (moving ? movingPhysical : 0)
+                    + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0;
+                double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value) + flatReduction);
+                if (moltenShell is not null && armour > 0)
+                    physicalPreventedByArmour = Math.Max(0, value * (reduction - Math.Min(.9, flatReduction)));
                 value = (int)Math.Round(value * (1 - reduction));
             }
             else if (type == DamageType.Chaos && effects[Stat.BaseArmourAppliesToChaosDamage] != 0)
@@ -566,6 +626,9 @@ public static partial class Game
         }
         if (blocked && !partialBlock)
         {
+            ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour + mitigated[DamageType.Physical].Min, now);
+            if (unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
+                || effects[Stat.CannotBeStunnedByBlockedHits] != 0) return false;
             long preBlockDamage = (long)Math.Round(mitigated.MinTotal);
             if (preBlockDamage > 0
                 && (!suppressed || effects[Stat.CannotBeStunnedBySuppressedSpellDamage] == 0)
@@ -684,6 +747,8 @@ public static partial class Game
         GolemWhenHitLocked(player, g, source, now);
         if (m.Life > 0)
         {
+            ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour
+                + Math.Max(0, unblockedMitigated[DamageType.Physical].Min - mitigated[DamageType.Physical].Min), now);
             if (source.Hostile) GuardianChargesWhenHitLocked(player, g, critical, now, random);
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
             if (!blocked)
@@ -834,6 +899,10 @@ public static partial class Game
         };
     }
 
+    static long MinionArmourAndEvasionIncrease(Func<uint, int> get) =>
+        (long)get(Stat.GlobalDefencesPlusPct) + get(Stat.CombinedGlobalDefencesPlusPct)
+        + get(Stat.CombinedArmourAndEvasionRatingPlusPct) + get(Stat.EvasionAndPhysicalDamageReductionRatingPlusPct);
+
     static int GolemEvasion(int level, SpawnedMonster? monster, Func<uint, int> get, double now)
     {
         int coldOvercap = 0;
@@ -845,14 +914,20 @@ public static partial class Game
         int lowLife = monster is not null && MonsterOnLowLife(monster) ? get(Stat.EvasionRatingPlusPctWhenOnLowLife) : 0;
         int onslaught = get(Stat.CurrentlyHasOnslaught) != 0 ? get(Stat.EvasionRatingPlusPctWhileOnslaughtIsActive) : 0;
         int basis = (Monsters.BaseEvasion(level) ?? 0) + get(Stat.BaseEvasionRating);
-        double scaled = Math.Round(basis * (1 + (get(Stat.EvasionRatingPlusPct) + (double)lowLife + onslaught + coldOvercap) / 100));
+        int movement = monster?.Walk.Moving(now) == true
+            ? get(Stat.EvasionRatingPlusPctWhileMoving) : get(Stat.EvasionRatingPlusPctWhileStationary);
+        int fullLife = monster is not null && MonsterOnFullLife(monster) ? get(Stat.EvasionRatingPlusPctWhenOnFullLife) : 0;
+        long increased = MinionArmourAndEvasionIncrease(get) + get(Stat.EvasionRatingPlusPct)
+            + lowLife + fullLife + onslaught + coldOvercap + movement;
+        double scaled = Math.Round(basis * Math.Max(0, 1 + increased / 100d));
         return (int)Math.Max(0, scaled * (1 + get(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0));
     }
 
     static double GolemArmour(GolemState.Golem minion, double now)
     {
         var effects = minion.Monster.Effects;
-        if (effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0) return 0;
+        if (effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0 || effects[Stat.YouHaveNoArmourOrEnergyShield] != 0
+            || effects[Stat.NoPhysicalDamageReductionRating] != 0) return 0;
         int fireOvercap = 0;
         if (effects[Stat.ArmourIncreasedByOvercappedFireResistance] != 0)
         {
@@ -860,12 +935,15 @@ public static partial class Game
             int uncapped = fire.Value + (MonsterOnLowLife(minion.Monster) ? effects[Stat.FireDamageResistancePctWhenOnLowLife] : 0);
             fireOvercap = DamageModel.Overcap(uncapped, fire.Maximum + effects[Stat.BaseMaximumFireDamageResistancePct]);
         }
+        bool moving = minion.Monster.Walk.Moving(now);
         return Math.Max(0L, (long)GolemStat(minion.Player, Stat.MinionPhysicalDamageReductionRating)
             + (minion.Definition.IsGolem ? GolemStat(minion.Player, Stat.GolemPhysicalDamageReductionRating) : 0)
             + effects[Stat.BasePhysicalDamageReductionRating]
             + (now - minion.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds ? effects[Stat.XArmourIfYouHaveBlockedRecently] : 0)
-            + (minion.Monster.Walk.Moving(now) ? 0 : effects[Stat.ArmourWhileStationary]))
+            + (moving ? 0 : effects[Stat.ArmourWhileStationary]))
             * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct] + (double)fireOvercap
+                + MinionArmourAndEvasionIncrease(key => effects[key])
+                + (moving ? 0 : effects[Stat.ArmourPlusPctWhileStationary])
                 + (minion.Shield <= 0 ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
             * Math.Max(0, 1 + effects[Stat.BasaltFlaskArmourPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + effects[Stat.DeterminationAuraArmourPlusPctFinal] / 100.0)

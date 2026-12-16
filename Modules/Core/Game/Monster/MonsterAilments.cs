@@ -1213,12 +1213,15 @@ public static partial class Game
             }
             else if (effect.Kind == Kind.Shock)
             {
-                player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                if (owned && playerAilmentOwned)
+                {
+                    player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                    if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
+                }
                 if (owned && playerAilmentOwned && m.Hostile) ApplyShockManaLocked(player, playerStats, now);
                 if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
                 if (owned && stormrider > 0 && chilledBeforeHit)
                     OnShockEnemyLocked(player, m, stormrider, chilledBeforeHit, random);
-                if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
                 if (owned && m.Hostile && !m.Dead && m.Life > 0 && Player(Stat.ShocksReflectedToSelf) == 0
                     && Effect(Stat.EnemiesShockedByYourHitsAreDebilitated) > 0)
                     ApplyDebilitateLocked(player, targetId, m, now, effect.Until - now);
@@ -1337,7 +1340,10 @@ public static partial class Game
             if (!catalog.HasType(effect, "Cold")) skillExposure.Cold = 0;
             if (!catalog.HasType(effect, "Lightning")) skillExposure.Lightning = 0;
         }
-        ExposureOnHitLocked(m, name => Player(name) + Skill(name), mitigated, now, AreaRng(player), dominantExposure, skillExposure);
+        int cinderflameExposure = CinderflameExposure(m, Player(Stat.FireExposureOnHitMagnitudeVsMaxStacksResentmentDebuff), now);
+        ExposureOnHitLocked(m, name => name == Stat.FireExposureOnHitMagnitude
+            ? Math.Min(Player(name) + Skill(name), cinderflameExposure) : Player(name) + Skill(name),
+            mitigated, now, AreaRng(player), dominantExposure, skillExposure);
         int WitherStat(uint name) => ActorScale.Saturate((long)Player(name) + Skill(name)
             + (preCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? witherAgainstCursed : 0)
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
@@ -1503,7 +1509,7 @@ public static partial class Game
             foreach (var e in added)
                 ailments.Inflict(Enum.Parse<PlayerElementalAilments.Kind>(e.Kind.ToString()), e.Magnitude,
                     e.Until - e.From, now, defences, random);
-        });
+        }, playerStats, reflect: false);
     }
 
     /// <summary>
@@ -1591,7 +1597,7 @@ public static partial class Game
         StepExtinguishedBuffLocked(player.Area, id, m, now);
         int groundHinder = MonsterGroundHinder(player.Area, m, now);
         StepGroundHinderModifiersLocked(player.Area, m, now, groundHinder > 0);
-        int tarSlow = BlockTarSlowPct(player.Area, m, now);
+        int tarSlow = Math.Max(BlockTarSlowPct(player.Area, m, now), ProjectileSession.TarGroundSlow(player.Area, m, now));
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
         bool temporaryMove = m.Effects.MovementPct != m.Mods.Effects.MovementPct

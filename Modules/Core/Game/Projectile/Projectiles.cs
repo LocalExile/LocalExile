@@ -1321,7 +1321,7 @@ public static partial class Game
             string? shotEffectId = SkillsFor(Player).EffectId(shot.Effect);
             if (shot.Spider is not null || shot.SpiderArea is not null)
             {
-                var tsSource = shot.Spider ?? shot.SpiderArea!;
+                var tsSource = contact.IsArea && shot.SpiderArea is not null ? shot.SpiderArea : shot.Spider ?? shot.SpiderArea!;
                 var pEntity = contact.Projectile;
                 bool piercing = !pEntity.Profile.CannotPierce && !pEntity.Profile.StopOnEnemy
                     && (pEntity.PiercesRemaining != 0 || pEntity.Phase > 0 && pEntity.Profile.PierceAllOnReturn
@@ -1611,12 +1611,17 @@ public static partial class Game
             bool targetFrozen = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
             uint lifeBefore = target.Life;
             uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
+            // Before the hit is applied: its stun can give it Culling Strike, and it aggravates only the bleeding that was there.
+            var projStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats,
+                localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
+            var cull = Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
+                    bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal)
+                .WithHand(player, shot.WeaponAttack ? shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main : null);
+            if (ownHit && !immune)
+                cull = StunCullsLocked(ref projStun, cull, target, player, shot.SkillStats, at, contact.Projectile.ReactionRandomSource);
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
-                cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell, weaponHit: !shot.Spell,
-                    bowAttack: shot.WeaponAttack && shot.DirectAttackContact && shot.WeaponClass == "Bow").WithWeapon(weaponLocal)
-                    .WithHand(player, shot.WeaponAttack ? shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main : null),
-                cullPlayer: null, chaosDamage: chaosDamage,
+                cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
                 onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),
                 breakdown: taken ?? mitigated, impaleBonus: damage - directDamage);
@@ -1639,8 +1644,8 @@ public static partial class Game
             if (!immune) steel?.Targets.Add(contact.Target);
             if (canGainResonance && !immune && (hit.Value.Life < lifeBefore || MonsterEnergyShieldOf(target).Current < shieldBefore))
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
-            if (!immune && hit.Value.Life > 0 && shot.SomaticApplications is not null)
-                ApplySomaticShell(contact, target, shot, player);
+            if (!immune && shot.SomaticApplications is not null)
+                ApplySomaticShell(contact, target, shot, player, targetSurvived: hit.Value.Life > 0);
             Player.RecentEvents.RecordCriticalOutcome(at, critical);
             if (ElementalOverloadCritLocked(Player, shot.SourceSkill, null, player, critical) is { } eoBuff)
                 Packet(eoBuff, $"elemental overload on skill 0x{shot.SourceSkill:x4}");
@@ -1815,8 +1820,6 @@ public static partial class Game
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");
-            var projStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats, lifeBefore,
-                localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
             if (ownHit)
             {
                 var priorStun = projStun.OnStunDuration;

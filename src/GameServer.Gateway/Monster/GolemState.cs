@@ -75,6 +75,7 @@ public sealed class GolemState
         SkillCatalog.MonsterProjectileInfo? Projectile = null, int Crit = 0)
     {
         public GameServer.Core.World.DamageType? RandomAddedElement { get; init; }
+        public int? WeaponRollSeed { get; init; }
         public int? RepeatCriticalRoll { get; init; }
         public int RepeatDoubleDamageChance { get; init; }
     }

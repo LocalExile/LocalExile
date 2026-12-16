@@ -151,7 +151,8 @@ public static partial class Game
 
     // A release keeps the source stats. Each contact reads the target before the hit can inflict anything.
     internal static TargetContact ContactDamage(Player player, SpawnedMonster target, double at,
-        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? local = null, bool viperStrike = false)
+        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? local = null, bool viperStrike = false,
+        SpawnedMonster? ally = null)
     {
         int Get(uint name) => GolemStat(stats, name);
         int Local(uint name) => local?.GetValueOrDefault(name) ?? 0;
@@ -196,9 +197,9 @@ public static partial class Game
         int cursed = Get(Stat.HitAndAilmentDamagePlusPctVsCursedEnemies);
         if (cursed != 0 && target.HasCurses && target.Curses.HasActive(at)) ailment += cursed;
         int marked = Get(Stat.DamagePlusPctAgainstEnemiesMarkedByYou);
-        if (marked != 0 && target.Curses.HasMark(player.Id, at)) ailment += marked;
+        if (marked != 0 && target.HasCurses && target.Curses.HasMark(ally?.ObjectId ?? player.Id, at)) ailment += marked;
         int opportunistic = Get(Stat.DamagePlusPctFinalIfThereIsAtMost1RareOrUniqueEnemyNearby);
-        if (opportunistic != 0 && !AtMostOneRareEnemy(player, at)) opportunistic = 0;
+        if (opportunistic != 0 && !AtMostOneRareEnemy(player, at, ally)) opportunistic = 0;
         int poison = Get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons);
         if (poison != 0 && target.Poisons.Stacks(at) < 5) poison = 0;
         int leechImmune = Get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune);
@@ -218,6 +219,40 @@ public static partial class Game
             AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at),
             ChaosMore = chaosMore, ColdAsFire = coldAsFire,
         };
+    }
+
+    public readonly record struct AllyContact(long HitIncrease, long AilmentIncrease, double HitMore, double AilmentMore,
+        int Physical, int Fire, int ColdHit, int LightningHit, int ChaosMore, int ColdAsFire, DamagePacket? Flat);
+
+    // Keep rarity, status and low-life bonuses on the same rules as player contacts.
+    // The ally has its own mark, origin, charge count and attacking weapon.
+    public static AllyContact AllyContactDamage(Player player, SpawnedMonster ally, SpawnedMonster target, double now,
+        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? local, Func<uint, int> get,
+        bool attack, bool melee, bool claw, string? effect)
+    {
+        var contact = HasContactDamage(get) || HasLocalTargetDamage(local)
+            ? ContactDamage(player, target, now, stats, local, attack && IsViperStrikeEffect(effect), ally) : default;
+        bool low = EnemyOnLowLife(target);
+        bool close = melee && TargetAccuracy.InCloseRange(Dist(ally.Walk.Position(now), target.Walk.Position(now)));
+        var modifiers = TargetModifiers(get, low, attack && target.MaimedUntil > now, close, claw, contact);
+        int physical = 0, fire = 0, general = 0;
+        if (HasTypedTargetDamage(get))
+        {
+            bool blinded = get(FireVsBlinded) != 0 && Blinded(player, target.ObjectId, now);
+            int Delta(uint key)
+            {
+                int Source(uint id) => id == Stat.CurrentFrenzyCharges && MonsterEffectiveCharges(ally, ChargeType.Frenzy) is > 0 and var frenzy
+                    ? frenzy : get(id);
+                return ActorScale.Saturate((long)TypedTargetDamageStat(Source, key, target.Ignites.IgnitedAt(now),
+                    target.Bleeds.IgnitedAt(now), low, attack, blinded) - get(key));
+            }
+            physical = Delta(Stat.PhysicalDamagePlusPct);
+            fire = Delta(Stat.FireDamagePlusPct);
+            general = Delta(Stat.DamagePlusPct);
+        }
+        return new(modifiers.HitIncrease + general, modifiers.AilmentIncrease + general,
+            modifiers.HitMore, modifiers.AilmentMore, physical, fire, contact.ColdHitIncrease, contact.LightningHitIncrease,
+            contact.ChaosMore, contact.ColdAsFire, contact.AilmentTargetFlatDamage);
     }
 
     static readonly (DamageType Type, uint ConditionalMin, uint ConditionalMax, uint GlobalMin, uint GlobalMax)[] AilmentTargetDamageStats =
@@ -280,10 +315,10 @@ public static partial class Game
         return false;
     }
 
-    static bool AtMostOneRareEnemy(Player player, double at)
+    static bool AtMostOneRareEnemy(Player player, double at, SpawnedMonster? ally = null)
     {
         const int radius = 60;
-        var here = player.Walk.Position(at);
+        var here = (ally?.Walk ?? player.Walk).Position(at);
         int count = 0;
         foreach (var (_, m) in player.Area.MonstersNear(here, radius))
             if (m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && m.Hostile && !m.Dead && m.Life > 0 && !m.WorldHidden

@@ -1097,35 +1097,35 @@ public static class MonsterKits
     {
         var (endurance, frenzy, power) = MonsterChargesOf(m);
         if (endurance + frenzy + power <= 0) return null;
-        var catalog = SkillsFor(player);
         var damage = DamagePacket.Empty;
         if (a.Effect is int effect)
         {
-            var raw = GolemData.Skill(catalog, effect, m.Level).Stats;
-            int Get(uint key) => raw.GetValueOrDefault(key);
-            if (endurance > 0)
-            {
-                int fMin = Get(Stat.SpellMinimumBaseFireDamagePerRemovableEnduranceCharge);
-                int fMax = Get(Stat.SpellMaximumBaseFireDamagePerRemovableEnduranceCharge);
-                if (fMax > 0) damage = damage.Add(DamageType.Fire, new(fMin * endurance, Math.Max(fMin, fMax) * endurance));
-            }
-            if (frenzy > 0)
-            {
-                int cMin = Get(Stat.SpellMinimumBaseColdDamagePerRemovableFrenzyCharge);
-                int cMax = Get(Stat.SpellMaximumBaseColdDamagePerRemovableFrenzyCharge);
-                if (cMax > 0) damage = damage.Add(DamageType.Cold, new(cMin * frenzy, Math.Max(cMin, cMax) * frenzy));
-            }
-            if (power > 0)
-            {
-                int lMin = Get(Stat.SpellMinimumBaseLightningDamagePerRemovablePowerCharge);
-                int lMax = Get(Stat.SpellMaximumBaseLightningDamagePerRemovablePowerCharge);
-                if (lMax > 0) damage = damage.Add(DamageType.Lightning, new(lMin * power, Math.Max(lMin, lMax) * power));
-            }
+            var stats = GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
+            damage = DischargeBaseDamage(key => stats.GetValueOrDefault(key), endurance, frenzy, power);
         }
         if (damage.IsZero) damage = a.Damage.Scale(endurance + frenzy + power);
         else damage = m.Mods.Effects.Hit(damage, m.Level);
         ClearMonsterChargesLocked(player.Area, id, m);
         return a with { Damage = damage };
+    }
+
+    internal static DamagePacket DischargeBaseDamage(Func<uint, int> get, int endurance, int frenzy, int power)
+    {
+        var damage = DamagePacket.Empty;
+        Add(DamageType.Fire, endurance, Stat.SpellMinimumBaseFireDamagePerRemovableEnduranceCharge,
+            Stat.SpellMaximumBaseFireDamagePerRemovableEnduranceCharge);
+        Add(DamageType.Cold, frenzy, Stat.SpellMinimumBaseColdDamagePerRemovableFrenzyCharge,
+            Stat.SpellMaximumBaseColdDamagePerRemovableFrenzyCharge);
+        Add(DamageType.Lightning, power, Stat.SpellMinimumBaseLightningDamagePerRemovablePowerCharge,
+            Stat.SpellMaximumBaseLightningDamagePerRemovablePowerCharge);
+        return damage;
+
+        void Add(DamageType type, int count, uint minimum, uint maximum)
+        {
+            if (count <= 0 || get(maximum) is not (> 0 and var max)) return;
+            int min = get(minimum);
+            damage = damage.Add(type, new((double)min * count, (double)Math.Max(min, max) * count));
+        }
     }
 
     // ---- On-Kin-Death Frenzy & Power Charge Grants -------------------------------------------------------------------

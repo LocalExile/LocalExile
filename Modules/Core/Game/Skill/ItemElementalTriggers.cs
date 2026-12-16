@@ -61,6 +61,7 @@ public static partial class Game
 
     const ushort CinderflameBuffRow = 239;
     const int CinderflameLimit = 10;
+    const int CinderflameForExposure = 5;
     const ushort WeepingBlackBuffRow = 240;
     const int WeepingBlackLimit = 5;
 
@@ -84,6 +85,21 @@ public static partial class Game
         ItemBowDots.TryGetValue(monster, out var state)
             ? state.Fire.Count(stack => stack.Until > now) + state.Physical.Count(stack => stack.Until > now)
             : 0;
+
+    /// <summary>The Flame of Hope: "Inflict Fire Exposure on Hit against Enemies with 5 Cinderflame, applying -25% to Fire
+    /// Resistance": <paramref name="magnitude"/> against a monster that has them, else 0. The stat is named after the
+    /// maximum, but Cinders stacks to ten and the line says 5.</summary>
+    static int CinderflameExposure(SpawnedMonster monster, int magnitude, double now) =>
+        magnitude < 0 && RunningCinderflame(monster, now) >= CinderflameForExposure ? magnitude : 0;
+
+    static int RunningCinderflame(SpawnedMonster monster, double now)
+    {
+        if (!ItemBowDots.TryGetValue(monster, out var state)) return 0;
+        int running = 0;
+        foreach (var stack in state.Fire)
+            if (stack.Until > now) running++;
+        return running;
+    }
 
     sealed class ItemShockedGroundPatch
     {
@@ -782,17 +798,37 @@ public static partial class Game
             ? gem.Stats.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute, 20000)
             : gem.Stats.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute, 37500);
         double dps = perMin / 60d;
+        var type = isFire ? DamageType.Fire : DamageType.Physical;
+        int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
+        int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
+        if (DamageStats.Prohibited(type, Get)) return false;
+        // Both are Spells in the client's ActiveSkills.
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
+        double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.DamageOverTimeMultiplierPlusWithSpells);
+        double more = Math.Max(0, 1 + Own(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.CrueltyDamageOverTimePlusPctFinal) / 100d);
         if (isFire)
         {
-            int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
-            double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
-                + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
+            increased += (double)Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
                 + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct);
-            double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus);
-            dps *= Math.Max(0, 1 + increased / 100d) * Math.Max(0, 1 + multiplier / 100d)
-                * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-                * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            multiplier += Get(Stat.FireDotMultiplierPlus);
+            more *= DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
+                * Math.Max(0, 1 + Own(Stat.SupportBurningDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportGemElementalDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportChanceToIgniteFireDamagePlusPctFinal) / 100d);
         }
+        else
+        {
+            increased += (double)Get(Stat.PhysicalDamagePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
+            multiplier += Get(Stat.PhysicalDotMultiplierPlus);
+            more *= Math.Max(0, 1 + Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
+        }
+        dps *= Math.Max(0, 1 + increased / 100d) * Math.Max(0, 1 + multiplier / 100d)
+            * more * SupportedDotMore(type, Get);
+        dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(type, dps, duration)).DamagePerSecond;
         if (dps <= 0) return false;
         var dotState = ItemBowDots.GetOrCreateValue(target);
         double endsAt = now + duration;
@@ -816,7 +852,6 @@ public static partial class Game
         stacks.Add(stack);
         ShowBowDot(player.Area, target.ObjectId, buff, stacks, now);
 
-        var type = isFire ? DamageType.Fire : DamageType.Physical;
         uint targetId = target.ObjectId;
         int epoch = player.ProjectileEpoch;
         var area = player.Area;

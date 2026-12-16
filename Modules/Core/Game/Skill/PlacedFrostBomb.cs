@@ -41,10 +41,10 @@ public static partial class Game
             double AilmentMore, int Radius, int Exposure, int Recovery);
 
         FrostBombPattern CaptureFrostBomb(int effect, IReadOnlyDictionary<uint, int> own,
-            IReadOnlyDictionary<uint, int> caster)
+            Func<uint, int> caster, int? radius = null)
         {
             int Own(uint key) => own.GetValueOrDefault(key);
-            int Source(uint key) => caster.GetValueOrDefault(key);
+            int Source(uint key) => caster(key);
             int Get(uint key) => ActorScale.Add(key, Own(key), Source(key));
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Source, Own);
             double debuff = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Source, Own,
@@ -53,14 +53,32 @@ public static partial class Game
             double More(uint key) => Math.Max(0, 1 + Own(key) * steps / 100);
             return new(duration, debuff, More(Stat.ActiveSkillHitDamagePlusPctFinalPer100msDuration),
                 More(Stat.ActiveSkillAilmentDamagePlusPctFinalPer100msDuration),
-                SkillRadius(Player, own, spell: true, effect),
+                radius ?? SkillRadius(Player, own, spell: true, effect),
                 InflictedExposure(Get, DamageType.Cold, Own(Stat.BaseColdDamageResistancePct)),
                 Own(Stat.LifeRegenerationRatePlusPct));
         }
 
         internal void ReleaseFrostBomb(int effect, IReadOnlyDictionary<uint, int> own, (int X, int Y) centre,
             Func<bool> current, Action<FrostBombImpact> hit) =>
-            ReleaseFrostBomb(CaptureFrostBomb(effect, own, CharacterPlayerStats(Player)), centre, current, hit);
+            ReleaseFrostBomb(CaptureFrostBomb(effect, own, CharacterPlayerStats(Player).GetValueOrDefault), centre, current, hit);
+
+        internal void ReleaseSpectreFrostBomb(GolemState.Golem spectre, GolemState.Ability ability, (int X, int Y) centre)
+        {
+            bool Current() => GolemCurrent(Player, spectre) && !spectre.Monster.Dead && !InGracePeriod(Player);
+            var pattern = CaptureFrostBomb(ability.Effect, ability.Stats, key => spectre.Monster.Effects[key],
+                Math.Max(1, (int)Math.Round(ability.Radius)));
+            Runtime.Schedule(Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))), () =>
+            {
+                if (!Active || !Current()) return;
+                ReleaseFrostBomb(pattern, centre, Current, impact =>
+                {
+                    foreach (var (id, monster) in Player.Area.MonstersNear(centre, impact.Radius + 8).ToArray())
+                        if (Dist(monster.Walk.Position(impact.At), centre) <= impact.Radius + LivingCollision.Size(monster))
+                            GolemHitLocked(Player, spectre, ability, id, monster, impact.At);
+                    Enqueue(() => PublishMinionOutcomes(Player));
+                });
+            });
+        }
 
         long ReleaseFrostBomb(FrostBombPattern pattern, (int X, int Y) centre, Func<bool> current,
             Action<FrostBombImpact> hit)
