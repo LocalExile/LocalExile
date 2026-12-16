@@ -63,15 +63,13 @@ static partial class Game
             double start = acceptedAt + repeat * duration;
             bool RepeatValid() => Valid() && (index == 0 || player.ActionCount == action);
             ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, RepeatValid);
-            session.Runtime.Schedule(ProjectileRuntime.Time(start + contact),
-                () =>
-                {
-                    if (!RepeatValid()) return;
-                    var hit = index > 0 && repeatTargets is not null
-                        ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(targetId, aim);
-                    ReleaseStaticStrike(player, session, skillId, gem, from, hit.At, hit.Target,
-                        criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, traumaUse);
-                });
+            session.ScheduleContact(ProjectileRuntime.Time(start + contact), RepeatValid, () =>
+            {
+                var hit = index > 0 && repeatTargets is not null
+                    ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(targetId, aim);
+                ReleaseStaticStrike(player, session, skillId, gem, from, hit.At, hit.Target,
+                    criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, traumaUse);
+            }, criticalRoll);
         }
         return Task.CompletedTask;
     }

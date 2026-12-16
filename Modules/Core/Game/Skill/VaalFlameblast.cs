@@ -10,14 +10,14 @@ public static partial class Game
     const string VaalFlameblastGreater = "Metadata/Effects/Spells/vaal_skills/flameblast/vaal_flameblast_greater.ao";
     const string VaalFlameblastLesser = "Metadata/Effects/Spells/vaal_skills/flameblast/vaal_flameblast_lesser.ao";
 
-    static void ScheduleVaalFlameblast(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+    static bool ScheduleVaalFlameblast(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, ushort sequence, int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
     {
         using var mutation = ProjectileMutation(player, advance: false);
         double stageSeconds = Math.Max(TickSeconds, castMs / 1000d);
         double contact = startedAt + stageSeconds
             * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-        ProjectilesFor(player).ScheduleVaalFlameblast(gem, aim, sequence, contact, stageSeconds,
+        return ProjectilesFor(player).ScheduleVaalFlameblast(gem, aim, sequence, contact, stageSeconds,
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration, vaalUse);
     }
 

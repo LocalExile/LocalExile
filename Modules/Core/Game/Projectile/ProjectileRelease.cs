@@ -442,7 +442,7 @@ public static partial class Game
                         sequence, (uint)left);
                     if (firstRelease && !attack) session.SuspendProjectileSpell(use, aim);
                     return use;
-                }, firstRelease ? firstCompleted : completed);
+                }, firstRelease ? firstCompleted : completed, criticalRoll);
         }
         return Task.CompletedTask;
     }
@@ -867,6 +867,9 @@ public static partial class Game
             VsGroundCriticalChance = SupportedCriticalChanceVsGround(player, skillId, release: true, handCritical, extraIncrease: repeatCrit, extraBaseCrit: exertedBaseCrit, stats: playerStats, projectileContact: true),
             ActualCaster = actualCaster,
             FromTotem = totem is not null, FromTrapOrMine = placedMine.HasValue, FromMine = placedMine == true,
+            Origin = ExecutionSource(player, skillId, gem.Effect, totem is not null ? SkillDelivery.Totem
+                : placedMine is true ? SkillDelivery.Mine : placedMine is false ? SkillDelivery.Trap : SkillDelivery.Direct,
+                CombatSourceScope.Current.ExecutionId != 0 ? CombatSourceScope.Current : criticalRoll.Source),
             Effect = gem.Effect, Level = gem.Level, Quality = gem.Quality, SourceSkill = skillId, Gem = gem.Gem,
             HitPacket = true, ActionSequence = sequence, PlayerAction = playerAction,
             VoidstormDriver = Own(VoidstormTrigger) > 0 && !spell && totem is null && from is null && !fromMirage

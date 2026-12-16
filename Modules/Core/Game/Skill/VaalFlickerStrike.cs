@@ -8,6 +8,7 @@ public static partial class Game
 
     sealed class VaalFlickerCuts(Player player, ushort skill, int action)
     {
+        public CombatSourceContext Origin { get; init; }
         readonly ushort tag = unchecked((ushort)action);
         bool cleared;
         public readonly GameArea Area = player.Area;
@@ -53,6 +54,7 @@ public static partial class Game
         var source = SupportedSkill(player, gem.Id);
         int repeats = Math.Clamp(source.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount), 0, 25);
         if (!current() || repeats <= 0) return false;
+        paid.CriticalRoll?.Cast?.Defer();
         _ = RunVaalFlickerStrike(player, gem, source, aim, targetId, sequence, firstAt, paid, firstHopCommitted, repeats);
         return true;
     }
@@ -61,7 +63,10 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) aim, uint targetId, ushort sequence, double firstAt, VaalUseReservation paid, bool firstHopCommitted, int repeats)
     {
-        var cuts = new VaalFlickerCuts(player, gem.Id, paid.Action);
+        var cuts = new VaalFlickerCuts(player, gem.Id, paid.Action)
+        {
+            Origin = ExecutionSource(player, gem.Id, gem.Effect, SkillDelivery.Direct, paid.CriticalRoll?.Source ?? default),
+        };
         var world = ProjectilesFor(player);
         int interruption = player.ActionInterruptionGeneration;
         bool SourceCurrent() => world.Active && player.PlayerLife > 0
@@ -124,6 +129,7 @@ public static partial class Game
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
         finally
         {
+            paid.CriticalRoll?.Cast?.Finish(false);
             cuts.Clear();
         }
     }
@@ -140,6 +146,7 @@ public static partial class Game
             var stats = CharacterPlayerStats(player);
             double now = ProjectileWorldTime(player);
             cuts.Clear();
+            using var attribution = new CombatSourceScope(cuts.Origin);
             foreach (var (target, wound) in cuts.Targets)
             {
                 if (!cuts.Area.Monsters.TryGetValue(wound.Id, out var live) || !ReferenceEquals(live, target)

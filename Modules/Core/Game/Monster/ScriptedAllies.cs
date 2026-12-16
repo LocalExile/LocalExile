@@ -71,6 +71,7 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
         };
+        using var attribution = new CombatSourceScope(MinionSource(player, attack));
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
@@ -89,7 +90,7 @@ public static partial class Game
             ? new(0, now, default, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
-            impale: impale) is not { } hit) return false;
+            impale: impale, critical: critical, breakdown: mitigated) is not { } hit) return false;
         if (damage > 0 && !attack.Spell && !attack.Secondary)
         {
             onAttackHit?.Invoke(mitigated, damage);
@@ -139,10 +140,13 @@ public static partial class Game
             {
                 var (min, max) = critical ? (poison.CriticalMin, poison.CriticalMax) : (poison.Min, poison.Max);
                 double dps = min + (Math.Max(min, max) - min) * random.NextDouble();
-                if (ApplyHitPoisonsLocked(target.Poisons, now, dps,
-                    poison.Seconds * MonsterPoisons.SelfDuration(name => target.Effects[name]),
-                    additional: 0, out _, additionalAlways: poison.AdditionalWithWeapon, owner: player))
+                double seconds = poison.Seconds * MonsterPoisons.SelfDuration(name => target.Effects[name]);
+                if (ApplyHitPoisonsLocked(target.Poisons, now, dps, seconds,
+                    additional: 0, out double appliedDps, additionalAlways: poison.AdditionalWithWeapon, owner: player))
+                {
+                    ReportAilment(player, targetId, target, "poison", 0, appliedDps, seconds / target.RecipientDebuffRate, now);
                     player.Area.ActivePoisonMonsters.Add(targetId);
+                }
             }
             int frozenShockChance = attack.Spell && !attack.Secondary
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
@@ -152,6 +156,7 @@ public static partial class Game
                     ? ActorScale.Saturate((long)MonsterHitAilmentStat(source.Effects, name) + frozenShockChance)
                     : MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
+            ReportElementalAilments(player, target, elementalAilments);
             if (player.Companion?.EntityId == sourceId
                 && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Freeze))
                 ApplyPolaricFrostOnFreezeLocked(target, now,

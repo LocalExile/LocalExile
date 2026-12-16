@@ -232,6 +232,7 @@ public static partial class Game
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, out int appliedCount, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill), player,
             preventsLifeRegeneration: playerOwned && Player(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0)) return false;
+        ReportAilment(player, target.ObjectId, target, "poison", 0, appliedDps, seconds / target.RecipientDebuffRate, now);
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
@@ -417,7 +418,8 @@ public static partial class Game
                         RecordDegenLoot(player.Area, m, dots.DeathLootAt ?? now, dots.DeathLoot);
                         TryProliferateIgniteOnDotKillLocked(player, credited, m, now);
                     }
-                    ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
+                    ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now,
+                        dots.DamageSource.AsDot(leechReflection ? "leech_reflection" : "poison"));
                     hits.Add((id, m, m.Life, source));
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }

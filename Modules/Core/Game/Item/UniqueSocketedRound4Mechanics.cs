@@ -166,6 +166,7 @@ public static partial class Game
         int baseMagnitude, IReadOnlyDictionary<uint, int> attackerStats)
     {
         public readonly uint ObjectId = objectId;
+        public readonly CombatSourceContext Origin = CombatSourceScope.Current;
         public readonly uint OwnerId = ownerId;
         public readonly (int X, int Y) At = at;
         public readonly double Radius = radius;
@@ -269,9 +270,10 @@ public static partial class Game
 
             int Target(uint stat) => monster.Effects[stat];
             if (MonsterElementalAilments.CannotInflict("shock", ground.AttackerStats.GetValueOrDefault)) continue;
-            monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Shock, ground.AuraSource,
+            var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Shock, ground.AuraSource,
                 remaining, now, ground.AttackerStats.GetValueOrDefault, Target, stated: ground.BaseMagnitude,
                 coldTakenFromChill: false, owner: ground.OwnerId);
+            ReportElementalAilment(player, monster, applied, ground.Origin);
             standing.Add(monster);
         }
 

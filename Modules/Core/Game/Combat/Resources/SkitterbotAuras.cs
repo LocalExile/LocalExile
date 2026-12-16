@@ -57,8 +57,12 @@ public static partial class Game
                     aura: true, fighter.Player, casterId: fighter.Id))
                     RemoveEmittedHex(monster, fighter.Id, hex.Effect, now);
             }
-            else monster.Ailments.ApplyAura(ailment, fighter.Id, .5, now, AilmentStat, n => monster.Effects[n],
-                stated: null, coldTakenFromChill: coldTaken);
+            else
+            {
+                var applied = monster.Ailments.ApplyAuraEffect(ailment, fighter.Id, .5, now, AilmentStat, n => monster.Effects[n],
+                    stated: null, coldTakenFromChill: coldTaken, owner: 0);
+                ReportElementalAilment(player, monster, applied, fighter.CombatSource);
+            }
             state.Current.Add(monster);
         }
         foreach (var monster in state.Covered)

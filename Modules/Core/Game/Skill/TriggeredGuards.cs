@@ -6,6 +6,7 @@ public static partial class Game
 {
     internal sealed class TriggeredGuard(int epoch, object? rules)
     {
+        public CombatSourceContext Origin;
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
         public double Until, NextPulseAt;
@@ -145,6 +146,7 @@ public static partial class Game
 
     static void ReflectMoltenShellDamage(Player player, TriggeredGuard guard, int absorbed, double now)
     {
+        using var attribution = new CombatSourceScope(guard.Origin);
         if (absorbed == 0 || guard.Reflection <= 0 || guard.Session is not { } session || guard.Gem is not { } gem)
             return;
         double reflected = absorbed * (guard.Reflection / 100d);
@@ -297,6 +299,7 @@ public static partial class Game
         int Get(uint name) => Own(name) + GolemStat(playerStats, name);
         var guard = TriggeredGuards.GetValue(player, _ => new(player.ProjectileEpoch, CombatLifetime));
         guard.Gem = gem; guard.Skill = skill; guard.Session = session;
+        guard.Origin = ExecutionSource(player, skill, gem.Effect, SkillDelivery.Direct);
         guard.SourceEntityId = 0;
         guard.FromAlly = false;
         guard.Effect = effect!;
@@ -511,6 +514,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(recipient);
         var guard = TriggeredGuards.GetValue(recipient, _ => new(recipient.ProjectileEpoch, CombatLifetime));
         guard.Gem = null;
+        guard.Origin = default;
         guard.Skill = 0;
         guard.Session = session;
         guard.Effect = "QuickGuard";

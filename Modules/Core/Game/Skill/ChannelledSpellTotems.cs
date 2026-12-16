@@ -95,7 +95,8 @@ public static partial class Game
             : Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
                 * Game.SupportedDotMore(DamageType.Chaos, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
-        var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX");
+        var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX")
+            { Origin = ExecutionSource(player, totem.SkillId, totem.Effect, SkillDelivery.Totem) };
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         int regeneration = Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
         var origin = totem.At;
@@ -152,6 +153,7 @@ public static partial class Game
         var middle = (origin.X + cos * length / 2, origin.Y + sin * length / 2);
         var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
         var source = new RaySource(player, totem.Id);
+        var attribution = ExecutionSource(player, totem.SkillId, totem.Effect, SkillDelivery.Totem);
 
         foreach (var (id, target) in player.Area.MonstersNear(middle, length / 2 + RayHalfWidth))
         {
@@ -168,6 +170,7 @@ public static partial class Game
             burn.Accrue(target, now);
             if (!burn.Marks.TryGetValue(source, out var mark))
                 burn.Marks[source] = mark = new();
+            mark.Origin = attribution;
             if (mark.Until <= now) mark.Stages = 0;
             mark.Stages = Math.Min(maximum, mark.Stages + 1);
             if (mark.Stages == maximum && exposure < 0 && target.Effects[Stat.ImmuneToExposure] == 0)

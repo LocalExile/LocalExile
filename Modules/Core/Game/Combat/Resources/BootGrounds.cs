@@ -77,6 +77,7 @@ public static partial class Game
         double Until, double SourceEffect, IReadOnlyDictionary<uint, int>? ShockStats)
     {
         public readonly HashSet<SpawnedMonster> Contacts = [];
+        public CombatSourceContext Origin { get; init; }
         public ulong AuraSource => (1UL << 32) | Object;
 
         public void Release(SpawnedMonster monster)
@@ -218,7 +219,11 @@ public static partial class Game
         double seconds = ms / 1000d;
         uint id = player.TakeObjectId();
         BootGrounds.GetValue(player.Area, _ => []).Add(new(id, source, ailment, at, ground.ArtCells,
-            now + seconds, effect, ailment is null ? stats : null));
+            now + seconds, effect, ailment is null ? stats : null)
+        {
+            Origin = CombatSourceContext.Create(flags: CombatSourceFlags.Secondary | CombatSourceFlags.Area,
+                sourceActor: source == player.Id ? CombatActors.Self : CombatActors.Minion),
+        });
         var art = new GroundEffectObject(at.X, at.Y, ground.ArtRow, ground.Art, (float)seconds) { Team = 0 };
         player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
             art.Blob()), null, WorldId: id, CreatesObject: true));
@@ -254,9 +259,12 @@ public static partial class Game
                     monster.RuleAilments.Hold((int)ailment.Kind, ground.Object, now, ground.Until, magnitude);
                 }
                 else if (ground.ShockStats is { } shockStats)
+                {
                     monster.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, ground.AuraSource,
                         ground.Until, now, shockStats.GetValueOrDefault, Target, ground.Owner,
-                        MonsterShockRules(shockStats.GetValueOrDefault));
+                        MonsterShockRules(shockStats.GetValueOrDefault), null, out var applied);
+                    ReportElementalAilment(player, monster, applied, ground.Origin);
+                }
                 standing.Add(monster);
             }
             foreach (var monster in ground.Contacts)

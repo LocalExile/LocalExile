@@ -324,6 +324,61 @@ Handlers receive `SkillExecution.Delivery` and `Emitter` for direct, triggered, 
 over time keeps the strongest application per player, effect and damage type. Managed buffs are scoped to
 their owner and definition, with a maximum of 256 stacks or the definition's lower limit.
 
+### Combat attribution and lifecycle events
+
+Use `SkillExecution.Source` in a skill handler. Pass the execution to `DealSkillHit`, `SpawnSkillProjectile` or
+`ApplySkillDamageOverTime` to keep the same `ExecutionId` through delayed contact, ailments, ticks and death.
+Each use, trigger or placement gets a new process-local ID. A triggered skill has its own ID and positive
+`Depth`. Store the immutable `CombatSourceContext` value for later work. A wire skill ID can be reused.
+
+`Source` identifies the wire `SkillId` (unknown is 0), `EffectId` (stock or custom), `GrantedEffectRow`
+(unknown is -1), `SourceActor` (self by default, totem, trap, mine or minion), and optional `SourceTag`
+such as `bleed` or `caustic_cloud`. Zero `ExecutionId` means there is no known execution. Check `HasSkill`
+or flags such as `IsAttack`, `IsSpell`, `IsSecondary`, `IsMelee`, `IsArea`, `IsProjectile`, `IsDamageOverTime`,
+`IsTriggered`, `IsReflected` and `IsCulling`. Several flags can be true together.
+
+`MonsterHitDealt` and `MonsterDamageOverTime` report post-mitigation `Damage`, actual `LifeLost` and
+`ShieldLost`, `Source` and `Overkill`. Overkill is zero on a surviving target. On death it counts the damage
+left after Somatic Shell, Ward, energy shield and life. A hit for 110 against 50 Ward, 15 shield and
+25 life has 20 overkill. The original hit total stays in `Damage`.
+Culling alone adds no excess damage. `HitLanded` on `Combat` also includes `Source` and `Overkill`.
+For aggregated damage, the tick follows the selected application, such as the strongest ignite or the
+credited poison stack. Ground effects report each component separately. Only the killing component
+reports overkill, calculated across the entire tick.
+
+`Kill` receives a `KillContext` and `MonsterKilled` receives a `MonsterKill`. Both preserve `Source`,
+`KillingDamage`, `LifeLost`, `ShieldLost`, `Overkill`, `KillingHitWasDot`, `KillingHitWasCritical` and
+`KillingDamageType` (largest known damage component, otherwise null). Hit, tick and kill payloads expose
+`SkillId`, `EffectId`, `GrantedEffectRow`, `ExecutionId` and `SourceActor` directly. For a Blood Bond effect,
+filter by `EffectId` and match the target and `ExecutionId`. Consume overkill at just one of these events.
+When `SharedKills` credits a party member through Gravebind, `MonsterKilled.Player` is the recipient.
+The original killer's execution source and killing damage stay on the shared monster snapshot.
+
+Subscribe with `GameEvents.SkillCastStarted.Add(owner, cast => ...)` and the equivalent event name below.
+Handlers are synchronous, filtered by owner and league, isolated from other subscribers on failure and
+removed on unload. Each notification includes `Player`, `Source` and `Now` in game seconds.
+Projectile advances, mutations, session teardown and channel release collect cast and projectile events
+in order and dispatch them on the same thread after leaving their outermost mutation scope and releasing
+its level-update gate. Other callers can hold enclosing locks. Damage, buff and ailment callbacks can
+run during a mutation. Queued triggers can complete on the output task. Keep handlers short, use the
+event snapshot and defer further world changes to the area frame. Avoid blocking on other game work.
+
+- `SkillCastStarted` follows admission and payment. `SkillCastCompleted` marks contact or release.
+  `SkillCastCancelled` gives the interruption `Reason`. All use `SkillCastEvent` with the target position,
+  object ID, cast time in milliseconds, `IsChannel` and `IsRepeat`.
+- `ProjectileSpawned` and `ProjectileExpired` use `ProjectileLifecycleEvent` with flight ID, origin, aim,
+  row, speed, remaining pierces, chains and forks, and an end reason. `ProjectileHit` supplies a
+  `ProjectileHitEvent` with target, contact position, `Pierced`, `Chained`, `Forked` and `Destroyed`.
+  These events cover `ProjectileOffense` (including traps, mines and totems) and `MinionProjectileOffense`.
+  Object and hostile projectiles (`ObjectProjectileOffense` and `HostileProjectileOffense`) are excluded.
+  A direct fork or split hit precedes the parent flight's expiry.
+- `BuffApplied` and `BuffRemoved` use `BuffLifecycleEvent` for timed and managed buffs. Check owner, ID,
+  row, duration and `Refreshed`. `Stacks` counts active stacks after application and stacks removed by each
+  removal. Reaching the limit evicts the oldest instances first. Removal reasons include `evicted`,
+  `expired`, `removed`, `death`, `area_change` and `unload`.
+- `AilmentApplied` supplies an `AilmentAppliedEvent` with target, ailment name, magnitude, DPS and duration
+  for bleed, ignite, poison, chill, freeze, shock, scorch, brittle and sap. Durations are in milliseconds.
+
 ### Merged client tables
 
 Gateway reads the LECE cache under `Client.Folder/Mods/.merged-cache` at startup. A dedicated server can use

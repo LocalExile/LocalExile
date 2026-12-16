@@ -7,11 +7,22 @@ public static partial class Game
     static async Task ExecuteAreaSkillHitAsync(SkillCastContext context)
     {
         var state = new AreaHitExecutionState(context);
+        var origin = context.Source;
+        if (context.ChannelGeneration is int generation && context.Player.ChannelCombatSource.Generation == generation)
+            origin = context.Player.ChannelCombatSource.Source;
+        else if (origin.ExecutionId == 0 && context.UseOverlay.CriticalRoll is { } roll) origin = roll.Source;
+        // Scheduled direct hits also use TriggeredCurrent for validity. Preserve their paid use.
+        var delivery = context.TriggeredCurrent is null || (origin.ExecutionId != 0
+            && context.UseOverlay.CriticalRoll?.Source.ExecutionId == origin.ExecutionId)
+            ? context.UseOverlay.Delivery : SkillDelivery.Trigger;
+        state.Source = ExecutionSource(context.Player, context.SkillId, context.Gem.Effect, delivery, origin);
         IDisposable? conduitCast = null;
         try
         {
             // Stage 1: Admission, pre-contact plan, UseOverlay resolution & windup delay
-            if (!await PrepareAreaHitPlanAsync(state, hold => conduitCast = hold)) return;
+            bool contact = await PrepareAreaHitPlanAsync(state, hold => conduitCast = hold);
+            context.UseOverlay.CriticalRoll?.Cast?.Finish(contact || state.DebuffReleased);
+            if (!contact) return;
 
             // Stage 2: Contact geometry, delegated skill schedules & target selection
             if (!SelectAreaHitTargetsLocked(state)) return;
@@ -171,13 +182,18 @@ public static partial class Game
         if (!state.HitPlan.CanHit && (overlay.BaseExtra is null || state.HitPlan.Kind != SkillHitKind.Spell))
         {
             setupStats.Dispose();
-            if (IsBane(player, gem.Effect))
-                await CastBane(player, skillId, state.AdmittedGem, state.From, state.To, context.Repeat, state.RadiusMore, state.Current);
-            else if (ContagionCast(player, skillId, gem.Effect) is { } contagion)
-                await CastContagion(player, gem.Effect, skillId, state.From, state.To,
-                    contagion with { SpreadAo = ContagionSkinAo(player, gem.Gem) }, context.Repeat, state.RadiusMore,
-                    context.ActionToken ?? context.CooldownUse?.ActionToken ?? player.ActionCount, context.CooldownUse?.Instant == true,
-                    state.Current);
+            Task<bool>? release = null;
+            using (new CombatSourceScope(state.Source))
+            {
+                if (IsBane(player, gem.Effect))
+                    release = CastBane(player, skillId, state.AdmittedGem, state.From, state.To, context.Repeat, state.RadiusMore, state.Current);
+                else if (ContagionCast(player, skillId, gem.Effect) is { } contagion)
+                    release = CastContagion(player, gem.Effect, skillId, state.From, state.To,
+                        contagion with { SpreadAo = ContagionSkinAo(player, gem.Gem) }, context.Repeat, state.RadiusMore,
+                        context.ActionToken ?? context.CooldownUse?.ActionToken ?? player.ActionCount, context.CooldownUse?.Instant == true,
+                        state.Current);
+            }
+            if (release is not null) state.DebuffReleased = await release;
             if (state.Current()) CastingIntensity(player, skillId)?.Complete();
             return false;
         }

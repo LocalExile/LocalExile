@@ -285,6 +285,10 @@ public static partial class Game
         DamageConversion? conversion = null, int baseCriticalChance = 0, double ailmentMore = 1)
     {
         var player = session.Player;
+        var origin = CombatSourceScope.Current;
+        if (origin.ExecutionId == 0) origin = SkillSource(player, source?.SkillId ?? 0, source?.Effect ?? -1);
+        using var attribution = new CombatSourceScope(origin with
+            { Flags = origin.Flags | CombatSourceFlags.Secondary | CombatSourceFlags.Area });
         if (consumeCorpse && !corpse.CorpseConsumed)
         {
             corpse.CorpseConsumed = true;
@@ -678,12 +682,14 @@ public static partial class Game
         var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit)>();
         uint effect;
         bool showArt;
+        var explosion = SecondaryArea(corpse.KillingBlow.Source, "explosion");
         bool removeCorpse;
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
             double distance = Dist(m.Walk.Position(now), at);
             if (distance > radius) continue;
+            using var attribution = new CombatSourceScope(explosion);
             for (int i = 0; i < explosions.Count; i++)
             {
                 var (packet, basis, reach) = explosions[i];
@@ -713,7 +719,7 @@ public static partial class Game
                 void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                     MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id);
                 if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at, playerStats: playerStats, cull: cull,
-                    onAccepted: leech is null ? null : LeechFromExplosion) is not { } hit) continue;
+                    onAccepted: leech is null ? null : LeechFromExplosion, breakdown: mitigated) is not { } hit) continue;
                 if (damage > 0)
                 {
                     GainConvergenceOnHitLocked(player, m, now, playerStats);
@@ -924,6 +930,7 @@ public static partial class Game
         while (pending.TryDequeue(out var entry))
         {
             var (id, dead) = entry;
+            using var attribution = new CombatSourceScope(SecondaryArea(dead.KillingBlow.Source, "minion_explosion"));
             if (dead.CorpseConsumed || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), dead)) continue;
             var at = dead.Walk.Position(now);
             dead.CorpseConsumed = true;
@@ -944,7 +951,7 @@ public static partial class Game
                 var resisted = MitigateMonsterHit(target, contact, now);
                 int damage = MonsterTakesMitigated(target, resisted, spell: false, now);
                 int chaosDamage = MonsterHitChaosDamage(target, resisted, spell: false, now, damage);
-                if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, allyAt: at) is not { } hit) continue;
+                if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, allyAt: at, breakdown: resisted) is not { } hit) continue;
                 if (hit.StageStarts)
                 {
                     CommitBossStage(player, targetId, target, now);
@@ -982,6 +989,7 @@ public static partial class Game
         var packet = DamagePacket.Of(DamageType.Fire, raw, raw);
         var penetration = Penetration.Of(zombie.Monster.Effects.Stats, Stats, attack: false, zombie.Own);
         double radius = MinionFireRadius(zombie, 22);
+        using var attribution = new CombatSourceScope(SecondaryArea(corpse.KillingBlow.Source, "zombie_explosion"));
         int cannotPenetrate = zombie.Monster.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
         foreach (var (targetId, target) in player.Area.MonstersNear(at, radius))
         {
@@ -989,7 +997,7 @@ public static partial class Game
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var mitigated = MitigateMonsterHit(target, packet, now, penetration, cannotPenetrateOrIgnore: cannotPenetrate);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
-            if (damage <= 0 || ApplyMonsterHitLocked(player, target, damage, allyAt: at,
+            if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at, breakdown: mitigated,
                 cull: MinionIgniteKillRule(playerStats, target, now)) is not { } hit) continue;
             if (hit.StageStarts)
             {

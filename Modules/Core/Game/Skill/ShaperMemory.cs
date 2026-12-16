@@ -117,6 +117,7 @@ public static partial class Game
         var area = player.Area;
         bool Alive() => sourceCurrent() && ReferenceEquals(area.Monsters.GetValueOrDefault(id), body);
         var (effect, level, own) = (skill.Effect, skill.Level, skill.Stats);
+        var origin = SkillSource(player, ShaperMemorySkill, effect, CombatActors.Minion);
         var playerStats = CharacterPlayerStats(player);
         var stats = MergeSkillStats(playerStats, own);
         int Get(uint key) => GolemStat(stats, key);
@@ -228,6 +229,7 @@ public static partial class Game
                         ApplyMonsterBlockedDamageLocked(player, enemy, blockedPct, damage, chaosDamage, now, allyAt: aim, cannotKill: cull.CannotKill, byMinion: true);
                         continue;
                     }
+                    using var attribution = new CombatSourceScope(origin);
                     if (damage <= 0 || ApplyMonsterHitCoreLocked(player, enemy, damage, null, null, aim, cull, null, chaosDamage,
                         new ImpaleContact(physical, now, impale, random), critical: critical, breakdown: mitigated) is not { } accepted) continue;
                     if (accepted.Life > 0)
@@ -349,6 +351,7 @@ public static partial class Game
         bool Damage(uint enemyId, SpawnedMonster enemy, int amount, bool dot, double now)
         {
             // shortcut: Shaper memory beam mixes elemental DoT components into one total; reported as Cold, split per type if needed.
+            using var attribution = new CombatSourceScope(origin);
             if (amount <= 0 || ApplyTypedMonsterHitLocked(player, enemy, amount, 0, allyAt: from,
                 damageOverTimeType: dot ? DamageType.Cold : null) is not { } hit) return false;
             CommitDamage(enemyId, enemy, hit, amount, dot, now);

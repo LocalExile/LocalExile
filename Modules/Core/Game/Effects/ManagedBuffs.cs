@@ -23,14 +23,30 @@ public static partial class Game
         double now = AreaTime(player);
         var set = TimedBuffs.GetOrCreateValue(player);
         var values = row.GrantedStats.Distinct().ToDictionary(key => key, key => stats?.GetValueOrDefault(key) ?? 0);
+        var origin = CombatSourceScope.Current;
+        if (skill != 0 && origin.SkillId != skill)
+            origin = SkillSource(player, skill, SupportedSkill(player, skill).Effect);
+        bool refreshed;
+        int activeStacks;
+        List<TimedBuff>? removed = null;
+        TimedBuff? gained = null;
         int limit = row.Limit > 0 ? Math.Min(row.Limit, 256) : 256;
         int count = Math.Min(stacks, limit);
         lock (set)
         {
-            var active = set.ById.Values.Where(b => b.Owner == owner && b.Managed?.Row == row.Index).OrderBy(b => b.Until).ToList();
-            int remove = row.Stacks ? Math.Max(0, active.Count + count - limit) : active.Count;
-            foreach (var old in active.Take(remove))
+            var active = set.ById.Values.Where(b => b.Owner == owner && b.Managed?.Row == row.Index)
+                .OrderBy(b => b.AppliedOrder).ToList();
+            activeStacks = active.Count(b => b.Until > now);
+            refreshed = activeStacks > 0;
+            int keep = row.Stacks ? limit - count : 0;
+            foreach (var old in active)
             {
+                if (old.Until > now)
+                {
+                    if (activeStacks <= keep) continue;
+                    activeStacks--;
+                }
+                if (GameEvents.BuffRemoved.Any && (row.Stacks || old.Until <= now)) (removed ??= []).Add(old);
                 set.ById.Remove(old.Spec.Id);
                 player.Area.Buffs.Clear(player.Id, row.Index, player.Id, tag: old.Managed!.Tag);
             }
@@ -50,16 +66,22 @@ public static partial class Game
                     Visual = row.BuffVisualsKey is int visual and >= 0 and <= ushort.MaxValue ? (ushort)visual : null,
                     Stacks = row.Stacks ? null : (ushort)count,
                 };
-                set.ById[key] = new()
+                gained = set.ById[key] = new()
                 {
                     Spec = new(key, row.Index, [.. values.Select(p => (p.Key, p.Value))]),
                     Until = now + seconds, SentUntil = now + seconds, Effect = row.Stacks ? 1 : count,
-                    Managed = wire, Owner = owner, CancelOnDeath = row.CancelOnDeath, BuffId = id,
+                    Source = origin, Stacks = row.Stacks ? 1 : count, DurationMs = DurationMs(seconds),
+                    AppliedOrder = ++set.NextOrder, Managed = wire, Owner = owner, CancelOnDeath = row.CancelOnDeath, BuffId = id,
                 };
+                activeStacks += gained.Stacks;
                 player.Area.Buffs.Set(player.Id, wire);
             }
         }
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (removed is not null)
+            foreach (var old in removed) ReportBuffEnd(player, old, old.Until <= now ? "expired" : "evicted");
+        if (gained is not null && GameEvents.BuffApplied.Any)
+            GameEvents.RunBuffApplied(new(player, owner, id, row.Index, activeStacks, gained.DurationMs, refreshed, origin, now));
         PresentIn(player, seconds);
         return true;
     }
@@ -67,9 +89,10 @@ public static partial class Game
     internal static bool RemoveManagedBuff(string owner, Player player, string? id)
     {
         if (!TimedBuffs.TryGetValue(player, out var set)) return false;
+        TimedBuff[] remove;
         lock (set)
         {
-            var remove = set.ById.Values.Where(b => b.Owner == owner && (id is null || b.BuffId == id)).ToArray();
+            remove = set.ById.Values.Where(b => b.Owner == owner && (id is null || b.BuffId == id)).ToArray();
             if (remove.Length == 0) return false;
             foreach (var buff in remove)
             {
@@ -79,6 +102,7 @@ public static partial class Game
             }
         }
         MarkPlayerStats(player, PlayerStatStep.Sources);
+        foreach (var buff in remove) ReportBuffEnd(player, buff, id is null ? "unload" : "removed");
         return true;
     }
 }

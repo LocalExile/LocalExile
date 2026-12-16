@@ -18,6 +18,7 @@ public static partial class Game
     sealed class RayBeam(Player caster, AimedPulseChannel channel, int action, double angle, double now)
     {
         public readonly Player Caster = caster;
+        public readonly CombatSourceContext Origin = caster.ChannelCombatSource.Source;
         public readonly AimedPulseChannel Channel = channel;
         public readonly int Action = action, Interruption = caster.ActionInterruptionGeneration;
         public double Angle = angle, UpdatedAt = now;
@@ -32,6 +33,7 @@ public static partial class Game
         public readonly Dictionary<RaySource, RayMark> Marks = [];
         public double Cursor = now, Carry;
         public Player? DamageOwner;
+        public CombatSourceContext Origin;
         public uint ShownSource;
         public int ShownStages;
 
@@ -49,6 +51,7 @@ public static partial class Game
                     if (mark.Dps <= best) continue;
                     best = mark.Dps;
                     DamageOwner = source.Caster;
+                    Origin = mark.Origin;
                 }
                 Carry += best * factor * (end - Cursor);
                 Cursor = end;
@@ -62,6 +65,7 @@ public static partial class Game
     sealed class RayMark
     {
         public RayBeam? Beam;
+        public CombatSourceContext Origin;
         public int Pulse, Stages;
         public double Until, Dps;
     }
@@ -176,6 +180,7 @@ public static partial class Game
             if (!ReferenceEquals(mark.Beam, beam) || mark.Pulse != beam.Pulse || mark.Stages == 0)
             {
                 mark.Beam = beam;
+                mark.Origin = beam.Origin;
                 mark.Pulse = beam.Pulse;
                 mark.Stages = Math.Min(beam.Maximum, mark.Stages + 1);
                 if (mark.Stages == beam.Maximum && beam.Exposure < 0 && target.Effects[Stat.ImmuneToExposure] == 0)

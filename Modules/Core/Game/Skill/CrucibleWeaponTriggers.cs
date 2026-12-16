@@ -152,14 +152,14 @@ public static partial class Game
         });
     }
 
-    static Action? PrepareCrucibleCloneArrow(Player player, ProjectileSession session, ushort skillId,
+    static Action? PrepareCrucibleCloneArrow(Player player, TriggerPayloadContext ctx, ushort skillId,
         SupportedGem gem, (int X, int Y) aim, Func<bool> current, bool blink)
     {
         var definition = SummonData.Find(blink ? "BlinkArrow" : "MirrorArrow");
         if (definition is null) return null;
-        return () => session.Enqueue(async () =>
+        return () => ctx.Enqueue(async () =>
         {
-            if (!current()) return;
+            if (!current()) return false;
             if (blink)
             {
                 var origin = player.Walk.Position(AreaTime(player));
@@ -170,12 +170,13 @@ public static partial class Game
                     clone = await SummonFighterCore(player, skillId, definition, origin, 0, current: current, triggered: true);
                 if (await CommitTravelLanding(player, landing,
                         () => current() && (clone == 0 || player.Summons.Fighters.ContainsKey(clone))) is null)
-                    return;
+                    return false;
                 if (clone != 0) SaveSummons(player);
-                return;
+                return true;
             }
             uint summoned = await SummonFighterCore(player, skillId, definition, aim, 0, current: current, triggered: true);
             if (summoned != 0) SaveSummons(player);
+            return summoned != 0;
         });
     }
 
@@ -198,7 +199,7 @@ public static partial class Game
         CharacterSaves.SetActiveStance(CharacterName(player), player.Stance);
     };
 
-    static Action? PrepareCrucibleBoneCorpses(Player player, ProjectileSession session, SupportedGem gem,
+    static Action? PrepareCrucibleBoneCorpses(Player player, TriggerPayloadContext ctx, SupportedGem gem,
         (int X, int Y) centre, Func<bool> current)
     {
         if (Monsters.Find(CrucibleBoneCorpseVariety) is not { Supported: true } variety) return null;
@@ -207,7 +208,7 @@ public static partial class Game
         byte level = (byte)Math.Clamp(gem.Stats.GetValueOrDefault(Stat.UnearthBaseCorpseLevel, 80), 1, 100);
         int corpseLifePlusPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate)
             + CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate));
-        return () => session.Enqueue(async () =>
+        return () => ctx.Enqueue(async () =>
         {
             if (!current()) return;
             if (!CrucibleBoneCorpses.TryGetValue(player, out var corpseState) || !ReferenceEquals(corpseState.Area, player.Area))
@@ -223,7 +224,7 @@ public static partial class Game
                 if (!player.Layout.WalkableFor(pos.X, pos.Y, 0)) pos = centre;
                 if (!player.Layout.WalkableFor(pos.X, pos.Y, 0)) continue;
                 await SpawnSkillCorpse(player, variety, level, pos, queue, maximum,
-                    () => session.Active && player.PlayerLife > 0, MonsterPlacement.Established,
+                    () => ctx.Session.Active && player.PlayerLife > 0, MonsterPlacement.Established,
                     lifePlusPct: corpseLifePlusPct);
             }
         });

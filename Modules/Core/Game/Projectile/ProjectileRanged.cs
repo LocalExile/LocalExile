@@ -64,7 +64,7 @@ public static partial class Game
                     && (ordinal == 0 || SelfAttackRepeats(CharacterPlayerStats(player)) >= ordinal),
                 () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll,
                     release, distiller, (uint)(repeats - ordinal)),
-                ordinal == 0 ? pen : null);
+                ordinal == 0 ? pen : null, criticalRoll);
         }
         return Task.CompletedTask;
     }
@@ -165,6 +165,8 @@ public static partial class Game
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
+            Origin = criticalRoll.Source.ExecutionId != 0 ? criticalRoll.Source
+                : CombatSourceContext.Create(SkillCatalog.FirstSkillId, flags: CombatSourceFlags.Attack),
             DistanceCritical = distanceCritical,
             WeaponAttack = true,
             CloseArrowHitMorePct = wand ? 0 : Get(Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal),

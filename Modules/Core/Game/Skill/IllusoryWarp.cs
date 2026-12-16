@@ -30,9 +30,8 @@ public static partial class Game
             && GemSourceLifetimeCurrentLocked(player, skillId, effect, source);
         double contact = (swingAt ?? AreaTime(player)) + castMs / 1000d
             * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(contact)), () =>
+        session.ScheduleContact(ProjectileRuntime.Time(contact), Current, () =>
         {
-            if (!Current()) return;
             var from = player.Walk.Position(ProjectileWorldTime(player));
             if (IllusoryWarpLanding(player, from, aim) is not { } landing) return;
             var own = SupportedSkill(player, skillId).Stats;

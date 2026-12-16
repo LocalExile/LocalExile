@@ -230,8 +230,10 @@ public static partial class Game
                     critical: false, attack: true, now, HitResistMods(playerStats, null), default, false, rng,
                     trapOrMine: false, spell: false);
                 int chaos = MonsterHitChaosDamage(target.Value, resisted, spell: false, now, damage, takenRules);
+                using var attribution = new CombatSourceScope(SkillSource(player, source.Id, gemNow.Effect,
+                    CombatActors.Minion, flags: CombatSourceFlags.Attack | CombatSourceFlags.Melee));
                 if (ApplyTypedMonsterHitLocked(player, target.Value, damage, chaos, playerStats: playerStats,
-                    cull: Cull.Of(null, gemNow.Stats, false, spell: false).WithAllyCull(MinionCullLocked(player, null, from, now))) is { } accepted)
+                    breakdown: resisted, cull: Cull.Of(null, gemNow.Stats, false, spell: false).WithAllyCull(MinionCullLocked(player, null, from, now))) is { } accepted)
                     CommitAcceptedHitLocked(player, target.Key, target.Value, accepted, damage, now, ManifestDancingDervishesEffect,
                         playerKill: false, skill: gemNow.Stats, killerId: actorId);
 

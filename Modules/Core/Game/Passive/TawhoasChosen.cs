@@ -333,6 +333,8 @@ public static partial class Game
             var weapon = WeaponFor(player);
             var local = weapon.LocalSources;
             var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
+            criticalRoll.Source = SkillSource(player, skillId, gem.Effect, depth: 1);
+            using var attribution = new CombatSourceScope(criticalRoll.Source);
             double factor = chieftain.DamageFactor;
 
             bool hasProjectiles = UsesProjectileRuntime(player, gem.Effect) && ResolveProjectileDefinition(player, gem.Effect) is not null;

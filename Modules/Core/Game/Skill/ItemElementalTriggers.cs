@@ -16,6 +16,7 @@ public static partial class Game
         SkillCriticalRoll criticalRoll, HitRollModifiers rolls, DamagePacket packet, HitResistances.Mods mods,
         Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted)
     {
+        using var attribution = new CombatSourceScope(criticalRoll.Source);
         bool twice = false;
         critical = CanCritTarget(target, stats, now)
             && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
@@ -87,6 +88,7 @@ public static partial class Game
 
     sealed class ItemShockedGroundPatch
     {
+        public readonly CombatSourceContext Origin = CombatSourceScope.Current;
         public required ulong SourceId;
         public required (int X, int Y) Centre;
         public required int Radius;
@@ -330,6 +332,7 @@ public static partial class Game
         }
         if (matches is null) return;
 
+        var parent = victim.KillingBlow.Source;
         int epoch = player.ProjectileEpoch;
         var lifetime = CombatLifetime;
         player.Area.Defer(_ =>
@@ -338,6 +341,7 @@ public static partial class Game
                 || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 || InTown(player))
                 return;
             double now = AreaTime(player);
+            using var attribution = new CombatSourceScope(parent);
             foreach (var (id, effect, effectId) in matches)
             {
                 var gem = SupportedSkill(player, id);
@@ -367,6 +371,8 @@ public static partial class Game
         int extraChaosMin = 0, int extraChaosMax = 0,
         bool blindOnHit = false)
     {
+        var origin = TriggeredSource(player, skillId, gem.Effect);
+        using var attribution = new CombatSourceScope(origin);
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
@@ -519,6 +525,8 @@ public static partial class Game
     static bool ExecuteItemAttackNovaLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         uint originTargetId, (int X, int Y) centre, double now)
     {
+        var origin = TriggeredSource(player, skillId, gem.Effect);
+        using var attribution = new CombatSourceScope(origin);
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
@@ -644,6 +652,7 @@ public static partial class Game
             session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
 
+        using var attribution = new CombatSourceScope(TriggeredSource(player, source.Id, gem.Effect));
         var critical = CaptureSkillCriticalRoll(player, source.Id);
         ReleaseArrowRain(session, source.Id, source, hitAt, critical, 0, capturedSkill: gem);
 
@@ -657,6 +666,7 @@ public static partial class Game
     static bool SpawnItemShockedGroundLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         (int X, int Y) centre, double now)
     {
+        using var attribution = new CombatSourceScope(TriggeredSource(player, skillId, gem.Effect));
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
@@ -753,8 +763,11 @@ public static partial class Game
                 || Dist(monster.Walk.Position(now), patch.Centre) > patch.Radius)
                 continue;
             if (monster.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.SourceId, patch.EndsAt, now,
-                AttackerStat, n => monster.Effects[n], player.Id, default, stated: patch.BaseShockPct))
+                AttackerStat, n => monster.Effects[n], player.Id, default, patch.BaseShockPct, out var applied))
+            {
                 standing.Add(monster);
+                ReportElementalAilment(player, monster, applied, patch.Origin);
+            }
         }
         foreach (var monster in patch.Contacts)
             if (!standing.Contains(monster)) patch.Clear(monster);
@@ -765,6 +778,8 @@ public static partial class Game
     static bool ExecuteItemBowDotLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
         SpawnedMonster target, double now)
     {
+        var origin = TriggeredSource(player, skillId, gem.Effect);
+        using var attribution = new CombatSourceScope(origin);
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
@@ -909,7 +924,7 @@ public static partial class Game
                         CollectVaalSoulAtDeathLocked(p, target);
                         killed = true;
                     }
-                    ReportMonsterDotLocked(p, targetId, target, type, dmg, lifeBefore, shieldBefore, tickNow);
+                    ReportMonsterDotLocked(p, targetId, target, type, dmg, lifeBefore, shieldBefore, tickNow, origin.AsDot(effectId));
                     if (stageStarts) CommitBossStage(p, targetId, target, tickNow);
                 }
                 if (killed)

@@ -30,6 +30,7 @@ public static partial class Game
         (int X, int Y) centre, int radius, double placed, double duration)
     {
         public readonly Player Owner = owner;
+        public readonly CombatSourceContext Origin = ExecutionSource(owner, skill, effect, SkillDelivery.Direct);
         public readonly uint Object = owner.TakeObjectId();
         public readonly GameArea Area = owner.Area;
         public readonly (int X, int Y) Centre = centre;
@@ -341,6 +342,7 @@ public static partial class Game
                 key => monster.Effects[key], stated: null, coldTakenFromChill: ChillingAreaIncreasesColdTaken(zone.ColdStats), owner: 0);
             if (applied is not null)
             {
+                ReportElementalAilment(zone.Owner, monster, applied, zone.Origin);
                 if (zone.Chilled.Add(monster) && zone.Companion is null)
                     RecoverLifeOnNewChillLocked(zone.Owner, monster, applied);
                 if (zone.Companion is null) zone.Owner.RecentEvents.Record(StatConditions.ChilledEnemy, now);

@@ -15,6 +15,7 @@ public sealed class MonsterContagion
         string? SpreadAo = null, Player? Caster = null)
     {
         public int SpreadOnHitChance { get; init; }
+        public CombatSourceContext Origin { get; init; } = CombatSourceScope.Current;
         public KillLootSupport Loot { get; init; }
         public int HinderSlowPct { get; init; }
         public int HinderRegenPct { get; init; }
@@ -124,6 +125,8 @@ public sealed class MonsterContagion
             else if (replaced && existing.Start < start && existing.Until > start)
                 instances[i] = existing with { Until = start };
         }
+        if (cast.Origin.ExecutionId == 0 && CombatSourceScope.Current.ExecutionId != 0)
+            cast = cast with { Origin = CombatSourceScope.Current };
         instances.Add((cast, start, until));
     }
 

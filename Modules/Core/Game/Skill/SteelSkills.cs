@@ -42,10 +42,11 @@ public static partial class Game
             / Math.Max(.01, 1 + useSpeed / 100d) / PlayerActionFactor(player));
         var session = ProjectilesFor(player);
         long release = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + ProjectileRuntime.Time(windup);
-        session.Runtime.Schedule(release, () =>
+        var origin = ExecutionSource(player, skillId, source.Effect, SkillDelivery.Direct);
+        session.ScheduleContact(release, () => valid() && player.PlayerLife > 0
+            && player.ActionInterruptionGeneration == recoveryGeneration && SameTriggerSource(source, SupportedSkill(player, skillId)), () =>
         {
-            if (!session.Active || !valid() || player.PlayerLife == 0 || player.ActionInterruptionGeneration != recoveryGeneration
-                || !SameTriggerSource(source, SupportedSkill(player, skillId))) return;
+            using var attribution = new CombatSourceScope(SecondaryArea(origin, "impale", reflected: true));
             var state = SteelStates.GetOrCreateValue(player);
             var current = CharacterPlayerStats(player);
             int limit = (int)Math.Clamp((long)BaseSteelShardLimit + current.GetValueOrDefault(Stat.MaxSteelAmmo), 0, ushort.MaxValue);
@@ -99,7 +100,7 @@ public static partial class Game
                 if (enemy.Dead || enemy.Life == 0 || enemy.Invulnerable || Dist(position, origin) > blast) continue;
                 int damage = MonsterImpaleDamage(enemy, reflected, now);
                 if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: origin,
-                    singleType: DamageType.Physical) is not { } hit)
+                    reflected: true, singleType: DamageType.Physical) is not { } hit)
                     continue;
                 uint id = enemy.ObjectId;
                 session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life), "Call of Steel reflected impale damage");

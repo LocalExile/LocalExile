@@ -56,13 +56,17 @@ public static partial class Game
             ushort sequence = 0, bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null,
             bool extraUnnerveOnHit = false)
         {
-            if (!Active || !current()) return;
+            if (!Active || !current())
+            {
+                (critical?.Cast ?? schedulingCast)?.CancelUnscheduled("cancelled");
+                return;
+            }
             var source = SupportedSkill(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             long release = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(windup);
-            Runtime.Schedule(release, () =>
+            ScheduleContact(release, () => current() && sacrifice.Current
+                && SameTriggerSource(source, SupportedSkill(Player, gem.Id)), () =>
             {
-                if (!Active || !current() || !sacrifice.Current || !SameTriggerSource(source, SupportedSkill(Player, gem.Id))) return;
                 var playerStats = totem is null ? CharacterPlayerStats(Player) : TotemCasterStats(CharacterPlayerStats(Player));
                 int Own(uint key) => source.Stats.GetValueOrDefault(key);
                 int Caster(uint key) => playerStats.GetValueOrDefault(key);
@@ -149,7 +153,7 @@ public static partial class Game
                         ScheduleIceImpact(due + spacing);
                     });
                 }
-            });
+            }, critical);
         }
 
         long ReleaseFirestorm(FirestormPattern pattern, (int X, int Y) aim, List<FallingStormRun> storms,

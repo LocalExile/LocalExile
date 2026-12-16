@@ -13,6 +13,8 @@ public sealed class GolemState
         public SpawnedMonster Monster = monster;
         public GolemCatalog.Definition Definition = definition;
         public ushort Source = source;
+        public CombatSourceContext CombatSource { get; init; } =
+            CombatSourceContext.Create(source, definition.Id, definition.Effect, sourceActor: CombatActors.Minion);
         public readonly GemSourceLifetimes.SourceLifetime? GemSource = gemSource;
         public int GemLevel, Quality, Limit;
         public double? BaseLifeOverride;
@@ -86,6 +88,7 @@ public sealed class GolemState
         GameServer.Core.World.DamageType Type, bool Follows = false, bool Wither = false,
         double UnitDamagePerSecond = 0, int NormalDamageIncrease = 0)
     {
+        public CombatSourceContext Origin { get; init; }
         public double LastAt, NextDischarge;
         public uint? Object;
         public readonly Dictionary<uint, double> Carry = [];

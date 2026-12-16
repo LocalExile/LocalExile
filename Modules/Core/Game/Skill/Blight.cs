@@ -14,7 +14,10 @@ public static partial class Game
         public readonly List<KeyValuePair<uint, SpawnedMonster>> Tick = [];
     }
 
-    sealed record BlightCast(Player Caster, double Dps, int Limit, bool Spreads);
+    sealed record BlightCast(Player Caster, double Dps, int Limit, bool Spreads)
+    {
+        public CombatSourceContext Origin { get; init; } = CombatSourceScope.Current;
+    }
     readonly record struct BlightLayer(BlightCast Cast, double Until);
     sealed class BlightDebuff(double now)
     {
@@ -26,6 +29,7 @@ public static partial class Game
         public int VaalSlow, VaalChaosTaken;
         public uint ShownSource;
         public Player? DamagingCaster;
+        public CombatSourceContext Origin;
 
         public void Accrue(SpawnedMonster monster, double now)
         {
@@ -50,6 +54,7 @@ public static partial class Game
                 {
                     strongest = amount;
                     DamagingCaster = layer.Cast.Caster;
+                    Origin = layer.Cast.Origin;
                 }
             }
             Carry += damage;
@@ -92,14 +97,14 @@ public static partial class Game
     static int VaalBlightChaosTaken(SpawnedMonster monster, double now) =>
         BlightDebuffs.TryGetValue(monster, out var state) && state.VaalHinderUntil > now ? state.VaalChaosTaken : 0;
 
-    internal static void ScheduleVaalBlight(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+    internal static bool ScheduleVaalBlight(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
     {
         using var mutation = ProjectileMutation(player, advance: false);
         var source = SupportedSkill(player, gem.Id);
         double contact = startedAt + castMs / 1000d
             * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-        ProjectilesFor(player).ScheduleVaalBlight(gem.Id, source, aim, contact,
+        return ProjectilesFor(player).ScheduleVaalBlight(gem.Id, source, aim, contact,
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration,
             () => CharacterPlayerStats(player), vaalUse.PactDamageMore,
             () => SpellCentre(player, source.Effect, player.Walk.Position(ProjectileWorldTime(player)), aim));
@@ -145,7 +150,8 @@ public static partial class Game
 
         double dps = BlightDamage(Own, caster, seconds, pact
             * FocusedChannelMore(elapsed, Own(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct)));
-        var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX");
+        var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX")
+            { Origin = player.ChannelCombatSource.Source };
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         int regeneration = Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
 

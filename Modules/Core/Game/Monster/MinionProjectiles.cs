@@ -180,6 +180,8 @@ public static partial class Game
 public sealed record MinionProjectileOffense(uint MinionId, SpawnedMonster Monster, MonsterAttack Attack, int Accuracy,
     string Label)
 {
+    internal CombatSourceContext Origin { get; init; } = CombatSourceContext.Create(Attack.SkillId,
+        flags: Attack.Spell ? CombatSourceFlags.Spell : CombatSourceFlags.Attack, sourceActor: CombatActors.Minion);
     public Game.ProjectilePresentation? Presentation { get; init; }
     public double? TemporaryAllyUntil { get; init; }
 }

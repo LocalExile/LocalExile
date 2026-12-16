@@ -8,6 +8,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Gems: how they work
 
+Check cast cancellation, projectile contact and kill attribution with a live mod across weapon swaps and reloads.
+
 Verify a merged dual-skill gem and a mod grant in the client across weapon swaps and reloads.
 Check primary projectile visibility in both network modes and restore a missing gem after a save.
 

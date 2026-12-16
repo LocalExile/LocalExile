@@ -81,22 +81,23 @@ public static partial class Game
     {
         uint mana = 0, life = 0;
         bool stopped;
-        lock (LevelUpdatesFor(player).Gate)
-        {
-            if (!DeathWishCurrent(player, channel)) return;
-            stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
-                useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt, upfront: false);
-            if (stopped)
+        using (new LifecycleBatch())
+            lock (LevelUpdatesFor(player).Gate)
             {
-                ReleaseDeathWishLocked(player, now, lycia);
-                AbortStartedChannel(player, channel.Generation);
-                if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
+                if (!DeathWishCurrent(player, channel)) return;
+                stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
+                    useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt, upfront: false);
+                if (stopped)
+                {
+                    ReleaseDeathWishLocked(player, now, lycia);
+                    AbortStartedChannel(player, channel.Generation);
+                    if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
+                }
+                else
+                {
+                    SelectNextDeathWishMinionLocked(player, channel, now);
+                }
             }
-            else
-            {
-                SelectNextDeathWishMinionLocked(player, channel, now);
-            }
-        }
         if (stopped)
         {
             await SendPlayerMana(player, "Death Wish channel stopped");
@@ -172,6 +173,8 @@ public static partial class Game
         var hitRolls = HitRollsFor(playerStats).ForSkill(source.Stats.GetValueOrDefault, spell: true, elementalSkill: true);
         var mods = HitResistMods(playerStats, source.Stats);
         var penetration = Penetration.Of(playerStats, Stats, true, source.Stats);
+        var origin = ExecutionSource(player, skillId, source.Effect, SkillDelivery.Direct);
+        using var attribution = new CombatSourceScope(origin);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         int critChance = SupportedCriticalChanceFor(player, source, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
@@ -192,7 +195,8 @@ public static partial class Game
 
             // 1. Secondary minion-life Fire explosion (19% of minion max life scaled by stageMore).
             if (minionLife > 0)
-                session.ApplyCorpseExplosion(skillId, minionLife, at, radius, now, more: stageMore, minionExplosion: true);
+                using (new CombatSourceScope(SecondaryArea(origin, "death_wish")))
+                    session.ApplyCorpseExplosion(skillId, minionLife, at, radius, now, more: stageMore, minionExplosion: true);
 
             // 2. Spell base Fire damage component around the exploded minion.
             if (!spellPacket.IsZero)

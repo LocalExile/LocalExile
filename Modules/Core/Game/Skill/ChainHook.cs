@@ -104,10 +104,8 @@ public static partial class Game
             && SameTriggerSource(source, SupportedSkill(player, skillId))
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
 
-        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(began)), () =>
+        session.ScheduleWindup(ProjectileRuntime.Time(began), Current, critical, () =>
         {
-            if (!Current()) return;
-
             using var statScope = new PlayerStatScope(player, fresh: true);
             double now = ProjectileWorldTime(player);
             var origin = player.Walk.Position(now);
@@ -146,7 +144,7 @@ public static partial class Game
                 }
             }
 
-            if (anchorId == 0 && Dist(origin, aim) > 12) return;
+            if (anchorId == 0 && Dist(origin, aim) > 12) return null;
             if (anchorId != 0 && origin != anchor) direction = GroundSlamWave.Direction(origin, anchor);
             double distanceToAnchor = anchorId == 0 ? 0 : Dist(origin, anchor);
             bool pull = distanceToAnchor > closeRange;
@@ -167,19 +165,18 @@ public static partial class Game
 
             var hooked = pull ? player.Area.Monsters.GetValueOrDefault(anchorId) : null;
             long due = ProjectileRuntime.Time(began + delay);
-            session.Runtime.Schedule(Math.Max(session.Runtime.Now, due), () =>
+            return (due, () =>
             {
-                if (!Current()) return;
                 using var hitScope = new PlayerStatScope(player, fresh: true);
                 double at = ProjectileWorldTime(player);
                 var centre = player.Walk.Position(at);
                 if (pull)
                 {
-                    if (!ChainHookTarget(hooked) || !ReferenceEquals(hooked, player.Area.Monsters.GetValueOrDefault(anchorId))) return;
+                    if (!ChainHookTarget(hooked) || !ReferenceEquals(hooked, player.Area.Monsters.GetValueOrDefault(anchorId))) return false;
                     var point = hooked!.Walk.Position(at);
-                    if (!ChainHookSight(player, centre, point) || Dist(centre, point) > range) return;
+                    if (!ChainHookSight(player, centre, point) || Dist(centre, point) > range) return false;
                     var landing = ChainHookLanding(player, centre, point, direction);
-                    if (landing == centre || Dist(landing, point) > closeRange) return;
+                    if (landing == centre || Dist(landing, point) > closeRange) return false;
                     player.Walk.TeleportForSkill(landing.X, landing.Y, at);
                     session.ChainHookRest = player.Layout.Walkable?.Invoke(landing.X, landing.Y) == false ? landing : null;
                     session.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Chain Hook pull");
@@ -201,6 +198,7 @@ public static partial class Game
                     });
                 if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Chain Hook contact must not yield.");
                 hit.GetAwaiter().GetResult();
+                return true;
             });
         });
         return Task.CompletedTask;
@@ -222,10 +220,8 @@ public static partial class Game
             && SameTriggerSource(source, SupportedSkill(player, skillId))
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
 
-        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(began)), () =>
+        session.ScheduleWindup(ProjectileRuntime.Time(began), Current, critical, () =>
         {
-            if (!Current()) return;
-
             using var statScope = new PlayerStatScope(player, fresh: true);
             double now = ProjectileWorldTime(player);
             var origin = player.Walk.Position(now);
@@ -260,7 +256,7 @@ public static partial class Game
             for (int i = 0; i < candidates.Count && selected.Count < maxTargets; i++)
                 selected.Add(candidates[i]);
 
-            if (selected.Count == 0) return;
+            if (selected.Count == 0) return null;
             double maxDistance = selected.Max(s => s.Distance);
             double rawAttack = seconds * PlayerActionFactor(player);
             double delay = maxDistance > ChainHookMaximumCloseRange
@@ -272,9 +268,8 @@ public static partial class Game
 
             var hookedIds = selected.Select(s => s.Id).ToHashSet();
             long due = ProjectileRuntime.Time(began + delay);
-            session.Runtime.Schedule(Math.Max(session.Runtime.Now, due), () =>
+            return (due, () =>
             {
-                if (!Current()) return;
                 using var hitScope = new PlayerStatScope(player, fresh: true);
                 double at = ProjectileWorldTime(player);
                 var centre = player.Walk.Position(at);
@@ -293,7 +288,7 @@ public static partial class Game
                         session.World(id, InstanceProtocol.Teleport(id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Chain Hook of Angling pull");
                     }
                 }
-                if (activeIds.Count == 0) return;
+                if (activeIds.Count == 0) return false;
                 var hit = AreaSkillHitForUse(null, player, skillId, gem, centre, centre, immediate: true,
                     sequence: sequence, criticalRoll: critical, radiusOverride: range,
                     triggeredCurrent: Current, scheduledSession: session, cryExerted: cryExerted,
@@ -301,6 +296,7 @@ public static partial class Game
                     targetFilter: (id, _) => activeIds.Contains(id));
                 if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Chain Hook of Angling contact must not yield.");
                 hit.GetAwaiter().GetResult();
+                return true;
             });
         });
         return Task.CompletedTask;

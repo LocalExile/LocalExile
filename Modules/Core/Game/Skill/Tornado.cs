@@ -56,6 +56,7 @@ public static partial class Game
         DamageType? element, Func<bool> current, Action<(int X, int Y), int> hit)
     {
         public uint Id { get; } = id;
+        public CombatSourceContext Origin { get; } = CombatSourceScope.Current;
         public long CreatedAt { get; } = created;
         public int Family { get; } = family;
         public MonsterCatalog.Variety Variety { get; } = variety;
@@ -262,6 +263,7 @@ public static partial class Game
 
         void ReflectTornado(TornadoOrb orb, (int X, int Y) centre, double now)
         {
+            using var attribution = new CombatSourceScope(orb.Origin);
             foreach (var (id, monster) in Player.Area.MonstersNear(centre, orb.Radius).ToArray())
             {
                 if (monster is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }

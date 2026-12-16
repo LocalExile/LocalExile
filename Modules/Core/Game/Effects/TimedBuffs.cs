@@ -24,12 +24,31 @@ public static partial class Game
         public BuffSpec Spec = null!;
         public Buff? Managed;
         public string? Owner, BuffId;
+        public CombatSourceContext Source;
+        public int Stacks = 1;
+        public long AppliedOrder;
+        public int DurationMs;
         public bool CancelOnDeath = true;
         public double Effect = 1;
         public double Until = double.NegativeInfinity, SentUntil = double.NegativeInfinity;
         public bool Applied => double.IsFinite(SentUntil);
     }
-    sealed class TimedBuffSet { public readonly Dictionary<string, TimedBuff> ById = new(StringComparer.Ordinal); }
+    static BuffLifecycleEvent SnapshotBuffGain(Player player, TimedBuff buff, bool refreshed, double now) =>
+        new(player, buff.Owner ?? "Game", buff.BuffId ?? buff.Spec.Id, buff.Spec.Row,
+            buff.Stacks, buff.DurationMs, refreshed, buff.Source, now);
+
+    static void ReportBuffEnd(Player player, TimedBuff buff, string reason)
+    {
+        if (!GameEvents.BuffRemoved.Any) return;
+        GameEvents.RunBuffRemoved(new(player, buff.Owner ?? "Game", buff.BuffId ?? buff.Spec.Id, buff.Spec.Row,
+            buff.Stacks, buff.DurationMs, false, buff.Source, AreaTime(player), reason));
+    }
+
+    sealed class TimedBuffSet
+    {
+        public readonly Dictionary<string, TimedBuff> ById = new(StringComparer.Ordinal);
+        public long NextOrder;
+    }
     static readonly RuleTable<Player, TimedBuffSet> TimedBuffs = new();
     // A running buff is sent again only when its end moves by at least this, as the kill Onslaught's is.
     const double TimedBuffRepresentSeconds = 1;
@@ -109,23 +128,29 @@ public static partial class Game
 
     static bool GainTimedBuffLocked(Player player, BuffSpec spec, double seconds, double effect, double now)
     {
-        if (seconds <= 0 || player.PlayerLife == 0) return false;
+        if (!double.IsFinite(seconds) || seconds <= 0 || player.PlayerLife == 0) return false;
         var set = TimedBuffs.GetOrCreateValue(player);
         bool statsDirty;
         bool present;
+        BuffLifecycleEvent? applied = null;
         lock (set)
         {
             if (!set.ById.TryGetValue(spec.Id, out var buff)) set.ById[spec.Id] = buff = new();
             if (now + seconds <= buff.Until) return false;
             bool running = now < buff.Until;
+            if (!running) buff.Source = CombatSourceScope.Current;
+            else if (CombatSourceScope.Current is { ExecutionId: > 0 } source) buff.Source = source;
+            buff.DurationMs = DurationMs(seconds);
             statsDirty = !running || !ReferenceEquals(buff.Spec, spec) || buff.Effect != effect;
             buff.Spec = spec;
             buff.Effect = effect;
             buff.Until = now + seconds;
             present = !running || buff.Until - buff.SentUntil >= TimedBuffRepresentSeconds;
+            if (GameEvents.BuffApplied.Any) applied = SnapshotBuffGain(player, buff, running, now);
         }
         // Its stats start to count, or change, with this gain: the sources step reads them again.
         if (statsDirty) MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (applied is { } payload) GameEvents.RunBuffApplied(in payload);
         // The client is told when the buff starts or its end moved enough; a gain on every hit otherwise costs nothing.
         if (!present) return false;
         PresentStats(player);
@@ -141,7 +166,7 @@ public static partial class Game
         double now = AreaTime(player);
         bool alive = player.PlayerLife > 0;
         List<(string Id, ushort Row, bool Started, double Remaining)>? updates = null;
-        List<(string Id, ushort Row, ushort Tag)>? ended = null;
+        List<TimedBuff>? ended = null;
         lock (set)
         {
             if (set.ById.Count == 0) return Task.CompletedTask;
@@ -149,7 +174,7 @@ public static partial class Game
             {
                 if (!alive && buff.CancelOnDeath || now >= buff.Until)
                 {
-                    (ended ??= []).Add((id, buff.Spec.Row, buff.Managed?.Tag ?? 0));
+                    (ended ??= []).Add(buff);
                     continue;
                 }
                 if (buff.Applied && buff.Until - buff.SentUntil < TimedBuffRepresentSeconds) continue;
@@ -158,15 +183,16 @@ public static partial class Game
                 (updates ??= []).Add((id, buff.Spec.Row, started, buff.Until - now));
             }
             if (ended is not null)
-                foreach (var (id, _, _) in ended)
-                    set.ById.Remove(id);
+                foreach (var buff in ended) set.ById.Remove(buff.Spec.Id);
         }
         if (ended is not null)
         {
-            foreach (var (id, row, tag) in ended)
+            foreach (var buff in ended)
             {
-                if (row != NoBuffRow) player.Area.Buffs.Clear(player.Id, row, player.Id, tag: tag);
-                Console.WriteLine($"[gateway] buff {id} ended (timed buff)");
+                if (buff.Spec.Row != NoBuffRow)
+                    player.Area.Buffs.Clear(player.Id, buff.Spec.Row, player.Id, tag: buff.Managed?.Tag ?? 0);
+                ReportBuffEnd(player, buff, !alive && buff.CancelOnDeath ? "death" : "expired");
+                Console.WriteLine($"[gateway] buff {buff.Spec.Id} ended (timed buff)");
             }
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
@@ -253,6 +279,7 @@ public static partial class Game
             if (!set.ById.Remove(buffId, out removed)) return false;
         }
         if (removed.Spec.Row != NoBuffRow) player.Area.Buffs.Clear(player.Id, removed.Spec.Row, player.Id, tag: removed.Managed?.Tag ?? 0);
+        ReportBuffEnd(player, removed, "removed");
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return true;
     }
@@ -260,7 +287,7 @@ public static partial class Game
     /// <summary>Clears all active timed buffs when a player dies or leaves an area.</summary>
     internal static void ClearTimedBuffsOnDeath(Player player) => ClearTimedBuffs(player, death: true);
 
-    internal static void ClearTimedBuffs(Player player, bool death)
+    internal static void ClearTimedBuffs(Player player, bool death, bool unload = false)
     {
         if (!TimedBuffs.TryGetValue(player, out var set)) return;
         TimedBuff[] ended;
@@ -271,8 +298,11 @@ public static partial class Game
             foreach (var buff in ended) set.ById.Remove(buff.Spec.Id);
         }
         foreach (var buff in ended)
+        {
             if (buff.Spec.Row != NoBuffRow && !player.Closed && !player.LeavingArea)
                 player.Area.Buffs.Clear(player.Id, buff.Spec.Row, player.Id, tag: buff.Managed?.Tag ?? 0);
+            ReportBuffEnd(player, buff, death ? "death" : unload ? "unload" : "area_change");
+        }
         MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
@@ -282,7 +312,7 @@ public static partial class Game
     {
         public void Dispose()
         {
-            foreach (var (player, _) in TimedBuffs) ClearTimedBuffs(player, death: false);
+            foreach (var (player, _) in TimedBuffs) ClearTimedBuffs(player, death: false, unload: true);
             foreach (var (player, standing) in StandingStats)
             {
                 lock (standing) standing.All = [];

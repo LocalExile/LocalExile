@@ -16,6 +16,7 @@ public sealed class MonsterEssenceDrain
         public bool FromProxy { get; init; }
         public double PlayerRegenerationPerSecond => FromProxy ? 0 : DamagePerSecond * LeechPermyriad / 10000;
         public bool CanSpread { get; init; } = true;
+        public CombatSourceContext Origin { get; init; } = CombatSourceScope.Current;
         public KillLootSupport Loot { get; init; }
     }
 
@@ -75,6 +76,8 @@ public sealed class MonsterEssenceDrain
         }
         // A hit timed before the last advance starts counting from that advance (that time is already paid).
         double start = Math.Max(now, last);
+        if (cast.Origin.ExecutionId == 0 && CombatSourceScope.Current.ExecutionId != 0)
+            cast = cast with { Origin = CombatSourceScope.Current };
         instances.Add((cast, start, start + cast.Seconds));
     }
 

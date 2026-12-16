@@ -12,6 +12,8 @@ public sealed record ProjectileOffenseAlternate(DamagePacket Hit, DamagePacket? 
 public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accuracy, int CriticalChance,
     int CriticalMultiplier, string Label)
 {
+    internal CombatSourceContext Origin { get; init; } = CombatSourceScope.Current is { ExecutionId: > 0 } active
+        ? active : CombatSourceContext.Create(depth: Game.TriggerDepth);
     public bool? ClientDrawsPrimaryProjectile { get; init; }
     public uint? ObjectTypeHash { get; init; }
     internal Game.ArrowDistanceCritical? DistanceCritical { get; init; }

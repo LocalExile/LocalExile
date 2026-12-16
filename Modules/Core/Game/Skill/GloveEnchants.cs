@@ -281,6 +281,7 @@ public static partial class Game
             elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
         var mods = HitResistMods(playerStats, gem.Stats);
         var penetration = Penetration.Of(playerStats, Stats, !isAttack, gem.Stats);
+        using var attribution = new CombatSourceScope(TriggeredSource(player, skillId, gem.Effect));
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);

@@ -46,33 +46,34 @@ public static partial class Game
         uint mana = 0, life = 0;
         bool stopped;
         Task? explosion = null;
-        lock (LevelUpdatesFor(player).Gate)
-        {
-            if (!FlameblastCurrent(player, channel)) return;
-            stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
-                useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt, upfront: false);
-            if (!stopped && channel.Blood is { } blood)
-                stopped = !TryReserveBloodSacramentStage(player, channel.Skill, blood);
-            if (stopped)
+        using (new LifecycleBatch())
+            lock (LevelUpdatesFor(player).Gate)
             {
-                ReleaseFlameblastLocked(player, now, lycia);
-                AbortStartedChannel(player, channel.Generation);
-                if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
-            }
-            else
-            {
-                if (!prepaid && overheatPerThree > 0)
-                    OverheatConsumeLocked(player, channel.Skill, key =>
-                        key == Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed ? overheatPerThree : 0, now);
-                channel.Stages = Math.Min(channel.Maximum, channel.Stages + 1 + channel.StartingStages);
-                channel.StartingStages = 0;
-                if (channel.AutoDetonates && channel.Stages == channel.Maximum)
+                if (!FlameblastCurrent(player, channel)) return;
+                stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
+                    useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt, upfront: false);
+                if (!stopped && channel.Blood is { } blood)
+                    stopped = !TryReserveBloodSacramentStage(player, channel.Skill, blood);
+                if (stopped)
                 {
-                    explosion = ExplodeFlameblast(player, channel, channel.Stages, now, lycia);
-                    channel.Stages = 0;
+                    ReleaseFlameblastLocked(player, now, lycia);
+                    AbortStartedChannel(player, channel.Generation);
+                    if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
+                }
+                else
+                {
+                    if (!prepaid && overheatPerThree > 0)
+                        OverheatConsumeLocked(player, channel.Skill, key =>
+                            key == Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed ? overheatPerThree : 0, now);
+                    channel.Stages = Math.Min(channel.Maximum, channel.Stages + 1 + channel.StartingStages);
+                    channel.StartingStages = 0;
+                    if (channel.AutoDetonates && channel.Stages == channel.Maximum)
+                    {
+                        explosion = ExplodeFlameblast(player, channel, channel.Stages, now, lycia);
+                        channel.Stages = 0;
+                    }
                 }
             }
-        }
         if (stopped)
         {
             await SendPlayerMana(player, "channel stopped");

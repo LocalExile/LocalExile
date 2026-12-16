@@ -6,7 +6,7 @@ public static partial class Game
 {
     public static MonsterInfo ModMonster(SpawnedMonster m, (int X, int Y) at) =>
         new(m.Variety?.Id ?? "", m.Variety?.Name ?? m.Label, m.Level,
-            m.Rarity, at.X, at.Y) { ObjectId = m.ObjectId };
+            m.Rarity, at.X, at.Y) { ObjectId = m.ObjectId, KillingBlow = m.KillingBlow };
 
     // A mod's stacks (DropRoll.Stacks): each item type with its count, split at the type's stack size (supports
     // non-stackable MaxStack == 1 items such as Legion Timeless Emblems upgraded via Emblematic).

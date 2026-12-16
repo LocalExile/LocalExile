@@ -10,6 +10,7 @@ public static partial class Game
 
     sealed class CorruptingFeverState
     {
+        public CombatSourceContext Origin;
         public bool Active;
         public ushort Skill;
         public int Effect, Epoch;
@@ -23,6 +24,7 @@ public static partial class Game
 
     sealed class MonsterCorruptedBloodState
     {
+        public CombatSourceContext Origin;
         public readonly List<CorruptedBloodStack> Stacks = new(MonsterCorruptedBloodMaxStacks);
         public double Until, Settled, Accrued, Carry;
         public ushort Skill;
@@ -112,6 +114,7 @@ public static partial class Game
         var state = CorruptingFevers.GetValue(player, static _ => new());
         state.Active = true;
         state.Skill = skillId;
+        state.Origin = ExecutionSource(player, skillId, gem.Effect, SkillDelivery.Direct);
         state.Effect = gem.Effect;
         state.Epoch = player.ProjectileEpoch;
         state.Rules = CombatLifetime;
@@ -194,6 +197,7 @@ public static partial class Game
         double baseSeconds = CorruptingFeverDuration(Own(Stat.BaseSecondarySkillEffectDuration), playerStats, own);
         if (baseSeconds <= 0) return;
         int count = 1 + (RandomRolls.Chance(Get(Stat.CorruptingFeverApplyAdditionalCorruptedBloodPct), 100, random) ? 1 : 0);
+        using var attribution = new CombatSourceScope(state.Origin);
         ApplyMonsterCorruptedBloodLocked(player, targetId, monster, state.Skill, count, dps, baseSeconds, now,
             KillLootSupport.Read(own));
     }
@@ -259,6 +263,7 @@ public static partial class Game
         cb.Until = now + duration;
         cb.Settled = now;
         cb.Skill = skill;
+        cb.Origin = CombatSourceScope.Current.AsDot("corrupted_blood");
         if (cb.Shown && cb.SourcePlayer != player.Id)
             player.Area.Buffs.Clear(targetId, MonsterCorruptedBloodBuffRow, cb.SourcePlayer);
         cb.SourcePlayer = player.Id;
@@ -337,7 +342,7 @@ public static partial class Game
                     cb.Clear();
                     (done ??= []).Add(id);
                 }
-                ReportMonsterDotLocked(player, id, m, DamageType.Physical, damage, lifeBefore, shieldBefore, now);
+                ReportMonsterDotLocked(player, id, m, DamageType.Physical, damage, lifeBefore, shieldBefore, now, cb.Origin);
                 hits.Add((id, m, m.Life, damage));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }

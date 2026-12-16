@@ -5,6 +5,8 @@ public static partial class Game
     sealed class GemCastExecutionState(SkillCastContext context)
     {
         public SkillCastContext Context { get; } = context;
+        public CombatSourceContext Source;
+        public CastLifecycle? Cast;
         public Player Player => Context.Player;
         public ushort SkillId => Context.SkillId;
         public (int X, int Y) From = context.From;
@@ -92,15 +94,24 @@ public static partial class Game
     {
         var state = new GemCastExecutionState(context);
         var castScope = new PlayerStatScope(state.Player);
+        bool dispatched = false;
         try
         {
             // Stage 1: Admission & preflight checks
             var admitted = await AdmitGemSkillCastAsync(state);
-            if (admitted is bool immediateResult) return immediateResult;
+            if (admitted is bool immediateResult)
+            {
+                if (immediateResult) { BeginCast(state); state.Cast?.Finish(true); }
+                return immediateResult;
+            }
 
             // Stage 2: Early toggle/link/reservation dispatch & attack timing reservation
             var early = await TryDispatchEarlyGemCastAsync(state);
-            if (early is bool earlyResult) return earlyResult;
+            if (early is bool earlyResult)
+            {
+                if (earlyResult) { BeginCast(state); state.Cast?.Finish(true); }
+                return earlyResult;
+            }
 
             // Stage 3: Cost payment, channel start & UseOverlay scopes.
             // Keep PlayerStatScope transitions in this async ExecutionContext so AsyncLocal<SkillBuildScope?>
@@ -122,6 +133,7 @@ public static partial class Game
             }
             var activated = await ActivatePaidGemCastAsync(state);
             if (activated is bool activationOutcome) return activationOutcome;
+            BeginCast(state);
 
             var skills = SkillsFor(state.Player);
             bool directAttack = context.TriggeredCurrent is null && !context.LocationInstant && state.Current()
@@ -144,10 +156,20 @@ public static partial class Game
             using var intensityScope = intensity is null ? null : new IntensityScope(intensity);
 
             // Stage 4: Delivery dispatch
-            return await DispatchGemSkillDeliveryAsync(state, intensity);
+            bool accepted = await DispatchWithSource(state, intensity);
+            if (!accepted || state.ChannelGeneration is null && state.Cast is { Deferred: false })
+                state.Cast?.Finish(accepted);
+            dispatched = true;
+            return accepted;
+        }
+        catch (OperationCanceledException)
+        {
+            state.Cast?.CancelUnscheduled("cancelled");
+            throw;
         }
         finally
         {
+            if (!dispatched) state.Cast?.CancelUnscheduled();
             state.PostPaymentScope?.Dispose();
             castScope.Dispose();
         }
@@ -631,19 +653,20 @@ public static partial class Game
             {
                 state.RecordSpellWindup();
                 if (SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect)
-                    lock (LevelUpdatesFor(player).Gate)
-                    {
-                        var source = SupportedSkill(player, skillId);
-                        state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
-                        BeginBladeFlurry(player, source, skillId, state.Action, state.ChannelGeneration.Value,
-                            state.Sequence, state.To, state.VaalUse);
-                        if (player.PaidChannel is { } paidChannel)
-                            CaptureChannelHitSupport(player, paidChannel, source, ItemsOf(player));
-                        if (SupportedChannelSeconds(player, skillId) is double duration)
-                            RecordActiveSkillImmunity(player, state.Action, source.Stats, AreaTime(player), duration, effect: gem.Effect);
-                        player.LockstepChannelAimPending = false;
-                        player.LastLockstepChannelAim = null;
-                    }
+                    using (new LifecycleBatch())
+                        lock (LevelUpdatesFor(player).Gate)
+                        {
+                            var source = SupportedSkill(player, skillId);
+                            state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
+                            BeginBladeFlurry(player, source, skillId, state.Action, state.ChannelGeneration.Value,
+                                state.Sequence, state.To, state.VaalUse);
+                            if (player.PaidChannel is { } paidChannel)
+                                CaptureChannelHitSupport(player, paidChannel, source, ItemsOf(player));
+                            if (SupportedChannelSeconds(player, skillId) is double duration)
+                                RecordActiveSkillImmunity(player, state.Action, source.Stats, AreaTime(player), duration, effect: gem.Effect);
+                            player.LockstepChannelAimPending = false;
+                            player.LastLockstepChannelAim = null;
+                        }
             }
             await PublishVaalUse(player, state.VaalUse);
             if (state.Current() && OnslaughtOnVaalUse(player)) await SendKillOnslaught(player);
@@ -701,45 +724,46 @@ public static partial class Game
         var gem = state.Gem;
         bool bladeFlurry = IsBladeFlurry(player, gem.Effect);
         bool chargedDash = IsChargedDash(player, gem.Effect);
-        lock (LevelUpdatesFor(player).Gate)
-        {
-            state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
-            DeferPaidChannelCooldown(player, paymentGem, state.CooldownUse);
-            if (player.PaidChannel is { } paidChannel)
-                CaptureChannelHitSupport(player, paidChannel, paymentGem, ItemsOf(player));
-            if (IsDivineIre(player, gem.Effect))
-                BeginDivineIre(player, skillId, state.Sequence, paymentGem, state.ChannelGeneration.Value, state.Action, state.To);
-            if (IsStormbind(player, gem.Effect))
-                BeginStormbind(player, paymentGem, gem, state.Sequence, state.ChannelGeneration.Value, state.Action, state.To, cost);
-            string? aimedEffect = SkillsFor(player).EffectId(gem.Effect);
-            if (aimedEffect == WitherEffect)
-                WitherChannels.AddOrUpdate(player, new(skillId, state.ChannelGeneration.Value, state.To));
-            if (IsAimedPulseEffect(aimedEffect))
-                AimedPulseChannels.AddOrUpdate(player, new(skillId, state.ChannelGeneration.Value, state.To)
-                {
-                    Incinerate = IsIncinerate(aimedEffect) ? BeginIncinerate(player, paymentGem, state.Action) : null,
-                    StormBurst = IsStormBurst(aimedEffect)
-                        ? BeginStormBurst(player, skillId, state.Sequence, paymentGem, state.Action) : null,
-                });
-            if (IsFlameblast(aimedEffect))
-                BeginFlameblast(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
-            if (IsDeathWish(aimedEffect))
-                BeginDeathWish(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence);
-            if (bladeFlurry)
-                BeginBladeFlurry(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
-            if (chargedDash)
-                BeginChargedDash(player, paymentGem, skillId, state.Sequence, state.Action, state.ChannelGeneration.Value,
-                    player.Walk.Position(AreaTime(player)), state.To, AreaTime(player), state.CriticalRoll);
-            if (state.PaidMomentum is { } channelMomentum)
+        using (new LifecycleBatch())
+            lock (LevelUpdatesFor(player).Gate)
             {
-                GainMomentumOnUse(player, skillId, channelMomentum, state.Action, state.ChannelGeneration, AreaTime(player));
-                state.PaidMomentum = null;
+                state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
+                DeferPaidChannelCooldown(player, paymentGem, state.CooldownUse);
+                if (player.PaidChannel is { } paidChannel)
+                    CaptureChannelHitSupport(player, paidChannel, paymentGem, ItemsOf(player));
+                if (IsDivineIre(player, gem.Effect))
+                    BeginDivineIre(player, skillId, state.Sequence, paymentGem, state.ChannelGeneration.Value, state.Action, state.To);
+                if (IsStormbind(player, gem.Effect))
+                    BeginStormbind(player, paymentGem, gem, state.Sequence, state.ChannelGeneration.Value, state.Action, state.To, cost);
+                string? aimedEffect = SkillsFor(player).EffectId(gem.Effect);
+                if (aimedEffect == WitherEffect)
+                    WitherChannels.AddOrUpdate(player, new(skillId, state.ChannelGeneration.Value, state.To));
+                if (IsAimedPulseEffect(aimedEffect))
+                    AimedPulseChannels.AddOrUpdate(player, new(skillId, state.ChannelGeneration.Value, state.To)
+                    {
+                        Incinerate = IsIncinerate(aimedEffect) ? BeginIncinerate(player, paymentGem, state.Action) : null,
+                        StormBurst = IsStormBurst(aimedEffect)
+                            ? BeginStormBurst(player, skillId, state.Sequence, paymentGem, state.Action) : null,
+                    });
+                if (IsFlameblast(aimedEffect))
+                    BeginFlameblast(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
+                if (IsDeathWish(aimedEffect))
+                    BeginDeathWish(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence);
+                if (bladeFlurry)
+                    BeginBladeFlurry(player, paymentGem, skillId, state.Action, state.ChannelGeneration.Value, state.Sequence, state.To);
+                if (chargedDash)
+                    BeginChargedDash(player, paymentGem, skillId, state.Sequence, state.Action, state.ChannelGeneration.Value,
+                        player.Walk.Position(AreaTime(player)), state.To, AreaTime(player), state.CriticalRoll);
+                if (state.PaidMomentum is { } channelMomentum)
+                {
+                    GainMomentumOnUse(player, skillId, channelMomentum, state.Action, state.ChannelGeneration, AreaTime(player));
+                    state.PaidMomentum = null;
+                }
+                bool walkChanges = channelWalk is not null || player.ChannelMovement.Skill != 0;
+                player.ChannelMovement = channelWalk is int walkPercent ? (skillId, walkPercent) : default;
+                BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, AreaTime(player));
+                if (walkChanges) player.ApplyMovementSpeed();
             }
-            bool walkChanges = channelWalk is not null || player.ChannelMovement.Skill != 0;
-            player.ChannelMovement = channelWalk is int walkPercent ? (skillId, walkPercent) : default;
-            BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, AreaTime(player));
-            if (walkChanges) player.ApplyMovementSpeed();
-        }
         player.LastLockstepChannelAim = null;
         player.LockstepChannelAimPending = HeldLockstepAimedChannel(player);
         if (bladeFlurry || chargedDash
@@ -824,7 +848,7 @@ public static partial class Game
         if (state.PlacedAdmission is { } placed)
             return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, state.To) ?? state.From,
                 state.To, placed, state.RecoveryGeneration, state.Current, state.VaalUse,
-                state.PaidMana, context.TriggeredCurrent is not null, state.CooldownUse);
+                state.PaidMana, context.TriggeredCurrent is not null, state.CooldownUse, state.Source);
         if (gem.Name is not null)
         {
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
@@ -894,9 +918,26 @@ public static partial class Game
         if (gem.Name is not null && IsTotemSkill(player, skillId)
             && TotemVariety(player, gem.Effect, SupportedSkill(player, skillId).Stats) is { } totem)
         {
-            _ = PlaceTotem(player, skillId, gem.Effect, gem.Level, totem,
-                TotemPlacementPoint(player, skillId, state.From, state.To), state.TotemPlacementCurrent,
-                state.VaalUse?.TotemPlacements ?? state.CooldownUse?.TotemPlacements ?? TotemsPerUse(player, skillId));
+            var at = TotemPlacementPoint(player, skillId, state.From, state.To);
+            int count = state.VaalUse?.TotemPlacements ?? state.CooldownUse?.TotemPlacements ?? TotemsPerUse(player, skillId);
+            state.Cast?.Defer();
+            _ = Place();
+
+            async Task Place()
+            {
+                try
+                {
+                    var id = await PlaceTotem(player, skillId, gem.Effect, gem.Level, totem, at,
+                        state.TotemPlacementCurrent, count);
+                    state.Cast?.Finish(id is > 0);
+                }
+                catch (OperationCanceledException) { state.Cast?.Finish(false, "cancelled"); }
+                catch (Exception ex)
+                {
+                    state.Cast?.Finish(false, "error");
+                    Console.WriteLine($"[gateway] totem placement failed: {ex}");
+                }
+            }
             return true;
         }
         if (gem.Name is not null && UseWarcryInstance(player, skillId, gem.Effect)) return true;
@@ -934,8 +975,8 @@ public static partial class Game
         }
         if (state.VaalUse is not null && state.SpellCastMs is int vaalFlameCast && SkillsFor(player).EffectId(gem.Effect) == VaalFlameblastEffect)
         {
-            ScheduleVaalFlameblast(player, gem, state.To, state.Sequence, vaalFlameCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current);
-            return CompleteSupportedUse(true);
+            return CompleteSupportedUse(ScheduleVaalFlameblast(player, gem, state.To, state.Sequence,
+                vaalFlameCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current));
         }
         if (state.VaalUse is not null && state.SpellCastMs is int novaCast && SkillsFor(player).EffectId(gem.Effect) == VaalIceNovaEffect)
         {
@@ -960,8 +1001,8 @@ public static partial class Game
         }
         if (state.VaalUse is not null && state.SpellCastMs is int vaalBlightCast && SkillsFor(player).EffectId(gem.Effect) == VaalBlightEffect)
         {
-            ScheduleVaalBlight(player, gem, state.To, vaalBlightCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current);
-            return CompleteSupportedUse(true);
+            return CompleteSupportedUse(ScheduleVaalBlight(player, gem, state.To, vaalBlightCast,
+                context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current));
         }
         if (state.VaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalCycloneEffect)
             return CompleteSupportedUse(StartVaalCyclone(player, gem, state.Action, state.Sequence, state.VaalUse, state.Current));

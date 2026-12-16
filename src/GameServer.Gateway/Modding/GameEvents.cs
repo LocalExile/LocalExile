@@ -258,6 +258,26 @@ public static class GameEventOwners
 /// CommittedOutput instead requires handlers to commit gameplay synchronously and append primitive output there.</summary>
 public sealed record KillContext(Player Player, SpawnedMonster Monster, string VarietyId, (int X, int Y) At)
 {
+    public CombatSourceContext Source { get; init; } = Monster.KillingBlow.Source;
+    public int Overkill { get; init; } = Monster.KillingBlow.Overkill;
+    public int KillingDamage { get; init; } = Monster.KillingBlow.Damage;
+    public int LifeLost { get; init; } = Monster.KillingBlow.LifeLost;
+    public int ShieldLost { get; init; } = Monster.KillingBlow.ShieldLost;
+    public bool KillingHitWasDot { get; init; } = Monster.KillingBlow.Source.IsDamageOverTime;
+    public bool KillingHitWasCritical { get; init; } = Monster.KillingBlow.Critical;
+    public GameServer.Core.World.DamageType? KillingDamageType { get; init; } = Monster.KillingBlow.Type;
+    public ushort SkillId => Source.SkillId;
+    public string? EffectId => Source.EffectId;
+    public int GrantedEffectRow => Source.GrantedEffectRow;
+    public ulong ExecutionId => Source.ExecutionId;
+    public string SourceActor => Source.SourceActorOrSelf;
+
+    public MonsterKill ToMonsterKill(MonsterInfo monster) => new(Player, monster)
+    {
+        Source = Source, Overkill = Overkill, KillingDamage = KillingDamage, LifeLost = LifeLost, ShieldLost = ShieldLost,
+        KillingHitWasDot = KillingHitWasDot, KillingHitWasCritical = KillingHitWasCritical, KillingDamageType = KillingDamageType,
+    };
+
     // Attributed owned kills still dispatch league content; only owner-specific triggers filter this flag.
     public bool PlayerKill { get; init; } = true;
     public bool CreditedByGravebind { get; init; }
@@ -995,6 +1015,7 @@ public static class GameEvents
 
     public static async Task RunMonsterKilled(MonsterKill kill)
     {
+        if (!MonsterKilled.Any) return;
         foreach (var (owner, run) in MonsterKilled.Subscribers(kill.Player)) await GameEventOwners.Guard(owner, nameof(MonsterKilled), () => run(kill));
     }
 
@@ -1554,32 +1575,116 @@ public static class GameEvents
         }
     }
 
+    const int MaxCombatDispatchDepth = 32;
+    [ThreadStatic] static int _combatDispatchDepth;
+
+    static void DispatchCombat<T>(GameEvent<Action<T>> handlers, Player player, in T value, string name)
+    {
+        var snapshot = handlers.Snapshot;
+        if (snapshot.IsEmpty) return;
+        if (_combatDispatchDepth >= MaxCombatDispatchDepth)
+        {
+            Console.WriteLine($"[events] {name} exceeded max re-entrancy depth ({MaxCombatDispatchDepth}), skipped");
+            return;
+        }
+        var league = Program.LeagueFor(player);
+        _combatDispatchDepth++;
+        try
+        {
+            foreach (var subscriber in snapshot)
+            {
+                if (!subscriber.AppliesTo(league, player)) continue;
+                try { subscriber.Run(value); }
+                catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, name, ex); }
+            }
+        }
+        finally { _combatDispatchDepth--; }
+    }
+
+    public static readonly GameEvent<Action<SkillCastEvent>> SkillCastStarted = new();
+
+    public static void RunSkillCastStarted(in SkillCastEvent value)
+    {
+        if (!SkillCastStarted.Any) return;
+        DispatchCombat(SkillCastStarted, value.Player, in value, nameof(SkillCastStarted));
+    }
+
+    public static readonly GameEvent<Action<SkillCastEvent>> SkillCastCompleted = new();
+
+    public static void RunSkillCastCompleted(in SkillCastEvent value)
+    {
+        if (!SkillCastCompleted.Any) return;
+        DispatchCombat(SkillCastCompleted, value.Player, in value, nameof(SkillCastCompleted));
+    }
+
+    public static readonly GameEvent<Action<SkillCastEvent>> SkillCastCancelled = new();
+
+    public static void RunSkillCastCancelled(in SkillCastEvent value)
+    {
+        if (!SkillCastCancelled.Any) return;
+        DispatchCombat(SkillCastCancelled, value.Player, in value, nameof(SkillCastCancelled));
+    }
+
+    public static readonly GameEvent<Action<ProjectileLifecycleEvent>> ProjectileSpawned = new();
+
+    public static void RunProjectileSpawned(in ProjectileLifecycleEvent value)
+    {
+        if (!ProjectileSpawned.Any) return;
+        DispatchCombat(ProjectileSpawned, value.Player, in value, nameof(ProjectileSpawned));
+    }
+
+    public static readonly GameEvent<Action<ProjectileHitEvent>> ProjectileHit = new();
+
+    public static void RunProjectileHit(in ProjectileHitEvent value)
+    {
+        if (!ProjectileHit.Any) return;
+        DispatchCombat(ProjectileHit, value.Player, in value, nameof(ProjectileHit));
+    }
+
+    public static readonly GameEvent<Action<ProjectileLifecycleEvent>> ProjectileExpired = new();
+
+    public static void RunProjectileExpired(in ProjectileLifecycleEvent value)
+    {
+        if (!ProjectileExpired.Any) return;
+        DispatchCombat(ProjectileExpired, value.Player, in value, nameof(ProjectileExpired));
+    }
+
+    public static readonly GameEvent<Action<BuffLifecycleEvent>> BuffApplied = new();
+
+    public static void RunBuffApplied(in BuffLifecycleEvent value)
+    {
+        if (!BuffApplied.Any) return;
+        DispatchCombat(BuffApplied, value.Player, in value, nameof(BuffApplied));
+    }
+
+    public static readonly GameEvent<Action<BuffLifecycleEvent>> BuffRemoved = new();
+
+    public static void RunBuffRemoved(in BuffLifecycleEvent value)
+    {
+        if (!BuffRemoved.Any) return;
+        DispatchCombat(BuffRemoved, value.Player, in value, nameof(BuffRemoved));
+    }
+
+    public static readonly GameEvent<Action<AilmentAppliedEvent>> AilmentApplied = new();
+
+    public static void RunAilmentApplied(in AilmentAppliedEvent value)
+    {
+        if (!AilmentApplied.Any) return;
+        DispatchCombat(AilmentApplied, value.Player, in value, nameof(AilmentApplied));
+    }
+
     public static void RunMonsterHitDealt(in MonsterHitDealt hit)
     {
-        var snapshot = MonsterHitDealt.Snapshot;
-        if (snapshot.IsEmpty || (hit.Damage <= 0 && hit.LifeLost <= 0 && hit.ShieldLost <= 0)) return;
-        var league = Program.LeagueFor(hit.Player);
-        for (int i = 0; i < snapshot.Length; i++)
-        {
-            var subscriber = snapshot[i];
-            if (!subscriber.AppliesTo(league, hit.Player)) continue;
-            try { subscriber.Run(hit); }
-            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitDealt), ex); }
-        }
+        if (!MonsterHitDealt.Any) return;
+        if (hit.Damage <= 0 && hit.LifeLost <= 0 && hit.ShieldLost <= 0) return;
+        DispatchCombat(MonsterHitDealt, hit.Player, in hit, nameof(MonsterHitDealt));
     }
 
     public static void RunMonsterDamageOverTime(in MonsterDamageOverTime tick)
     {
-        var snapshot = MonsterDamageOverTime.Snapshot;
-        if (snapshot.IsEmpty || (tick.Damage <= 0 && tick.LifeLost <= 0 && tick.ShieldLost <= 0)) return;
-        var league = Program.LeagueFor(tick.Player);
-        for (int i = 0; i < snapshot.Length; i++)
-        {
-            var subscriber = snapshot[i];
-            if (!subscriber.AppliesTo(league, tick.Player)) continue;
-            try { subscriber.Run(tick); }
-            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterDamageOverTime), ex); }
-        }
+        if (!MonsterDamageOverTime.Any) return;
+        if (tick.Damage <= 0 && tick.LifeLost <= 0 && tick.ShieldLost <= 0) return;
+        DispatchCombat(MonsterDamageOverTime, tick.Player, in tick, nameof(MonsterDamageOverTime));
     }
 
     public static void RunPlayerHitMonster(Player player, uint targetId, SpawnedMonster monster, double now)
@@ -1651,9 +1756,15 @@ public static class GameEvents
         foreach (var run in StateBuilding.For(player)) run(player, state);
     }
 
+    public static void RunKillHandlers(KillContext kill)
+    {
+        if (!Kill.Any) return;
+        DispatchCombat(Kill, kill.Player, in kill, nameof(Kill));
+    }
+
     public static async Task RunKill(KillContext kill)
     {
-        foreach (var run in Kill.For(kill.Player)) run(kill);
+        RunKillHandlers(kill);
         foreach (var send in kill.Afterwards) await send();
     }
 

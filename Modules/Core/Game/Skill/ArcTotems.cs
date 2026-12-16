@@ -90,10 +90,9 @@ public static partial class Game
         double hitAndAilmentMore = 1, int repeat = 0, bool suspend = false, SpawnedMonster? brandedTarget = null,
         bool extraUnnerveOnHit = false)
     {
-        session.Runtime.Schedule(due, () =>
+        bool Current() => session.Active && current() && sacrifice.Current;
+        session.ScheduleContact(due, Current, () =>
         {
-            bool Current() => session.Active && current() && sacrifice.Current;
-            if (!Current()) return;
             double now = ProjectileWorldTime(player);
             string? effect = SkillsFor(player).EffectId(gem.Effect);
             var source = SupportedSkill(player, gem.Id);
@@ -125,7 +124,7 @@ public static partial class Game
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
-        });
+        }, critical);
     }
 
     static void ApplyLuckyArcBuff(Player player, ushort skillId, SupportedGem source,
@@ -214,6 +213,8 @@ public static partial class Game
             || Dist(initial.Walk.Position(now), origin) > targetRange) return;
 
         var skill = SupportedSkill(player, skillId);
+        using var attribution = new CombatSourceScope(ExecutionSource(player, skillId, skill.Effect,
+            totem ? SkillDelivery.Totem : mine ? SkillDelivery.Mine : SkillDelivery.Trap));
         var ownerStats = CharacterPlayerStats(player);
         var caster = TotemCasterStats(ownerStats);
         var blind = BlindHitInput.Capture(caster, skill.Stats);

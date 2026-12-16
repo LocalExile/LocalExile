@@ -231,7 +231,12 @@ public sealed class MonsterPoisons
     public static double SelfDuration(Func<uint, int> target) =>
         IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
-    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner, bool SourceIsPlayer = true);
+    readonly record struct Poison(double From, double Until, double DamagePerSecond, KillLootSupport Loot, Player? Owner, bool SourceIsPlayer = true)
+    {
+        public CombatSourceContext Origin { get; init; }
+    }
+
+    public CombatSourceContext DamageSource { get; private set; }
     readonly List<Poison> active = [];
     List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
@@ -251,6 +256,7 @@ public sealed class MonsterPoisons
         target.lifeRegenerationBlocks = lifeRegenerationBlocks;
         lifeRegenerationBlocks = null;
         target.last = last;
+        target.DamageSource = DamageSource;
         target.carry = carry;
         target.expiryRate = expiryRate;
         target.DiedPoisoned = DiedPoisoned;
@@ -322,7 +328,7 @@ public sealed class MonsterPoisons
         if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer));
+        active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer) { Origin = CombatSourceScope.Current });
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
         return true;
@@ -373,7 +379,14 @@ public sealed class MonsterPoisons
         for (int k = 1; k < cuts.Length; k++)
         {
             double mid = (cuts[k - 1] + cuts[k]) / 2;
-            double sumDps = active.Where(p => p.From <= mid && mid < p.Until).Sum(p => p.DamagePerSecond);
+            double sumDps = 0;
+            Poison? first = null;
+            foreach (var stack in active)
+            {
+                if (stack.From > mid || mid >= stack.Until) continue;
+                sumDps += stack.DamagePerSecond;
+                if (first is null || stack.From < first.Value.From) first = stack;
+            }
             double seconds = cuts[k] - cuts[k - 1];
             double segFactor = Math.Max(0, factorAt?.Invoke(mid) ?? factor);
             double mitigated = sumDps * segFactor;
@@ -381,6 +394,8 @@ public sealed class MonsterPoisons
                 mitigated = Math.Max(0, Quantities.OfDouble("poison_segment_mitigated", mitigated, SegmentMitigatedInputs,
                     [sumDps, segFactor]));
             if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
+            // Aggregate ticks follow CaptureDeath's earliest active owner, frozen at the lethal segment.
+            if (mitigated > 0 && advancedDeath is null && first is { } source) DamageSource = source.Origin;
 
             double stepDamage = mitigated * seconds;
             // Preserve the stacks at the lethal contact, even when this advance also expires them. Death callbacks
@@ -422,7 +437,7 @@ public sealed class MonsterPoisons
     }
 
     readonly record struct DeathPoison(double At, double Remaining, (double DamagePerSecond, double Until) Strongest, int Stacks,
-        DegenLootSource Loot, Player? Owner);
+        DegenLootSource Loot, Player? Owner, CombatSourceContext StrongestOrigin);
     DeathPoison? cleared, advancedDeath;
     public Player? LethalPoisonOwner => advancedDeath?.Owner;
     public DegenLootSource? DeathLoot => (cleared ?? advancedDeath)?.Loot;
@@ -443,6 +458,9 @@ public sealed class MonsterPoisons
         var death = cleared ?? CaptureDeath(now, now);
         return death is { } value ? (value.At, value.Remaining) : null;
     }
+
+    public CombatSourceContext StrongestOrigin(double now) =>
+        (cleared ?? CaptureDeath(now, now))?.StrongestOrigin ?? default;
 
     public int StacksAtDeath(double now) => cleared?.Stacks ?? Stacks(now);
 
@@ -469,7 +487,7 @@ public sealed class MonsterPoisons
                 strongest = poison;
         }
         return strongest is { } best && first is { } source
-            ? new(at, remaining, (best.DamagePerSecond, best.Until), count, new(source.From, source.Loot), source.Owner) : null;
+            ? new(at, remaining, (best.DamagePerSecond, best.Until), count, new(source.From, source.Loot), source.Owner, best.Origin) : null;
     }
 
     /// <summary>The highest damage stack still running at <paramref name="now"/>, or the one the death that cleared the

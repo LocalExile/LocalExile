@@ -21,6 +21,7 @@ public static partial class Game
         internal uint ShownSource;
         internal int ShownStacks;
         internal Player? DamagingCaster;
+        internal CombatSourceContext Origin;
         double carry;
         double at = cursor;
 
@@ -36,6 +37,7 @@ public static partial class Game
                     if (stack.Cast.Dps <= strongest) continue;
                     strongest = stack.Cast.Dps;
                     DamagingCaster = stack.Cast.Caster;
+                    if (stack.Flight.Use.Payload is ProjectileOffense shot) Origin = shot.Origin;
                 }
                 if (end > at)
                     carry += (end - at) * total * MonsterDotTakenOver(monster, DamageType.Physical, at, end, at);

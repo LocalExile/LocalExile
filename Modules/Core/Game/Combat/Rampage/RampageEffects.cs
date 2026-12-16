@@ -152,6 +152,8 @@ public static partial class Game
             player.RampageWorld.PendingRemoval.Add(id);
             await SendRampageRemoval(player, id);
         }
+        var attribution = SkillSource(player, 0, job.Tier.Skill.Row, depth: 1,
+            flags: CombatSourceFlags.Area | CombatSourceFlags.Secondary);
         foreach (var (origin, packet) in origins)
         {
             double radius = job.Step.Kind == RampageExecution.StepKind.Corpses ? RampageExecution.CorpseRadius
@@ -165,13 +167,13 @@ public static partial class Game
             foreach (var (id, target) in targets)
                 await RampageOwnedHit(player, job.Epoch, job.Actor, id, target, packet, own,
                     job.Step.Kind == RampageExecution.StepKind.Corpses ? "Rampage corpse explosion" : "Rampage nova",
-                    addedEffectiveness: addedEffectiveness);
+                    addedEffectiveness: addedEffectiveness, source: attribution);
         }
     }
 
     static async Task<bool> RampageOwnedHit(Player player,
         long epoch, uint actor, uint id, SpawnedMonster target, DamagePacket packet, RampageCatalog.SkillLevel? own, string label,
-        (int X, int Y)? weaponAt = null, int accuracy = 0, double addedEffectiveness = 1)
+        (int X, int Y)? weaponAt = null, int accuracy = 0, double addedEffectiveness = 1, CombatSourceContext source = default)
     {
         MonsterHit? hit; int damage; RampageStunToken? stun;
         using (ProjectileMutation(player))
@@ -180,6 +182,10 @@ public static partial class Game
                 || target.OwnerId is not null || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), target)) return false;
             double now = ProjectileWorldTime(player);
             bool attack = weaponAt.HasValue;
+            if (source.ExecutionId == 0)
+                source = CombatSourceContext.Create(flags: CombatSourceFlags.Attack | CombatSourceFlags.Melee,
+                    sourceActor: CombatActors.Minion, sourceTag: "rampage");
+            using var attribution = new CombatSourceScope(source);
             int hitChance = 100;
             if (attack)
             {
@@ -208,7 +214,8 @@ public static partial class Game
                 ApplyMonsterBlockedDamageLocked(player, target, blockedPct, damage, 0, now, allyAt: weaponAt, byMinion: true);
                 return false;
             }
-            hit = ApplyMonsterHitLocked(player, target, damage, rampageSource: true, playerStats: caster, allyAt: weaponAt,
+            hit = ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: true, playerStats: caster, allyAt: weaponAt,
+                cullPlayer: null, chaosDamage: 0, critical: critical,
                 cull: attack ? MinionCullLocked(player, null, weaponAt!.Value, now)
                     : Cull.Of(caster, own?.Stats, critical, spell: true));
             if (hit is null) return false;
@@ -389,9 +396,10 @@ public static partial class Game
                 && Dist(p.Value.Walk.Position(ProjectileWorldTime(player)), at) <= RampageExecution.CorpseRadius)
                 .Select(p => (p.Key, p.Value)).ToArray();
             double fire = current.Corpse.MaxLife * percent / 100.0;
+            var source = SecondaryArea(current.Corpse.KillingBlow.Source, "rampage_explosion");
             foreach (var (id, target) in targets)
                 if (await RampageOwnedHit(player, epoch, actor, id, target,
-                    DamagePacket.Of(DamageType.Fire, fire, fire), null, "Rampage kill explosion"))
+                    DamagePacket.Of(DamageType.Fire, fire, fire), null, "Rampage kill explosion", source: source))
                     pending.Enqueue((id, target));
         }
     }

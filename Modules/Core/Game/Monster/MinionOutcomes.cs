@@ -269,7 +269,7 @@ public static partial class Game
         {
             PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind, CommittedOutput = packets,
         };
-        foreach (var run in GameEvents.Kill.For(player)) run(kill);
+        GameEvents.RunKillHandlers(kill);
         foreach (var (packet, log) in packets) state.OutputQueue.Add(new(packet, log));
         if (kill.Afterwards.Count > 0)
         {

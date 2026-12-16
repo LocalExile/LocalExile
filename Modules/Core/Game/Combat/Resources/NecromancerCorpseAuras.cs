@@ -276,6 +276,7 @@ public static partial class Game
                 AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: coldTaken, owner: player.Id);
             if (chill is not null)
             {
+                ReportElementalAilment(player, m, chill);
                 InflictedLocked(player, m, AilmentType.Chill, chill.Until, countAsInflicted: true, playerStats: playerStats);
                 if (!state.Covered.Contains(m)) RecoverLifeOnNewChillLocked(player, m, chill, playerStats);
                 player.RecentEvents.Record(StatConditions.ChilledEnemy, now);
@@ -285,6 +286,7 @@ public static partial class Game
                 AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: false, owner: player.Id);
             if (shock is not null)
             {
+                ReportElementalAilment(player, m, shock);
                 InflictedLocked(player, m, AilmentType.Shock, shock.Until);
                 player.ProjectileRuntime?.GalvanicOnShock(m, now);
             }

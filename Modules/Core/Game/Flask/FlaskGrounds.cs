@@ -464,15 +464,19 @@ public static partial class Game
                 .MaxBy(g => g.ChillIncreasesColdDamageTaken) is { } chilledGround)
             {
                 groundAilmentAny = true;
-                InflictedLocked(player, monster, monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill,
+                var chill = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill,
                     (1UL << 61) | player.Id, .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10,
-                    coldTakenFromChill: chilledGround.ChillIncreasesColdDamageTaken, owner: player.Id), countAsInflicted: false);
+                    coldTakenFromChill: chilledGround.ChillIncreasesColdDamageTaken, owner: player.Id);
+                ReportElementalAilment(player, monster, chill);
+                InflictedLocked(player, monster, chill, countAsInflicted: false);
             }
             if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ShockedGround, id))
             {
                 groundAilmentAny = true;
-                InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock,
-                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: FlaskGrounds.ShockedGroundPct), countAsInflicted: false);
+                var shock = monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock,
+                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: FlaskGrounds.ShockedGroundPct);
+                ReportElementalAilment(player, monster, shock);
+                InflictedLocked(player, monster, shock, countAsInflicted: false);
             }
             if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1, profaneMalediction) is { } profane)
             {

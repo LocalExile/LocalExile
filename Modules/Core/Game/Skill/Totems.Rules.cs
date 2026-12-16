@@ -240,7 +240,7 @@ public static partial class Game
             : Quantities.OfDouble("totem_duration_factor", code, s_totemDurationFactorInputs, [increased]);
     }
 
-    static async Task PlaceTotem(Player player,
+    static async Task<uint?> PlaceTotem(Player player,
         ushort skillId, int effect, int level, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool> current, int count)
     {
         double seconds = TotemPlacementSeconds(player, skillId, effect);
@@ -271,17 +271,17 @@ public static partial class Game
         {
             int radiusPerTotem = GolemStat(source.Stats, Stat.TotemFormationRadiusOverride);
             if (await WaitUntil(placedAt))
-                await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
+                return await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
                     count: ringCount, formationRadius: radiusPerTotem > 0 ? radiusPerTotem : 8);
-            return;
+            return null;
         }
         if (count == 2)
         {
             if (await WaitUntil(placedAt))
                 // One call for both spots, so the send gate runs once and re-checks the limit for the whole use.
-                await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
+                return await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
                     count: 2, spots: TotemSpots(from, at, 2, variety.ObjectSize));
-            return;
+            return null;
         }
         bool twoStage = seconds > 0
             && (SpellTotemEffect(player, effect) || NativeProjectileTotem(player, effect)
@@ -290,8 +290,9 @@ public static partial class Game
             ? start + seconds * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject)
             : placedAt;
         if (await WaitUntil(contact))
-            await CreateTotem(player, skillId, effect, level, variety, at, Valid,
+            return await CreateTotem(player, skillId, effect, level, variety, at, Valid,
                 twoStage ? () => WaitUntil(placedAt) : null);
+        return null;
     }
 
     const int TotemPlacementSearchRadius = 20;
@@ -1299,6 +1300,8 @@ public static partial class Game
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
+        using var attribution = new CombatSourceScope(ExecutionSource(player, totem.SkillId, skill.Effect,
+            SkillDelivery.Totem, sharedCritical?.Source ?? default));
         uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect or BodyswapTriggeredEffect ? totem.MaxLife : null;
         // Sacrificed-life chaos is base damage like the spell's own base, so it must go in before the totem
         // support's less-damage scaling (and so reach ailments and poison with the same scaling).

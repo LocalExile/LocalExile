@@ -10,6 +10,7 @@ public sealed record ChannelPaymentReceipt(ushort Skill, int Effect, int Action,
 public sealed partial class Player
 {
     public ChannelPaymentReceipt? PaidChannel;
+    public (int Generation, CombatSourceContext Source) ChannelCombatSource;
     public double NonChaosDotBypassCarry;
     public double LightningGroundDotCarry;
     public double NonChaosDotTakenCarry;

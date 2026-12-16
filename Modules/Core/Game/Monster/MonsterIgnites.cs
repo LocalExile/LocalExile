@@ -73,6 +73,7 @@ public static partial class Game
                 aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat),
                 malediction: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                     || PlayerStat(player, Stat.IgnitedEnemiesHaveMalediction) != 0)) return null;
+        ReportAilment(player, id, m, "ignite", 0, ignite.DamagePerSecond, ignite.RemainingSeconds / m.RecipientDebuffRate, now);
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         m.Ignites.SetLastPhysicalConversion(PlayerStat(player, Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire));
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
@@ -406,6 +407,7 @@ public static partial class Game
                 AvoidIgnitePct(e), CannotBeIgnited(e), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
+        ReportAilment(player, id, target, "ignite", 0, igniteDps, settings.Seconds / target.RecipientDebuffRate, now);
         player.Area.ActiveIgniteMonsters.Add(id);
         player.Area.RecentlyIgnitedMonsters.Add(id);
         if (playerIgnite)
@@ -594,6 +596,8 @@ public static partial class Game
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
                 bool stageStarts = false;
+                var origin = set.DamageSource.AsDot(ReferenceEquals(set, m.Ignites) ? "ignite"
+                    : ReferenceEquals(set, m.Bleeds) ? "bleed" : set.DamageSource.SourceTag);
                 var spreadOwner = set.DamageSpreadOwner;
                 var owner = spreadOwner is null ? player : DotOwner(player, spreadOwner);
                 if (lifeDamage > 0)
@@ -613,7 +617,7 @@ public static partial class Game
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
-                ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);
+                ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now, origin);
                 hits.Add((id, m, m.Life, damage, owner is null));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }

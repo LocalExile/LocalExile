@@ -47,6 +47,7 @@ public static partial class Game
             if (!ReferenceEquals(receipt.Owner, CombatLifetime) || !ReferenceEquals(receipt.Killer, player)
                 || player.Area.Monsters.TryGetValue(corpseId, out var replacement) && !ReferenceEquals(replacement, corpse)) continue;
             var at = receipt.At;
+            using var attribution = new CombatSourceScope(SecondaryArea(corpse.KillingBlow.Source, "madness"));
             var playerStats = receipt.Player;
             int Get(uint key) => playerStats.GetValueOrDefault(key);
             var conversion = DamageStats.Conversion(playerStats, Stats, attack: null);
@@ -122,6 +123,7 @@ public static partial class Game
                     int chaosDamage = MonsterHitChaosDamage(target, mitigated, false, now, damage,
                         new HitTakenRules(0, witheredElemental, false));
                     if (ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, playerStats: playerStats,
+                        critical: critical, breakdown: mitigated,
                         cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
                         { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 }) is not { } hit) continue;
                     if (hit.StageStarts)

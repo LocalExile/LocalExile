@@ -551,7 +551,17 @@ public static partial class Game
             + Own(Stat.SkillBuffEffectPlusPct)
             + Own(Stat.SkillBuffEffect1PctPer3StatValue) / 3
             + Own(Stat.SkillBuffEffect1PctPer5StatValue) / 5) / 100d);
+        var origin = ExecutionSource(player, skillId, effect, triggered ? SkillDelivery.Trigger : SkillDelivery.Direct);
+        var cast = schedulingCast?.Defer() == true ? schedulingCast : null;
         _ = AreaFrames.Start(async () =>
+        {
+            try { await Release(); }
+            catch (OperationCanceledException) { cast?.Finish(false, "cancelled"); throw; }
+            catch { cast?.Finish(false, "error"); throw; }
+            finally { cast?.Finish(false); }
+        });
+
+        async Task Release()
         {
             // A triggered warcry has no cast windup. Ordinary casts still release on the area clock.
             if (releaseFrame is not null)
@@ -568,6 +578,7 @@ public static partial class Game
             int taunted = intimidating
                 ? ApplyIntimidatingCryLocked(player, own, CharacterPlayerStats(player), now, !suppressBuffs, skillId, radius)
                 : TauntLocked(player, here, radius, now, taunt, fromWarcry: true);
+            cast?.Finish(true);
             Console.WriteLine($"[gateway] {effectId}: taunts {taunted} monster(s) within {radius} cells for {taunt:0.##} s");
             int affectedAllies = 0;
             if (!intimidating && !suppressBuffs)
@@ -606,8 +617,8 @@ public static partial class Game
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
                 ? GeneralsCryReleased(player, skillId, here, radius, epoch)
                 : Task.CompletedTask;
-            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own));
-        });
+            await Task.WhenAll(warriors, WarcryReleased(player, here, radius, epoch, effectId, own, origin));
+        }
         return true;
     }
 

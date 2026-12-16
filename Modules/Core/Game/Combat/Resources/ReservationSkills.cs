@@ -187,6 +187,8 @@ public static partial class Game
     {
         using var statScope = new PlayerStatScope(player, fresh: true);
         var skill = SupportedSkill(player, aura.SkillId);
+        using var attribution = new CombatSourceScope(SkillSource(player, aura.SkillId, skill.Effect,
+            depth: CombatSourceScope.Current.Depth + 1));
         bool thunder = aura.EffectId == "HeraldOfThunder";
         bool tempest = aura.EffectId == "TempestShield";
         if (!skill.RequirementsMet || skill.Effect != aura.Effect

@@ -12,7 +12,22 @@ public sealed class ModCastIntegrationTests
     const string Owner = "skill-integration";
 
     [Fact]
-    public async Task Registered_skills_enter_all_three_native_cast_paths()
+    public Task Registered_skills_enter_all_three_native_cast_paths() =>
+        WithCastWorld(async () =>
+        {
+            SocketCrafts();
+            ReentrantGrantScope();
+            foreach (bool legacy in new[] { false, true })
+                foreach (string route in new[] { "ground", "monster", "placeable" })
+                    await Cast(legacy, route);
+            await Cast(false, "lockstep");
+            await Cast(false, "trigger");
+            await Cast(false, "unload");
+            await Cast(false, "release");
+            await Cast(false, "cancel");
+        });
+
+    internal static async Task WithCastWorld(Func<Task> run)
     {
         var directory = Directory.CreateTempSubdirectory();
         Action? restore = null;
@@ -38,16 +53,7 @@ public sealed class ModCastIntegrationTests
             Game.CombatLifetime = lifetime;
             Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
             TestEnvironment.OpenOwnSaves("mod-cast");
-            SocketCrafts();
-            ReentrantGrantScope();
-            foreach (bool legacy in new[] { false, true })
-                foreach (string route in new[] { "ground", "monster", "placeable" })
-                    await Cast(legacy, route);
-            await Cast(false, "lockstep");
-            await Cast(false, "trigger");
-            await Cast(false, "unload");
-            await Cast(false, "release");
-            await Cast(false, "cancel");
+            await run();
         }
         finally
         {
@@ -124,14 +130,13 @@ public sealed class ModCastIntegrationTests
         }
     }
 
-    static async Task Cast(bool legacy, string route)
+    internal static (Player, Game.ProjectileSession) CreatePlayer(CaptureWire wire, string owner, bool lockstep = false)
     {
-        using var wire = new CaptureWire();
         var player = new Player(new(1, "CastTest", 1000, 1000, 100, 100, null, []), 1, 1)
         {
             Character = { Name = Guid.NewGuid().ToString("N"), ClassRow = 1 },
-            Connection = { PlayerSent = true, LockstepClient = route == "lockstep", Session = new("test", wire.Stream, wire.ServerCiphers) },
-            LeagueModule = new(new League("cast", "Standard", false, false), new HashSet<string>(["Game", Owner])),
+            Connection = { PlayerSent = true, LockstepClient = lockstep, Session = new("test", wire.Stream, wire.ServerCiphers) },
+            LeagueModule = new(new League("cast", "Standard", false, false), new HashSet<string>(["Game", owner])),
             Instance = new(),
             Pools = new(90, 10000, 10000, 2, 0, Strength: 1000, Intelligence: 1000, Dexterity: 1000),
             PlayerLife = 10000, PlayerMana = 10000,
@@ -141,8 +146,20 @@ public sealed class ModCastIntegrationTests
         var session = new Game.ProjectileSession(player);
         player.ProjectileRuntimeState = session;
         session.AdvanceTo(0);
+        return (player, session);
+    }
+
+    static async Task Cast(bool legacy, string route)
+    {
+        using var wire = new CaptureWire();
+        var (player, session) = CreatePlayer(wire, Owner, route == "lockstep");
+        Assert.NotNull(player.Character.Name);
         bool channel = route is "release" or "cancel";
         string effect = channel ? "Wither" : "IceNova";
+        var stages = new List<(string Stage, SkillCastEvent Event)>();
+        using var start = GameEvents.SkillCastStarted.Add(Owner, e => stages.Add(("start", e)));
+        using var complete = GameEvents.SkillCastCompleted.Add(Owner, e => stages.Add(("complete", e)));
+        using var cancel = GameEvents.SkillCastCancelled.Add(Owner, e => stages.Add(("cancel", e)));
         var uses = new List<SkillExecution>();
         var staged = new TaskCompletionSource<SkillExecution>(TaskCreationOptions.RunContinuationsAsynchronously);
         var ended = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -277,6 +294,13 @@ public sealed class ModCastIntegrationTests
                 Assert.All(session.Runtime.Projectiles, p => Assert.Equal(path, p.Profile.Id));
             }
         }
+        string terminal = route is "cancel" or "unload" ? "cancel" : "complete";
+        Assert.Equal(["start", terminal], stages.Select(s => s.Stage));
+        Assert.True(stages[0].Event.Source.ExecutionId > 0);
+        Assert.Equal(stages[0].Event.Source, stages[1].Event.Source);
+        Assert.Equal(channel, stages[0].Event.IsChannel);
+        if (terminal == "cancel") Assert.NotNull(stages[1].Event.Reason);
+        if (uses.Count > 0) Assert.Equal(stages[0].Event.Source.ExecutionId, uses[0].Source.ExecutionId);
         GameEventOwners.Release(Owner, GameEventOwners.ModuleRank);
         Assert.Empty(Game.GemSkillEffects(player));
         PlayerInventories.Forget(player.Character.Name);

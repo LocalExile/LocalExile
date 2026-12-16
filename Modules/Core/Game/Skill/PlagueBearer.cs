@@ -15,6 +15,7 @@ public static partial class Game
 
     sealed class PlagueBearerState
     {
+        public CombatSourceContext Origin;
         public PlagueBearerMode Mode;
         public ushort Skill;
         public int Effect, Epoch, Radius;
@@ -138,6 +139,7 @@ public static partial class Game
         {
             if (automated ? state.Stored < state.MaxStored - 1e-6 : state.Stored <= 0) return false;
             state.Mode = PlagueBearerMode.Infecting;
+            state.Origin = ExecutionSource(player, skillId, gem.Effect, SkillDelivery.Direct).AsDot("plague_bearer");
             state.InfectionStartValue = state.Stored;
             state.InfectingArea = player.Area;
             state.Loot = KillLootSupport.Read(gem.Stats);
@@ -330,7 +332,7 @@ public static partial class Game
                         state.AuraCarry.Remove(id);
                         kills.Add((id, m));
                     }
-                    ReportMonsterDotLocked(player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
+                    ReportMonsterDotLocked(player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now, state.Origin);
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }
             }

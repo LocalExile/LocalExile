@@ -10,6 +10,9 @@ public static class SkillModHelpers
     public static bool ApplySkillDoT(SkillExecution use, uint target, DamageOverTime damage) =>
         Game.AddSkillDot(use, target, damage);
 
+    public static bool ApplySkillDamageOverTime(SkillExecution use, uint target, DamageOverTime damage) =>
+        ApplySkillDoT(use, target, damage);
+
     public static long SpawnSkillProjectile(SkillExecution use)
     {
         var player = use.Player;
@@ -19,6 +22,7 @@ public static class SkillModHelpers
         var session = Game.ProjectilesFor(player);
         var totem = use.Delivery == SkillDelivery.Totem ? player.Totems.All.FirstOrDefault(t => t.Id == use.Emitter) : null;
         if (use.Delivery == SkillDelivery.Totem && totem is null) return 0;
+        using var scope = new CombatSourceScope(use.ResolvedSource);
         var shot = Game.CaptureGemProjectile(player, session, use.SkillId, gem, use.Aim,
             use.CriticalRoll ?? Game.CaptureSkillCriticalRoll(player, use.SkillId), weaponHand: null, sequence: use.Sequence, repeat: use.Repeat,
             totem: totem, from: use.Delivery is SkillDelivery.Direct or SkillDelivery.Totem ? null : use.From,
@@ -47,7 +51,7 @@ public static partial class Game
         if (gem.Name is null) return Task.CompletedTask;
         return ExecuteAreaSkillHitAsync(new SkillCastContext
         {
-            Player = player, SkillId = use.SkillId, Gem = gem, From = use.From, To = use.Aim,
+            Player = player, SkillId = use.SkillId, Gem = gem, From = use.From, To = use.Aim, Source = use.ResolvedSource,
             TargetId = target ?? use.TargetId, Sequence = use.Sequence, Immediate = true, Repeat = use.Repeat,
             TriggeredCurrent = use.Delivery == SkillDelivery.Trigger ? () => !player.Closed && !player.LeavingArea : null,
             UseOverlay = new()
@@ -92,6 +96,8 @@ public static partial class Game
         var dots = set.Damage.GetOrCreateValue(monster);
         double now = ProjectileWorldTime(player);
         dots.SetExpiryRate(now, monster.RecipientDebuffRate);
+        var dotSource = use.ResolvedSource;
+        using var scope = new CombatSourceScope(dotSource.AsDot(dotSource.EffectId));
         if (!dots.Add(now, dps, damage.RemainingSeconds, default, player)) return false;
         lock (sets)
         {

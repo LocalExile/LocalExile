@@ -8,6 +8,8 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed record HitLanded(bool Critical, bool Spell, bool Killed, IReadOnlyDictionary<uint, int>? SkillStats) : CombatEvent
 {
+    public CombatSourceContext Source { get; init; }
+    public int Overkill { get; init; }
     /// <summary>The hitting skill's id among the character's skills; 0 for the default attack or a site that has none.</summary>
     public ushort Skill { get; init; }
     /// <summary>When the hit landed, on the clock its site works by (what a debuff it causes is timed from); null
@@ -89,9 +91,13 @@ public static partial class Game
         double hitAt = at ?? ProjectileWorldTime(player);
         bool wasFullLife = enemyWasFullLife ?? WasFullLifeAtHitLocked(m, hitAt);
         bool notChilledBefore = wasNotChilledBefore ?? (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, hitAt) <= 0);
+        var source = m.Life == 0 ? m.KillingBlow.Source : CombatSourceScope.Current;
+        if (source.ExecutionId == 0)
+            source = SkillSource(player, sourceSkill, -1, who, TriggerDepth, spell ? CombatSourceFlags.Spell : CombatSourceFlags.Attack);
         var hit = new HitLanded(critical, spell, m.Dead || m.Life == 0, skill)
         {
-            Monster = m, Who = who, Depth = TriggerDepth, Skill = sourceSkill, At = at, Damage = damage,
+            Source = source, Overkill = m.Life == 0 ? m.KillingBlow.Overkill : 0,
+            Monster = m, Who = who, Depth = source.Depth, Skill = sourceSkill, At = at, Damage = damage,
             PlayerStats = playerStats, MonsterId = monsterId, EnemyWasFullLife = wasFullLife,
             WasNotChilledBefore = notChilledBefore,
         };

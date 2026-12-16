@@ -24,6 +24,7 @@ public sealed class PlacedSkills
         // range/cleanup/rearm path sees the landing cell.
         public (int X, int Y) At { get; set; } = At;
         public DamageSnapshot? Offense { get; init; }
+        public CombatSourceContext CombatSource { get; init; } = CombatSourceScope.Current;
         public GemSourceLifetimes.SourceLifetime? Source { get; init; }
         public double EffectDurationSeconds { get; init; }
         public double DetonateAt = double.PositiveInfinity;

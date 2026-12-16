@@ -91,6 +91,7 @@ public static partial class Game
         {
             long previous = Runtime.Now, end = previous + Math.Max(1, ProjectileRuntime.Time(duration));
             var offense = use.Payload as ProjectileOffense;
+            var origin = (offense?.Origin ?? CombatSourceScope.Current).AsDot("toxic_pod");
             bool own = offense is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false };
             uint? source = own ? use.Owner.Id : null;
             bool playerOwned = own || offense is { Mirage: false } && (offense.FromTrapOrMine || offense.FromTotem);
@@ -147,11 +148,15 @@ public static partial class Game
                         CleanupDeadMonsterLocked(Player.Area, id, monster);
                         monster.LastHitBy = Player;
                         CollectVaalSoulAtDeathLocked(Player, monster);
+                        ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at, origin);
                         Enqueue(() => DotKilled(Player, id, monster));
                     }
-                    else if (!Player.Connection.LockstepClient)
-                        World(id, InstanceProtocol.LifeUpdate(id, life));
-                    ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at);
+                    else
+                    {
+                        if (!Player.Connection.LockstepClient)
+                            World(id, InstanceProtocol.LifeUpdate(id, life));
+                        ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at, origin);
+                    }
                 }
                 if (now < end) Runtime.Schedule(Math.Min(end, now + ProjectileRuntime.QuantaPerSecond / 10), Tick);
                 else
