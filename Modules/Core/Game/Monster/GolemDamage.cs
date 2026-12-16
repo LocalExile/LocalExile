@@ -445,7 +445,10 @@ public static partial class Game
         double generalTaken = effects.DamageTaken(spellHit, increasedTaken);
         int physicalIncrease = effects[Stat.PhysicalDamageTakenPlusPct];
         double physicalTaken = physicalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + physicalIncrease);
-        int elementalIncrease = effects[Stat.ElementalDamageTakenPlusPct];
+        int movingPhysical = effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving];
+        int stationaryElemental = effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
+        bool moving = (movingPhysical != 0 || stationaryElemental != 0) && m.Walk.Moving(now);
+        int elementalIncrease = effects[Stat.ElementalDamageTakenPlusPct] + (moving ? 0 : stationaryElemental);
         double elementalTaken = elementalIncrease == 0 ? generalTaken : effects.DamageTaken(spellHit, increasedTaken + elementalIncrease);
         int fireIncrease = effects[Stat.FireDamageTakenPlusPct];
         double fireFactor = fireIncrease == 0 ? elementalTaken : effects.DamageTaken(spellHit, increasedTaken + elementalIncrease + fireIncrease);
@@ -502,7 +505,7 @@ public static partial class Game
             {
                 double armour = GolemArmour(g, now);
                 double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value)
-                    + (effects.PhysicalReduction - CrushReduction(m, now)
+                    + (effects.PhysicalReduction - CrushReduction(m, now) + (moving ? movingPhysical : 0)
                         + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
                 if (actorSource && !reflectedPhysical && source.Variety is { } beast
