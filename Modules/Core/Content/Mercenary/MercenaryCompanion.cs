@@ -2582,6 +2582,12 @@ public sealed partial class MercenaryModule
         var offence = EvaluateCompanionOffence(player, m.Variety!, comp.Mercenary, comp.Computed, baseEntry, supp,
             m.BuffStats, default, target, now, useOffHand, comp.StrikeElement, comp.ShieldPool.Current > 0, m, avatar: comp.Avatar.Read(now).Active);
         var attack = offence.Attack with { SkillId = skill.Attack.SkillId };
+        int sacrificePct = m.Effects[Stat.SacrificePctLifeOnSpellSkill];
+        if (attack.Spell && sacrificePct > 0 && m.Life > 1)
+        {
+            m.Life -= (uint)Math.Min(m.Life - 1, (long)m.Life * sacrificePct / 100);
+            player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+        }
 
         Player? guardRecipient = null;
         if (skill.Effect == SteelskinAllyEffect)
