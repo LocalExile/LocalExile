@@ -529,7 +529,7 @@ public static partial class Game
         bool unaffectedByShock = effects[Stat.UnaffectedByShock] != 0
             || effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(g, now);
         double shock = unaffectedByShock ? 0 : m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
-        double increasedTaken = shock + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
+        double increasedTaken = shock + effects[Stat.DamageTakenPlusPctFromHits] + reflectedTaken + m.Ailments.ChillDamageTakenPct(now)
             + m.Ailments.FrozenDamageTakenPct(now) + HitDebuffTaken(m, spellHit, now)
             + (actorSource && !reflectedPhysical ? DamageTakenFromMonster(source, effects.Stats) : 0);
         if (g.MaximumShield > 0 && g.ShieldPool.Full) increasedTaken += effects[Stat.DamageTakenPlusPctWhileEsFull];
@@ -647,7 +647,8 @@ public static partial class Game
                 value = WardBreakEffects.RangedPhysical(value, projectileContact, key => effects[key]);
             double increase = increasedTaken + effects[PlayerDamageTaken.TypedIncreased(type)];
             bool elemental = DamageTypes.IsElemental(type);
-            if (elemental) increase += (long)effects[Stat.ElementalDamageTakenPlusPct] + (moving ? 0 : stationaryElemental);
+            if (elemental) increase += (long)effects[Stat.ElementalDamageTakenPlusPct]
+                + effects[Stat.BaseElementalDamageTakenWhenHitPlusPct] + (moving ? 0 : stationaryElemental);
             double typeTaken = effects.DamageTaken(spellHit, increase);
             if (elemental) typeTaken *= Math.Max(0, 1 + effects[Stat.ElementalDamageTakenPlusPctFinal] / 100d);
             value = (int)Math.Round(value * typeTaken * taken
