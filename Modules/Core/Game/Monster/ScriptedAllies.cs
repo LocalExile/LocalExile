@@ -100,6 +100,16 @@ public static partial class Game
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
+        if (player.Companion?.EntityId == sourceId)
+        {
+            var at = source.Walk.Position(now);
+            if (RandomRolls.Chance(source.Effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct], 100, random))
+                GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
+                    new(ChargeType.Frenzy, 1, "mercenary hit"), includeOwner: true, exceptFighter: sourceId);
+            if (hit.Life == 0 && RandomRolls.Chance(source.Effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct], 100, random))
+                GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
+                    new(ChargeType.Power, 1, "mercenary kill"), includeOwner: true, exceptFighter: sourceId);
+        }
         if (critical) onCriticalHit?.Invoke();
         if (damage > 0 && !attack.Spell && !attack.Secondary)
         {
