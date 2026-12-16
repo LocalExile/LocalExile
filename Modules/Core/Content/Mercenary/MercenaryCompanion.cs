@@ -4074,6 +4074,17 @@ public sealed partial class MercenaryModule
 
         if (hit)
         {
+            if (offence.Attack.Effect == 1005 && !target.Dead
+                && NativeMonsterSkillStats(SkillsFor(player), 1005, m.Level) is { } iceCage)
+            {
+                var session = ProjectilesFor(player);
+                double seconds = iceCage.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                double radius = Math.Max(12, SkillArea.Radius(11, iceCage.GetValueOrDefault, spell: false) * m.Effects.AreaScaleFactor);
+                var centre = target.Walk.Position(now);
+                bool Current() => session.Active && !m.Dead && player.Companion?.EntityId == comp.EntityId;
+                session.ScheduleContact(ProjectileRuntime.Time(now), Current,
+                    () => session.ReleaseFrostWallRing(comp.EntityId, centre, radius, seconds, team: 2, Current));
+            }
             if (offence.Attack.Effect == 11078 && !target.Dead)
                 QueueCompanionHolyArmamentLocked(player, comp, target, now);
             if (offence.Attack.Effect == 1339 && !target.Dead)
