@@ -60,6 +60,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RetirePactConditions();
         Rules.ClearReaveCounters();
         Rules.RemoveMonsterMarkersOnUnload();
+        Rules.RemoveSeveredPartPropsOnUnload();
         Rules.RemoveMonsterAurasOnUnload();
         Rules.RemoveSharedMonsterTrapsOnUnload();
         Rules.RemoveTowerWarningsOnUnload();

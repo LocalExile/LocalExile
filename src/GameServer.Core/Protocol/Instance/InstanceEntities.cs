@@ -1241,6 +1241,9 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// <summary>Facing in radians (Positioned +0x29c); the create blobs of the Mystic Fetishes carry 5.236, 1.047 and 3.142.</summary>
     public float Rotation { get; init; }
     public float Scale { get; init; } = 1;
+    /// <summary>Optional fixed-height pair (<see cref="BlobWriter.FixedHeight"/>) for airborne/elevated monsters;
+    /// <c>null</c> follows terrain.</summary>
+    public (int I, float F)? FixedHeight { get; init; }
 
     /// <summary>Activate the model's TriggerableBlockage hull while the actor is alive.</summary>
     public bool TerrainBlocked { get; init; }
@@ -1368,7 +1371,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // bit 15 0x8000 = Is Minion so players pass through allied minions/totems while hostiles stay blocked);
                 // blocking is the type's own unless overridden as non-blocking (flags1 0x0a).
                 case "Positioned": w.Positioned(GridX, GridY, Rotation, (ushort)(Team | (IsMinion ? 0x8000 : 0)), scale: Scale,
-                    blocking: Blocking ? null : false, blocksNoWalker: !Blocking); break;
+                    fixedHeight: FixedHeight, blocking: Blocking ? null : false, blocksNoWalker: !Blocking); break;
                 case "Stats": w.Stats(Stats).U32(0).F32(StatsTrailingFloat).U8(StatsTrailingFlag); break;
                 // base magic properties (0x142208700, Instance.MagicProperties): u16 flags (bits 0-2 rarity → +0x7c,
                 // 0 = normal; bit 3 identified → +0x78, which gates the name and the explicit list), u8 +0x7a, the mod

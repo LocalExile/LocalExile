@@ -717,6 +717,7 @@ public static partial class Game
                 double px = a.X + t * dx - p.X, py = a.Y + t * dy - p.Y;
                 return Math.Sqrt(px * px + py * py);
             }
+            bool isMeleeAreaSkill = !state.Spell && MeleeAttack(player, gem.Effect);
             IEnumerable<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> TargetsAt((int X, int Y) c) =>
                 (overlay.ContactTargets is null
                     ? (shapeUsesNearby ? player.Area.MonstersNear(c, state.Radius) : player.Area.Monsters)
@@ -725,6 +726,7 @@ public static partial class Game
                 .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
                 .Select(e => (e.Key, e.Value, e.At, Distance: flameDashSegment ? PointToSegmentDistance(e.At, state.From, c) : Dist(e.At, c)))
                 .Where(e => e.Key != overlay.ExcludeMonster && e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null
+                    && (!isMeleeAreaSkill || MonsterFlight.IsMeleeReachable(e.Value))
                     && (overlay.SingleStrikeTarget is null || e.Key == overlay.SingleStrikeTarget)
                     && (e.Distance <= reachLimit + (state.CrushingFist ? LivingCollision.Size(e.Value) : 0)
                         || overlay.ContactTargets is not null || shieldWaves is not null
@@ -787,7 +789,7 @@ public static partial class Game
                 int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 bool Eligible(uint id, SpawnedMonster monster, (int X, int Y) pos) =>
                     id != overlay.ExcludeMonster && monster.Hostile && !monster.Dead && monster.Life > 0
-                    && monster.OwnerId is null && !monster.WorldHidden
+                    && monster.OwnerId is null && !monster.WorldHidden && MonsterFlight.IsMeleeReachable(monster)
                     && SwingInReach(player, monster, state.From, pos, strikeReach)
                     && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) != true)
                     && (overlay.TargetFilter is null || overlay.TargetFilter(id, pos));
@@ -813,6 +815,7 @@ public static partial class Game
                 int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 bool EligibleStrike(uint id, SpawnedMonster m) =>
                     id != overlay.ExcludeMonster && m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null && !m.WorldHidden
+                    && MonsterFlight.IsMeleeReachable(m)
                     && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) != true);
                 (uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance) primary = default;
                 if (state.TargetId != 0 && player.Area.Monsters.TryGetValue(state.TargetId, out var targeted)

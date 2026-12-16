@@ -99,6 +99,14 @@ public static class MonsterKitHooks
 
     static readonly ImmutableDictionary<(string VarietyId, int Effect), ImmutableArray<AttackOverride>> EmptyAttackOverrides =
         ImmutableDictionary.Create<(string VarietyId, int Effect), ImmutableArray<AttackOverride>>(AttackOverrideKeyComparer.Instance);
+    /// <summary>Observer notified when a breakable monster part accumulates damage.</summary>
+    public delegate void MonsterPartDamagedObserver(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now);
+
+    /// <summary>Observer notified when a breakable monster part crosses a stagger threshold.</summary>
+    public delegate void MonsterPartStaggeredObserver(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now);
+
+    /// <summary>Observer notified when a breakable monster part breaks or severs.</summary>
+    public delegate void MonsterPartBrokenObserver(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now);
 
     static readonly Lock Gate = new();
     static ImmutableArray<EffectFilter> effectFilters = [];
@@ -112,6 +120,9 @@ public static class MonsterKitHooks
     sealed record KitHooks(ImmutableArray<KitCustomizer> Customizers,
         ImmutableDictionary<(string VarietyId, int Effect), ImmutableArray<AttackOverride>> Overrides);
     static KitHooks kitHooks = new([], EmptyAttackOverrides);
+    static ImmutableArray<MonsterPartDamagedObserver> partDamagedObservers = [];
+    static ImmutableArray<MonsterPartStaggeredObserver> partStaggeredObservers = [];
+    static ImmutableArray<MonsterPartBrokenObserver> partBrokenObservers = [];
     static int effectFilterVersion;
     static int comboProviderVersion;
 
@@ -131,6 +142,9 @@ public static class MonsterKitHooks
         var map = Volatile.Read(ref kitHooks).Overrides;
         return !map.IsEmpty && map.ContainsKey((varietyId, effect));
     }
+    public static bool HasPartDamagedObservers => !partDamagedObservers.IsEmpty;
+    public static bool HasPartStaggeredObservers => !partStaggeredObservers.IsEmpty;
+    public static bool HasPartBrokenObservers => !partBrokenObservers.IsEmpty;
 
     /// <summary>Monotonic version incremented whenever effect filters change (for cache-key invalidation).</summary>
     public static int EffectFilterVersion => Volatile.Read(ref effectFilterVersion);
@@ -260,6 +274,27 @@ public static class MonsterKitHooks
                 Volatile.Write(ref kitHooks, kitHooks with { Overrides = updated.IsEmpty ? current.Remove(key) : current.SetItem(key, updated) });
             }
         });
+    }
+
+    public static IDisposable AddPartDamagedObserver(MonsterPartDamagedObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        lock (Gate) partDamagedObservers = partDamagedObservers.Add(observer);
+        return new Token(() => { lock (Gate) partDamagedObservers = partDamagedObservers.Remove(observer); });
+    }
+
+    public static IDisposable AddPartStaggeredObserver(MonsterPartStaggeredObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        lock (Gate) partStaggeredObservers = partStaggeredObservers.Add(observer);
+        return new Token(() => { lock (Gate) partStaggeredObservers = partStaggeredObservers.Remove(observer); });
+    }
+
+    public static IDisposable AddPartBrokenObserver(MonsterPartBrokenObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        lock (Gate) partBrokenObservers = partBrokenObservers.Add(observer);
+        return new Token(() => { lock (Gate) partBrokenObservers = partBrokenObservers.Remove(observer); });
     }
 
     /// <summary>The first registered provider's kit for a restored own kit, or <c>null</c> when none answers.</summary>
@@ -672,6 +707,39 @@ public static class MonsterKitHooks
         return summon with { Groups = copy.ToImmutable() };
     }
 
+    /// <summary>Notifies registered part-damaged observers; isolates per-observer exceptions.</summary>
+    public static void NotifyPartDamaged(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
+    {
+        var list = partDamagedObservers;
+        for (int i = 0; i < list.Length; i++)
+        {
+            try { list[i](player, monsterId, monster, hit, now); }
+            catch (Exception ex) { Console.WriteLine($"[gateway] MonsterPartDamagedObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>Notifies registered part-staggered observers; isolates per-observer exceptions.</summary>
+    public static void NotifyPartStaggered(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
+    {
+        var list = partStaggeredObservers;
+        for (int i = 0; i < list.Length; i++)
+        {
+            try { list[i](player, monsterId, monster, hit, now); }
+            catch (Exception ex) { Console.WriteLine($"[gateway] MonsterPartStaggeredObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>Notifies registered part-broken observers; isolates per-observer exceptions.</summary>
+    public static void NotifyPartBroken(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
+    {
+        var list = partBrokenObservers;
+        for (int i = 0; i < list.Length; i++)
+        {
+            try { list[i](player, monsterId, monster, hit, now); }
+            catch (Exception ex) { Console.WriteLine($"[gateway] MonsterPartBrokenObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
+        }
+    }
+
     /// <summary>Clears all registered hooks when the Game module unloads.</summary>
     public static void Clear()
     {
@@ -686,6 +754,9 @@ public static class MonsterKitHooks
             ownedKitProviders = [];
             LoggedHookFailures.Clear();
             Volatile.Write(ref kitHooks, new([], EmptyAttackOverrides));
+            partDamagedObservers = [];
+            partStaggeredObservers = [];
+            partBrokenObservers = [];
             Interlocked.Increment(ref effectFilterVersion);
             Interlocked.Increment(ref comboProviderVersion);
         }

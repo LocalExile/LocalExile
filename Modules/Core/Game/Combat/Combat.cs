@@ -654,7 +654,7 @@ public static partial class Game
         if (started) duration = LockstepAttackSeconds(player, use.SkillId, use.Sequence);
         player.NextAttackAt = AttackTiming.After(begun, player.NextAttackAt, duration);
         criticalRoll = CaptureSkillCriticalRoll(player, SkillCatalog.FirstSkillId);
-        inReach = shootInPlace || SwingInReach(player, m, stop, target, weapon.Range + 2);
+        inReach = shootInPlace || ((!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(m)) && SwingInReach(player, m, stop, target, weapon.Range + 2));
         LockstepAttackOver(player, action);
         if (!inReach)
         {
@@ -1497,7 +1497,8 @@ public static partial class Game
             now = AreaTime(player);
             // A lockstep client's swing began at the start of its goal frame, tested against the monster's cell then.
             target = m.Walk.Position(started ? begun : now);
-            if (!SwingInReach(player, m, stop, target, admitReach))
+            if ((projectile is null && MeleeAttack(player, gem.Effect) && !MonsterFlight.IsMeleeReachable(m))
+                || !SwingInReach(player, m, stop, target, admitReach))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x} out of reach: {Dist(stop, target):0.0} > {admitReach:0.#}");
                 LockstepAttackOver(player, action);
@@ -4729,6 +4730,8 @@ public static partial class Game
         }
         if (!dot && m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life, dot: dot);
+        if (!dot && m.Parts is { } monsterParts && damage > 0)
+            ProcessMonsterPartHitLocked(player, m, monsterParts, damage, m.Walk.Position(hitNow), allyAt ?? player.Walk.Position(hitNow), hitNow);
         if (!dot) CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: allyAt is null, hitStats);
         if (!dot && m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))
         {

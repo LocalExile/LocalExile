@@ -459,6 +459,7 @@ public static partial class Game
             takenRules = new(ensnaredTaken, 0, ignorePhysical);
         }
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
+        if (melee && !MonsterFlight.IsMeleeReachable(t)) return null;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);

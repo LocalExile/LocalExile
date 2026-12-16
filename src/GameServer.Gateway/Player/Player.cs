@@ -507,6 +507,21 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Asleep;
     /// <summary>Kept in the instance but absent from client views during a scripted disappearance.</summary>
     public bool WorldHidden;
+    /// <summary>Current native <c>.act</c> stance byte (0 = default/ground, 1+ = alternate locomotion/hover/enrage stance).</summary>
+    public byte ActorStance { get; set; }
+    /// <summary>Whether the monster is currently in an airborne/hovering combat phase.</summary>
+    public bool IsAirborne { get; set; }
+    /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
+    /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
+    public bool MeleeUntargetable { get; set; }
+    /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).</summary>
+    public float? FixedElevationZ { get; set; }
+    /// <summary>Optional custom stance action/animation key (e.g. <c>"Hover"</c>, <c>"Run"</c>) for encounter/mod drivers.</summary>
+    public string? CustomStanceActionKey { get; set; }
+    /// <summary>Optional current facing in radians used for directional multi-part hit attribution.</summary>
+    public float FacingRadians { get; set; }
+    /// <summary>Optional per-part hitbox/break state attached by encounter scripts or mods (<c>null</c> for ordinary monsters).</summary>
+    public MonsterPartState? Parts { get; set; }
     /// <summary>The action it takes now. A boss with a kit of its own swaps this for the chosen skill of that kit each
     /// AI pass (BossKits.Choose); everything downstream — the walk-up, the swing's clip, its hit — reads this one.</summary>
     public MonsterAttack? Attack { get; set; }
