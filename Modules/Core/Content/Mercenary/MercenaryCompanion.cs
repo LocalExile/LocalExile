@@ -2907,7 +2907,11 @@ public sealed partial class MercenaryModule
                 LeapSlamDisplaceOccupants(player, landAt, radius, now, pending.From, LivingCollision.Size(m));
             if (!attack.Damage.IsZero)
             {
-                ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
+                var impact = attack with { Use = null };
+                if (pending.TravelLanding is not null && SkillsFor(player).EffectId(effect) == "BodyswapMercenary")
+                    ApplyCompanionAreaDamageLocked(player, comp, effect, impact, pending.From, radius, now, pending.UseOffHand,
+                        sequence: pending.Sequence);
+                ApplyCompanionAreaDamageLocked(player, comp, effect, impact, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence);
             }
             return false;
