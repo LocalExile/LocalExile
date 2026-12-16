@@ -994,20 +994,14 @@ public sealed partial class MercenaryModule
                     };
                 }
             }
-            damage = damage.Convert(conversion);
-
-            // 4. Additive Increased Damage bucket + Multiplicative More Multipliers per damage type
-            bool spiritualAid = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0;
-            int commonInc = Get(Stat.DamagePlusPct) + (spiritualAid ? Get(Stat.MinionDamagePlusPct) : 0)
-                + (companion is null || MonsterChargesOf(companion).Frenzy == 0 ? Get(Stat.DamageWhileNoFrenzyChargesPlusPct) : 0);
-            int spellInc = Get(Stat.SpellDamagePlusPct);
-            if (isSpell)
+            // 4. Resolve each conversion path before merging equal destination types.
+            // The shared hit resolver owns generic, attack/spell, aura and damage-type modifiers.
+            bool attackHit = isAttack && !baseAttack.Secondary;
+            long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
+            if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
+                extraInc += Get(Stat.DamageWhileNoFrenzyChargesPlusPct);
+            if (attackHit)
             {
-                commonInc += spellInc;
-            }
-            else
-            {
-                int baseAttackIncrease = Get(Stat.AttackDamagePlusPct);
                 int perArmour = Get(ArmourAttackDamage.Per450Armour), perEvasion = Get(ArmourAttackDamage.Per450Evasion);
                 if (perArmour != 0 || perEvasion != 0)
                 {
@@ -1016,21 +1010,14 @@ public sealed partial class MercenaryModule
                         !(hasEnergyShield ?? (computed.MaxEnergyShield > 0)))), 0, int.MaxValue);
                     int evasion = defences.Evasion(Monsters.BaseEvasion(merc.Level) ?? 0,
                         defences[Stat.CombinedArmourAndEvasionRatingPlusPct]);
-                    baseAttackIncrease = ArmourAttackDamage.Total(baseAttackIncrease, armour, perArmour, evasion, perEvasion);
+                    extraInc += ArmourAttackDamage.Total(0, armour, perArmour, evasion, perEvasion);
                 }
-                commonInc += baseAttackIncrease;
-                int spellToAttackPct = Get(Stat.ActiveSkillAdditiveSpellDamageModifiersApplyToAttackDamageAtPctValue);
-                if (spellToAttackPct > 0 && spellInc != 0)
-                    commonInc += (int)Math.Round(spellInc * spellToAttackPct / 100.0);
-                if (isMelee)
-                    commonInc += Get(Stat.MeleeDamagePlusPct)
-                        + (companion is null || companion.Life == companion.MaxLife ? Get(Stat.MeleeDamagePlusPctWhenOnFullLife) : 0);
-                if (isBow) commonInc += Get(Stat.BowDamagePlusPct);
-                if (isWand) commonInc += Get(Stat.WandDamagePlusPct);
+                if (isMelee && (companion is null || companion.Life == companion.MaxLife))
+                    extraInc += Get(Stat.MeleeDamagePlusPctWhenOnFullLife);
+                if (isWand) extraInc += Get(Stat.WandDamagePlusPct);
             }
-            if (isProjectile) commonInc += Get(Stat.ProjectileDamagePlusPct);
-            if (isArea) commonInc += Get(Stat.AreaDamagePlusPct);
-            if (isTrapOrMine) commonInc += Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
+            if (isTrapOrMine)
+                extraInc += (long)Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
 
             // Common More multipliers (Luminary + skill/support *_final)
             double commonMore = 1.0;
@@ -1047,13 +1034,10 @@ public sealed partial class MercenaryModule
             bool rebuiltFromWeapon = isShieldAttack || (isAttack && hand is not null && !hand.LocalDamage.IsZero);
             if (rebuiltFromWeapon || isSpell)
                 commonMore = MulMore(commonMore, SkillOrSupp(Stat.ActiveSkillDamagePlusPctFinal));
-            if (isAttack)
+            if (attackHit)
                 commonMore = MulMore(commonMore, Get(Stat.ActiveSkillAttackDamagePlusPctFinal));
-            else
-            {
+            else if (isSpell && !baseAttack.Secondary)
                 commonMore = MulMore(commonMore, Get(Stat.ActiveSkillSpellDamagePlusPctFinal));
-                commonMore = MulMore(commonMore, Get(Stat.SpellDamageAuraSpellDamagePlusPctFinal)); // Zealotry
-            }
             if (isProjectile)
             {
                 commonMore = MulMore(commonMore, Get(Stat.ActiveSkillProjectileDamagePlusPctFinal));
@@ -1072,91 +1056,48 @@ public sealed partial class MercenaryModule
             if (target is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
                 commonMore = MulMore(commonMore, Get(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal));
 
-            bool noEle = Get(Stat.DealNoElementalDamage) != 0;
-            bool noChaos = Get(Stat.BaseDealNoChaosDamage) != 0;
-            bool chaosOnly = Get(Stat.DealNoNonChaosDamage) != 0;
-
             int perAilment = Get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
-            int elementalTargetIncreased = target is null || perAilment == 0 ? 0
+            int vsAilments = target is null || perAilment == 0 ? 0
                 : ActorScale.Saturate((long)perAilment * TargetStateSnapshot.From(target, now).ElementalAilmentCount);
-            var finalDamage = DamagePacket.Empty;
-            foreach (var (type, range) in damage.Components)
+            int blindFire = Get(Stat.FireDamagePlusPctToBlindedEnemies);
+            var extra = new HitIncreases
             {
-                if (range.Max <= 0) continue;
-                if (noEle && DamageTypes.IsElemental(type)) continue;
-                if (type == DamageType.Chaos ? noChaos : chaosOnly) continue;
+                Elemental = ActorScale.Saturate((long)vsAilments + (attackHit ? Get(Stat.WeaponElementalDamagePlusPct) : 0)),
+                Fire = target is not null && blindFire != 0 && Blinded(player, target.ObjectId, now) ? blindFire : 0,
+                Physical = !attackHit ? 0 : isWand ? Get(Stat.PhysicalWandDamagePlusPct)
+                    : !isMelee ? 0 : ActorScale.Saturate((long)(weapons.IsDualWielding ? Get(Stat.PhysicalDamageWhileDualWieldingPlusPct) : 0)
+                        + (hand is null ? 0 : Get(hand.IsTwoHand ? Stat.TwoHandedMeleePhysicalDamagePlusPct : Stat.OneHandedMeleePhysicalDamagePlusPct))),
+            };
 
-                int typeInc = DamageTypes.IsElemental(type)
-                    ? ActorScale.Saturate((long)commonInc + elementalTargetIncreased) : commonInc;
-                double typeMore = commonMore;
-                switch (type)
+            double SkillMore(DamageTypeHistory history)
+            {
+                double more = commonMore;
+                if ((history & DamageTypeHistory.Physical) != 0)
                 {
-                    case DamageType.Physical:
-                        typeInc += Get(Stat.PhysicalDamagePlusPct);
-                        if (isMelee)
-                        {
-                            typeInc += Get(Stat.MeleePhysicalDamagePlusPct);
-                            if (hand is { IsTwoHand: true }) typeInc += Get(Stat.TwoHandedMeleePhysicalDamagePlusPct);
-                            else if (hand is not null) typeInc += Get(Stat.OneHandedMeleePhysicalDamagePlusPct);
-                            if (weapons.IsDualWielding) typeInc += Get(Stat.PhysicalDamageWhileDualWieldingPlusPct);
-                            typeMore = MulMore(typeMore, Get(Stat.SupportMeleePhysicalDamagePlusPctFinal));
-                        }
-                        if (isBow) typeInc += Get(Stat.PhysicalBowDamagePlusPct);
-                        if (isWand) typeInc += Get(Stat.PhysicalWandDamagePlusPct);
-                        typeMore = MulMore(typeMore, Get(Stat.SupportBrutalityPhysicalDamagePlusPctFinal));
-                        typeMore = MulMore(typeMore, Get(Stat.ActiveSkillPhysicalDamagePlusPctFinal));
-                        break;
-                    case DamageType.Fire:
-                        typeInc += Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
-                            + (isAttack ? Get(Stat.WeaponElementalDamagePlusPct) : 0);
-                        if (target is not null && Get(Stat.FireDamagePlusPctToBlindedEnemies) is int blindFire and not 0
-                            && Blinded(player, target.ObjectId, now)) typeInc += blindFire;
-                        typeMore = MulMore(typeMore, Get(Stat.SupportGemElementalDamagePlusPctFinal));
-                        typeMore = MulMore(typeMore, Get(Stat.ActiveSkillElementalDamagePlusPctFinal));
-                        typeMore = MulMore(typeMore, Get(Stat.ActiveSkillFireDamagePlusPctFinal));
-                        if (isAttack)
-                        {
-                            typeMore = MulMore(typeMore, Get(Stat.SupportAttackSkillsElementalDamagePlusPctFinal));
-                            typeMore = MulMore(typeMore, Get(Stat.SupportWeaponElementalDamagePlusPctFinal));
-                        }
-                        break;
-                    case DamageType.Cold:
-                        typeInc += Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
-                            + (isAttack ? Get(Stat.WeaponElementalDamagePlusPct) : 0);
-                        typeMore = MulMore(typeMore, Get(Stat.SupportGemElementalDamagePlusPctFinal));
-                        typeMore = MulMore(typeMore, Get(Stat.ActiveSkillElementalDamagePlusPctFinal));
-                        typeMore = MulMore(typeMore, Get(Stat.ActiveSkillColdDamagePlusPctFinal));
-                        if (isAttack)
-                        {
-                            typeMore = MulMore(typeMore, Get(Stat.SupportAttackSkillsElementalDamagePlusPctFinal));
-                            typeMore = MulMore(typeMore, Get(Stat.SupportWeaponElementalDamagePlusPctFinal));
-                        }
-                        break;
-                    case DamageType.Lightning:
-                        typeInc += Get(Stat.LightningDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
-                            + (isAttack ? Get(Stat.WeaponElementalDamagePlusPct) : 0);
-                        typeMore = MulMore(typeMore, Get(Stat.SupportGemElementalDamagePlusPctFinal));
-                        typeMore = MulMore(typeMore, Get(Stat.ActiveSkillElementalDamagePlusPctFinal));
-                        typeMore = MulMore(typeMore, Get(Stat.ActiveSkillLightningDamagePlusPctFinal));
-                        if (isSpell) typeMore = MulMore(typeMore, Get(Stat.WrathAuraSpellLightningDamagePlusPctFinal));
-                        if (isAttack)
-                        {
-                            typeMore = MulMore(typeMore, Get(Stat.SupportAttackSkillsElementalDamagePlusPctFinal));
-                            typeMore = MulMore(typeMore, Get(Stat.SupportWeaponElementalDamagePlusPctFinal));
-                        }
-                        break;
-                    case DamageType.Chaos:
-                        typeInc += Get(Stat.ChaosDamagePlusPct);
-                        typeMore = MulMore(typeMore, Get(Stat.ActiveSkillChaosDamagePlusPctFinal));
-                        break;
+                    if (isMelee && attackHit) more = MulMore(more, Get(Stat.SupportMeleePhysicalDamagePlusPctFinal));
+                    more = MulMore(more, Get(Stat.SupportBrutalityPhysicalDamagePlusPctFinal));
+                    more = MulMore(more, Get(Stat.ActiveSkillPhysicalDamagePlusPctFinal));
                 }
-
-                double factor = Math.Max(0.0, 1.0 + typeInc / 100.0) * typeMore;
-                double lo = Math.Max(1.0, Math.Round(range.Min * factor));
-                double hi = Math.Max(lo, Math.Round(range.Max * factor));
-                finalDamage = finalDamage.Add(type, new DamageRange(lo, hi));
+                if ((history & DamageTypeHistory.Elemental) != 0)
+                {
+                    more = MulMore(more, Get(Stat.SupportGemElementalDamagePlusPctFinal));
+                    more = MulMore(more, Get(Stat.ActiveSkillElementalDamagePlusPctFinal));
+                    if (attackHit)
+                    {
+                        more = MulMore(more, Get(Stat.SupportAttackSkillsElementalDamagePlusPctFinal));
+                        more = MulMore(more, Get(Stat.SupportWeaponElementalDamagePlusPctFinal));
+                    }
+                }
+                if ((history & DamageTypeHistory.Fire) != 0) more = MulMore(more, Get(Stat.ActiveSkillFireDamagePlusPctFinal));
+                if ((history & DamageTypeHistory.Cold) != 0) more = MulMore(more, Get(Stat.ActiveSkillColdDamagePlusPctFinal));
+                if ((history & DamageTypeHistory.Lightning) != 0) more = MulMore(more, Get(Stat.ActiveSkillLightningDamagePlusPctFinal));
+                if ((history & DamageTypeHistory.Chaos) != 0) more = MulMore(more, Get(Stat.ActiveSkillChaosDamagePlusPctFinal));
+                return more;
             }
-            damage = finalDamage;
+
+            damage = PlayerHitDamage.Resolve(damage, AddedStat, conversion, isSpell, isMelee, isArea, isProjectile,
+                secondary: baseAttack.Secondary, wieldingWand: isWand, additionalIncreased: extraInc,
+                wieldingBow: isBow, additional: extra, typedMore: SkillMore).Round();
         }
 
         // 5. Attack / Cast / Trap / Warcry Speed Scaling
