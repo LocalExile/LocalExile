@@ -246,10 +246,9 @@ static partial class Game
         int chainRadius = Math.Max(1, (int)Math.Round(radius * (100.0 + source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)) / 100.0));
         int count = Math.Max(1, source.Stats.GetValueOrDefault(Stat.StaticStrikeNumberOfBeamTargets)
             + source.Stats.GetValueOrDefault(Stat.StaticStrikeAdditionalNumberOfBeamTargets));
-        int chains = FinalChainCount(source.Stats.GetValueOrDefault(Stat.NumberOfChains),
-            source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal));
-        var targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now);
-        if (targets.Count == 0) return Task.CompletedTask;
+        int baseChains = ActorScale.Saturate((long)source.Stats.GetValueOrDefault(Stat.NumberOfChains)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.NumberOfChains));
+        int chains = FinalChainCount(baseChains, source.Stats.GetValueOrDefault(Stat.SupportChainCountPlusPctFinal));
         double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.StaticStrikeBeamDamagePlusPctFinal) / 100.0);
         var sphere = attack is null ? session.ReadyHydrosphere() : null;
         var targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now,
