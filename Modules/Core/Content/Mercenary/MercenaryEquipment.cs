@@ -850,6 +850,8 @@ public static class MercenaryEquipment
 
         int baseEs = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield);
         int incEs = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct);
+        if (stats.GetValueOrDefault(Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue) != 0)
+            stats[Stat.SpellDamagePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.SpellDamagePlusPct) + incEs * 30L / 100);
         int globalDefences = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.GlobalDefencesPlusPct)
             + stats.GetValueOrDefault(Stat.CombinedGlobalDefencesPlusPct));
         bool faithguard = stats.GetValueOrDefault(Stat.EnergyShieldAdditiveModifiersInsteadApplyToWard) != 0;
