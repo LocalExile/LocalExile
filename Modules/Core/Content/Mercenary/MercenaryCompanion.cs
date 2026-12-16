@@ -276,6 +276,8 @@ public sealed partial class MercenaryModule
         var items = invRow is byte r ? ItemsOf(player).Items(r) : [];
         var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
         var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent, merc.Skills);
+        uint initialEs = computed.Mods.Effects[Stat.StartAtZeroEnergyShield] != 0
+            || computed.Mods.Effects[Stat.NoEnergyShieldRecovery] != 0 ? 0 : computed.MaxEnergyShield;
         var builtKit = BuildCompanionKit(player, allied, merc, computed);
         var actorSkills = BuildCompanionActorSkills(player, allied, merc, builtKit.ScaledKit);
         uint id;
@@ -303,7 +305,7 @@ public sealed partial class MercenaryModule
                 ownedSkills: actorSkills,
                 ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
                 ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
-                ownedEnergyShield: computed.MaxEnergyShield,
+                ownedEnergyShield: initialEs,
                 shape: m => m with
                 {
                     Name = displayName,
@@ -338,11 +340,11 @@ public sealed partial class MercenaryModule
             BlasphemyAuras = builtKit.BlasphemyAuras,
             LastSentSkillIds = [.. actorSkills.Select(s => s.Id)],
             LastTick = AreaTime(player),
-            LastSentEs = computed.MaxEnergyShield,
+            LastSentEs = initialEs,
         };
         foreach (var (eff, row) in builtKit.EffectToSkillRow) runtime.EffectToSkillRow[eff] = row;
         foreach (var (eff, supp) in builtKit.SupportStatsByEffect) runtime.SupportStatsByEffect[eff] = supp;
-        runtime.ShieldPool.SetMaximum(computed.MaxEnergyShield, refill: true);
+        runtime.ShieldPool.SetMaximum(computed.MaxEnergyShield, refill: initialEs != 0);
         runtime.Avatar.Reconcile(null, 0, computed.AvatarHosts, runtime.LastTick);
 
         if (resume is not null)
@@ -3715,7 +3717,8 @@ public sealed partial class MercenaryModule
         }
 
         int webShieldGain = m.Effects[Stat.EnergyShieldGainWhenYouHitEnemyAffectedBySpidersWeb];
-        bool restoreWebShield = webShieldGain > 0 && target.SpiderWebs.Count(now) > 0;
+        bool restoreWebShield = webShieldGain > 0 && target.SpiderWebs.Count(now) > 0
+            && m.Effects[Stat.NoEnergyShieldRecovery] == 0;
         const uint rareHitCharge = Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct;
         int powerChargeOnRareHit = m.Effects[rareHitCharge];
         if (offence.Attack.Effect is int attackEffect
