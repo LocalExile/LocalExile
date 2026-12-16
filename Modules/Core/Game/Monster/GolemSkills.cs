@@ -1224,6 +1224,8 @@ public static partial class Game
                     penetration, secondary ? LeechSources.From(LeechStat, false, secondary: true) : recovery)
                 {
                     TargetContext = secondary ? targetContext with { Spell = false, Melee = false, Secondary = true } : targetContext,
+                    AreaSkill = iceCone || secondary || catalog.IsArea(effect),
+                    ElementalSkill = IsElementalSkill(player, effect),
                     CheckTarget = checkTarget,
                     CheckContact = checkContact,
                     AilmentsAtContact = !atContact && (checkTarget || checkContact)

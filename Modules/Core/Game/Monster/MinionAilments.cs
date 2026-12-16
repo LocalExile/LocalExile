@@ -12,6 +12,8 @@ public static partial class Game
         public GolemState.Ability? AgainstPierced { get; init; }
         public GolemState.Ability? AgainstBlinded { get; init; }
         public TargetStateContext TargetContext { get; init; }
+        public bool AreaSkill { get; init; }
+        public bool ElementalSkill { get; init; }
         public bool CheckTarget { get; init; }
         public bool CheckContact { get; init; }
         public Func<TargetStateEffects, AllyContact, MinionHitProfile>? AilmentsAtContact { get; init; }

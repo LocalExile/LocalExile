@@ -1531,7 +1531,8 @@ public static partial class Game
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
-            fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage, weaponLocal);
+            fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage, weaponLocal,
+            a.Stats, critical, chilled, a.Radius > 0 || profile is { AreaSkill: true }, profile is { ElementalSkill: true });
         var random = AreaRng(player);
         if (!blocked && projectile && MonsterAvoidsProjectile(target, random)) return false;
         if (!blocked && !a.Attack.Spell && !a.Attack.Secondary)
@@ -1990,12 +1991,31 @@ public static partial class Game
         GolemRollHit(damage, effects, spell, random, fullLife: false, tripleDamage: false);
 
     static DamagePacket GolemRollHit(DamagePacket damage, MonsterModEffects effects, bool spell, Random random,
-        bool fullLife, bool tripleDamage, int extraDoubleDamage = 0, IReadOnlyDictionary<uint, int>? weaponLocal = null)
+        bool fullLife, bool tripleDamage, int extraDoubleDamage = 0, IReadOnlyDictionary<uint, int>? weaponLocal = null,
+        IReadOnlyDictionary<uint, int>? skill = null, bool critical = false, bool chilled = false, bool area = false,
+        bool elementalSkill = false)
     {
-        var modifiers = HitRollModifiers.From(name => effects[name]).ForSkill(name => name == Stat.ChanceToDealDoubleDamagePct
-            ? extraDoubleDamage + (fullLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0) : 0, spell).ForWeapon(weaponLocal);
+        // Bleeding and High-Impact Mine are already included in extraDoubleDamage at contact.
+        int Skill(uint key)
+        {
+            int value = skill?.GetValueOrDefault(key) ?? 0;
+            return key switch
+            {
+                Stat.ChanceToDealDoubleDamagePct => ActorScale.Saturate((long)value + extraDoubleDamage
+                    + (fullLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0)
+                    + (chilled && weaponLocal?.GetValueOrDefault(Stat.LocalDoubleDamageToChilledEnemies) > 0 ? 100 : 0)),
+                Stat.AlwaysDealDoubleDamage or Stat.ChanceToDealDoubleDamagePctPer10Intelligence =>
+                    ActorScale.Saturate((long)value + effects[key]),
+                _ => value,
+            };
+        }
+        var modifiers = HitRollModifiers.From(name => effects[name])
+            .ForSkill(Skill, spell, intelligence: effects[Stat.Intelligence], elementalSkill: elementalSkill, area: area)
+            .ForWeapon(weaponLocal).ForCriticalStrike(critical, effects.Stats, skill);
         if (tripleDamage) modifiers = modifiers with { TripleDamageChance = 100 };
-        return modifiers.RollOutgoingHit(damage, random);
+        var rolled = modifiers.RollBeforeCritical(damage, random, 0, out var luck);
+        rolled = modifiers.CompleteCriticalMultiplier(rolled, random, critical, 0, luck);
+        return HitRollModifiers.ApplyStrikeDamage(rolled, critical, effects.Stats);
     }
 
     static double GolemBlockCriticalMultiplier(Player player, GolemState.Golem golem, double now)
