@@ -420,7 +420,21 @@ public static partial class Game
         foreach (var totem in player.Totems.Living(now))
         {
             bool hasVitality = TotemVitality.TryGetValue(totem, out var vitality);
-            if (!hasPassiveRegen && !hasRegenOrShieldAuras && !hasVitality) continue;
+            if (totem.IncomingPoisons is { Poisoned: true } poisons)
+            {
+                var variety = Monsters.Find(totem.VarietyId);
+                int resistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, DamageType.Chaos) ?? 0;
+                double factor = .2 * (1 - DamageModel.Capped(resistance, DamageModel.DefaultMaxResistance) / 100d);
+                uint damage = (uint)poisons.Advance(now, factor, totem.Life);
+                totem.Life -= Math.Min(totem.Life, damage);
+                if (totem.Life == 0)
+                {
+                    totem.DiedAt = now;
+                    damagedTotemDied = true;
+                    continue;
+                }
+            }
+            if (burningGrounds.Length == 0 && !hasPassiveRegen && !hasRegenOrShieldAuras && !hasVitality) continue;
             var (maxShield, esRechargeRate, auraLifeRegen) = hasRegenOrShieldAuras
                 ? TotemRegenAndShieldAuras(player, snapshot, totem.At, now) : default;
             if (!hasPassiveRegen && !hasVitality && auraLifeRegen <= 0 && maxShield == 0)

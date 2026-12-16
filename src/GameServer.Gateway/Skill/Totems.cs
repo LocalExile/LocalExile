@@ -93,6 +93,7 @@ public sealed class TotemState
         public double? TauntAt;
         public double StunnedUntil;
         public int CastInterruption;
+        public MonsterPoisons? IncomingPoisons;
         public bool DecoyActionInterrupted;
         /// <summary>A Decoy Totem's chasers: the cell each was last sent to and where it stood then, and the cells an
         /// order never moved a chaser toward (walled in by other bodies), which no chaser is given again.</summary>

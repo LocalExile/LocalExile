@@ -589,6 +589,8 @@ public static partial class Game
         }
         uint before = totem.Life;
         totem.Life = (uint)Math.Max(0, before - lifeDamage);
+        if (attacker.Hostile && totem.Life > 0)
+            PoisonTotemOnHit(totem, attacker, attack, rolled, critical, clock, random);
         if (totem.Life > 0 && attacker.Hostile && !defences.ElementalAilmentImmune)
             totem.Ailments.ChillFromHit(resisted.Scale(.2 * channelFactor), critical, totem.MaxLife, clock,
                 key => MonsterHitAilmentStat(attacker.Effects, key), _ => 0, area: 1, coldTakenFromChill: false);
@@ -613,7 +615,28 @@ public static partial class Game
         return true;
     }
 
-    static void StunDecoyTotemLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
+    static void PoisonTotemOnHit(TotemState.Totem totem, SpawnedMonster attacker, MonsterAttack attack,
+        DamagePacket rolled, bool critical, double now, Random random)
+    {
+        var effects = attacker.Effects;
+        int chance = Math.Max(attack.PoisonChance, effects[Stat.GlobalPoisonOnHit] != 0 ? 100
+            : effects[Stat.BaseChanceToPoisonOnHitPct]);
+        if (!attack.Spell && !attack.Secondary)
+            chance = Math.Max(chance, effects[Stat.BaseAttacksPoison] != 0 ? 100 : effects[Stat.ChanceToPoisonOnHitWithAttacksPct]);
+        if (chance <= 0) return;
+        double basis = effects[Stat.AllDamageCanPoison] != 0 ? rolled.AverageTotal
+            : rolled[DamageType.Physical].Average + rolled[DamageType.Chaos].Average;
+        if (critical) basis /= MonsterCriticalDamageFactor(effects, 0);
+        double dps = basis * .30
+            * Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100d)
+            * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100d);
+        if (dps <= 0) return;
+        double seconds = (attack.PoisonSeconds > 0 ? attack.PoisonSeconds : Ailments.PoisonDurationSeconds)
+            * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100d);
+        var settings = new MonsterPoisons.Settings(chance, dps, dps, dps * 1.5, dps * 1.5, seconds);
+        (totem.IncomingPoisons ??= new()).TryApply(settings, critical, now, 0, false, random);
+    }
+
     static void StunTotemLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
         MonsterAttack attack, long damage, DamagePacket resisted, bool hadEnergyShield, double now, Random random)
     {
