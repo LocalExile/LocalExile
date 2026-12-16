@@ -127,10 +127,34 @@ public static partial class Game
             }
         }
         var baseHit = FriendlyHitAgainst(source, attack, target, now);
-        int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
-        var rolledBase = lightningExtraRolls != 0
-            ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(baseHit, random)
-            : baseHit.Roll(random);
+        HitRollModifiers rolls = default;
+        HitRollModifiers.PreCriticalLightningRoll lightningLuck = default;
+        long criticalDouble = 0;
+        DamagePacket rolledBase;
+        if (hitEffects is not null)
+        {
+            // Support stats are already in this contact's snapshot. Only pass skill-only
+            // values to ForSkill. MonsterModHit owns Enfeeble and Debilitate, and the
+            // companion's corpse aura is applied below.
+            int SkillOnly(uint key) => key is Stat.ChanceToDealDoubleDamagePctPer10Intelligence
+                or Stat.AlwaysDealDoubleDamage ? effects[key] : 0;
+            int skill = attack.Effect ?? -1;
+            rolls = (HitRollModifiers.From(key => effects[key]) with { EnfeebleDamageMorePct = 0, DebilitateDamagePct = 0 })
+                .ForSkill(SkillOnly, attack.Spell, intelligence: effects[Stat.Intelligence],
+                    elementalSkill: IsElementalSkill(player, skill), effectId: SkillsFor(player).EffectId(skill),
+                    area: attack.AreaRadius > 0 || skill >= 0 && SkillsFor(player).IsArea(skill))
+                .ForWeapon(weaponLocal).Against(target, now);
+            rolls = WithAilmentDoubleDamage(rolls, sourceId, target, now, effects.Stats);
+            criticalDouble = HitRollModifiers.CriticalDoubleDamageOf(effects.Stats, null);
+            rolledBase = rolls.RollBeforeCritical(baseHit, random, criticalDouble, out lightningLuck);
+        }
+        else
+        {
+            int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
+            rolledBase = lightningExtraRolls != 0
+                ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(baseHit, random)
+                : baseHit.Roll(random);
+        }
         var rolled = MonsterModHitAgainstTarget(source, rolledBase, target.Life, target.MaxLife, random, out bool critical,
             () => effects[Stat.NoCriticalStrikeMultiplier] != 0
                 || effects[Stat.CriticalStrikeMultiplierIs100] != 0
@@ -141,7 +165,13 @@ public static partial class Game
             extraCriticalMultiplier: extraMultiplier == 0 ? null : () => extraMultiplier,
             baseCritPermyriad: crit, increasedCriticalAgainstTarget: increasedCrit, damageSuppressed: MonsterDamageSuppressed(source, now),
             forceCritical: forceCritical, hitEffects: effects, criticalMore: moreCrit);
-        rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
+        if (hitEffects is not null)
+        {
+            rolled = rolls.CompleteCriticalMultiplier(rolled, random, critical, criticalDouble, lightningLuck);
+            rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, effects.Stats);
+        }
+        else
+            rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(effects));
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
         hitCode = HitCode(mitigated);
