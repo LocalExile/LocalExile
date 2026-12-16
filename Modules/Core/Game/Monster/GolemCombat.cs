@@ -1933,6 +1933,17 @@ public static partial class Game
         var caster = ProjectileSession.Vector(g.Monster.Walk.Position(now));
         var from = releaseFrom is { } origin ? ProjectileSession.Vector(origin) : caster;
         var to = nova ? from + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
+        if (!nova && releaseFrom is null && GolemStat(a.Stats, Stat.ProjectileUsesContactPosition) != 0
+            && a.Attack.Release is { Point: { } point } release)
+        {
+            var toward = (to - from).Unit;
+            double facing = release.FacesAway ? -1 : 1;
+            double forward = Math.Min(point.ForwardCells * facing, (to - from).Length / 2);
+            var offset = toward * forward
+                - new ProjectileVector(toward.Y, -toward.X) * (point.X * facing / WorldUnits.PerCell);
+            from += offset;
+            if (GolemStat(a.Stats, Stat.MaintainProjectileDirectionWhenUsingContactPosition) != 0) to += offset;
+        }
         double distance = Math.Max(1, (to - from).Length);
         var owner = session.ActorKey(g.Id, g.Monster);
         var mods = g.Monster.Mods.Effects;
