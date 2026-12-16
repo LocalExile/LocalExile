@@ -80,7 +80,9 @@ Corruption are gone since 3.27: Vaal Orbs corrupt imprisoned monsters instead.)
   [the evidence](../docs/re/annulment-coe.md).
   The four Eldritch Ichors and Embers add tiered Eater/Exarch implicits and have CoE base/tier checks. The Orb of
   Conflict and the Eldritch orbs read the dominant side from the implicit tiers; no separate state is stored.
-  Memory Strands on Originator-map drops use estimated odds (`OriginatorStrandDrops`); Petals do not raise them yet.
+  Memory Strands on Originator-map drops use estimated odds (`OriginatorStrandDrops`), raised by the Rose Petals
+  of kills (`OriginatorPetals`, estimated amounts); petal clusters and petal-consuming Memory Altar lines are not
+  implemented.
   See [the Ichor evidence](../docs/re/eldritch-ichor-coe.md)
   and [the Ember evidence](../docs/re/eldritch-ember-coe.md).
   Saved variable defence bases, local mods and quality now feed the pools.
