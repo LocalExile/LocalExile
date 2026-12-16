@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
@@ -22,35 +23,46 @@ public static class ClientTables
     /// <summary>data/client.db, or <c>Game_CLIENT_DB</c> (read once: a process reads one database).</summary>
     public static string DefaultPath { get; } = Environment.GetEnvironmentVariable("Game_CLIENT_DB") ?? Path.Combine("data", "client.db");
 
-    /// <summary>Identity for derived immutable caches: this flow's override, otherwise the loaded database.</summary>
-    public static object CacheKey => (object?)Override.Value ?? (object?)Current() ?? DefaultPath;
-
-    /// <summary>Whether client.db (or the tables a test gave <see cref="Use"/>) has the table.</summary>
-    public static bool Has(string table)
+    sealed class Overlay(IReadOnlyDictionary<string, ClientTable> tables, object? identity)
     {
-        if (Override.Value is { } tables) return tables.ContainsKey(table);
-        return Current()?.Names.Contains(table) == true;
+        public readonly FrozenDictionary<string, ClientTable> Tables = tables.ToFrozenDictionary(StringComparer.Ordinal);
+        public readonly object? Identity = identity;
     }
 
-    /// <summary>The table's rows, loaded once and kept.</summary>
-    public static ClientTable Table(string table)
-    {
-        if (Override.Value is { } tables)
-            return tables.TryGetValue(table, out var given) ? given
-                : throw new FileNotFoundException($"the test gave no client table {table}", table);
-        if (Current() is not { } store || !store.Names.Contains(table))
-            throw new FileNotFoundException($"the client table {table} is not in {DefaultPath} (the servers build it from sql/ at startup)", table);
-        return store.Get(table);
-    }
+    static volatile Overlay? overlay;
 
-    /// <summary>The table, or null when client.db does not have it.</summary>
-    public static ClientTable? TableOrNull(string table) => Has(table) ? Table(table) : null;
+    /// <summary>Publish a complete set at once. Every publication has a fresh cache key, even for the same identity.</summary>
+    public static void ApplyOverlay(IReadOnlyDictionary<string, ClientTable> overlays, object? overlayIdentity = null) =>
+        overlay = new Overlay(overlays, overlayIdentity);
 
-    /// <summary>The table, or no rows when client.db does not have it.</summary>
+    public static void ClearOverlay() => overlay = null;
+
+    public static object? OverlayIdentity => Override.Value is null ? overlay?.Identity : null;
+
+    /// <summary>Derived caches follow the current flow's override, overlay generation or stock database.</summary>
+    public static object CacheKey => (object?)Override.Value ?? (object?)overlay ?? (object?)Current() ?? DefaultPath;
+
+    public static bool Has(string table) => Override.Value is { } tables ? tables.ContainsKey(table)
+        : overlay?.Tables.ContainsKey(table) == true || Current()?.Names.Contains(table) == true;
+
+    public static ClientTable Table(string table) => TableOrNull(table) ?? throw new FileNotFoundException(
+        Override.Value is not null ? $"the test gave no client table {table}"
+        : $"the client table {table} is not in {DefaultPath} (the servers build it from sql/ at startup)", table);
+
+    /// <summary>Read the overlay once so a concurrent swap cannot split a presence check from the lookup.</summary>
+    public static ClientTable? TableOrNull(string table) => Override.Value is { } tables ? tables.GetValueOrDefault(table)
+        : overlay?.Tables.GetValueOrDefault(table) ?? StockTableOrNull(table);
+
+    /// <summary>The original rows for building a replacement overlay without layering it over a previous one.</summary>
+    public static ClientTable? StockTableOrNull(string table) => Override.Value is { } tables ? tables.GetValueOrDefault(table)
+        : Current() is { } db && db.Names.Contains(table) ? db.Get(table) : null;
+
     public static ClientTable TableOrEmpty(string table) => TableOrNull(table) ?? ClientTable.FromRows(table, []);
 
-    /// <summary>The names of every table client.db has (empty without it).</summary>
-    public static IReadOnlyCollection<string> Names => Current()?.Names ?? (IReadOnlyCollection<string>)[];
+    public static IReadOnlyCollection<string> Names => Override.Value is { } tables ? tables.Keys
+        : overlay is { } active ? [.. StockNames.Union(active.Tables.Keys, StringComparer.Ordinal)] : StockNames;
+
+    static IReadOnlyCollection<string> StockNames => Current()?.Names ?? (IReadOnlyCollection<string>)[];
 
     /// <summary>What <see cref="LoadAll"/> did.</summary>
     public sealed record LoadResult(int Tables, long Rows, int Strings, TimeSpan Elapsed);

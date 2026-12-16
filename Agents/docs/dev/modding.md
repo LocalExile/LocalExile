@@ -100,12 +100,12 @@ Mods/Binaries/<id>/
   Each row contributes its index, `Id`, `HASH16`, lower-case source area id and overrides sorted by lower-case
   column name. Display names and unrelated mod content do not count.
 - When the server has mod areas, `LeceHandshake` replies with its own digest in `ServerHandshake.expectedAreaRowsDigest`.
-  Mods still receive the handshake through the usual ruleset handlers. With no mod areas, the Gateway leaves it to them.
+  Mods still receive the handshake through the usual ruleset handlers. Without mod areas or a merged cache, only mods reply.
   `ChangeArea` refuses travel to a mod area if the last handshake omitted the digest or sent a different one.
   The map device checks before spending a portal so a refused guest cannot close the owner's map.
   Each area change opens a new connection. Until its handshake arrives, the player gets a retry message.
   Only a single `NMOD` frame on the host ruleset counts. Chat fallback and chunked `NMCK` messages cannot confirm
-  the rows. A character saved in a mod area can still log back in there before the first handshake.
+  the rows. On area-only servers a saved character can still log in there before the first handshake.
 - Not copied: `area_topology_nodes` and `area_transition_connection_status` (nothing reads them yet), and no game area
   gets an exit to the new one: it is reached by `/goto` or a mod's own portal.
 - A file in `files/` takes the pack's place, and a new path (a mod's own `.arm`, `.tgr`, ...) is read as well; the
@@ -307,7 +307,7 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `ChatRoutes.Use(id, host, port)` | global, trade and whisper chat go through this [chat server](../protocol/10-chat-and-commands.md) instead of the local one |
 | `ExchangeRateStore.Use(id, options)` | the [Currency Exchange](../protocol/29-currency-exchange.md) trades by these options |
 | `ExchangeRateStore.Publish(json)` | any time: new rates for the Currency Exchange, which the Gateway saves |
-| `VoiceLines.Play(player, npcId, lineId)` | any time: an NPC speaks an `NPCTextAudio` line (S→C 0x1c7: text and voice), a stock one or one a client mod adds with LocalExile-ClientExtender `voiceLines` (its row is read from `Client/Mods/.merged-cache/content-row-map.json`, so it is right only for clients with the same client mods as the server's client folder); false when the NPC or line is unknown |
+| `VoiceLines.Play(player, npcId, lineId)` | any time: an NPC speaks an `NPCTextAudio` line (S→C 0x1c7: text and voice), a stock one or one a client mod adds with LocalExile-ClientExtender `voiceLines` (resolved from the startup verified merged-content snapshot when active, or `Client/Mods/.merged-cache/content-row-map.json` when no snapshot was loaded); false when the NPC or line is unknown |
 | `SkillCatalog.RegisterMonsterClips(id, variety, key, clips)` | the clips `SkillCatalog` times one animation key by (a clip a client mod appended to a stock rig); latest wins |
 | `GameData.AddFxAliases` / `AddFxPerAttribute` / `AddFxItemLocal` / `AddFxAuraEffects` / `AddFxSkillStats` / `AddFxTableOverlay` | registers league-scoped fx supporting table rows under `owner` (`ownHandle: true` attaches to `GameEventOwners.Own`, invalidating cached rule tables cleanly on dispose or reload); data-only mods can also declare `"fx_aliases"`, `"fx_per_attribute"`, `"fx_item_local"`, `"fx_aura_effects"`, and `"fx_skill_stats"` arrays (plus `"fx_quantities"`, `"rules"`, `"disable_rules"`, `"reads_as"`, `"effect_skills"`, `"effect_buffs"`) in `fx_rules.json` or `fx_rules/*.json` |
 | `GameEventOwners.Own(id, disposable)` | anything else the owner wants released when it unloads |
@@ -318,9 +318,26 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
 | `ModFxData.LoadJson` / `EffectRules.Register` / `RuleActions` (`Game`) | data-only `fx_rules.json` overlays (supporting `"always"` sources with optional `"key"`), custom rule kinds, and live rule actions (`summon`, `projectile` via `DamageAttackerLocked` and counter `rule_projectiles`, mercenary-safe `item` mutations, `area` modifiers, and `item_self`/`item_target`/`area` `stats` & `grant` layers) | league-scoped overlays and area/item/projectile rule state clean up on retire, leave, and mod unload |
 
+### Merged client tables
+
+Gateway reads the LECE cache under `Client.Folder/Mods/.merged-cache` at startup. A dedicated server can use
+`Client.MergedCache` or `Game_MERGED_CACHE` to point at a copy. The schema is `data/schema/schema.min.json`.
+Gateway verifies the declared table hashes and row counts before installing the complete snapshot in memory.
+An explicit `modifiedRows` list keeps local SQL fixes on all other stock rows. Without that list, a legacy table
+replaces every row and Gateway logs the replacement. The snapshot lasts until restart.
+
+For gameplay tables, the client sends its single host handshake immediately after encryption starts, before
+monster preloads and the area header. Each connection has 15 seconds to match either `gameplayContentDigest`
+or the full `contentRowMapDigest`. A gameplay match permits different cosmetic packs. Mod area travel still checks
+`areaRowsDigest` separately. The startup summary lists mods, row changes and digests. A missing or stale cache
+on the client requires a new merge with the server's gameplay mods. A gameplay cache without either digest
+cannot start Gateway.
+
 A client mod (LocalExile-ClientExtender) can append rows to the client's tables. Its merge writes them to
 `Client/Mods/.merged-cache/` with `content-row-map.json`, which says where each one went: `ContentRowMap.Load()` reads
-it (null without the file) and `Find(table, key)` gives the row index and hashes for a patch entry's `key`. A new
+it (null without the file) and `Find(table, key)` gives the row index and hashes for a patch entry's `key`.
+`RequireUInt32Row` keeps wide skill-level indices intact. `TryGetUInt16Row` and `RequireUInt16Row` check narrower
+packet fields. Buff rows load from the merged table, including their recovery fields and default visuals. A new
 monster is a `MonsterVarieties` row the server must know too: register a `MonsterCatalog.Variety` with that `Row` and
 `Hash16` through `MonsterCatalog.RegisterOverlay(id, variety)` (released when the mod unloads). A re-skin copies its
 stock variety (`stock with { Row = …, Id = …, Name = …, Hash16 = …, TimingFrom = stock.Id }`): `TimingFrom` makes the

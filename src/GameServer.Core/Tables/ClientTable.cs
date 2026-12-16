@@ -299,38 +299,90 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
     /// (long/int, double/float, string, bool, null, or an array of numbers or strings for a list column).</summary>
     public static ClientTable FromRows(string name, IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
     {
-        var names = rows.SelectMany(r => r.Keys).Distinct().ToList();
-        var columns = new Column[names.Count];
-        var pool = new StringPool();
-        for (int k = 0; k < names.Count; k++)
+        var names = rows.SelectMany(r => r.Keys).Distinct().ToArray();
+        return Build(name, names, rows.Count, (i, key) => rows[i].GetValueOrDefault(key), exported: false);
+    }
+
+    /// <summary>Build the same column store as client_sql.py and Read, one column at a time. The position is _row.
+    /// Preserve SQL fixes on untouched rows, including raw JSON lists that have no typed array accessor.</summary>
+    public static ClientTable FromMergedRows(string name, IEnumerable<string> columns, int count,
+        Func<int, string, object?> decoded, ClientTable? stock, IReadOnlySet<int>? modified)
+    {
+        IReadOnlyDictionary<int, IReadOnlySet<string>>? map = modified is null ? null
+            : modified.ToDictionary(r => r, _ => (IReadOnlySet<string>)EmptyColumnSet);
+        return FromMergedRows(name, columns, count, decoded, stock, map);
+    }
+
+    static readonly HashSet<string> EmptyColumnSet = new(StringComparer.Ordinal);
+
+    /// <summary>Column-granular merge: when <paramref name="modifiedColumns"/> is non-null, stock SQL fixes are kept
+    /// on untouched rows and on untouched columns of modified rows (an empty set for a row replaces the whole row).</summary>
+    public static ClientTable FromMergedRows(string name, IEnumerable<string> columns, int count,
+        Func<int, string, object?> decoded, ClientTable? stock, IReadOnlyDictionary<int, IReadOnlySet<string>>? modifiedColumns)
+    {
+        var fields = columns.ToHashSet(StringComparer.Ordinal);
+        bool TakeDecoded(int i, string key)
         {
-            object? sample = rows.Select(r => r.GetValueOrDefault(names[k])).FirstOrDefault(v => v is not null);
-            Kind kind = sample switch
+            if (stock is null || i >= stock.Count) return true;
+            if (!fields.Contains(key)) return false;
+            if (modifiedColumns is null) return true;
+            if (!modifiedColumns.TryGetValue(i, out var cols)) return false;
+            return cols.Count == 0 || cols.Contains(key);
+        }
+        object? Value(int i, string key)
+        {
+            if (TakeDecoded(i, key))
+                return fields.Contains(key) ? decoded(i, key) : null;
+            if (!stock!.HasColumn(key)) return decoded(i, key);
+            if (stock.Get(key) is { ItemKind: Items.Json } c && c.Texts![i] is { } raw)
+                return JsonSerializer.Deserialize<JsonElement>(raw);
+            return stock[i].Get(key);
+        }
+        return Build(name, [.. columns.Union(stock?.Columns ?? [])], count, Value, exported: true);
+    }
+
+    static ClientTable Build(string name, string[] names, int count, Func<int, string, object?> read, bool exported)
+    {
+        var columns = new Column[names.Length];
+        var pool = new StringPool();
+        var values = new object?[count];
+        for (int k = 0; k < names.Length; k++)
+        {
+            Kind? inferred = null;
+            for (int i = 0; i < count; i++)
             {
-                bool => Kind.Boolean,
-                double or float or decimal => Kind.Real,
-                string => Kind.Text,
-                IEnumerable => Kind.List,
-                _ => Kind.Integer,
-            };
-            var column = columns[k] = new Column(names[k], kind, rows.Count);
-            var list = kind == Kind.List ? new ListBuilder(rows.Count) : null;
-            for (int i = 0; i < rows.Count; i++)
-            {
-                object? v = rows[i].GetValueOrDefault(names[k]);
-                if (v is null) { column.Nulls[i] = true; list?.Add(i, default, pool); continue; }
-                switch (kind)
+                object? value = values[i] = read(i, names[k]);
+                if (value is null || (!exported && inferred.HasValue)) continue;
+                // The extractor writes integral doubles as JSON integers. A fractional value promotes the column.
+                Kind kind = value switch
                 {
-                    case Kind.Boolean: column.SetInteger(i, (bool)v ? 1 : 0); break;
+                    bool => Kind.Boolean,
+                    double d when exported && d == Math.Truncate(d) && Math.Abs(d) < 9e15 => Kind.Integer,
+                    double or float or decimal => Kind.Real,
+                    string => Kind.Text,
+                    IEnumerable or JsonElement => Kind.List,
+                    _ => Kind.Integer,
+                };
+                if (inferred is null || kind == Kind.Real) inferred = kind;
+            }
+            var column = columns[k] = new Column(names[k], inferred ?? (exported ? Kind.List : Kind.Integer), count);
+            var list = column.Kind == Kind.List ? new ListBuilder(count) : null;
+            for (int i = 0; i < count; i++)
+            {
+                object? v = values[i];
+                if (v is null) { column.Nulls[i] = true; list?.Add(i, default, pool); continue; }
+                switch (column.Kind)
+                {
+                    case Kind.Boolean: column.SetInteger(i, (v is bool b ? b : Convert.ToInt64(v) != 0) ? 1 : 0); break;
                     case Kind.Integer: column.SetInteger(i, Convert.ToInt64(v)); break;
                     case Kind.Real: column.Reals![i] = Convert.ToDouble(v); break;
-                    case Kind.Text: column.Texts![i] = (string)v; break;
+                    case Kind.Text: column.Texts![i] = pool.Intern((string)v); break;
                     default: list!.Add(i, JsonSerializer.SerializeToUtf8Bytes(v), pool); break;
                 }
             }
             list?.Finish(column);
         }
-        return new ClientTable(name, rows.Count, columns);
+        return new ClientTable(name, count, columns);
     }
 }
 
