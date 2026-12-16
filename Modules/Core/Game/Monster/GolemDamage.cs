@@ -504,8 +504,8 @@ public static partial class Game
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
-                * SigilEnemyDamageFactor(player, source, now)
-                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
+                * SigilEnemyDamageFactor(player, source, now));
+        if (!reflectedPhysical) rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         if (!reflectedPhysical)
         {
             int fire = source.Ignites.ActivePhysicalConversion(now);

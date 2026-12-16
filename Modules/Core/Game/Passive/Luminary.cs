@@ -768,6 +768,7 @@ public static partial class Game
             baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
+        rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         double suppressionFactor = 1;
         bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
