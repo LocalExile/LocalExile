@@ -355,7 +355,7 @@ public static partial class Game
         double walkSpeed = GolemWalkSpeed(g, now, actionRate);
         m.Walk.SetSpeed(walkSpeed, now);
         var here = m.Walk.Position(now); var owner = player.Walk.Position(now);
-        var (aggressive, defensive) = MinionStance(g.Own, g.Player, g.Definition.IsGolem, now - g.BlockedAt is >= 0 and <= 4);
+        var (aggressive, defensive) = MinionStance(g.Own, g.Player, g.Definition.IsGolem, MinionBlockRecent(g.BlockedAt, now));
         bool follows = !player.Summons.Definitions.TryGetValue(g.Id, out var summon) || summon.Follows;
         follows |= defensive && summon?.Family != "Clone";
         bool whispers = HearsWhispers(g, now);
@@ -1955,7 +1955,7 @@ public static partial class Game
         var penetration = profile?.Penetration ?? default;
         if (against.FirePenetration != 0)
             penetration = penetration with { Fire = ActorScale.Saturate((long)penetration.Fire + against.FirePenetration) };
-        if (now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
+        if (MinionBlockRecent(g.BlockedAt, now))
             penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
         penetration = MinionCursedEnemyPenetration(penetration, target, now,
             GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));

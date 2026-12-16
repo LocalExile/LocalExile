@@ -174,6 +174,9 @@ public static partial class Game
     static readonly string[] RandomWhenHitHexes = [.. CurseCatalog.All
         .Where(pair => !pair.Value.Mark && pair.Value.Family is null).Select(pair => pair.Key)];
 
+    static bool MinionBlockRecent(double at, double now) =>
+        now >= at && now < at + RecentEvents.WindowSeconds && now - at < RecentEvents.WindowSeconds;
+
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
         effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
 
@@ -198,7 +201,7 @@ public static partial class Game
         int spellCap = Cap(effects[Stat.BaseMaximumSpellBlockPct]);
         var weapons = golem.Weapon is not null || golem.Equipment.Count > 0 ? MinionWeaponProfile(player, golem) : default;
         var block = EquipmentBlockChances(effects.Stats, weapons);
-        bool recent = now - golem.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds;
+        bool recent = MinionBlockRecent(golem.BlockedAt, now);
         double factor = Math.Max(0, 1 + effects[Stat.BlockChancePlusPct] / 100d)
             * Math.Max(0, 1 + effects[Stat.BlockChancePlusPctFinal] / 100d)
             * (effects[Stat.KeystoneGlancingBlows] != 0 ? 2 : 1);
@@ -216,7 +219,7 @@ public static partial class Game
                     + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
                         ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
             if (GolemBlocks.TryGetValue(golem, out var history)
-                && now - (forSpell ? history.Attack : history.Spell) <= RecentEvents.WindowSeconds)
+                && MinionBlockRecent(forSpell ? history.Attack : history.Spell, now))
                 chance += effects[forSpell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
             int per200 = effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently];
             if (!forSpell && per200 != 0 && GolemFireHits.TryGetValue(golem, out var fireHits))
@@ -366,7 +369,7 @@ public static partial class Game
             || effects[Stat.BlockPctDamageTakenFromElemental] > 0;
         uint shieldBeforeBlock = g.Shield;
         long blockLuck = PlayerHitMitigation.BlockLuck(effects.Stats.GetValueOrDefault, attack.Spell,
-            now - g.BlockedAt is >= 0 and < RecentEvents.WindowSeconds);
+            MinionBlockRecent(g.BlockedAt, now));
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now, projectileContact, source),
                 blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
@@ -612,7 +615,7 @@ public static partial class Game
                     physicalPreventedByArmour = Math.Max(0, value * (reduction - Math.Min(.9, flatReduction)));
                 value = (int)Math.Round(value * (1 - reduction));
             }
-            else if (value > 0 && MinionArmourShare(effects, type, now - g.BlockedAt is >= 0 and < RecentEvents.WindowSeconds) is > 0 and var share)
+            else if (value > 0 && MinionArmourShare(effects, type, MinionBlockRecent(g.BlockedAt, now)) is > 0 and var share)
             {
                 double armour = ArmourForHit() * share / 100;
                 if (type == DamageType.Chaos)
@@ -1106,7 +1109,7 @@ public static partial class Game
         return Math.Max(0L, (long)GolemStat(minion.Player, Stat.MinionPhysicalDamageReductionRating)
             + (minion.Definition.IsGolem ? GolemStat(minion.Player, Stat.GolemPhysicalDamageReductionRating) : 0)
             + effects[Stat.BasePhysicalDamageReductionRating]
-            + (now - minion.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds ? effects[Stat.XArmourIfYouHaveBlockedRecently] : 0)
+            + (MinionBlockRecent(minion.BlockedAt, now) ? effects[Stat.XArmourIfYouHaveBlockedRecently] : 0)
             + (moving ? 0 : effects[Stat.ArmourWhileStationary]))
             * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct] + (double)fireOvercap
                 + MinionArmourAndEvasionIncrease(key => effects[key])
