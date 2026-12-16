@@ -127,11 +127,10 @@ public static partial class Game
                 return;
             }
             int maxActive = 1 + Math.Max(0, Get("can_apply_additional_tincture"));
-            if (effects.ActiveCount >= maxActive)
-            {
-                Console.WriteLine($"[gateway] {remote} <= 0x0070 tincture {slot} ({type.Name}): refused, already at maximum active tinctures ({maxActive})");
-                return;
-            }
+            foreach (var replaced in effects.ActiveSnapshot().OrderBy(a => a.ActivatedAt).ThenBy(a => a.Slot)
+                .Take(Math.Max(0, effects.ActiveCount - maxActive + 1)))
+                DeactivateTinctureLocked(player, replaced.ItemId, now, playerStats, "replaced by another tincture",
+                    bar.FirstOrDefault(i => i.Id == replaced.ItemId), allowLinger: true);
 
             if (player.EntryProtection.End(now, player.Walk.Position(now), action: true) is ushort graceBuff)
                 state.Packets.Add(new(InstanceEntities.RemoveBuff(player.Id, graceBuff),
