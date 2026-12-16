@@ -997,6 +997,16 @@ public sealed partial class MercenaryModule
                 if (entityId == 0 || !player.Area.Monsters.TryGetValue(entityId, out var monster) || monster.Dead) return;
 
                 // Update monster's server-side mods, MaxLife, MaxES, Kit, Actor.Skills, and ActiveCompanion unique count
+                if (activeComp is not null && monster.Variety is { MovementSpeed: > 0 } movingVariety)
+                {
+                    double before = monster.Mods.Effects.MovementSpeed(movingVariety.MovementSpeed);
+                    double after = computed.Mods.Effects.MovementSpeed(movingVariety.MovementSpeed);
+                    if (before > 0 && before != after)
+                    {
+                        monster.Walk.SetSpeed(monster.Walk.Speed * after / before, AreaTime(player));
+                        if (monster.Ailments.WalkFactor <= 0) monster.WalkSpeedAtZeroFactor *= after / before;
+                    }
+                }
                 monster.Mods = computed.Mods;
                 RefreshMonsterChargeStatsLocked(player.Area, entityId, monster, AreaTime(player));
                 monster.MaxLife = computed.MaxLife;
