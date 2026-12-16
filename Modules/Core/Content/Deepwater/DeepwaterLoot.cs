@@ -614,7 +614,7 @@ internal static class DeepwaterLoot
         lock (run.Gate)
         {
             due = [.. run.Things.Where(t => t.Kind == Kind.Node && !t.Done
-                && Near((t.X, t.Y), (lantern.X, lantern.Y), DeepwaterConstants.BaseLanternRadius + 1))];
+                && DeepwaterRun.InFullLanternRadius((t.X, t.Y), lantern))];
             if (due.Count == 0) return;
             foreach (var t in due) t.Done = true;
             run.Flared.Add(lantern.Id);
