@@ -41,9 +41,7 @@ public static partial class Game
         if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
 
         int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
-        if (DamageStats.Prohibited(DamageType.Chaos, Get)
-            || Get(Stat.DealNoChaosDamageOverTime) != 0 || Get(Stat.DealNoDamageOverTime) != 0
-            || Get(Stat.BaseDealNoDamageOverTime) != 0
+        if (DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)
             || spell && Get(Stat.SpellSkillsDealNoDamage) != 0
             || contact.Actor == DecayActor.Player && (Get(Stat.DealNoDamageYourself) != 0 || Get(Stat.KeystoneAncestralBond) != 0))
             return;
