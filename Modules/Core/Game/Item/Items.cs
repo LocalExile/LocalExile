@@ -2183,9 +2183,15 @@ public static partial class Game
                 return Result(ok, stashInvId, leftId);
             }
             if (stashType.Id == Regret)
-                return Result(await UseOrbOfRegretFromStash(player, stash, stashTab, stashItem, stashType), stashInvId, use.ItemId);
+            {
+                var (ok, leftId) = await UseOrbOfRegretFromStash(player, stash, stashTab, stashItem, stashType);
+                return Result(ok, stashInvId, leftId);
+            }
             if (stashType.Id == CurrencyEffects.OrbOfUnmaking)
-                return Result(await UseOrbOfUnmakingFromStash(player, stash, stashTab, stashItem, stashType), stashInvId, use.ItemId);
+            {
+                var (ok, leftId) = await UseOrbOfUnmakingFromStash(player, stash, stashTab, stashItem, stashType);
+                return Result(ok, stashInvId, leftId);
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= use item {use}: {stashType.Name} from stash tab {stashTab} is not handled: {hex}");
             return Refuse(stashInvId);
         }
@@ -2228,7 +2234,10 @@ public static partial class Game
         if (type.Name == SkillBook)
             return Result(await UseSkillBook(player, items, r, item, type), rowInvId, use.ItemId);
         if (type.Id == CurrencyEffects.OrbOfUnmaking)
-            return Result(await UseOrbOfUnmaking(player, items, r, item, type), rowInvId, use.ItemId);
+        {
+            var (ok, leftId) = await UseOrbOfUnmaking(player, items, r, item, type);
+            return Result(ok, rowInvId, leftId);
+        }
         if (IsStackedOpen(type))
         {
             var (ok, leftId) = await UseStackedDecks(player, items, r, item, type, use.Flag);
@@ -2248,7 +2257,7 @@ public static partial class Game
             if (held == ushort.MaxValue) return (Points: held, Taken: (PlayerInventories.Consumption?)null);
             // An Orb of Regret gives one refund point; a Book of Regrets two (ClientStrings ItemFunction2RespecPoints).
             ushort points = (ushort)Math.Min(ushort.MaxValue, held + (type.Name == RegretBook ? 2 : 1));
-            var used = ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points);
+            var used = ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points, freshId: type.Id == Regret);
             if (used is not null) unlocked = RecordCurrencyUse(player, item.Item.TypeHash);
             return (Points: points, Taken: used);
         });
@@ -2277,7 +2286,10 @@ public static partial class Game
 
     // Orb of Unmaking (C→S 0x58, right-click; CurrencyItems Action atlas_skill_point_respec, "Grants an atlas passive
     // skill refund point"): one Atlas passive respec point, which a refund (C→S 0x3f) spends; the orb is consumed.
-    public static async Task<bool> UseOrbOfUnmaking(Player player,
+    // Orbs of Regret and Unmaking repeat like a Stacked Deck while Ctrl + right-click is held: the client allows it for
+    // CurrencyItems rows with CurrencyUseType 1 and __col21 set (0x1402de7c0), and fires each repeat once the remaining
+    // stack has a new id, so every use gives the leftover stack a fresh id and the 0x0174 flash names that id.
+    public static async Task<(bool Ok, uint? LeftId)> UseOrbOfUnmaking(Player player,
         PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type)
     {
         PlayerInventories.Consumption? taken;
@@ -2286,9 +2298,9 @@ public static partial class Game
         if (respec == ushort.MaxValue)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name}: Atlas respec points are already at the maximum");
-            return false;
+            return (false, null);
         }
-        if (items.ConsumeOne(row, item.Id) is not { } consumed) return false;
+        if (items.ConsumeOne(row, item.Id, freshId: true) is not { } consumed) return (false, null);
         taken = consumed;
         SetAtlasRespecPoints(player, ++respec);
         uint inventoryId = PlayerInventories.InventoryId(row);
@@ -2299,12 +2311,12 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): {respec} Atlas respec point(s)");
-        return true;
+        return (true, taken.Left?.Id);
     }
 
-    static async Task<bool> UseOrbOfRegretFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
+    static async Task<(bool Ok, uint? LeftId)> UseOrbOfRegretFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
     {
-        if (HardcoreProgressBlocked(player)) return false;
+        if (HardcoreProgressBlocked(player)) return (false, null);
         bool unlocked = false;
         var consumed = Saves.Atomically<(ushort Points, InventoryItem? Left, bool Consumed)>(() =>
         {
@@ -2319,7 +2331,7 @@ public static partial class Game
             }
             else
             {
-                if (stash.Shrink(tab, item.Id, 1) is not { } shrunk) return (held, null, false);
+                if (stash.Shrink(tab, item.Id, 1, freshId: true) is not { } shrunk) return (held, null, false);
                 left = shrunk;
             }
             ushort next = (ushort)Math.Min(ushort.MaxValue, held + 1);
@@ -2327,22 +2339,22 @@ public static partial class Game
             unlocked = RecordCurrencyUse(player, current.Item.TypeHash);
             return (next, left, true);
         });
-        if (!consumed.Consumed) return false;
+        if (!consumed.Consumed) return (false, null);
         player.Character.RefundPoints = consumed.Points;
         player.Character.SavedPassiveProgress = new(player.Character.MainAscendancy, player.Character.Passives, player.Character.MasteryEffects, consumed.Points);
-        await SendTabChange(player, stash, tab, [consumed.Left?.Id ?? item.Id],
+        await SendTabChange(player, stash, tab, [item.Id],
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         if (unlocked) await SendUsedCurrencies(player);
         await SendPassives(player);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Points} refund point(s)");
-        return true;
+        return (true, consumed.Left?.Id);
     }
 
-    static async Task<bool> UseOrbOfUnmakingFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
+    static async Task<(bool Ok, uint? LeftId)> UseOrbOfUnmakingFromStash(Player player, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type)
     {
-        if (HardcoreProgressBlocked(player)) return false;
+        if (HardcoreProgressBlocked(player)) return (false, null);
         var consumed = Saves.Atomically<(ushort Respec, InventoryItem? Left, bool Consumed)>(() =>
         {
             if (stash.IsPublic(tab)) return (0, null, false);
@@ -2356,21 +2368,21 @@ public static partial class Game
             }
             else
             {
-                if (stash.Shrink(tab, item.Id, 1) is not { } shrunk) return (respec, null, false);
+                if (stash.Shrink(tab, item.Id, 1, freshId: true) is not { } shrunk) return (respec, null, false);
                 left = shrunk;
             }
             ushort next = (ushort)(respec + 1);
             SetAtlasRespecPoints(player, next);
             return (next, left, true);
         });
-        if (!consumed.Consumed) return false;
-        await SendTabChange(player, stash, tab, [consumed.Left?.Id ?? item.Id],
+        if (!consumed.Consumed) return (false, null);
+        await SendTabChange(player, stash, tab, [item.Id],
             consumed.Left is { } remaining ? [remaining] : [],
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Respec} Atlas respec point(s)");
-        return true;
+        return (true, consumed.Left?.Id);
     }
 
     public const string StackedDeck = "Metadata/Items/DivinationCards/DivinationCardDeck";

@@ -895,10 +895,10 @@ public static class ItemMoves
 
     /// <summary>An Orb of Regret used (C→S 0x58): one leaves its stack and the character has <paramref name="refundPoints"/>
     /// refund points, together. Null when the item is gone (nothing changes).</summary>
-    public static PlayerInventories.Consumption? UseForRefundPoint(PlayerInventories items, string character, byte row, uint itemId, ushort refundPoints) =>
+    public static PlayerInventories.Consumption? UseForRefundPoint(PlayerInventories items, string character, byte row, uint itemId, ushort refundPoints, bool freshId = false) =>
         Saves.Atomically(() =>
         {
-            if (items.ConsumeOne(row, itemId) is not { } taken) return null;
+            if (items.ConsumeOne(row, itemId, freshId) is not { } taken) return null;
             CharacterSaves.SetRefundPoints(character, refundPoints);
             return taken;
         });
