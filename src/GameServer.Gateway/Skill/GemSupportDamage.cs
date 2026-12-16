@@ -70,7 +70,10 @@ public static class GemSupportDamage
     }
 
     public static bool Prohibited(DamageType finalType, IEnumerable<(uint Id, int Value)> stats) =>
-        DamageStats.Prohibited(finalType, id => stats.Any(s => s.Value != 0 && s.Id == id) ? 1 : 0);
+        Prohibited(finalType, stats, attack: false);
+
+    public static bool Prohibited(DamageType finalType, IEnumerable<(uint Id, int Value)> stats, bool attack) =>
+        DamageStats.Prohibited(finalType, id => stats.Any(s => s.Value != 0 && s.Id == id) ? 1 : 0, attack);
 
     static bool Applies(string name, DamageTypeHistory history, IReadOnlySet<int> types)
     {

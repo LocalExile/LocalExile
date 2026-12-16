@@ -1152,7 +1152,7 @@ public static partial class Game
                 {
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell && !secondary)
-                        || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
+                        || GemSupportDamage.Prohibited(path.Type, supportStats, attack: !spell && !secondary)) continue;
                     double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage + devourDamage + shieldLeechIncrease
                         + (secondary ? 0 : spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct]
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
