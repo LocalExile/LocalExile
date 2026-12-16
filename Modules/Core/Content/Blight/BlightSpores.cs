@@ -349,16 +349,23 @@ public static class BlightSpores
             Dictionary<uint, int>? merged = null;
             if (liveSpores is not null)
             {
+                var auraStats = new Dictionary<(int Buff, uint Stat), int>();
                 foreach (var sp in liveSpores)
                 {
                     if (sp.Aura.AffectsEnemies) continue;
                     double dx = sp.X - pos.X, dy = sp.Y - pos.Y;
-                    if (dx * dx + dy * dy <= (double)sp.Aura.Radius * sp.Aura.Radius)
+                    if (dx * dx + dy * dy > (double)sp.Aura.Radius * sp.Aura.Radius) continue;
+                    foreach (var (stat, value) in SporeStatsFor(sp.Aura))
                     {
-                        foreach (var (k, v) in sp.Aura.Stats)
-                            if (k != 0 && v != 0)
-                                (merged ??= [])[k] = merged.GetValueOrDefault(k) + v;
+                        var key = (sp.Aura.BuffRow, stat);
+                        if (!auraStats.TryGetValue(key, out int old) || Math.Abs((long)value) > Math.Abs((long)old))
+                            auraStats[key] = value;
                     }
+                }
+                foreach (var (key, value) in auraStats)
+                {
+                    merged ??= [];
+                    merged[key.Stat] = merged.GetValueOrDefault(key.Stat) + value;
                 }
             }
 
