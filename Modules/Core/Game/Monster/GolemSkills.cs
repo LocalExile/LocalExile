@@ -329,6 +329,19 @@ public static partial class Game
             AttributeOffenceSources.ApplyFrom(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence,
                 GameData.CurrentLeague(), fortified);
             AttributeDefenceSources.ApplyFrom(values, golem.Gear, finalStrength);
+            // The gear coefficient has already supplied flat shield. Only other sources still need the pool conversion.
+            int applied = GolemStat(golem.Gear, Stat.MaximumEnergyShieldPlusPer5Strength);
+            if (applied != 0)
+                values[Stat.MaximumEnergyShieldPlusPer5Strength] = ActorScale.Saturate(
+                    (long)values.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPer5Strength) - applied);
+            if (golem.Gear.Keys.Any(LifeManaPoolSources.IsLifeInput))
+                AddStat(Stat.BaseMaximumLife, ActorScale.Saturate(LifeManaPoolSources.AdditionalLife(
+                    golem.Monster?.Level ?? spawnLevel, finalDexterity, finalIntelligence, new(
+                        LifePerLevel: GolemStat(golem.Gear, Stat.LifePerLevel),
+                        LifePerTenDexterity: GolemStat(golem.Gear, Stat.MaximumLifePer10Dexterity),
+                        LifePerTenIntelligence: GolemStat(golem.Gear, Stat.MaximumLifePer10Intelligence),
+                        LifePerFourDexterity: GolemStat(golem.Gear, Stat.XLifePer4Dexterity),
+                        LifePerTwoIntelligence: GolemStat(golem.Gear, Stat.XToMaximumLifePer2Intelligence)))));
             AddStat(Stat.MaximumEnergyShieldPlusPct, ActorScale.Saturate(
                 (long)GolemStat(golem.Gear, AttributeDefenceSources.EnergyShieldPerTenStrength) * (finalStrength / 10)));
             AddStat(Stat.EvasionRatingPlusPct, ActorScale.Saturate(
