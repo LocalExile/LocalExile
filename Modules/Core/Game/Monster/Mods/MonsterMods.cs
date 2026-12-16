@@ -859,6 +859,7 @@ public static partial class Game
             DamageType.Fire => (double)m.Effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
             DamageType.Cold => ElementalHitTakenPercent(m.Effects, m, DamageType.Cold, now) + m.Ailments.ColdDamageTakenFromChillPct(now),
             DamageType.Lightning => m.Effects[Stat.LightningDamageTakenPlusPct],
+            DamageType.Chaos => m.Effects[Stat.ChaosDamageTakenOverTimePlusPct],
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);
