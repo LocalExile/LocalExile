@@ -25,6 +25,7 @@ public static partial class MapStrongboxes
     public sealed record Box(uint Id, int Index, int X, int Y, string Type, int Phase = 0, int Cycle = 0)
     {
         public List<uint> Guards { get; init; } = [];
+        public List<uint>? WeylamGuards { get; init; }
         public List<AreaPopulation.Spawn> Pending { get; init; } = [];
         /// <summary>The daemons' later waves (StrongboxDaemons.cs), released into <see cref="Pending"/> when due.</summary>
         public List<Wave> Waves { get; init; } = [];
@@ -1266,6 +1267,7 @@ public static partial class MapStrongboxes
             }
             await SummonEffect(player, spawn.X, spawn.Y);
             lock (box.Guards) box.Guards.Add(id);
+            if (box.WeylamGuards is { } pirates && WeylamPirates(spawn)) pirates.Add(id);
             box.Pending.RemoveAt(0);
             Keep(player, area);
         }
@@ -1326,7 +1328,10 @@ public static partial class MapStrongboxes
         {
             foreach (var waiting in area.Boxes!.Where(b => b.Phase == 1).ToArray())
             {
-                var prior = ReleaseWaves(waiting, DateTime.UtcNow);
+                bool weylamCleared = waiting.WeylamGuards is { } pirates && !pirates.Any(id =>
+                    (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster))
+                    && !monster.Dead && monster.Life > 0);
+                var prior = ReleaseWaves(waiting, DateTime.UtcNow, weylamCleared);
                 if (!ReferenceEquals(prior, waiting))
                 {
                     area.Boxes[prior.Index] = prior;
@@ -1360,7 +1365,7 @@ public static partial class MapStrongboxes
                         ? StrongboxMods.Stat(ItemsFor(player).Mods, type, opened.Explicits, "strongbox_close_after_opening_chance") : 0);
                 if (ClosesAgain(close, AreaRng(player)))
                 {
-                    var closed = opened with { Phase = 0, Cycle = opened.Cycle + 1, Guards = [], Waves = [], SpawningStarted = false };
+                    var closed = opened with { Phase = 0, Cycle = opened.Cycle + 1, Guards = [], WeylamGuards = null, Waves = [], SpawningStarted = false };
                     if (!player.HasClient || !player.Frames.Running)
                     {
                         area.Boxes[prior.Index] = closed;
