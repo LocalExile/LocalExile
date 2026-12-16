@@ -98,6 +98,8 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             string? effect = SkillsFor(player).EffectId(gem.Effect);
             var source = SupportedSkill(player, gem.Id);
+            if (brandedTarget is not null)
+                source = source with { Stats = new Dictionary<uint, int>(source.Stats) { [Stat.SkillGetsBrandDamageCritModifiers] = 1 } };
             var caster = CharacterPlayerStats(player);
             if (effect == VaalArcEffect) ApplyLuckyArcBuff(player, gem.Id, source, caster);
             var origin = brandOrigin ?? player.Walk.Position(now);
@@ -122,7 +124,7 @@ public static partial class Game
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
                     triggeredCurrent: Current, scheduledSession: session, targetFilter: (id, _) => id == victim,
                     hitAndAilmentMore: hitAndAilmentMore * chainMore, brandedTarget: brandedTarget,
-                    extraUnnerveOnHit: extraUnnerveOnHit);
+                    extraUnnerveOnHit: extraUnnerveOnHit, triggeredSpellSource: source);
                 if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Arc hit must not yield.");
                 task.GetAwaiter().GetResult();
             }
