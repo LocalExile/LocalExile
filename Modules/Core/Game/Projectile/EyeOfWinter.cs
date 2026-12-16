@@ -23,7 +23,7 @@ public static partial class Game
             };
     }
 
-    static ProjectileProfile EyeOfWinterProfile(string effect, Func<uint, int> get, double speed)
+    public static ProjectileProfile EyeOfWinterProfile(string effect, Func<uint, int> get, double speed)
     {
         bool finalOnly = effect == "EyeOfWinterAltX";
         bool travelOnly = get(Stat.EyeOfWinterCountShardsWhileFlyingInstead) != 0;

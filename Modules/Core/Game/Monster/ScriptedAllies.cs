@@ -263,7 +263,7 @@ public static partial class Game
             bool invertElemental = (attackHit && offHand && OffHandInvertsElementalResistance(AttackHand.Off, effects.Stats))
                 || rolls.InvertsResistance(random, skillStats?.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0);
             (damage, _, mitigated, taken) = ResolveMonsterHit(target, rolled, critical, attackHit, now, mods,
-                penetration, invertElemental, random, spell: attack.Spell,
+                penetration, invertElemental, random, spell: attack.Spell, trapOrMine: attack.IsPlacedDeviceHit,
                 overwhelmPhysicalReduction: TargetStateModifiers.OverwhelmPhysicalPct(effects.Stats, skillStats, weaponLocal, attackHit),
                 cannotSuppress: cannotBlockOrSuppress || effects[Stat.YourSpellsCannotBeSuppressed] != 0
                     || (skillStats?.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0);

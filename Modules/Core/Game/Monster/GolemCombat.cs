@@ -37,7 +37,7 @@ public static partial class Game
 
     static bool SpectreShieldCharge(int effect) => effect is 247 or 250;
     // shortcut: bound the AI's channelling time until the native AI hold condition is available.
-    const int SpectreBlightPulses = 5;
+    public const int SpectreBlightPulses = 5;
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
@@ -1058,7 +1058,7 @@ public static partial class Game
             0x2909, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags), null, g.Id, m, Action: gen, WorldId: g.Id));
     }
 
-    static byte[]? GolemMoveAtGate(Player player, uint id, SpawnedMonster m, (int X, int Y) to)
+    public static byte[]? GolemMoveAtGate(Player player, uint id, SpawnedMonster m, (int X, int Y) to)
     {
         if (m.Dead || m.Life == 0 || MonsterAsleep(player, id)) return null;
         double at;

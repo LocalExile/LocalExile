@@ -70,7 +70,7 @@ public static partial class Game
             (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Blast Rain of Trarthus", DamageType.Fire)
         : Task.CompletedTask;
 
-    static void ApplyTrarthusBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)
+    public static void ApplyTrarthusBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)
     {
         var burns = TrarthusBurns.GetOrCreateValue(monster);
         burns.SetExpiryRate(now, monster.RecipientDebuffRate);
@@ -92,13 +92,23 @@ public static partial class Game
             caster.GetValueOrDefault, own.GetValueOrDefault);
         var burn = BowRainBurnDamage(shot, own, caster, seconds, trap, mine,
             mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
-        var at = use.Aim;
-        var direction = (at - use.Origin).Unit;
-        float facing = (float)Math.Atan2(direction.X, -direction.Y);
         int radius = SkillRadius(player, own, spell: false, effect);
         int waveRadius = SkillSecondaryRadius(player, own, spell: false, effect);
         int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem,
             selfUsed: !shot.Mirage && !shot.FromTotem && !shot.FromTrapOrMine);
+        if (burn.DamagePerSecond > 0 && burn.RemainingSeconds > 0)
+            use = use with { Payload = shot with { TrarthusBurn = burn } };
+        ScheduleTrarthusBlastRain(session, use, radius, waveRadius, speed, burn, actionStart,
+            () => session.Active && player.PlayerLife != 0);
+    }
+
+    public static void ScheduleTrarthusBlastRain(ProjectileSession session, ProjectileUse use, int radius, int waveRadius,
+        int speed, DamageOverTime burn, double? actionStart, Func<bool> current)
+    {
+        var player = session.Player;
+        var at = use.Aim;
+        var direction = (at - use.Origin).Unit;
+        float facing = (float)Math.Atan2(direction.X, -direction.Y);
         // Native 3.29.3c chooses a single aimed impact with a .33 s fall animation after the release delay.
         double preFall = .325 * Math.Min(2.4, 100d / (100 + speed));
         long now = session.Runtime.Now;
@@ -106,16 +116,14 @@ public static partial class Game
             + ProjectileRuntime.Time(preFall));
         long landAt = fallAt + ProjectileRuntime.Time(.33);
         bool burning = burn.DamagePerSecond > 0 && burn.RemainingSeconds > 0;
-        if (burning) use = use with { Payload = shot with { TrarthusBurn = burn } };
-
         session.Runtime.Schedule(fallAt, () =>
         {
-            if (session.Active && player.PlayerLife != 0)
+            if (current())
                 session.RainArt(at, "Metadata/Effects/Spells/blast_rain/arrow_drop.ao", 1, rotation: facing, clip: 0);
         });
         session.Runtime.Schedule(landAt, () =>
         {
-            if (!session.Active || player.PlayerLife == 0) return;
+            if (!current()) return;
             session.RainImpact(use, at, new(TrarthusBlastRain, radius));
             session.RainArt(at, "Metadata/Effects/Spells/blast_rain/blastrainexplosion_aoe.ao", 1, radius);
             if (waveRadius <= 0) return;
@@ -140,7 +148,7 @@ public static partial class Game
 
             void TouchWave(int reach)
             {
-                if (!session.Active || player.PlayerLife == 0) return;
+                if (!current()) return;
                 double time = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 foreach (var (id, monster) in player.Area.MonstersNear((at.X, at.Y), reach))
                 {
