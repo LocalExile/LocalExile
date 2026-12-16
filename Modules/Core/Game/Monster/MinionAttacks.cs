@@ -417,25 +417,35 @@ public static partial class Game
             : default;
         var curseStats = beast is not null && !a.Spell && !a.Secondary && damage > 0 && t.HasCurses
             ? t.Curses.StatsAt(now) : null;
+        bool canRecover = beast is not null && supported is not null && damage > 0 && m.Life < m.MaxLife;
+        double beastLeech = canRecover && !Enervated(m, now)
+            && t.Effects[Stat.CannotHaveLifeLeechedFrom] == 0 && t.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
+            && (effects[Stat.CannotLeechWhenOnLowLife] == 0 || !MonsterOnLowLife(m))
+            ? MinionHitLeech(profile?.Recovery, t, now, mitigated, damage, critical,
+                curseStats?.GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad) ?? 0).Life
+                * LeechFactor(t.Effects[Stat.ResistLifeLeechPct])
+            : 0;
         uint shieldBefore = feedingFrenzy || leeches ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated, playerSource: m.BlightTowerDamageMore is null) is not { } hit) return null;
-        if (beast is not null && supported is not null && damage > 0 && m.Life < m.MaxLife
-            && !LifeRecovery.NonLeechBlocked(key => effects[key]))
+        if (canRecover && beast is not null)
         {
-            long gain = MinionLifeOnHit(player, beast, profile?.Recovery, targetId, t, now,
-                curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
-            if (gain > 0 && player.Beasts.Active is { } recipient && recipient.Id == id
+            long gain = LifeRecovery.NonLeechBlocked(key => effects[key]) ? 0
+                : MinionLifeOnHit(player, beast, profile?.Recovery, targetId, t, now,
+                    curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
+            if ((gain > 0 || beastLeech > 0) && player.Beasts.Active is { } recipient && recipient.Id == id
                 && ReferenceEquals(recipient.Monster, m) && HasSourceValidBeastMinion(player))
             {
                 uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
-                if (m.Life < ceiling)
+                if (gain > 0 && m.Life < ceiling)
                 {
                     m.Life = (uint)Math.Min(ceiling, m.Life + gain);
                     if (m.Life == m.MaxLife) MonsterLifeLeeches.Remove(m);
                     player.Minions.OutputQueue.Add(new([], null, id, m, PlayerMinions.OutputKind.Life));
                 }
+                // BeastSupportedAttack rebuilds its combat inputs on every hit. Keep recovery on the persistent body.
+                if (beastLeech > 0 && m.Life < m.MaxLife) GrantMonsterLifeLeech(m, now, beastLeech);
             }
         }
         if (leeches)
