@@ -1707,12 +1707,11 @@ public static partial class Game
         var monsterEffects = g.Monster.Mods.Effects;
         int leechingShockEffect = effects[Stat.ShockEffectPlusPctWhileEsLeeching] is int shockEffect and not 0
             && MinionShieldLeeching(g, now) ? shockEffect : 0;
-        var abilityStats = a.Stats;
-        int localMaim = attackHit && g.Definition.Kind == "Clone"
-            ? g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalMaimOnHitPct) ?? 0 : 0;
+        var abilityStats = attackHit && g.Weapon is { } weapon
+            ? WithWeaponHandDebuffStats(a.Stats, monsterEffects.Stats, weaponLocal, weaponClass: weapon.ItemClass) ?? a.Stats
+            : a.Stats;
         int GolemRaw(uint key) => ActorScale.Saturate((long)monsterEffects[key] + GolemStat(abilityStats, key)
-            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0)
-            + (key == Stat.LocalMaimOnHitPct ? localMaim : 0));
+            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0));
         Func<uint, int> golemRaw = GolemRaw;
         int Golem(uint name) => ailmentHit.Adjust(name, PanelStats.Of(name, golemRaw));
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
@@ -1741,7 +1740,7 @@ public static partial class Game
             if (damage > 0 && mitigated.MinTotal > 0 && Golem(Stat.ChanceToInflictSappedPct) > 0)
                 AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now, Golem, random);
             HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player),
-                targetWasFullLife: false, minionAttack: !a.Attack.Spell && !a.Attack.Secondary);
+                targetWasFullLife, minionAttack: attackHit);
             if (g.Definition.Kind == "AnimatedGuardian")
                 StealMonsterChargesOnHitLocked(player, target, now, Golem(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random, g);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
@@ -1756,7 +1755,9 @@ public static partial class Game
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
                 ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(
                     GolemStat(g.Own, Stat.VoidSpawnWitheredBaseDurationMs) / 1000d, Golem), Golem, now, source: null, random);
-            InflictMonsterBlind(player, id, target, now, BlindHitInput.Capture(Golem), a.Attack.Spell, critical,
+            var blind = BlindHitInput.Capture(Golem).WithWeapon(weaponLocal);
+            if (chilled) blind = blind with { GlobalChance = blind.GlobalChance + Golem(Stat.BlindChilledEnemiesOnHitPct) };
+            InflictMonsterBlind(player, id, target, now, blind, a.Attack.Spell, critical,
                 AreaRng(player), ownerStats: null);
             // A projectile can retain an ailment profile from before the owner equipped Sidhebreath.
             if (!coldOnly)

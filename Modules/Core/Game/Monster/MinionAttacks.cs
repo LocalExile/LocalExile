@@ -425,11 +425,15 @@ public static partial class Game
                 if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
                 double ailmentArea = Raw(Stat.ElementalStatusEffectAuraRadius) > 0
                     ? SkillArea.Modifier(Raw, a.Spell) : 1;
+                int blindChilled = Get(Stat.BlindChilledEnemiesOnHitPct);
+                if (blindChilled != 0 && t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0) blindChilled = 0;
                 t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random, ailmentArea);
                 HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random,
-                    targetWasFullLife: false, minionAttack: !a.Spell && !a.Secondary);
+                    targetWasFullLife, minionAttack: !a.Spell && !a.Secondary);
                 WitherOnHitLocked(t, Get, now, random);
-                InflictMonsterBlind(player, targetId, t, now, BlindHitInput.Capture(Get), a.Spell, critical, random, ownerStats: null);
+                var blind = BlindHitInput.Capture(Get);
+                if (blindChilled != 0) blind = blind with { GlobalChance = blind.GlobalChance + blindChilled };
+                InflictMonsterBlind(player, targetId, t, now, blind, a.Spell, critical, random, ownerStats: null);
                 if (!coldOnly)
                 {
                     MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
