@@ -776,7 +776,7 @@ public static partial class Game
                     damage = damage.Add(DamageType.Lightning, new(0, golem.MaximumShield * lightningFromShield / 100d));
                 damage = damage.Scale(multiplier);
             }
-            if (effect == 5268 && damage.MaxTotal <= 0)
+            if (effect is 5268 or 1119 or 1120 && damage.MaxTotal <= 0)
             {
                 var (min, max) = Monsters.BaseDamage(variety, level) ?? (1, 1);
                 damage = DamagePacket.Of(DamageType.Physical, min, max).Scale(multiplier);
