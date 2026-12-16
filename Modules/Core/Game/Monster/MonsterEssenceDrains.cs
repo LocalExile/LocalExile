@@ -329,12 +329,9 @@ static partial class Game
                 var (damage, _) = m.EssenceDrain.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now),
                     (cast, dealt, _) =>
                     {
-                        double actual = Math.Min(dealt, Math.Max(0, before - sum));
                         sum += dealt;
                         if (dealt > 0) lastDamaging = cast;
                         if (winner is null && sum >= before) winner = cast;
-                        if (cast.LossPermyriad > 0 && actual > 0 && !m.Invulnerable)
-                            (losses ??= []).Add((cast, actual));
                     }, MaimDotTaken.TryGetValue(m, out _)
                         ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
                         : null, damageToKill, m.Invulnerable ? null : (cast, earned) =>
@@ -347,13 +344,11 @@ static partial class Game
                                 regeneration += earned;
                             }
                         }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
-                    ? RavenousDealtFactor(caster, m) : 1);
+                    ? RavenousDealtFactor(caster, m) : 1,
+                    (cast, basis) => (losses ??= []).Add((cast, basis)));
                 ShowEssenceDrain(player, id, m);
-                if (damage <= 0)
-                {
-                    ApplyLosses(1);
-                    continue;
-                }
+                ApplyLosses();
+                if (damage <= 0) continue;
                 if (winner is null && damage >= before) winner = lastDamaging;
                 // Its damage, Rampage, Vaal soul and kill go to that instance's owner, never to this connection for running
                 // the world; with the owner gone, the death without any player's on-kill effects.
@@ -364,7 +359,6 @@ static partial class Game
                 if (lifeDamage > 0)
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
                         : TakeOwnerDamageLocked(owner, m, lifeDamage);
-                ApplyLosses(Math.Clamp((before - m.Life) / Math.Min(damage, before), 0, 1));
                 if (recoveries is not null && m.Life < before)
                 {
                     double applied = sum > 0 ? Math.Clamp((before - m.Life) / sum, 0, 1) : 1;
@@ -388,10 +382,10 @@ static partial class Game
                 hits.Add((id, m, m.Life, damage, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);
 
-                void ApplyLosses(double applied)
+                void ApplyLosses()
                 {
-                    if (losses is null || applied <= 0) return;
-                    foreach (var (cast, actual) in losses)
+                    if (losses is null) return;
+                    foreach (var (cast, basis) in losses)
                     {
                         var (deathEpoch, esSpent) = CreditEssenceDrainLossLocked(player, cast.Caster, actual * applied * cast.LossPermyriad / 10_000d);
                         if (deathEpoch is int lethal) runnerDeathEpoch = lethal;

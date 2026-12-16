@@ -158,6 +158,8 @@ public sealed class MonsterEssenceDrain
                 damage += segment;
                 leech += share;
                 dealt?.Invoke(strongest.Cast, segment, share);
+                if (strongest.Cast.LossPermyriad > 0)
+                    baseDamage?.Invoke(strongest.Cast, strongest.Cast.DamagePerSecond * (next - t));
             }
             t = next;
         }
