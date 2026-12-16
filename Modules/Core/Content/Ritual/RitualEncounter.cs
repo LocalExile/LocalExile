@@ -179,7 +179,7 @@ public sealed class RitualEncounter
 
     public State? Of(Player player) => player.Instance is { } instance && _states.TryGetValue(instance, out var state) ? state : null;
 
-    const string AllAltarsCompleteKey = "Ritual/AllAltarsComplete";
+    const string AllAltarsCompleteKey = "Ritual/AllAltarsComplete", AltarsKey = "Ritual/altars";
     public bool AllAltarsCompleted(Player player) =>
         player.Instance?.ContentState.ContainsKey(AllAltarsCompleteKey) == true
         || Of(player) is { Done: true, Altars.Count: > 0 };
@@ -423,6 +423,9 @@ public sealed class RitualEncounter
         }
 
         foreach (var cell in cells) state.Altars.Add(MakeAltar(cell, rune, level, rng));
+        // Where the altars stand, kept with the instance's other encounters: a Mirage's region takes them in, so all of
+        // them stand inside it, as in 3.30 (3.28's Favour multiplier for the altars a Mirage left out is not needed).
+        instance.ContentState[AltarsKey] = JsonSerializer.Serialize(cells.Select(c => new { c.X, c.Y }));
         bool isOwner = IsOwner(player, state);
         if (isOwner)
         {
