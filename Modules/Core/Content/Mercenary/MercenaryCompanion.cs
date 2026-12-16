@@ -897,6 +897,19 @@ public sealed partial class MercenaryModule
                         new Dictionary<uint, int> { [Stat.PhaseThroughObjects] = 1 }),
                 } };
             }
+            if (entry.Effect == 2761 && skills.Projectile("Metadata/Projectiles/LightningTrap") is { } lightning)
+            {
+                var payload = entry.Attack.Trap ?? entry.Attack;
+                baseKit[i] = entry with { Attack = entry.Attack with
+                {
+                    Use = null,
+                    Trap = payload with
+                    {
+                        Use = null, Trap = null,
+                        Projectile = new("Metadata/Projectiles/LightningTrap", lightning.Speed, false, 1),
+                    },
+                } };
+            }
             if (skills.EffectId(entry.Effect) == "LightningWarpTrapsMercenary")
             {
                 var payload = entry.Attack.Trap ?? entry.Attack;
@@ -4951,6 +4964,36 @@ public sealed partial class MercenaryModule
                     session.Enqueue(() => PublishMinionOutcomes(player));
                 },
             };
+        }
+        if (effect == 2761 && attack.IsPlacedDeviceHit && skillStats is not null
+            && Get(Stat.LightningTrapProjectilesLeaveShockingGround) != 0
+            && GroundKindOf("Lightning") is { ArtCells: > 0 } shockedGround)
+        {
+            int radius = Math.Max(1, (int)Math.Round(shockedGround.ArtCells));
+            int shock = Get(Stat.ShockedGroundBaseMagnitudeOverride);
+            double seconds = SkillDurationModifiers.Seconds(skillStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                m.Effects.Stats.GetValueOrDefault, skillStats.GetValueOrDefault);
+            var caster = new Dictionary<uint, int>(m.Effects.Stats);
+            if (seconds > 0 && shock > 0)
+            {
+                var marker = new ProjectileProfile(scaledProj.Metadata)
+                    { HideVisual = true, DirectDamage = false, Speed = 1, Range = .01 };
+                profile = profile with
+                {
+                    Pierce = -1,
+                    TravelEmission = new(marker, Interval: Math.Max(1, ProjectileRuntime.Time(radius / profile.Speed)))
+                    {
+                        ChildPayload = parent => parent is ObjectProjectileOffense source
+                            ? source with { OnEnd = end =>
+                            {
+                                if (Current()) PlaceAlliedShockedGroundLocked(player,
+                                    ((int)Math.Round(end.Position.X), (int)Math.Round(end.Position.Y)),
+                                    radius, shock, seconds, caster, ProjectileWorldTime(player));
+                            } }
+                            : parent,
+                    },
+                };
+            }
         }
         var emitterKey = emitter is null ? owner : session.ActorKey(emitter.ObjectId, emitter);
         var use = new ProjectileUse(profile, owner, emitterKey, 1, fromVec, toVec)
