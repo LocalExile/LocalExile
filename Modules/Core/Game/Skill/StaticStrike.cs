@@ -199,9 +199,46 @@ static partial class Game
         }
         var session = ProjectilesFor(player);
         session.Advance();
+        SkillCriticalRoll? critical = null;
+        if (state.Ambush is { } ambush)
+        {
+            critical = CaptureSkillCriticalRoll(player, state.SkillId);
+            critical.SetAmbush(ambush.Base, ambush.Multiplier);
+        }
+        StaticStrikeBeams(player, session, state.Gem, SupportedSkill(player, state.SkillId),
+            player.Walk.Position(ProjectileWorldTime(player)), state.Sequence, critical, null, state);
+        return Task.CompletedTask;
+    }
+
+    static void StartProxyStaticStrike(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        RetainedAreaAttack attack, (int X, int Y) at, Func<bool> current)
+    {
+        var source = attack.Gem;
+        int duration = source.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        double seconds = SkillDurationModifiers.Seconds(duration, CharacterPlayerStats(player).GetValueOrDefault,
+            source.Stats.GetValueOrDefault);
+        long interval = ProjectileRuntime.Time(StaticStrikeIntervalMs(source) / 1000d);
+        long expires = session.Runtime.Now + ProjectileRuntime.Time(seconds);
+        Schedule(session.Runtime.Now + interval);
+
+        void Schedule(long when)
+        {
+            if (when >= expires) return;
+            session.ScheduleContact(when, () => session.Active && player.PlayerLife > 0 && current(), () =>
+            {
+                StaticStrikeBeams(player, session, gem, source, at, 0xffff, null, attack);
+                Schedule(when + interval);
+            });
+        }
+    }
+
+    static void StaticStrikeBeams(Player player, ProjectileSession session,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
+        (int X, int Y) from, ushort sequence, SkillCriticalRoll? critical, RetainedAreaAttack? attack,
+        StaticStrikeState? state = null)
+    {
         double now = ProjectileWorldTime(player);
-        var source = SupportedSkill(player, state.SkillId);
-        var from = player.Walk.Position(now);
         // Client StaticStrikeNew (3.29.3c FUN_141b16ad0) uses 25 cells (0x19 = 2.5 m) scaled by AoE.
         int radius = SkillRadius(player, 25, source.Stats, spell: false, source.Effect);
         int chainRadius = Math.Max(1, (int)Math.Round(radius * (100.0 + source.Stats.GetValueOrDefault(Stat.ChainingRangePlusPct)) / 100.0));
@@ -237,7 +274,6 @@ static partial class Game
             if (!task.IsCompleted) throw new InvalidOperationException("Static Strike beam contact must not yield.");
             task.GetAwaiter().GetResult();
         }
-        return Task.CompletedTask;
     }
 
     public static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,

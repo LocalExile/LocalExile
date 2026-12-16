@@ -61,6 +61,7 @@ public static partial class Game
         public bool Channelled;
         public double ChannelInterval;
         public bool Repeating;
+        public object? Cry;
         public bool VaalDouble;
         public int ExertingWarcries;
     }
@@ -74,6 +75,7 @@ public static partial class Game
         public readonly object? Rules = rules;
         public readonly List<MirageWarrior> Warriors = [];
         public readonly List<RepeatingMirageRequest> PendingMirages = [];
+        public object? LatestCry;
     }
 
     static readonly RuleTable<Player, MirageWarriorState> MirageWarriors = new();
@@ -236,6 +238,8 @@ public static partial class Game
 
         var rules = CombatLifetime;
         var releaseState = MirageWarriorStateOfLocked(player);
+        var cry = new object();
+        releaseState.LatestCry = cry;
         var looks = Looks(player, ItemsOf(player));
         var extraStats = new (uint Key, int Value)[]
         {
@@ -282,6 +286,7 @@ public static partial class Game
                         SpawnedAt = now,
                         ExpiresAt = now + duration,
                         ActiveLimit = maxWarriors,
+                        Cry = cry,
                         Channelled = SkillsFor(player).IsChannelled(linkedGem.Effect),
                         ExertingWarcries = exertingWarcries,
                     };
@@ -784,6 +789,7 @@ public static partial class Game
             bool frostBlades = IsFrostBlades(gem.Effect);
             ProjectileStrikeContact? frostContact = null;
             ProjectileStrikeContact? wildStrikeContact = null;
+            bool staticStrikeContact = false;
             uint meleeExcludedId = 0;
 
             // Projectile-only attacks deliver their damage through the projectile runtime.
@@ -1006,6 +1012,7 @@ public static partial class Game
                     hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun, knockback));
                     if (i == 0 && !m.Invulnerable)
                     {
+                        staticStrikeContact = true;
                         int burstRadius = elementalRadiusBonus
                             ? ElementalHitRadius(elementalRadius, element, priorAilments) : elementalRadius;
                         int reach = Math.Max(burstRadius, splash?.Radius ?? 0);
@@ -1023,6 +1030,15 @@ public static partial class Game
                         }
                     }
                 }
+            }
+
+            if (staticStrikeContact && IsStaticStrike(gem.Effect) && !IsGatheringLightning(gem.Effect) && w.Cry is { } cry)
+            {
+                var attack = CaptureExertedAreaAttack(player, skillId, admittedGem, w.Hand, HandWeapon(player, w.Hand), offCritical,
+                    factor, factor, "static strike beam", cryExerted: true, otherWarcries: 0, rallyingDamage: null)
+                    with { ProxyActor = (w.Id, warriorPos), MirageProxy = true };
+                StartProxyStaticStrike(player, session, gem, attack, warriorPos, () =>
+                    MirageWarriors.TryGetValue(player, out var latest) && ReferenceEquals(latest.LatestCry, cry));
             }
 
             // Release linked projectiles (e.g. Lightning Strike bolts, Molten Strike balls, Frost Blades, Volcanic Fissure).
