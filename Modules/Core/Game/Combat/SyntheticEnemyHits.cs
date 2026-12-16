@@ -15,7 +15,7 @@ public static partial class Game
         TrySyntheticEnemyHit(player, type, amount, block, spell, suppress, out hit, null, ranged);
 
     internal static bool TrySyntheticEnemyHit(Player player, DamageType type, int amount, bool block, bool spell, bool suppress,
-        out SyntheticEnemyHit hit, SpawnedMonster? source, bool ranged = false)
+        out SyntheticEnemyHit hit, SpawnedMonster? source, bool ranged = false, bool areaHit = false)
     {
         {
             hit = null!;
@@ -59,6 +59,8 @@ public static partial class Game
             var ailmentTaken = DamagePacket.Empty;
             int physicalDealt = 0, chaosDealt = 0, dealt = 0;
             double hitMore = InfusedChannellingHitFactor(player, now);
+            if (areaHit && RandomRolls.Chance(stats.GetValueOrDefault(Stat.TakeHalfAreaDamageFromHitPctChance), 100, player.IncomingHitRandom))
+                hitMore *= .5;
             int sourceTakenPct = source is { Hostile: true }
                 ? DamageTakenFromBlindedPct(player, source.ObjectId, stats) : 0;
             if (spell && source is { Hostile: true }
