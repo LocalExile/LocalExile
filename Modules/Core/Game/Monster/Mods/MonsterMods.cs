@@ -1093,6 +1093,7 @@ public static partial class Game
                 frostBomb = null;
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
+            var hinders = HinderRegenerationOf(m);
             int nearbyPct = DarkReaperRegenerationTaken(m, nearbyRegeneration?.Invoke(m) ?? 0);
             if (perMinute > 0 || flatPerMinute > 0
                 || Quantities.HasOverrides && !PanelStats.ZealotsOath(key => effects[key]))
@@ -1114,7 +1115,7 @@ public static partial class Game
                     + window(Math.Max(first, m.PlayerHitAt), Math.Min(last, m.PlayerHitAt + RecentlySeconds))
                         * (recentFactor - nearbyFactor);
                 double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last, AfterRecentHit);
-                double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterOwnedHits)
+                double AfterHinder(double first, double last) => hinders?.ReducedTime(first, last, AfterOwnedHits)
                     ?? AfterOwnedHits(first, last);
                 double RecoveryBetween(double first, double last) =>
                     m.Poisons.LifeRegenerationTime(first, last, RecoveryWithoutPoison);

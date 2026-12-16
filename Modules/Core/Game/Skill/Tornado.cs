@@ -53,7 +53,7 @@ public static partial class Game
 
     sealed class TornadoOrb(uint id, int family, MonsterCatalog.Variety variety, ProjectileVector at, ProjectileVector direction,
         long created, long chaseAt, long endsAt, long pulseEvery, int radius, double speed, int hitLimit, int absorb,
-        DamageType? element, Func<bool> current, Action<(int X, int Y), int> hit)
+        DamageType? element, HinderModifiers modifiers, Func<bool> current, Action<(int X, int Y), int> hit)
     {
         public uint Id { get; } = id;
         public long CreatedAt { get; } = created;
@@ -75,6 +75,7 @@ public static partial class Game
         public bool ChasingPresented = chaseAt <= created;
         public DamagePacket Absorbed = DamagePacket.Empty;
         public DamageType? Element { get; } = element;
+        public HinderModifiers Modifiers { get; } = modifiers;
         public Func<bool> Current { get; } = current;
         public Action<(int X, int Y), int> Hit { get; } = hit;
         public ProjectileActor Actor = null!;
@@ -98,6 +99,22 @@ public static partial class Game
             if (tick < tornado.EndsAt && (tornado.Position(tick) - position).Length <= tornado.Radius)
                 return (int)Math.Round(30 * Math.Max(0, 1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d));
         return 0;
+    }
+
+    static HinderModifiers TornadoHinderModifiers(GameArea area, SpawnedMonster monster, double now)
+    {
+        HinderModifiers strongest = default;
+        if (!AreaTornadoes.TryGetValue(area, out var active) || active.Count == 0
+            || !monster.Hostile || monster.Dead || monster.WorldHidden
+            || (int)Math.Round(30 * Math.Max(0, 1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)) <= 0)
+            return strongest;
+        long tick = ProjectileRuntime.Time(now);
+        var cell = monster.Walk.Position(now);
+        var position = new ProjectileVector(cell.X, cell.Y);
+        foreach (var tornado in active.Values)
+            if (tick < tornado.EndsAt && (tornado.Position(tick) - position).Length <= tornado.Radius)
+                strongest = strongest.Strongest(tornado.Modifiers);
+        return strongest;
     }
 
     public sealed partial class ProjectileSession
@@ -135,7 +152,7 @@ public static partial class Game
                 now, now + ProjectileRuntime.Time(primary), now + ProjectileRuntime.Time(primary + secondary),
                 ProjectileRuntime.Time(interval / 1000d), SkillRadius(Player, TornadoRadius, own, spell: true, effect),
                 variety.MovementSpeed * Math.Max(.01, 1 + Own(Stat.TornadoMovementSpeedPlusPct) / 100d),
-                Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, current, hit);
+                Own(Stat.TornadoMaximumNumberOfHits), Own(Stat.TornadoDamageAbsorbedPct), element, HinderModifiers.Of(stats, own), current, hit);
             tornado.Actor = new(new(tornado.Id, epoch), 2, tornado.Position, 0)
                 { Size = Math.Max(0, variety.ObjectSize - 1), CanBeChainTarget = false, InsideEndpoints = static (_, _) => true };
             tornadoes.Add(tornado.Id, tornado);

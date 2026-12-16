@@ -9,7 +9,7 @@ public static partial class Game
         or GravitySphereTriggeredEffect;
 
     sealed record VoidSphere(ProjectileSession Source, uint Caster, uint Id, (int X, int Y) Centre,
-        int Radius, int Hinder, int DamageTaken, double Start, double End, Func<bool> Current)
+        int Radius, int Hinder, int DamageTaken, HinderModifiers Modifiers, double Start, double End, Func<bool> Current)
     {
         public bool Active(double at) => at >= Start && at < End && Source.Active && Source.Player.PlayerLife > 0;
     }
@@ -39,6 +39,21 @@ public static partial class Game
             if (sphere.DamageTaken > 0 && sphere.Active(now) && sphere.Current())
                 taken = Math.Max(taken, sphere.DamageTaken * (1 - Dist(target.Walk.Position(now), sphere.Centre) / sphere.Radius));
         return (int)Math.Round(taken);
+    }
+
+    static HinderModifiers VoidSphereHinderModifiers(GameArea area, SpawnedMonster target, double now)
+    {
+        HinderModifiers strongest = default;
+        if (!VoidSpheres.TryGetValue(area, out var spheres) || spheres.Count == 0
+            || !target.Hostile || target.Dead || target.WorldHidden || target.OwnerId is not null) return strongest;
+        double effect = Math.Max(0, 1 + target.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d);
+        if (effect <= 0) return strongest;
+        var at = target.Walk.Position(now);
+        foreach (var sphere in spheres.Values)
+            if (sphere.Hinder > 0 && sphere.Active(now) && Dist(at, sphere.Centre) is double distance && distance < sphere.Radius
+                && (int)Math.Round(sphere.Hinder * (1 - distance / sphere.Radius) * effect) > 0)
+                strongest = strongest.Strongest(sphere.Modifiers);
+        return strongest;
     }
 
     // Run at death; a pre-existing corpse in the circle is not consumed.
@@ -71,7 +86,8 @@ public static partial class Game
         internal bool HasVoidSphere(uint caster) => VoidSpheres.TryGetValue(Player.Area, out var spheres)
             && spheres.ContainsKey(caster);
 
-        readonly record struct VoidSpherePattern(double Duration, long Interval, int Radius, int Hinder, int DamageTaken, bool Delayed);
+        readonly record struct VoidSpherePattern(double Duration, long Interval, int Radius, int Hinder, int DamageTaken,
+            HinderModifiers Modifiers, bool Delayed);
 
         VoidSpherePattern? CaptureVoidSphere(int effect, IReadOnlyDictionary<uint, int> own)
         {
@@ -88,7 +104,7 @@ public static partial class Game
             long interval = ProjectileRuntime.Time(Math.Max(TickSeconds, milliseconds / (1000 * Math.Max(.01, rate))));
             return new(duration, interval, radius, Math.Max(0, -own.GetValueOrDefault(Stat.BlackholeHinderPct)),
                 ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BlackholeDamageTakenPlusPct)
-                    + own.GetValueOrDefault(Stat.BlackholeDamageTakenPlusPct)),
+                    + own.GetValueOrDefault(Stat.BlackholeDamageTakenPlusPct)), HinderModifiers.Of(stats, own),
                 SkillsFor(Player).EffectId(effect) == "VoidSphereAltX");
         }
 
@@ -102,13 +118,13 @@ public static partial class Game
         long ReleaseVoidSphere(uint caster, VoidSpherePattern pattern, (int X, int Y) centre, Func<bool> current,
             Action<(int X, int Y), int, double> hit)
         {
-            var (duration, interval, radius, hinder, damageTaken, delayed) = pattern;
+            var (duration, interval, radius, hinder, damageTaken, modifiers, delayed) = pattern;
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             uint id = Player.TakeObjectId();
             var area = Player.Area;
             if (!VoidSpheres.TryGetValue(area, out var spheres)) VoidSpheres.AddOrUpdate(area, spheres = []);
             if (spheres.TryGetValue(caster, out var previous)) previous.Source.RemoveVoidSphere(spheres, previous, retire: false);
-            var sphere = new VoidSphere(this, caster, id, centre, radius, hinder, damageTaken, ProjectileWorldTime(Player),
+            var sphere = new VoidSphere(this, caster, id, centre, radius, hinder, damageTaken, modifiers, ProjectileWorldTime(Player),
                 end / (double)ProjectileRuntime.QuantaPerSecond, current);
             voidSphereArea = area;
             spheres.Add(caster, sphere);
