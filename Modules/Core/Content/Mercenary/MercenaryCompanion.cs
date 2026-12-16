@@ -3070,6 +3070,21 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 11443 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } sphere)
+        {
+            var session = ProjectilesFor(player);
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            var own = support is null ? sphere : MergeSkillStats(sphere, support);
+            bool Current() => session.Active && !comp.Closed && !m.Dead && player.Companion?.EntityId == comp.EntityId;
+            session.ReleaseVoidSphere(comp.EntityId, effect, own, pending.Aim, Current, (at, radius, when) =>
+            {
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, radius, when, pending.UseOffHand,
+                    sequence: pending.Sequence, lineOfSight: true);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            }, m.Effects.Stats);
+            return false;
+        }
+
         if (effect == 11977)
         {
             ReleaseCompanionVoltaxicBurstLocked(player, comp, pending);
