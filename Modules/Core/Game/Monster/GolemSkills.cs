@@ -890,7 +890,8 @@ public static partial class Game
             }
             if (golem.Definition.Kind == "HolyArmament")
                 conversion.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
-            var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);
+            var strikingWeapon = !spell && catalog.IsAttack(effect) ? golem.Weapon : null;
+            var weaponDamageStat = WeaponAttributeDamage.Read(strikingWeapon?.ItemClass is not null, stat => mods[stat]);
             var rawDamage = damage;
             double more = Math.Max(0, 1 + mods[Stat.MonsterRarityDamagePlusPctFinal] / 100d)
                 * Math.Max(0, 1 - mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d)
@@ -922,6 +923,14 @@ public static partial class Game
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
+            int withWeapon = 0;
+            HitIncreases weaponIncreases = default;
+            if (strikingWeapon?.ItemClass is not null)
+            {
+                bool melee = types.Contains(19);
+                withWeapon = WeaponTypeDamage.Any(strikingWeapon, weaponDamageStat, melee);
+                weaponIncreases = WeaponTypeDamage.Of(strikingWeapon, weaponDamageStat, melee);
+            }
             bool trackPhysicalOrigin = types.Contains(19) && Own(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0;
             (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited)
             {
@@ -943,7 +952,14 @@ public static partial class Game
                     foreach (var type in DamageTypes.ConversionOrder)
                         if ((path.History & DamageTypes.HistoryOf(type)) != 0)
                             increase += weaponDamageStat(Stat.Of(type.ToString().ToLowerInvariant() + "_damage_+%"));
-                    if ((path.History & DamageTypeHistory.Elemental) != 0) increase += mods[Stat.ElementalDamagePlusPct];
+                    // Apply each family bonus once. A converted portion keeps the original types.
+                    increase += withWeapon;
+                    if ((path.History & DamageTypeHistory.Physical) != 0) increase += weaponIncreases.Physical;
+                    if ((path.History & DamageTypeHistory.Elemental) != 0)
+                        increase += (double)mods[Stat.ElementalDamagePlusPct] + weaponIncreases.Elemental;
+                    if (weaponIncreases.Typed is { } extra)
+                        foreach (var bonus in extra)
+                            if ((path.History & bonus.History) != 0) increase += bonus.Increased;
                     if (types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
                         increase += mods[Stat.MeleePhysicalDamagePlusPct];
                     var (general, typed) = GemSupportDamage.Multipliers(path.History, supportStats, types);
