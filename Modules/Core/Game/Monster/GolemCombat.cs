@@ -327,6 +327,13 @@ public static partial class Game
                 .OrderBy(c => Dist(c.Value.Walk.Position(now), target.At)).FirstOrDefault();
         }
         int targetRadius = Math.Max(0, LivingCollision.Size(target.M));
+        if (spectre && distance > (m.Variety?.AttackRange ?? 8) + targetRadius
+            && g.Abilities.FirstOrDefault(a => a.Effect == SpectrePhaseRun && GolemReady(g, a, now)
+                && GolemUsable(g, a)) is { } phaseRun)
+        {
+            GolemReserveLocked(player, g, phaseRun, 0, null, here, now);
+            return;
+        }
         bool clearShot = MinionHasClearShot(player, here, target.At, targetRadius);
         static bool CanHitFromHere(GolemState.Ability a, bool clearShot) =>
             clearShot || a.Attack.Ranged && a.Projectile is not { Lobbed: false } || !a.Attack.Ranged && a.Attack.Damage.MaxTotal == 0;
@@ -442,6 +449,8 @@ public static partial class Game
         SpawnedMonster? victim, (int X, int Y) aim, double now)
     {
         var m = g.Monster;
+        if (g.Definition.Kind == "Spectre" && ability.Effect != SpectrePhaseRun)
+            RemoveMinionStatBuffs(player, g, SpectrePhaseRunSource);
         if (m.Effects[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0
             || !ability.Attack.Spell && g.Definition.Kind == "AnimatedGuardian"
                 && m.Effects[Stat.PhysicalDamagePctToAddAsRandomElement] > 0)

@@ -134,6 +134,9 @@ public static partial class Game
         return true;
     }
 
+    const int SpectrePhaseRun = 1099;
+    static readonly object SpectrePhaseRunSource = new();
+
     internal static bool ReleaseSpectreRoleLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
     {
         if (SpectreVarietyStartsWith(fighter, SerpentWarrior) && (action.Ability.Effect == SerpentSword || SpectreShoulderMortar(action.Ability.Effect)))
@@ -144,6 +147,15 @@ public static partial class Game
         }
         if (action.Ability.Effect == EldritchEyeChannel) return true;
         if (!TryPaySpectreLifeLocked(player, fighter, action.Ability, now)) return true;
+        if (action.Ability.Effect == SpectrePhaseRun)
+        {
+            int Own(uint key) => GolemStat(action.Ability.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+                key => fighter.Monster.Effects[key], Own);
+            AddMinionStatBuff(player, fighter, SpectrePhaseRunSource, PhaseRunBuffRow, fighter.Id,
+                new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct) }, seconds);
+            return true;
+        }
         if (ReleaseSpectreTimedPayloadLocked(player, fighter, action, now)) return true;
         if (action.Ability is { Effect: ConjurorCausticGround } ground)
         {
