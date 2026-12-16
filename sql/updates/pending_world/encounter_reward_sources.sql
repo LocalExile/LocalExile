@@ -32,3 +32,6 @@ VALUES ('Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_', 'independent',
         'Chance estimated from the base value for the same amulet from the Black Star');
 
 DELETE FROM loot_constants WHERE key = 'legion.fragment.weight.mavenkeyfragment';
+
+UPDATE loot_constants SET value = 6 WHERE key = 'maven.crescent_splinters.void5';
+UPDATE loot_constants SET value = 3 WHERE key = 'maven.crescent_splinters.void_other';
