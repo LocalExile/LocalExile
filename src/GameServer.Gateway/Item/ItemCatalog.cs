@@ -676,6 +676,8 @@ public sealed class ItemCatalog
     {
         /// <summary>The Mods row named by GemEffects.Consumed_ModsKey, if the variant can become an item modifier.</summary>
         public int? ConsumedModRow { get; init; }
+
+        public bool IsTrarthan => Name.EndsWith(" of Trarthus", StringComparison.Ordinal);
     }
 
     /// <summary>A gem type (a SkillGems row): its variants (the first is the normal gem) and its experience thresholds,

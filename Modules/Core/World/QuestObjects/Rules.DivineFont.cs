@@ -316,7 +316,7 @@ static partial class QuestobjectsRules
                 .Select(t => (Type: t, Variant: catalog.Gem(t)!.Variants[0]))
                 .ToList()
             : catalog.FullShopGems(gemType.Colour, support: false, ordinaryOnly: true)
-                .Where(g => g.Variant.Index > 0
+                .Where(g => g.Variant.Index > 0 && !g.Variant.IsTrarthan
                     && !g.Type.Id.Contains("Royale", StringComparison.Ordinal)
                     && !ItemCatalog.IsLegacyGemTwin(g.Type.Id)
                     && catalog.Gem(g.Type) is { IsVaal: false, IsAwakened: false, IsExceptional: false }
@@ -358,13 +358,13 @@ static partial class QuestobjectsRules
         {
             if (gemType.IsSupport || gemType.IsVaal || source.GemVariant != 0) return [];
             foreach (var v in gemType.Variants)
-                if (v.Creatable && v.Index > 0 && v.Index != source.GemVariant && !v.Name.StartsWith("Vaal ", StringComparison.Ordinal))
+                if (v.Creatable && v.Index > 0 && v.Index != source.GemVariant && !v.IsTrarthan && !v.Name.StartsWith("Vaal ", StringComparison.Ordinal))
                     pool.Add((baseType, v));
         }
         else if (gemType.Colour is >= 1 and <= 3)
         {
             foreach (var (t, v) in catalog.FullShopGems(gemType.Colour, gemType.IsSupport, ordinaryOnly: false))
-                if (v.Index > 0 && !v.Name.StartsWith("Vaal ", StringComparison.Ordinal)
+                if (v.Index > 0 && !v.IsTrarthan && !v.Name.StartsWith("Vaal ", StringComparison.Ordinal)
                     && (t.Hash != source.TypeHash || v.Index != source.GemVariant))
                     pool.Add((t, v));
         }
