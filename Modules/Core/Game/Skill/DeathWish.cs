@@ -164,14 +164,15 @@ public static partial class Game
             .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(source.Effect)?.Types.ToHashSet() ?? [];
         var spellPacket = maxFire > 0
-            ? PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, minFire, maxFire), Get, conversion,
-                spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types).Scale(stageMore)
+            ? new SkillDamageContext(SkillHitKind.Spell, playerStats).Hit(
+                PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, minFire, maxFire), Get, conversion,
+                    spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types)).Scale(stageMore)
             : DamagePacket.Empty;
 
         var rng = AreaRng(player);
-        var hitRolls = HitRollsFor(playerStats).ForSkill(source.Stats.GetValueOrDefault, spell: true, elementalSkill: true);
+        var hitRolls = HitRollsFor(playerStats).ForSkill(source.Stats.GetValueOrDefault, spell: true, elementalSkill: true, area: true);
         var mods = HitResistMods(playerStats, source.Stats);
-        var penetration = Penetration.Of(playerStats, Stats, true, source.Stats);
+        var penetration = Penetration.Of(playerStats, Stats, attack: false, source.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         int critChance = SupportedCriticalChanceFor(player, source, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
