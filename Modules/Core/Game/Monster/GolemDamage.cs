@@ -496,6 +496,9 @@ public static partial class Game
         var damageToMitigate = PlayerDamageTaken.Shift(rolled, name => effects[name]);
         damageToMitigate = PlayerDamageTaken.Avoid(damageToMitigate, name => effects[name], random, out var avoided);
         var landed = PlayerDamageTaken.Landed(rolled, name => effects[name], avoided);
+        int ninetyChance = effects[Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct];
+        bool ninety = ninetyChance > 0 && damageToMitigate.Components.Any(component => DamageTypes.IsElemental(component.Type))
+            && RandomRolls.Chance(ninetyChance, 100, random);
         foreach (var (type, range) in damageToMitigate.Components)
         {
             if (effects.IsImmuneTo(type) || (elementalImmune && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)) continue;
@@ -509,6 +512,7 @@ public static partial class Game
             if (type != DamageType.Physical)
                 resistance = resistance with { Maximum = Math.Clamp(resistance.Maximum
                     + effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")], 0, 90) };
+            if (ninety && DamageTypes.IsElemental(type)) resistance = resistance with { Value = 90, Maximum = 90 };
             bool ignoreLightningResistance = type == DamageType.Lightning
                 && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0;
             int value = (int)Math.Round(ignoreLightningResistance ? range.Min
