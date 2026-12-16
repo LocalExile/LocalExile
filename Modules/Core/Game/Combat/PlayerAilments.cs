@@ -541,6 +541,11 @@ public static partial class Game
         var playerStats = prepared ?? CharacterPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int critAvoid = critical ? Math.Max(0, Player(Stat.AvoidAilmentsPctFromCrit)) : 0;
+        int Source(uint stat) => effects[stat];
+        if (Source(Stat.NeverAnyAilment) != 0 || Source(Stat.NeverDamagingAilments) != 0) return;
+        // Elemental Overload changes the ailment, not the hit used for critical avoidance.
+        if (Source(Stat.KeystoneElementalOverload) != 0) critical = false;
+        if (!critical && Source(Stat.KeystoneAilmentCrit) != 0) return;
         int bleedChance = Math.Max(skillAlwaysBleeds || effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,
             attack ? effects[Stat.BleedOnHitWithAttacksPct] : 0);
         if (attack) bleedChance += Player(Stat.ReceiveBleedingChancePctWhenHitByAttack);
@@ -549,7 +554,6 @@ public static partial class Game
         if (attack) poisonChance = Math.Max(poisonChance,
             effects[Stat.BaseAttacksPoison] != 0 ? 100 : effects[Stat.ChanceToPoisonOnHitWithAttacksPct]);
         poisonChance = ActorScale.Saturate((long)poisonChance + Player(Stat.ChanceToBePoisonedPct));
-        int Source(uint stat) => effects[stat];
         bool chaosCanTrigger = hit[DamageType.Chaos].Max > 0
             && (Source(Stat.ChaosDamagePoisons) != 0 || Source(Stat.ChaosDamageChanceToPoisonPct) > 0);
         if (bleedChance <= 0 && poisonChance <= 0 && !chaosCanTrigger) return;
@@ -584,7 +588,9 @@ public static partial class Game
             if (all || Source(Stat.BaseColdDamageCanPoison) != 0) poisonBase += rolled[DamageType.Cold].Min;
             if (all || Source(Stat.BaseLightningDamageCanPoison) != 0) poisonBase += rolled[DamageType.Lightning].Min;
         }
-        if (bleedChance > 0 && physical > 0 && Player(Stat.CannotGainBleeding) == 0
+        if (bleedChance > 0 && physical > 0 && Source(Stat.CannotCauseBleeding) == 0
+            && !DamageStats.Prohibited(DamageType.Physical, Source, attack)
+            && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
             && !(Player(Stat.CannotBeBledByBleedingEnemies) != 0 && m.Hostile && m.Bleeds.IgnitedAt(now))
@@ -608,7 +614,8 @@ public static partial class Game
                 * Math.Max(0, 1 + bleedFinal / 100.0), seconds, source,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
         }
-        if (poisonChance > 0 && poisonBase > 0 && Player(Stat.CannotBePoisoned) == 0
+        if (poisonChance > 0 && poisonBase > 0 && !MonsterPoisons.Prohibited(Source)
+            && Player(Stat.CannotBePoisoned) == 0
             && Player(Stat.ImmuneToPoison) == 0
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(poisonChance, 100, player.IncomingHitRandom)
