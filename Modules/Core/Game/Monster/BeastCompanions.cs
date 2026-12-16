@@ -348,7 +348,7 @@ public static partial class Game
         var body = beast.Monster;
         if (!PrepareChargeClocks(player, state, body)) return;
         if (body.PlayerHitAt >= from && body.PlayerHitAt <= now) state.Hit(body.PlayerHitAt);
-        AdvanceChargeClocks(player, body, state, from, now, false, (gain, at) =>
+        AdvanceChargeClocks(player, body, state, from, now, false, false, (gain, at) =>
             ApplyBeastChargeGain(player, beast, gain, at));
     }
 

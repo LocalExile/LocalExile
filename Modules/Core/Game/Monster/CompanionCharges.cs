@@ -75,11 +75,35 @@ public static partial class Game
             };
         }
 
+        static readonly RuleTable<SpawnedMonster, MinionChargeClock> Clocks = new();
+
+        internal static void LostPower(SpawnedMonster body, double now) =>
+            Clocks.GetOrCreateValue(body).PowerLostAt = now;
+
+        public void Step(Player player, ActiveCompanion companion, double from, double now,
+            bool channel, bool channelSpell)
+        {
+            var body = companion.Monster;
+            if (now <= from || body.Dead || body.Life == 0) return;
+            var state = Clocks.GetOrCreateValue(body);
+            if (!PrepareChargeClocks(player, state, body)) return;
+            AdvanceChargeClocks(player, body, state, from, now, channel, channelSpell, (gain, at) =>
+            {
+                if (gain.Count < 0)
+                    LoseMonsterChargeLocked(player.Area, companion.EntityId, body, gain.Type, at,
+                        gain.Count == ChargeGains.Gain.All ? 0 : -gain.Count);
+                else
+                    GrantMonsterChargeCore(player.Area, companion.EntityId, body, gain.Type, at,
+                        AreaRng(player), gain.Count, allowFriendly: true);
+            });
+        }
+
         internal static void WhenHit(Player player, ActiveCompanion companion, MonsterModEffects effects,
             bool blocked, bool spell, bool critical, Random random, double now, bool suppressed = false)
         {
             var body = companion.Monster;
             if (body.Dead || body.Life == 0) return;
+            Clocks.GetOrCreateValue(body).Hit(now);
             Apply(player, companion.EntityId, body, effects, default,
                 new ChargeEvent.WhenHit(critical) { Spell = spell, Suppressed = suppressed }, random, now);
             if (blocked)

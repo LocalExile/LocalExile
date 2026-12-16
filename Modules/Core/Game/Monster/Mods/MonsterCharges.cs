@@ -241,6 +241,8 @@ public static partial class Game
         int floor = m.Hostile ? 0 : CompanionMinimum(e.Stats, type, MonsterChargeMaximum(m, type));
         int lost = before - Math.Max(floor, after);
         if (lost <= 0) return;
+        if (type == ChargeType.Power && !m.Hostile && e[Stat.GainPowerChargePerSecondIfHaveNotLostPowerChargeRecently] != 0)
+            CompanionCharges.LostPower(m, now);
         if (type == ChargeType.Power && e[Stat.GainEnduranceChargeOnPowerChargeExpiry] != 0)
             AddMonsterCharges(m, state, ChargeType.Endurance, lost, now);
         if (type == ChargeType.Endurance && e[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed] is int life and > 0

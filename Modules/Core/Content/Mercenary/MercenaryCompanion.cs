@@ -2557,6 +2557,9 @@ public sealed partial class MercenaryModule
     {
         if (elapsed <= 0) return false;
         var m = comp.Monster;
+        if (player.Companion is { } chargeOwner && chargeOwner.EntityId == comp.EntityId && ReferenceEquals(chargeOwner.Monster, m))
+            comp.Charges.Step(player, chargeOwner, now - elapsed, now,
+                comp.Cyclone is not null || comp.DivineIre is not null, comp.DivineIre is not null);
         var effects = m.Effects;
         int Get(uint stat) => effects[stat];
         int ceiling = global::Game.CompanionRecoveryCeilingPct(m);

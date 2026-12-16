@@ -36,7 +36,7 @@ public static partial class Game
         if (!PrepareChargeClocks(player, state, body)) return false;
         bool channel = GolemActionClocks.TryGetValue(fighter, out var action) && action.Generation == body.ActionGeneration
             && (action.Blight is not null || action.ChannelAim is not null || fighter.Pending?.Ability.Effect == SpectreBlight);
-        return AdvanceChargeClocks(player, body, state, from, now, channel,
+        return AdvanceChargeClocks(player, body, state, from, now, channel, channel,
             (gain, at) => ApplyMinionChargeGain(player, fighter, gain, at));
     }
 
@@ -55,7 +55,7 @@ public static partial class Game
     }
 
     static bool AdvanceChargeClocks(Player player, SpawnedMonster body, MinionChargeClock state,
-        double from, double now, bool channel, Action<ChargeGains.Gain, double> apply)
+        double from, double now, bool channel, bool channelSpell, Action<ChargeGains.Gain, double> apply)
     {
         var effects = body.Effects;
         var timers = state.Timers ??= new();
@@ -75,7 +75,7 @@ public static partial class Game
             bool lost = at >= state.PowerLostAt && at < unlocked;
             var gains = timers.Advance(end - at, key => effects[key], at >= state.HitFrom && at < state.HitUntil,
                 at >= start && at < stop, AreaRng(player), false, type => type == ChargeType.Power && lost,
-                channel, state.Rules, channel);
+                channel, state.Rules, channelSpell);
             foreach (var gain in gains) apply(gain, end);
             changed |= gains.Count > 0;
             at = end;
