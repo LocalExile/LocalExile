@@ -114,6 +114,15 @@ public static partial class Game
         }
     }
 
+    static int BannerAllyRegeneration(Player owner, SpawnedMonster ally, double now)
+    {
+        if (owner.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed)) return 0;
+        var at = ally.Walk.Position(now);
+        return placed.Values.Where(banner => now < banner.Until && Dist(at, banner.At) <= banner.Radius)
+            .GroupBy(banner => banner.Row)
+            .Sum(group => group.Max(banner => banner.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct)));
+    }
+
     static void BannerRecipientChanged(Player recipient, PlacedBanner banner)
     {
         // A higher-effect banner of the same kind can displace a resistance grant even if it grants none itself.
