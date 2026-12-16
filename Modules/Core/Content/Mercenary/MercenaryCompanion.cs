@@ -249,6 +249,24 @@ public sealed partial class MercenaryModule
         return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
     }
 
+    // Presence belongs to the wearer. The owner's position and the follower's own unique rarity do not count.
+    internal static MercenaryEquipment.Presence PresenceAtLocked(Player player, (int X, int Y) at, double now,
+        MercenaryEquipment.Presence watched)
+    {
+        var nearby = MercenaryEquipment.Presence.None;
+        if (watched == nearby) return nearby;
+        foreach (var (_, enemy) in player.Area.MonstersNear(at, PresenceRadius))
+        {
+            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > PresenceRadius)
+                continue;
+            if (enemy.Rarity == MonsterRarity.Unique) nearby |= MercenaryEquipment.Presence.Unique;
+            if ((watched & MercenaryEquipment.Presence.Pinnacle) != 0 && BossMods.Has(enemy.Variety, BossMods.PinnacleAtlasBoss))
+                nearby |= MercenaryEquipment.Presence.Pinnacle;
+            if ((nearby & watched) == watched) break;
+        }
+        return nearby & watched;
+    }
+
     async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null,
         KeptCompanion? resume = null)
     {
@@ -266,6 +284,21 @@ public sealed partial class MercenaryModule
         var items = invRow is byte r ? ItemsOf(player).Items(r) : [];
         var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
         var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent, merc.Skills);
+        var at = resume is null ? spawnAt ?? NextToPlayer(player, Math.Clamp(allied.ObjectSize - 1, 0, 127)) : default;
+        if (computed.Watched != MercenaryEquipment.Presence.None)
+        {
+            MercenaryEquipment.Presence nearby;
+            using (ProjectileMutation(player))
+            {
+                double now = AreaTime(player);
+                if (resume is not null && player.Area.Monsters.TryGetValue(resume.Id, out var kept))
+                    at = kept.Walk.Position(now);
+                nearby = PresenceAtLocked(player, at, now, computed.Watched);
+            }
+            if (nearby != MercenaryEquipment.Presence.None)
+                computed = MercenaryEquipment.ComputeEquipped(player, kind, build, merc.Level, AreaLevelOf(player), items,
+                    merc.IsPermanent, merc.Skills, null, false, nearby);
+        }
         var builtKit = BuildCompanionKit(player, allied, merc, computed);
         var actorSkills = BuildCompanionActorSkills(player, allied, merc, builtKit.ScaledKit);
         uint id;
@@ -279,8 +312,6 @@ public sealed partial class MercenaryModule
         }
         else
         {
-            var at = spawnAt ?? NextToPlayer(player, Math.Clamp(allied.ObjectSize - 1, 0, 127));
-
             string displayName = MercenaryTables.FormatName(merc.FirstNameHash32, merc.SecondNameHash32) ?? build.Name;
             id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
                 friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
@@ -1416,7 +1447,10 @@ public sealed partial class MercenaryModule
             if (now - comp.LastAuraSync >= 0.25)
             {
                 comp.LastAuraSync = now;
-                if (SyncReceivedAurasLocked(player, comp)) auraRefreshKey = comp.Mercenary.Key;
+                if (SyncReceivedAurasLocked(player, comp)
+                    || comp.Computed.Watched != MercenaryEquipment.Presence.None
+                        && PresenceAtLocked(player, m.Walk.Position(now), now, comp.Computed.Watched) != comp.Computed.Applied)
+                    auraRefreshKey = comp.Mercenary.Key;
             }
             bool grace = InGracePeriod(player);
             if (!grace && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.2)

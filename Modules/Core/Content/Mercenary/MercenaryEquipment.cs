@@ -42,6 +42,26 @@ public static class MercenaryEquipment
         public static readonly EquippedWeapons None = new(null, null, false, false, false);
     }
 
+    [Flags]
+    internal enum Presence { None = 0, Unique = 1, Pinnacle = 2 }
+
+    static Presence RequiredPresence(IEnumerable<Item> items)
+    {
+        Presence required = Presence.None;
+        foreach (var item in items)
+            foreach (var mod in ItemModStats.AllMods(item))
+                if (Program.Items.Mods.ByHash(mod.Hash) is { } row)
+                    for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                        if (mod.Values[i] != 0)
+                            required |= row.Stats[i].Id switch
+                            {
+                                Stat.LocalInfluenceModRequiresUniqueMonsterPresence => Presence.Unique,
+                                Stat.LocalInfluenceModRequiresCelestialBossPresence => Presence.Pinnacle,
+                                _ => Presence.None,
+                            };
+        return required;
+    }
+
     /// <summary>Resolved live stats for a mercenary (for both server combat and client <c>0x1b3</c> Defence/Loadout sync).</summary>
     public sealed record ComputedStats(
         MonsterModSet Mods,
@@ -51,6 +71,8 @@ public static class MercenaryEquipment
         int EquippedUniqueCount,
         IReadOnlyList<(uint Key, int Value)> ClientStats)
     {
+        internal Presence Watched { get; init; }
+        internal Presence Applied { get; init; }
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
@@ -578,7 +600,13 @@ public static class MercenaryEquipment
 
     public static ComputedStats ComputeStats(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
-        IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging)
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras, bool esRecharging) =>
+        ComputeEquipped(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras, esRecharging, Presence.None);
+
+    internal static ComputedStats ComputeEquipped(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
+        byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
+        bool esRecharging, Presence nearby)
     {
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
         var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
@@ -588,8 +616,14 @@ public static class MercenaryEquipment
                 || slot.Item1 is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)).ToArray();
         var equipped = equipment.Select(slot => slot.i.Item).Concat(RingReflections(equipment, _ => true, Program.Items.Mods)).ToArray();
         var rings = ConditionalRings(equipment);
+        var watched = RequiredPresence(equipped);
+        var conditions = new Dictionary<string, bool>
+        {
+            [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
+            [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
+        };
         var modStats = ItemModStats.Sum(equipped, Program.Items.Mods,
-            subject: new StatConditions.Subject(ItemValue: rings.Value));
+            subject: new StatConditions.Subject(ItemValue: rings.Value, Flags: conditions));
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
@@ -975,6 +1009,8 @@ public static class MercenaryEquipment
 
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
+            Watched = watched,
+            Applied = nearby & watched,
             Weapons = weapons,
             MaxWard = maxWard,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,
