@@ -149,6 +149,7 @@ public static partial class MapEssences
         if (zones.Length == 0)
         {
             SetGroundContact(conn, GroundContactSource.Essence, GroundContact.None);
+            SetEssenceGroundAilments(conn, now, 0, 0);
             return;
         }
         double at = AreaTime(conn);
@@ -184,16 +185,19 @@ public static partial class MapEssences
             }
         }
         SetGroundContact(conn, GroundContactSource.Essence, contact);
-        if (conn.Immune || chill == 0 && shock == 0) return;
-        bool needChill = chill > 0 && conn.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, at) < chill;
-        bool needShock = shock > 0 && conn.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, at) < shock;
-        if (!needChill && !needShock) return;
-        var stats = CharacterPlayerStats(conn);
-        var defences = PlayerElementalDefencesAt(conn, at, stats.GetValueOrDefault);
-        ApplyPlayerAilmentsLocked(conn, at, a =>
+        SetEssenceGroundAilments(conn, at, conn.Immune ? 0 : chill, conn.Immune ? 0 : shock);
+    }
+
+    static void SetEssenceGroundAilments(Player player, double now, int chill, int shock)
+    {
+        var stats = CharacterPlayerStats(player);
+        var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
+        ApplyPlayerAilmentsLocked(player, now, ailments =>
         {
-            if (needChill) a.Inflict(PlayerElementalAilments.Kind.Chill, chill, .35, at, defences, conn.IncomingHitRandom);
-            if (needShock) a.Inflict(PlayerElementalAilments.Kind.Shock, shock, .35, at, defences, conn.IncomingHitRandom);
+            ailments.HoldNonDamaging(PlayerElementalAilments.Kind.Chill, Stat.ChilledGroundEffectOnSelfPlusPct,
+                chill, chill > 0 ? double.PositiveInfinity : now, now, defences);
+            ailments.HoldNonDamaging(PlayerElementalAilments.Kind.Shock, Stat.ShockedGroundEffectOnSelfPlusPct,
+                shock, shock > 0 ? double.PositiveInfinity : now, now, defences);
         });
     }
 }

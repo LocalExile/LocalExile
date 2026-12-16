@@ -627,13 +627,19 @@ public sealed class PlayerElementalAilments
     public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get) =>
         HoldChill(holder, baseMagnitude, until, now, get, allowNew: true);
 
-    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get, bool allowNew)
+    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get, bool allowNew) =>
+        HoldNonDamaging(Kind.Chill, holder, baseMagnitude, until, now, get, allowNew);
+
+    public void HoldNonDamaging(Kind kind, uint holder, double baseMagnitude, double until, double now,
+        Func<uint, int> get, bool allowNew = true)
     {
+        if (kind is not (Kind.Chill or Kind.Shock)) throw new ArgumentOutOfRangeException(nameof(kind));
         lock (effects)
         {
-            double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
-                : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
-            if (!UpdateHoldLocked(Kind.Chill, holder, magnitude, until, now, allowNew)) return;
+            double magnitude = until <= now || Immune(kind, get) || IsProtected(kind, now) ? 0
+                : Math.Min(kind == Kind.Chill ? 30 : 50,
+                    Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100d)));
+            if (!UpdateHoldLocked(kind, holder, magnitude, until, now, allowNew)) return;
         }
         Changed?.Invoke();
     }
