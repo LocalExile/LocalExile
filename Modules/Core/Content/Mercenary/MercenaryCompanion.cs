@@ -3550,7 +3550,22 @@ public sealed partial class MercenaryModule
         }
 
         // 8. Projectiles (fire real server projectiles on ProjectileSession against hostiles!)
-        if (attack.Projectile is { } projectile)
+        if (effect == 5037 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } iceStorm)
+        {
+            var session = ProjectilesFor(player);
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            var own = support is null ? iceStorm : MergeSkillStats(iceStorm, support);
+            bool Current() => session.Active && !comp.Closed && !m.Dead && player.Companion?.EntityId == comp.EntityId;
+            session.ReleaseCompanionIcestorm(effect, pending.Aim, Math.Max(1, (int)Math.Round(attack.AreaRadius)), own, m.Effects.Stats,
+                Current, (at, radius) =>
+                {
+                    ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, radius, ProjectileWorldTime(player),
+                        pending.UseOffHand, sequence: pending.Sequence, lineOfSight: true);
+                    session.Enqueue(() => PublishMinionOutcomes(player));
+                });
+            return false;
+        }
+
         var emittedProjectile = attack.Projectile;
         if (emittedProjectile is null && effect is 2262 or 12349)
             emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
