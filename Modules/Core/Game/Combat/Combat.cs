@@ -722,7 +722,7 @@ public static partial class Game
         byte[]? memoryBuff;
         using (ProjectileMutation(player))
             (spirit, echo, memoryBuff) = StrikeExtrasLocked(player, use.SkillId, attackEffect, ownPenetration ?? new Dictionary<uint, int>(), stop, target,
-                use.Sequence, use.TargetId, ProjectileWorldTime(player), exertedTargets: ancestralTargets);
+                use.Sequence, use.TargetId, ProjectileWorldTime(player), exertedTargets: ancestralTargets, meleeOnly: weapon.Melee && !ranged);
         if (memoryBuff is not null)
             await SendWorldRecord(player, player.Id, memoryBuff, $"0x01c1 player buff skill_location_memory for skill 0x{use.SkillId:x4}");
         // The hit lands at the attack animation's contact keyframe (data/animation-contacts.json), not a fixed half: the
@@ -738,11 +738,13 @@ public static partial class Game
         if (!await HitTarget(use.TargetId, m, target)) return;
         List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
         double now2 = AreaTime(player);
-        extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0)
+        extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
+                && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(s)))
             .Select(id => (id, player.Area.Monsters[id], player.Area.Monsters[id].Walk.Position(now2)))];
         // The previous location's strike: the monster nearest it within the weapon's reach (a single-target hit, as the
         // default attack's own).
         if (echo?.Centre is { } echoAt && player.Area.MonstersNear(echoAt, weapon.Range).Where(e => e.Key != use.TargetId && !spirit.Contains(e.Key) && e.Value.Hostile
+                && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(e.Value))
                 && !e.Value.Dead && e.Value.Life > 0 && Dist(e.Value.Walk.Position(now2), echoAt) <= weapon.Range + LivingCollision.Size(e.Value))
             .OrderBy(e => Dist(e.Value.Walk.Position(now2), echoAt)).Select(e => (e.Key, e.Value)).FirstOrDefault() is (var echoId, { } echoed))
             extras.Add((echoId, echoed, echoed.Walk.Position(now2)));
@@ -758,7 +760,7 @@ public static partial class Game
                 foreach (var (sourceId, splashAt) in splashOrigins)
                     foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
                         if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                            && sm.Walk.Position(splashNow) is var smAt
+                            && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(splashNow) is var smAt
                             && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
                             && MeleeArcSight(player, splashAt, smAt))
                             splashTargets.Add((sid, sm, smAt));
@@ -788,7 +790,9 @@ public static partial class Game
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             using (ProjectileMutation(player))
             {
-                if (m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return true;
+                if (m.Dead || m.Life == 0 || player.Area.Monsters.GetValueOrDefault(targetId) != m
+                    || (weapon.Melee && !ranged && !MonsterFlight.IsMeleeReachable(m))
+                    || BanditChoices.IsProtectedLeader(player, m)) return true;
                 if (!PlayerActionCurrent(player, action) || player.Paused)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} cancelled by a later action");
@@ -997,7 +1001,10 @@ public static partial class Game
                     Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources)
                         .WithHand(playerStats, AttackHand.Main),
                     m, playerStats, ownPenetration, contactAt, AreaRng(player));
+                var parts = m.Invulnerable ? null : m.Parts;
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage, hitCull, rampageSource, playerStats);
+                if (parts is not null && directDamage > 0)
+                    ProcessMonsterPartHitLocked(player, m, parts, directDamage, target, player.Walk.Position(contactAt), contactAt);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
@@ -4704,6 +4711,7 @@ public static partial class Game
         var hitStats = cullPlayer ?? playerStats;
         if (hitContact && !dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
+        var monsterParts = hitContact && !dot && !reflected && !m.Invulnerable ? m.Parts : null;
         (m.Life, bool starts) = dot
             ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
             : TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
@@ -4730,8 +4738,8 @@ public static partial class Game
         }
         if (!dot && m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life, dot: dot);
-        if (!dot && m.Parts is { } monsterParts && damage > 0)
-            ProcessMonsterPartHitLocked(player, m, monsterParts, damage, m.Walk.Position(hitNow), allyAt ?? player.Walk.Position(hitNow), hitNow);
+        if (monsterParts is not null && damage > totalImpaleBonus)
+            ProcessMonsterPartHitLocked(player, m, monsterParts, damage - totalImpaleBonus, m.Walk.Position(hitNow), allyAt ?? player.Walk.Position(hitNow), hitNow);
         if (!dot) CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: allyAt is null, hitStats);
         if (!dot && m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))
         {

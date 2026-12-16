@@ -19,8 +19,45 @@ public static partial class Game
     {
         ArgumentNullException.ThrowIfNull(monster);
         var state = new MonsterPartState(definitions);
+        ResetMonsterParts(monster);
         monster.Parts = state;
         return state;
+    }
+
+    static readonly RuleTable<MonsterPartRuntime, GameArea> PartPropAreas = new();
+
+    /// <summary>On the owning frame, reset counters and retire the break modifiers and props.</summary>
+    public static void ResetMonsterParts(SpawnedMonster monster)
+    {
+        monster.ActiveArea?.AssertOwner();
+        if (monster.Parts is not { } parts) return;
+        lock (parts)
+        {
+            parts.Reset();
+            bool changed = false;
+            foreach (var part in parts.All)
+            {
+                if (part.Definition.BreakStats is { Count: > 0 })
+                    changed |= monster.RemoveTemporaryStats($"part_break:{part.Definition.Id}");
+                if (part.SeveredPropObjectId is uint id && PartPropAreas.TryGetValue(part, out var area))
+                {
+                    RetirePartProp(area, id);
+                    PartPropAreas.Remove(part);
+                }
+                part.SeveredPropObjectId = null;
+            }
+            if (changed) monster.RebuildStats();
+        }
+    }
+
+    static void RetirePartProp(GameArea area, uint id)
+    {
+        if (!SeveredPartProps.TryGetValue(area, out var table)) return;
+        AreaTimer? timer;
+        lock (table.Gate)
+            if (!table.Props.Remove(id, out timer)) return;
+        timer?.Cancel();
+        RetireSharedPartObject(area, id);
     }
 
     /// <summary>
@@ -33,19 +70,29 @@ public static partial class Game
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(monster);
-        if (retiringPartProps || monster.Dead || monster.Life == 0 || monster.Parts is not { } parts || damage <= 0) return null;
-        if (!parts.TryApplyDamage(partId, damage, out var hit)) return null;
-
         var area = player.Area;
         var instance = player.Instance;
-        double now = AreaTime(player);
-        ApplyPartBreakStats(monster, hit);
-        NotifyPartHooks(player, monsterId, monster, hit, now);
+        if (area.Driven && !area.Owned) return await player.Frames.Run(Apply);
+        return await Apply();
 
-        if (hit.JustBroke)
-            await ApplyPartBreakVisualsAsync(player, area, instance, monsterId, monster, hit, monster.Walk.Position(now));
-
-        return hit;
+        async Task<MonsterPartHitResult?> Apply()
+        {
+            if (retiringPartProps || damage <= 0 || !IsLiveAreaViewer(player, area, instance)
+                || monster.Parts is not { } parts) return null;
+            MonsterPartHitResult hit;
+            long generation;
+            double now = AreaTime(player);
+            using (ProjectileMutation(player, advance: false))
+            lock (parts)
+            {
+                if (!MonsterFlight.IsCurrent(player, monsterId, monster) || monster.Parts != parts
+                    || !parts.TryApplyDamage(partId, damage, out hit)) return null;
+                generation = parts.Generation;
+                ApplyPartBreakStats(monster, hit);
+            }
+            await DispatchPartHits(player, area, instance, monsterId, monster, parts, generation, [hit], monster.Walk.Position(now), now);
+            return hit;
+        }
     }
 
     /// <summary>
@@ -53,8 +100,12 @@ public static partial class Game
     /// bounded area cleanup and module-unload teardown. Returns the allocated object id, or <c>0</c> if creation
     /// could not be broadcast.
     /// </summary>
-    public static async Task<uint> SpawnSeveredPartPropAsync(Player player, (int X, int Y) at, string aoPath,
-        float scale = 1f, float rotation = 0f, double? lifetimeSeconds = null, string? log = null)
+    public static Task<uint> SpawnSeveredPartPropAsync(Player player, (int X, int Y) at, string aoPath,
+        float scale = 1f, float rotation = 0f, double? lifetimeSeconds = null, string? log = null) =>
+        SpawnPartProp(player, at, aoPath, scale, rotation, lifetimeSeconds, log, null);
+
+    static async Task<uint> SpawnPartProp(Player player, (int X, int Y) at, string aoPath,
+        float scale, float rotation, double? lifetimeSeconds, string? log, Func<bool>? current)
     {
         ArgumentNullException.ThrowIfNull(player);
         if (string.IsNullOrWhiteSpace(aoPath))
@@ -87,7 +138,7 @@ public static partial class Game
             created = await SendWorldCreate(player, id,
                 () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
                 log ?? $"0x02bb severed part prop 0x{id:x} ({aoPath})",
-                still: () => !retiringPartProps && IsLiveAreaViewer(player, area, instance),
+                still: () => !retiringPartProps && IsLiveAreaViewer(player, area, instance) && current?.Invoke() != false,
                 wake: true, awaitBirth: false);
         }
         catch
@@ -170,58 +221,55 @@ public static partial class Game
     internal static void ProcessMonsterPartHitLocked(Player player, SpawnedMonster monster, MonsterPartState parts,
         int damage, (int X, int Y) monsterPos, (int X, int Y) attackerPos, double now)
     {
-        var hits = parts.ApplyDirectionalDamage(damage, monsterPos, attackerPos, monster.FacingRadians);
-        if (hits.Count == 0) return;
-
         var area = player.Area;
         var instance = player.Instance;
-        uint monsterId = monster.ObjectId;
-        List<MonsterPartHitResult>? brokenVisuals = null;
-        for (int i = 0; i < hits.Count; i++)
-        {
-            var hit = hits[i];
-            if (hit.JustBroke)
-            {
-                ApplyPartBreakStats(monster, hit);
-                if (hit.Part.AttachedVisualObjectId is > 0
-                    || !string.IsNullOrWhiteSpace(hit.Part.Definition.StateMachineFlag)
-                    || !string.IsNullOrWhiteSpace(hit.Part.Definition.SeveredPropAoPath))
-                {
-                    (brokenVisuals ??= []).Add(hit);
-                }
-            }
-            NotifyPartHooks(player, monsterId, monster, hit, now);
-        }
+        uint id = monster.ObjectId;
+        if (monster.Parts != parts || area.Monsters.GetValueOrDefault(id) != monster) return;
+        var generation = parts.Generation;
+        var hits = parts.ApplyDirectionalDamage(damage, monsterPos, attackerPos, monster.FacingRadians);
+        if (hits.Count == 0) return;
+        foreach (var hit in hits) ApplyPartBreakStats(monster, hit);
 
-        if (brokenVisuals is not null)
+        var gate = LevelUpdatesFor(player).Gate;
+        _ = AreaFrames.Start(async () =>
         {
-            _ = AreaFrames.Start(async () =>
-            {
-                for (int i = 0; i < brokenVisuals.Count; i++)
-                {
-                    if (retiringPartProps || !CurrentGameRules) return;
-                    try
-                    {
-                        await ApplyPartBreakVisualsAsync(player, area, instance, monsterId, monster, brokenVisuals[i], monsterPos);
-                    }
-                    catch (Exception ex) { TracePartFailure(ex); }
-                }
-            });
+            // Outside a frame Start uses the thread pool and can race the enclosing hit.
+            lock (gate) { }
+            if (CurrentGameRules)
+                await DispatchPartHits(player, area, instance, id, monster, parts, generation, hits, monsterPos, now);
+        });
+    }
+
+    static async Task DispatchPartHits(Player player, GameArea area, InstanceState? instance, uint id, SpawnedMonster monster,
+        MonsterPartState parts, long generation, IReadOnlyList<MonsterPartHitResult> hits, (int X, int Y) at, double now)
+    {
+        bool Current() => !retiringPartProps && monster.ObjectId == id && monster.Parts == parts && generation == parts.Generation
+            && area.Monsters.GetValueOrDefault(id) == monster;
+        foreach (var hit in hits)
+        {
+            if (!Current() || ResolveLiveAreaViewer(player, area, instance) is not { } viewer) return;
+            NotifyPartHooks(viewer, id, monster, hit, now, Current);
+        }
+        foreach (var hit in hits)
+        {
+            if (!Current()) return;
+            if (hit.JustBroke)
+                await ApplyPartBreakVisualsAsync(player, area, instance, id, monster, hit, at, Current);
         }
     }
 
-    static async Task RemoveAreaObjectAsync(Player preferred, GameArea area, InstanceState? instance, uint objectId, string? log)
+    static async Task RemoveAreaObjectAsync(Player preferred, GameArea area, InstanceState? instance, uint objectId, string? log, Func<bool>? current = null)
     {
         if (ResolveLiveAreaViewer(preferred, area, instance) is { } viewer)
         {
             try
             {
-                if (await TrySendWorldRemoval(viewer, objectId, log, still: () => IsLiveAreaViewer(viewer, area, instance)))
+                if (await TrySendWorldRemoval(viewer, objectId, log, still: () => IsLiveAreaViewer(viewer, area, instance) && current?.Invoke() != false))
                     return;
             }
             catch (Exception ex) { TracePartFailure(ex); }
         }
-        RetireSharedPartObject(area, objectId);
+        if (current?.Invoke() != false) RetireSharedPartObject(area, objectId);
     }
 
     static void RetireSharedPartObject(GameArea area, uint id)
@@ -254,45 +302,54 @@ public static partial class Game
         monster.RebuildStats();
     }
 
-    static void NotifyPartHooks(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
+    static void NotifyPartHooks(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now, Func<bool> current)
     {
         if (MonsterKitHooks.HasPartDamagedObservers)
             MonsterKitHooks.NotifyPartDamaged(player, monsterId, monster, hit, now);
-        if (hit.Staggered && MonsterKitHooks.HasPartStaggeredObservers)
+        if (current() && hit.Staggered && MonsterKitHooks.HasPartStaggeredObservers)
             MonsterKitHooks.NotifyPartStaggered(player, monsterId, monster, hit, now);
-        if (hit.JustBroke && MonsterKitHooks.HasPartBrokenObservers)
+        if (current() && hit.JustBroke && MonsterKitHooks.HasPartBrokenObservers)
             MonsterKitHooks.NotifyPartBroken(player, monsterId, monster, hit, now);
     }
 
     static async Task ApplyPartBreakVisualsAsync(Player preferred, GameArea area, InstanceState? instance,
-        uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, (int X, int Y) monsterPos)
+        uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, (int X, int Y) monsterPos, Func<bool> current)
     {
         if (hit.Part.AttachedVisualObjectId is uint attachedId && attachedId != 0)
         {
             await RemoveAreaObjectAsync(preferred, area, instance, attachedId,
-                $"0x02bd part visual 0x{attachedId:x} removed ({hit.PartId})");
-            if (hit.Part.AttachedVisualObjectId == attachedId) hit.Part.AttachedVisualObjectId = null;
+                $"0x02bd part visual 0x{attachedId:x} removed ({hit.PartId})", current);
+            if (current() && hit.Part.AttachedVisualObjectId == attachedId) hit.Part.AttachedVisualObjectId = null;
         }
-        if (!retiringPartProps && ReferenceEquals(area.Monsters.GetValueOrDefault(monsterId), monster)
+        if (current()
             && hit.Part.Definition.StateMachineFlag is { Length: > 0 } flag
             && ResolveLiveAreaViewer(preferred, area, instance) is { } stateViewer)
         {
             try
             {
-                await SetMonsterStateAsync(stateViewer, monsterId, monster, flag, hit.Part.Definition.StateMachineBrokenValue);
+                if (MonsterStateMachine.TrySet(stateViewer, monsterId, monster, flag, hit.Part.Definition.StateMachineBrokenValue, out var packet)
+                    && packet is not null)
+                    await SendWorldRecord(stateViewer, monsterId, packet, null,
+                        still: () => current() && IsLiveAreaViewer(stateViewer, area, instance));
             }
             catch (Exception ex) { TracePartFailure(ex); }
         }
-        if (!retiringPartProps && hit.Part.Definition.SeveredPropAoPath is { Length: > 0 } aoPath
+        if (current() && hit.Part.Definition.SeveredPropAoPath is { Length: > 0 } aoPath
             && ResolveLiveAreaViewer(preferred, area, instance) is { } propViewer)
         {
             try
             {
                 float rotation = monster.FacingRadians;
                 if (!float.IsFinite(rotation)) rotation = 0f;
-                uint propId = await SpawnSeveredPartPropAsync(propViewer, monsterPos, aoPath,
-                    scale: hit.Part.Definition.SeveredPropScale, rotation: rotation);
-                if (propId != 0) hit.Part.SeveredPropObjectId = propId;
+                uint propId = await SpawnPartProp(propViewer, monsterPos, aoPath,
+                    hit.Part.Definition.SeveredPropScale, rotation, null, null, current);
+                if (propId == 0) return;
+                if (!current()) RetirePartProp(area, propId);
+                else
+                {
+                    PartPropAreas.AddOrUpdate(hit.Part, area);
+                    hit.Part.SeveredPropObjectId = propId;
+                }
             }
             catch (Exception ex) { TracePartFailure(ex); }
         }

@@ -24,12 +24,8 @@ public static partial class Game
     /// No-op when the monster already holds <paramref name="stance"/>.
     /// </summary>
     public static Task SetMonsterStanceAsync(Player player, uint id, SpawnedMonster monster, byte stance,
-        string? actionKey = null, string? log = null)
-    {
-        if (!MonsterFlight.TrySetStance(player, id, monster, stance, out var packet, actionKey) || packet is null)
-            return Task.CompletedTask;
-        return SendWorldRecord(player, id, packet, log ?? $"0x01b5 monster 0x{id:x} stance {stance}");
-    }
+        string? actionKey = null, string? log = null) =>
+        ChangeFlightAsync(player, id, monster, null, stance, false, null, null, actionKey, log);
 
     /// <summary>
     /// Updates a spawned monster's fixed world-Z elevation (<c>null</c> restores terrain-following) and broadcasts
@@ -37,14 +33,8 @@ public static partial class Game
     /// No-op when unchanged.
     /// </summary>
     public static Task SetMonsterElevationAsync(Player player, uint id, SpawnedMonster monster, float? worldZ,
-        string? log = null)
-    {
-        double now = AreaTime(player);
-        if (!MonsterFlight.TrySetElevation(player, id, monster, worldZ, out var packet, now) || packet is null)
-            return Task.CompletedTask;
-        return SendWorldRecord(player, id, packet,
-            log ?? (worldZ is float z ? $"0x01b7 monster 0x{id:x} elevation z={z:0.##}" : $"0x01b7 monster 0x{id:x} follow terrain"));
-    }
+        string? log = null) =>
+        ChangeFlightAsync(player, id, monster, null, null, true, worldZ, null, null, log);
 
     /// <summary>
     /// Transitions a spawned monster into or out of an airborne/hovering combat phase: updates
@@ -52,34 +42,95 @@ public static partial class Game
     /// <see cref="SpawnedMonster.CustomStanceActionKey"/>, and broadcasts any stance (<c>0x1b5</c>) and elevation
     /// (<c>0x1b7</c>) changes to the area (with co-op peer fallback if the initiating player leaves mid-transition).
     /// </summary>
-    public static async Task SetMonsterAirborneAsync(Player player, uint id, SpawnedMonster monster, bool airborne,
-        byte? stance = null, float? worldZ = null, bool? meleeUntargetable = null, string? actionKey = null, string? log = null)
+    public static Task SetMonsterAirborneAsync(Player player, uint id, SpawnedMonster monster, bool airborne,
+        byte? stance = null, float? worldZ = null, bool? meleeUntargetable = null, string? actionKey = null, string? log = null) =>
+        ChangeFlightAsync(player, id, monster, airborne, stance, !airborne || worldZ.HasValue, worldZ,
+            meleeUntargetable, actionKey, log);
+
+    sealed class FlightOutput
+    {
+        // Keep unadmitted packets for a replacement transition or an identical retry.
+        public long Version;
+        public byte[]? Stance, Elevation;
+        public GameArea? Area;
+        public uint Id;
+    }
+
+    static readonly RuleTable<SpawnedMonster, FlightOutput> FlightOutputs = new();
+
+    static async Task ChangeFlightAsync(Player player, uint id, SpawnedMonster monster, bool? airborne,
+        byte? stance, bool changeHeight, float? worldZ, bool? meleeUntargetable, string? actionKey, string? log)
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(monster);
-        if (worldZ is float z && !float.IsFinite(z))
-            throw new ArgumentOutOfRangeException(nameof(worldZ), worldZ, "World Z elevation must be finite.");
-
+        if (worldZ is float z && !float.IsFinite(z)) throw new ArgumentOutOfRangeException(nameof(worldZ));
         var area = player.Area;
         var instance = player.Instance;
-        bool Alive() => !monster.Dead && monster.Life > 0 && ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster);
-        if (!Alive() || ResolveLiveAreaViewer(player, area, instance) is not { } carrier) return;
-        monster.IsAirborne = airborne;
-        monster.MeleeUntargetable = meleeUntargetable ?? airborne;
-        if (actionKey is not null) monster.CustomStanceActionKey = actionKey;
-        else if (!airborne) monster.CustomStanceActionKey = null;
+        if (area.Driven && !area.Owned) await player.Frames.Run(Commit);
+        else await Commit();
 
-        if (stance is byte nextStance)
+        async Task Commit()
         {
-            try { await SetMonsterStanceAsync(carrier, id, monster, nextStance, actionKey, log); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+            FlightOutput output;
+            long version;
+            byte[]? stancePacket, heightPacket;
+            lock (monster.FlightGate)
             {
-                if (IsLiveAreaViewer(carrier, area, instance)) throw;
+                if (!IsLiveAreaViewer(player, area, instance) || !MonsterFlight.IsCurrent(player, id, monster)) return;
+                output = FlightOutputs.GetOrCreateValue(monster);
+                if (output.Area != area || output.Id != id)
+                {
+                    output.Stance = output.Elevation = null;
+                    output.Area = area;
+                    output.Id = id;
+                }
+                if (changeHeight && MonsterFlight.TrySetElevation(player, id, monster, worldZ, out var height, AreaTime(player)))
+                    output.Elevation = height;
+                if (stance is byte next && MonsterFlight.TrySetStance(player, id, monster, next, out var packet, actionKey))
+                    output.Stance = packet;
+                if (airborne is bool flying)
+                {
+                    monster.IsAirborne = flying;
+                    monster.MeleeUntargetable = meleeUntargetable ?? flying;
+                    if (actionKey is not null || !flying) monster.CustomStanceActionKey = actionKey;
+                }
+                version = ++output.Version;
+                stancePacket = output.Stance;
+                heightPacket = output.Elevation;
+            }
+            if (stancePacket is not null) await Publish(stancePacket, true);
+            if (heightPacket is not null) await Publish(heightPacket, false);
+
+            async Task Publish(byte[] bytes, bool isStance)
+            {
+                var viewer = ResolveLiveAreaViewer(player, area, instance);
+                for (int attempt = 0; attempt < 2 && viewer is not null; attempt++)
+                {
+                    bool Current() => Volatile.Read(ref output.Version) == version && IsLiveAreaViewer(viewer, area, instance)
+                        && MonsterFlight.IsCurrent(viewer, id, monster);
+                    if (!Current()) return;
+                    try
+                    {
+                        if (await SendWorldRecord(viewer, id, () => Current() ? bytes : null, log, Current))
+                        {
+                            lock (monster.FlightGate)
+                                if (output.Version == version)
+                                {
+                                    if (isStance) output.Stance = null;
+                                    else output.Elevation = null;
+                                }
+                            return;
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                    {
+                        if (IsLiveAreaViewer(viewer, area, instance) && (attempt != 0 || Peer() is null)) throw;
+                    }
+                    viewer = Peer();
+                }
+
+                Player? Peer() => instance?.PlayersSnapshot.FirstOrDefault(p => p != viewer && IsLiveAreaViewer(p, area, instance));
             }
         }
-
-        if (!Alive() || monster.IsAirborne != airborne || (stance.HasValue && monster.ActorStance != stance)) return;
-        if ((!airborne || worldZ.HasValue) && ResolveLiveAreaViewer(player, area, instance) is { } viewer)
-            await SetMonsterElevationAsync(viewer, id, monster, worldZ, log);
     }
 }

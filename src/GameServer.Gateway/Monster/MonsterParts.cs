@@ -86,13 +86,24 @@ public sealed record MonsterPartDefinition
 /// <summary>Mutable runtime state for a single breakable monster part.</summary>
 public sealed class MonsterPartRuntime
 {
+    public const int MaxBreakStats = 128;
+
     public MonsterPartRuntime(MonsterPartDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         definition.Validate();
         // Never retain an arbitrary mod collection (and its load context) on a persistent monster.
-        Definition = definition.BreakStats is { } stats
-            ? definition with { BreakStats = Array.AsReadOnly(stats.ToArray()) } : definition;
+        Definition = definition;
+        if (definition.BreakStats is { } stats)
+        {
+            var copy = new List<(uint, int)>();
+            foreach (var stat in stats)
+            {
+                if (copy.Count == MaxBreakStats) throw new ArgumentOutOfRangeException(nameof(definition.BreakStats));
+                copy.Add(stat);
+            }
+            Definition = definition with { BreakStats = copy.AsReadOnly() };
+        }
     }
 
     public MonsterPartDefinition Definition { get; }
@@ -126,6 +137,8 @@ public readonly record struct MonsterPartHitResult(
 /// </summary>
 public sealed class MonsterPartState
 {
+    public const int MaxParts = 64;
+    public long Generation { get; private set; }
     readonly Lock gate = new();
     readonly MonsterPartRuntime[] parts;
     readonly Dictionary<string, MonsterPartRuntime> byId;
@@ -137,6 +150,7 @@ public sealed class MonsterPartState
         var map = new Dictionary<string, MonsterPartRuntime>(StringComparer.OrdinalIgnoreCase);
         foreach (var def in definitions)
         {
+            if (list.Count == MaxParts) throw new ArgumentOutOfRangeException(nameof(definitions));
             if (def is null) throw new ArgumentException("Part definition cannot be null.", nameof(definitions));
             def.Validate();
             string key = def.Id.Trim();
@@ -215,17 +229,18 @@ public sealed class MonsterPartState
         return results is not null ? results : [];
     }
 
-    /// <summary>Resets accumulated damage, stagger counts, and break flags on all parts.</summary>
+    /// <summary>Counters only. Use Game.ResetMonsterParts for attached parts to retire props and stat sources.</summary>
     public void Reset()
     {
         lock (gate)
         {
+            Generation++;
             for (int i = 0; i < parts.Length; i++)
             {
                 parts[i].DamageAccumulated = 0;
                 parts[i].StaggerCount = 0;
                 parts[i].IsBroken = false;
-                parts[i].SeveredPropObjectId = null;
+
             }
         }
     }

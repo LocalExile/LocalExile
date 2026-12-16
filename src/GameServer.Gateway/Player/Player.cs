@@ -508,7 +508,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Kept in the instance but absent from client views during a scripted disappearance.</summary>
     public bool WorldHidden;
     Lock? flightGate;
-    internal Lock FlightGate => LazyInitializer.EnsureInitialized(ref flightGate);
+    public Lock FlightGate => LazyInitializer.EnsureInitialized(ref flightGate);
     /// <summary>Current native <c>.act</c> stance byte (0 = default/ground, 1+ = alternate locomotion/hover/enrage stance).</summary>
     public byte ActorStance { get; set; }
     /// <summary>Whether the monster is currently in an airborne/hovering combat phase.</summary>

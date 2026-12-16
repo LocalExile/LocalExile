@@ -239,6 +239,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   stage and campaign boss skills. Possession and Pilfering preserve triggered skill bindings during active combos.
   Rejected remaps still allow Martyr's Touch grants when space permits and Pilfering damage increases for parent and
   combo hits without resetting cooldowns (checked offline).
+- Server tests cover monster stance, fixed elevation, melee reach and breakable parts. Flight animations and severed props still need live-client verification.
 
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
