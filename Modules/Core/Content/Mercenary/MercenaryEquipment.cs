@@ -738,6 +738,9 @@ public static class MercenaryEquipment
             + stats.GetValueOrDefault(Stat.BaseStrengthAndIntelligence)
             + stats.GetValueOrDefault(Stat.BaseDexterityAndIntelligence)
             + allAttr);
+        if (str > intel)
+            dex = Math.Max(0, ActorScale.Saturate((long)dex
+                * (100L + stats.GetValueOrDefault(Stat.DexterityPlusPctIfStrengthHigherThanIntelligence)) / 100));
         stats[Stat.Strength] = str;
         stats[Stat.Dexterity] = dex;
         stats[Stat.Intelligence] = intel;
