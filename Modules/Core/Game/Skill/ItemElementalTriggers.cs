@@ -436,8 +436,9 @@ public static partial class Game
                 .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
                 .Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
-            var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage);
+            var packet = new SkillDamageContext(spellDamage ? SkillHitKind.Spell : SkillHitKind.Secondary, playerStats).Hit(
+                PlayerHitDamage.Resolve(basePacket, Get, conversion,
+                    spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage));
             if (!packet.IsZero)
             {
                 var rng = AreaRng(player);
@@ -554,20 +555,10 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
-        var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
-        double mult = coefficients.Base > 0 ? coefficients.Base / 10000d : 1d;
-        var basePacket = WeaponFor(player).HitDamage(playerStats).Scale(mult);
-
-        if (!basePacket.IsZero)
+        if (SupportedHitInputsFor(player, skillId, area: false, projectile: true, capturedGem: gem) is { } inputs)
         {
-            var conversion = DamageStats.Conversion(combined, Stats, attack: true);
-            var modifiers = gem.Supports.SelectMany(s => s.Stats)
-                .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
-                .Select(s => (s.Key, s.Value)).ToList();
-            var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
-            var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: false, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);
-            if (!packet.IsZero)
+            var attack = TriggeredAttackHit.Of(inputs with { Projectile = true });
+            if (!attack.Hit.IsZero)
             {
                 int baseCount = effectId == TriggeredStarfallEffect
                     ? Math.Max(1, gem.Stats.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) : 1;
@@ -575,14 +566,16 @@ public static partial class Game
                 const double range = 55;
                 const double rayWidth = 6;
                 var rng = AreaRng(player);
+                var weapon = WeaponFor(player);
+                var local = weapon.LocalSources;
                 var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
-                    elementalSkill: IsElementalSkill(player, gem.Effect));
-                var mods = HitResistMods(playerStats, gem.Stats);
-                var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
+                    elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
+                var mods = HitResistMods(playerStats, gem.Stats, local);
+                var penetration = Penetration.Of(playerStats, Stats, attack: true, gem.Stats, local);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
-                int baseCritMult = SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats);
+                int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
                 var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
@@ -620,7 +613,7 @@ public static partial class Game
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
-                            baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                            baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
                             continue;
                         if (accepted.StageStarts)
                         {

@@ -22,7 +22,6 @@ public static partial class Game
         LoadDivineSentinelAuraData();
         LoadGuardianItemAuraRadii();
         LoadAnimatedGuardianPanelSlots();
-        LoadSpectreChildrenData();
         LoadSpectreConstructs();
         LoadAbyssalVarieties();
         LoadSpectrePassiveAuras();

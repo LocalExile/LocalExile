@@ -88,14 +88,14 @@ public static partial class Game
             .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
             .Select(s => (s.Key, s.Value)).ToList();
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
-        var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-            spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types);
+        var packet = new SkillDamageContext(SkillHitKind.Spell, playerStats).Hit(PlayerHitDamage.Resolve(basePacket, Get, conversion,
+            spell: true, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types));
         if (packet.IsZero) return;
 
         var rng = AreaRng(player);
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true, area: true);
         var mods = HitResistMods(playerStats, gem.Stats);
-        var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
+        var penetration = Penetration.Of(playerStats, Stats, attack: false, gem.Stats);
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
             weaponCritical: null, extraBaseCrit: 0, caster: playerStats);

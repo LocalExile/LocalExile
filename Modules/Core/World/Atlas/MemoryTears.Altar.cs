@@ -9,11 +9,12 @@ public static partial class MemoryTears
 {
     const string MemoryAltarPath = "Metadata/MiscellaneousObjects/Memories_of_Zana/MemoryAltar";
 
-    // Each offered stat already drives map loot through MapModApply.
+    // Each offered stat already drives map loot through MapModApply, the last one the petals (OriginatorPetals).
     static readonly HashSet<uint> MemoryAltarLootStats =
     [
         Stat.MapItemDropQuantityPlusPct, Stat.MapItemDropRarityPlusPct, Stat.MapDivinationCardDropChancePlusPct,
         Stat.MapScarabDropChancePlusPctFinalFromUberMod, Stat.MapCurrencyDropChancePlusPctFinalFromUberMod,
+        Stat.MapMonsterRosePetalQuantityPlusPct,
     ];
 
     public readonly record struct MemoryAltarReward(byte Step, uint Stat, int Value);

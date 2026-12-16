@@ -76,6 +76,8 @@ public static partial class Game
             : (uint)Math.Clamp(Math.Floor(remainingLife), 1, int.MaxValue);
 
         double energyShieldIncreased = (long)effects[Stat.MaximumEnergyShieldPlusPct] + jointPools;
+        if (effects[Stat.EnergyShieldIncreasedByChaosResistance] != 0 && effects[Stat.ZeroChaosResistance] == 0)
+            energyShieldIncreased += chaosResistance;
         double defencesIncreased = (long)effects[Stat.GlobalDefencesPlusPct] + effects[Stat.CombinedGlobalDefencesPlusPct];
         double joint = Math.Max(0, 1 + ((double)lifeIncreased + energyShieldIncreased - jointPools + defencesIncreased) / 100);
         double energyShieldMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionEnergyShieldPlusPctFinal) / 100.0)

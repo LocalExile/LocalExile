@@ -141,7 +141,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Compare hired mercenary attacks with a socketed Abyss jewel before and after a weapon swap. Follow a
     projectile that hits a different enemy and compare mark ownership, damage and suppression in party play.
   - Check mercenary hit mitigation and regeneration through shield swaps, linked defences and area changes.
-  - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
+  - Attributes: check signed equipment cycles, conversions and mercenary gates after swapping attribute gear.
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,

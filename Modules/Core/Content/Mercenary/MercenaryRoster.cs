@@ -1010,9 +1010,14 @@ public sealed partial class MercenaryModule
                 variety = monster.Variety;
                 if (activeComp is not null)
                 {
+                    bool emptyShield = computed.StartsWithEmptyShield && !activeComp.Computed.StartsWithEmptyShield;
                     activeComp.Computed = computed;
+                    if (activeComp.ActiveSelfBuffs.Any(b => b.Effect == CompanionOnslaughtKey))
+                        RebuildCompanionBuffStatsLocked(activeComp);
+                    activeComp.Avatar.Reconcile(null, 0, computed.AvatarHosts, AreaTime(player));
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
+                    if (emptyShield) activeComp.ShieldPool.Empty();
                     activeComp.LastSentEsRecharging = activeComp.ShieldPool.Recharging;
                     if (activeComp.ShieldPool.Current != esBefore || activeComp.ShieldPool.Current != activeComp.LastSentEs)
                     {

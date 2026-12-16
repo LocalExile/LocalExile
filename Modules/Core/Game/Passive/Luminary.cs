@@ -431,12 +431,12 @@ public static partial class Game
     static readonly RuleTable<ActiveCompanion, Queue<(double At, int Fire)>> CompanionFireHits = new();
 
     public static (double Life, double EnergyShield) CompanionRegenerationPerMinute(
-        SpawnedMonster body, uint maxShield, double now)
+        SpawnedMonster body, uint maxShield, double now, int groundRegen = 0)
     {
         var effects = body.Effects;
         long flat = effects[Stat.BaseLifeRegenerationRatePerMinute]
             + (long)body.Level * effects[Stat.LifeRegenerationRatePerMinutePerLevel];
-        long percent = effects[Stat.LifeRegenerationRatePerMinutePct]
+        long percent = (long)groundRegen + effects[Stat.LifeRegenerationRatePerMinutePct]
             + (long)(maxShield / 500) * effects[Stat.LifeRegenerationRatePerMinutePctPer500MaximumEnergyShield];
         if (effects[Stat.LifeRegenerationPerMinutePctPerAilmentAffectingYou] is int perKind and not 0)
         {
@@ -715,6 +715,14 @@ public static partial class Game
             CompanionDefences.TryGetValue(comp, out var defence);
             var equipment = defence?.Equipment() ?? default;
             int evasionAtImpact = Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock) > 0 ? CompanionEvasionAt(comp, now) : 0;
+            (uint stat, string curse) = attack.Spell
+                ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
+                : projectileContact ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
+                : !attack.Ranged && attack.Projectile is null ? (Stat.CurseOnMeleeBlockLevel15Punishment, "Punishment")
+                : (0u, "");
+            if (stat != 0 && m.Effects[stat] != 0 && MinionMayTarget(source)
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+                ApplyItemCurseLocked(player, source, curse, 15, now, m.Effects.Stats, ignoresLimit: true, casterId: comp.EntityId);
             if (attack.Spell) comp.SpellBlockedAt = now;
             else comp.AttackBlockedAt = now;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(key => effects[key]))
