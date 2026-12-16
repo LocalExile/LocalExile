@@ -33,7 +33,7 @@ public static partial class Game
 
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or NavalGeyserCast or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
-        or DemonHarpyScreechCast or RhexScreechCast or ThunderbirdScreechCast or ThunderbirdDashCast
+        or DemonHarpyScreechCast or RhexScreechCast or EldritchEyeChannel or ThunderbirdScreechCast or ThunderbirdDashCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
@@ -67,7 +67,7 @@ public static partial class Game
             return ability.Effect == SecretPoliceDaggersCast;
         if (ability.Effect is SerpentShroud or NavalCannonImpact or NavalGeyserSpawn or NavalGeyserImpact
             or AstralProjectileImpact or AstralMineImpact or PustuleImpact or DruidicFlaskImpact
-            or DemonHarpyScreechImpact or RhexScreechImpact
+            or DemonHarpyScreechImpact or RhexScreechImpact or EldritchEyeBeam
             or ThunderbirdScreechImpact or ThunderbirdScreechExposureImpact
             or ThunderbirdDashGt1 or ThunderbirdDashGt2 or ThunderbirdDashZap
             or SecretPoliceDagger1 or SecretPoliceDagger2 or SecretPoliceDagger3
@@ -139,6 +139,7 @@ public static partial class Game
             var (_, defensive) = MinionStance(source.Stats, fighter.Player, false, now - fighter.BlockedAt is >= 0 and <= 4);
             if (!source.RequirementsMet || (defensive && !HearsWhispers(fighter, now)) != SpectreShoulderMortar(action.Ability.Effect)) return true;
         }
+        if (action.Ability.Effect == EldritchEyeChannel) return true;
         if (!TryPaySpectreLifeLocked(player, fighter, action.Ability, now)) return true;
         if (ReleaseSpectreTimedPayloadLocked(player, fighter, action, now)) return true;
         if (action.Ability is { Effect: ConjurorCausticGround } ground)

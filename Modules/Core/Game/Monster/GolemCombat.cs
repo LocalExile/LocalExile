@@ -14,6 +14,9 @@ public static partial class Game
     {
         public (int X, int Y)? LastIcePatch;
         public IReadOnlyDictionary<uint, int>? ChillStats;
+        public (int X, int Y)? ChannelAim;
+        public ushort ChannelSequence;
+        public int ChannelContacts;
     }
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
@@ -154,7 +157,8 @@ public static partial class Game
         PublishEnergyShieldLocked(player, g);
         if (!MinionPowered(player, g, now))
         {
-            if (g.Pending is { Started: true })
+            bool endedChannel = StopEldritchEyeChannelLocked(player, g, now);
+            if (!endedChannel && g.Pending is { Started: true })
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
             g.Repeat = null;
@@ -172,6 +176,7 @@ public static partial class Game
         double actionRate = MonsterActionFactor(m, now);
         if (actionRate == 0)
         {
+            StopEldritchEyeChannelLocked(player, g, now);
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
@@ -463,11 +468,18 @@ public static partial class Game
         g.Pending = pending = pending with { Ability = a };
         var clock = new ActionTimeClock(now, rate);
         double seconds = MonsterBuffedSkillSeconds(g.Monster, a.Attack, a.Attack.Seconds);
-        var timing = new GolemActionClock(pending.Generation, clock, seconds);
+        bool beamChannel = a.Effect == EldritchEyeChannel;
+        double duration = seconds * (beamChannel ? EldritchEyeActionSeconds : 1);
+        var timing = new GolemActionClock(pending.Generation, clock, duration);
+        if (beamChannel)
+        {
+            timing.ChannelAim = pending.Aim;
+            timing.ChannelSequence = NextMonsterMoveSequence(player, g.Monster);
+        }
         GolemActionClocks.AddOrUpdate(g, timing);
         pending.Started = true;
-        pending.At = clock.Deadline(seconds * a.Contact);
-        g.Monster.BusyUntil = clock.Deadline(seconds);
+        pending.At = clock.Deadline(duration * (beamChannel ? 1 : a.Contact));
+        g.Monster.BusyUntil = clock.Deadline(duration);
         g.Monster.Walk.Order(from.X, from.Y, now);
         if (a.Effect is 349 or 2563)
         {
@@ -495,15 +507,25 @@ public static partial class Game
         var action = a.Effect is 9927 or 9928
             ? InstanceProtocol.InstantAction(id, a.Skill, pending.Aim.X, pending.Aim.Y)
             : InstanceProtocol.ActionStarted(id, from.X, from.Y, pending.Aim.X, pending.Aim.Y, a.Skill,
-                0xffff, player.MonsterOrderFlags, targetObjectId: pending.Target == 0 ? null : pending.Target);
+                beamChannel ? timing.ChannelSequence : (ushort)0xffff, player.MonsterOrderFlags,
+                targetObjectId: beamChannel || pending.Target == 0 ? null : pending.Target);
         var presented = seconds == a.Attack.Seconds ? a : a with { Attack = a.Attack with { Seconds = seconds } };
-        return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, [presented]), []), action];
+        GolemState.Ability[] published = beamChannel && g.Abilities.FirstOrDefault(skill => skill.Effect == EldritchEyeBeam) is { } beam
+            ? [presented, beam] : [presented];
+        return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, published), []), action];
     }
 
     static void UpdateGolemActionLocked(Player player, GolemState.Golem g, double now, double rate)
     {
         if (!GolemActionClocks.TryGetValue(g, out var timing)) return;
         var m = g.Monster;
+        if (timing.ChannelAim is { } aim)
+        {
+            if (m.ActionGeneration != timing.Generation || now < m.FlinchUntil)
+                StopEldritchEyeChannelLocked(player, g, now);
+            else
+                TickEldritchEyeChannelLocked(player, g, timing, aim, now);
+        }
         if (m.ActionGeneration != timing.Generation || now >= m.BusyUntil)
         {
             GolemActionClocks.Remove(g);
@@ -525,7 +547,8 @@ public static partial class Game
         timing.Clock.SetRate(now, rate);
         m.BusyUntil = timing.Clock.Deadline(timing.Duration);
         if (g.Pending is { Started: true } pending && now < pending.At)
-            pending.At = timing.Clock.Deadline(timing.Duration * pending.Ability.Contact);
+            pending.At = timing.Clock.Deadline(timing.Duration * (pending.Ability.Effect == EldritchEyeChannel
+                ? 1 : pending.Ability.Contact));
     }
 
     static void PlaceCycloneIceLocked(Player player, GolemActionClock timing, (int X, int Y) at, double now)

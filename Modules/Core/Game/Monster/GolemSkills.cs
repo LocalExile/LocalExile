@@ -932,6 +932,7 @@ public static partial class Game
                 if (!variety.RangedWeapon && Raw(Stat.MeleeWeaponRangePlus) is > 0 and var extraRange) range += extraRange;
             }
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
+            if (effect == EldritchEyeChannel) range = EldritchEyeBeamLength;
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             bool dominanceSunder = AscendedDominanceSunder(effect);
@@ -1170,7 +1171,10 @@ public static partial class Game
                 if (Stats.Key($"{kind}_minimum_base_{slug}_damage") is uint min) stats[min] = (int)range.Min;
                 if (Stats.Key($"{kind}_maximum_base_{slug}_damage") is uint max) stats[max] = (int)range.Max;
             }
-            if (SkillsFor(player).FindByRow(ability.Skill, ability.Effect, row.Level, [.. stats.Select(p => (p.Key, p.Value))]) is { } skill)
+            IReadOnlyList<(uint, int)> published = [.. stats.Select(p => (p.Key, p.Value))];
+            if (ability.Effect is EldritchEyeChannel or EldritchEyeBeam)
+                published = WithBehaviourVariation(player, ability.Effect, published);
+            if (SkillsFor(player).FindByRow(ability.Skill, ability.Effect, row.Level, published) is { } skill)
                 result.Add(skill);
         }
         return result;
