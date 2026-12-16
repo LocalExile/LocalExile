@@ -72,7 +72,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Mercenaries have in-place wild duels (`0x01be` team 70 -> 1), rolled `0x8080+` actor skills, allied follower
   BaseData/stats wire parity, build armour and voice cues. Verify `kitava_heart_damage_taken` damage scaling,
   voice timing, walk-off distance and cover-closing distance against a reference.
+  Calibrate Tunnelslam travel speed against reference timings at known distances.
   Check hired follower collision in narrow passages with a late-joining party member in both movement modes.
+  Compare hired follower attack timing and ground effects with rendered encounters at different attack speeds.
   Emerge monsters: the official emerge distance and whether a pack rises together are unknown (the server's `.ais`
   files); types whose Transitionable lists more states (SpiderBoss: 3) are still created risen.
   Corpse consumers still need authoritative final-death registration and identity; one-use consumption exists only as
