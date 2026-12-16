@@ -3335,6 +3335,23 @@ public sealed partial class MercenaryModule
             && arrowCloneId is "BlinkArrowMercenary" or "MirrorArrowMercenary")
         {
             ExecuteCompanionArrowCloneLocked(player, comp, pending, arrowCloneId == "BlinkArrowMercenary", now);
+        if (effect == 5305 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } bladefall)
+        {
+            var session = ProjectilesFor(player);
+            var area = player.Area;
+            int radius = (int)Math.Round(attack.AreaRadius > 0 ? attack.AreaRadius
+                : SkillArea.Radius(SkillArea.BaseRadius("Bladefall", bladefall.GetValueOrDefault),
+                    stat => ActorScale.Add(stat, m.Effects[stat], bladefall.GetValueOrDefault(stat)), spell: true));
+            bool Current() => session.Active && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+                && !m.Dead && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == comp.EntityId;
+            session.ReleaseCompanionBladefall(attack.SkillId, radius, bladefall, stat => m.Effects[stat],
+                pending.From, pending.Aim, Current, (at, areaRadius, more) =>
+                {
+                    double when = ProjectileWorldTime(player);
+                    if (ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, areaRadius, when,
+                        pending.UseOffHand, damageScale: more, sequence: pending.Sequence))
+                        session.Enqueue(() => PublishMinionOutcomes(player));
+                });
             return false;
         }
 
@@ -4976,11 +4993,12 @@ public sealed partial class MercenaryModule
         return true;
     }
 
-    void ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
+    bool ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
         (int X, int Y) center, double radius, double now, bool useOffHand, bool useOverrideBase = false, double damageScale = 1.0,
-        uint excludeTarget = 0, ushort sequence = 0xffff, bool intimidatingExert = false, bool lineOfSight = false)
+        uint excludeTarget = 0, ushort sequence = 0xffff, bool intimidatingExert = false, bool lineOfSight = false, Func<uint, (int X, int Y), bool>? contactFilter = null, double ailmentScale = 1, Action<uint>? onHit = null)
     {
-        if (attack.Damage.IsZero || radius <= 0) return;
+        if (attack.Damage.IsZero || radius <= 0) return false;
+        bool landed = false;
         foreach (var (enemyId, enemy) in player.Area.MonstersNear(center, radius + 8).ToArray())
         {
             if (enemyId == excludeTarget || !MinionMayTarget(enemy)) continue;
@@ -4992,6 +5010,7 @@ public sealed partial class MercenaryModule
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
             CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence, intimidatingExert: intimidatingExert);
         }
+        return landed;
     }
 
     static CompanionOffence EvaluateForEffectLocked(Player player, CompanionRuntime comp, int effect,
