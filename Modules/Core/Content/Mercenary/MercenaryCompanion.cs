@@ -4016,6 +4016,11 @@ public sealed partial class MercenaryModule
         };
         use = use with { EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
             ? TargetAccuracy.CloseRangeCells : 0 };
+        if (effect == 12024)
+        {
+            var helix = SpectralHelixProfile(profile with { ContactArea = null }, Get);
+            use = ReleaseSpectralHelix(use with { Profile = helix }, Get(Stat.SpectralHelixRotationsPct), useOffHand);
+        }
         if (effect == 6273 && skillStats is not null)
         {
             const string shardArt = "Metadata/Projectiles/TrarthanShieldThrowSecondary";
