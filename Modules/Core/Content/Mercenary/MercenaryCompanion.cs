@@ -743,6 +743,13 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
+        if (combatEffects.Contains(8910) && !baseKit.Any(k => k.Effect == 8910))
+        {
+            var triggered = BossKits.AttackFor(player, variety, merc.Level, 8910, (ushort)(0x4000 + baseKit.Count));
+            baseKit.Add(new MonsterKitSkill(8910, triggered with { Effect = 8910, AreaAtSelf = true,
+                AreaRadius = BossKits.AreaRadius(skills, 8910, merc.Level) ?? 16 }, 0));
+        }
+
         // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
 
@@ -2518,7 +2525,7 @@ public sealed partial class MercenaryModule
     /// This is one of those, not the melee fallback.</summary>
     static bool IsAttackPoolSkill(MonsterKitSkill k) =>
         k.TriggerThreshold <= 0 && k.Attack.Use is null && k.Attack.Summon is null && k.CooldownSeconds <= 0
-        && k.Effect != MercenaryTables.MeleeFallbackEffect;
+        && k.Effect != MercenaryTables.MeleeFallbackEffect && k.Effect != 8910;
 
     /// <summary>The attack pool skill dealing the most average damage per second of use time: its main attack.</summary>
     static MonsterKitSkill? PrimaryCompanionAttack(CompanionRuntime comp) =>
@@ -2534,7 +2541,7 @@ public sealed partial class MercenaryModule
         double anyFallback = 0;
         foreach (var k in comp.Kit)
         {
-            if (k.TriggerThreshold > 0 || k.Attack.Use is not null) continue;
+            if (k.TriggerThreshold > 0 || k.Attack.Use is not null || k.Effect == 8910) continue;
             if (k.Effect == MercenaryTables.MeleeFallbackEffect)
             {
                 anyFallback = Math.Max(anyFallback, k.Attack.Range);
@@ -2658,7 +2665,8 @@ public sealed partial class MercenaryModule
 
         foreach (var skill in comp.Kit)
         {
-            if (skill.TriggerThreshold > 0 || skill.Attack.Use is not null || skill.Attack.Summon is not null) continue;
+            if (skill.TriggerThreshold > 0 || skill.Attack.Use is not null || skill.Attack.Summon is not null
+                || skill.Effect is 982 or 8910) continue;
             if (!IsReady(skill)) continue;
             if (!sightClear && !skill.Attack.AreaAtSelf) continue;
             if (distance > skill.Attack.Range + targetSize + lockstepGrace) continue;
@@ -2899,6 +2907,14 @@ public sealed partial class MercenaryModule
             {
                 ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence);
+            }
+            if (pending.TravelLanding is { } leapAt && IsLeapSlam(player, effect)
+                && comp.BaseKit.FirstOrDefault(k => k.Effect == 8910) is { } fireSlam)
+            {
+                var fire = EvaluateForEffectLocked(player, comp, fireSlam.Effect, fireSlam.Attack, null, now,
+                    pending.UseOffHand).Attack;
+                ApplyCompanionAreaDamageLocked(player, comp, fireSlam.Effect, fire, leapAt,
+                    fire.AreaRadius > 0 ? fire.AreaRadius : 16, now, pending.UseOffHand, lineOfSight: true);
             }
             return false;
         }
