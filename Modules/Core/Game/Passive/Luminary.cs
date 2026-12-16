@@ -689,6 +689,8 @@ public static partial class Game
         {
             if (attack.Spell) comp.SpellBlockedAt = now;
             else comp.AttackBlockedAt = now;
+            if (comp.IsPermanent && RandomRolls.Chance(effects[Stat.ChanceToGainEnduranceChargeOnBlockPct], 100, random))
+                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Endurance, now, 1, allowFriendly: true);
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(key => effects[key]))
             {
                 long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100
