@@ -53,6 +53,7 @@ public sealed partial class MercenaryModule
         public readonly List<(uint Id, double RemoveAt)> RetiringTrapVisuals = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
         public bool EarthquakePending;
+        public (MonsterAttack FirstHit, int Charges, double Expires)? Immolation;
         public readonly Dictionary<uint, SpawnedMonster> DominatedSentinels = [];
         public readonly List<CompanionSummon> ActiveSummons = [];
         public int GuardPoolRemaining;
@@ -2090,6 +2091,8 @@ public sealed partial class MercenaryModule
             (removals ??= []).Add(comp.RetiringTrapVisuals[i].Id);
             comp.RetiringTrapVisuals.RemoveAt(i);
         }
+        if (comp.Immolation is { } immolation && now >= immolation.Expires)
+            ReleaseCompanionImmolationLocked(player, comp, immolation.FirstHit, immolation.Charges, now);
 
         // 1. Delayed Strikes (e.g. Storm Call / Frost Bomb)
         for (int i = comp.ActiveStrikes.Count - 1; i >= 0; i--)
@@ -3973,6 +3976,8 @@ public sealed partial class MercenaryModule
         {
             if (offence.Attack.Effect == 1339 && !target.Dead)
                 MarkCompanionDominationLocked(player, comp, targetId, target, now);
+            if (!immolationExplosion && offence.Attack.Effect == 9574)
+                ChargeCompanionImmolationLocked(player, comp, offence.Attack, now);
             var at = m.Walk.Position(now);
             var to = target.Walk.Position(now);
             ushort flags = MonsterHitFlags(blocked: false, critical: false);
@@ -4373,6 +4378,49 @@ public sealed partial class MercenaryModule
                 CommitCompanionSingleHitLocked(player, comp, id, target, hit, at, false, pending.Sequence);
             }
         }
+    }
+
+    static void ChargeCompanionImmolationLocked(Player player, CompanionRuntime comp, MonsterAttack attack, double now)
+    {
+        if (NativeMonsterSkillStats(SkillsFor(player), 9574, comp.Monster.Level) is not { } stats) return;
+        int duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        if (duration <= 0) return;
+        if (comp.Immolation is { } old && now >= old.Expires)
+            ReleaseCompanionImmolationLocked(player, comp, old.FirstHit, old.Charges, now);
+        int charges = (comp.Immolation?.Charges ?? 0) + 1;
+        if (charges >= InfernalBlowChargeLimit)
+        {
+            ReleaseCompanionImmolationLocked(player, comp, attack, charges, now);
+            return;
+        }
+        comp.Immolation = (comp.Immolation?.FirstHit ?? attack, charges, now + duration / 1000d);
+        player.Area.Buffs.Set(comp.EntityId, new(InfernalBlowDebuffRow, comp.EntityId,
+            Values: [0u], U68: Buff.Seconds(duration / 1000d), Stacks: (ushort)charges));
+    }
+
+    static void ReleaseCompanionImmolationLocked(Player player, CompanionRuntime comp, MonsterAttack attack, int charges, double now)
+    {
+        comp.Immolation = null;
+        player.Area.Buffs.Clear(comp.EntityId, InfernalBlowDebuffRow, comp.EntityId);
+        var session = ProjectilesFor(player);
+        var actor = comp.Monster;
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        session.ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
+        {
+            const int effect = 9574;
+            if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+            int percent = stats.GetValueOrDefault(Stat.InfernalBlowExplosionDamagePctOfTotalPerStack);
+            if (percent <= 0) return;
+            double when = ProjectileWorldTime(player);
+            var at = actor.Walk.Position(when);
+            int radius = SkillArea.Radius(attack.AreaRadius > 0 ? (int)Math.Round(attack.AreaRadius) : 14,
+                key => ActorScale.Add(key, actor.Effects[key], stats.GetValueOrDefault(key)), spell: false);
+            session.ShowInfernalBlowExplosion(at, radius, corpse: false);
+            ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, radius, when, false,
+                damageScale: percent * charges / 100d, lineOfSight: true, immolationExplosion: true);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
     }
 
     static void MarkCompanionDominationLocked(Player player, CompanionRuntime comp, uint id, SpawnedMonster enemy, double now)
