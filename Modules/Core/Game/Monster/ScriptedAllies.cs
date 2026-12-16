@@ -30,7 +30,7 @@ public static partial class Game
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
-        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0, Action? onNewChill = null, int criticalMultiplierBonus = 0, Action? onCriticalHit = null)
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0, Action? onNewChill = null, int criticalMultiplierBonus = 0, Action? onCriticalHit = null, int increasedCriticalChance = 0)
     {
         hitCode = 0;
         blocked = false;
@@ -58,14 +58,16 @@ public static partial class Game
         var rolledBase = lightningExtraRolls != 0
             ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(baseHit, random)
             : baseHit.Roll(random);
-        var rolled = MonsterModHit(source, rolledBase, target.Life, target.MaxLife, random, out bool critical,
+        var rolled = MonsterModHitAgainstTarget(source, rolledBase, target.Life, target.MaxLife, random, out bool critical,
             () => source.Effects[Stat.NoCriticalStrikeMultiplier] != 0
                 || source.Effects[Stat.CriticalStrikeMultiplierIs100] != 0
                 || source.Effects[Stat.VirtualCriticalStrikesDealNoExtraDamage] != 0
                 || target.Effects.NoExtraCriticalDamage
                 ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit,
-            extraCriticalMultiplier: criticalMultiplierBonus == 0 ? null : () => criticalMultiplierBonus);
+            extraCriticalMultiplier: criticalMultiplierBonus == 0 ? null : () => criticalMultiplierBonus,
+            additionalCritical: 0, increasedCriticalAgainstTarget: increasedCriticalChance,
+            damageSuppressed: MonsterDamageSuppressed(source, now));
         if (critical && source.Effects[Stat.CriticalStrikesDealNoDamage] != 0) rolled = DamagePacket.Empty;
         rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(source.Effects));

@@ -3732,6 +3732,10 @@ public sealed partial class MercenaryModule
                 },
                 onNewChill: m.Effects[Stat.RecoverPctLifeWhenYouChillANonChilledEnemy] > 0 ? RecoverFromChill : null,
                 criticalMultiplierBonus: offence.CriticalMultiplierBonus,
+                // A frame-owned monster cannot see the temporary spell overlay until the next stats phase.
+                increasedCriticalChance: m.StatsByFrame && offence.Attack.Spell
+                    ? ActorScale.Saturate(MaximumPoolItemSources.Amount(comp.Computed.StatValues.GetValueOrDefault(
+                        Stat.SpellCriticalStrikeChancePlusPctPer100MaxLife), comp.Computed.MaxLife)) : 0,
                 onCriticalHit: comp.Computed.Consecrate is not null || m.Effects[Stat.OnslaughtOnCritDurationMs] > 0 ? OnCompanionCriticalHit : null,
                 powerChargeOnRareHit: powerChargeOnRareHit,
                 onKill: () =>
