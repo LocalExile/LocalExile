@@ -1253,19 +1253,19 @@ public static partial class BreachGenesisTree
         int goldPct = StatVal(stats, Stat.BrequelCurrencyFruitGoldChancePct);
         bool toShards = StatVal(stats, Stat.BrequelCurrencyFruitBasicCurrencyConvertedToShards) > 0;
 
-        // Encrusted Fruit: chance to award a pile of Gold alongside currency.
-        if (goldPct > 0 && rng.Next(100) < goldPct)
-        {
-            long gold = rng.Next(250, 750) * Math.Max(1, ilvl / 10);
-            await WorldOf(player).AddGoldAsync(gold, "Genesis Tree Lavish Wombgift (Encrusted Fruit)");
-        }
-
-        // Build currency drop-weight map for lucky comparison.
+        // Identify common currency eligible for the separate shard conversion.
         var weightById = ItemDrops.Currency.ToDictionary(c => c.Id, c => c.Weight, StringComparer.OrdinalIgnoreCase);
         var rawDrops = new List<ItemDrops.Drop>(count);
 
         for (int i = 0; i < count; i++)
         {
+            if (goldPct > 0 && rng.Next(100) < goldPct)
+            {
+                long gold = rng.Next(250, 750) * Math.Max(1, ilvl / 10);
+                await WorldOf(player).AddGoldAsync(gold, "Genesis Tree Lavish Wombgift (Encrusted Fruit)");
+                continue;
+            }
+
             // Chance to roll Foulborn currency (Flawed Seeds / Mutation Cultivation).
             if (foulborn.Length > 0 && rng.NextDouble() < Math.Clamp(0.08 * (100 + mutatedPct) / 100.0, 0.01, 0.65))
             {
