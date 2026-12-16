@@ -23,10 +23,8 @@ public static partial class Game
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
             if (hit.Life == 0)
             {
-                RecoverMinionLifeLocked(player, fighter, monster.Curses[Stat.LifeGrantedWhenKilled]);
-                if (!damageOverTime && !secondary && fighter.Definition.Kind == "Clone"
-                    && (monster.Ignites.DiedBurning || monster.Ignites.IgnitedAt(now)))
-                    RecoverMinionLifeLocked(player, fighter, fighter.Monster.Effects[Stat.LifeGainedOnKillingIgnitedEnemies]);
+                RecoverMinionLifeLocked(player, fighter, (monster.CurseStatsAtDeath ?? monster.ExistingCurses?.StatsAt(now))
+                    ?.GetValueOrDefault(Stat.LifeGrantedWhenKilled) ?? 0);
                 minionGearIiq = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundQuantityPlusPct]);
                 minionGearIir = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
                 if (fighter.Definition.Kind == "AnimatedGuardian")
@@ -80,7 +78,7 @@ public static partial class Game
             RefreshSummonDuration(player, fighter, spirit, now);
         MinionOnslaughtOnKillLocked(player, fighter, now);
         MinionUnholyMightOnKillLocked(player, fighter, now);
-        MinionRecoversFromPoisonedKillLocked(player, fighter, victim, now);
+        RecoverMinionOnKillLocked(player, fighter, victim, now);
         var effects = fighter.Monster.Effects;
         if ((effects[Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently] != 0
                 || effects[Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently] != 0)
@@ -92,28 +90,50 @@ public static partial class Game
             victim.Ailments.ShockOnKill(now, Get, name => victim.Effects[name],
                 AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get));
         }
-        int shockedRecovery = effects[Stat.GainXEnergyShieldOnKillingShockedEnemy];
-        if (shockedRecovery > 0 && !fighter.ShieldPool.Full
-            && (victim.ShockedAtDeath == true || victim.Ailments.ShockedAtDeath(now))
-            && effects[Stat.CannotRecoverEnergyShield] == 0 && effects[Stat.NoEnergyShieldRecovery] == 0)
-        {
-            fighter.ShieldPool.Recover((uint)shockedRecovery);
-            if (fighter.ShieldPool.Full && MinionShieldLeeches.TryGetValue(fighter, out var leech))
-                TrimFullMinionShieldLeech(fighter, leech, now);
-            PublishEnergyShieldLocked(player, fighter);
-        }
-        RecoverMinionLifeLocked(player, fighter, fighter.Monster.Effects[Stat.BaseLifeGainedOnEnemyDeath]);
         MinionGrantsNearbyChargesOnKillLocked(player, fighter, now);
         QueueGuardianWeaponOnKillLocked(player, fighter, at, now);
     }
 
-    static void MinionRecoversFromPoisonedKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim, double now)
+    static void RecoverMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim, double now)
     {
         var body = fighter.Monster;
-        int percent = GolemStat(fighter.Player, Stat.MinionsRecoverPctMaximumLifeOnKillingPoisonedEnemy)
-            + body.Effects[Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy];
-        if (percent > 0 && victim.Poisons.Stacks(now) > 0)
-            RecoverMinionLifeLocked(player, fighter, (long)body.MaxLife * percent / 100);
+        if (body.Dead || body.Life == 0 || !GolemCurrent(player, fighter)) return;
+        var effects = body.Effects;
+        if (body.Life < body.MaxLife && effects[Stat.CannotRecoverLife] == 0 && effects[Stat.KeystoneVaalPact] == 0)
+        {
+            long flat = effects[Stat.BaseLifeGainedOnEnemyDeath] + (long)effects[Stat.LifeGainedOnEnemyDeathPerLevel] * body.Level;
+            long pct = effects[Stat.RecoverPctMaximumLifeOnKill];
+            if (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
+                flat += effects[Stat.LifeGainedOnKillingIgnitedEnemies];
+            if (victim.ChilledAtDeath ?? victim.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+                pct += effects[Stat.RecoverPctMaximumLifeOnKillingChilledEnemy];
+            if (victim.CursedAtDeath) pct += effects[Stat.RecoverPctMaximumLifeOnKillingCursedEnemy];
+            pct += (long)victim.WitherStacksAtDeath * effects[Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct];
+            long poisoned = (long)GolemStat(fighter.Player, Stat.MinionsRecoverPctMaximumLifeOnKillingPoisonedEnemy)
+                + effects[Stat.RecoverPctMaximumLifeOnKillingPoisonedEnemy];
+            int perPoison = effects[Stat.RecoverPermyriadMaximumLifePerPoisonOnEnemyOnKill];
+            int stacks = poisoned != 0 || perPoison != 0 ? victim.Poisons.StacksAtDeath(now) : 0;
+            if (stacks > 0) pct += poisoned;
+            if (effects[Stat.RecoverMaximumLifeOnEnemyKilledChancePct] is > 0 and var chance
+                && GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player)))
+                pct = Math.Max(100, pct);
+            double amount = flat + body.MaxLife * (pct * 100d + stacks * (double)perPoison) / 10000;
+            if (amount > 0) RecoverMinionLifeLocked(player, fighter, (long)Math.Min(body.MaxLife, amount));
+        }
+
+        if (fighter.ShieldPool.Full || fighter.MaximumShield == 0
+            || effects[Stat.CannotRecoverEnergyShield] != 0 || effects[Stat.NoEnergyShieldRecovery] != 0) return;
+        long shield = effects[Stat.BaseEnergyShieldGainedOnEnemyDeath] + (long)effects[Stat.EnergyShieldGainedOnEnemyDeathPerLevel] * body.Level;
+        if (victim.ShockedAtDeath ?? victim.Ailments.ShockedAtDeath(now)) shield += effects[Stat.GainXEnergyShieldOnKillingShockedEnemy];
+        long shieldPct = effects[Stat.RecoverEnergyShieldPctOnKill];
+        if (victim.CursedAtDeath) shieldPct += effects[Stat.RecoverPctMaximumEnergyShieldOnKillingCursedEnemy];
+        double gain = shield + fighter.MaximumShield * (double)shieldPct / 100;
+        if (gain < 1) return;
+        fighter.ShieldPool.Recover((uint)Math.Min(fighter.MaximumShield, gain),
+            MonsterRecoveryCeiling(body, fighter.Shield, fighter.MaximumShield));
+        if (fighter.ShieldPool.Full && MinionShieldLeeches.TryGetValue(fighter, out var leech))
+            TrimFullMinionShieldLeech(fighter, leech, now);
+        PublishEnergyShieldLocked(player, fighter);
     }
 
     static void RecoverMinionLifeLocked(Player player, GolemState.Golem fighter, long life)
@@ -121,7 +141,9 @@ public static partial class Game
         var body = fighter.Monster;
         if (life <= 0 || body.Dead || body.Life == 0 || body.Life >= body.MaxLife || !GolemCurrent(player, fighter)
             || LifeRecovery.NonLeechBlocked(key => body.Effects[key])) return;
-        body.Life = (uint)Math.Min(body.MaxLife, body.Life + life);
+        uint ceiling = MonsterRecoveryCeiling(body, body.Life, body.MaxLife);
+        if (body.Life >= ceiling) return;
+        body.Life = (uint)Math.Min(ceiling, body.Life + life);
         if (body.Life == body.MaxLife) ClearMinionLifeLeechOnFullLocked(player, fighter, AreaTime(player));
         player.Minions.OutputQueue.Add(new([], null, fighter.Id, body, PlayerMinions.OutputKind.Life));
     }

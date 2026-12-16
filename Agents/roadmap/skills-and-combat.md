@@ -124,8 +124,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,
-    skill-specific recovery speeds and the speed/defence/ailment/DoT leech-state consumers; other Life-retention
-    sources. Do not add overlapping displayed scopes, substitute regeneration for leech, broaden the attack-only item
+    skill-specific recovery speeds and the speed/defence/ailment/DoT leech-state consumers.
+    Check full-Life ES transfers during gear swaps and minion kill recovery in party play. Do not add overlapping displayed scopes, substitute regeneration for leech, broaden the attack-only item
     scope, infer Vaal Pact from legacy raw flag names, or multiply one boolean doubling per item copy.
   - Damage: endpoint-only modifiers and official rounding (14 Harvest alt-quality weapon/armour stats are wired).
     Hits still multiply a target's physical damage taken and Maim separately; DoT adds them ([20](../docs/protocol/20-damage.md)).

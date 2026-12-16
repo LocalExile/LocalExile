@@ -119,15 +119,20 @@ public static partial class Game
         else if (RecoveryStat(Stat.NoLifeRegeneration) == 0)
             recovery += flatRegen + m.MaxLife * proportionalRegen;
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
+        if (LifeRecovery.NonLeechBlocked(RecoveryStat)) { recovery = 0; g.Regeneration = 0; }
         g.Regeneration += recovery * recoveryRate;
         int heal = (int)Math.Min(int.MaxValue, g.Regeneration); g.Regeneration -= heal;
-        heal = ActorScale.Saturate((long)heal + TakeMinionLifeLeech(player, g, now, recoveryRate));
-        if (heal > 0 && m.Life < m.MaxLife)
+        int leechedLife = TakeMinionLifeLeech(player, g, now, recoveryRate);
+        if (RecoveryStat(Stat.CannotRecoverLife) != 0) leechedLife = 0;
+        heal = ActorScale.Saturate((long)heal + leechedLife);
+        uint lifeCeiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+        if (heal > 0 && m.Life < lifeCeiling)
         {
-            m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + heal);
+            m.Life = (uint)Math.Min(lifeCeiling, (long)m.Life + heal);
             if (m.Life == m.MaxLife) ClearMinionLifeLeechOnFullLocked(player, g, now);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
         }
+        if (m.Life >= lifeCeiling) g.Regeneration = 0;
         if (g.RecoveryFlasks is not null && m.Life == m.MaxLife)
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
@@ -135,13 +140,16 @@ public static partial class Game
         if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
             PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
         _ = MinionFortificationAt(player, g, now);
-        g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true);
+        uint shieldCeiling = MonsterRecoveryCeiling(m, g.Shield, g.MaximumShield);
+        g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true, recoveryCeiling: shieldCeiling);
         if (MinionFlaskShieldRegeneration.TryGetValue(g, out var flaskShield))
         {
             convertedRegen += flaskShield.Take(now) * EnergyShield.RegenerationMultiplier(RecoveryStat);
             if (now >= flaskShield.Until) MinionFlaskShieldRegeneration.Remove(g);
         }
-        if (convertedRegen > 0) g.ShieldPool.Gain(convertedRegen);
+        if (convertedRegen > 0 && RecoveryStat(Stat.CannotRecoverEnergyShield) == 0
+            && RecoveryStat(Stat.NoEnergyShieldRecovery) == 0)
+            g.ShieldPool.Gain(convertedRegen, shieldCeiling);
         RecoverMinionShieldLeech(g, now);
         PublishEnergyShieldLocked(player, g);
         if (!MinionPowered(player, g, now))
@@ -1077,7 +1085,7 @@ public static partial class Game
         blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats,
             attacker: null, projectile: projectile);
         if (effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(g.Monster)) return true;
-        double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a);
+        double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a, now);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
         double doedre = currentPlayer.TryGetValue(Stat.DoedreAuraDamagePlusPctFinal, out int penalty)
             ? Math.Max(0, 1 + penalty / 100d) : DoedreSewers.MinionDamageFactor(player);
@@ -1282,13 +1290,14 @@ public static partial class Game
         if (!a.Attack.Secondary)
             MinionUnholyMightOnSpellHitLocked(player, g, a.Attack.Spell,
                 currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
+        var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
         if (attackHit && damage > 0)
-            MinionGainsLifeOnHitLocked(player, g, a, target);
+            MinionGainsLifeOnHitLocked(player, g, a, curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
         if (damage > 0)
         {
             int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
                 && effects[Stat.CannotLeechLife] == 0 && effects[Stat.BaseCannotLeechLife] == 0
-                ? target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]
+                ? (curseStats?.GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad) ?? 0)
                     + (target.MaimedUntil > now ? effects[Stat.LifeLeechFromAttackDamagePermyriadVsMaimedEnemies] : 0) : 0;
             bool instantLeech = attackHit && g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalLifeLeechIsInstant) > 0;
             GrantMinionLifeLeech(player, g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech, instantLeech);
@@ -1449,7 +1458,7 @@ public static partial class Game
     }
 
     static void MinionGainsLifeOnHitLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
-        SpawnedMonster target)
+        int curseGain)
     {
         var monster = minion.Monster;
         if (monster.Life >= monster.MaxLife) return;
@@ -1457,7 +1466,7 @@ public static partial class Game
         long gain = (long)monster.Effects[Stat.BaseLifeGainPerTarget] + GolemStat(ability.Stats, Stat.BaseLifeGainPerTarget)
             + (local?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0)
             + (local?.GetValueOrDefault(Stat.LocalLifeAndManaGainPerTarget) ?? 0)
-            + target.Curses[Stat.LifeGrantedWhenHitByAttacks];
+            + curseGain;
         RecoverMinionLifeLocked(player, minion, gain);
     }
 

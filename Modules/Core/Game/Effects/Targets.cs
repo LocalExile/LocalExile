@@ -273,8 +273,11 @@ public static partial class Game
                 else
                 {
                     if (body.Life >= body.MaxLife || LifeRecovery.NonLeechBlocked(key => body.Effects[key])) return;
-                    body.Life = (uint)Math.Min(body.MaxLife, (long)body.Life + delta);
-                    if (body.Life == body.MaxLife && minion.Fighter is { } g) MinionLifeLeeches.Remove(g);
+                    uint ceiling = MonsterRecoveryCeiling(body, body.Life, body.MaxLife);
+                    if (body.Life >= ceiling) return;
+                    body.Life = (uint)Math.Min(ceiling, (long)body.Life + delta);
+                    if (body.Life == body.MaxLife && minion.Fighter is { } g)
+                        ClearMinionLifeLeechOnFullLocked(owner, g, AreaTime(owner));
                 }
                 owner.Minions.OutputQueue.Add(new([], null, minion.Id, body, PlayerMinions.OutputKind.Life));
                 break;
@@ -283,7 +286,14 @@ public static partial class Game
                 if (es <= 0) return;
                 double carry = 0;
                 if (lose) fighter.ShieldPool.Lose(es, ref carry);
-                else fighter.ShieldPool.Gain(es);
+                else
+                {
+                    if (body.Effects[Stat.CannotRecoverEnergyShield] != 0 || body.Effects[Stat.NoEnergyShieldRecovery] != 0) return;
+                    fighter.ShieldPool.Gain(es, MonsterRecoveryCeiling(body, fighter.Shield, fighter.MaximumShield));
+                    if (fighter.ShieldPool.Full && MinionShieldLeeches.TryGetValue(fighter, out var leech))
+                        TrimFullMinionShieldLeech(fighter, leech, AreaTime(owner));
+                }
+                PublishEnergyShieldLocked(owner, fighter);
                 break;
         }
     }
