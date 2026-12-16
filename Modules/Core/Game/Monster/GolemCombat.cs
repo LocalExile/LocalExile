@@ -1469,11 +1469,9 @@ public static partial class Game
                 currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
         var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
         if (attackHit && damage > 0)
-        {
             MinionGainsLifeOnHitLocked(player, g, a, curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
-            if (hit.Life == 0 && g.Definition.Kind == "AnimatedGuardian")
-                GuardianWeaponSoulEaterOnKillLocked(player, g, target, now);
-        }
+        if (attackHit && hit.Life == 0 && g.Definition.Kind == "AnimatedGuardian")
+            GuardianWeaponSoulEaterOnKillLocked(player, g, target, now);
         if (damage > 0)
         {
             int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
@@ -1989,7 +1987,7 @@ public static partial class Game
             int count = Math.Clamp(profile.Count, 1, 256);
             double interval = Math.Max(0, g.Monster.BusyUntil - now) / count;
             var arrow = profile with { Count = 1, SpreadRadians = 0, HitRule = new(ProjectileHitScope.Projectile) };
-            System.Diagnostics.Debug.Assert(interval == 0 || now + (count - 1) * interval < g.Monster.BusyUntil);
+            System.Diagnostics.Debug.Assert(interval == 0 || now + (count - 1) * interval <= g.Monster.BusyUntil);
             for (int i = 0; i < count; i++)
                 session.Schedule(ProjectileRuntime.Time(now + i * interval),
                     () => GolemCurrent(player, g) && !g.Monster.Dead && g.Monster.ActionGeneration == generation,

@@ -403,7 +403,8 @@ public static partial class Game
 
     static void SettleBleedingAcrossElementalAilments(SpawnedMonster target, double now)
     {
-        if (target.Bleeds.StackLimitAt(now) == 1 && BleedAreas.TryGetValue(target, out _))
+        if ((target.Bleeds.StackLimitAt(now) == 1 || target.Bleeds.StackLimitAt(target.Bleeds.AccruedThrough) == 1)
+            && BleedAreas.TryGetValue(target, out _))
         {
             for (double at = target.Bleeds.AccruedThrough; at < now;)
             {
@@ -422,12 +423,16 @@ public static partial class Game
         double maimEnd = target.MaimedPhysicalTakenUntil;
         while (true)
         {
+            double accrued = target.Bleeds.AccruedThrough;
             double ruptureEnd = target.Ruptures.NextExpiry;
-            double end = target.Bleeds.AccruedThrough < maimEnd ? Math.Min(ruptureEnd, maimEnd) : ruptureEnd;
-            if (end > now) break;
+            double end = accrued < maimEnd ? Math.Min(ruptureEnd, maimEnd) : ruptureEnd;
+            double limitChange = target.Bleeds.NextStackLimitChangeAt(accrued);
+            if (limitChange > accrued && limitChange < end) end = limitChange;
+            if (end > now || end <= accrued) break;
             Accrue(end);
             if (end == ruptureEnd) SetBleedingExpiryRate(target, end);
             if (end == maimEnd) maimEnd = double.PositiveInfinity;
+            if (target.Bleeds.AccruedThrough <= accrued) break;
         }
         Accrue(now);
 

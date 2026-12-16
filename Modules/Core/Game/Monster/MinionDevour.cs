@@ -140,6 +140,8 @@ public static partial class Game
         }
         if (fighter.DevouredSouls is { } souls && souls.Stacks(now) == 0)
             fighter.DevouredSouls = null;
+        if (GuardianWeaponSouls.TryGetValue(fighter, out var guardianSouls) && guardianSouls.Stacks(now) == 0)
+            GuardianWeaponSouls.Remove(fighter);
         int count = MinionSoulEaterStacksLocked(fighter, now);
         if (count == 0 && !MinionSoulEaterSent.TryGetValue(fighter, out _))
         {

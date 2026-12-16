@@ -267,8 +267,10 @@ public static partial class Game
                         extraStats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)],
                         ownedAdmission: Current);
                     if (daemon == 0 || !area.Monsters.TryGetValue(daemon, out var body)) return;
-                    wave = StagedAttack.Body(Player, daemon, body);
-                    wave.ExpireAfter(Player, lifetime);
+                    var created = StagedAttack.Body(Player, daemon, body);
+                    Volatile.Write(ref wave, created);
+                    if (!Current()) { created.Dispose(); return; }
+                    created.ExpireAfter(Player, lifetime);
                     var from = body.Walk.Position(AreaTime(Player));
                     int x = (int)Math.Round(end.X), y = (int)Math.Round(end.Y);
                     body.Walk.Slide(x, y, lifetime, AreaTime(Player));
@@ -281,7 +283,7 @@ public static partial class Game
                     var centre = origin + direction * (speed * elapsed + 325 / unitsPerCell);
                     Runtime.Schedule(start + ProjectileRuntime.Time(elapsed), () =>
                     {
-                        if (!Current()) { wave?.Dispose(); return; }
+                        if (!Current()) { Volatile.Read(ref wave)?.Dispose(); return; }
                         double hitAt = ProjectileWorldTime(Player);
                         bool hit = false;
                         foreach (var (id, target) in Player.Area.MonstersNear((centre.X, centre.Y), width + 8).ToArray())

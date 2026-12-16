@@ -324,11 +324,12 @@ public static partial class Game
                 int BlockingStats(uint stat) => effects[stat];
                 int EnemyStats(uint stat) => source.Effects[stat];
                 double ailmentArea = AilmentArea(BlockingStats, static _ => 0, spell: false);
-                if (RandomRolls.Chance(chillOnBlock, 100, random))
-                    source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 4, now, BlockingStats, EnemyStats, ailmentArea);
-                if (RandomRolls.Chance(shockOnBlock, 100, random))
-                    source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, BlockingStats, EnemyStats, ailmentArea,
-                        stated: null, rules: MonsterShockRules(BlockingStats));
+                bool chilled = RandomRolls.Chance(chillOnBlock, 100, random)
+                    && source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 4, now, BlockingStats, EnemyStats, ailmentArea) is not null;
+                bool shocked = RandomRolls.Chance(shockOnBlock, 100, random)
+                    && source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, BlockingStats, EnemyStats, ailmentArea,
+                        stated: null, rules: MonsterShockRules(BlockingStats)) is not null;
+                if (chilled || shocked) source.PresentationChanged?.Invoke();
             }
             if (GolemTracksBlockTypes(effects))
             {
@@ -878,6 +879,7 @@ public static partial class Game
     {
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
+        GolemActionClocks.Remove(g);
         ClearMinionAfflictionLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
         SyncGuardianTyrantResistance(player, g, 0, now);

@@ -1057,13 +1057,14 @@ public static partial class Game
         IEnumerable<KeyValuePair<byte, Item>> visibleGear = fighter.Equipment;
         if (animated is not null)
         {
-            fighter.Equipment = animated.Equipment;
+            fighter.Equipment = new(animated.Equipment);
             fighter.AnimatedLingeringBlade = animated.BladeSource is not null || replacement?.Old.AnimatedLingeringBlade == true;
             var catalog = ItemsFor(player);
-            visibleGear = definition.Family == "AnimatedGuardian"
+            if (definition.Family == "AnimatedGuardian"
                 && fighter.Equipment.GetValueOrDefault(PlayerInventories.Weapon1) is { } hand
-                && GuardianWeaponUsesBothHands(hand, catalog)
-                ? fighter.Equipment.Where(slot => slot.Key != PlayerInventories.Offhand1) : fighter.Equipment;
+                && GuardianWeaponUsesBothHands(hand, catalog))
+                fighter.Equipment.Remove(PlayerInventories.Offhand1);
+            visibleGear = fighter.Equipment;
             bool inheritGloves = definition.Family == "Clone"
                 && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
                 && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"

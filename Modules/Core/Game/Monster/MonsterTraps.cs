@@ -184,7 +184,8 @@ public static partial class Game
                     if (!GolemCurrent(player, friendly.Owner) || friendly.Owner.Monster.Dead || InGracePeriod(player))
                         continue;
                     if (!player.Area.MonstersNear(trap.At, trap.TriggerRadius + 8).Any(pair =>
-                        pair.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+                        pair.Value is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, WorldHidden: false }
+                        && !ArenaHazards.Untargetable(player, pair.Value)
                         && Dist(pair.Value.Walk.Position(now), trap.At) <= trap.TriggerRadius + LivingCollision.Size(pair.Value)))
                         continue;
                     PlacedActionRecords(bytes, trap.Id, trap.At, trap.At, 0x4000, 0xffff, player.MonsterOrderFlags);

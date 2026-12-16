@@ -282,7 +282,10 @@ public static partial class Game
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
         MonsterModEffects.FoldArmourAndEvasion(values); // a quiver's "+X to Armour and Evasion Rating" on a clone
-        if (golem.Definition.Kind == "AnimatedGuardian" && !golem.Equipment.ContainsKey(3))
+        if (golem.Definition.Kind == "AnimatedGuardian"
+            && !golem.Equipment.ContainsKey(PlayerInventories.Offhand1)
+            && !(golem.Equipment.GetValueOrDefault(PlayerInventories.Weapon1) is { } guardianWeapon
+                && GuardianWeaponUsesBothHands(guardianWeapon, ItemsFor(player))))
         {
             AddStat(Stat.ColdDamagePlusPct, GolemStat(golem.Gear, Stat.ColdDamagePlusPctWhileOffHandIsEmpty));
             AddStat(Stat.BaseSpellSuppressionChancePct, GolemStat(golem.Gear, Stat.SpellSuppressionChancePctWhileOffHandEmpty));
@@ -292,11 +295,11 @@ public static partial class Game
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
             AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife));
         }
-        if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { Life: > 0 } full && full.Life == full.MaxLife)
+        if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } full && MonsterOnFullLife(full))
             AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife));
         if (MinionShockedRecently(golem, at))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently));
-        if (golem.Monster is { Life: > 0 } fighter && fighter.Life == fighter.MaxLife)
+        if (golem.Monster is { } fighter && MonsterOnFullLife(fighter))
         {
             AddStat(Stat.BaseEvasionRating, GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife));
             AddStat(Stat.BaseMovementVelocityPlusPct, GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife));
@@ -1303,7 +1306,7 @@ public static partial class Game
         if (GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0
             || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife) != 0)
-            hash.Add(golem.Monster is { Life: > 0 } full && full.Life == full.MaxLife);
+            hash.Add(golem.Monster is { } full && MonsterOnFullLife(full));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0

@@ -328,7 +328,8 @@ public sealed class IncomingDamagingAilments
         int chaosTaken = IncomingResourceDefences.ChaosOverTimeIncreasedPct(get, inCausticCloud);
         int bleedTaken = chaosBleed ? chaosTaken : get(Stat.PhysicalDamageTakenPlusPct);
         int movingTaken = bleedTaken + (chaosBleed ? 0 : get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving));
-        long common = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct);
+        long common = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct)
+            + IncomingResourceDefences.IncreasedWhileLeeching(get);
         double movingBleed = 0;
         if (!immune)
         {

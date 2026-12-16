@@ -826,6 +826,8 @@ public static partial class Game
         double factor = Math.Max(0, 1 + inc / 100.0);
         if (type == DamageType.Physical)
             factor *= Math.Max(0, 1 - Math.Clamp(ChargeEffects.Reduction(get).Physical, 0, 100) / 100.0);
+        else if (DamageTypes.IsElemental(type))
+            factor *= Math.Max(0, 1 - Math.Clamp(ChargeEffects.Reduction(get).Elemental, 0, 100) / 100.0);
         if (type is DamageType.Physical or DamageType.Chaos)
             factor *= Math.Max(0, 1 + get(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
         return factor;

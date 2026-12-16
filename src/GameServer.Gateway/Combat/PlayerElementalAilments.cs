@@ -637,7 +637,7 @@ public sealed class PlayerElementalAilments
         lock (effects)
         {
             double magnitude = until <= now || Immune(kind, get) || IsProtected(kind, now) ? 0
-                : Math.Min(kind == Kind.Chill ? 30 : 50,
+                : Math.Min(kind == Kind.Chill ? 30 : ShockCap(get),
                     Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100d)));
             if (!UpdateHoldLocked(kind, holder, magnitude, until, now, allowNew)) return;
         }
@@ -645,16 +645,8 @@ public sealed class PlayerElementalAilments
     }
 
     /// <summary>Holds a Shock from an external source (such as Vessel of Vinktar) until its condition ends.</summary>
-    public void HoldShock(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get)
-    {
-        lock (effects)
-        {
-            double magnitude = until <= now || Immune(Kind.Shock, get) || IsProtected(Kind.Shock, now) ? 0
-                : Math.Min(ShockCap(get), Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100d)));
-            if (!UpdateHoldLocked(Kind.Shock, holder, magnitude, until, now, allowNew: true)) return;
-        }
-        Changed?.Invoke();
-    }
+    public void HoldShock(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get) =>
+        HoldNonDamaging(Kind.Shock, holder, baseMagnitude, until, now, get, allowNew: true);
 
     bool UpdateHoldLocked(Kind kind, uint holder, double magnitude, double until, double now, bool allowNew)
     {

@@ -627,6 +627,9 @@ public static partial class Game
             && state.AppliedRechargeEvasion == RechargeEvasion(player, current?.Sources, now)
             && state.AppliedRetaliationArmour == RetaliationArmour(player, current?.Sources, now)
             && state.AppliedTauntedKill == TauntedKillDefence(player, current?.Sources, now);
+        sameBlockLuck = state.AppliedBlockLuckRecently
+            == ((current?.Sources.GetValueOrDefault(Stat.SpellAndAttackBlockChanceIsLuckyIfBlockedRecently) ?? 0) != 0
+                && player.RecentEvents.Happened(StatConditions.Blocked, now));
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect
