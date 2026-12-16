@@ -73,7 +73,12 @@ public static partial class Game
         int extraChance = Get(Stat.ChanceToBeFrozenShockedIgnitedPct);
         int shieldPct = Get(Stat.ChillAndFreezeDurationBasedOnPctEnergyShield);
         if (shieldPct > 0)
-            settings = settings with { ColdThreshold = Math.Max(1, player.EnergyShield.Maximum * (double)shieldPct / 100) };
+            settings = settings with
+            {
+                ColdThreshold = Math.Max(1, player.EnergyShield.Maximum * (double)shieldPct / 100),
+                ColdThresholdMaxEs = player.EnergyShield.Maximum,
+                ColdThresholdEsPct = shieldPct,
+            };
         settings = settings with
         {
             IgniteChance = ActorScale.Saturate((long)settings.IgniteChance + extraChance + Get(Stat.ChanceToBeIgnitedPct)),

@@ -377,6 +377,14 @@ public static class AtlasKeystoneMechanics
 
     const string ThoroughExplorationWispSource = "ThoroughExploration";
 
+    static bool AzmeriBossDustThresholdMet(int remaining, int threshold, LeagueRuntime? league)
+    {
+        bool code = threshold > 0 && remaining < threshold;
+        return !Quantities.HasOverrides ? code
+            : Quantities.Of("wave13_azmeri_boss_dust_active", code ? 1 : 0,
+                AzmeriBossDustInputs, [remaining, threshold], league) != 0;
+    }
+
     /// <summary>Checks <c>Thorough Exploration</c> and empowers map bosses via <see cref="MapWisps"/> when remaining monsters &lt; threshold.</summary>
     public static bool TryEmpowerBossWithAzmeriDust(Player player, SpawnedMonster boss) =>
         TryEmpowerBossWithAzmeriDust(player, boss, CountRemainingMonsters(player));
@@ -389,7 +397,7 @@ public static class AtlasKeystoneMechanics
         if (IsDustedBoss(player.Instance, boss.ObjectId)) return true;
 
         if (!IsMapBoss(player, boss)) return false;
-        if (remaining >= threshold) return false;
+        if (!AzmeriBossDustThresholdMet(remaining, threshold, LeagueFor(player))) return false;
 
         if (MapWisps.Kinds.Count != 3 || boss.Effects[Stat.CannotHaveAzmeriDust] > 0) return false;
 
@@ -419,7 +427,7 @@ public static class AtlasKeystoneMechanics
     {
         if (player.Area is null || player.Instance is null || MapRunOf(player) is null) return;
         int threshold = MapModsOf(player)?.Get(Stat.MapBossesHaveAzmeriDustIfFewerThanXMonstersRemain) ?? 0;
-        if (threshold <= 0 || remaining >= threshold) return;
+        if (threshold <= 0 || !AzmeriBossDustThresholdMet(remaining, threshold, LeagueFor(player))) return;
 
         foreach (var m in player.Area.Monsters.Values)
             if (m.Hostile && !m.Dead && m.Life > 0 && IsMapBoss(player, m) && !IsDustedBoss(player.Instance, m.ObjectId))
@@ -456,6 +464,10 @@ public static class AtlasKeystoneMechanics
 
     static readonly string[] PackedEnergyVeinBonusInputs = ["per_vein", "stacks"];
     static readonly string[] SulphiteInfusionBossGrantInputs = ["tier", "white_val", "yellow_val", "red_val"];
+    static readonly string[] AzmeriBossDustInputs = ["remaining_monsters", "threshold"];
+    static readonly string[] PermillageChanceInputs = ["permillage"];
+    static readonly string[] PermyriadChanceInputs = ["permyriad"];
+    static readonly string[] ScarabDropWeightInputs = ["base_weight", "more_likely_pct"];
 
     /// <summary>Sulphite Intoxication (BuffDefinitions 1725) lasts through death. Reuse the
     /// character's instance count on re-entry without granting another stack.</summary>
@@ -521,30 +533,52 @@ public static class AtlasKeystoneMechanics
     /// <summary>Applies Atlas Scarab weights/multipliers and Map Boss extra drops (<c>GameEvents.Drops</c>).</summary>
     public static void OnDrops(DropRoll drop) => ApplyDrops(drop, Random.Shared);
 
+    static double PermillageChance(int permillage, LeagueRuntime? league)
+    {
+        double code = permillage / 1000.0;
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("wave13_permillage_chance", code, PermillageChanceInputs, [permillage], league));
+    }
+
+    static double PermyriadChance(int permyriad, LeagueRuntime? league)
+    {
+        double code = permyriad / 10_000.0;
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("wave13_permyriad_chance", code, PermyriadChanceInputs, [permyriad], league));
+    }
+
+    static double ScaleScarabDropWeight(double baseWeight, double moreLikelyPct, LeagueRuntime? league)
+    {
+        double code = Math.Max(0, baseWeight) * Math.Max(0, 100.0 + moreLikelyPct) / 100.0;
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("wave13_scarab_drop_weight", code, ScarabDropWeightInputs, [baseWeight, moreLikelyPct], league));
+    }
+
     public static void ApplyDrops(DropRoll drop, Random rng)
     {
         var player = drop.Player;
         if (MapRunOf(player) is not { } run || MapModsOf(player) is not { } mods) return;
         var drops = DropsFor(player);
         var items = ItemsFor(player);
+        var league = LeagueFor(player);
         int level = Math.Clamp(drop.Monster.Level, 1, 100);
         int tier = Math.Clamp(run.Area.Tier, 1, 16);
 
         // 1. Scarab drop quantity scaling for Unique and Rare monsters.
         if (drop.Monster.Rarity == MonsterRarity.Unique && mods.Get(Stat.MapUniqueMonsterScarabDropsPlusPct) is int uniqScarab and not 0)
-            drop.Weights.Scarabs *= Math.Max(0, 100L + uniqScarab) / 100.0;
+            drop.Weights.Scarabs = ScaleScarabDropWeight(drop.Weights.Scarabs, uniqScarab, league);
         else if (drop.Monster.Rarity == MonsterRarity.Rare && mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier) is int perMod and not 0)
         {
             int modCount = drop.MonsterAffixCount ?? (drop.Monster.ObjectId != 0
                 && player.Area?.Monsters.TryGetValue(drop.Monster.ObjectId, out var spawned) == true ? spawned.Mods.AffixCount : 0);
-            drop.Weights.Scarabs *= Math.Max(0, 100L + (long)perMod * modCount) / 100.0;
+            drop.Weights.Scarabs = ScaleScarabDropWeight(drop.Weights.Scarabs, (double)perMod * modCount, league);
         }
 
         // 2. Remarkable Relics: scarabs_more_likely_less_common_types.
         if (mods.Get(Stat.ScarabsMoreLikelyLessCommonTypes) is int lessCommon and > 0)
         {
             foreach (var (id, boost) in GetScarabRarityBoosts())
-                drop.Weights.Items[id] = drop.Weights.Item(id) * (1.0 + lessCommon / 100.0 * boost);
+                drop.Weights.Items[id] = ScaleScarabDropWeight(drop.Weights.Item(id), (double)lessCommon * boost, league);
         }
 
         // 3. Map Boss drops (Chittering Champions, Shaping the World, Remnants of the Past, Conquered Conquerors, Vivid Memories).
@@ -553,11 +587,11 @@ public static class AtlasKeystoneMechanics
         bool guardianTier = run.Area.Tier >= GuardianMinTier.Value;
         DropContext? lazyCtx = null;
         DropContext BossContext() => lazyCtx ??= DropContext.MonsterKill(drop.Monster.Rarity, true, drop.Monster.VarietyId,
-            areaId: player.Layout.Id, leagueId: LeagueFor(player).Id, hardMode: LeagueFor(player).HardMode);
+            areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
 
         // Chittering Champions: map_boss_chance_to_drop_additional_scarab_permillage.
         if (mods.Get(Stat.MapBossChanceToDropAdditionalScarabPermillage) is int bossScarab and > 0
-            && RollFraction(bossScarab / 1000.0, rng) is int scarabRolls && scarabRolls > 0)
+            && RollFraction(PermillageChance(bossScarab, league), rng) is int scarabRolls && scarabRolls > 0)
         {
             var ctx = BossContext();
             for (int i = 0; i < scarabRolls; i++)
@@ -567,7 +601,7 @@ public static class AtlasKeystoneMechanics
 
         // Shaping the World: map_boss_additional_chance_to_drop_adjacent_map_permyriad.
         if (mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad) is int adjPermyriad and > 0
-            && RollFraction(adjPermyriad / 10_000.0, rng) is int adjCount && adjCount > 0)
+            && RollFraction(PermyriadChance(adjPermyriad, league), rng) is int adjCount && adjCount > 0)
         {
             for (int i = 0; i < adjCount; i++)
                 if (RollAdjacentMapItem(player.Layout.Hash, tier, level, items, rolls: RollsFor(player), rng) is { } adjMap)
@@ -576,14 +610,14 @@ public static class AtlasKeystoneMechanics
 
         // Remnants of the Past: Shaper / Elder Guardian maps.
         if (guardianTier && mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad) is int shaperPermyriad and > 0
-            && RollFraction(shaperPermyriad / 10_000.0, rng) is int shaperCount && shaperCount > 0)
+            && RollFraction(PermyriadChance(shaperPermyriad, league), rng) is int shaperCount && shaperCount > 0)
         {
             for (int i = 0; i < shaperCount; i++)
                 if (RollShaperGuardianMap(level, items, RollsFor(player), rng) is { } shaperMap)
                     drop.Made.Add(shaperMap);
         }
         if (guardianTier && mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad) is int elderPermyriad and > 0
-            && RollFraction(elderPermyriad / 10_000.0, rng) is int elderCount && elderCount > 0)
+            && RollFraction(PermyriadChance(elderPermyriad, league), rng) is int elderCount && elderCount > 0)
         {
             for (int i = 0; i < elderCount; i++)
                 if (RollImplicitBossMap(ElderBossModIds, tier, level, items, RollsFor(player), rng) is { } elderMap)
@@ -602,7 +636,7 @@ public static class AtlasKeystoneMechanics
 
         // Vivid Memories: map_boss_synthesis_map_drop_additional_chance_permyriad.
         if (guardianTier && mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
-            && RollFraction(synthPermyriad / 10_000.0, rng) is int synthCount && synthCount > 0)
+            && RollFraction(PermyriadChance(synthPermyriad, league), rng) is int synthCount && synthCount > 0)
         {
             for (int i = 0; i < synthCount; i++)
                 if (RollSynthesisUniqueMap(level, UniquesFor(player), rng) is { } synthMap)

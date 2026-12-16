@@ -470,7 +470,7 @@ public static partial class Game
         // Ruthless maps drop far less often; how much is unpublished, so 0.35 is an estimate.
         if (league.HardMode) chanceFactor *= 0.35;
         var instanceLoot = LootStateIfAny(player.Instance);
-        var (areaIiq, effectiveAreaIir) = AreaQuantityRarityPct(mods, player.Instance);
+        var (areaIiq, effectiveAreaIir) = AreaQuantityRarityPct(player, mods, player.Instance);
         double effectiveAreaIiqFactor = Math.Max(0, 100 + areaIiq) / 100.0;
         if (mods is not null)
         {
