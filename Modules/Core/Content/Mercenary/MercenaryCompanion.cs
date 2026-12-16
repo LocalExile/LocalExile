@@ -2928,6 +2928,15 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect is 9503 or 9781 or 11062 or 12014 or 12024)
+        {
+            var shot = attack.Projectile ?? (effect == 12024
+                ? BossKits.ArtShot(SkillsFor(player), effect, m.Level)
+                : new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/Arrow", 1000, false, 1));
+            return shot is not null && LaunchCompanionProjectileLocked(player, comp, effect, attack, shot,
+                m.Walk.Position(now), pending.Aim, now, pending.UseOffHand, sequence: pending.Sequence);
+        }
+
         if (SkillsFor(player).EffectId(effect) == "FlameWallMercenary")
         {
             var own = GolemData.Skill(SkillsFor(player), effect, comp.Mercenary.Level).Stats;
@@ -3847,6 +3856,13 @@ public sealed partial class MercenaryModule
                 ProjectileTargets = landing?.Targets,
                 ProjectileSpeeds = landing?.Speeds,
             });
+        else if (effect == 12014 && skillStats is not null)
+            ReleaseStormRain(session, use with
+            {
+                CanEmit = Current,
+                Profile = profile with { Range = Math.Max(1, attack.Range) },
+            }, "StormRain", attack.SkillId, effect, skillStats, m.Effects.Stats, now);
+        else session.Schedule(ProjectileRuntime.Time(now), Current, () => use);
         return true;
     }
 
