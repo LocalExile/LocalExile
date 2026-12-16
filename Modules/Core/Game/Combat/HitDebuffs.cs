@@ -650,7 +650,7 @@ public static partial class Game
     static void ApplyPlayerIntimidateLocked(Player player, SpawnedMonster monster, double now, double until, int stunDurationPct) =>
         ApplyIntimidateLocked(monster, now, until, stunDurationPct, PlayerStatValues(player).GetValueOrDefault);
 
-    static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int> get)
+    internal static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct, Func<uint, int> get)
     {
         monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, until);
         AddTimedEnemyModifier(IntimidateStunDurations, monster, now, until, stunDurationPct);

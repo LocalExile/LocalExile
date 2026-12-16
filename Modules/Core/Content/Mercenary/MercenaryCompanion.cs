@@ -3380,6 +3380,8 @@ public sealed partial class MercenaryModule
         // Warcry: taunt nearby enemies, and grant Endurance charges for Enduring Cry
         if (catalog.IsWarcry(effect))
         {
+            var native = NativeMonsterSkillStats(catalog, effect, m.Level);
+            bool intimidates = (native?.GetValueOrDefault(Stat.EnemiesTauntedByYourWarciesAreIntimidated) ?? 0) != 0;
             var here = m.Walk.Position(now);
             int power = 0;
             if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
@@ -3388,7 +3390,9 @@ public sealed partial class MercenaryModule
                 {
                     if (!MinionMayTarget(enemy) || Dist(here, enemy.Walk.Position(now)) > 45) continue;
                     power += WarcryPower(enemy.Rarity);
-                    TryApplyCompanionTauntLocked(player, ac, enemy, now, extraChancePct: 100);
+                    if (TryApplyCompanionTauntLocked(player, ac, enemy, now, extraChancePct: 100) && intimidates)
+                        ApplyIntimidateLocked(enemy, now, now + FlaskGrounds.TauntSeconds / enemy.RecipientDebuffRate,
+                            m.Effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => m.Effects[key]);
                 }
             }
             if (effect == 4836)
