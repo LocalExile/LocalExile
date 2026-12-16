@@ -30,7 +30,8 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.SupportGluttonyBaseDisgorgeBuffDurationMs),
             stats.GetValueOrDefault, own.GetValueOrDefault, SkillDurationModifiers.Kinds.Buff);
         if (duration > 0)
-            buffs.Set(player.Id, new(DisgorgeBuffRow, player.Id, U68: Buff.Seconds(duration)));
+            buffs.Set(player.Id, new(DisgorgeBuffRow, player.Id, U68: Buff.Seconds(duration),
+                F6c: (float)RecipientEffectTime.Rate(1, stats.GetValueOrDefault)));
     }
 
     static void ClearGluttonyOnDeath(Player player)
