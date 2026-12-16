@@ -1943,6 +1943,9 @@ public sealed class ItemDrops
             if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } item
                 || catalog.ByHash(item.TypeHash) is not { } type) return null;
             item = UniqueCatalog.WithUniqueSockets(item, type, catalog, rng, naturalDropSockets: true);
+            if (definition.Name == "The Eternal Struggle" && rolls?.EternalStruggleImplicits(item, type,
+                row.BossId == "Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_", rng) is { } eldritch)
+                item = eldritch;
             return new Drop(item with { Identified = false }, type);
         }
         if (catalog.Find(row.ItemId) is not { Supported: true } baseType) return null;

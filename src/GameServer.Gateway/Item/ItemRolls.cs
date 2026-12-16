@@ -573,6 +573,15 @@ public sealed class ItemRolls
         return item with { Mods = kept };
     }
 
+    internal Item? EternalStruggleImplicits(Item item, ItemCatalog.BaseType type, bool eaterDominant, Random random)
+    {
+        var eater = EldritchIchorPool(type, eaterDominant ? random.Next(3, 5) : random.Next(1, 3));
+        var exarch = EldritchEmberPool(type, eaterDominant ? random.Next(1, 3) : random.Next(3, 5));
+        if (eater.Count == 0 || exarch.Count == 0) return null;
+        return item with { Mods = [Pick(eater, random).Roll(ModSection.Implicit, random),
+            Pick(exarch, random).Roll(ModSection.Implicit, random), .. item.Mods.Where(m => m.Section != ModSection.Implicit)] };
+    }
+
     /// <summary>Orb of Chance, the magic/rare outcome (the unique one is the Game module's OrbOfChanceUnique): a
     /// modifiable normal non-magic-only item (weapon, armour, jewellery, jewel, map, etc. — excluding flasks and
     /// tinctures) becomes rare (30%, a local split: 4-6 affixes and a rare name) or magic with the ordinary magic limit

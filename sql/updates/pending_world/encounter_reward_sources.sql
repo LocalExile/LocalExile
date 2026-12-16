@@ -24,3 +24,9 @@ UPDATE drop_boss_pools SET pool_group = 'area_quantity'
 WHERE pool_group = 'independent' AND (boss_id, item_id) IN (VALUES
  ('Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss', 'Metadata/Items/Currency/CurrencyEldritchEmber4'),
  ('Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss', 'Metadata/Items/Currency/CurrencyEldritchIchor4'));
+
+INSERT OR IGNORE INTO drop_boss_pools
+ (boss_id, pool_group, item_id, item_kind, weight_or_chance, min_count, max_count, uber_only, enabled, confidence, source, notes)
+VALUES ('Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_', 'independent', 'The Eternal Struggle',
+        'unique', 0.05, 1, 1, 0, 1, 'estimated', 'https://www.poewiki.net/wiki/The_Infinite_Hunger',
+        'Chance estimated from the base value for the same amulet from the Black Star');
