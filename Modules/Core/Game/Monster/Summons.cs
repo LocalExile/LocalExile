@@ -1806,8 +1806,18 @@ public static partial class Game
                 minions++;
                 if (byFamily is not null)
                 {
-                    string family = fighter.Definition.Kind == "VaalSkeleton" ? "Skeleton" : fighter.Definition.Kind;
+                    // MinionType shares the skeleton stat but assigns Animate Weapon of
+                    // Ranged Arms a separate counter. Vaal minions also have a total.
+                    string kind = fighter.Definition.Kind;
+                    string family = kind switch
+                    {
+                        "VaalSkeleton" => "Skeleton",
+                        "AnimatedWeapon" when fighter.Definition.Id == "AnimateWeaponAltY" => "RangedAnimatedWeapon",
+                        _ => kind,
+                    };
                     byFamily[family] = byFamily.GetValueOrDefault(family) + 1;
+                    if (kind is "VaalSkeleton" or "VaalAbsolution" or "VaalDomination" or "VaalAnimatedWeapon")
+                        byFamily["Vaal"] = byFamily.GetValueOrDefault("Vaal") + 1;
                 }
                 if (double.IsPositiveInfinity(until)) permanent++;
                 else earliestExpiry = Math.Min(earliestExpiry, until);
@@ -1816,6 +1826,8 @@ public static partial class Game
             if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && player.Reservations.Until.TryGetValue(id, out double until) && now < until)
             {
                 minions++;
+                if (byFamily is not null && fighter.Definition.Kind == "Purity")
+                    byFamily["Purity"] = byFamily.GetValueOrDefault("Purity") + 1;
                 if (double.IsPositiveInfinity(until)) permanent++;
                 else earliestExpiry = Math.Min(earliestExpiry, until);
             }
@@ -1838,7 +1850,8 @@ public static partial class Game
         // Use the same lifetime and life checks for the family rows and total.
         // An expired summon may remain registered until the next cleanup pass.
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        var (minions, permanent, _) = ActiveMinionCounts(player, AreaTime(player), counts);
+        var (minions, permanent, earliestExpiry) = ActiveMinionCounts(player, AreaTime(player), counts);
+        if (double.IsFinite(earliestExpiry)) StatsChangeAt(earliestExpiry, () => AreaTime(player));
         foreach (var (kind, key) in SummonCountNames)
             stats[key] = counts.GetValueOrDefault(kind);
         stats[Stat.NumberOfDominatedMonsters] = counts.GetValueOrDefault("DominatingNormal")
@@ -1856,5 +1869,9 @@ public static partial class Game
         ["Reaper"] = Stat.NumberOfActiveReapers, ["VaalAnimatedWeapon"] = Stat.NumberOfActiveVaalAnimatedWeapons,
         ["AnimatedWeapon"] = Stat.NumberOfActiveAnimatedWeapons, ["AnimatedGuardian"] = Stat.NumberOfActiveAnimatedArmour,
         ["HolyArmament"] = Stat.NumberOfActiveHolyStrikeAnimatedWeapons,
+        ["SpectralWolf"] = Stat.NumberOfActiveWolves, ["SpectralTiger"] = Stat.NumberOfActiveTigers,
+        ["Spider"] = Stat.NumberOfActiveSpiderMinions, [SpectralSpiritFamily] = Stat.NumberOfActiveEssenceSpirits,
+        [VoidSpawnFamily] = Stat.NumberOfActiveVoidSpawn, ["Purity"] = Stat.NumberOfActiveHeraldOfLightMinions,
+        ["RangedAnimatedWeapon"] = Stat.NumberOfActiveRangedAnimatedWeapons, ["Vaal"] = Stat.NumberOfActiveMinionsFromVaalSkills,
     };
 }
