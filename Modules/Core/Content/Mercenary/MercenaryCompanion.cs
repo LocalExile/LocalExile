@@ -2976,6 +2976,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 4807)
+        {
+            ReleaseCompanionIceCrashLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (effect == 9566)
         {
             ReleaseCompanionVaalDoubleStrikeLocked(player, comp, pending, now);
@@ -4903,6 +4909,42 @@ public sealed partial class MercenaryModule
         if (session.Active)
             session.EnqueueLater(() => SpawnCompanionWeaponFighter(player, comp, path, attack, at, seconds, limit,
                 weaponOnly: true, initialTarget: target));
+    }
+
+    static void ReleaseCompanionIceCrashLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        var area = new Dictionary<uint, int>(actor.Effects.Stats);
+        foreach (var (key, value) in stats)
+            area[key] = ActorScale.Add(key, value, area.GetValueOrDefault(key));
+        var session = ProjectilesFor(player);
+        var from = actor.Walk.Position(now);
+        var centre = IceCrashUse.Impact(player, from, pending.Aim, Math.Max(0, IceCrashUse.BaseRadius(0, stats) - LivingCollision.Size(actor)));
+        var ice = new IceCrashUse(player, centre, player.ProjectileEpoch, AttackHand.Main, false,
+            area, stats, 1, null, 0, null, null, (_, at) => MeleeArcSight(player, centre, at));
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        void Strike(int stage)
+        {
+            double when = ProjectileWorldTime(player);
+            List<(uint Id, SpawnedMonster M)> targets = [];
+            var evaluated = ice.AppendStage(stage, when, targets);
+            foreach (var (id, target) in targets)
+            {
+                var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, target, when, pending.UseOffHand);
+                hit = hit with { Attack = hit.Attack with { Damage = hit.Attack.Damage.Scale(evaluated.More) } };
+                CommitCompanionSingleHitLocked(player, comp, id, target, hit, when, false, pending.Sequence);
+            }
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        }
+        Strike(0);
+        for (int phase = 1; phase < ice.StageCount; phase++)
+        {
+            int stage = phase;
+            session.ScheduleContact(ProjectileRuntime.Time(now + phase * IceCrashUse.Interval), Current, () => Strike(stage));
+        }
     }
 
 }
