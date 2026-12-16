@@ -56,6 +56,7 @@ public static class MercenaryEquipment
         public uint MaxWard { get; init; }
         public int MaxMana { get; init; }
         public WornGrantedSkills.Grant? Consecrate { get; init; }
+        public WornGrantedSkills.Grant? LesserShrine { get; init; }
         public PlayerMinions.Aura[] EquipmentAuras { get; init; } = [];
         public uint[] AvatarHosts { get; init; } = [];
     }
@@ -993,6 +994,7 @@ public static class MercenaryEquipment
         clientStats[Stat.UncappedChaosDamageResistancePct] = uncappedChaos;
         var orderedClientStats = clientStats.OrderBy(static p => p.Key).Select(static p => (p.Key, p.Value)).ToArray();
 
+        var granted = WornGrantedSkillOwner(player).For(items.Select(item => ((byte)item.X, item)).ToArray());
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
             Weapons = weapons,
@@ -1000,8 +1002,9 @@ public static class MercenaryEquipment
             AvatarHosts = stats.GetValueOrDefault(Stat.AvatarOfFireRotationActive) > 0
                 ? [.. items.Where(item => ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods,
                     Stat.AvatarOfFireRotationActive) > 0).Select(item => item.Id).Order()] : [],
-            Consecrate = WornGrantedSkillOwner(player).For(items.Select(item => ((byte)item.X, item)).ToArray())
-                .Where(IsConsecrateGrant).Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
+            Consecrate = granted.Where(IsConsecrateGrant).Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
+            LesserShrine = granted.Where(grant => grant.EffectId == "TriggeredSummonLesserShrine")
+                .Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
             MaxWard = maxWard,
             MaxMana = maxMana,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,

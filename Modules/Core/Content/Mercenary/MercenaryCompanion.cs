@@ -26,6 +26,7 @@ public sealed partial class MercenaryModule
         public ushort[] LastSentSkillIds { get; set; } = [];
         public readonly Dictionary<int, double> Cooldowns = [];
         public readonly AvatarOfFireRotation Avatar = new();
+        public readonly Shrines.LesserShrineTrigger Shrine = new();
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
         public PlayerMinions.Aura? SmiteAura;
@@ -346,6 +347,7 @@ public sealed partial class MercenaryModule
         foreach (var (eff, supp) in builtKit.SupportStatsByEffect) runtime.SupportStatsByEffect[eff] = supp;
         runtime.ShieldPool.SetMaximum(computed.MaxEnergyShield, refill: initialEs != 0);
         runtime.Avatar.Reconcile(null, 0, computed.AvatarHosts, runtime.LastTick);
+        ObserveCompanionShrine(player, runtime, runtime.LastTick);
 
         if (resume is not null)
         {
@@ -3673,6 +3675,14 @@ public sealed partial class MercenaryModule
             comp.ShieldPool.Current > 0, comp.Monster, piercedTarget, avatar: comp.Avatar.Read(now).Active);
     }
 
+    static void ObserveCompanionShrine(Player player, CompanionRuntime comp, double now)
+    {
+        if (comp.Computed.LesserShrine is { } grant)
+            comp.Shrine.Observe($"{grant.Host}/{grant.Socket}/{grant.EffectsPerLevelRow}", now,
+                SkillsFor(player).CooldownMs(grant.Effect, grant.Level) / 1000d);
+        else if (comp.Shrine.Source.Length != 0) comp.Shrine.Observe("", now, 0);
+    }
+
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
         CompanionOffence offence, double now, bool isProjectile, ushort sequence = 0xffff)
     {
@@ -3858,6 +3868,19 @@ public sealed partial class MercenaryModule
             if (offence.Attack.Effect is int effect && SkillsFor(player).EffectId(effect) == "SmiteMercenary"
                 && player.Companion is { IsPermanent: true } ownerCompanion && ownerCompanion.EntityId == comp.EntityId)
                 StartCompanionSmiteAura(player, comp, ownerCompanion, effect, now);
+            if (target.Dead && comp.Computed.LesserShrine is { } shrine)
+            {
+                var catalog = SkillsFor(player);
+                double cooldown = catalog.CooldownMs(shrine.Effect, shrine.Level) / 1000d;
+                if (cooldown > 0 && comp.Shrine.TryUse(now, cooldown))
+                {
+                    double seconds = catalog.EffectStats(shrine.Effect, shrine.Level)
+                        .FirstOrDefault(stat => stat.Item1 == Stat.BaseSkillEffectDuration).Item2 / 1000d;
+                    System.Diagnostics.Debug.Assert(seconds > 0);
+                    Shrines.LesserShrines.QueueFromKill(player, to, seconds);
+                    if (catalog.CooldownPausesWhileActive(shrine.Effect)) comp.Shrine.SetActiveUntil(now + seconds);
+                }
+            }
             if (restoreWebShield)
             {
                 comp.ShieldPool.Gain(webShieldGain);

@@ -996,6 +996,7 @@ public sealed partial class MercenaryModule
                 {
                     activeComp.Computed = computed;
                 activeComp.Avatar.Reconcile(null, 0, computed.AvatarHosts, AreaTime(player));
+                ObserveCompanionShrine(player, activeComp, AreaTime(player));
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
                     activeComp.LastSentEsRecharging = activeComp.ShieldPool.Recharging;
