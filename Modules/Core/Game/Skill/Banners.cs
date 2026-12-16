@@ -254,8 +254,9 @@ public static partial class Game
         if (!banner.AffectsOwner || linger <= 0) return;
         if (state.Lingering.TryGetValue(banner.Row, out var existing) && existing.Until > now
             && existing.Banner.AuraEffect > banner.AuraEffect) return;
-        state.Lingering[banner.Row] = (banner, now + linger);
-        player.Area.Buffs.Set(player.Id, BuffRows.Spec(banner.Row, player.Id, banner.Stats, linger));
+        double seconds = linger / RecipientEffectTime.Rate(1, stats.GetValueOrDefault);
+        state.Lingering[banner.Row] = (banner, now + seconds);
+        player.Area.Buffs.Set(player.Id, BuffRows.Spec(banner.Row, player.Id, banner.Stats, seconds));
         BannerRecipientChanged(player, banner);
     }
 
