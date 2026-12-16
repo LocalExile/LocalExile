@@ -403,24 +403,30 @@ public static partial class Game
             double at = Math.Max(now, ResourceEffectsTime(player));
             foreach (var type in Charges.Types)
                 if (!charges.Converted(type) && charges.Spend(type, 1, at) > 0)
-                    GrantMonsterChargeLocked(player.Area, attacker, monster, type, now);
+                    GrantMonsterChargeCore(player.Area, attacker, monster, type, now, random);
             return;
         }
-        if (victim.ChargesFollowOwner) return;
+        if (victim.ChargesFollowOwner || victim.Monster.Effects[Stat.YourChargesCannotBeStolen] > 0) return;
         ExpireMinionChargesLocked(player, victim, now);
         if (victim.CombatCharges is not { } local) return;
         int Get(uint key) => victim.Monster.Effects[key];
         foreach (var type in Charges.Types)
         {
+            if (Charges.Converted(type, Get)) continue;
             int? maximum = GolemStat(victim.Player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
                 ? ChargeMaxima.Of(type, key => GolemStat(victim.Player, key)) : null;
             var limits = Charges.LimitsOf(type, Get, local.Held(type), maximum);
             var (before, count) = local.Lose(type, 1, limits);
             if (count == before) continue;
-            PublishMinionChargeLocked(player, victim, type, count, local.ExpiresAt(type), now);
-            GrantMonsterChargeLocked(player.Area, attacker, monster, type, now);
+            PublishMinionChargeLocked(player, victim, type, count, count <= limits.Minimum
+                ? double.PositiveInfinity : local.ExpiresAt(type), now);
+            MinionChargeLossLocked(player, victim, type, before - count, now);
+            GrantMonsterChargeCore(player.Area, attacker, monster, type, now, random);
         }
     }
+
+    static bool CanTakeMonsterCharge(SpawnedMonster monster, ChargeType type) =>
+        monster.Effects[Stat.YourChargesCannotBeStolen] <= 0 && monster.Effects[Charges.ConversionFlag(type)] == 0;
 
     static void StealMonsterChargesOnHitLocked(Player player, SpawnedMonster monster, double now, int chance, Random random,
         GolemState.Golem? minion = null, SpawnedMonster? ally = null)
@@ -429,9 +435,9 @@ public static partial class Game
             || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
         ReconcileMonsterCharges(monster, source, now);
         SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
-        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
-        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
-        bool power = source.Power > 0 && source.PowerUntil > now;
+        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now && CanTakeMonsterCharge(monster, ChargeType.Endurance);
+        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now && CanTakeMonsterCharge(monster, ChargeType.Frenzy);
+        bool power = source.Power > 0 && source.PowerUntil > now && CanTakeMonsterCharge(monster, ChargeType.Power);
         if (!(endurance || frenzy || power) || !RandomRolls.Chance(chance, 100, random)) return;
         if (minion is { ChargesFollowOwner: true }) return;
         if (endurance) Steal(ChargeType.Endurance, ref source.Endurance);
@@ -457,9 +463,9 @@ public static partial class Game
             || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
         ReconcileMonsterCharges(monster, source, now);
         SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
-        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
-        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
-        bool power = source.Power > 0 && source.PowerUntil > now;
+        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now && CanTakeMonsterCharge(monster, ChargeType.Endurance);
+        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now && CanTakeMonsterCharge(monster, ChargeType.Frenzy);
+        bool power = source.Power > 0 && source.PowerUntil > now && CanTakeMonsterCharge(monster, ChargeType.Power);
         if (!(endurance || frenzy || power) || !RandomRolls.Chance(chance, 100, random)) return;
         if (endurance) source.Endurance--;
         if (frenzy) source.Frenzy--;
