@@ -23,8 +23,9 @@ public static partial class Game
         int count = Math.Min(limit, Own(Stat.GraftSkillUulnetolBoneSpiresNumOfSpiresToCreate));
         int radius = SkillRadius(player, gem.Stats, spell: false, source.Effect);
         int burst = SkillRadius(player, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), gem.Stats, spell: false, source.Effect);
-        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), CharacterPlayerStats(player).GetValueOrDefault,
-            Own, DurationKinds(player, source.Effect));
+        var playerStats = CharacterPlayerStats(player);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), playerStats.GetValueOrDefault,
+            Own, DurationKinds(player, source.Effect)) * SkillDurationModifiers.CallToArmsMore(playerStats.GetValueOrDefault);
         if (count <= 0 || radius <= 0 || burst <= 0 || duration <= 0) return;
 
         int key = CooldownKey(player, source.Effect, source.Id);
