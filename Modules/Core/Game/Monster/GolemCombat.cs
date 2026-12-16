@@ -18,11 +18,18 @@ public static partial class Game
     {
         public (int X, int Y)? LastIcePatch;
         public IReadOnlyDictionary<uint, int>? ChillStats;
+        public (int X, int Y)? ChannelAim;
+        public ushort ChannelSequence;
+        public int ChannelContacts;
     }
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
+    const int SpectreHydraBarrage = 6040;
+    const int SpectreLightningWarp = 1288;
+    const int SpectreSpark = 933;
+    static bool SpectreIncaLaser(int effect) => effect is 1126 or 1127;
     static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> GolemSaneRegeneration = new();
 
     static void BeginGolemSaneRegeneration(GolemState.Golem golem, double now)
@@ -159,7 +166,8 @@ public static partial class Game
         if (!MinionPowered(player, g, now))
         {
             ResetMinionStuck(g);
-            if (g.Pending is { Started: true })
+            bool endedChannel = StopEldritchEyeChannelLocked(player, g, now);
+            if (!endedChannel && g.Pending is { Started: true })
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
             g.Repeat = null;
@@ -178,6 +186,7 @@ public static partial class Game
         if (actionRate == 0)
         {
             ResetMinionStuck(g);
+            StopEldritchEyeChannelLocked(player, g, now);
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
@@ -198,7 +207,7 @@ public static partial class Game
             {
                 g.Pending = null;
                 GolemAbilityContactLocked(player, g, pending, now);
-                if (pending.RepeatsRemaining > 0 && !m.Dead && pending.Generation == m.ActionGeneration)
+                if (g.Pending is null && pending.RepeatsRemaining > 0 && !m.Dead && pending.Generation == m.ActionGeneration)
                     g.Repeat = pending;
             }
             else return;
@@ -299,6 +308,15 @@ public static partial class Game
         }
         bool spectre = g.Definition.Kind == "Spectre";
         bool pairedCannibal = spectre && CannibalEmpowered(player, g, now);
+        KeyValuePair<uint, SpawnedMonster> cremationCorpse = default;
+        if (pairedCannibal && g.Abilities.FirstOrDefault(a => a.Effect == CannibalCremation) is { } cremation
+            && GolemReady(g, cremation, now))
+        {
+            // The movement grid indexes living actors. Dead bodies remain in the area table.
+            cremationCorpse = player.Area.Monsters
+                .Where(c => ScavengingCorpse(c.Value) && Dist(here, c.Value.Walk.Position(now)) <= cremation.Attack.Range)
+                .OrderBy(c => Dist(c.Value.Walk.Position(now), target.At)).FirstOrDefault();
+        }
         int targetRadius = Math.Max(0, LivingCollision.Size(target.M));
         bool clearShot = MinionHasClearShot(player, here, target.At, targetRadius);
         static bool CanHitFromHere(GolemState.Ability a, bool clearShot) =>
@@ -311,11 +329,13 @@ public static partial class Game
                 && (!AscendedDominanceTeleport(a.Effect)
                     || distance > GolemStat(a.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) + targetRadius)
                 && GolemUsable(g, a) && GolemReady(g, a, now)
+                && (a.Effect != CannibalCremation || cremationCorpse.Value is not null)
                 && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
-                && distance <= a.Attack.Range + LivingCollision.Size(target.M)
-                && CanHitFromHere(a, clearShot))
+                && (a.Effect == CannibalCremation || distance <= a.Attack.Range + LivingCollision.Size(target.M)
+                    && CanHitFromHere(a, clearShot)))
             .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage).ThenByDescending(a => a.Cooldown > 0)
-            .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0).FirstOrDefault();
+            .ThenByDescending(a => a.Effect is 324 or 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0
+                || a.Effect == NeedleHorrorRainOfSpines && m.ActionGeneration % 2 == 0).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)
         {
@@ -331,7 +351,7 @@ public static partial class Game
         if (g.Definition.Kind == "Spectre" && TryReserveWarlordImmortalCallLocked(player, g, here, now)) return;
         if (ability is null)
         {
-            if (spectre && defensive && g.Monster.Variety?.Id == SerpentWarrior
+            if (spectre && defensive && SpectreVarietyStartsWith(g, SerpentWarrior)
                 && g.Abilities.FirstOrDefault(a => SpectreShoulderMortar(a.Effect)) is { } mortar
                 && GolemStat(mortar.Stats, Stat.ProjectileMinimumRange) is > 0 and var minimum && distance < minimum)
             {
@@ -354,12 +374,17 @@ public static partial class Game
         if (ability.Effect == 10802 && g.Combo >= 3)
             ability = ability with { Attack = ability.Attack with { Seconds = ability.Attack.Seconds / Math.Max(.1,
                 1 + GolemStat(ability.Stats, Stat.BoneGolemAttackSpeedPlusPctFinalAfterThirdComboIndex) / 100.0) } };
-        GolemReserveLocked(player, g, ability, target.Key, target.M, target.At, now);
+        if (ability.Effect == CannibalCremation)
+            GolemReserveLocked(player, g, ability, cremationCorpse.Key, cremationCorpse.Value,
+                cremationCorpse.Value.Walk.Position(now), now);
+        else GolemReserveLocked(player, g, ability, target.Key, target.M, target.At, now);
     }
 
     static bool GolemDashPath(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) to) =>
         ClientPathfinder.LineBelow(from, to, (x, y) =>
             player.Layout.WalkableFor(x, y, LivingCollision.Size(m)) && !player.Barrier.Contains((x, y)) ? 0 : 1, 1);
+
+    const int NeedleHorrorRainOfSpines = 1354;
 
     // Standard skeletons carry 10844 (MonsterQuickDodgeRunUnarmed); Statue/Mannequin skins carry 10857 (MonsterQuickDodgeRun).
     static bool IsSkeletonDashEffect(int effect) => effect is 10844 or 10857;
@@ -462,16 +487,23 @@ public static partial class Game
         g.Pending = pending = pending with { Ability = a };
         var clock = new ActionTimeClock(now, rate);
         double seconds = MonsterBuffedSkillSeconds(g.Monster, a.Attack, a.Attack.Seconds);
-        var timing = new GolemActionClock(pending.Generation, clock, seconds);
+        bool beamChannel = a.Effect == EldritchEyeChannel;
+        double duration = seconds * (beamChannel ? EldritchEyeActionSeconds : 1);
+        var timing = new GolemActionClock(pending.Generation, clock, duration);
+        if (beamChannel)
+        {
+            timing.ChannelAim = pending.Aim;
+            timing.ChannelSequence = NextMonsterMoveSequence(player, g.Monster);
+        }
         GolemActionClocks.AddOrUpdate(g, timing);
         pending.Started = true;
-        pending.At = clock.Deadline(seconds * a.Contact);
-        g.Monster.BusyUntil = clock.Deadline(seconds);
+        pending.At = clock.Deadline(duration * (beamChannel ? 1 : a.Contact));
+        g.Monster.BusyUntil = clock.Deadline(duration);
         g.Monster.Walk.Order(from.X, from.Y, now);
-        if (a.Effect is 349 or 2563)
+        if (a.Effect is 349 or 2563 or 2574)
         {
             double speed = GolemWalkSpeed(g, now, rate);
-            if (a.Effect == 2563) speed *= 1 + GolemStat(a.Stats, Stat.CycloneMovementSpeedPlusPctFinal) / 100.0;
+            if (a.Effect is 2563 or 2574) speed *= 1 + GolemStat(a.Stats, Stat.CycloneMovementSpeedPlusPctFinal) / 100.0;
             g.Monster.Walk.SetSpeed(speed, now);
             g.Monster.Walk.Order(pending.Aim.X, pending.Aim.Y, now);
             if (GolemStat(a.Stats, Stat.CyclonePlacesGroundIce) != 0)
@@ -486,6 +518,9 @@ public static partial class Game
             }
         }
         if (pending.RepeatIndex == 0) GolemStartCooldown(g, a, now);
+        // The generic start for MoveDaemon deadlocks the 3.29.3d client. The moving wave
+        // actor carries the presentation at contact, after the normal cast and cooldown.
+        if (a.Effect == NavalTidalWave) return [];
         // The skeleton dash needs movement presentation. A generic skill start can crash the 3.29.3d client.
         // Contact publishes the authoritative landing position after checking the path again.
         if (IsSkeletonDashEffect(a.Effect))
@@ -494,15 +529,25 @@ public static partial class Game
         var action = a.Effect is 9927 or 9928
             ? InstanceProtocol.InstantAction(id, a.Skill, pending.Aim.X, pending.Aim.Y)
             : InstanceProtocol.ActionStarted(id, from.X, from.Y, pending.Aim.X, pending.Aim.Y, a.Skill,
-                0xffff, player.MonsterOrderFlags, targetObjectId: pending.Target == 0 ? null : pending.Target);
+                beamChannel ? timing.ChannelSequence : (ushort)0xffff, player.MonsterOrderFlags,
+                targetObjectId: beamChannel || pending.Target == 0 ? null : pending.Target);
         var presented = seconds == a.Attack.Seconds ? a : a with { Attack = a.Attack with { Seconds = seconds } };
-        return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, [presented]), []), action];
+        GolemState.Ability[] published = beamChannel && g.Abilities.FirstOrDefault(skill => skill.Effect == EldritchEyeBeam) is { } beam
+            ? [presented, beam] : [presented];
+        return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, published), []), action];
     }
 
     static void UpdateGolemActionLocked(Player player, GolemState.Golem g, double now, double rate)
     {
         if (!GolemActionClocks.TryGetValue(g, out var timing)) return;
         var m = g.Monster;
+        if (timing.ChannelAim is { } aim)
+        {
+            if (m.ActionGeneration != timing.Generation || now < m.FlinchUntil)
+                StopEldritchEyeChannelLocked(player, g, now);
+            else
+                TickEldritchEyeChannelLocked(player, g, timing, aim, now);
+        }
         if (m.ActionGeneration != timing.Generation || now >= m.BusyUntil)
         {
             GolemActionClocks.Remove(g);
@@ -523,8 +568,9 @@ public static partial class Game
         if (rate == timing.Clock.Rate) return;
         timing.Clock.SetRate(now, rate);
         m.BusyUntil = timing.Clock.Deadline(timing.Duration);
-        if (g.Pending is { Started: true } pending && now < pending.At)
-            pending.At = timing.Clock.Deadline(timing.Duration * pending.Ability.Contact);
+        if (g.Pending is { Started: true, WarpArrival: false } pending && now < pending.At)
+            pending.At = timing.Clock.Deadline(timing.Duration * (pending.Ability.Effect == EldritchEyeChannel
+                ? 1 : pending.Ability.Contact));
     }
 
     static void PlaceCycloneIceLocked(Player player, GolemActionClock timing, (int X, int Y) at, double now)
@@ -783,6 +829,11 @@ public static partial class Game
         GolemState.Golem g, GolemState.Action action, double now)
     {
         if (InGracePeriod(player) || !MinionPowered(player, g, now)) return;
+        if (action.Ability.Effect == SpectreLightningWarp)
+        {
+            SpectreWarpLocked(player, g, action, now);
+            return;
+        }
         if (g.Definition.Kind == "Spectre")
         {
             if (ReleaseSpectreRoleLocked(player, g, action, now)) return;
@@ -878,6 +929,37 @@ public static partial class Game
             g.Hazards.Add(discharge);
             return;
         }
+        if (g.Definition.Kind == "Spectre" && a.Effect == 1463
+            && MonsterStormOf(SkillsFor(player), a.Effect, g.Monster.Level) is { } storm)
+        {
+            double scale = a.Radius / Math.Max(1, GolemStat(a.Stats, Stat.ActiveSkillBaseAreaOfEffectRadius));
+            var scaled = storm with { Radius = storm.Radius * scale };
+            var fall = a with { Radius = storm.ImpactRadius * scale };
+            System.Diagnostics.Debug.Assert(fall.Radius > 0 && storm.DelayMs > 0);
+            foreach (var (when, cell) in StormFalls(scaled, now, action.Aim, g.Id, (ushort)action.Generation))
+                g.Pulses.Add(new(fall, cell, when, 1, Once: true) { Next = when });
+            return;
+        }
+        if (SpectreIncaLaser(a.Effect))
+        {
+            var origin = ProjectileSession.Vector(at);
+            var direction = (ProjectileSession.Vector(action.Aim) - origin).Unit;
+            foreach (var (id, target) in player.Area.MonstersNear(at, a.Attack.Range + 8).ToArray())
+            {
+                var offset = ProjectileSession.Vector(target.Walk.Position(now)) - origin;
+                var closest = direction * Math.Clamp(offset.Dot(direction), 0, a.Attack.Range);
+                if ((offset - closest).Length <= 3 + LivingCollision.Size(target))
+                    GolemHitLocked(player, g, a, id, target, now);
+            }
+            return;
+        }
+        if (a.Effect == NeedleHorrorRainOfSpines)
+        {
+            // spinerain.ao: impact particles play 197 ms into the falling effect.
+            double landAt = now + .197;
+            g.Pulses.Add(new(a, action.Aim, landAt, 1, Once: true) { Next = landAt });
+            return;
+        }
         if (a.Effect == 9511)
         {
             int count = Math.Clamp(1 + GolemStat(a.Stats, Stat.NumberOfAdditionalArrows)
@@ -894,9 +976,28 @@ public static partial class Game
             }
             return;
         }
+        if (a.Effect == 1074)
+        {
+            double outer = a.Radius * ShockNovaRingOuter / ShockNovaRadius;
+            double inner = a.Radius * ShockNovaRingInner / ShockNovaRadius;
+            System.Diagnostics.Debug.Assert(inner <= outer && outer <= a.Radius);
+            double ringMore = Math.Max(0, 1 + GolemStat(a.Stats, Stat.NewshocknovaFirstRingDamagePlusPctFinal) / 100d);
+            foreach (var (id, target) in player.Area.MonstersNear(at, outer + 8).ToArray())
+            {
+                int size = LivingCollision.Size(target);
+                double distance = Dist(target.Walk.Position(now), at);
+                if (distance - size <= outer && distance + size >= inner)
+                    ResolveGolemHitLocked(player, g, a, id, target, now, ringMore, projectile: false);
+            }
+            double due = now + ShockNovaOuterDelay;
+            g.Pulses.Add(new(a, at, due, 1, Once: true) { Next = due });
+            return;
+        }
         if (a.Projectile is not null)
         { GolemLaunch(player, g, a, action.Aim, now, nova: a.Effect == 5026); return; }
-        if (a.Effect is 3347 or 10799 or 10800)
+        if (a.Effect is 3347 or 10799 or 10800
+            || g.Definition.Kind == "Spectre" && SkillCatalog.ActionTypeId(a.Effect) == "Upheaval"
+                && GolemStat(a.Stats, Stat.UpheavalNumberOfSpikes) > 0)
         {
             double dx = action.Aim.X - at.X, dy = action.Aim.Y - at.Y, length = Math.Max(1, Dist(at, action.Aim));
             int spikes = Math.Clamp(GolemStat(a.Stats, Stat.UpheavalNumberOfSpikes), 1, 12);
@@ -909,11 +1010,14 @@ public static partial class Game
             if (a.Effect == 10800) g.CorpseEmpowered = false;
             GolemPulsesLocked(player, g, now); return;
         }
-        if (a.Effect is 2563 or 349)
+        if (a.Effect is 2563 or 2574 or 349)
         {
-            double duration = a.Effect == 2563 ? GolemStat(a.Stats, Stat.BaseSkillEffectDuration) / 1000.0 : Math.Max(.1, g.Monster.BusyUntil - now);
+            bool cyclone = a.Effect is 2563 or 2574;
+            double duration = cyclone ? GolemStat(a.Stats, Stat.BaseSkillEffectDuration) / 1000.0 : Math.Max(.1, g.Monster.BusyUntil - now);
+            int hits = 1 + Math.Max(0, GolemStat(a.Stats, Stat.BaseSkillNumberOfAdditionalHits));
+            double interval = cyclone ? Math.Max(.1, a.Attack.Seconds / hits) : .1;
             g.Monster.BusyUntil = now + duration;
-            g.Pulses.Add(new(a, at, now + duration, a.Effect == 2563 ? Math.Max(.1, a.Attack.Seconds) : .1, Follows: true, Once: a.Effect == 349) { Next = now });
+            g.Pulses.Add(new(a, at, now + duration, interval, Follows: true, Once: !cyclone) { Next = now });
             GolemPulsesLocked(player, g, now); return;
         }
         bool area = GolemStat(a.Stats, Stat.IsAreaDamage) != 0 || a.Effect is 136 or 349 or 2563 or 3347 or 10799 or 10800 or 869 or 4839 or 9927 or 9928;
@@ -921,6 +1025,19 @@ public static partial class Game
             or AscendedAbsolutionPrimary or AscendedAbsolutionZanaPrimary ? action.Aim : at;
         if (a.Effect is 9927 or 9928 && GolemStat(g.Own, Stat.HolyRelicTargetsNearestEnemy) != 0)
             centre = action.Victim?.Walk.Position(now) ?? action.Aim;
+        if (a.Effect == 847 && g.Definition.Kind == "Spectre")
+        {
+            int radius = Math.Max(0, LivingCollision.Size(g.Monster));
+            centre = LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, at, action.Aim,
+                SkillsFor(player).BehaviourVariation(a.Effect), radius);
+            area = true;
+            if (centre != at)
+            {
+                g.Monster.Walk.Teleport(centre.X, centre.Y, now);
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, centre.X, centre.Y),
+                    null, g.Id, g.Monster, WorldId: g.Id));
+            }
+        }
         if (a.Effect == 869)
         {
             var end = action.Aim;
@@ -936,7 +1053,16 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.Life == 0) continue;
             if (area ? Dist(m.Walk.Position(now), centre) > a.Radius + LivingCollision.Size(m)
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
-            if (GolemHitLocked(player, g, a, id, m, now) && !area)
+            var hitAt = m.Walk.Position(now);
+            bool landed = GolemHitLocked(player, g, a, id, m, now);
+            if (landed && a.Effect == CannibalMoltenStrike && g.Definition.Kind == "Spectre"
+                && NamedProjectile(SkillsFor(player), CannibalMoltenChunk, lobbed: true) is { } magma)
+            {
+                int count = Math.Max(1, GolemStat(a.Stats, Stat.BaseNumberOfProjectiles))
+                    + GolemStat(a.Stats, Stat.NumberOfAdditionalProjectiles);
+                GolemLaunch(player, g, a with { Projectile = magma with { Count = count } }, hitAt, now, releaseFrom: hitAt);
+            }
+            if (landed && !area)
                 GolemMeleeSplashLocked(player, g, a, id, m, now);
         }
         if (a.Effect == 5268)
@@ -1013,6 +1139,34 @@ public static partial class Game
         double factor = increasedMultiplier * more;
         return (intrinsicDamagePerSecond * factor,
             intrinsicDamagePerSecond * more, normalIncrease);
+    }
+
+    static void SpectreWarpLocked(Player player, GolemState.Golem g, GolemState.Action action, double now)
+    {
+        var a = action.Ability;
+        var origin = g.Monster.Walk.Position(now);
+        if (!action.WarpArrival)
+        {
+            if (MonsterSkills.Landing(player, g.Monster, origin, action.Aim) is not { } end || end == origin
+                || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, end, sight, 1)
+                || ClientPathfinder.Line(origin, end).Any(player.Barrier.Contains)) return;
+            double speed = g.Monster.Walk.Speed;
+            int walkMs = speed > 0 ? (int)Math.Min(int.MaxValue, 1000 * Dist(origin, end) / speed) : 0;
+            double delay = .1 + SkillDurationModifiers.Seconds(walkMs,
+                key => g.Monster.Effects[key], key => GolemStat(a.Stats, key));
+            g.Pending = action with { Aim = end, At = now + delay, WarpArrival = true };
+            return;
+        }
+        var destination = action.Aim;
+        if (!player.Layout.WalkableFor(destination.X, destination.Y, LivingCollision.Size(g.Monster))
+            || player.Barrier.Contains(destination)) return;
+        g.Monster.Walk.Teleport(destination.X, destination.Y, now);
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, destination.X, destination.Y),
+            null, g.Id, g.Monster, WorldId: g.Id));
+        foreach (var centre in new[] { origin, destination })
+            foreach (var (id, target) in player.Area.MonstersNear(centre, a.Radius + 8).ToArray())
+                if (Dist(target.Walk.Position(now), centre) <= a.Radius + LivingCollision.Size(target))
+                    GolemHitLocked(player, g, a, id, target, now);
     }
 
     static void GolemPulsesLocked(Player player, GolemState.Golem g, double now)
@@ -1316,6 +1470,8 @@ public static partial class Game
         var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
         if (attackHit && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a, curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
+        if (attackHit && hit.Life == 0 && g.Definition.Kind == "AnimatedGuardian")
+            GuardianWeaponSoulEaterOnKillLocked(player, g, target, now);
         if (damage > 0)
         {
             int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
@@ -1380,8 +1536,11 @@ public static partial class Game
         int leechingShockEffect = effects[Stat.ShockEffectPlusPctWhileEsLeeching] is int shockEffect and not 0
             && MinionShieldLeeching(g, now) ? shockEffect : 0;
         var abilityStats = a.Stats;
-        int GolemRaw(uint key) => monsterEffects[key] + GolemStat(abilityStats, key)
-            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0);
+        int localMaim = attackHit && g.Definition.Kind == "Clone"
+            ? g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalMaimOnHitPct) ?? 0 : 0;
+        int GolemRaw(uint key) => ActorScale.Saturate((long)monsterEffects[key] + GolemStat(abilityStats, key)
+            + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0)
+            + (key == Stat.LocalMaimOnHitPct ? localMaim : 0));
         Func<uint, int> golemRaw = GolemRaw;
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
@@ -1433,6 +1592,15 @@ public static partial class Game
                 MinionAilmentsLocked(player, g, a, supported.Stats, id, target, critical, now, ailmentFactor,
                     controlledBlaze, recentIgnites);
                 ApplyMinionDecayLocked(player, g, a, id, target, now);
+            }
+            if (damage > 0 && a.Attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)
+                && !RandomRolls.Chance(target.Effects[Stat.AvoidCorruptedBloodPctChance], 100, random))
+            {
+                double dps = blood.PhysicalPerMinute / 60d
+                    + (hitPacket.MinTotal + hitPacket.MaxTotal) * .5 * blood.AverageHitPercentPerMinute / 6000d;
+                if (dps > 0)
+                    ApplyMonsterCorruptedBloodLocked(player, id, target, a.Skill, blood.Stacks, dps, blood.Seconds, now,
+                        KillLootSupport.Read(Golem), sourceId: g.Id);
             }
             MinionTauntOnHitLocked(player, g, a, supported.Stats, id, target, now);
             if (damage > 0)
@@ -1613,10 +1781,15 @@ public static partial class Game
             || roll < GolemCriticalChanceCore(ability, mods, additionalIncrease, additionalBaseChance) + additionalChance);
 
     static void GolemLaunch(Player player, GolemState.Golem g,
-        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false)
+        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, (int X, int Y)? releaseFrom = null)
     {
         if (a.Projectile is not { } p) return;
-        var session = ProjectilesFor(player); var from = ProjectileSession.Vector(g.Monster.Walk.Position(now));
+        bool nativeNova = nova;
+        nova |= !p.Lobbed && (GolemStat(a.Stats, Stat.ProjectilesNova) != 0
+            || GolemStat(g.Own, Stat.ProjectilesNova) != 0);
+        var session = ProjectilesFor(player);
+        var caster = ProjectileSession.Vector(g.Monster.Walk.Position(now));
+        var from = releaseFrom is { } origin ? ProjectileSession.Vector(origin) : caster;
         var to = nova ? from + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
         double distance = Math.Max(1, (to - from).Length);
         var owner = session.ActorKey(g.Id, g.Monster);
@@ -1627,17 +1800,20 @@ public static partial class Game
             key => key == Stat.ProjectileSpeedPlusPct ? mods[Stat.ProjectileSpeedPlusPct] + mods[Stat.BaseProjectileSpeedPlusPct] : 0, SpeedStat);
         double maxRange = p.Lobbed ? distance : Math.Max(SystemSettings.Default.ProjectileMaximumRangeCells, distance + 10);
         bool spectreFireball = g.Definition.Kind == "Spectre" && a.Effect is >= 35 and <= 40;
+        bool astralImpact = a.Effect == AstralProjectileImpact;
         bool arrows = !a.Attack.Spell && g.Weapon is { Bow: true } && GolemStat(a.Stats, Stat.SkillCanFireArrows) != 0;
         var profile = GatewayProjectileDefaults.Create(p.Metadata, k => mods[k], speed, arrows) with
         {
             Radius = p.CollisionRadius,
             Range = maxRange,
             Lobbed = p.Lobbed,
-            Count = nova ? 14 : Math.Max(1, p.Count),
-            SpreadRadians = nova ? Math.PI * 2 : p.SpreadRadians,
+            Count = nativeNova ? 14 : Math.Max(1, p.Count),
+            SpreadRadians = nova ? Math.Tau : p.SpreadRadians,
             DirectDamage = !p.Lobbed,
             Pierce = a.Effect == 2378 || GolemStat(a.Stats, Stat.AlwaysPierce) != 0 ? -1 : 0,
-            ContactArea = a.Effect == ElementalHitCloneShot ? ElementalHitBurst(a.Radius) : null,
+            StopOnEnemy = astralImpact,
+            ContactArea = astralImpact ? new("astral projectile impact", a.Radius)
+                : a.Effect == ElementalHitCloneShot ? ElementalHitBurst(a.Radius) : null,
             EndArea = p.Lobbed ? new("golem mortar", a.Radius)
                 : spectreFireball ? new("spectre fireball explosion", a.Radius) : null,
             EndAreaReasons = p.Lobbed ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
@@ -1672,9 +1848,40 @@ public static partial class Game
             profile = profile with { ParallelOrigins = new(points, x / unitsPerCell,
                 mods[Stat.AdditionalProjectilesFireParallelYDist] / unitsPerCell) };
         }
+        if (a.Effect == CannibalCremation) profile = profile with { Count = 1, CannotReturn = true };
+        if (a.Effect == SpectreHydraForkArrow) profile = HydraForkArrow(profile, distance);
         bool canReturn = !profile.CannotReturn && (profile.Returns || profile.ReturnChancePercent > 0);
         double returnMore = canReturn ? ProjectileReturn.DamageMore(name => mods[name] + GolemStat(a.Stats, name)) : 1;
         IReadOnlyList<ProjectileVector>? landings = null;
+        double[]? projectileSpeeds = null;
+        double magmaMore = 1;
+        if (a.Effect == CannibalMoltenStrike && releaseFrom is not null)
+        {
+            int Get(uint name) => GolemStat(a.Stats, name) + mods[name];
+            int radiusPct = SkillArea.RadiusPercent(Get, spell: false);
+            var (min, max) = MoltenStrikeGeometry.DistanceBounds(radiusPct,
+                Get(Stat.ProjectileSpeedPlusPct) + Get(Stat.BaseProjectileSpeedPlusPct), Get(Stat.ChainingRangePlusPct));
+            double radius = SkillArea.Radius(MoltenStrikeGeometry.BaseExplosionRadius, Get, spell: false);
+            double clipSeconds = (SkillsFor(player).Clips(p.Metadata)?.Flight?.Ms ?? 633) / 1000d;
+            double speedScale = Math.Max(.01, 1 + Get(Stat.BaseProjectileSpeedPlusPct) / 100d);
+            int animation = MoltenStrikeGeometry.EffectiveAnimationSpeedPct(Get(Stat.MoltenStrikeProjectileAnimationSpeedPlusPct), p.Count);
+            var targets = new ProjectileVector[profile.Count];
+            projectileSpeeds = new double[profile.Count];
+            for (int i = 0; i < targets.Length; i++)
+                (targets[i], projectileSpeeds[i]) = MoltenStrikeGeometry.SampleBall(from, from - caster, min, max,
+                    clipSeconds / speedScale, animation, AreaRng(player));
+            landings = targets;
+            to = targets[0];
+            distance = (to - from).Length;
+            profile = profile with
+            {
+                Range = max, EndArea = new("molten-strike", radius),
+                CannotChain = true, CannotPierce = true, CannotFork = true, CannotSplit = true, CannotReturn = true,
+            };
+            canReturn = false;
+            magmaMore = Math.Max(0, 1 + Get(Stat.ActiveSkillProjectileDamagePlusPctFinal) / 100d);
+            System.Diagnostics.Debug.Assert(landings.Count == projectileSpeeds.Length && distance > 0);
+        }
         if (p.Lobbed && (SpectreShoulderMortar(a.Effect) || a.Effect == SpectreSpiderMortar) && GolemStat(a.Stats, Stat.ProjectileSpreadRadius) is > 0 and var scatter)
         {
             var random = AreaRng(player);
@@ -1691,17 +1898,29 @@ public static partial class Game
         if (summonsOnLanding) profile = profile with { DirectDamage = false, EndArea = null };
         bool spiral = p.SpiralAngle != 0 && profile.Count > 1 && !nova;
         double flightCells = p.Lobbed ? distance : nova || spiral ? maxRange : distance;
-        var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(p.Metadata), flightCells / profile.Speed);
+        double flightSeconds = flightCells / profile.Speed;
+        if (a.Effect == SpectreSpark)
+        {
+            int Own(uint key) => GolemStat(a.Stats, key);
+            flightSeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => mods[key], Own);
+            profile = SparkFlight(profile, (ushort)g.Monster.ActionGeneration, g.Id, flightSeconds,
+                Own(Stat.SparkRandomDurationPct)) with
+            {
+                HitRule = new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(.66)),
+            };
+        }
+        var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(p.Metadata), flightSeconds);
         if (a.Attack.Release?.Point is { } launch)
             presentation = (presentation ?? new ProjectilePresentation()) with { LaunchHeight = launch.HeightSteps };
         var offense = new ObjectProjectileOffense(a.Id, (s, contact) =>
         {
             if (!CurrentGameWork || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { Hostile: true } victim) return ProjectileHitResult.Miss;
+            if (astralImpact && !contact.IsArea) return ProjectileHitResult.Blocked;
             double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
-            double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
+            double more = magmaMore * contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
             if (!a.Attack.Spell && mods[Stat.PlayerFarShot] != 0)
                 more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
-            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
+            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, releaseFrom is not null || !contact.IsArea,
                 fireOnlySplash: false, out bool blocked,
                 projectileDistance: contact.IsArea ? null : contact.Projectile.Distance,
                 projectileAddedFire: ProjectileSession.FlameWallAddedFire(contact.Projectile),
@@ -1750,18 +1969,33 @@ public static partial class Game
             }
             return;
         }
-        session.Schedule(ProjectileRuntime.Time(now), () => CurrentGameWork && !player.Closed && !player.LeavingArea,
-            () => new(profile, owner, owner, 1, from, to)
+        ProjectileUse Shot(ProjectileProfile flight) => new(flight, owner, owner, 1, from, to)
             {
                 Payload = offense, ReturnAnchor = canReturn ? owner : null, ProjectileTargets = landings,
                 TargetPierce = !a.Attack.Spell && mods[Stat.AlwaysPierceBurningEnemies] != 0
                     ? target => player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } burning
                         && BurningTarget(player, burning, AreaTime(player))
                     : null,
+                ProjectileSpeeds = projectileSpeeds,
                 TargetSplit = (target, at) => player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } victim
                     ? ProjectileCurseStat(victim, Stat.ProjectilesHittingSelfSplitIntoX,
                         at / (double)ProjectileRuntime.QuantaPerSecond) : 0
-            });
+            };
+        if (a.Effect == SpectreHydraBarrage)
+        {
+            int generation = g.Monster.ActionGeneration;
+            int count = Math.Clamp(profile.Count, 1, 256);
+            double interval = Math.Max(0, g.Monster.BusyUntil - now) / count;
+            var arrow = profile with { Count = 1, SpreadRadians = 0, HitRule = new(ProjectileHitScope.Projectile) };
+            System.Diagnostics.Debug.Assert(interval == 0 || now + (count - 1) * interval <= g.Monster.BusyUntil);
+            for (int i = 0; i < count; i++)
+                session.Schedule(ProjectileRuntime.Time(now + i * interval),
+                    () => GolemCurrent(player, g) && !g.Monster.Dead && g.Monster.ActionGeneration == generation,
+                    () => Shot(arrow));
+            return;
+        }
+        session.Schedule(ProjectileRuntime.Time(now), () => CurrentGameWork && !player.Closed && !player.LeavingArea,
+            () => Shot(profile));
     }
 
     static void GolemMeteorLocked(Player player, GolemState.Golem g, double now)

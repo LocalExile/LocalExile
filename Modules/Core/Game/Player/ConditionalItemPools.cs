@@ -357,6 +357,7 @@ public static partial class Game
         public bool HasBastionBlock;
         public bool AppliedBastionAttackedRecently;
         public bool AppliedBastionCastSpellRecently;
+        public bool AppliedBlockLuckRecently;
         public bool AppliedAugyreCriticalWindow;
         public bool AppliedEverlastingSacrifice;
         // The poison count the pools were last built with (-1 before any build through PoolsFor).
@@ -525,6 +526,10 @@ public static partial class Game
             || state.AppliedBastionAttackedRecently == player.RecentEvents.Happened(StatConditions.UsedAttack, now)
                 && state.AppliedBastionCastSpellRecently == player.RecentEvents.Happened(StatConditions.CastSpell, now);
 
+        bool blockLuckRecently = (cached?.Sources.GetValueOrDefault(Stat.SpellAndAttackBlockChanceIsLuckyIfBlockedRecently) ?? 0) != 0
+            && player.RecentEvents.Happened(StatConditions.Blocked, now);
+        bool sameBlockLuck = state.AppliedBlockLuckRecently == blockLuckRecently;
+
         // The equipment snapshot can remain unchanged while Augyre opens or closes its attack crit window.
         bool augyreActive = (cached?.Sources.GetValueOrDefault(Stat.ElementalOverloadRotationActive) ?? 0) != 0
             && AugyreCriticalWindowActive(player);
@@ -553,7 +558,7 @@ public static partial class Game
             && !HasAnyBeastCompanionState(player)
             && state.AppliedElusive == elusive
             && GameEvents.ExemptItems(player).Count == 0
-            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion)
+            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion && sameBlockLuck)
             return false;
         state.ItemStatRevision = itemStatRevision;
         EquipmentStatSources(player, EquipmentForStats(player));
@@ -622,10 +627,13 @@ public static partial class Game
             && state.AppliedRechargeEvasion == RechargeEvasion(player, current?.Sources, now)
             && state.AppliedRetaliationArmour == RetaliationArmour(player, current?.Sources, now)
             && state.AppliedTauntedKill == TauntedKillDefence(player, current?.Sources, now);
+        sameBlockLuck = state.AppliedBlockLuckRecently
+            == ((current?.Sources.GetValueOrDefault(Stat.SpellAndAttackBlockChanceIsLuckyIfBlockedRecently) ?? 0) != 0
+                && player.RecentEvents.Happened(StatConditions.Blocked, now));
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect
-            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion) return false;
+            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion && sameBlockLuck) return false;
         state.Applied = current;
         state.AppliedElusive = elusive;
         state.AppliedOnslaughtEffect = onslaughtEffect;
@@ -639,7 +647,7 @@ public static partial class Game
         bool sameSourceOnslaught = (before?.Key.Flags?.GetValueOrDefault("source_onslaught") == true)
             == (current.Key.Flags?.GetValueOrDefault("source_onslaught") == true);
         if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameSourceOnslaught && sameOnslaughtEffect
-            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion
+            && samePoison && sameStationaryArmour && sameTotemCritical && sameAugyreCriticalWindow && sameBastion && sameBlockLuck
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes
             && before.Inactive.SetEquals(current.Inactive)

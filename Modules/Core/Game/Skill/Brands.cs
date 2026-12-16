@@ -147,6 +147,7 @@ public static partial class Game
         public uint AttachedMonsterId;
         public SpawnedMonster? AttachedMonster;
         public double AttachedAt;
+        public double LastActivationReattachAt = double.NegativeInfinity;
         public double DetachedAt;
         public int RecallSearchBonus;
         public double NextActivationAt;
@@ -1100,8 +1101,9 @@ public static partial class Game
                 ExpireBrandLocked(player, session, state, brand, at, bytes, replaced: false);
                 return true;
             }
-            bool reattach = brand.ReattachOnActivation
-                || BrandStat(playerStats, "brands_reattach_on_activation") != 0
+            bool masteryReady = at - brand.LastActivationReattachAt >= IndecisionReattachInterval - 1e-9
+                && BrandStat(playerStats, "brands_reattach_on_activation") != 0;
+            bool reattach = brand.ReattachOnActivation || masteryReady
                 || (brand.Family == BrandFamily.Cataclysm
                     && BrandStat(playerStats, "armageddon_brand_brands_attach_to_new_enemy_each_activation_%_chance") is int chance and > 0
                     && AreaRng(player).Next(100) < chance);
@@ -1110,6 +1112,7 @@ public static partial class Game
                 excludeMonster: brand.AttachedMonsterId) is { } next)
             {
                 DetachBrandLocked(player, session, state, brand, at, bytes, spawnGround: false);
+                brand.LastActivationReattachAt = at;
                 AttachToMonsterLocked(player, state, brand, next.Id, next.Monster, playerStats, at, bytes,
                     triggerImmediately: false, session);
             }

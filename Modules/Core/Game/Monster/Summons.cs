@@ -1054,11 +1054,17 @@ public static partial class Game
             InheritedMods = inheritedMods ?? MonsterModSet.None, RetainedSkillStats = retainedStats is null ? [] : new(retainedStats),
             SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
             BaseLifeOverride = definition.Family == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
+        IEnumerable<KeyValuePair<byte, Item>> visibleGear = fighter.Equipment;
         if (animated is not null)
         {
-            fighter.Equipment = animated.Equipment;
+            fighter.Equipment = new(animated.Equipment);
             fighter.AnimatedLingeringBlade = animated.BladeSource is not null || replacement?.Old.AnimatedLingeringBlade == true;
             var catalog = ItemsFor(player);
+            if (definition.Family == "AnimatedGuardian"
+                && fighter.Equipment.GetValueOrDefault(PlayerInventories.Weapon1) is { } hand
+                && GuardianWeaponUsesBothHands(hand, catalog))
+                fighter.Equipment.Remove(PlayerInventories.Offhand1);
+            visibleGear = fighter.Equipment;
             bool inheritGloves = definition.Family == "Clone"
                 && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
                 && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
@@ -1066,12 +1072,12 @@ public static partial class Game
             IEnumerable<Item> items = definition.Family == "Clone"
                 ? WithQuiverModifierEffect([.. fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
                     || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)], catalog, new Dictionary<uint, int>())
-                : fighter.Equipment.Values;
+                : visibleGear.Select(slot => slot.Value);
             fighter.Gear = new(WornItemSum(player, items));
             if (definition.Family == "AnimatedGuardian" || inheritGloves)
             {
 
-                foreach (var (slot, defenceItem) in fighter.Equipment)
+                foreach (var (slot, defenceItem) in visibleGear)
                 {
                     if (inheritGloves && slot != PlayerInventories.Gloves) continue;
                     if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
@@ -1159,7 +1165,7 @@ public static partial class Game
             ownedEnergyShield: energyShield,
             damagedLife: wireLife,
             ownedInitialDeath: pools.Fatal,
-            ownedLooks: reflection ? Looks(player, ItemsOf(player)) : SummonLooks(player, fighter),
+            ownedLooks: reflection ? Looks(player, ItemsOf(player)) : SummonLooks(player, visibleGear),
             ownedBaseData: baseData,
             ownedAdmission: () => (replacement is null || SummonReplacementCurrentLocked(player, replacement))
                 && (animated?.GuardianGear is not { } guardian || AnimatedGuardianGearCurrentLocked(player, guardian))
@@ -1330,13 +1336,14 @@ public static partial class Game
             player.Area.Buffs.Clear(player.Id, PhantasmalMightBuff, fighter.Id);
         if (fighter.Definition.Kind == MistyReflectionEffect)
             player.Area.Buffs.Clear(fighter.Id, MirageWarriorDisplayBuffRow);
+        if (fighter.Definition.Kind is "Spectre" or "AnimatedGuardian")
+            ClearMinionSoulEaterLocked(player, fighter);
         if (fighter.Definition.Kind == "Spectre")
         {
             RemoveFallenSpectreVisualLocked(player, fighter.Id);
             ClearTurtleBoonLocked(player, fighter);
             ClearSpectreSpecialAuras(player, fighter);
             ClearSpectreTimedPayloadsLocked(player, fighter);
-            ClearMinionSoulEaterLocked(player, fighter);
             foreach (var child in player.Summons.Fighters.Values.Where(child => child.Monster.SummonerId == fighter.Id).ToArray())
                 RemoveSummonLocked(player, child, now, reconcileBlessing: false, dies);
         }
