@@ -50,6 +50,7 @@ public sealed partial class MercenaryModule
         /// <summary>When its last combat voice Function was called (<see cref="CompanionSkillVoiceLocked"/>).</summary>
         public double LastCombatVoice = double.NegativeInfinity;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
+        public readonly Queue<uint> DesecratedCorpses = new();
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public double DrainRecoveryCarry;
         public readonly List<CompanionTrap> ActiveTraps = [];
@@ -3095,6 +3096,12 @@ public sealed partial class MercenaryModule
         var attack = pending.ScaledAttack;
         int effect = pending.Skill.Effect;
 
+        if (effect == 3255)
+        {
+            QueueCompanionDesecrateLocked(player, comp, pending.Aim);
+            return false;
+        }
+
         if (effect is 4343 or 5542)
         {
             ReleaseCompanionChaosGroundLocked(player, comp, effect, pending.Aim, now);
@@ -5318,6 +5325,29 @@ public sealed partial class MercenaryModule
                     comp.ActiveSummons.Add(new(effect, attack, at, body.ExpiresAt, born + .3) { FiringTotem = body });
                 });
             await PublishMinionOutcomes(player);
+        });
+    }
+
+    static void QueueCompanionDesecrateLocked(Player player, CompanionRuntime comp, (int X, int Y) aim)
+    {
+        const int effect = 3255;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        int count = native.GetValueOrDefault(Stat.DesecrateNumberOfCorpsesToCreate);
+        int maximum = native.GetValueOrDefault(Stat.DesecrateMaximumNumberOfCorpses);
+        if (count <= 0 || maximum < count) return;
+        int areaLevel = Packs.For(player.Layout.Id)?.AreaLevel ?? actor.Level;
+        int limit = native.GetValueOrDefault(Stat.DesecrateCorpseLevel);
+        byte level = (byte)Math.Clamp(Math.Min(areaLevel, limit > 0 ? limit : actor.Level), 1, 100);
+        int lifePlus = actor.Effects[Stat.MaximumLifePlusPctForCorpsesYouCreate];
+        var at = player.Layout.Near(aim);
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !comp.Closed && !actor.Dead
+            && !player.Closed && !player.LeavingArea && player.Companion?.EntityId == comp.EntityId;
+        session.EnqueueLater(async () =>
+        {
+            if (await SpawnDesecratedCorpses(player, [at], comp.DesecratedCorpses, count, maximum, level, lifePlus, Current, comp.EntityId))
+                await PublishMinionOutcomes(player);
         });
     }
 
