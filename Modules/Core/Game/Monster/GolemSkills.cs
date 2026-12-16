@@ -128,6 +128,10 @@ public static partial class Game
         };
     }
 
+    static bool GuardianFortified(Player player, GolemState.Golem golem, double now) =>
+        MinionFortification.TryGetValue(golem, out var session) && session.Read(now).Current > 0
+        || MinionFortificationStacksLocked(player, golem, golem.Monster.Walk.Position(now), now) > 0;
+
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
         GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
@@ -323,6 +327,20 @@ public static partial class Game
         if (finalStrength != values.GetValueOrDefault(Stat.Strength)) values[Stat.Strength] = finalStrength;
         if (finalDexterity != values.GetValueOrDefault(Stat.Dexterity)) values[Stat.Dexterity] = finalDexterity;
         if (finalIntelligence != values.GetValueOrDefault(Stat.Intelligence)) values[Stat.Intelligence] = finalIntelligence;
+        if (golem.Definition.Kind == "AnimatedGuardian" && golem.Gear.Count > 0)
+        {
+            using var leagueScope = new GameEvents.ItemLeagueScope(player);
+            bool fortified = golem.Gear.ContainsKey(Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified)
+                && GuardianFortified(player, golem, now);
+            AttributeOffenceSources.ApplyFrom(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence,
+                GameData.CurrentLeague(), fortified);
+            AttributeDefenceSources.ApplyFrom(values, golem.Gear, finalStrength);
+            AddStat(Stat.MaximumEnergyShieldPlusPct, ActorScale.Saturate(
+                (long)GolemStat(golem.Gear, AttributeDefenceSources.EnergyShieldPerTenStrength) * (finalStrength / 10)));
+            AddStat(Stat.EvasionRatingPlusPct, ActorScale.Saturate(
+                ((long)GolemStat(golem.Gear, AttributeDefenceSources.EvasionPerTenIntelligence)
+                    + GolemStat(golem.Gear, AttributeDefenceSources.MasteryEvasionPerTenIntelligence)) * (finalIntelligence / 10)));
+        }
         if (finalStrength > baseStrength && values.GetValueOrDefault(Stat.GainNoInherentBonusFromStrength) == 0)
         {
             if (values.GetValueOrDefault(Stat.GainNoMaximumLifeFromStrength) == 0)
@@ -1347,6 +1365,9 @@ public static partial class Game
         foreach (var p in golem.Own.OrderBy(p => p.Key)) hash.Add(p);
         foreach (var p in golem.Auras.OrderBy(p => p.Key)) hash.Add(p);
         foreach (var p in golem.Utility.OrderBy(p => p.Key)) hash.Add(p);
+        if (golem.Definition.Kind == "AnimatedGuardian"
+            && golem.Gear.ContainsKey(Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified))
+            hash.Add(GuardianFortified(player, golem, now));
         foreach (var p in golem.Gear.OrderBy(p => p.Key)) hash.Add(p);
         int input = hash.ToHashCode();
         if (input == golem.InputHash) return;
