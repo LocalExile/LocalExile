@@ -2767,6 +2767,9 @@ public sealed partial class MercenaryModule
         m.BusyUntil = now + duration;
         m.LastTarget = null;
         comp.LastUsedAt[skill.Effect] = now;
+        if (comp.ShieldPool.Current < comp.ShieldPool.Maximum
+            && RandomRolls.Chance(m.Effects[Stat.EnergyShieldRechargesOnSkillUseChancePct], 100, AreaRng(player)))
+            comp.ShieldPool.StartRecharge(now, stat => m.Effects[stat]);
 
         if (skill.CooldownSeconds > 0)
             comp.Cooldowns[skill.Effect] = now + skill.CooldownSeconds;
