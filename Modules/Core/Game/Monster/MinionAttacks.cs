@@ -223,13 +223,16 @@ public static partial class Game
         ChargeEvent trigger, Random random, double now)
     {
         foreach (var gain in ChargeGains.Roll(player, trigger, key => effects[key], default, random))
-        {
-            if (gain.Count < 0)
-                LoseBeastChargesLocked(player, beast, gain.Type,
-                    gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count, now);
-            else
-                GrantBeastChargeLocked(player, beast, gain.Type, gain.ToMaximum ? int.MaxValue : gain.Count, now);
-        }
+            ApplyBeastChargeGain(player, beast, gain, now);
+    }
+
+    static void ApplyBeastChargeGain(Player player, BeastCompanions.ActiveBeast beast, ChargeGains.Gain gain, double now)
+    {
+        if (gain.Count < 0)
+            LoseBeastChargesLocked(player, beast, gain.Type,
+                gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count, now);
+        else
+            GrantBeastChargeLocked(player, beast, gain.Type, gain.ToMaximum ? int.MaxValue : gain.Count, now);
     }
 
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,

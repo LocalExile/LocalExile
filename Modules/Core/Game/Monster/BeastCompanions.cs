@@ -184,6 +184,8 @@ public static partial class Game
     {
         if (lost <= 0 || type == ChargeType.Frenzy) return;
         var m = beast.Monster;
+        if (type == ChargeType.Power && m.Effects[Stat.GainPowerChargePerSecondIfHaveNotLostPowerChargeRecently] != 0)
+            BeastSnapshots.GetValue(beast, static b => new(b.Monster.Mods.Effects)).Clock.PowerLostAt = now;
         int Get(uint key) => m.Effects[key];
         foreach (var trigger in ChargeTriggers.OnLoss(type, lost, Get))
         {
@@ -310,6 +312,8 @@ public static partial class Game
         public readonly MonsterModEffects Initial = initial;
         public (bool Owner, int Endurance, int Frenzy, int Power) Charges;
         public int? OwnerInputs;
+        public readonly MinionChargeClock Clock = new();
+        public double LastChargeStep;
     }
 
     static readonly RuleTable<BeastCompanions.ActiveBeast, BeastModifiers> BeastSnapshots = new();
@@ -329,6 +333,25 @@ public static partial class Game
         return hash.ToHashCode();
     }
 
+    static void StepBeastChargeClocks(Player player, BeastCompanions.ActiveBeast beast, BeastModifiers snapshot,
+        bool follows, double now)
+    {
+        var state = snapshot.Clock;
+        double from = Math.Max(beast.SummonedAt, snapshot.LastChargeStep);
+        if (now <= from) return;
+        snapshot.LastChargeStep = now;
+        if (follows)
+        {
+            state.Timers?.Reset();
+            return;
+        }
+        var body = beast.Monster;
+        if (!PrepareChargeClocks(player, state, body)) return;
+        if (body.PlayerHitAt >= from && body.PlayerHitAt <= now) state.Hit(body.PlayerHitAt);
+        AdvanceChargeClocks(player, body, state, from, now, false, (gain, at) =>
+            ApplyBeastChargeGain(player, beast, gain, at));
+    }
+
     static void RefreshBeastModifiers(Player player, BeastCompanions.ActiveBeast active, double now, bool tick = false)
     {
         ExpireBeastChargesLocked(player, active, now);
@@ -336,6 +359,7 @@ public static partial class Game
         var stats = CharacterPlayerStats(player);
         var snapshot = BeastSnapshots.GetValue(active, static b => new(b.Monster.Mods.Effects));
         bool follows = GolemStat(stats, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0;
+        if (tick) StepBeastChargeClocks(player, active, snapshot, follows, now);
         int Count(ChargeType type) => BeastChargeCount(player, active.Id, body, now, type);
         var counts = follows || BeastCharges.TryGetValue(active, out _)
             ? (follows, Count(ChargeType.Endurance), Count(ChargeType.Frenzy), Count(ChargeType.Power))
@@ -361,7 +385,7 @@ public static partial class Game
             if (body.Dead) return;
             double at = Math.Max(now, AreaTime(player));
             double speed = GolemWalkSpeed(combat, at, MonsterActionFactor(body, at));
-            if (speed > 0) body.Walk.SetSpeed(speed, at);
+            if (speed > 0 && speed != body.Walk.Speed) body.Walk.SetSpeed(speed, at);
         });
     }
 

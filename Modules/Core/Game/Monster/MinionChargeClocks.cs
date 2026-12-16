@@ -33,6 +33,15 @@ public static partial class Game
             state.Timers?.Reset();
             return false;
         }
+        if (!PrepareChargeClocks(player, state, body)) return false;
+        bool channel = GolemActionClocks.TryGetValue(fighter, out var action) && action.Generation == body.ActionGeneration
+            && (action.Blight is not null || action.ChannelAim is not null || fighter.Pending?.Ability.Effect == SpectreBlight);
+        return AdvanceChargeClocks(player, body, state, from, now, channel,
+            (gain, at) => ApplyMinionChargeGain(player, fighter, gain, at));
+    }
+
+    static bool PrepareChargeClocks(Player player, MinionChargeClock state, SpawnedMonster body)
+    {
         var effects = body.Effects;
         var available = ChargeGains.PeriodicsFor(player);
         if (!ReferenceEquals(effects, state.Effects) || !ReferenceEquals(available, state.Available))
@@ -42,11 +51,15 @@ public static partial class Game
             state.Rules = available.Where(rule => effects[rule.Stat] != 0).ToArray();
             if (state.Rules.Length == 0) state.Timers = null;
         }
-        if (state.Rules.Length == 0) return false;
+        return state.Rules.Length != 0;
+    }
+
+    static bool AdvanceChargeClocks(Player player, SpawnedMonster body, MinionChargeClock state,
+        double from, double now, bool channel, Action<ChargeGains.Gain, double> apply)
+    {
+        var effects = body.Effects;
         var timers = state.Timers ??= new();
         bool changed = false;
-        bool channel = GolemActionClocks.TryGetValue(fighter, out var action) && action.Generation == body.ActionGeneration
-            && (action.Blight is not null || action.ChannelAim is not null || fighter.Pending?.Ability.Effect == SpectreBlight);
         // A step can cross the start or end of a walk, a recent hit or the power-charge lockout.
         // Split before advancing so time spent stationary never completes a moving timer.
         double moving = body.Walk.MovingSeconds(from, now);
@@ -63,7 +76,7 @@ public static partial class Game
             var gains = timers.Advance(end - at, key => effects[key], at >= state.HitFrom && at < state.HitUntil,
                 at >= start && at < stop, AreaRng(player), false, type => type == ChargeType.Power && lost,
                 channel, state.Rules, channel);
-            foreach (var gain in gains) ApplyMinionChargeGain(player, fighter, gain, end);
+            foreach (var gain in gains) apply(gain, end);
             changed |= gains.Count > 0;
             at = end;
         }
