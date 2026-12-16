@@ -1846,8 +1846,6 @@ public static partial class Game
         more *= LifetapDamageOverTimeMore(player, now, gem.Stats.GetValueOrDefault);
         if (Get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             more *= Math.Max(0, 1 + berserkerMore / 100.0);
-        if (Get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
-            more *= Math.Max(0, 1 + (double)perMastery * Get(Stat.NumberOfDifferentMasteries) / 100);
         if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
             more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (totem)
