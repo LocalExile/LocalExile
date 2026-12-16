@@ -356,7 +356,9 @@ public sealed partial class MercenaryModule
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
             RecoverEnergyShieldLocked = (p, amount) =>
             {
-                runtime.ShieldPool.Recover(amount);
+                int ceiling = global::Game.CompanionRecoveryCeilingPct(monster);
+                uint shieldCap = (uint)((long)runtime.ShieldPool.Maximum * ceiling / 100);
+                runtime.ShieldPool.Recover(amount, shieldCap);
                 if (runtime.LastSentEs == runtime.ShieldPool.Current) return;
                 runtime.LastSentEs = runtime.ShieldPool.Current;
                 p.Area.Life.Set(runtime.EntityId, AreaLife.EnergyShieldPool, runtime.LastSentEs);
@@ -1932,41 +1934,48 @@ public sealed partial class MercenaryModule
     {
         if (elapsed <= 0) return false;
         var m = comp.Monster;
-        double healing = 0;
+        var effects = m.Effects;
+        int Get(uint stat) => effects[stat];
+        int ceiling = global::Game.CompanionRecoveryCeilingPct(m);
+        uint lifeCap = (uint)((long)m.MaxLife * ceiling / 100);
+        uint shieldCap = (uint)((long)comp.ShieldPool.Maximum * ceiling / 100);
+        var regen = global::Game.CompanionRegenerationPerMinute(m, comp.ShieldPool.Maximum, now);
+        double healing = regen.Life * elapsed / 60;
 
-        // Base + gear + extra-stats + active self-buff (e.g. Enduring Cry) life regeneration
-        double regenPctPerMin = m.Effects[Stat.LifeRegenerationRatePerMinutePct];
-        double regenFlatPerMin = m.Effects[Stat.BaseLifeRegenerationRatePerMinute]
-            + (long)m.Level * m.Effects[Stat.LifeRegenerationRatePerMinutePerLevel];
-        healing += elapsed * (m.MaxLife * regenPctPerMin / 6000.0 + regenFlatPerMin / 60.0);
-        if (comp.Mercenary.IsPermanent && m.Life < m.MaxLife && m.Effects[Stat.NoLifeRegeneration] == 0)
-            healing += elapsed * global::Game.CompanionLifeRegeneration(player, m, now);
+        // Only the part of this frame past the out-of-combat delay earns the bonus.
+        double active = Math.Clamp(now - comp.LastDamagedAt - OutOfCombatDelaySeconds, 0, elapsed);
+        double extra = active * m.MaxLife * OutOfCombatRegenPerSecondFraction;
+        if (comp.Mercenary.IsPermanent && (m.Life < lifeCap || comp.ShieldPool.Current < shieldCap))
+            extra += elapsed * global::Game.CompanionLifeRegeneration(player, m, now);
+        if (Get(Stat.LifeRegenerationPerMinutePerNearbyCorpse) is > 0 and var regenPerCorpse)
+            extra += elapsed * regenPerCorpse * NearbyCorpsewalkerCorpses(player, m.Walk.Position(now), now) / 60;
+        double shieldRegen = regen.EnergyShield * elapsed / 60;
+        if (extra > 0)
+        {
+            var bonus = PanelStats.FlatLifeRegeneration(Get, extra, 1);
+            healing += bonus.Life;
+            shieldRegen += bonus.EnergyShield;
+        }
+        comp.ShieldPool.Advance(now - elapsed, now, Get, alive: true, shieldCap);
+        if (shieldRegen > 0) comp.ShieldPool.Gain(shieldRegen, shieldCap);
 
-        var corpseOrigin = m.Walk.Position(now);
-        if (m.Effects[Stat.NoLifeRegeneration] == 0 && m.Effects[Stat.LifeRegenerationPerMinutePerNearbyCorpse] is > 0 and var regenPerCorpse)
-            healing += elapsed * regenPerCorpse * NearbyCorpsewalkerCorpses(player, corpseOrigin, now) / 60;
-
-        // Out-of-combat mercenary regeneration (4s without taking damage)
-        if (m.Life < m.MaxLife && now - comp.LastDamagedAt >= OutOfCombatDelaySeconds)
-            healing += elapsed * (m.MaxLife * OutOfCombatRegenPerSecondFraction);
-
+        // Consume the elapsed recovery even while capped or blocked. Leech survives Vaal Pact.
+        double recoup = comp.Recoup.Take(now);
         double leeched = comp.LifeLeech.TakeRecovery(now);
-        if (m.Effects[Stat.CannotRecoverLife] == 0)
-            healing += leeched * Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100d);
-
-        // Loyal Bodyguard 4-second recoup ticks
-        healing += comp.Recoup.Take(now);
-
-        // Energy Shield recharge
-        comp.ShieldPool.Advance(now - elapsed, now, stat => m.Effects[stat], alive: true);
-
-        if (healing <= 0 || m.Life >= m.MaxLife || m.Effects[Stat.CannotRecoverLife] != 0) return false;
+        if (m.Life >= lifeCap || Get(Stat.CannotRecoverLife) != 0)
+        {
+            comp.RegenCarry = 0;
+            return false;
+        }
+        healing = LifeRecovery.NonLeechBlocked(Get) ? 0 : healing + recoup;
+        healing += leeched * Math.Max(0, 1 + Get(Stat.LifeRecoveryRatePlusPct) / 100d);
+        if (!double.IsFinite(healing) || healing <= 0) return false;
         comp.RegenCarry += healing;
-        int whole = (int)Math.Floor(comp.RegenCarry);
-        if (whole <= 0) return false;
-        comp.RegenCarry -= whole;
+        uint whole = (uint)Math.Min(lifeCap - m.Life, Math.Floor(comp.RegenCarry));
+        if (whole == 0) return false;
         uint before = m.Life;
-        m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + whole);
+        m.Life += whole;
+        comp.RegenCarry = m.Life == lifeCap ? 0 : comp.RegenCarry - whole;
         if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
         return m.Life != before;
     }
@@ -3523,11 +3532,15 @@ public sealed partial class MercenaryModule
                     attackDamageDealt = true;
                     long gain = (long)m.Effects[Stat.BaseLifeGainPerTarget]
                         + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
-                    if (gain > 0 && m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
+                    if (gain > 0 && !LifeRecovery.NonLeechBlocked(key => m.Effects[key]))
                     {
-                        m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + gain);
-                        if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
-                        player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                        uint lifeCap = (uint)((long)m.MaxLife * global::Game.CompanionRecoveryCeilingPct(m) / 100);
+                        if (m.Life < lifeCap)
+                        {
+                            m.Life = (uint)Math.Min(lifeCap, (long)m.Life + gain);
+                            if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
+                            player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                        }
                     }
                     LeechCompanionAttackLife(comp, target, mitigated, damage, now);
                 },

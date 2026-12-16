@@ -987,15 +987,14 @@ public static partial class Game
     }
 
     // The aura limits recovery to half of the pool, but it cannot take away resources already above that limit.
-    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum)
+    static int MonsterRecoveryCeilingPct(SpawnedMonster monster)
     {
         int pct = MonsterExecutionerLimits.TryGetValue(monster, out _) ? 50 : 100;
-        var effects = monster.Effects;
-        if (effects[Stat.CannotRecoverLifeOrEnergyShieldAbovePct] is > 0 and var cap) pct = Math.Min(pct, cap);
-        if (effects[Stat.IsInRitual] != 0 && effects[Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual] is > 0 and var ritual)
-            pct = Math.Min(pct, ritual);
-        return Math.Max(current, (uint)((long)maximum * pct / 100));
+        return Math.Min(pct, PetrifiedBlood.RecoveryCeilingPct(monster.Effects.Stats));
     }
+
+    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum) =>
+        Math.Max(current, (uint)((long)maximum * MonsterRecoveryCeilingPct(monster) / 100));
 
     static readonly string[] s_monsterLeechAmountInputs = ["damage", "any_pm", "phys_atk", "phys_atk_pm", "phys", "phys_pm", "ele", "ele_pm"];
 
