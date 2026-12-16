@@ -3,6 +3,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    const int SpectreIceRuneTrap = 8464;
     const int SpectreCausticTrap = 2146;
     const int AstralProjectileCast = 12736, AstralProjectileImpact = 12737,
         AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744,
@@ -49,6 +50,14 @@ public static partial class Game
                 double due = now + fallTime + i * spacing;
                 spectre.Pulses.Add(new(ability, cell, due, 1, Once: true) { Next = due });
             }
+            return true;
+        }
+        if (effect == SpectreIceRuneTrap)
+        {
+            var ability = action.Ability;
+            var attack = ability.Attack with { Effect = effect };
+            ProjectilesFor(player).Enqueue(() => ThrowMonsterTraps(player, spectre.Id, spectre.Monster,
+                attack, attack, action.Aim, (spectre, ability)));
             return true;
         }
         if (effect == SpectreCausticTrap)
