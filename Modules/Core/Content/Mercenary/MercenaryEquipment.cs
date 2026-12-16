@@ -634,10 +634,14 @@ public static class MercenaryEquipment
             if (value != 0) stats[key] = ActorScale.Saturate((long)Get(key) + value);
         }
 
-        var (str, dex, intel) = AttributeModifiers.From(Get).Apply(Get(Stat.Strength), Get(Stat.Dexterity), Get(Stat.Intelligence));
+        var attributes = AttributeModifiers.From(Get);
+        var (str, dex, intel) = attributes.Apply(Get(Stat.Strength), Get(Stat.Dexterity), Get(Stat.Intelligence));
+        if (str > intel && Get(Stat.DexterityPlusPctIfStrengthHigherThanIntelligence) is int extraDex and not 0)
+        {
+            attributes = attributes with { DexterityPct = attributes.DexterityPct + extraDex };
+            dex = attributes.Apply(dexterity: Get(Stat.Dexterity)).Dexterity;
+        }
         stats[Stat.Strength] = str;
-        if (str > intel)
-            dex = Math.Max(0, ActorScale.Saturate((long)dex * (100L + Get(Stat.DexterityPlusPctIfStrengthHigherThanIntelligence)) / 100));
         stats[Stat.Dexterity] = dex;
         stats[Stat.Intelligence] = intel;
 
