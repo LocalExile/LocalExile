@@ -30,3 +30,5 @@ INSERT OR IGNORE INTO drop_boss_pools
 VALUES ('Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_', 'independent', 'The Eternal Struggle',
         'unique', 0.05, 1, 1, 0, 1, 'estimated', 'https://www.poewiki.net/wiki/The_Infinite_Hunger',
         'Chance estimated from the base value for the same amulet from the Black Star');
+
+DELETE FROM loot_constants WHERE key = 'legion.fragment.weight.mavenkeyfragment';
