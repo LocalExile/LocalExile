@@ -34,7 +34,8 @@ public sealed class DescendancyCatalog
 
     /// <summary>A mod's say on the points a descendancy row's own layer gives, from the points the game gives for it
     /// (<see cref="WildwoodPoints"/> for the Wildwood rows, 0 for the rows that share the main ascendancy): a mod sets
-    /// it when it loads and puts null back when it unloads.</summary>
+    /// it when it loads and puts null back when it unloads. Fewer points than a character has spent keep that character
+    /// from loading until they are back.</summary>
     public static Func<byte, int, int>? BonusPointsHook
     {
         get => Volatile.Read(ref _bonusPointsHook);
@@ -163,11 +164,11 @@ public sealed class DescendancyCatalog
                 throw new AscendancyRuleException("Only one option of a descendancy choice may be allocated");
         }
         int spent = set.Sum(n => definition.Nodes[n].PointCost);
-        if (layerPoints > 0 && spent > layerPoints)
+        if ((IsWildwood(row) || layerPoints > 0) && spent > layerPoints)
             throw new AscendancyRuleException($"Descendancy points exceeded: {spent} spent, {layerPoints} for this row");
-        if (spentElsewhere + spent > mainPoints + layerPoints)
+        if ((long)spentElsewhere + spent > (long)mainPoints + layerPoints)
             throw new AscendancyRuleException(
-                $"Ascendancy points exceeded: {spentElsewhere + spent} spent, {mainPoints + layerPoints} available");
+                $"Ascendancy points exceeded: {(long)spentElsewhere + spent} spent, {(long)mainPoints + layerPoints} available");
     }
 
     static IReadOnlyList<Row> Load()
