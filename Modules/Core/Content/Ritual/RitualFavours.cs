@@ -157,6 +157,13 @@ public static class RitualFavours
             candidates.Add((splinter, price, price, RitualWire.FlagNormal, null, 1));
         }
 
+        if (!isReroll && RitualTables.CampaignForcedAltars(player.Layout.Id) > 0
+            && RollOmen(drops, catalog, state.Level, rng) is { } tutorialOmen)
+        {
+            int price = PriceWithModifiers((int)K("currency_min_price", 200), state, isReroll, rng);
+            candidates.Add((tutorialOmen, price, price, RitualWire.FlagNormal, null, 1));
+        }
+
         // Nameless altar: guaranteed Omen and chance for An Audience With The King.
         if (nameless && state.Level >= 81)
         {
