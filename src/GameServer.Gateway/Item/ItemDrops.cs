@@ -1754,7 +1754,11 @@ public sealed class ItemDrops
     /// preserving mutually-exclusive fragment pools (with Area IIQ scaling for T17 Nightmare bosses) and non-overlapping
     /// entries from <c>drop_boss_items</c>.</summary>
     public IReadOnlyList<Drop> BossDrops(string bossId, int monsterLevel, Random random, bool isUber,
-        DropDataProvider.Snapshot? snapshot = null, double fragmentQuantityFactor = 1.0)
+        DropDataProvider.Snapshot? snapshot = null, double fragmentQuantityFactor = 1.0) =>
+        BossDrops(bossId, monsterLevel, random, isUber, snapshot, fragmentQuantityFactor, 1.0);
+
+    public IReadOnlyList<Drop> BossDrops(string bossId, int monsterLevel, Random random, bool isUber,
+        DropDataProvider.Snapshot? snapshot, double fragmentQuantityFactor, double areaQuantityFactor)
     {
         var data = snapshot ?? _dropDataProvider.Current;
         if (data.Bosses.TryGetValue(bossId, out var boss) && !boss.Enabled) return [];
@@ -1844,6 +1848,13 @@ public sealed class ItemDrops
                         if (MaterializeBossRow(row, dropLevel, random, isUber) is { } fragment) result.Add(fragment);
                         fragmentRoll = double.PositiveInfinity;
                     }
+                    continue;
+                }
+                if (row.PoolGroup == "area_quantity")
+                {
+                    int count = RollExactCount(row.WeightOrChance * areaQuantityFactor, random);
+                    for (int copy = 0; copy < count; copy++)
+                        if (MaterializeBossRow(row, uniqueItemLevel, random, isUber) is { } scaled) result.Add(scaled);
                     continue;
                 }
                 if (row.PoolGroup is not ("independent" or "guaranteed_currency" or "uber_independent")) continue;

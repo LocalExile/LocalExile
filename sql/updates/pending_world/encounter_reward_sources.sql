@@ -19,3 +19,8 @@ UPDATE drop_boss_pools SET enabled = 1
 WHERE pool_group = 'independent' AND (boss_id, item_id) IN (VALUES
  ('Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss', 'Forbidden Flame'),
  ('Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss', 'Forbidden Flesh'));
+
+UPDATE drop_boss_pools SET pool_group = 'area_quantity'
+WHERE pool_group = 'independent' AND (boss_id, item_id) IN (VALUES
+ ('Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss', 'Metadata/Items/Currency/CurrencyEldritchEmber4'),
+ ('Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss', 'Metadata/Items/Currency/CurrencyEldritchIchor4'));
