@@ -766,8 +766,8 @@ public static partial class Game
                 : m.Effects[stat]),
             cannotCrit: effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
             baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
-            .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)
-                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
+            .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
+                * SigilEnemyDamageFactor(player, source, now));
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         double suppressionFactor = 1;
         bool suppressed = false;
