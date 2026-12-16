@@ -313,8 +313,14 @@ public static partial class Game
         var penetration = profile?.Penetration ?? default;
         if (beast is not null) penetration = MinionCursedEnemyPenetration(penetration, t, now,
             GolemStat(beast.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
+        int inversionChance = (beast?.Own.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0)
+            + (supported?.Stats?.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0);
+        bool invert = inversionChance > 0 && rolled.Components.Any(component =>
+                DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
+            && RandomRolls.Chance(inversionChance, 100, random);
         var mitigated = MitigateMonsterHit(t, rolled, now, penetration,
-            cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
+            cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random,
+            invertElemental: invert);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
         int ensnaredTaken = projectileContact && !a.Spell && !a.Secondary ? EnsnaredProjectileAttackTaken(t, now) : 0;
         int damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random: null);
