@@ -29,6 +29,9 @@ public sealed partial class MercenaryModule
         public (PendingCompanionAttack Attack, double Until, double Next)? StaticStrike;
         public readonly Dictionary<uint, SpawnedMonster> FormationBallistas = [];
         public bool FormationSpawning;
+        public SpawnedMonster? HolyRelic;
+        public bool HolyRelicSpawning;
+        public double NextRelicNova;
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
@@ -651,6 +654,8 @@ public sealed partial class MercenaryModule
         foreach (var (id, totem) in comp.FormationBallistas)
             if (RetireCompanionSentinelLocked(player, id, totem)) ids.Add(id);
         comp.FormationBallistas.Clear();
+        if (comp.HolyRelic is { } relic && RetireCompanionSentinelLocked(player, relic.ObjectId, relic)) ids.Add(relic.ObjectId);
+        comp.HolyRelic = null;
         foreach (var (id, fighter) in comp.WeaponFighters)
             if (RetireCompanionSentinelLocked(player, id, fighter)) ids.Add(id);
         comp.WeaponFighters.Clear();
@@ -1856,6 +1861,8 @@ public sealed partial class MercenaryModule
                     player.Npcs[comp.EntityId] = npc with { X = here.X, Y = here.Y };
 
             if (player.PlayerLife == 0 || grace) goto FlushAsync;
+            if (CompanionRelicAlive(player, comp) && comp.HolyRelic is { } relic && Dist(relic.Walk.Position(now), here) > 8)
+                relic.Walk.Order(here.X, here.Y, now);
             PulseCompanionStaticStrikeLocked(player, comp, now);
 
             // 5. Resolve pending skill contact
@@ -2704,6 +2711,10 @@ public sealed partial class MercenaryModule
         foreach (var ward in comp.Kit)
             if (ward.Effect == 2843 && IsReady(ward) && !HasActiveSelfBuff(comp, ward.Effect, now))
                 return (ward, null);
+        if (!comp.HolyRelicSpawning && !CompanionRelicAlive(player, comp))
+            foreach (var relic in comp.Kit)
+                if (relic.Effect == 9792 && IsReady(relic)) return (relic, null);
+
         // A skill aimed at the target needs a clear line to it: in reach behind a wall, a projectile hit the wall and a
         // strike swung at it. Without one it closes in instead (the tick's approach), or the blocked-target backoff moves
         // it on to an enemy it can see.
@@ -3051,6 +3062,12 @@ public sealed partial class MercenaryModule
                 : new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/Arrow", 1000, false, 1));
             return shot is not null && LaunchCompanionProjectileLocked(player, comp, effect, attack, shot,
                 m.Walk.Position(now), pending.Aim, now, pending.UseOffHand, sequence: pending.Sequence);
+        }
+
+        if (effect == 9792)
+        {
+            QueueCompanionHolyRelicLocked(player, comp, now);
+            return false;
         }
 
         if (SkillsFor(player).EffectId(effect) == "FlameWallMercenary")
@@ -4358,6 +4375,8 @@ public sealed partial class MercenaryModule
 
         if (hit && !m.Dead && !comp.Closed)
         {
+            if (!offence.Attack.Spell && !offence.Attack.Secondary)
+                TriggerCompanionHolyRelicLocked(player, comp, now);
             if (target.Dead && target.Rarity != MonsterRarity.Unique && comp.EffectToSkillRow.ContainsKey(4029)
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
                 target.Ailments.Shatter();
@@ -4866,6 +4885,76 @@ public sealed partial class MercenaryModule
             ApplyCompanionAreaDamageLocked(player, comp, effect, explosion, at, radius, when, false,
                 useOverrideBase: true, excludeTarget: victim, lineOfSight: true, unavoidable: true);
             session.RainArt(ProjectileSession.Vector(at), Art.Animated("herald_of_ice_impact", 0), 1, radius);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
+    }
+
+    static bool CompanionRelicAlive(Player player, CompanionRuntime comp) =>
+        comp.HolyRelic is { Dead: false, Life: > 0 } body
+        && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(body.ObjectId), body);
+
+    static void QueueCompanionHolyRelicLocked(Player player, CompanionRuntime comp, double now)
+    {
+        if (comp.HolyRelicSpawning || CompanionRelicAlive(player, comp)
+            || Monsters.Find("Metadata/Monsters/AnimatedItem/HolyLivingRelic") is not { Supported: true } variety) return;
+        var at = player.Layout.Near(comp.Monster.Walk.Position(now));
+        var area = player.Area;
+        bool Current() => CurrentGameWork && !comp.Closed && !comp.Monster.Dead && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == comp.EntityId;
+        var nova = BossKits.AttackFor(player, variety, comp.Monster.Level, 9927, 0x4000);
+        var skills = BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(9927, nova, 0)]);
+        comp.HolyRelicSpawning = true;
+        ProjectilesFor(player).EnqueueLater(async () =>
+        {
+            try
+            {
+                await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y,
+                    friendly: true, instanceOwned: true, nonBlocking: true, ownedCurrent: Current, ownedSkills: skills,
+                    ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                    owned: (_, body) =>
+                    {
+                        body.SummonerId = comp.EntityId;
+                        body.NoRewards = true;
+                        body.Attack = nova;
+                        comp.HolyRelic = body;
+                        comp.NextRelicNova = 0;
+                    });
+            }
+            finally { comp.HolyRelicSpawning = false; }
+        });
+    }
+
+    static void TriggerCompanionHolyRelicLocked(Player player, CompanionRuntime comp, double now)
+    {
+        const int summon = 9792, effect = 9927;
+        if (comp.NextRelicNova > now || !CompanionRelicAlive(player, comp) || comp.HolyRelic is not { } relic) return;
+        var catalog = SkillsFor(player);
+        if (NativeMonsterSkillStats(catalog, summon, relic.Level) is not { } own
+            || NativeMonsterSkillStats(catalog, effect, relic.Level) is not { } native
+            || relic.Attack is not { } attack) return;
+        int cooldown = catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, relic.Level));
+        comp.NextRelicNova = now + Math.Max(1, cooldown) / 1000d;
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !comp.Closed && !comp.Monster.Dead && ReferenceEquals(comp.HolyRelic, relic)
+            && CompanionRelicAlive(player, comp);
+        session.ScheduleContact(ProjectileRuntime.Time(now), Current, () =>
+        {
+            double when = ProjectileWorldTime(player);
+            var at = relic.Walk.Position(when);
+            int radius = SkillArea.Radius(attack.AreaRadius > 0 ? (int)Math.Round(attack.AreaRadius) : 20,
+                key => native.GetValueOrDefault(key), spell: true);
+            ushort sequence = relic.NextSequence();
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(relic.ObjectId, at.X, at.Y,
+                at.X, at.Y, attack.SkillId, sequence, player.MonsterOrderFlags), null, relic.ObjectId, relic, WorldId: relic.ObjectId));
+            foreach (var (id, target) in player.Area.MonstersNear(at, radius + 8).ToArray())
+            {
+                var spot = target.Walk.Position(when);
+                if (!MinionMayTarget(target) || Dist(at, spot) > radius + LivingCollision.Size(target)
+                    || !MeleeArcSight(player, at, spot)) continue;
+                ScriptedAllyHitLocked(player, relic.ObjectId, relic, id, target, attack, when, AreaRng(player));
+            }
+            GrantHolyRelicRegenerationLocked(player, relic.ObjectId, at, radius,
+                native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, own, when);
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
     }
