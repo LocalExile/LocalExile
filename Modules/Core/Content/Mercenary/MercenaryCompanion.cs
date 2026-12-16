@@ -3070,6 +3070,26 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 3306 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } cascade)
+        {
+            var session = ProjectilesFor(player);
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            var own = support is null ? cascade : MergeSkillStats(cascade, support);
+            var from = m.Walk.Position(now);
+            int basis = SkillArea.BaseRadius("GlacialCascade", own.GetValueOrDefault);
+            bool Current() => session.Active && !comp.Closed && !m.Dead && player.Companion?.EntityId == comp.EntityId;
+            session.ScheduleGlacialCascade("ChaosGlacialCascadeMercenary", from, pending.Aim, own, m.Effects.Stats,
+                () => SkillRadius(player, basis, own, spell: true, effect, m.Effects.Stats), Current, pulse =>
+                {
+                    if (!MeleeArcSight(player, from, pulse.Centre)) return;
+                    ApplyCompanionAreaDamageLocked(player, comp, effect, attack, pulse.Centre, pulse.Radius,
+                        ProjectileWorldTime(player), pending.UseOffHand, damageScale: pulse.DamageMore, sequence: pending.Sequence,
+                        lineOfSight: true);
+                    session.Enqueue(() => PublishMinionOutcomes(player));
+                });
+            return false;
+        }
+
         if (effect == 5954)
         {
             ReleaseCompanionDarkBargainLocked(player, comp, pending, now);
@@ -4263,9 +4283,10 @@ public sealed partial class MercenaryModule
         return true;
     }
 
-    void ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
+    static void ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
         (int X, int Y) center, double radius, double now, bool useOffHand, bool useOverrideBase = false, double damageScale = 1.0,
-        uint excludeTarget = 0, ushort sequence = 0xffff)
+        uint excludeTarget = 0, ushort sequence = 0xffff,
+        bool lineOfSight = false, bool unavoidable = false, Action<uint>? onHit = null)
     {
         if (attack.Damage.IsZero || radius <= 0) return;
         foreach (var (enemyId, enemy) in player.Area.MonstersNear(center, radius + 8).ToArray())
@@ -4273,10 +4294,13 @@ public sealed partial class MercenaryModule
             if (enemyId == excludeTarget || !MinionMayTarget(enemy)) continue;
             var at = enemy.Walk.Position(now);
             if (Dist(center, at) > radius + Math.Max(0, LivingCollision.Size(enemy))) continue;
+            if (lineOfSight && !MeleeArcSight(player, center, at)) continue;
             var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase);
+            if (unavoidable) off = off with { IgnoreEvasion = true };
             if (Math.Abs(damageScale - 1.0) > 1e-6)
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
-            CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence);
+            if (CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence))
+                onHit?.Invoke(enemyId);
         }
     }
 
