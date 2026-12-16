@@ -144,6 +144,8 @@ public static partial class Game
         now < minion.OnslaughtUntil || GolemStat(minion.Auras, Stat.CurrentlyHasOnslaught) != 0
         || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
             && AfflictedMinions.TryGetValue(minion, out _)
+        || GolemStat(minion.Gear, Stat.GainOnslaughtWhileOnLowLife) != 0
+            && minion.Monster is { } wearer && MonsterOnLowLife(wearer)
         || MinionAtMaximumEnduranceOnslaught(minion, ownerStats);
 
     static bool MinionAtMaximumEnduranceOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats)

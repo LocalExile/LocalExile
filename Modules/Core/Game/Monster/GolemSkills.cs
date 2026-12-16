@@ -271,20 +271,21 @@ public static partial class Game
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
         MonsterModEffects.FoldArmourAndEvasion(values); // a quiver's "+X to Armour and Evasion Rating" on a clone
-        if (golem.Definition.Kind == "AnimatedGuardian"
+        if ((golem.Definition.Kind is "AnimatedGuardian" or "AnimatedWeapon" or "VaalAnimatedWeapon" || golem.SkeletonWeapon is not null)
             && !golem.Equipment.ContainsKey(PlayerInventories.Offhand1)
-            && !(golem.Equipment.GetValueOrDefault(PlayerInventories.Weapon1) is { } guardianWeapon
+            && !((golem.SkeletonWeapon ?? golem.Equipment.GetValueOrDefault(PlayerInventories.Weapon1)) is { } guardianWeapon
                 && GuardianWeaponUsesBothHands(guardianWeapon, ItemsFor(player))))
         {
             AddStat(Stat.ColdDamagePlusPct, GolemStat(golem.Gear, Stat.ColdDamagePlusPctWhileOffHandIsEmpty));
             AddStat(Stat.BaseSpellSuppressionChancePct, GolemStat(golem.Gear, Stat.SpellSuppressionChancePctWhileOffHandEmpty));
         }
-        if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } guardian && MonsterOnLowLife(guardian))
+        if (golem.Gear.Count > 0 && golem.Monster is { } wearer && MonsterOnLowLife(wearer))
         {
+            AddStat(Stat.AccuracyRatingPlusPct, GolemStat(golem.Gear, Stat.AccuracyRatingPlusPctWhenOnLowLife));
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
             AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife));
         }
-        if (golem.Definition.Kind == "AnimatedGuardian" && golem.Monster is { } full && MonsterOnFullLife(full))
+        if (golem.Gear.Count > 0 && golem.Monster is { } full && MonsterOnFullLife(full))
             AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife));
         if (MinionShockedRecently(golem, at))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently));
@@ -897,6 +898,10 @@ public static partial class Game
                 }
                 return result;
             }
+            bool lowLifeClaw = !spell && golem.Weapon is { } claw
+                && (mods[Stat.ClawDamagePlusPctWhileOnLowLife] != 0 || mods[Stat.PhysicalClawDamagePlusPctWhenOnLowLife] != 0)
+                && WeaponIdentity.CountsAs(claw.ItemClass, claw.LocalSources, "Claw")
+                && golem.Monster is { } attacker && MonsterOnLowLife(attacker);
             var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);
             var rawDamage = damage;
             double more = Math.Max(0, 1 + mods[Stat.MonsterRarityDamagePlusPctFinal] / 100d)
@@ -947,6 +952,12 @@ public static partial class Game
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
                         + (areaHit || Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
+                    if (lowLifeClaw && !secondary)
+                    {
+                        increase += mods[Stat.ClawDamagePlusPctWhileOnLowLife];
+                        if ((path.History & DamageTypeHistory.Physical) != 0)
+                            increase += mods[Stat.PhysicalClawDamagePlusPctWhenOnLowLife];
+                    }
                     if (projectileSkill)
                         increase += mods[Stat.ProjectileDamagePlusPct]
                             + (IsBeastCompanionKind(golem.Definition.Kind) ? Raw(Stat.ProjectileDamagePlusPct) : 0);
@@ -1401,6 +1412,9 @@ public static partial class Game
             hash.Add(golem.Monster is { } full && MonsterOnFullLife(full));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.AccuracyRatingPlusPctWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.ClawDamagePlusPctWhileOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.PhysicalClawDamagePlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0
