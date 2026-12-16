@@ -56,6 +56,7 @@ public sealed partial class MercenaryModule
         public CompanionCyclone? Cyclone;
         public (MonsterAttack FirstHit, int Charges, double Expires)? Immolation;
         public readonly Dictionary<uint, SpawnedMonster> DominatedSentinels = [];
+        public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public readonly List<CompanionSummon> ActiveSummons = [];
         public int GuardPoolRemaining;
         public int GuardAbsorbPct;
@@ -627,6 +628,9 @@ public sealed partial class MercenaryModule
         foreach (var (id, sentinel) in comp.DominatedSentinels)
             if (RetireCompanionSentinelLocked(player, id, sentinel)) ids.Add(id);
         comp.DominatedSentinels.Clear();
+        foreach (var (id, fighter) in comp.WeaponFighters)
+            if (RetireCompanionSentinelLocked(player, id, fighter)) ids.Add(id);
+        comp.WeaponFighters.Clear();
         foreach (var s in comp.ActiveStrikes)
             if (s.HasVisual && s.MarkerId != 0) ids.Add(s.MarkerId);
         foreach (var t in comp.ActiveTraps)
@@ -2955,6 +2959,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 9566)
+        {
+            ReleaseCompanionVaalDoubleStrikeLocked(player, comp, pending, now);
+            return false;
+        }
+
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
@@ -4672,6 +4682,87 @@ public sealed partial class MercenaryModule
         if (!interrupted)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(comp.EntityId), "Mercenary Cyclone ends",
                 comp.EntityId, actor, WorldId: comp.EntityId));
+    }
+
+    static void ReleaseCompanionVaalDoubleStrikeLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        const int effect = 9566;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        int limit = stats.GetValueOrDefault(Stat.MaximumNumberOfSummonedDoubles);
+        int hits = Math.Clamp(1 + stats.GetValueOrDefault(Stat.BaseSkillNumberOfAdditionalHits), 1, 2);
+        double seconds = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !actor.Dead && actor.ActionGeneration == pending.Generation
+            && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        void Strike()
+        {
+            var target = pending.Target;
+            if (!MinionMayTarget(target)) return;
+            double when = ProjectileWorldTime(player);
+            var from = actor.Walk.Position(when);
+            var at = target.Walk.Position(when);
+            if (Dist(from, at) > pending.ScaledAttack.Range + LivingCollision.Size(target)
+                || !MeleeArcSight(player, from, at)) return;
+            var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, target, when, pending.UseOffHand);
+            if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, hit, when, false, pending.Sequence)) return;
+            const string variety = "Metadata/Monsters/Double/DoubleDuelistTwo";
+            var bodyAttack = hit.Attack with { Effect = 280, SkillId = 0x4000, Use = null, AreaRadius = 0, Hits = 1 };
+            session.EnqueueLater(() => SpawnCompanionWeaponFighter(player, comp, variety, bodyAttack, from, seconds, limit));
+        }
+        Strike();
+        if (hits == 2)
+        {
+            // shortcut: use half the remaining action for the second impact until the mercenary clip's second event is traced.
+            double second = now + Math.Max(.025, (actor.BusyUntil - now) * .5);
+            session.ScheduleContact(ProjectileRuntime.Time(second), Current, () =>
+            {
+                Strike();
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+        }
+    }
+
+    static async Task SpawnCompanionWeaponFighter(Player player, CompanionRuntime comp, string path, MonsterAttack attack,
+        (int X, int Y) from, double seconds, int limit, bool weaponOnly = false, SpawnedMonster? initialTarget = null)
+    {
+        if (seconds <= 0 || limit <= 0 || attack.Effect is not int effect || Monsters.Find(path) is not { Supported: true } variety) return;
+        bool Current() => CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !comp.Closed
+            && !comp.Monster.Dead && player.Companion?.EntityId == comp.EntityId;
+        if (!Current()) return;
+        var items = PlayerInventories.MercenaryRowForKey(comp.Mercenary.Key) is byte row ? ItemsOf(player).Items(row) : [];
+        var looks = MercenaryEquipment.VisualsFromItems(comp.Kind, comp.Build, items);
+        if (weaponOnly) looks = [.. looks.Where(look => look.Slot == 2)];
+        var skills = BuildCompanionActorSkills(player, variety, comp.Mercenary, [new(effect, attack, 0)]);
+        var at = player.Layout.Near(from);
+        uint spawned = await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y,
+            friendly: true, instanceOwned: true, ownedCurrent: Current, ownedSkills: skills, ownedLooks: looks, nonBlocking: true,
+            ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+            owned: (id, fighter) =>
+            {
+                double born = AreaTime(player);
+                foreach (var (oldId, old) in comp.WeaponFighters.ToArray())
+                    if (old.Dead || old.ExpiresAt <= born || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(oldId), old))
+                        comp.WeaponFighters.Remove(oldId);
+                var sameKind = comp.WeaponFighters.Where(pair => pair.Value.Variety?.Id == path)
+                    .OrderBy(pair => pair.Value.ExpiresAt).ToArray();
+                for (int i = 0; i <= sameKind.Length - limit; i++)
+                {
+                    var (oldId, old) = sameKind[i];
+                    if (RetireCompanionSentinelLocked(player, oldId, old))
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(oldId), "Mercenary fighter replaced",
+                            WorldId: oldId, RemovesObject: true));
+                    comp.WeaponFighters.Remove(oldId);
+                }
+                fighter.Attack = attack;
+                if (initialTarget is not null) SetInitialAlliedFighterTarget(fighter, initialTarget);
+                fighter.SummonerId = comp.EntityId;
+                fighter.Aggro = fighter.AlliedFighter = fighter.NoRewards = fighter.DamageImmune = true;
+                fighter.ExpiresAt = born + seconds;
+                comp.WeaponFighters[id] = fighter;
+            });
+        if (spawned != 0) await PublishMinionOutcomes(player);
     }
 
 }
