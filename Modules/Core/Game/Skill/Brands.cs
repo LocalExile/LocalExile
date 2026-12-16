@@ -827,69 +827,84 @@ public static partial class Game
         int? castMs = CastMs(player, gem.Effect, skillId);
         if (castMs is null) return false;
         double delay = castMs.Value / 1000.0 * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-        await Task.Delay(TimeSpan.FromSeconds(Math.Max(0.03, delay)));
-        await WhilePaused(player);
-        if (player.Closed || player.LeavingArea || !current() || player.ActionInterruptionGeneration != recoveryGeneration)
-            return false;
+        var source = SupportedSkill(player, skillId);
+        int repeats = SpellRepeats(player, skillId, gem.Effect);
+        bool Current() => current() && player.ActionInterruptionGeneration == recoveryGeneration
+            && SameTriggerSource(source, SupportedSkill(player, skillId));
+        bool released = false;
+        for (int repeat = 0; repeat <= repeats; repeat++)
+        {
+            await AreaDelay(player, repeat == 0 ? Math.Max(TickSeconds, delay) : castMs.Value / 1000d);
+            await WhilePaused(player);
+            if (player.Closed || player.LeavingArea || !Current()) break;
+            await ReleaseBrandsurge(player, skillId, source, to, Current);
+            released = true;
+        }
+        return released;
+    }
 
-        await SendWorldBatch(player, [], admission =>
+    static Task ReleaseBrandsurge(Player player, ushort skillId, SupportedGem surgeGem,
+        (int X, int Y) to, Func<bool> current, (int X, int Y)? origin = null)
+    {
+        return SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
-                || !current() || player.ActionInterruptionGeneration != recoveryGeneration) return null;
-            if (!BrandStates.TryGetValue(player, out var state) || state.Brands.Count == 0) return null;
-
-            double now = AreaTime(player);
-            var surgeGem = SupportedSkill(player, skillId);
-            var here = player.Walk.Position(now);
-            int fasterAct = BrandStat(surgeGem.Stats, "brand_detonate_faster_activation_%_per_second");
-            if (fasterAct <= 0) fasterAct = 35;
-            int fasterDur = BrandStat(surgeGem.Stats, "brand_detonate_faster_duration_%_per_second");
-            if (fasterDur <= 0) fasterDur = 150;
-            double dmgMore = Math.Max(0.1, 1 + BrandStat(surgeGem.Stats, "brand_detonate_detonating_brand_all_damage_+%_final") / 100.0);
-            double aoeMore = SkillArea.RadiusMultiplier(BrandStat(surgeGem.Stats, "brand_detonate_detonating_brand_area_of_effect_+%_final"));
-
+                || !current()) return null;
             var bytes = new WorldRecordBuilder(player, admission);
-            var session = ProjectilesFor(player);
-            var playerStats = CharacterPlayerStats(player);
-            foreach (var brand in state.Brands.ToArray())
-            {
-                var at = brand.Attached && player.Area.Monsters.TryGetValue(brand.AttachedMonsterId, out var target)
-                    && !target.Dead ? target.Walk.Position(now) : brand.At;
-                if (Dist(at, to) > 100) continue;
-                if (!StepBrandLocked(player, session, state, brand, playerStats, now, bytes, attachOnGround: false)
-                    || !state.Brands.Contains(brand)) continue;
-                if (brand.Attached && double.IsFinite(brand.NextActivationAt))
-                {
-                    double remaining = brand.NextActivationAt - now;
-                    if (brand.Overcharged)
-                        remaining = BrandsurgeProgress(brand.NextActivationAt - brand.OverchargedAt, brand.OverchargeFasterActivationPctPerSec)
-                            - BrandsurgeProgress(now - brand.OverchargedAt, brand.OverchargeFasterActivationPctPerSec);
-                    brand.NextActivationAt = now + BrandsurgeTimeFor(0, Math.Max(0, remaining), fasterAct);
-                }
-                brand.Overcharged = true;
-                brand.OverchargedAt = now;
-                brand.OverchargeSkillId = skillId;
-                brand.OverchargeGem = surgeGem;
-                brand.OverchargeFasterActivationPctPerSec = fasterAct;
-                brand.OverchargeFasterDurationPctPerSec = fasterDur;
-                brand.OverchargeDamageMore = dmgMore;
-                brand.OverchargeAreaMore = aoeMore;
-                // For infinite-duration base Penance Brand, give it a finite countdown so Brandsurge can detonate it
-                if (brand.InfiniteAttachedDuration)
-                {
-                    brand.InfiniteAttachedDuration = false;
-                    brand.AttachedDurationTotal = 2.0;
-                    brand.AttachedRemaining = 2.0;
-                }
-                SpawnBeamLocked(player, state, here, player.Id, brand.At, brand.Attached ? brand.AttachedMonsterId : 0,
-                    BrandsurgeCastBeamRow, now + 0.35, bytes);
-            }
-            ApplyWintertidePrimaryLocked(player, state, now);
-            ReconcileBrandPresentationLocked(player, state, now, bytes);
+            double now = AreaTime(player);
+            ApplyBrandsurgeLocked(player, skillId, surgeGem, origin ?? player.Walk.Position(now), player.Id, to, now, bytes);
             return bytes.Count > 0 ? bytes.Build() : null;
         });
+    }
 
-        return true;
+    static void ApplyBrandsurgeLocked(Player player, ushort skillId, SupportedGem surgeGem,
+        (int X, int Y) from, uint casterId, (int X, int Y) to, double now, WorldRecordBuilder bytes)
+    {
+        if (!BrandStates.TryGetValue(player, out var state) || state.Brands.Count == 0) return;
+        int fasterAct = BrandStat(surgeGem.Stats, "brand_detonate_faster_activation_%_per_second");
+        if (fasterAct <= 0) fasterAct = 35;
+        int fasterDur = BrandStat(surgeGem.Stats, "brand_detonate_faster_duration_%_per_second");
+        if (fasterDur <= 0) fasterDur = 150;
+        double dmgMore = Math.Max(0.1, 1 + BrandStat(surgeGem.Stats, "brand_detonate_detonating_brand_all_damage_+%_final") / 100.0);
+        double aoeMore = SkillArea.RadiusMultiplier(BrandStat(surgeGem.Stats, "brand_detonate_detonating_brand_area_of_effect_+%_final"));
+
+        var session = ProjectilesFor(player);
+        var playerStats = CharacterPlayerStats(player);
+        foreach (var brand in state.Brands.ToArray())
+        {
+            var at = brand.Attached && player.Area.Monsters.TryGetValue(brand.AttachedMonsterId, out var target)
+                && !target.Dead ? target.Walk.Position(now) : brand.At;
+            if (Dist(at, to) > 100) continue;
+            if (!StepBrandLocked(player, session, state, brand, playerStats, now, bytes, attachOnGround: false)
+                || !state.Brands.Contains(brand)) continue;
+            if (brand.Attached && double.IsFinite(brand.NextActivationAt))
+            {
+                double remaining = brand.NextActivationAt - now;
+                if (brand.Overcharged)
+                    remaining = BrandsurgeProgress(brand.NextActivationAt - brand.OverchargedAt, brand.OverchargeFasterActivationPctPerSec)
+                        - BrandsurgeProgress(now - brand.OverchargedAt, brand.OverchargeFasterActivationPctPerSec);
+                brand.NextActivationAt = now + BrandsurgeTimeFor(0, Math.Max(0, remaining), fasterAct);
+            }
+            brand.Overcharged = true;
+            brand.OverchargedAt = now;
+            brand.OverchargeSkillId = skillId;
+            brand.OverchargeGem = surgeGem;
+            brand.OverchargeFasterActivationPctPerSec = fasterAct;
+            brand.OverchargeFasterDurationPctPerSec = fasterDur;
+            brand.OverchargeDamageMore = dmgMore;
+            brand.OverchargeAreaMore = aoeMore;
+            // For infinite-duration base Penance Brand, give it a finite countdown so Brandsurge can detonate it
+            if (brand.InfiniteAttachedDuration)
+            {
+                brand.InfiniteAttachedDuration = false;
+                brand.AttachedDurationTotal = 2.0;
+                brand.AttachedRemaining = 2.0;
+            }
+            SpawnBeamLocked(player, state, from, casterId, brand.At, brand.Attached ? brand.AttachedMonsterId : 0,
+                BrandsurgeCastBeamRow, now + 0.35, bytes);
+        }
+        ApplyWintertidePrimaryLocked(player, state, now);
+        ReconcileBrandPresentationLocked(player, state, now, bytes);
     }
 
     // ---- Brand tick (GameEvents.CompanionTick) -------------------------------------------------------------------------
