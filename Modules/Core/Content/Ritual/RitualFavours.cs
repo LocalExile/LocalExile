@@ -8,7 +8,7 @@ namespace GameServer.Modules.Ritual;
 /// <summary>
 /// The Ritual Favour reward window: generates level- &amp; altar-themed reward pages, packs them into the 12×10 Manager-1
 /// shop inventory (<see cref="RitualWire.ShopInventoryId"/>), reveals hidden slots as altars complete, handles Buy
-/// (<c>0x0283</c>), Defer (<c>0x0284</c>, persisted per account/league in <c>AccountData</c> under <c>ritual.deferred</c>
+/// (<c>0x0283</c>), Defer (<c>0x0284</c>, persisted per character in <c>CharacterData</c> under <c>ritual.deferred</c>
 /// and mirrored to Manager-0 row 57 <c>RitualSavedRewards1</c>), Reroll (<c>0x0168</c>), and Open (<c>0x0169</c> / Done altar click).
 /// </summary>
 public static class RitualFavours
@@ -46,7 +46,7 @@ public static class RitualFavours
         public int RevealAtAltar;
     }
 
-    // ---- AccountData deferred persistence (league-isolated via PersonalStashOf) ----------------------------------------
+    // ---- Character deferred persistence -----------------------------------------------------------------------------
 
     static List<DeferredEntry> ParseDeferred(string? raw)
     {
@@ -62,8 +62,7 @@ public static class RitualFavours
             return mutate(list) ? JsonSerializer.Serialize(list, Json) : null;
         });
 
-    public static List<DeferredEntry> LoadDeferred(Player player) =>
-        ParseDeferred(PersonalStashOf(player).ModuleData(DeferredDataKey));
+    public static List<DeferredEntry> LoadDeferred(Player player) => LoadDeferred(CharacterName(player));
 
     public static void SaveDeferred(Player player, List<DeferredEntry> list)
     {
@@ -113,7 +112,7 @@ public static class RitualFavours
         // 1. Pull due deferred items (up to 6 per page, CooldownMaps == 0).
         if (includeDeferred && state.Level >= RitualTables.MinDeferAreaLevel)
         {
-            var deferred = LoadDeferred(player);
+            var deferred = LoadDeferred(state.Owner);
             int addedDeferred = 0;
             foreach (var entry in deferred)
             {
@@ -645,11 +644,11 @@ public static class RitualFavours
     public static void Clear() => SavedRowStates.Clear();
 
     /// <summary>Syncs Manager-0 row 57 (<c>RitualSavedRewards1</c>, invId 58) in place via <c>0x00bf</c> so the client's
-    /// <c>50 - inv57.ItemCount</c> deferral cap indicator matches the persisted <c>AccountData</c> deferred list without
+    /// <c>50 - inv57.ItemCount</c> deferral cap indicator matches the persisted <c>CharacterData</c> deferred list without
     /// replacing the row's initial registration.</summary>
     public static async Task SyncSavedRewardsInventory(Player player)
     {
-        var deferred = LoadDeferred(player);
+        var deferred = LoadDeferred(CharacterName(player));
         var sync = SavedRowStates.GetOrCreateValue(player);
         if (deferred.Count == 0 && sync.SentIds.Count == 0) return;
 
@@ -814,7 +813,7 @@ public static class RitualFavours
 
     readonly record struct BuyOutcome(BuyStatus Status, byte Row = 0, PlayerInventories.Stacking? Change = null, int StoredBuyCost = 0);
 
-    // The character receives the item and the account loses the deferred entry in one save. Tribute,
+    // The character receives the item and the character loses the deferred entry in one save. Tribute,
     // the in-memory offer and the client's inventory are updated only after that transaction commits.
     static BuyOutcome BuyOffer(Player player, PlayerInventories items,
         Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed) =>
@@ -849,7 +848,7 @@ public static class RitualFavours
             {
                 var status = BuyStatus.AlreadyClaimed;
                 int storedBuyCost = 0;
-                bool removed = ChangeDeferred(player, deferred =>
+                bool removed = ChangeDeferred(CharacterName(player), deferred =>
                 {
                     status = BuyStatus.AlreadyClaimed;
                     storedBuyCost = 0;
@@ -902,7 +901,7 @@ public static class RitualFavours
         }
     }
 
-    /// <summary>C→S 0x0284: player deferred a revealed Ritual favour item (15% fee, 10% future discount, persisted in AccountData).</summary>
+    /// <summary>C→S 0x0284: player deferred a revealed Ritual favour item (15% fee, 10% future discount, persisted in CharacterData).</summary>
     public static async Task<bool> HandleDefer(Player player, byte[] message, RitualEncounter encounter)
     {
         if (!RitualWire.TryReadDeferFavour(message, out uint itemId)) return false;
@@ -940,7 +939,7 @@ public static class RitualFavours
             bool capReached = false, alreadyClaimed = false, alreadyDeferred = false;
             int storedBuyCost = 0;
 
-            bool saved = ChangeDeferred(player, deferred =>
+            bool saved = ChangeDeferred(CharacterName(player), deferred =>
             {
                 capReached = false;
                 alreadyClaimed = false;
