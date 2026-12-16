@@ -257,6 +257,7 @@ public static partial class Game
             origin, target)
         {
             Payload = shot, ReturnAnchor = new(player.Id, session.Player.ProjectileEpoch),
+            EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0 ? TargetAccuracy.CloseRangeCells : 0,
             TargetPierce = Get(Stat.AlwaysPierceBurningEnemies) != 0
                 ? key => player.Area.Monsters.TryGetValue(key.Id, out var monster)
                     && monster is { Hostile: true, Dead: false, Life: > 0 }

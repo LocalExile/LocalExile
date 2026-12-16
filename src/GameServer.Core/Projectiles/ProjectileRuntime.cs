@@ -508,6 +508,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
 
         if (!contactsEnemies) return best;
+        if (p.Distance < p.Use.EnemyContactsFrom - .001)
+        {
+            // No enemy is contacted yet: stop where that ends, so that the next sweep starts there.
+            double closed = p.Use.EnemyContactsFrom - p.Distance;
+            if (closed > p.Remaining) return best;
+            double opensIn = Math.Ceiling(TravelSeconds(p, closed) * QuantaPerSecond);
+            return opensIn <= end - Now && (best is null || Now + (long)opensIn <= best.Value.At)
+                ? new(Now + (long)opensIn, p, null, null, default) : best;
+        }
         var directRule = DirectHitRule(p);
         bool skipDenied = p.Phase == 0 ? p.Profile.SkipDeniedContacts || p.Profile.OutboundHitLimit is not null
             : p.Profile.SkipDeniedReturnContacts || p.Profile.ReturnHitLimit is not null;
@@ -660,6 +669,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Distance -= excess; p.Remaining += excess; p.Position = point;
         }
         if (c.Interaction is { } interaction) { Interact(p, interaction, actors); return; }
+        if (c.Target is null && c.End is null) return; // Enemy contacts open here (ProjectileUse.EnemyContactsFrom).
         if (c.Target is { } target)
         {
             p.Contacts.Add(target.Key);

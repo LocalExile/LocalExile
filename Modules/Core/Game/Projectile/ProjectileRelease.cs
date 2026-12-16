@@ -1059,6 +1059,7 @@ public static partial class Game
         {
             Payload = shot, ReturnAnchor = new(emitter, epoch), Sequence = sequence, RepeatsLeft = repeatsLeft,
             IgnoreForceWall = Get(Stat.ProjectilesIgnoreWallOfForce) != 0,
+            EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0 ? TargetAccuracy.CloseRangeCells : 0,
             RadialLaunchOffset = radialRelease && totem is null && from is null ? ahead : 0,
         };
         bool ownerAttack = !spell && totem is null && from is null && !fromMirage
