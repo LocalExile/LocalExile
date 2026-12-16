@@ -164,23 +164,7 @@ public static class SupportedAttackDamage
     {
         var local = WeaponBase(weapon);
         var added = DamageStats.RawAdded(DamagePacket.Empty, get, spell: false, effectiveness: 1, retype: false);
-        if (melee && !WeaponAttributeDamage.Armed(weapon))
-        {
-            added = added.Add(DamageType.Lightning, new DamageRange(
-                get(Stat.AttackMinimumAddedMeleeLightningDamageWhileUnarmed),
-                get(Stat.AttackMaximumAddedMeleeLightningDamageWhileUnarmed)));
-            var physical = Game.HollowPalmAddedPhysical(get, melee: true, armed: false);
-            if (!physical.IsZero) added = added.Add(DamageType.Physical, physical);
-        }
-        // Use the hand/skill's resolved rating, before target-conditional hit-chance modifiers.
-        long accuracyGroups = Math.Max(0, accuracy.Rating) / 200;
-        added = added.Add(DamageType.Lightning, new(
-            accuracyGroups * (double)get(Stat.AttackMinimumAddedLightningDamagePer200AccuracyRating),
-            accuracyGroups * (double)get(Stat.AttackMaximumAddedLightningDamagePer200AccuracyRating)));
-        double lightRadiusIncrease = Math.Max(0, get(Stat.LightRadiusPlusPct));
-        added = added.Add(DamageType.Fire, new(
-            lightRadiusIncrease * get(Stat.MinimumAddedFireDamageToAttacksPer1PctLightRadius),
-            lightRadiusIncrease * get(Stat.MaximumAddedFireDamageToAttacksPer1PctLightRadius)));
+        added = AddScaledAttackDamage(added, get, accuracy.Rating, melee && !WeaponAttributeDamage.Armed(weapon));
         // Added damage the rule re-types: the global ranges, the weapon-class ones, and weapon-scoped added damage (not local weapon base damage).
         var weaponRanges = DamagePacket.Empty;
         if (WeaponAttributeDamage.Armed(weapon))
@@ -229,6 +213,30 @@ public static class SupportedAttackDamage
         }
         if (DamageStats.AddedRetyper(get) is { } retype) added = retype(added, spell: false, effectiveness: 1);
         return WithCoefficients(local, added, baseMultiplier, addedEffectiveness);
+    }
+
+    // Flat ranges before added effectiveness, retyping and conversion. Rating belongs
+    // to this attack, before the target's rarity or distance can change its hit chance.
+    public static DamagePacket AddScaledAttackDamage(DamagePacket added, Func<uint, int> get, int rating, bool unarmedMelee)
+    {
+        if (unarmedMelee)
+        {
+            added = added.Add(DamageType.Lightning, new DamageRange(
+                get(Stat.AttackMinimumAddedMeleeLightningDamageWhileUnarmed),
+                get(Stat.AttackMaximumAddedMeleeLightningDamageWhileUnarmed)));
+            var physical = Game.HollowPalmAddedPhysical(get, melee: true, armed: false);
+            if (!physical.IsZero) added = added.Add(DamageType.Physical, physical);
+        }
+        // Use the hand/skill's resolved rating, before target-conditional hit-chance modifiers.
+        long accuracyGroups = Math.Max(0, rating) / 200;
+        added = added.Add(DamageType.Lightning, new(
+            accuracyGroups * (double)get(Stat.AttackMinimumAddedLightningDamagePer200AccuracyRating),
+            accuracyGroups * (double)get(Stat.AttackMaximumAddedLightningDamagePer200AccuracyRating)));
+        double lightRadiusIncrease = Math.Max(0, get(Stat.LightRadiusPlusPct));
+        added = added.Add(DamageType.Fire, new(
+            lightRadiusIncrease * get(Stat.MinimumAddedFireDamageToAttacksPer1PctLightRadius),
+            lightRadiusIncrease * get(Stat.MaximumAddedFireDamageToAttacksPer1PctLightRadius)));
+        return added;
     }
 
     static DamagePacket WeaponBase(SkillCatalog.Unarmed weapon) => weapon.LocalDamage

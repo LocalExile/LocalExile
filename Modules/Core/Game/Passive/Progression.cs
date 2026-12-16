@@ -3099,20 +3099,7 @@ public static partial class Game
         // Attack speed passives, conditional on the equipped weapon shape as in PoB's ModFlags: generic, melee,
         // one-/two-handed melee, all one-handed, the weapon families, shields and dual wielding. Minion, totem and
         // timed/conditional stats are not player attack speed here.
-        int attackSpeed = Get(Stat.AttackSpeedPlusPct) + Get(Stat.AttackAndCastSpeedPlusPct)
-            + (weapons.Melee ? Get(Stat.MeleeAttackSpeedPlusPct) : 0)
-            + (weapons.OneHandMelee ? Get(Stat.OneHandedMeleeAttackSpeedPlusPct) : 0)
-            + (weapons.TwoHandMelee ? Get(Stat.TwoHandedMeleeAttackSpeedPlusPct) : 0)
-            + (weapons.OneHand ? Get(Stat.OneHandedAttackSpeedPlusPct) : 0)
-            + (weapons.Unarmed ? Get(Stat.UnarmedMeleeAttackSpeedPlusPct) : 0)
-            + (weapons.Shield ? Get(Stat.AttackSpeedPlusPctWhileHoldingShield) + Get(Stat.ShieldAttackSpeedPlusPct) : 0)
-            + (weapons.DualWield ? Get(Stat.AttackSpeedWhileDualWieldingPlusPct) : 0)
-            + ActorScale.Saturate(AttackFamilySpeed(weapons, Get))
-            + (weapons.Bow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
-            + (weapons.Staff ? Get(Stat.StaffAttackSpeedPlusPct) : 0);
-        int castSpeedAsAttack = Get(Stat.UniqueHelmetCastSpeedPlusPctAppliesToAttackSpeedAtPctOfOriginalValue);
-        if (castSpeedAsAttack != 0)
-            attackSpeed = ActorScale.Saturate(attackSpeed + (long)castSpeedAsAttack * PanelStats.Of(Stat.CastSpeedPlusPct, Get) / 100);
+        int attackSpeed = AttackSpeedIncrease(weapons, Get);
         // PoB Misc.lua: 10% more attack speed while dual wielding; unarmed attacks count as dual wielding.
         // ItemWeaponStats already applies the weapon's local speed to its duration, before character increases.
         // The Claw Mastery doubles it while wielding two claws.
@@ -3120,23 +3107,9 @@ public static partial class Game
         // Unconditional critical strike chance and multiplier passives: generic, attack/melee/weapon-shape and spell.
         // Timed or enemy-state conditions are not modelled.
         long criticalChance = AttackBaseCriticalStrike.IncreasedSum(weapons, name => Get(name));
-        long spellCriticalChance = (long)Get(Stat.CriticalStrikeChancePlusPct) + Get(Stat.SpellCriticalStrikeChancePlusPct)
-            + (weapons.Shield ? Get(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
-            + (weapons.Bow ? Get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
-            + (weapons.Staff ? Get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
-        int criticalMultiplier = Get(Stat.BaseCriticalStrikeMultiplierPlus) + Get(Stat.AttackCriticalStrikeMultiplierPlus)
-            + (weapons.Melee ? Get(Stat.Of("melee_critical_strike_multiplier_+")) + Get(Stat.MeleeWeaponCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.OneHandMelee ? Get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.TwoHandMelee ? Get(Stat.TwoHandedMeleeCriticalStrikeMultiplierPlus) : 0)
-            + (weapons.DualWield ? Get(Stat.CriticalStrikeMultiplierWhileDualWieldingPlus) : 0)
-            + ActorScale.Saturate(AttackFamilyCriticalMultiplier(weapons, Get))
-            + (weapons.Bow ? Get(Stat.BowCriticalStrikeMultiplierPlus) + Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
-            + (weapons.Staff ? Get(Stat.StaffCriticalStrikeMultiplierPlus) + Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
-            + (Get(Stat.TinctureApplied) != 0 ? Get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
-        int spellCriticalMultiplier = Get(Stat.BaseCriticalStrikeMultiplierPlus)
-            + Get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + Get(Stat.SpellCriticalStrikeMultiplierPlus)
-            + (weapons.Bow ? Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
-            + (weapons.Staff ? Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0);
+        long spellCriticalChance = SpellCriticalIncrease(weapons, Get);
+        int criticalMultiplier = ActorScale.Saturate(AttackCriticalMultiplierBonus(weapons, Get));
+        int spellCriticalMultiplier = ActorScale.Saturate(SpellCriticalMultiplierBonus(weapons, Get));
         // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks and spells.
         int nearbyMultiplier = (int)Slayer.CritMultiplierFromNearby(Get);
         criticalMultiplier += nearbyMultiplier;

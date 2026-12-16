@@ -42,6 +42,22 @@ public static partial class Game
             }
         }
 
+        ApplyAbyssJewelBonuses(sources);
+
+        if (weapons is { } w)
+        {
+            if (w.DualWield && sources.GetValueOrDefault(Stat.ManaRegenerationRatePerMinuteWhileDualWielding) is int dwMana and not 0)
+                AddJewelSourceStat(sources, Stat.BaseManaRegenerationRatePerMinute, dwMana);
+            if (w.Shield && sources.GetValueOrDefault(Stat.ManaRegenerationRatePerMinuteWhileHoldingShield) is int shieldMana and not 0)
+                AddJewelSourceStat(sources, Stat.BaseManaRegenerationRatePerMinute, shieldMana);
+            if (w.Staff && sources.GetValueOrDefault(Stat.ManaRegenerationRatePerMinuteWhileWieldingStaff) is int staffMana and not 0)
+                AddJewelSourceStat(sources, Stat.BaseManaRegenerationRatePerMinute, staffMana);
+        }
+    }
+
+    // Counts come from the wearer's own active sockets, independently of any passive tree.
+    public static void ApplyAbyssJewelBonuses(Dictionary<uint, int> sources)
+    {
         int totalAbyss = sources.GetValueOrDefault(Stat.NumberOfAbyssJewels);
         if (totalAbyss > 0)
         {
@@ -75,16 +91,6 @@ public static partial class Game
                 && sources.GetValueOrDefault(Stat.MinionDamageOverTimeMultiplierPlusPerMinionAbyssJewelUpToPlus30) is int dotPerMinion and > 0)
                 AddJewelSourceStat(sources, Stat.BaseMinionDotMultiplierPlus,
                     Math.Min(MinionDotPerMinionAbyssCap, (long)dotPerMinion * minionAbyss));
-        }
-
-        if (weapons is { } w)
-        {
-            if (w.DualWield && sources.GetValueOrDefault(Stat.ManaRegenerationRatePerMinuteWhileDualWielding) is int dwMana and not 0)
-                AddJewelSourceStat(sources, Stat.BaseManaRegenerationRatePerMinute, dwMana);
-            if (w.Shield && sources.GetValueOrDefault(Stat.ManaRegenerationRatePerMinuteWhileHoldingShield) is int shieldMana and not 0)
-                AddJewelSourceStat(sources, Stat.BaseManaRegenerationRatePerMinute, shieldMana);
-            if (w.Staff && sources.GetValueOrDefault(Stat.ManaRegenerationRatePerMinuteWhileWieldingStaff) is int staffMana and not 0)
-                AddJewelSourceStat(sources, Stat.BaseManaRegenerationRatePerMinute, staffMana);
         }
     }
 
