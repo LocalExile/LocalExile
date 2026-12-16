@@ -25,6 +25,8 @@ public static partial class Game
             damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(
                 CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice));
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
+        if ((critical ? criticalImpale : impale) is { } rules)
+            damage = WithImpaleHitLocked(player, target, damage, rolled, critical, appliedMultiplier, rules).Damage;
         var amount = damage;
         var components = resisted;
         var taken = takenRules;
