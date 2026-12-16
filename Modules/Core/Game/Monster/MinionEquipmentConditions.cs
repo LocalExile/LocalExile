@@ -11,6 +11,7 @@ public static partial class Game
         BeenHit = 2048, Blocked = 4096, BlockedSpell = 8192, BlockedAttack = 16384,
         TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072, SuppressedSpell = 262144,
         Fortified = 524288, LifeLeech = 1048576, ShieldLeech = 2097152, Moving = 4194304,
+        PowerGain = 8388608, FrenzyGain = 16777216,
         Leech = LifeLeech | ShieldLeech,
         Offence = Hit | Critical, Kill = Killed | KilledCursed,
         Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage | SuppressedSpell,
@@ -31,6 +32,9 @@ public static partial class Game
         new(GearCondition.Moving, Stat.GlobalEvasionRatingPlusWhileMoving, Stat.BaseEvasionRating),
         new(GearCondition.Moving, Stat.SpellSuppressionChancePctWhileMoving, Stat.BaseSpellSuppressionChancePct),
         new(GearCondition.Moving, Stat.PhysicalDamageTakenPlusPctWhileMoving, Stat.PhysicalDamageTakenPlusPct),
+        new(GearCondition.PowerGain, Stat.CriticalStrikeMultiplierPlusIfGainedPowerChargeRecently, Stat.BaseCriticalStrikeMultiplierPlus),
+        new(GearCondition.PowerGain, Stat.CriticalStrikeChancePlusPctIfNotGainedPowerChargeRecently, Stat.CriticalStrikeChancePlusPct, Absent: true),
+        new(GearCondition.FrenzyGain, Stat.AttackSpeedPlusPctIfNotGainedFrenzyChargeRecently, Stat.AttackSpeedPlusPct, Absent: true),
         new(GearCondition.Bleeding, Stat.AdditionalPhysicalDamageReductionPctWhileBleeding, Stat.BaseAdditionalPhysicalDamageReductionPct),
         new(GearCondition.Bleeding, Stat.ArmourPlusPctWhileBleeding, Stat.PhysicalDamageReductionRatingPlusPct),
         new(GearCondition.Poisoned, Stat.AdditionalMaximumAllResistancesPctWhilePoisoned, Stat.AdditionalMaximumAllResistancesPct),
@@ -196,12 +200,14 @@ public static partial class Game
             if (Needs(GearCondition.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= GearCondition.Frozen;
             if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
             if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
-            if (Needs(GearCondition.Offence | GearCondition.Kill | GearCondition.Defence) && MinionItemEvents.TryGetValue(fighter, out var events))
+            if (Needs(GearCondition.Offence | GearCondition.Kill | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain) && MinionItemEvents.TryGetValue(fighter, out var events))
             {
                 void Check(GearCondition kind, string key)
                 {
                     if (Needs(kind) && events.Happened(key, now)) state |= kind;
                 }
+                Check(GearCondition.PowerGain, StatConditions.GainedPowerCharge);
+                Check(GearCondition.FrenzyGain, StatConditions.GainedFrenzyCharge);
                 Check(GearCondition.Hit, StatConditions.HitEnemy);
                 Check(GearCondition.Critical, StatConditions.Crit);
                 Check(GearCondition.Killed, StatConditions.KilledEnemy);

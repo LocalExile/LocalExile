@@ -158,6 +158,12 @@ public static partial class Game
             limits = Charges.LimitsOf(type, Get, after, limits.Maximum);
         }
         var (before, count) = charges.Gain(type, Math.Min(amount, limits.Maximum), now, limits, toMaximum);
+        // A successful gain refreshes the recent window even at cap. Inherited counts
+        // and minimum charges do not enter this path.
+        if (type is ChargeType.Power or ChargeType.Frenzy && Get(Charges.ConversionFlag(type)) == 0
+            && WatchesItemEvent(fighter, type == ChargeType.Power ? GearCondition.PowerGain : GearCondition.FrenzyGain))
+            MinionItemEvents.GetOrCreateValue(fighter).Record(type == ChargeType.Power
+                ? StatConditions.GainedPowerCharge : StatConditions.GainedFrenzyCharge, now);
         if (!shared)
             ShareNearbyActorCharge(owner.Area, monster.Walk.Position(now), type, Math.Max(1, count - before), now);
         int gained = count;
