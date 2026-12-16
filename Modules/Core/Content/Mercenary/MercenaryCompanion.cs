@@ -50,6 +50,7 @@ public sealed partial class MercenaryModule
         /// <summary>When its last combat voice Function was called (<see cref="CompanionSkillVoiceLocked"/>).</summary>
         public double LastCombatVoice = double.NegativeInfinity;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
+        public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public readonly List<CompanionTrap> ActiveTraps = [];
         public readonly List<(uint Id, double RemoveAt)> RetiringTrapVisuals = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
@@ -208,6 +209,7 @@ public sealed partial class MercenaryModule
     sealed class CompanionSummon(int sourceEffect, MonsterAttack bodyAttack, (int X, int Y) at,
         double expiresAt, double nextActAt)
     {
+        public SpawnedMonster? FiringTotem { get; init; }
         public readonly int SourceEffect = sourceEffect;
         public readonly MonsterAttack BodyAttack = bodyAttack;
         public readonly (int X, int Y) At = at;
@@ -567,7 +569,7 @@ public sealed partial class MercenaryModule
             companions.Remove(player);
             comp.Closed = true;
             entityId = comp.EntityId;
-            cleanupIds = CollectAndClearCompanionObjects(comp);
+            cleanupIds = CollectAndClearCompanionObjects(player, comp);
             ClearCompanionSharedAuras(player, entityId);
             ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
             ClearCompanionTauntsLocked(player, entityId);
@@ -627,7 +629,7 @@ public sealed partial class MercenaryModule
             if (companions.TryGetValue(player, out var comp))
             {
                 comp.Closed = true;
-                RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(comp));
+                RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(player, comp));
                 ClearCompanionSharedAuras(player, comp.EntityId);
                 ClearCompanionBlasphemyAurasLocked(player, comp, player.Closed ? player.Area.Time : AreaTime(player));
                 ClearCompanionTauntsLocked(player, comp.EntityId);
@@ -667,7 +669,7 @@ public sealed partial class MercenaryModule
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
     }
 
-    static List<uint> CollectAndClearCompanionObjects(CompanionRuntime comp)
+    static List<uint> CollectAndClearCompanionObjects(Player player, CompanionRuntime comp)
     {
         List<uint> ids = [];
         foreach (var s in comp.ActiveStrikes)
@@ -677,6 +679,9 @@ public sealed partial class MercenaryModule
         foreach (var (id, _) in comp.RetiringTrapVisuals)
             if (id != 0) ids.Add(id);
         comp.ActiveStrikes.Clear();
+        foreach (var (id, body) in comp.WeaponFighters)
+            if (RetireCompanionSentinelLocked(player, id, body)) ids.Add(id);
+        comp.WeaponFighters.Clear();
         comp.ActiveTraps.Clear();
         comp.RetiringTrapVisuals.Clear();
         foreach (var ground in comp.ActiveGrounds)
@@ -2420,7 +2425,7 @@ public sealed partial class MercenaryModule
         for (int i = comp.ActiveSummons.Count - 1; i >= 0; i--)
         {
             var s = comp.ActiveSummons[i];
-            if (now >= s.ExpiresAt)
+            if (now >= s.ExpiresAt || s.FiringTotem is { } retired && !CompanionFiringTotemAlive(player, retired))
             {
                 comp.ActiveSummons.RemoveAt(i);
                 continue;
@@ -2434,6 +2439,19 @@ public sealed partial class MercenaryModule
             if (Dist(s.At, enemy.At) > Math.Max(45, s.BodyAttack.Range) + LivingCollision.Size(enemy.Monster)) continue;
 
             if (s.BodyAttack.Projectile is { } proj)
+            else if (s.FiringTotem is { } totem && s.BodyAttack.Projectile is { } totemShot)
+            {
+                ushort sequence = totem.NextSequence();
+                if (LaunchCompanionProjectileLocked(player, comp, s.SourceEffect, s.BodyAttack, totemShot,
+                    s.At, enemy.At, now, useOffHand: false, useOverrideBase: true, sequence: sequence, emitter: totem))
+                {
+                    launchedProjectile = true;
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(totem.ObjectId, s.At.X, s.At.Y,
+                        enemy.At.X, enemy.At.Y, s.BodyAttack.SkillId, sequence, player.MonsterOrderFlags),
+                        null, totem.ObjectId, totem, WorldId: totem.ObjectId));
+                }
+            }
+            else if (s.BodyAttack.Projectile is { } proj)
                 launchedProjectile |= LaunchCompanionProjectileLocked(player, comp, s.SourceEffect, s.BodyAttack, proj,
                     s.At, enemy.At, now, useOffHand: false, useOverrideBase: true);
             else if (s.BodyAttack.AreaRadius > 0)
@@ -3873,6 +3891,12 @@ public sealed partial class MercenaryModule
             };
         }
 
+        if (effect is 12003 or 10882 or 5504)
+        {
+            QueueCompanionFiringTotemLocked(player, comp, effect, summon, bodyAttack, placeAt);
+            return;
+        }
+
         // If the skill itself deals immediate hit damage (e.g. Absolution / Holy Strike), apply that hit too!
         if (!pending.ScaledAttack.Damage.IsZero && !pending.Target.Dead && MinionMayTarget(pending.Target))
         {
@@ -4525,7 +4549,7 @@ public sealed partial class MercenaryModule
         SkillCatalog.MonsterProjectileInfo proj, (int X, int Y) from, (int X, int Y) aim, double now, bool useOffHand,
         bool useOverrideBase = false, uint excludeTarget = 0, Func<int, double, double[]>? volleyAngles = null,
         string? flightVisual = null, Func<int, (ProjectileVector[] Targets, double[] Speeds, double Seconds)>? landings = null,
-        ushort sequence = 0xffff)
+        ushort sequence = 0xffff, SpawnedMonster? emitter = null)
     {
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
@@ -4533,6 +4557,20 @@ public sealed partial class MercenaryModule
         var m = comp.Monster;
         var catalog = SkillsFor(player);
         var off = EvaluateForEffectLocked(player, comp, effect, attack, null, now, useOffHand, useOverrideBase);
+        var riteTotem = effect == 12003 ? emitter : null;
+        int riteBacklash = 0;
+        if (riteTotem is not null)
+        {
+            var native = NativeMonsterSkillStats(catalog, effect, riteTotem.Level);
+            if (native is null) return false;
+            uint shield = MonsterEnergyShieldOf(riteTotem).Max;
+            double chaos = (riteTotem.MaxLife * (double)native.GetValueOrDefault(Stat.SkillBaseChaosDamagePctMaximumLife)
+                + shield * (double)native.GetValueOrDefault(Stat.SkillBaseChaosDamagePctMaximumEnergyShield)) / 100d;
+            attack = attack with { Damage = attack.Damage.Add(DamageType.Chaos, new(chaos, chaos)) };
+            riteBacklash = (int)Math.Clamp((riteTotem.MaxLife * (double)native.GetValueOrDefault(Stat.SoulfeastTakePctMaximumLifeAsChaosDamage)
+                + shield * (double)native.GetValueOrDefault(Stat.SoulfeastTakePctMaximumEnergyShieldAsChaosDamage)) / 100d,
+                0, int.MaxValue);
+        }
         var scaledProj = off.Attack.Projectile ?? off.Attack.Trap?.Projectile ?? proj;
         var baseProj = useOverrideBase
             ? proj
@@ -4687,13 +4725,40 @@ public sealed partial class MercenaryModule
             () => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead,
             () => new(profile, owner, owner, 1, fromVec, toVec)
             {
+        bool Current() => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead
+            && (emitter is null || effect is not (12003 or 10882) || CompanionFiringTotemAlive(player, emitter));
+        if (riteTotem is not null && riteBacklash > 0)
+        {
+            bool paid = false;
+            offense = offense with
+            {
+                OnSpawn = _ =>
+                {
+                    if (paid) return;
+                    paid = true;
+                    uint id = riteTotem.ObjectId;
+                    int resistance = (riteTotem.Variety is { } variety
+                        ? Monsters.BaseResistance(variety, riteTotem.Level, DamageType.Chaos) ?? 0 : 0)
+                        + riteTotem.Effects[Stat.ChaosDamageResistancePct];
+                    int damage = DamageModel.Mitigate(riteBacklash, resistance);
+                    int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, riteTotem, damage, damage, ProjectileWorldTime(player));
+                    riteTotem.Life -= Math.Min(riteTotem.Life, (uint)Math.Max(0, lifeDamage));
+                    player.Area.Life.Set(id, AreaLife.LifePool, riteTotem.Life);
+                    if (riteTotem.Life != 0) return;
+                    comp.WeaponFighters.Remove(id);
+                    if (RetireCompanionSentinelLocked(player, id, riteTotem))
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), null,
+                            WorldId: id, RemovesObject: true));
+                    session.Enqueue(() => PublishMinionOutcomes(player));
+                },
+            };
+        }
+        var emitterKey = emitter is null ? owner : session.ActorKey(emitter.ObjectId, emitter);
+        var use = new ProjectileUse(profile, owner, emitterKey, 1, fromVec, toVec)
+        {
                 EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
                     ? TargetAccuracy.CloseRangeCells : 0,
-                Payload = offense,
-                ReturnAnchor = canReturn ? owner : null,
-                ProjectileTargets = landing?.Targets,
-                ProjectileSpeeds = landing?.Speeds,
-            });
+            Payload = offense,
         return true;
     }
 
@@ -5106,7 +5171,7 @@ public sealed partial class MercenaryModule
         m.Dead = true;
         m.Aggro = false;
         comp.Closed = true;
-        var cleanupIds = CollectAndClearCompanionObjects(comp);
+        var cleanupIds = CollectAndClearCompanionObjects(player, comp);
         ClearCompanionSharedAuras(player, comp.EntityId);
         ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
         ClearCompanionTauntsLocked(player, comp.EntityId);
@@ -5157,4 +5222,70 @@ public sealed partial class MercenaryModule
         companions.Remove(player);
         return cleanupIds;
     }
+    static bool CompanionFiringTotemAlive(Player player, SpawnedMonster body) =>
+        !body.Dead && body.Life > 0 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(body.ObjectId), body);
+
+    static void QueueCompanionFiringTotemLocked(Player player, CompanionRuntime comp, int effect,
+        SkillCatalog.MonsterSummonInfo summon, MonsterAttack attack, (int X, int Y) position)
+    {
+        string mortar = effect == 12003 ? "Metadata/Projectiles/SoulfeastPrimaryMortar" : "Metadata/Projectiles/DefaultArrow";
+        if (Monsters.Find(summon.Variety.ToString()) is not { Supported: true } variety) return;
+        var catalog = SkillsFor(player);
+        var shot = attack.Projectile ?? BossKits.ArtShot(catalog, effect, comp.Monster.Level);
+        if (effect != 5504 && shot is null && catalog.Projectile(mortar) is { } asset)
+            shot = new(mortar, asset.Speed, true, 1);
+        if (effect != 5504 && shot is null) return;
+        attack = attack with
+        {
+            SkillId = 0x4000, Projectile = effect == 5504 ? null : shot! with { Lobbed = effect != 11830 },
+            Summon = null, Proxy = true,
+        };
+        var skills = BuildCompanionActorSkills(player, variety, comp.Mercenary, [new(effect, attack, 0)]);
+        var session = ProjectilesFor(player);
+        var at = player.Layout.Near(position);
+        bool Current() => session.Active && CurrentGameWork && !comp.Closed && !comp.Monster.Dead
+            && !player.Closed && !player.LeavingArea && player.Companion?.EntityId == comp.EntityId;
+        session.EnqueueLater(async () =>
+        {
+            await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
+                nonBlocking: true, ownedCurrent: Current, ownedSkills: skills,
+                ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                owned: (id, body) =>
+                {
+                    double born = AreaTime(player);
+                    var active = comp.ActiveSummons.Where(s => s.SourceEffect == effect
+                        && s.FiringTotem is { } old && CompanionFiringTotemAlive(player, old))
+                        .OrderBy(s => s.FiringTotem!.ObjectId).ToArray();
+                    foreach (var previous in active.Take(Math.Max(0, active.Length + 1 - Math.Max(1, summon.Limit))))
+                    {
+                        var old = previous.FiringTotem!;
+                        comp.ActiveSummons.Remove(previous);
+                        comp.WeaponFighters.Remove(old.ObjectId);
+                        if (RetireCompanionSentinelLocked(player, old.ObjectId, old))
+                            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
+                                WorldId: old.ObjectId, RemovesObject: true));
+                    }
+                    body.SummonerId = comp.EntityId;
+                    body.NoRewards = true;
+                    // shortcut: keep the existing eight-second lifetime for the orb until native AI timings are available.
+                    body.ExpiresAt = born + (effect == 11830 && !double.IsFinite(summon.Lifetime) ? 8 : summon.Lifetime);
+                    comp.WeaponFighters[id] = body;
+                    comp.ActiveSummons.Add(new(effect, attack, at, body.ExpiresAt, born + .3) { FiringTotem = body });
+                });
+            await PublishMinionOutcomes(player);
+        });
+    }
+
+    static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
+    {
+        if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), sentinel)) return false;
+        sentinel.Dead = true;
+        sentinel.Life = 0;
+        sentinel.ActionGeneration++;
+        player.Area.Monsters.Remove(id);
+        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        player.Minions.Attacks.Remove(id);
+        return true;
+    }
+
 }
