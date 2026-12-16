@@ -146,6 +146,10 @@ public sealed class AscendancyCatalog
 
     public Definition? Find(AscendancyIdentity identity) => Definitions.FirstOrDefault(d => SameChoice(d.Identity, identity));
 
+    /// <summary>The Ascendancy.dat row that distinguishes choices for a base class within one family.</summary>
+    public Definition? FindByTableRow(byte baseClass, AscendancyFamily family, int tableRow) =>
+        Choices(baseClass).FirstOrDefault(d => d.Identity.Family == family && d.TableRow == tableRow);
+
     /// <summary>Names (including spaces) and stable table Ids accepted by the local selection command.</summary>
     public Definition? Find(byte baseClass, AscendancyFamily family, string name) => Choices(baseClass).FirstOrDefault(d =>
         d.Identity.Family == family && (string.Equals(d.Identity.Id, name, StringComparison.OrdinalIgnoreCase) ||

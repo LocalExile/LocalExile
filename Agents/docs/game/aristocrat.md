@@ -49,12 +49,13 @@ Dreadful Attitude:
 
 ## Admission
 
-The default Phrecia gate stays closed.
-`Game_VERIFIED_ARISTOCRAT=1` admits only this identity after the same read-only installed-graph check as Gambler
-(`VerifiedGamblerGraph`, ordinary `82D82CD3…` and combined `F2766B5A…`). A client with the original Phrecia graph is
-refused before any save. Nothing installs or patches the archive.
+The class is enabled in any league listing the `phreciaascendancies` mod and can be chosen in the native Labyrinth
+selector or with `/ascendancy phrecia`. Admission checks the known stock or combined graph hashes read-only
+(`VerifiedPhreciaGraph`, ordinary `82D82CD3…`, original alternate `9A6D43A9…` or combined `F2766B5A…`); a client with
+an unknown graph is refused before any save. The mod's LECE client half supplies the combined graph through its
+read-only overlay; nothing installs or patches the archive.
 
-With the graph installed, start through `scripts/dev/live.ps1` and run:
+Start through `scripts/dev/live.ps1` and run:
 
 ```text
 /ascendancy phrecia Aristocrat

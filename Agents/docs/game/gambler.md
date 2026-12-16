@@ -83,10 +83,11 @@ Formula references are the repository's pinned PoB `CalcOffence`/`CalcDefence` s
 
 ## Admission and reproducible verification
 
-The default Phrecia gate stays closed.
-`Game_VERIFIED_GAMBLER=1` opts in only this 3.29.3b identity after read-only checks of the installed ordinary and
-combined alternate PSG bytes, SHA-256 `82D82CD3CD2DAD81606AF0DA9D18FCD53B2E92CF006550947D65A4F7E102DC32`
-and `F2766B5A4618CDBE7E2993973B4D653F155F71BDFE0E5D063A425196CC93D638` respectively.
+Gambler is enabled in any league listing the `phreciaascendancies` mod and can be chosen in the native Labyrinth
+selector or with `/ascendancy phrecia Gambler`. Admission checks the installed ordinary and original/combined
+alternate PSG bytes read-only, SHA-256 `82D82CD3CD2DAD81606AF0DA9D18FCD53B2E92CF006550947D65A4F7E102DC32`
+and `9A6D43A997BE44B53FC13FB6CED2E9F935AA11F8E4C4940CE8ECF9300A2FC1BC` or
+`F2766B5A4618CDBE7E2993973B4D653F155F71BDFE0E5D063A425196CC93D638`; the mod's LECE client half supplies the combined graph read-only.
 Missing or mismatched archive data refuses selection/admission before saving; exported JSON cannot bypass the check.
 No startup path installs, patches or recovers an archive.
 The shared passive-graphs v4 extractor accepts the pinned original or separately installed combined graph read-only,
