@@ -111,9 +111,6 @@ public static partial class Game
 
     static readonly RuleTable<BeastCompanions.ActiveBeast, Charges.State> BeastCharges = new();
 
-    static void GrantBeastPowerChargeLocked(Player player, BeastCompanions.ActiveBeast beast, int amount, double now) =>
-        GrantBeastChargeLocked(player, beast, ChargeType.Power, amount, now);
-
     static int BeastChargeMaximum(Player player, MonsterModEffects effects, ChargeType type) =>
         PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
             ? ChargeMaxima.Of(type, key => PlayerStat(player, key))

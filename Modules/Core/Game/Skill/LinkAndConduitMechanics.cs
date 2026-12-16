@@ -63,9 +63,9 @@ public static partial class Game
         GrantGroup(owner.Golems.All);
         GrantGroup(owner.Summons.Fighters);
         GrantGroup(owner.Reservations.Fighters);
-        if (type == ChargeType.Power && owner.Beasts.Active is { } beast && !beast.Monster.Dead && beast.Monster.Life > 0
+        if (owner.Beasts.Active is { } beast && !beast.Monster.Dead && beast.Monster.Life > 0
             && Dist(origin, beast.Monster.Walk.Position(now)) <= radius)
-            GrantBeastPowerChargeLocked(owner, beast, count, now);
+            GrantBeastChargeLocked(owner, beast, type, count, now);
     }
 
     /// <summary>Consolidated handler for <see cref="ChargeSession.ShareCharges"/> (already gated by <c>!gain.Shared</c>):
@@ -86,7 +86,7 @@ public static partial class Game
         bool hasFighters = player.Golems.All.Count > 0
             || player.Summons.Fighters.Count > 0
             || player.Reservations.Fighters.Count > 0
-            || (type == ChargeType.Power && player.Beasts.Active is not null);
+            || player.Beasts.Active is not null;
         if (!hasPartyPeer && !hasFighters && player.Links.Incoming is null && player.Links.Count == 0)
             return;
 
@@ -198,6 +198,23 @@ public static partial class Game
             RestoreSyncedChargeLocked(owner, type, fHeld, mc.ExpiresAt(type) - now, now);
     }
 
+    static void SyncGuardianBeastChargesLocked(Player owner, BeastCompanions.ActiveBeast beast, double now)
+    {
+        if (!HasSourceValidBeastMinion(owner) || PlayerStat(owner, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
+        var session = ChargesOf(owner);
+        ExpireBeastChargesLocked(owner, beast, now);
+        foreach (var type in Charges.Types)
+        {
+            int held = session.State.ExpiresAt(type) > now ? session.State.Held(type) : 0;
+            int other = BeastCharges.TryGetValue(beast, out var charges) && charges.ExpiresAt(type) > now
+                ? charges.Held(type) : 0;
+            if (other < held)
+                GrantBeastChargeLocked(owner, beast, type, held - other, now);
+            else if (other > held)
+                RestoreSyncedChargeLocked(owner, type, other, charges!.ExpiresAt(type) - now, now);
+        }
+    }
+
     static void SyncAllFighterGroupChargesLocked(Player owner, Dictionary<uint, GolemState.Golem> fighters,
         (int X, int Y) origin, double now)
     {
@@ -225,7 +242,8 @@ public static partial class Game
         }
         bool hasFighters = player.Golems.All.Count > 0
             || player.Summons.Fighters.Count > 0
-            || player.Reservations.Fighters.Count > 0;
+            || player.Reservations.Fighters.Count > 0
+            || player.Beasts.Active is not null;
         if (!hasPartyPeer && !hasFighters) return;
 
         var nextAt = GuardianShareNextAt.GetOrCreateValue(player);
@@ -257,6 +275,8 @@ public static partial class Game
             SyncAllFighterGroupChargesLocked(player, player.Golems.All, here, now);
             SyncAllFighterGroupChargesLocked(player, player.Summons.Fighters, here, now);
             SyncAllFighterGroupChargesLocked(player, player.Reservations.Fighters, here, now);
+            if (player.Beasts.Active is { } beast && Dist(here, beast.Monster.Walk.Position(now)) <= GuardianShareRadius)
+                SyncGuardianBeastChargesLocked(player, beast, now);
         }
     }
 
