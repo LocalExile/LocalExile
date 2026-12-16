@@ -108,6 +108,8 @@ public static partial class Game
             };
             fighter.Gear = new(ItemModStats.Sum(items, catalog.Mods, subject: new(Flags: flags)));
         }
+        // The guardian's local helmet aura is already shared through SyncGuardianItemAuras.
+        EmptySocketPools.ApplyItemSocketScaling([.. items], catalog.Mods, fighter.Gear, includeLocal: false);
         // Saemus' Gift stores a local coefficient. Read the already scaled quiver, not the owner's attributes.
         if (fighter.Definition.Kind == "Clone")
             foreach (var item in items)
