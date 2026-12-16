@@ -227,6 +227,7 @@ public static partial class Game
             weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, extraBaseCrit: 0, caster: playerStats);
         int baseCritMult = snapshot?.BaseCritMult ??
             SupportedCriticalMultiplier(player, gem, resolvedWeapon!, playerStats, hand);
+        var leech = HitLeechSources(playerStats, attack: true, gem.Stats, local);
         int hits = 0;
 
         foreach (var centre in centres)
