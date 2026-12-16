@@ -193,6 +193,8 @@ public sealed partial class MercenaryModule
         public readonly (int X, int Y) At = at;
         public readonly double ExpiresAt = expiresAt;
         public double NextActAt = nextActAt;
+        public int OwnerMeleeDamageMore { get; init; }
+        public int OwnerActivationRange { get; init; }
     }
     const int SteelskinAllyEffect = 10614;
 
@@ -923,7 +925,7 @@ public sealed partial class MercenaryModule
         IReadOnlyDictionary<uint, int>? supportStats,
         IReadOnlyDictionary<uint, int>? selfBuffStats,
         CompanionLinkOffence linkOff, SpawnedMonster? target, double now, bool useOffHand, DamageType? strikeElement = null,
-        bool? hasEnergyShield = null, SpawnedMonster? companion = null)
+        bool? hasEnergyShield = null, SpawnedMonster? companion = null, int ownerMeleeMore = 0)
     {
         var catalog = SkillsFor(player);
         var baseAttack = entry.Attack;
@@ -1428,6 +1430,7 @@ public sealed partial class MercenaryModule
                 if (isMelee) commonMore = MulMore(commonMore, Get(Stat.SupportPulveriseMeleeAreaDamagePlusPctFinal));
             }
             if (isMelee) commonMore = MulMore(commonMore, Get(Stat.SupportMultipleAttackDamagePlusPctFinal));
+            if (isMelee && attackHit) commonMore = MulMore(commonMore, ownerMeleeMore);
             if (isTrapOrMine) commonMore = MulMore(commonMore, Get(Stat.SupportTrapAndMineDamagePlusPctFinal));
             if (isSlam) commonMore = MulMore(commonMore, Get(Stat.SupportAncestralSlamBigHitDamageWithHitsAndAilmentsPlusPctFinal));
             commonMore = MulMore(commonMore, Get(Stat.SupportBetterAilmentsHitDamagePlusPctFinal));
@@ -3567,7 +3570,11 @@ public sealed partial class MercenaryModule
             int durMs = Math.Max(native.GetValueOrDefault(Stat.BaseTotemDuration), native.GetValueOrDefault(Stat.BaseSkillEffectDuration));
             if (durMs > 0) lifetime = Math.Clamp(durMs / 1000.0, 3.0, 20.0);
         }
-        comp.ActiveSummons.Add(new CompanionSummon(effect, bodyAttack, placeAt, now + lifetime, now + 0.3));
+        comp.ActiveSummons.Add(new CompanionSummon(effect, bodyAttack, placeAt, now + lifetime, now + 0.3)
+        {
+            OwnerMeleeDamageMore = native?.GetValueOrDefault(Stat.SlamAncestorTotemGrantOwnerMeleeDamagePlusPctFinal) ?? 0,
+            OwnerActivationRange = native?.GetValueOrDefault(Stat.AncestorTotemParentActiviationRange) ?? 0,
+        });
     }
 
     static void ExecuteCompanionArrowCloneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
@@ -3926,9 +3933,16 @@ public sealed partial class MercenaryModule
         CompanionLinkOffence linkOff = player.Companion is { } ac && ac.EntityId == comp.EntityId
             ? CompanionLinkOffenceAt(player, ac, PlayerStatValues(player), now)
             : default;
+        var here = comp.Monster.Walk.Position(now);
+        int ownerMeleeMore = 0;
+        if (!useOverrideBase)
+            foreach (var summon in comp.ActiveSummons)
+                if (summon.OwnerMeleeDamageMore > ownerMeleeMore && now < summon.ExpiresAt
+                    && Dist(here, summon.At) <= summon.OwnerActivationRange)
+                    ownerMeleeMore = summon.OwnerMeleeDamageMore;
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
             baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
-            comp.ShieldPool.Current > 0, comp.Monster);
+            comp.ShieldPool.Current > 0, comp.Monster, ownerMeleeMore);
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
