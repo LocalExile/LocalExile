@@ -95,7 +95,7 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly List<BurningGroundZone> BurningGrounds = [];
     internal readonly List<ShockGroundPatch> ShockGrounds = [];
     /// <summary>Monsters enhanced by Empowering/Imbuing/Smothering towers under Scarab of Invigoration (Buff 2462).</summary>
-    public readonly HashSet<uint> EnhancedMonsters = [];
+    public readonly Dictionary<uint, int> EnhancedMonsters = [];
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
     public ushort NextTowerBuffInstance = 0x2000;
     /// <summary>Monster loot banked during the defence, burst at the pump when it ends, won or lost.</summary>
@@ -1575,14 +1575,14 @@ public sealed class BlightEncounter
         // 2. Blight defence monster drop scaling & lootsplosion banking.
         if (Of(player) is not { } run) return;
         Defence? owner = null;
-        bool enhanced = false;
+        int enhanced = 0;
         lock (run.Gate)
             foreach (var d in run.Defences)
                 lock (d)
                     if (global::Game.MonsterOwnedBy(player, roll.Monster, id => d.Monsters.ContainsKey(id)))
                     {
                         owner = d;
-                        enhanced = d.EnhancedMonsters.Contains(roll.Monster.ObjectId);
+                        enhanced = d.EnhancedMonsters.GetValueOrDefault(roll.Monster.ObjectId);
                         break;
                     }
         if (owner is null) return;
@@ -1590,11 +1590,10 @@ public sealed class BlightEncounter
         var areaStats = AreaStats(player);
         int monsterIiq = areaStats.GetValueOrDefault(Stat.MapBlightMonsterItemQuantityPlusPct);
         if (monsterIiq > 0) roll.Quantity *= 1.0 + monsterIiq / 100.0;
-        if (enhanced)
+        if (enhanced > 0)
         {
-            // Scarab of Invigoration: enhanced monsters grant substantially more item quantity & rarity.
-            roll.Quantity *= LootConstants.Get("blight.enhanced_monster.quantity_multiplier", 1.5);
-            roll.Rarity *= LootConstants.Get("blight.enhanced_monster.rarity_multiplier", 1.5);
+            roll.Quantity *= 1 + enhanced * (LootConstants.Get("blight.enhanced_monster.quantity_multiplier", 1.5) - 1);
+            roll.Rarity *= 1 + enhanced * (LootConstants.Get("blight.enhanced_monster.rarity_multiplier", 1.5) - 1);
         }
         // Blight bosses drop X anointed items (map_blight_bosses_drop_X_anointed_items).
         if (roll.Monster.Rarity == MonsterRarity.Unique)

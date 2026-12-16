@@ -540,7 +540,7 @@ public static class BlightTowers
             var area = state.Area;
             state.SmotheringTier = -1;
             state.TemporalSlow = 0;
-            state.Invigorated = false;
+            state.Invigoration = 0;
             state.Area = null;
             if (!hadAny) continue;
             if (area is not null)
@@ -1683,23 +1683,20 @@ public static class BlightTowers
             }
 
             // Blight Scarab of Invigoration: Empowering towers & upgrades enhance enemies in range (Buff 2462) and boost their drops.
-            bool coveredByInvig = false;
+            int invigoration = 0;
             if (invigorationTowers.Count > 0)
             {
                 foreach (var (s, t) in invigorationTowers)
                 {
                     int empower = EmpowerTierAt(finished, s.X, s.Y, s.Id, ringStats);
                     if (Dist(s.X, s.Y, pos.X, pos.Y) <= EffectiveRadius(t, empower, ringStats))
-                    {
-                        coveredByInvig = true;
-                        break;
-                    }
+                        invigoration++;
                 }
             }
 
             if (state is null)
             {
-                if (bestSmother < 0 && wantTemporalSlow == 0 && !coveredByInvig) continue;
+                if (bestSmother < 0 && wantTemporalSlow == 0 && invigoration == 0) continue;
                 state = MonsterZoneAuras.GetValue(m, _ => new MonsterZoneAuraState());
             }
             state.Area = player.Area;
@@ -1736,14 +1733,15 @@ public static class BlightTowers
 
             ApplyTemporalSlow(m, state, wantTemporalSlow, canBeSlowed, decaySeconds, now);
 
-            if (coveredByInvig && !state.Invigorated)
+            if (invigoration > state.Invigoration)
             {
-                state.Invigorated = true;
-                m.SetTemporaryStats(InvigorationStatsKey, InvigorationMonsterStats);
+                state.Invigoration = invigoration;
+                m.SetTemporaryStats(InvigorationStatsKey, InvigorationMonsterStats.ToDictionary(
+                    stat => stat.Key, stat => ActorScale.Saturate((long)stat.Value * invigoration)));
                 ushort addedInst = 0;
                 lock (d)
                 {
-                    d.EnhancedMonsters.Add(id);
+                    d.EnhancedMonsters[id] = invigoration;
                     if (!d.InvigoratedBuffInstances.ContainsKey(id))
                     {
                         addedInst = ++d.NextTowerBuffInstance;
@@ -1801,9 +1799,9 @@ public static class BlightTowers
                 if (state.SmotheringTier >= 0) m.RemoveTemporaryStats(SmotheringStatsKey);
                 if (state.TemporalFullSlow > 0)
                     ApplyTemporalSlow(m, state, 0, CanApplyTemporalSlow(d, lane, m), decaySeconds: 0, now);
-                if (state.Invigorated) m.RemoveTemporaryStats(InvigorationStatsKey);
+                if (state.Invigoration > 0) m.RemoveTemporaryStats(InvigorationStatsKey);
                 state.SmotheringTier = -1;
-                state.Invigorated = false;
+                state.Invigoration = 0;
             }
             ushort prev = 0;
             lock (d)
