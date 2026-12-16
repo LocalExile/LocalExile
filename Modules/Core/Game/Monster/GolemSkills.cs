@@ -973,7 +973,7 @@ public static partial class Game
                 attack = attack with { Range = radius, Ranged = false };
                 cd = Math.Max(cd, 4);
             }
-            if (effect == SpectreUnrighteousFire)
+            if (effect is SpectreUnrighteousFire or SpectreBladeVortex)
                 attack = attack with { Range = radius, Ranged = false };
             if (TentacleSnipeParent(effect))
                 attack = attack with { Range = Math.Max(35, variety.AttackRange), Ranged = true };
@@ -1168,7 +1168,7 @@ public static partial class Game
         double radius = raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
         if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
             : effect == SpectreDelayedBlast ? 14
-            : effect == SpectreThicketSlam ? GroundSlamWave.GenericAreaRadius
+            : effect == SpectreThicketSlam ? GroundSlamWave.GenericAreaRadius : effect == SpectreBladeVortex ? 14
             : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
         if (dominanceSunder)
             radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + raw(Stat.ActiveSkillBaseRadiusPlus));

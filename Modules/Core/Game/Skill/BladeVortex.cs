@@ -78,8 +78,41 @@ public static partial class Game
                 ReleaseBladeVortex(actor, skill, artVariation, source, pattern, RollVortexBlades(pattern), current, hit);
         }
 
+        internal void ReleaseSpectreBladeVortex(GolemState.Golem fighter, GolemState.Ability ability, double now)
+        {
+            int Own(uint key) => ability.Stats.GetValueOrDefault(key);
+            var effects = fighter.Monster.Effects;
+            int cap = Math.Clamp(Own(Stat.MaximumNumberOfSpinningBlades), 0, 256);
+            ushort row = BuffRows.Find("new_new_blade_vortex");
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => effects[key], Own);
+            if (cap == 0 || row == 0 || duration <= 0) return;
+            int radius = (int)Math.Round(ability.Radius);
+            int interval = Own(Stat.BaseBladeVortexHitRateMs);
+            int gained = 1 + Math.Clamp(Own(Stat.SkillRepeatCount), 0, cap - 1);
+            System.Diagnostics.Debug.Assert(gained == 3 && cap == 5);
+            var pattern = new BladeVortexPattern(cap, ProjectileRuntime.Time(duration), radius,
+                Own(Stat.BladeVortexHitRatePlusPctPerBlade), Own(Stat.BladeVortexDamagePlusPctPerBladeFinal),
+                0, 0, interval > 0 ? interval : 600, 0, row);
+            var source = SupportedSkill(Player, fighter.Source);
+            Runtime.Schedule(Math.Max(Runtime.Now, ProjectileRuntime.Time(now)), () =>
+            {
+                if (!SpectreStrikeCurrent(fighter)) return;
+                ReleaseBladeVortex(fighter.Id, ability.Skill, SkillsFor(Player).ArtVariation(ability.Effect), source, pattern,
+                    gained, () => SpectreStrikeCurrent(fighter), (hitRadius, scale, _, _) =>
+                    {
+                        double at = ProjectileWorldTime(Player);
+                        var centre = fighter.Monster.Walk.Position(at);
+                        bool hit = false;
+                        foreach (var (id, target) in Player.Area.MonstersNear(centre, hitRadius + BladeVortexSizeReach).ToArray())
+                            if (BladeVortexReaches(Player, centre, hitRadius, id, target.Walk.Position(at)))
+                                hit |= ResolveGolemHitLocked(Player, fighter, ability, id, target, at, scale, false);
+                        if (hit) Enqueue(() => PublishMinionOutcomes(Player));
+                    }, actorEffect: ability.Effect);
+            });
+        }
+
         long ReleaseBladeVortex(uint actor, ushort skill, int artVariation, SupportedGem source, BladeVortexPattern pattern,
-            int gained, Func<bool> current, Action<int, double, int, int> hit)
+            int gained, Func<bool> current, Action<int, double, int, int> hit, int? actorEffect = null)
         {
             ushort row = pattern.Row;
             if (!bladeVortices.TryGetValue(actor, out var run) || run.Skill != skill || !SameTriggerSource(run.Source, source))
@@ -100,8 +133,8 @@ public static partial class Game
             RemoveExpiredBladeVortex(actor, run, row);
             bool startsEmpty = run.Blades.Count == 0;
             if (startsEmpty) run.Spacing = 0;
-            ushort actorSkill = actor == Player.Id ? skill : (ushort)0x4000;
-            (ushort Id, ushort Action)? active = SkillsFor(Player).ActionHash(source.Effect) is ushort action
+            ushort actorSkill = actor == Player.Id || actorEffect.HasValue ? skill : (ushort)0x4000;
+            (ushort Id, ushort Action)? active = SkillsFor(Player).ActionHash(actorEffect ?? source.Effect) is ushort action
                 ? (actorSkill, action) : null;
             long expiry = Runtime.Now + pattern.Duration;
             for (int i = 0; i < gained; i++)

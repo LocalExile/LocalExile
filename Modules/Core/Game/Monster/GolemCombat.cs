@@ -345,7 +345,7 @@ public static partial class Game
         if (ability.Effect == 10802 && g.Combo >= 3)
             ability = ability with { Attack = ability.Attack with { Seconds = ability.Attack.Seconds / Math.Max(.1,
                 1 + GolemStat(ability.Stats, Stat.BoneGolemAttackSpeedPlusPctFinalAfterThirdComboIndex) / 100.0) } };
-        if (ability.Effect is MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire or SpectreDischarge)
+        if (ability.Effect is MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire or SpectreDischarge or SpectreBladeVortex)
             GolemReserveLocked(player, g, ability, 0, null, here, now);
         else
             GolemReserveLocked(player, g, ability, target.Key, target.M, target.At, now);
