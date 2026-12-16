@@ -595,17 +595,23 @@ public static class MercenaryEquipment
         var profile = WeaponProfileFrom(row => row == PlayerInventories.Weapon1 ? main : off,
             static _ => false, Program.Items, activeSet: true, static () => false);
         var flags = QualifiedEquipmentItemFlags(rings.Flags, equipment, Program.Items);
-        var modStats = ItemModStats.Sum(equipped, Program.Items.Mods,
+        // Socketed eyes contribute their own rolls, scaled by the host. Only the host occupies
+        // an equipment slot for influence, unique item and corruption requirements.
+        var sources = AbyssJewels.Sources(equipped, Program.Items).ToArray();
+        var modStats = ItemModStats.Sum(sources, Program.Items.Mods,
             subject: new StatConditions.Subject(
                 DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
                 OneHanded: profile.OneHand, OffHandEmpty: off.Length == 0, Axe: profile.Axe,
                 Value: key => counts.TryGetValue(key, out int value) ? value : null,
                 ItemValue: rings.Value, Flags: flags, NamedConditions: NamedItemConditionSuffixes,
+                InfluencedEquipment: equipped,
                 // The hit builder already reads these coefficients when using both weapons.
                 DeferFold: static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"),
             statExists: Stats.Has);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        if (sources.Length > equipped.Length)
+            AbyssJewels.Count(sources, Program.Items, Stats, stats);
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
         EmptySocketPools.Apply(equipped, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
