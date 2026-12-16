@@ -398,6 +398,7 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         StepGuardianNearbyChargesLocked(player, now);
+        StepMercenaryFlameLinkLocked(player, now);
         ExpireLinkedPeerFlasksLocked(player, now);
         if (player.Links.Count == 0 && player.Links.Flasks.Count == 0) { player.Links.PaidAt = now; return; }
         var playerStats = CharacterPlayerStats(player);

@@ -4373,6 +4373,12 @@ public sealed partial class MercenaryModule
     {
         var m = comp.Monster;
         var catalog = SkillsFor(player);
+        if (effect == 12136)
+        {
+            if (TryStartMercenaryFlameLinkLocked(player, m, now, out double seconds))
+                SetCompanionSelfBuffLocked(player, comp, effect, 0, new Dictionary<uint, int>(), seconds, now);
+            return;
+        }
         if (effect == 11475)
         {
             if (CompanionProjectileSessionLocked(player, now) is { } session
