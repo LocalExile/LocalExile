@@ -1542,39 +1542,9 @@ public static partial class Game
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         bool coldOnly = GolemStat(currentPlayer, Stat.MinionDealNoNonColdDamage) != 0;
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
-        bool ignoreElemental = g.Shield > 0
-            && (GolemStat(g.Player, Stat.MinionHitsIgnoreEnemyElementalResistancesWhileHasEnergyShield) != 0
-                || g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0);
-        var resistanceMods = HitResistMods(effects.Stats, a.Stats, weaponLocal);
-        resistanceMods = resistanceMods with
-        {
-            UnconditionalIgnoreElemental = resistanceMods.UnconditionalIgnoreElemental || ignoreElemental,
-            IgnoreFire = resistanceMods.IgnoreFire || effects[Stat.HitsIgnoreEnemyFireResistanceWhileYouAreIgnited] != 0
-                && g.Monster.Ignites.IgnitedAt(now),
-            IgnorePhysicalReductionChance = ActorScale.Saturate((long)resistanceMods.IgnorePhysicalReductionChance
-                + GolemStat(currentPlayer, Stat.MinionHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance)),
-        };
-        const uint inversion = Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance;
-        int inversionChance = weaponLocal?.GetValueOrDefault(Stat.LocalTreatEnemyResistancesAsNegatedOnElementalDamageHit) > 0
-            ? 100 : ActorScale.Saturate((long)effects[inversion] + GolemStat(supported.Stats, inversion) + GolemStat(a.Stats, inversion));
-        bool invert = inversionChance > 0 && rolled.Components.Any(component =>
-                DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
-            && RandomRolls.Chance(inversionChance, 100, random);
-        var penetration = profile?.Penetration ?? default;
-        if (against.FirePenetration != 0)
-            penetration = penetration with { Fire = ActorScale.Saturate((long)penetration.Fire + against.FirePenetration) };
-        if (now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
-            penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
-        penetration = MinionCursedEnemyPenetration(penetration, target, now,
-            GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
-        int overwhelm = MinionOverwhelmPhysicalPct(effects, a.Stats, currentPlayer, attackHit, weaponLocal);
-        int witheredElemental = WitheredElementalHitTaken(target, g.Id, now, effects.Stats);
-        var (damage, _, mitigated, takenRules) = ResolveMonsterHit(target, rolled, critical, attackHit, now, resistanceMods,
-            penetration, invert, random, additionalTakenPct: projectileTaken, additionalElementalTakenPct: witheredElemental,
-            spell: a.Attack.Spell, overwhelmPhysicalReduction: overwhelm,
-            cannotSuppress: markedByMinion || effects[Stat.YourSpellsCannotBeSuppressed] != 0
-                || GolemStat(a.Stats, Stat.YourSpellsCannotBeSuppressed) != 0);
+        var (damage, _, mitigated, takenRules) = ResolveMinionDamage(g, a, profile, supported.Stats, currentPlayer,
+            target, now, rolled, critical, markedByMinion, against, projectileTaken, random);
         bool melee = MinionMelee(player, a);
         if (blocked)
         {
@@ -1841,6 +1811,48 @@ public static partial class Game
         if (sources.ChanceToGain200LifeOnAttackHit > 0
             && RandomRolls.Chance(sources.ChanceToGain200LifeOnAttackHit, 100, AreaRng(player))) gain += 200;
         RecoverMinionLifeLocked(player, minion, gain);
+    }
+
+    static (int Damage, string? Resistance, DamagePacket Mitigated, HitTakenRules Rules) ResolveMinionDamage(
+        GolemState.Golem g, GolemState.Ability a, MinionHitProfile? profile, IReadOnlyDictionary<uint, int> summon,
+        IReadOnlyDictionary<uint, int> currentPlayer, SpawnedMonster target, double now, DamagePacket rolled,
+        bool critical, bool markedByMinion, TargetStateEffects against, int projectileTaken, Random random)
+    {
+        var effects = g.Monster.Mods.Effects;
+        bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
+        var weaponLocal = attackHit ? g.Weapon?.LocalSources : null;
+        bool ignoreElemental = g.Shield > 0
+            && (GolemStat(g.Player, Stat.MinionHitsIgnoreEnemyElementalResistancesWhileHasEnergyShield) != 0
+                || g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0);
+        var resistanceMods = HitResistMods(effects.Stats, a.Stats, weaponLocal);
+        resistanceMods = resistanceMods with
+        {
+            UnconditionalIgnoreElemental = resistanceMods.UnconditionalIgnoreElemental || ignoreElemental,
+            IgnoreFire = resistanceMods.IgnoreFire || effects[Stat.HitsIgnoreEnemyFireResistanceWhileYouAreIgnited] != 0
+                && g.Monster.Ignites.IgnitedAt(now),
+            IgnorePhysicalReductionChance = ActorScale.Saturate((long)resistanceMods.IgnorePhysicalReductionChance
+                + GolemStat(currentPlayer, Stat.MinionHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance)),
+        };
+        const uint inversion = Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance;
+        int inversionChance = weaponLocal?.GetValueOrDefault(Stat.LocalTreatEnemyResistancesAsNegatedOnElementalDamageHit) > 0
+            ? 100 : ActorScale.Saturate((long)effects[inversion] + GolemStat(summon, inversion) + GolemStat(a.Stats, inversion));
+        bool invert = inversionChance > 0 && rolled.Components.Any(component =>
+                DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
+            && RandomRolls.Chance(inversionChance, 100, random);
+        var penetration = profile?.Penetration ?? default;
+        if (against.FirePenetration != 0)
+            penetration = penetration with { Fire = ActorScale.Saturate((long)penetration.Fire + against.FirePenetration) };
+        if (now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
+            penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
+        penetration = MinionCursedEnemyPenetration(penetration, target, now,
+            GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
+        int overwhelm = MinionOverwhelmPhysicalPct(effects, a.Stats, currentPlayer, attackHit, weaponLocal);
+        int witheredElemental = WitheredElementalHitTaken(target, g.Id, now, effects.Stats);
+        return ResolveMonsterHit(target, rolled, critical, attackHit, now, resistanceMods,
+            penetration, invert, random, additionalTakenPct: projectileTaken, additionalElementalTakenPct: witheredElemental,
+            spell: a.Attack.Spell, overwhelmPhysicalReduction: overwhelm,
+            cannotSuppress: markedByMinion || effects[Stat.YourSpellsCannotBeSuppressed] != 0
+                || GolemStat(a.Stats, Stat.YourSpellsCannotBeSuppressed) != 0);
     }
 
     static int MinionOverwhelmPhysicalPct(MonsterModEffects effects, IReadOnlyDictionary<uint, int> skill,

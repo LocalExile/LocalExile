@@ -219,9 +219,13 @@ public static partial class Game
             int evasion = UnderBlind(player, targetId, EnemyEvasionAt(t, t.Effects, Monsters.BaseEvasion(t.Variety, t.Level) ?? 0, now));
             if (!DamageModel.Hits(MonsterAdditionalEvasion(t, DamageModel.AccuracyHitChance(evasion, hitAccuracy)), random.Next(100))) return null;
         }
-        bool blocked = !a.Secondary && MonsterBlocks(t, random, spell: a.Spell);
         var supportedFromBeast = BeastSupportedAttack(player, id, m, a, now, out var beast);
         var supported = beastAttack ?? supportedFromBeast;
+        bool markedByBeast = beast is not null && TargetStateModifiers.CannotBeBlockedOrSuppressed(
+            t, now, id, m.Effects.Stats, supported?.Stats);
+        bool blocked = !a.Secondary && !markedByBeast && (beast is not null && supported is not null
+            ? MonsterBlocks(t, random, a.Spell, now, beast.Own, m.Effects.Stats, projectileContact, id)
+            : MonsterBlocks(t, random, spell: a.Spell));
         double baseStunSeconds = 0;
         if (supported is not null)
         {
@@ -296,34 +300,53 @@ public static partial class Game
             if (t.Effects[Stat.IsBlightChaosMonster] > 0) towerMore *= 0.01;
             if (towerMore != 1) offense = offense.Scale(towerMore);
         }
-        int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
-        var rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
-            ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
-            : lightningExtraRolls != 0
-                ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(offense, random)
-                : offense.Roll(random);
-        int doubleDamage = beast is null ? 0 : ActorScale.Saturate((long)effects[Stat.ChanceToDealDoubleDamagePct]
-            + (MonsterOnFullLife(m) ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0));
-        rolled = new HitRollModifiers(DoubleDamageChance: doubleDamage).Against(t, now).ApplyDamageMultiplier(rolled, random);
+        DamagePacket rolled;
+        if (beast is not null && supported is not null)
+        {
+            int extraDouble = ActorScale.Saturate((long)HighImpactDoubleDamage(t, now) + supported.RepeatDoubleDamageChance
+                + MinionDoubleDamageChanceLocked(player, beast, MonsterOnFullLife(m), now)
+                + (t.Bleeds.IgnitedAt(now) ? effects[Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies] : 0));
+            rolled = GolemRollHit(offense, effects, a.Spell, random, MonsterOnFullLife(m), false, extraDouble,
+                skill: supported.Stats, critical: critical, area: supported.Radius > 0 || profile is { AreaSkill: true },
+                elementalSkill: profile is { ElementalSkill: true });
+        }
+        else
+        {
+            int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
+            rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
+                ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
+                : lightningExtraRolls != 0
+                    ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(offense, random)
+                    : offense.Roll(random);
+            rolled = new HitRollModifiers().Against(t, now).ApplyDamageMultiplier(rolled, random);
+        }
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
         var ownerStats = beast is not null || player.Minions.Owns(id, m) ? CharacterPlayerStats(player) : null;
         bool coldOnly = ownerStats is not null && ownerStats.GetValueOrDefault(Stat.MinionDealNoNonColdDamage) != 0;
         if (coldOnly) rolled = ColdOnlyMinionHit(rolled);
-        var penetration = profile?.Penetration ?? default;
-        if (beast is not null) penetration = MinionCursedEnemyPenetration(penetration, t, now,
-            GolemStat(beast.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
-        int inversionChance = (beast?.Own.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0)
-            + (supported?.Stats?.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0);
-        bool invert = inversionChance > 0 && rolled.Components.Any(component =>
-                DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
-            && RandomRolls.Chance(inversionChance, 100, random);
-        var mitigated = MitigateMonsterHit(t, rolled, now, penetration,
-            cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random,
-            invertElemental: invert);
-        bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
         int ensnaredTaken = projectileContact && !a.Spell && !a.Secondary ? EnsnaredProjectileAttackTaken(t, now) : 0;
-        int damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random: null);
+        DamagePacket mitigated;
+        HitTakenRules takenRules;
+        int damage;
+        if (beast is not null && supported is not null)
+        {
+            (damage, _, mitigated, takenRules) = ResolveMinionDamage(beast, supported, profile, beast.Own, beast.Player,
+                t, now, rolled, critical, markedByBeast, default, ensnaredTaken, random);
+        }
+        else
+        {
+            int chance = supported?.Stats.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0;
+            bool invert = chance > 0 && rolled.Components.Any(component =>
+                    DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
+                && RandomRolls.Chance(chance, 100, random);
+            mitigated = MitigateMonsterHit(t, rolled, now, profile?.Penetration ?? default,
+                cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random,
+                invertElemental: invert);
+            bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
+            damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random: null);
+            takenRules = new(ensnaredTaken, 0, ignorePhysical);
+        }
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
@@ -349,7 +372,7 @@ public static partial class Game
             CannotKill = cull.CannotKill || player.Minions.Owns(id, m)
                 && MinionIgniteKillRule(PlayerStatValues(player), t, now).CannotKill,
         };
-        int chaosDamage = MonsterHitChaosDamage(t, mitigated, a.Spell, now, damage, ensnaredTaken, ignorePhysical);
+        int chaosDamage = MonsterHitChaosDamage(t, mitigated, a.Spell, now, damage, takenRules);
         int blockedPct = blocked ? MonsterBlockedDamagePct(t) : 0;
         if (blockedPct > 0)
         {
