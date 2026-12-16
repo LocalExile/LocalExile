@@ -157,8 +157,6 @@ public static partial class Game
         if (ReferenceEquals(state.GuardianItems, guardian.Equipment)) return;
         state.GuardianItems = guardian.Equipment;
         var local = ItemModStats.Sum(guardian.Equipment.Values, ItemsFor(player).Mods, local: true);
-        int leer = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPct);
-        int dyingBreath = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPctAlliesOnly);
         state.EnemyCurseEffect = GolemStat(local, Stat.LocalDisplayAuraCurseEffectOnSelfPlusPct);
         var auras = new List<PlayerMinions.Aura>(3);
         int resistances = 0;
@@ -172,11 +170,47 @@ public static partial class Game
                 auras.Add(new(AuraCatalog.TyrantCrownAlly, 0, UniqueHelmetAuraRadius,
                     [.. damage.Select(stat => (stat.Key, stat.Value))]) { SharesWithAllies = true, RadiusIncludesSourceArea = true });
         }
-        if (leer > 0) auras.Add(NativeMinionAura("LeerCast", 221, GuardianItemAuraRadii.LeerCast, [(Stat.DamagePlusPct, leer)]));
-        if (dyingBreath > 0)
-            auras.Add(NativeMinionAura("DyingBreath", 292, GuardianItemAuraRadii.DyingBreath, [(Stat.DamagePlusPct, dyingBreath)]) with { AffectsSource = false });
+        auras.AddRange(ItemDamageAuras(local));
         state.Auras = [.. auras];
         SyncGuardianTyrantResistance(player, guardian, resistances, now);
+    }
+
+    public static IEnumerable<PlayerMinions.Aura> ItemDamageAuras(IReadOnlyDictionary<uint, int> local)
+    {
+        int leer = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPct);
+        int dyingBreath = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPctAlliesOnly);
+        if (leer > 0) yield return NativeMinionAura("LeerCast", 221, GuardianItemAuraRadii.LeerCast, [(Stat.DamagePlusPct, leer)]);
+        if (dyingBreath > 0)
+            yield return NativeMinionAura("DyingBreath", 292, GuardianItemAuraRadii.DyingBreath,
+                [(Stat.DamagePlusPct, dyingBreath)]) with { AffectsSource = false };
+    }
+
+    const string EyeOfMaliceResistance = "eye_of_malice_resistance";
+
+    public static void SyncCompanionResistanceAuras(Player player, uint entity, int tyrant, int eye)
+    {
+        Sync(ZoneKind.CompanionTyrantCrown, 1202, UniqueHelmetAuraRadius, TyrantCrownResistance, tyrant);
+        Sync(ZoneKind.CompanionEyeOfMalice, 1459, 30, EyeOfMaliceResistance, eye);
+
+        void Sync(ZoneKind kind, ushort buff, int radius, string stat, int value)
+        {
+            uint key = unchecked((uint)value);
+            void Refresh(EntityId id)
+            {
+                if (player.Area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
+                int applied = InZone(player, entity, kind, key, id.Value) ? value : 0;
+                target.SetSourceValue(entity, stat, applied);
+                if (applied == 0) player.Area.Buffs.Clear(id.Value, buff, entity);
+                else
+                {
+                    uint wire = unchecked((uint)applied);
+                    player.Area.Buffs.Set(id.Value, new(buff, entity,
+                        Values: kind == ZoneKind.CompanionEyeOfMalice ? [wire, wire] : [wire]));
+                }
+            }
+            var rules = new ZoneRules(ReachesHostileMonsters(player, body: false), new(entity), Refresh);
+            SyncZones(player, entity, kind, value == 0 ? [] : [(key, radius, default)], rules);
+        }
     }
 
     static void SyncGuardianTyrantResistance(Player player, GolemState.Golem guardian, int resistance, double now)

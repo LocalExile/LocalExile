@@ -57,8 +57,8 @@ public static partial class Game
             if (fighter.Definition.Kind == "AnimatedGuardian" && (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now)))
             {
                 int percent = fighter.Monster.Effects[Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage];
-                ResolveOwnedKillExplosionLocked(player, id, monster, fighter, now, DamageType.Lightning, percent,
-                    LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius);
+                ResolveOwnedKillExplosionLocked(player, id, monster, fighter.Monster, now, DamageType.Lightning, percent,
+                    LightningExplosionAo, "guardian lightning kill explosion", KillExplosionRadius, fighter);
             }
         }
         if (hit.Life == 0 && source is not null) ResolveCursedMinionKillLocked(player, id, monster, source, skill, now);

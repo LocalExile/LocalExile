@@ -475,6 +475,7 @@ public sealed class MonsterElementalAilments
             if (Apply(effect, attacker, target, rules) is { } e) added.Add(e);
         }
         bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0
+            && attacker(Stat.CannotFreezeShockIgniteOnCritical) == 0
             && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
         double freezing = Inflicting(Kind.Freeze, DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting(Kind.Shock, DamageType.Lightning, damage, attacker, critical);

@@ -1406,7 +1406,7 @@ public static partial class Game
             double chainsMore = Math.Max(0, 1 + (double)shot.RemainingChainDamagePercent * contact.Projectile.ChainsRemaining / 100);
             if (shot.CompletedChainDamagePercent != 0)
                 chainsMore *= Math.Max(0, 1 + (double)shot.CompletedChainDamagePercent
-                    * (contact.Projectile.Profile.Chain - contact.Projectile.ChainsRemaining) / 100);
+                    * contact.Projectile.CompletedChains / 100);
             // One stat build per contact: every input below reads the same owner state (about 120 µs per build).
             var player = shot.ActualCaster ?? CharacterPlayerStats(Player);
             bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;

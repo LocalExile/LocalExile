@@ -56,6 +56,21 @@ public static partial class Game
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad, penetration, out hitCode, out blocked, hitEffects, null, null, cannotCrit, ignoreEvasion,
+            ignorePhysicalReduction, cannotInflictAilments, ignite, weaponLocal, bleed, poison, onAttackHit, onKill,
+            powerChargeOnRareHit, skillStats, offHand);
+
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
+        int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, MonsterModEffects? hitEffects,
+        Action? onNewChill, Action? onCriticalHit,
+        bool cannotCrit = false,
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
+        MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
+        MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
         IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false, double ailmentScale = 1)
     {
         hitCode = 0;
@@ -235,12 +250,31 @@ public static partial class Game
         var cull = player.Companion?.EntityId == sourceId
             ? Cull.Of(effects.Stats, skillStats, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
             : default;
+        bool cannotKillUnfrozen = effects[Stat.HitsCanOnlyKillFrozenEnemies] != 0
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) <= 0;
+        if (cannotKillUnfrozen) cull = cull with { CannotKill = true };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken);
         ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
             ? new(0, now, default, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
+        if (player.Companion?.EntityId == sourceId)
+        {
+            if (hit.Life > 0 && damage > 0)
+                ExposureOnHitLocked(target, key => effects[key], mitigated, now, random);
+            if (!attack.Spell && !attack.Secondary)
+                StealMonsterChargesOnHitLocked(player, target, now,
+                    effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
+            var at = source.Walk.Position(now);
+            if (RandomRolls.Chance(effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct], 100, random))
+                GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
+                    new(ChargeType.Frenzy, 1, "mercenary hit"), includeOwner: true, exceptFighter: sourceId);
+            if (hit.Life == 0 && RandomRolls.Chance(effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct], 100, random))
+                GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
+                    new(ChargeType.Power, 1, "mercenary kill"), includeOwner: true, exceptFighter: sourceId);
+        }
+        if (critical) onCriticalHit?.Invoke();
         if (damage > 0 && !attack.Spell && !attack.Secondary)
         {
             onAttackHit?.Invoke(mitigated, damage);
@@ -272,6 +306,10 @@ public static partial class Game
             && effects[Stat.IgnitedEnemiesExplodeOnKill] != 0 && target.Ignites.IgnitedAt(now);
         CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source,
             slayer: sourceId, destroyCorpse: destroyCorpse);
+        if (hit.Life == 0 && target.Hostile && player.Companion?.EntityId == sourceId
+            && RandomRolls.Chance(effects[Stat.ExplodeEnemiesFor25PctLifeAsChaosOnKillChancePct], 100, random))
+            ResolveOwnedKillExplosionLocked(player, targetId, target, source, now, DamageType.Chaos, 25,
+                ChaosExplosionAo, "mercenary chaos kill explosion", KillExplosionRadius);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
         {
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
@@ -301,11 +339,17 @@ public static partial class Game
             int frozenShockChance = attack.Spell && !attack.Secondary
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
                 ? effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
+            bool mayNotify = onNewChill is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
             var elementalAilments = target.Ailments.Inflict(ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale), critical, AilmentThresholdOf(target), now,
                 name => name == Stat.ChanceToShockPct
                     ? ActorScale.Saturate((long)MonsterHitAilmentStat(effects, name) + frozenShockChance)
                     : MonsterHitAilmentStat(effects, name),
                 name => target.Effects[name], random);
+            if (mayNotify && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Chill)) onNewChill!();
+            if (effects[Stat.EnemiesShockedByYourHitsAreDebilitated] != 0)
+                foreach (var ailment in elementalAilments)
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Shock)
+                        ApplyDebilitateLocked(player, targetId, target, now, ailment.Until - now, sourceId);
             if (player.Companion?.EntityId == sourceId
                 && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Freeze))
                 ApplyPolaricFrostOnFreezeLocked(target, now,
