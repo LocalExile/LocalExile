@@ -40,13 +40,16 @@ public static partial class Game
         }
     }
 
-    static ProjectileUse StationaryShieldRelease(ProjectileReleaseContext context, ProjectileUse use)
+    static ProjectileUse StationaryShieldRelease(ProjectileReleaseContext context, ProjectileUse use) =>
+        StationaryShieldRelease(use, context.Own);
+
+    public static ProjectileUse StationaryShieldRelease(ProjectileUse use, Func<uint, int> own)
     {
         var profile = use.Profile;
         if (profile.EndEmission is not { } burst) return use;
-        int size = Math.Max(1, context.Own(Stat.StationaryShieldThrowProjectilesPerInterval));
-        double interval = Math.Max(1, context.Own(Stat.StationaryShieldThrowFiringIntervalMs)) / 1000d;
-        double acceleration = Math.Max(0, context.Own(Stat.StationaryShieldThrowIntervalAccelerationPctPerInterval)) / 100d;
+        int size = Math.Max(1, own(Stat.StationaryShieldThrowProjectilesPerInterval));
+        double interval = Math.Max(1, own(Stat.StationaryShieldThrowFiringIntervalMs)) / 1000d;
+        double acceleration = Math.Max(0, own(Stat.StationaryShieldThrowIntervalAccelerationPctPerInterval)) / 100d;
         var waves = new List<(long Delay, int Count)>();
         double delay = 0;
         for (int left = burst.Child.Count; left > 0; left -= size)
@@ -54,7 +57,14 @@ public static partial class Game
             delay += interval / (1 + acceleration * waves.Count);
             waves.Add((ProjectileRuntime.Time(delay), Math.Min(left, size)));
         }
-        var shot = (ProjectileOffense)use.Payload!;
+        var presentation = new ProjectilePresentation
+            { StayAtEndOfRange = true, ImpactLifetime = ProjectileRuntime.Time(delay + .1) };
+        var payload = use.Payload switch
+        {
+            ProjectileOffense shot => shot with { Presentation = presentation },
+            ObjectProjectileOffense shot => shot with { Presentation = presentation },
+            _ => use.Payload,
+        };
         return use with
         {
             Profile = profile with
@@ -62,8 +72,7 @@ public static partial class Game
                 Range = Math.Max(.001, Math.Min(profile.Range, (use.Aim - use.Origin).Length)),
                 EndEmission = burst with { Waves = waves },
             },
-            Payload = shot with { Presentation = new()
-                { StayAtEndOfRange = true, ImpactLifetime = ProjectileRuntime.Time(delay + .1) } },
+            Payload = payload,
         };
     }
 }

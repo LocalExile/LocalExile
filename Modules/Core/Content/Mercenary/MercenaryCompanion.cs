@@ -4008,14 +4008,34 @@ public sealed partial class MercenaryModule
         };
         use = use with { EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
             ? TargetAccuracy.CloseRangeCells : 0 };
+        if (effect == 6273 && skillStats is not null)
+        {
+            const string shardArt = "Metadata/Projectiles/TrarthanShieldThrowSecondary";
+            double more = Math.Max(0, 1 + Get(Stat.ThrownShieldSecondaryProjectileDamagePlusPctFinal) / 100d);
+            // The native additional projectiles belong to the lodged shield, not its single carrier.
+            var shard = GatewayProjectileModifiers.Resolve(
+                GatewayProjectileDefaults.Create(shardArt, Get, catalog.Projectile(shardArt)?.Speed ?? scaledProj.Speed),
+                Get, attack: true);
+            var burst = new ProjectileEmissionRecipe(shard, Radial: true)
             {
-                EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
-                    ? TargetAccuracy.CloseRangeCells : 0,
-                Payload = offense,
-                ReturnAnchor = canReturn ? owner : null,
-                ProjectileTargets = landing?.Targets,
-                ProjectileSpeeds = landing?.Speeds,
-            });
+                ChildPayload = _ => offense with
+                {
+                    Hit = (s, hit) => offense.Hit(s, hit with { Multiplier = hit.Multiplier * more }),
+                },
+                ExcludeImpactTarget = true,
+                EndReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Distance, ProjectileEndReason.Terrain },
+            };
+            use = StationaryShieldRelease(use with
+            {
+                CanEmit = Current,
+                ReturnAnchor = null,
+                Profile = profile with
+                {
+                    Count = 1, CountConsumer = ProjectileCountConsumer.Children, EndEmission = burst, Pierce = -1,
+                    ContactArea = null, CannotReturn = true, NativeVolley = null,
+                },
+            }, skillStats.GetValueOrDefault);
+        }
         if (effect == 9781 && skillStats is not null)
         {
             var caster = m.Effects.Stats;
