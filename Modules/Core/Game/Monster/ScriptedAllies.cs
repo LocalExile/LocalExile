@@ -424,18 +424,18 @@ public static partial class Game
                     additional: 0, out _, additionalAlways: poison.AdditionalWithWeapon, owner: player))
                     player.Area.ActivePoisonMonsters.Add(targetId);
             }
-            int frozenShockChance = attack.Spell && !attack.Secondary
-                && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
-                ? effects[Stat.SpellChanceToShockFrozenEnemiesPct] : 0;
             bool mayNotify = onNewChill is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
             var ailmentDamage = ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale);
             int Raw(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0));
-            int AilmentStat(uint key) => PanelStats.Of(key, Raw);
+            // Hit effects include equipment and supports. The native skill contributes separately.
+            int frozenShockChance = attack.Spell && !attack.Secondary
+                && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
+                ? Raw(Stat.SpellChanceToShockFrozenEnemiesPct) : 0;
+            int AilmentStat(uint key) => key == Stat.ChanceToShockPct
+                ? ActorScale.Saturate((long)PanelStats.Of(key, Raw) + frozenShockChance)
+                : PanelStats.Of(key, Raw);
             var elementalAilments = target.Ailments.Inflict(ailmentDamage, critical, AilmentThresholdOf(target), now,
-                name => name == Stat.ChanceToShockPct
-                    ? ActorScale.Saturate((long)MonsterHitAilmentStat(effects, name) + frozenShockChance)
-                    : MonsterHitAilmentStat(effects, name),
-                name => target.Effects[name], random);
+                AilmentStat, name => target.Effects[name], random);
             AlternateAilmentsOnHitLocked(target, ailmentDamage, critical, now, AilmentStat, random,
                 attack: !attack.Spell && !attack.Secondary, source: sourceId);
             if (elementalAilments.Count > 0 && CompanionEvents.TryGetValue(source, out var events))
