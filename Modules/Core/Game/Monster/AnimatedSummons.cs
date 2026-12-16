@@ -108,6 +108,15 @@ public static partial class Game
             };
             fighter.Gear = new(ItemModStats.Sum(items, catalog.Mods, subject: new(Flags: flags)));
         }
+        // Saemus' Gift stores a local coefficient. Read the already scaled quiver, not the owner's attributes.
+        if (fighter.Definition.Kind == "Clone")
+            foreach (var item in items)
+                if (catalog.ByHash(item.TypeHash)?.Class == "Quiver")
+                {
+                    const uint key = Stat.LightningDamagePlusPctPer10Intelligence;
+                    int value = ItemModStats.LocalValue(item, catalog.Mods, key);
+                    if (value != 0) fighter.Gear[key] = ActorScale.Add(key, fighter.Gear.GetValueOrDefault(key), value);
+                }
         if (fighter.Definition.Kind == "AnimatedGuardian" || inheritGloves)
         {
             foreach (var (slot, defenceItem) in fighter.Equipment)
