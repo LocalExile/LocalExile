@@ -99,9 +99,9 @@ public static class PlayerDamageTaken
     static readonly uint[] TypedAvoidStats = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"avoid_{t.ToString().ToLowerInvariant()}_damage_%"))];
     static readonly string[] ShiftScaleInputs = ["shift_pct"];
 
-    static uint TypedIncreased(DamageType type) => TypedIncreasedStats[(int)type];
+    internal static uint TypedIncreased(DamageType type) => TypedIncreasedStats[(int)type];
 
-    static uint TypedFlat(DamageType type) => TypedFlatStats[(int)type];
+    internal static uint TypedFlat(DamageType type) => TypedFlatStats[(int)type];
 
     static uint TypedAvoid(DamageType type) => TypedAvoidStats[(int)type];
 
