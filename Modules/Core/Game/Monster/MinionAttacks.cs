@@ -242,10 +242,25 @@ public static partial class Game
         // The conversion belongs to the area, even when another player now drives the ally.
         if (m.TemporarilyAllied && player.Area.Buffs.Get(id, ConversionTrapBuffRow)?.Values is [var increase, ..])
             allyIncrease = unchecked((int)increase);
+        TargetStateEffects against = default;
+        AllyContact contact = default;
+        int frenzy = 0;
         if (supported is not null && beast is not null)
+        {
             addedFire = ImmolateAddedFire(player, beast.Own, t, now).Add(addedFire);
+            against = MinionContactEffects(player, beast, supported, profile, targetId, t, now, projectileContact);
+            frenzy = BeastChargeCount(player, id, m, now, ChargeType.Frenzy);
+            if (profile is { CheckContact: true })
+            {
+                contact = MinionDamageAtContact(player, beast, supported, profile, t, now, frenzy);
+                if (contact.ColdAsFire != 0) against = against with { ColdAsExtraFirePct = contact.ColdAsFire };
+            }
+        }
         DamagePacket offense = supported is not null
-            ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(m, a, t, now, addedFire, allyIncrease);
+            ? MinionHitAgainst(supported, profile, t, now, addedFire, against: against, contact: contact)
+            : FriendlyHitAgainst(m, a, t, now, addedFire, allyIncrease);
+        if (contact.ChaosMore != 0)
+            offense = offense.Select((type, range) => type == DamageType.Chaos ? range.Scale(DamageFactor(contact.ChaosMore)) : range);
         if (t.Rarity == MonsterRarity.Unique && m.Variety?.Id == "Metadata/Monsters/Masters/Einhar")
         {
             int increased = MapModsOf(player)?.Get(Stat.MapEinharDamageVsUniqueMonstersPlusPctFinal) ?? 0;
@@ -271,28 +286,32 @@ public static partial class Game
                 && !a.Spell && !a.Secondary && MinionMelee(player, supported);
             recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(beast, supported.Effect, now) : 0;
             if (controlledBlaze) ailmentFactor *= ControlledBlazeDamageFactor(beast.Own, recentIgnites);
-            ailmentFactor *= 1 + .04 * BeastChargeCount(player, id, m, now, ChargeType.Frenzy);
+            ailmentFactor *= 1 + .04 * frenzy;
             int powerCharges = BeastChargeCount(player, id, m, now, ChargeType.Power);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: MonsterOnLowLife(t), fullLife: MonsterOnFullLife(m), lifetap: false,
                 poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: BeastChargeCount(player, id, m, now, ChargeType.Endurance));
-            critical = CanCritTarget(t, effects.Stats, now) && GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
-                additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now)
-                    + GolemStat(beast.Utility, Stat.CriticalStrikeChancePlusPct),
-                additionalChance: BrittleCriticalChance(t, now),
-                additionalBaseChance: HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now));
+            int roll = supported.RepeatCriticalRoll ?? random.Next(10_000);
+            critical = CanCritTarget(t, effects.Stats, now) && !GolemCannotCrit(supported, m.Mods)
+                && (effects[Stat.AlwaysCrit] != 0 || AlwaysCritShockedTarget(t, effects.Stats, supported.Stats, now)
+                    || roll < GolemCriticalChanceCore(supported, m.Mods,
+                        ActorScale.Saturate(against.CritChanceIncreased + MinionPowerChargeCritIncrease * powerCharges
+                            + IcicleMineCriticalChance(t, now) + GolemStat(beast.Utility, Stat.CriticalStrikeChancePlusPct)),
+                        ActorScale.Saturate(against.BaseCritPermyriad + HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now)),
+                        against.CritChanceMoreFactor) + BrittleCriticalChance(t, now));
             double crit = 1;
             if (critical && !t.Effects.NoExtraCriticalDamage)
             {
                 double criticalBonus = .3
-                    + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
+                    + ((double)against.CritMultiplierPlus + effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
                         + GolemStat(beast.Utility, Stat.BaseCriticalStrikeMultiplierPlus)
                         + HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, now)) / 100d;
                 if (criticalBonus > 0)
                     criticalBonus *= 1 - Math.Clamp(t.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
                 crit = 1 + criticalBonus;
             }
+            if (profile is { CheckContact: true }) conditional *= contact.HitMore;
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
         if (m.BlightTowerDamageMore is double towerMore)
@@ -305,7 +324,7 @@ public static partial class Game
         {
             int extraDouble = ActorScale.Saturate((long)HighImpactDoubleDamage(t, now) + supported.RepeatDoubleDamageChance
                 + MinionDoubleDamageChanceLocked(player, beast, MonsterOnFullLife(m), now)
-                + (t.Bleeds.IgnitedAt(now) ? effects[Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies] : 0));
+                + against.DoubleDamageChance);
             rolled = GolemRollHit(offense, effects, a.Spell, random, MonsterOnFullLife(m), false, extraDouble,
                 skill: supported.Stats, critical: critical, area: supported.Radius > 0 || profile is { AreaSkill: true },
                 elementalSkill: profile is { ElementalSkill: true });
@@ -332,7 +351,7 @@ public static partial class Game
         if (beast is not null && supported is not null)
         {
             (damage, _, mitigated, takenRules) = ResolveMinionDamage(beast, supported, profile, beast.Own, beast.Player,
-                t, now, rolled, critical, markedByBeast, default, ensnaredTaken, random);
+                t, now, rolled, critical, markedByBeast, against, ensnaredTaken, random);
         }
         else
         {
@@ -460,7 +479,7 @@ public static partial class Game
                 if (!coldOnly)
                 {
                     MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
-                        controlledBlaze, recentIgnites, ailmentHit);
+                        controlledBlaze, recentIgnites, ailmentHit, against, profile is { CheckContact: true } ? contact : null);
                     ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
                 }
                 if (damage > 0)

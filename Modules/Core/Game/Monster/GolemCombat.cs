@@ -1505,16 +1505,7 @@ public static partial class Game
         AllyContact contact = default;
         if (profile is { CheckContact: true })
         {
-            var context = profile.TargetContext;
-            int Get(uint key) => key switch
-            {
-                Stat.MainHandWeaponType => WeaponTypeStats.Of(g.Weapon?.ItemClass),
-                Stat.CurrentFrenzyCharges => g.CombatCharges?.Held(ChargeType.Frenzy) ?? 0,
-                _ => ActorScale.Saturate((long)effects[key] + GolemStat(a.Stats, key)),
-            };
-            bool claw = context.Attack && WeaponIdentity.CountsAs(g.Weapon?.ItemClass, weaponLocal, "Claw");
-            contact = AllyContactDamage(player, g.Monster, target, now, effects.Stats, weaponLocal, Get,
-                context.Attack, context.Melee, claw, context.EffectId);
+            contact = MinionDamageAtContact(player, g, a, profile, target, now, g.CombatCharges?.Held(ChargeType.Frenzy) ?? 0);
             factor *= contact.HitMore;
             if (contact.ColdAsFire != 0) against = against with { ColdAsExtraFirePct = contact.ColdAsFire };
         }
@@ -1933,6 +1924,23 @@ public static partial class Game
             || Has(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies) || Has(Stat.CriticalStrikeMultiplierPlusVsBurningEnemies)
             || Has(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife)
             || Has(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife);
+    }
+
+    static AllyContact MinionDamageAtContact(Player player, GolemState.Golem g, GolemState.Ability a,
+        MinionHitProfile profile, SpawnedMonster target, double now, int frenzy)
+    {
+        var effects = g.Monster.Mods.Effects;
+        var weaponLocal = profile.TargetContext.Attack ? g.Weapon?.LocalSources : null;
+        var context = profile.TargetContext;
+        int Get(uint key) => key switch
+        {
+            Stat.MainHandWeaponType => WeaponTypeStats.Of(g.Weapon?.ItemClass),
+            Stat.CurrentFrenzyCharges => frenzy,
+            _ => ActorScale.Saturate((long)effects[key] + GolemStat(a.Stats, key)),
+        };
+        bool claw = context.Attack && WeaponIdentity.CountsAs(g.Weapon?.ItemClass, weaponLocal, "Claw");
+        return AllyContactDamage(player, g.Monster, target, now, effects.Stats, weaponLocal, Get,
+            context.Attack, context.Melee, claw, context.EffectId);
     }
 
     // Evaluate the attacker's own stats against the target before the hit changes its life or ailments.
