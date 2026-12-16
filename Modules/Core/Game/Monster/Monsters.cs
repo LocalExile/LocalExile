@@ -1245,6 +1245,8 @@ public static partial class Game
             visualScale *= 0.95f + (int)((id * 2654435761u) % 11u) * 0.01f;
         if (visualScale != 1) monster = monster with { Scale = visualScale };
         if (shape is not null) monster = shape(monster);
+        // A restored Reef instance can still carry the original dormant state.
+        monster = BrineKing.ReefSpawn(variety, monster);
         // A monster type needs a level: 0x20 registers "<Id>@<level>" (once per connection), the 0x2bb type is its hash.
         if (QuestKillCommitOutput is { } output)
             output.Add(new([], "quest phase monster type", Kind: PlayerMinions.OutputKind.MonsterType,

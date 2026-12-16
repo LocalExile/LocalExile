@@ -76,6 +76,13 @@ public static class BrineKing
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
     }
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
+
+    // BrineKingMap starts untargetable. Only Act 6 runs the emergence that would enable targeting.
+    internal static MonsterObject ReefSpawn(MonsterCatalog.Variety variety, MonsterObject monster) =>
+        variety.Id == "Metadata/Monsters/BrineKing/BrineKingMap" && monster.StateMachine is { } states
+            ? monster with { StateMachine = states.Set("rock_mode", 1) }
+            : monster;
+
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
     public static StateMachineData? StartStates(MonsterCatalog.Variety variety) =>
         IsBoss(variety) ? variety.StateMachine?.Set("rock_mode", 0).Set("tide_rush", 0) : null;
