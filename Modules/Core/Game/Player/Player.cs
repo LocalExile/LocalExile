@@ -1980,7 +1980,8 @@ public static partial class Game
                             * PanelStats.LifeRegenerationMultiplier(get) * lifeRegenFactor;
                     double itemLifeRegen = ItemLifeRate(itemAuras.LifePerMinutePct, RecoveryStat) * seconds;
                     double manaRecovery = manaRate * seconds;
-                    bool manaDependsOnMoving = RecoveryStat(Stat.ManaRegenerationRatePlusPctWhileMoving) != 0;
+                    bool manaDependsOnMoving = RecoveryStat(Stat.ManaRegenerationRatePlusPctWhileMoving) != 0
+                        || RecoveryStat(Stat.ManaRegenerationRatePlusPctWhileStationary) != 0;
                     double extraManaMoving = manaDependsOnMoving
                         ? player.Walk.MovingSeconds(recoveryFrom, now) - (recoverySampleMoving ? seconds : 0) : 0;
                     double ManaPerSecond(bool moving)
@@ -2876,7 +2877,8 @@ public static partial class Game
     // derive them from the raw stats (re/recovery-timing.md), so the panel and that prediction follow the walk.
     static readonly uint[] WhileMovingInputs = [Stat.EvasionRatingPlusPctWhileMoving, Stat.ArmourPlusPctWhileStationary,
         Stat.LifeRegenerationPerMinuteWhileMoving, Stat.LifeRegenerationRatePerMinutePctWhileMoving,
-        Stat.LifeRegenerationRatePerMinutePctWhileStationary, Stat.ManaRegenerationRatePlusPctWhileMoving];
+        Stat.LifeRegenerationRatePerMinutePctWhileStationary, Stat.ManaRegenerationRatePlusPctWhileMoving,
+        Stat.ManaRegenerationRatePlusPctWhileStationary];
     static readonly uint[] WhileMovingFinals = [Stat.PhysicalDamageReductionRating, Stat.PhysicalDamageReductionRatingPlusPct,
         Stat.EvasionRating, Stat.LifeRecoveryPerMinute,
         Stat.TotalLifeRecoveryPerMinuteFromRegeneration, Stat.ManaRecoveryPerMinute, Stat.TotalManaRecoveryPerMinuteFromRegeneration,
