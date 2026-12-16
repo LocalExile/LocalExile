@@ -213,7 +213,10 @@ public static partial class Game
                     Func<uint, int> get = stats.GetValueOrDefault;
                     if (k == PlayerElementalAilments.Kind.Ignite)
                         get = DamagingAilmentDefencesAt(fire.Conn, now, get);
+                    long shocks = fire.Conn.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
                     fire.Conn.ElementalAilments.ApplyFixed(k, mag, seconds, now, get, AreaRng(fire.Conn));
+                    if (fire.Conn.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) > shocks)
+                        ReflectShockLocked(fire.Conn, now, get);
                 }
                 return;
             }

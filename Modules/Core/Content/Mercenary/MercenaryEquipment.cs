@@ -73,6 +73,7 @@ public static class MercenaryEquipment
     {
         internal Presence Watched { get; init; }
         internal Presence Applied { get; init; }
+        internal (int Endurance, int Frenzy, int Power)? ChargeSnapshot { get; init; }
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
@@ -562,6 +563,22 @@ public static class MercenaryEquipment
         return new([], [], new MonsterModEffects(stats));
     }
 
+    static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats)
+    {
+        if (stats.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0) return;
+        stats[Stat.CurrentlyHasOnslaught] = 1;
+        double effect = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.OnslaughtEffectPlusPct) / 100.0);
+        int bonus = UtilityFlasks.Scale(20, effect);
+        if (bonus != 0)
+        {
+            stats[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + bonus);
+            stats[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + bonus);
+            stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + bonus);
+        }
+        if (stats.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught) is var avoidChill and not 0)
+            stats[Stat.BaseAvoidChillPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseAvoidChillPct) + avoidChill);
+    }
+
     /// <summary>The map's stats on a Mercenary in a map. Faith in Arms, Trarthan Vapours and the Aura Effect / Cooldown
     /// Recovery small nodes ("Mercenaries found in your Maps") apply to encounter/wild Mercenaries and temporary Mercenaries
     /// hired in that map (<paramref name="foundInMap"/>), not permanent Luminary followers brought from the roster. Contract
@@ -579,11 +596,7 @@ public static class MercenaryEquipment
             Add(Stat.BaseCooldownSpeedPlusPct, area.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct));
             // shortcut: Onslaught is applied as its BuffDefinitions row 215 stats (no buff icon on the Mercenary).
             if (area.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0)
-            {
-                Add(Stat.AttackSpeedPlusPct, 20);
-                Add(Stat.BaseCastSpeedPlusPct, 20);
-                Add(Stat.BaseMovementVelocityPlusPct, 20);
-            }
+                ApplyMercenaryOnslaught(stats);
         }
         if (allied)
         {
@@ -678,7 +691,14 @@ public static class MercenaryEquipment
     internal static ComputedStats ComputeEquipped(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
-        bool esRecharging, Presence nearby)
+        bool esRecharging, Presence nearby) =>
+        ComputeActive(player, kind, build, mercLevel, areaLevel, items, isPermanent, skills, receivedAuras,
+            esRecharging, nearby, default);
+
+    internal static ComputedStats ComputeActive(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
+        byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
+        bool esRecharging, Presence nearby, (int Endurance, int Frenzy, int Power) charges)
     {
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
@@ -862,6 +882,74 @@ public static class MercenaryEquipment
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
+        int Maximum(ChargeType type) => MonsterChargeLimit(stats, type);
+        int Held(ChargeType type) => Math.Min(Maximum(type), type switch
+        {
+            ChargeType.Endurance => charges.Endurance,
+            ChargeType.Frenzy => charges.Frenzy,
+            ChargeType.Power => charges.Power,
+            _ => 0,
+        });
+        bool CountsAsMax(ChargeType type) => ChargeScaling.CountsAsMaximum(type, key => stats.GetValueOrDefault(key));
+        int Effective(ChargeType type) => MonsterEffectiveCharges(stats, charges, type);
+        static uint MapMercenaryChargeTarget(uint stat) => stat switch
+        {
+            Stat.AdditionalBlockPct => Stat.MonsterBaseBlockPct,
+            Stat.AdditionalSpellBlockPct => Stat.BaseSpellBlockPct,
+            _ => stat,
+        };
+        bool watchCharges = ApplyMaximumChargeGear(stats, stats, Held, Maximum, guardian: false,
+            countsAsMaximum: CountsAsMax, mapTarget: MapMercenaryChargeTarget);
+        if (ChargeEffects.HasAny(stats, ChargeScaling.RuleStats))
+        {
+            watchCharges = true;
+            // EvaluateCompanionOffence checks no-frenzy damage at attack time and Luminary.CompanionHitResistance
+            // checks no-endurance max resistance at hit time; expanding either here would double-count in combat.
+            int Source(uint key) => key is Stat.DamageWhileNoFrenzyChargesPlusPct
+                or Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges ? 0 : stats.GetValueOrDefault(key);
+            foreach (var (key, bonus) in ChargeEffects.Expand(Source, Held, static _ => false,
+                ChargeScaling.Rules, maximum: Maximum, includePhysicalReduction: false, countsAsMax: CountsAsMax))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
+        }
+        if (HasItemChargeEffects(stats))
+        {
+            watchCharges = true;
+            foreach (var (key, bonus) in ItemChargeDefences.Expand(key => stats.GetValueOrDefault(key), Effective, static _ => false))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
+            foreach (var (key, bonus) in ItemChargeDamage.Expand(key => stats.GetValueOrDefault(key), Effective, static _ => false))
+            {
+                uint target = MapMercenaryChargeTarget(key);
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
+            }
+        }
+        if (stats.GetValueOrDefault(Stat.GainOnslaughtWhileAtMaximumEnduranceCharges) != 0)
+        {
+            watchCharges = true;
+            if (StandardChargesAtMaximum(Held(ChargeType.Endurance), Maximum(ChargeType.Endurance),
+                    converted: false, CountsAsMax(ChargeType.Endurance)))
+                ApplyMercenaryOnslaught(stats);
+        }
+        // Ralakesh's Impatience ("count as having maximum charges"): grant inherent monster charge stats here so
+        // the Defence panel matches combat; SyncMonsterChargeStatsLocked skips counted-max types to avoid double-counting.
+        if (CountsAsMax(ChargeType.Endurance) && Maximum(ChargeType.Endurance) is > 0 and var countedEndurance)
+        {
+            stats[Stat.BaseResistAllElementsPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseResistAllElementsPct) + 15L * countedEndurance);
+            stats[Stat.BaseAdditionalPhysicalDamageReductionPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseAdditionalPhysicalDamageReductionPct) + 15L * countedEndurance);
+        }
+        if (CountsAsMax(ChargeType.Frenzy) && Maximum(ChargeType.Frenzy) is > 0 and var countedFrenzy)
+        {
+            stats[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 15L * countedFrenzy);
+            stats[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + 15L * countedFrenzy);
+            stats[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + 5L * countedFrenzy);
+        }
+        if (CountsAsMax(ChargeType.Power) && Maximum(ChargeType.Power) is > 0 and var countedPower)
+            stats[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct) + 200L * countedPower);
         ApplyEquippedAttributes(stats, mercLevel, conditions);
 
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
@@ -996,7 +1084,9 @@ public static class MercenaryEquipment
             * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0)));
 
         int allEle = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct);
-        int maxAll = stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct); // chaos too (Resistance shrine)
+        int maxAll = stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct)
+            + (Effective(ChargeType.Endurance) == 0
+                ? stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges) : 0); // chaos too (Resistance shrine)
         int maxAllEle = maxAll + stats.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct);
         int baseFireRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Fire).Value;
         int baseColdRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Cold).Value;
@@ -1130,6 +1220,7 @@ public static class MercenaryEquipment
         {
             Watched = watched,
             Applied = nearby & watched,
+            ChargeSnapshot = watchCharges ? charges : null,
             Weapons = weapons,
             MaxWard = maxWard,
             MaxMana = maxMana,

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using GameServer.Core.World;
 
 
 /// <summary>
@@ -22,9 +23,9 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     public Charges.State State { get; } = state ?? new();
     internal Player? Owner { get; init; }
     public ChargeDegeneration Degeneration { get; } = new();
-    internal Func<DamageTakenWindow>? DegenerationDamageTime { get; init; }
+    internal Func<DamageType, DamageTakenWindow>? DegenerationDamageTime { get; init; }
     public void SettleDegeneration(double now) => Degeneration.Advance(now, this, movingSeconds ?? ((_, _) => 0),
-        Degeneration.Active && now > Degeneration.At ? DegenerationDamageTime?.Invoke() ?? default : default);
+        Degeneration.Active && now > Degeneration.At ? DegenerationDamageTime : null);
     readonly ConcurrentQueue<ChargeEvent> events = new();
     readonly ChargeGains.Timers timers = new();
     readonly Charges.Limits[] limits = [Default, Default, Default];
