@@ -114,6 +114,31 @@ public static class StrongboxLoot
         }
     }
 
+    static ItemCatalog.BaseType[] DroppableVaalGems(ItemCatalog catalog, int level) =>
+        catalog.All.Where(t => t.Supported && t.DropLevel <= level
+            && t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)
+            && t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
+            && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
+
+    static List<ItemDrops.Drop> RollAtziriVessel(Player player, int level, Random rng)
+    {
+        var catalog = ItemsFor(player);
+        var vaal = DroppableVaalGems(catalog, level);
+        var fragments = Enumerable.Range(1, 4).Select(i => catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{i}"))
+            .OfType<ItemCatalog.BaseType>().Where(t => t.Supported).ToArray();
+        var contents = new List<ItemDrops.Drop>(8);
+        for (int i = 0; i < 8; i++)
+        {
+            // shortcut: the two reward categories have no published split, replace the equal chance if measured.
+            bool gem = vaal.Length > 0 && (fragments.Length == 0 || rng.Next(2) == 0);
+            var pool = gem ? vaal : fragments;
+            if (pool.Length == 0) break;
+            var type = pool[rng.Next(pool.Length)];
+            contents.Add(new(ItemCatalog.Create(type) with { ItemLevel = (byte)(gem ? 1 : level), Corrupted = gem }, type));
+        }
+        return contents;
+    }
+
     /// <param name="corrupted">The box is corrupted (a Vaal Orb, <c>map_strongboxes_are_corrupted</c>): its non-stackable
     /// contents roll Vaal corruption outcomes (including white sockets, Vaal implicits, bricked rares with a 1/144
     /// corrupted 6-link chance on eligible 6-socket bases, corrupted maps, and corrupted/Vaal gems).</param>
@@ -121,6 +146,8 @@ public static class StrongboxLoot
     public static List<ItemDrops.Drop> Roll(Player player, Definition box, Func<string, int> boxStat, int level,
         MapMods stats, Random rng, bool corrupted = false, (int X, int Y)? at = null)
     {
+        if (box.Row == FindUnique(AtziriVessel)?.ChestRow) return RollAtziriVessel(player, level, rng);
+
         int Stat(string name) => Stats.Key(name) is uint key ? stats.Get(key) : 0;
         var catalog = ItemsFor(player);
         var drops = DropsFor(player);
