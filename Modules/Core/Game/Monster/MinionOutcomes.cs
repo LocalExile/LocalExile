@@ -76,12 +76,16 @@ public static partial class Game
     {
         RecordMinionItemKill(fighter, now, victim.CursedAtDeath);
         CurseCharges(player, victim, death: true, now, fighter);
-        if (fighter.Definition.Kind == "AnimatedGuardian")
+        // Handle equipment here so damage over time and secondary kills also use the
+        // victim's death snapshot. Skill grants stay on the skill's own hit path.
+        if (UsesMinionItemCharges(fighter) || fighter.Definition.Kind == "AnimatedGuardian")
         {
-            if (fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
-                GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
-            ApplyGuardianDeathsOathLocked(player, fighter, now);
+            var killed = new ChargeEvent.Kill(victim.Rarity, victim.FrozenAtDeath ?? victim.Ailments.FrozenAtDeath(now),
+                victim.Poisons.StacksAtDeath(now));
+            ApplyMinionItemCharges(player, fighter, killed, MinionWeaponProfile(player, fighter), now, AreaRng(player));
         }
+        if (fighter.Definition.Kind == "AnimatedGuardian")
+            ApplyGuardianDeathsOathLocked(player, fighter, now);
         if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
             && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
             && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")
