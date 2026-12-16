@@ -120,9 +120,13 @@ public static class MonsterKitHooks
     sealed record KitHooks(ImmutableArray<KitCustomizer> Customizers,
         ImmutableDictionary<(string VarietyId, int Effect), ImmutableArray<AttackOverride>> Overrides);
     static KitHooks kitHooks = new([], EmptyAttackOverrides);
-    static ImmutableArray<MonsterPartDamagedObserver> partDamagedObservers = [];
-    static ImmutableArray<MonsterPartStaggeredObserver> partStaggeredObservers = [];
-    static ImmutableArray<MonsterPartBrokenObserver> partBrokenObservers = [];
+    sealed record PartObservers(
+        ImmutableArray<MonsterPartDamagedObserver> Damaged,
+        ImmutableArray<MonsterPartStaggeredObserver> Staggered,
+        ImmutableArray<MonsterPartBrokenObserver> Broken);
+
+    static PartObservers partObservers = new([], [], []);
+    static PartObservers Parts => Volatile.Read(ref partObservers);
     static int effectFilterVersion;
     static int comboProviderVersion;
 
@@ -142,9 +146,9 @@ public static class MonsterKitHooks
         var map = Volatile.Read(ref kitHooks).Overrides;
         return !map.IsEmpty && map.ContainsKey((varietyId, effect));
     }
-    public static bool HasPartDamagedObservers => !partDamagedObservers.IsEmpty;
-    public static bool HasPartStaggeredObservers => !partStaggeredObservers.IsEmpty;
-    public static bool HasPartBrokenObservers => !partBrokenObservers.IsEmpty;
+    public static bool HasPartDamagedObservers => !Parts.Damaged.IsEmpty;
+    public static bool HasPartStaggeredObservers => !Parts.Staggered.IsEmpty;
+    public static bool HasPartBrokenObservers => !Parts.Broken.IsEmpty;
 
     /// <summary>Monotonic version incremented whenever effect filters change (for cache-key invalidation).</summary>
     public static int EffectFilterVersion => Volatile.Read(ref effectFilterVersion);
@@ -279,22 +283,37 @@ public static class MonsterKitHooks
     public static IDisposable AddPartDamagedObserver(MonsterPartDamagedObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
-        lock (Gate) partDamagedObservers = partDamagedObservers.Add(observer);
-        return new Token(() => { lock (Gate) partDamagedObservers = partDamagedObservers.Remove(observer); });
+        // A token owns one registration, even if the same delegate registers again after Clear.
+        MonsterPartDamagedObserver entry = (p, id, m, hit, now) => observer(p, id, m, hit, now);
+        lock (Gate) Volatile.Write(ref partObservers, partObservers with { Damaged = partObservers.Damaged.Add(entry) });
+        return new Token(() =>
+        {
+            lock (Gate) Volatile.Write(ref partObservers, partObservers with { Damaged = partObservers.Damaged.Remove(entry) });
+        });
     }
 
     public static IDisposable AddPartStaggeredObserver(MonsterPartStaggeredObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
-        lock (Gate) partStaggeredObservers = partStaggeredObservers.Add(observer);
-        return new Token(() => { lock (Gate) partStaggeredObservers = partStaggeredObservers.Remove(observer); });
+        // A token owns one registration, even if the same delegate registers again after Clear.
+        MonsterPartStaggeredObserver entry = (p, id, m, hit, now) => observer(p, id, m, hit, now);
+        lock (Gate) Volatile.Write(ref partObservers, partObservers with { Staggered = partObservers.Staggered.Add(entry) });
+        return new Token(() =>
+        {
+            lock (Gate) Volatile.Write(ref partObservers, partObservers with { Staggered = partObservers.Staggered.Remove(entry) });
+        });
     }
 
     public static IDisposable AddPartBrokenObserver(MonsterPartBrokenObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
-        lock (Gate) partBrokenObservers = partBrokenObservers.Add(observer);
-        return new Token(() => { lock (Gate) partBrokenObservers = partBrokenObservers.Remove(observer); });
+        // A token owns one registration, even if the same delegate registers again after Clear.
+        MonsterPartBrokenObserver entry = (p, id, m, hit, now) => observer(p, id, m, hit, now);
+        lock (Gate) Volatile.Write(ref partObservers, partObservers with { Broken = partObservers.Broken.Add(entry) });
+        return new Token(() =>
+        {
+            lock (Gate) Volatile.Write(ref partObservers, partObservers with { Broken = partObservers.Broken.Remove(entry) });
+        });
     }
 
     /// <summary>The first registered provider's kit for a restored own kit, or <c>null</c> when none answers.</summary>
@@ -710,33 +729,33 @@ public static class MonsterKitHooks
     /// <summary>Notifies registered part-damaged observers; isolates per-observer exceptions.</summary>
     public static void NotifyPartDamaged(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
     {
-        var list = partDamagedObservers;
+        var list = Parts.Damaged;
         for (int i = 0; i < list.Length; i++)
         {
             try { list[i](player, monsterId, monster, hit, now); }
-            catch (Exception ex) { Console.WriteLine($"[gateway] MonsterPartDamagedObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
+            catch (Exception ex) { if (ServerTrace.Combat) Console.WriteLine($"[gateway] MonsterPartDamagedObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
         }
     }
 
     /// <summary>Notifies registered part-staggered observers; isolates per-observer exceptions.</summary>
     public static void NotifyPartStaggered(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
     {
-        var list = partStaggeredObservers;
+        var list = Parts.Staggered;
         for (int i = 0; i < list.Length; i++)
         {
             try { list[i](player, monsterId, monster, hit, now); }
-            catch (Exception ex) { Console.WriteLine($"[gateway] MonsterPartStaggeredObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
+            catch (Exception ex) { if (ServerTrace.Combat) Console.WriteLine($"[gateway] MonsterPartStaggeredObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
         }
     }
 
     /// <summary>Notifies registered part-broken observers; isolates per-observer exceptions.</summary>
     public static void NotifyPartBroken(Player player, uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, double now)
     {
-        var list = partBrokenObservers;
+        var list = Parts.Broken;
         for (int i = 0; i < list.Length; i++)
         {
             try { list[i](player, monsterId, monster, hit, now); }
-            catch (Exception ex) { Console.WriteLine($"[gateway] MonsterPartBrokenObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
+            catch (Exception ex) { if (ServerTrace.Combat) Console.WriteLine($"[gateway] MonsterPartBrokenObserver failed for 0x{monsterId:x}/{hit.PartId}: {ex.Message}"); }
         }
     }
 
@@ -754,9 +773,7 @@ public static class MonsterKitHooks
             ownedKitProviders = [];
             LoggedHookFailures.Clear();
             Volatile.Write(ref kitHooks, new([], EmptyAttackOverrides));
-            partDamagedObservers = [];
-            partStaggeredObservers = [];
-            partBrokenObservers = [];
+            Volatile.Write(ref partObservers, new([], [], []));
             Interlocked.Increment(ref effectFilterVersion);
             Interlocked.Increment(ref comboProviderVersion);
         }

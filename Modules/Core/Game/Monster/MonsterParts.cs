@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -7,10 +8,10 @@ public static partial class Game
     sealed class AreaSeveredProps
     {
         public readonly Lock Gate = new();
-        public readonly Dictionary<uint, double> Props = [];
-        public readonly Queue<uint> Order = [];
+        public readonly OrderedDictionary<uint, AreaTimer?> Props = [];
     }
 
+    static volatile bool retiringPartProps;
     static readonly RuleTable<GameArea, AreaSeveredProps> SeveredPartProps = new();
 
     /// <summary>Attaches a multi-part hitbox/break state to <paramref name="monster"/>.</summary>
@@ -32,15 +33,17 @@ public static partial class Game
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(monster);
-        if (monster.Parts is not { } parts || damage <= 0) return null;
+        if (retiringPartProps || monster.Dead || monster.Life == 0 || monster.Parts is not { } parts || damage <= 0) return null;
         if (!parts.TryApplyDamage(partId, damage, out var hit)) return null;
 
+        var area = player.Area;
+        var instance = player.Instance;
         double now = AreaTime(player);
         ApplyPartBreakStats(monster, hit);
         NotifyPartHooks(player, monsterId, monster, hit, now);
 
         if (hit.JustBroke)
-            await ApplyPartBreakVisualsAsync(player, monsterId, monster, hit, monster.Walk.Position(now));
+            await ApplyPartBreakVisualsAsync(player, area, instance, monsterId, monster, hit, monster.Walk.Position(now));
 
         return hit;
     }
@@ -56,6 +59,8 @@ public static partial class Game
         ArgumentNullException.ThrowIfNull(player);
         if (string.IsNullOrWhiteSpace(aoPath))
             throw new ArgumentException("Severed prop .ao path must be non-empty.", nameof(aoPath));
+        if (aoPath.Length > MonsterPartDefinition.MaxPropPathLength)
+            throw new ArgumentOutOfRangeException(nameof(aoPath), "Prop path exceeds the create packet limit.");
         if (!float.IsFinite(scale) || scale <= 0f || scale > 100f)
             throw new ArgumentOutOfRangeException(nameof(scale), scale, "Scale must be finite and in (0, 100].");
         if (!float.IsFinite(rotation))
@@ -64,7 +69,8 @@ public static partial class Game
             throw new ArgumentOutOfRangeException(nameof(lifetimeSeconds), lifetimeSeconds, "Lifetime must be finite and in (0, 86400].");
 
         var area = player.Area;
-        if (player.Closed || player.LeavingArea) return 0;
+        var instance = player.Instance;
+        if (retiringPartProps || player.Closed || player.LeavingArea) return 0;
 
         uint id = player.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, aoPath)
@@ -74,93 +80,90 @@ public static partial class Game
             Flags0 = EffectObject.FixedRotation,
         };
         byte[] blob = obj.Blob();
-        double expiresAt = lifetimeSeconds is double s ? AreaTime(player) + s : double.PositiveInfinity;
-
-        bool created = await SendWorldCreate(player, id,
-            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-            log ?? $"0x02bb severed part prop 0x{id:x} ({aoPath})",
-            still: () => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area),
-            wake: true, awaitBirth: false);
+        var table = SeveredPartProps.GetOrCreateValue(area);
+        bool created;
+        try
+        {
+            created = await SendWorldCreate(player, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+                log ?? $"0x02bb severed part prop 0x{id:x} ({aoPath})",
+                still: () => !retiringPartProps && IsLiveAreaViewer(player, area, instance),
+                wake: true, awaitBirth: false);
+        }
+        catch
+        {
+            // A write can fail after its replay record has already been published.
+            RetireSharedPartObject(area, id);
+            throw;
+        }
         if (!created) return 0;
 
-        List<uint>? evicted = null;
-        var table = SeveredPartProps.GetOrCreateValue(area);
+        uint retire = 0;
+        AreaTimer? cancelled = null;
         lock (table.Gate)
         {
-            table.Props[id] = expiresAt;
-            table.Order.Enqueue(id);
-            while (table.Props.Count > MaxSeveredPropsPerArea && table.Order.Count > 0)
+            // Unload either sees this registration or we retire the late create ourselves.
+            if (retiringPartProps) retire = id;
+            else
             {
-                uint oldest = table.Order.Dequeue();
-                if (table.Props.Remove(oldest))
-                    (evicted ??= []).Add(oldest);
-            }
-        }
-        if (evicted is not null)
-        {
-            for (int i = 0; i < evicted.Count; i++)
-            {
-                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) break;
-                await SendWorldRemoval(player, evicted[i], null);
-            }
-        }
-
-        if (lifetimeSeconds is double delay)
-        {
-            _ = AreaFrames.Start(async () =>
-            {
-                try
+                if (table.Props.Count == MaxSeveredPropsPerArea)
                 {
-                    await AreaDelay(player, delay);
-                    if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area))
-                        return;
-                    bool shouldRemove;
-                    lock (table.Gate) shouldRemove = table.Props.Remove(id);
-                    if (shouldRemove)
-                        await SendWorldRemoval(player, id, null);
+                    (retire, cancelled) = table.Props.GetAt(0);
+                    table.Props.RemoveAt(0);
                 }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
-            });
+                table.Props.Add(id, lifetimeSeconds is double seconds
+                    ? SchedulePartExpiry(area, table, id, seconds) : null);
+            }
         }
-        return id;
+        cancelled?.Cancel();
+        if (retire != 0) await RemoveAreaObjectAsync(player, area, instance, retire, null);
+        return retire == id ? 0 : id;
     }
+
+    // Area time pauses with the simulation. No player or connection survives in the timer.
+    static AreaTimer SchedulePartExpiry(GameArea area, AreaSeveredProps table, uint id, double seconds) =>
+        area.Timers.After(area.Frame, AreaDelayFrames(seconds), _ =>
+        {
+            lock (table.Gate)
+            {
+                if (!table.Props.Remove(id)) return;
+            }
+            RetireSharedPartObject(area, id);
+        }, source: CombatLifetime);
 
     /// <summary>Removes a previously spawned severed-part world prop from the area.</summary>
     public static async Task<bool> RemoveSeveredPartPropAsync(Player player, uint propObjectId)
     {
         ArgumentNullException.ThrowIfNull(player);
-        if (propObjectId == 0) return false;
         var area = player.Area;
-        bool tracked = false;
-        if (SeveredPartProps.TryGetValue(area, out var table))
+        var instance = player.Instance;
+        if (propObjectId == 0 || !SeveredPartProps.TryGetValue(area, out var table)) return false;
+        AreaTimer? timer;
+        lock (table.Gate)
         {
-            lock (table.Gate) tracked = table.Props.Remove(propObjectId);
+            if (!table.Props.Remove(propObjectId, out timer)) return false;
         }
-        if (!tracked) return false;
-        if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
-            await SendWorldRemoval(player, propObjectId, null);
+        timer?.Cancel();
+        await RemoveAreaObjectAsync(player, area, instance, propObjectId, null);
         return true;
     }
 
-    /// <summary>Removes all tracked severed-part world props on Game module unload.</summary>
     internal static void RemoveSeveredPartPropsOnUnload()
     {
+        retiringPartProps = true;
         foreach (var (area, table) in SeveredPartProps)
         {
-            void Remove(GameArea world)
+            KeyValuePair<uint, AreaTimer?>[] entries;
+            lock (table.Gate)
             {
-                uint[] ids;
-                lock (table.Gate)
-                {
-                    ids = [.. table.Props.Keys];
-                    table.Props.Clear();
-                    table.Order.Clear();
-                }
-                for (int i = 0; i < ids.Length; i++)
-                    world.Delta.RemoveSharedObject(ids[i], InstanceProtocol.RemoveObject(ids[i]));
+                entries = [.. table.Props];
+                table.Props.Clear();
             }
-            if (area.Driven && !area.Owned) area.Defer(Remove);
-            else Remove(area);
+            foreach (var (id, timer) in entries)
+            {
+                timer?.Cancel();
+                RetireSharedPartObject(area, id);
+            }
         }
     }
 
@@ -170,6 +173,8 @@ public static partial class Game
         var hits = parts.ApplyDirectionalDamage(damage, monsterPos, attackerPos, monster.FacingRadians);
         if (hits.Count == 0) return;
 
+        var area = player.Area;
+        var instance = player.Instance;
         uint monsterId = monster.ObjectId;
         List<MonsterPartHitResult>? brokenVisuals = null;
         for (int i = 0; i < hits.Count; i++)
@@ -190,22 +195,49 @@ public static partial class Game
 
         if (brokenVisuals is not null)
         {
-            var area = player.Area;
-            var pos = monsterPos;
             _ = AreaFrames.Start(async () =>
             {
-                try
+                for (int i = 0; i < brokenVisuals.Count; i++)
                 {
-                    for (int i = 0; i < brokenVisuals.Count; i++)
+                    if (retiringPartProps || !CurrentGameRules) return;
+                    try
                     {
-                        if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area))
-                            return;
-                        await ApplyPartBreakVisualsAsync(player, monsterId, monster, brokenVisuals[i], pos);
+                        await ApplyPartBreakVisualsAsync(player, area, instance, monsterId, monster, brokenVisuals[i], monsterPos);
                     }
+                    catch (Exception ex) { TracePartFailure(ex); }
                 }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
         }
+    }
+
+    static async Task RemoveAreaObjectAsync(Player preferred, GameArea area, InstanceState? instance, uint objectId, string? log)
+    {
+        if (ResolveLiveAreaViewer(preferred, area, instance) is { } viewer)
+        {
+            try
+            {
+                if (await TrySendWorldRemoval(viewer, objectId, log, still: () => IsLiveAreaViewer(viewer, area, instance)))
+                    return;
+            }
+            catch (Exception ex) { TracePartFailure(ex); }
+        }
+        RetireSharedPartObject(area, objectId);
+    }
+
+    static void RetireSharedPartObject(GameArea area, uint id)
+    {
+        void Remove(GameArea world)
+        {
+            try { world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id)); }
+            catch (Exception ex) { TracePartFailure(ex); }
+        }
+        if (area.Driven && !area.Owned) area.Defer(Remove);
+        else Remove(area);
+    }
+
+    static void TracePartFailure(Exception ex)
+    {
+        if (ServerTrace.Combat) Console.WriteLine($"[gateway] monster part visual failed: {ex.Message}");
     }
 
     static void ApplyPartBreakStats(SpawnedMonster monster, MonsterPartHitResult hit)
@@ -216,7 +248,7 @@ public static partial class Game
         for (int i = 0; i < breakStats.Count; i++)
         {
             var (statKey, value) = breakStats[i];
-            dict[statKey] = dict.GetValueOrDefault(statKey) + value;
+            dict[statKey] = (int)Math.Clamp((long)dict.GetValueOrDefault(statKey) + value, int.MinValue, int.MaxValue);
         }
         monster.SetTemporaryStats($"part_break:{hit.PartId}", dict);
         monster.RebuildStats();
@@ -232,27 +264,37 @@ public static partial class Game
             MonsterKitHooks.NotifyPartBroken(player, monsterId, monster, hit, now);
     }
 
-    static async Task ApplyPartBreakVisualsAsync(Player player, uint monsterId, SpawnedMonster monster,
-        MonsterPartHitResult hit, (int X, int Y) monsterPos)
+    static async Task ApplyPartBreakVisualsAsync(Player preferred, GameArea area, InstanceState? instance,
+        uint monsterId, SpawnedMonster monster, MonsterPartHitResult hit, (int X, int Y) monsterPos)
     {
-        var area = player.Area;
         if (hit.Part.AttachedVisualObjectId is uint attachedId && attachedId != 0)
         {
-            hit.Part.AttachedVisualObjectId = null;
-            if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
-                await SendWorldRemoval(player, attachedId, $"0x02bd part visual 0x{attachedId:x} removed ({hit.PartId})");
+            await RemoveAreaObjectAsync(preferred, area, instance, attachedId,
+                $"0x02bd part visual 0x{attachedId:x} removed ({hit.PartId})");
+            if (hit.Part.AttachedVisualObjectId == attachedId) hit.Part.AttachedVisualObjectId = null;
         }
-        if (hit.Part.Definition.StateMachineFlag is { Length: > 0 } flag
-            && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
+        if (!retiringPartProps && ReferenceEquals(area.Monsters.GetValueOrDefault(monsterId), monster)
+            && hit.Part.Definition.StateMachineFlag is { Length: > 0 } flag
+            && ResolveLiveAreaViewer(preferred, area, instance) is { } stateViewer)
         {
-            await SetMonsterStateAsync(player, monsterId, monster, flag, hit.Part.Definition.StateMachineBrokenValue);
+            try
+            {
+                await SetMonsterStateAsync(stateViewer, monsterId, monster, flag, hit.Part.Definition.StateMachineBrokenValue);
+            }
+            catch (Exception ex) { TracePartFailure(ex); }
         }
-        if (hit.Part.Definition.SeveredPropAoPath is { Length: > 0 } aoPath
-            && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
+        if (!retiringPartProps && hit.Part.Definition.SeveredPropAoPath is { Length: > 0 } aoPath
+            && ResolveLiveAreaViewer(preferred, area, instance) is { } propViewer)
         {
-            uint propId = await SpawnSeveredPartPropAsync(player, monsterPos, aoPath,
-                scale: hit.Part.Definition.SeveredPropScale, rotation: monster.FacingRadians);
-            if (propId != 0) hit.Part.SeveredPropObjectId = propId;
+            try
+            {
+                float rotation = monster.FacingRadians;
+                if (!float.IsFinite(rotation)) rotation = 0f;
+                uint propId = await SpawnSeveredPartPropAsync(propViewer, monsterPos, aoPath,
+                    scale: hit.Part.Definition.SeveredPropScale, rotation: rotation);
+                if (propId != 0) hit.Part.SeveredPropObjectId = propId;
+            }
+            catch (Exception ex) { TracePartFailure(ex); }
         }
     }
 }

@@ -46,7 +46,7 @@ public static class MonsterFlight
 
     /// <summary>
     /// Updates <paramref name="monster"/>'s native <c>.act</c> stance byte and builds the S→C <c>0x1b5</c> packet.
-    /// Returns <c>false</c> with <c>packet = null</c> (zero allocations) when both the monster and its origin record
+    /// Returns <c>false</c> with <c>packet = null</c> when both the monster and its origin record
     /// already hold <paramref name="stance"/>.
     /// </summary>
     public static bool TrySetStance(Player player, uint id, SpawnedMonster monster, byte stance, out byte[]? packet,
@@ -55,21 +55,25 @@ public static class MonsterFlight
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(monster);
         packet = null;
-        if (actionKey is not null) monster.CustomStanceActionKey = actionKey;
+        lock (monster.FlightGate)
+        {
+            if (monster.Dead || monster.Life == 0) return false;
+            if (actionKey is not null) monster.CustomStanceActionKey = actionKey;
 
-        var origins = player.Instance?.World.MonsterOrigins;
-        bool originMatches = origins is null || !origins.TryGetValue(id, out var existingOrigin)
-            || existingOrigin.Object.ActorStance == stance;
-        bool minionMatches = !player.MinionOrigins.TryGetValue(id, out var existingMinion)
-            || existingMinion.Object.ActorStance == stance;
-        if (monster.ActorStance == stance && originMatches && minionMatches)
-            return false;
+            var origins = player.Instance?.World.MonsterOrigins;
+            bool originMatches = origins is null || !origins.TryGetValue(id, out var existingOrigin)
+                || existingOrigin.Object.ActorStance == stance;
+            bool minionMatches = !player.MinionOrigins.TryGetValue(id, out var existingMinion)
+                || existingMinion.Object.ActorStance == stance;
+            if (monster.ActorStance == stance && originMatches && minionMatches)
+                return false;
 
-        monster.ActorStance = stance;
-        if (origins is not null && origins.TryGetValue(id, out var origin))
-            origins[id] = origin with { Object = origin.Object with { ActorStance = stance } };
-        if (player.MinionOrigins.TryGetValue(id, out var minionOrigin))
-            player.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { ActorStance = stance } };
+            monster.ActorStance = stance;
+            if (origins is not null && origins.TryGetValue(id, out var origin))
+                origins[id] = origin with { Object = origin.Object with { ActorStance = stance } };
+            if (player.MinionOrigins.TryGetValue(id, out var minionOrigin))
+                player.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { ActorStance = stance } };
+        }
 
         packet = InstanceProtocol.SetStance(id, stance, InstanceProtocol.WorldOrderKey(id), 0xa001);
         return true;
@@ -96,19 +100,23 @@ public static class MonsterFlight
             fixedHeight = BlobWriter.FixedHeight(clamped.Value);
         }
 
-        var origins = player.Instance?.World.MonsterOrigins;
-        bool originMatches = origins is null || !origins.TryGetValue(id, out var existingOrigin)
-            || existingOrigin.Object.FixedHeight == fixedHeight;
-        bool minionMatches = !player.MinionOrigins.TryGetValue(id, out var existingMinion)
-            || existingMinion.Object.FixedHeight == fixedHeight;
-        if (monster.FixedElevationZ == clamped && originMatches && minionMatches)
-            return false;
+        lock (monster.FlightGate)
+        {
+            if (monster.Dead || monster.Life == 0) return false;
+            var origins = player.Instance?.World.MonsterOrigins;
+            bool originMatches = origins is null || !origins.TryGetValue(id, out var existingOrigin)
+                || existingOrigin.Object.FixedHeight == fixedHeight;
+            bool minionMatches = !player.MinionOrigins.TryGetValue(id, out var existingMinion)
+                || existingMinion.Object.FixedHeight == fixedHeight;
+            if (monster.FixedElevationZ == clamped && originMatches && minionMatches)
+                return false;
 
-        monster.FixedElevationZ = clamped;
-        if (origins is not null && origins.TryGetValue(id, out var origin))
-            origins[id] = origin with { Object = origin.Object with { FixedHeight = fixedHeight } };
-        if (player.MinionOrigins.TryGetValue(id, out var minionOrigin))
-            player.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { FixedHeight = fixedHeight } };
+            monster.FixedElevationZ = clamped;
+            if (origins is not null && origins.TryGetValue(id, out var origin))
+                origins[id] = origin with { Object = origin.Object with { FixedHeight = fixedHeight } };
+            if (player.MinionOrigins.TryGetValue(id, out var minionOrigin))
+                player.MinionOrigins[id] = minionOrigin with { Object = minionOrigin.Object with { FixedHeight = fixedHeight } };
+        }
 
         var at = monster.Walk.Position(now);
         packet = fixedHeight is { } fh

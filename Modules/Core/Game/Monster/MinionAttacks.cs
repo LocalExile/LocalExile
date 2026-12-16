@@ -291,6 +291,8 @@ public static partial class Game
         if (!CurrentGameWork || (attack ?? m.Attack) is not { } a || m.Dead || !player.Minions.Fights(id) && !m.FightsForPlayers || !player.Area.Monsters.TryGetValue(id, out var self)
             || !ReferenceEquals(self, m) || t.Dead || t.Life == 0 || !t.Hostile
             || !player.Area.Monsters.TryGetValue(targetId, out var current) || !ReferenceEquals(current, t)) return null;
+        bool melee = !a.Spell && !a.Ranged && !a.Secondary;
+        if (melee && !projectileContact && !MonsterFlight.IsMeleeReachable(t)) return null;
         var at = m.Walk.Position(now);
         var targetAt = t.Walk.Position(now);
         if (m.AlliedCombatAnchor is { } anchor && Dist(targetAt, anchor.At) > anchor.Radius) return null;
@@ -458,8 +460,6 @@ public static partial class Game
                     || (supported?.Stats.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0);
             takenRules = new(ensnaredTaken, 0, ignorePhysical);
         }
-        bool melee = !a.Spell && !a.Ranged && !a.Secondary;
-        if (melee && !MonsterFlight.IsMeleeReachable(t)) return null;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);

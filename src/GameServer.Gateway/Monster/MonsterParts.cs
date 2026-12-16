@@ -18,6 +18,9 @@ public enum MonsterPartZone : byte
 /// </summary>
 public sealed record MonsterPartDefinition
 {
+    // A create has a u16 blob length. Reserve space for Positioned and Animated around the UTF-16 path.
+    public const int MaxPropPathLength = (ushort.MaxValue - 128) / 2;
+
     /// <summary>Unique part identifier within a monster (matched case-insensitively).</summary>
     public required string Id { get; init; }
 
@@ -59,6 +62,8 @@ public sealed record MonsterPartDefinition
     {
         if (string.IsNullOrWhiteSpace(Id))
             throw new ArgumentException("Part Id must be non-empty.", nameof(Id));
+        if (!Enum.IsDefined(Zone))
+            throw new ArgumentOutOfRangeException(nameof(Zone), Zone, "Unknown MonsterPartZone.");
         if (BreakThreshold <= 0)
             throw new ArgumentOutOfRangeException(nameof(BreakThreshold), BreakThreshold, "BreakThreshold must be > 0.");
         if (StaggerThreshold < 0)
@@ -71,6 +76,8 @@ public sealed record MonsterPartDefinition
             throw new ArgumentOutOfRangeException(nameof(SeveredPropScale), SeveredPropScale, "SeveredPropScale must be finite and in (0, 100].");
         if (SeveredPropAoPath is not null && string.IsNullOrWhiteSpace(SeveredPropAoPath))
             throw new ArgumentException("SeveredPropAoPath cannot be empty or whitespace when specified.", nameof(SeveredPropAoPath));
+        if (SeveredPropAoPath is { Length: > MaxPropPathLength })
+            throw new ArgumentOutOfRangeException(nameof(SeveredPropAoPath), "Prop path exceeds the create packet limit.");
         if (StateMachineFlag is not null && string.IsNullOrWhiteSpace(StateMachineFlag))
             throw new ArgumentException("StateMachineFlag cannot be empty or whitespace when specified.", nameof(StateMachineFlag));
     }
@@ -83,7 +90,9 @@ public sealed class MonsterPartRuntime
     {
         ArgumentNullException.ThrowIfNull(definition);
         definition.Validate();
-        Definition = definition;
+        // Never retain an arbitrary mod collection (and its load context) on a persistent monster.
+        Definition = definition.BreakStats is { } stats
+            ? definition with { BreakStats = Array.AsReadOnly(stats.ToArray()) } : definition;
     }
 
     public MonsterPartDefinition Definition { get; }
@@ -138,11 +147,12 @@ public sealed class MonsterPartState
             list.Add(runtime);
         }
         parts = [.. list];
+        All = Array.AsReadOnly(parts);
         byId = map;
     }
 
     /// <summary>All parts registered on this monster in declaration order.</summary>
-    public IReadOnlyList<MonsterPartRuntime> All => parts;
+    public IReadOnlyList<MonsterPartRuntime> All { get; }
 
     /// <summary>Looks up a part by case-insensitive id, or <c>null</c> when absent.</summary>
     public MonsterPartRuntime? Get(string partId)
@@ -184,10 +194,10 @@ public sealed class MonsterPartState
     {
         if (rawDamage <= 0 || parts.Length == 0) return [];
         float facing = float.IsFinite(monsterFacingRadians) ? monsterFacingRadians : 0f;
-        int dx = attackerPos.X - monsterPos.X;
-        int dy = attackerPos.Y - monsterPos.Y;
-        bool hasDirection = dx != 0 || dy != 0;
-        float relAngle = hasDirection ? WrapAngle(MathF.Atan2(dy, dx) - facing) : 0f;
+        double dx = (double)attackerPos.X - monsterPos.X;
+        double dy = (double)attackerPos.Y - monsterPos.Y;
+        bool hasDirection = dx != 0d || dy != 0d;
+        float relAngle = hasDirection ? WrapAngle((float)Math.Atan2(dy, dx) - facing) : 0f;
 
         List<MonsterPartHitResult>? results = null;
         lock (gate)
@@ -225,7 +235,7 @@ public sealed class MonsterPartState
         result = default;
         if (part.IsBroken || rawDamage <= 0) return false;
         double scaledRaw = rawDamage * part.Definition.DamageMultiplier;
-        if (!double.IsFinite(scaledRaw) || scaledRaw <= 0d) return false;
+        if (scaledRaw <= 0d) return false;
         int applied = scaledRaw >= int.MaxValue ? int.MaxValue : (int)Math.Round(scaledRaw);
         if (applied <= 0) return false;
 
@@ -268,6 +278,7 @@ public sealed class MonsterPartState
 
     internal static bool MatchesZone(MonsterPartZone zone, float halfAngle, bool hasDirection, float relAngle)
     {
+        if (!float.IsFinite(relAngle) || !float.IsFinite(halfAngle)) return false;
         if (zone == MonsterPartZone.Any) return true;
         if (!hasDirection) return false;
         float center = zone switch
@@ -276,15 +287,16 @@ public sealed class MonsterPartState
             MonsterPartZone.Back => MathF.PI,
             MonsterPartZone.Left => MathF.PI * 0.5f,
             MonsterPartZone.Right => -MathF.PI * 0.5f,
-            _ => 0f,
+            _ => float.NaN,
         };
+        if (!float.IsFinite(center)) return false;
         float delta = MathF.Abs(WrapAngle(relAngle - center));
-        return delta <= halfAngle + 1e-5f;
+        return float.IsFinite(delta) && delta <= halfAngle + 1e-5f;
     }
 
     internal static float WrapAngle(float radians)
     {
-        float wrapped = MathF.IEEERemainder(radians, MathF.Tau);
-        return float.IsFinite(wrapped) ? wrapped : 0f;
+        if (!float.IsFinite(radians)) return float.NaN;
+        return MathF.IEEERemainder(radians, MathF.Tau);
     }
 }
