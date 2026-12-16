@@ -53,7 +53,7 @@ public static class PlayerHitMitigation
         bool imbalancedGuard, int overwhelm)
     {
         int share = armourPercent ?? (type == DamageType.Physical || type == DamageType.Chaos && pools.ArmourAppliesToChaosDamage ? 100 : 0);
-        return AfterResistance(type, damage, physicalReduction, elementalReduction, effectiveArmour ?? pools.Armour, share, imbalancedGuard, overwhelm);
+        return AfterResistance(type, damage, Math.Max(0, physicalReduction), elementalReduction, effectiveArmour ?? pools.Armour, share, imbalancedGuard, overwhelm);
     }
 
     internal static int AfterResistance(DamageType type, int damage, int physicalReduction, int elementalReduction,
@@ -69,7 +69,7 @@ public static class PlayerHitMitigation
         if (Quantities.HasOverrides && share > 0)
             scaledArmour = (int)Math.Clamp(Quantities.Of("player_hit_armour_scaled_rating", scaledArmour, ScaledArmourInputs, [armour, share]), int.MinValue, int.MaxValue);
         int fromArmour = share > 0 ? DamageModel.ArmourReduction(scaledArmour, damage) : 0;
-        int extra = type == DamageType.Physical ? Math.Max(0, physicalReduction)
+        int extra = type == DamageType.Physical ? physicalReduction
             : DamageTypes.IsElemental(type) ? elementalReduction : 0;
         if (type != DamageType.Physical && !DamageTypes.IsElemental(type))
             return share > 0 ? DamageModel.Reduce(damage, Math.Min(cap, fromArmour)) : damage;
@@ -77,7 +77,7 @@ public static class PlayerHitMitigation
         if (Quantities.HasOverrides)
             capped = (int)Math.Clamp(Quantities.Of("player_hit_mitigation_capped_pct", capped, CappedPdrInputs, [cap, fromArmour, extra]), int.MinValue, cap);
         // Overwhelm applies to the total reduction for this physical hit, including armour.
-        if (type == DamageType.Physical && overwhelm > 0) capped = Math.Max(0, capped - overwhelm);
+        if (type == DamageType.Physical && overwhelm > 0) capped = (int)Math.Max(0L, (long)capped - overwhelm);
         return DamageModel.Reduce(damage, capped);
     }
 }

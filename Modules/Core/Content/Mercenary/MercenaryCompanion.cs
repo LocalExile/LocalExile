@@ -356,7 +356,9 @@ public sealed partial class MercenaryModule
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
             RecoverEnergyShieldLocked = (p, amount) =>
             {
-                runtime.ShieldPool.Recover(amount);
+                int ceiling = global::Game.CompanionRecoveryCeilingPct(monster);
+                uint shieldCap = (uint)((long)runtime.ShieldPool.Maximum * ceiling / 100);
+                runtime.ShieldPool.Recover(amount, shieldCap);
                 if (runtime.LastSentEs == runtime.ShieldPool.Current) return;
                 runtime.LastSentEs = runtime.ShieldPool.Current;
                 p.Area.Life.Set(runtime.EntityId, AreaLife.EnergyShieldPool, runtime.LastSentEs);
@@ -1934,7 +1936,7 @@ public sealed partial class MercenaryModule
         var m = comp.Monster;
         var effects = m.Effects;
         int Get(uint stat) => effects[stat];
-        int ceiling = PetrifiedBlood.RecoveryCeilingPct(effects.Stats);
+        int ceiling = global::Game.CompanionRecoveryCeilingPct(m);
         uint lifeCap = (uint)((long)m.MaxLife * ceiling / 100);
         uint shieldCap = (uint)((long)comp.ShieldPool.Maximum * ceiling / 100);
         var regen = global::Game.CompanionRegenerationPerMinute(m, comp.ShieldPool.Maximum, now);
@@ -1967,7 +1969,7 @@ public sealed partial class MercenaryModule
         }
         healing = LifeRecovery.NonLeechBlocked(Get) ? 0 : healing + recoup;
         healing += leeched * Math.Max(0, 1 + Get(Stat.LifeRecoveryRatePlusPct) / 100d);
-        if (healing <= 0) return false;
+        if (!double.IsFinite(healing) || healing <= 0) return false;
         comp.RegenCarry += healing;
         uint whole = (uint)Math.Min(lifeCap - m.Life, Math.Floor(comp.RegenCarry));
         if (whole == 0) return false;
@@ -3530,11 +3532,15 @@ public sealed partial class MercenaryModule
                     attackDamageDealt = true;
                     long gain = (long)m.Effects[Stat.BaseLifeGainPerTarget]
                         + (offence.WeaponLocal?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0);
-                    if (gain > 0 && m.Life < m.MaxLife && m.Effects[Stat.CannotRecoverLife] == 0)
+                    if (gain > 0 && !LifeRecovery.NonLeechBlocked(key => m.Effects[key]))
                     {
-                        m.Life = (uint)Math.Min(m.MaxLife, (long)m.Life + gain);
-                        if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
-                        player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                        uint lifeCap = (uint)((long)m.MaxLife * global::Game.CompanionRecoveryCeilingPct(m) / 100);
+                        if (m.Life < lifeCap)
+                        {
+                            m.Life = (uint)Math.Min(lifeCap, (long)m.Life + gain);
+                            if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
+                            player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                        }
                     }
                     LeechCompanionAttackLife(comp, target, mitigated, damage, now);
                 },
