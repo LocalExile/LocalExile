@@ -407,6 +407,8 @@ public static partial class Game
         drops = ModdedDrops(player, modded, drops, m.Level, m.Rarity, iir, balance.EquipmentRarityMultiplier, rng);
         drops.AddRange(MadeDrops(player, modded));
         modded?.ApplyTransforms(drops);
+        if (m.Effects[Stat.MonsterEquipmentDropsConvertedToGoldPct] is > 0 and var toGold)
+            EquipmentToGold(player, drops, toGold, m.Level, rng);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
         if (m.Effects[Stat.DroppedItemsAreFullyLinked] > 0) FullyLinkDrops(drops);
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
@@ -481,6 +483,22 @@ public static partial class Game
             foreach (var reward in quote.Rewards)
                 if (catalog.ByHash(reward.TypeHash) is { Supported: true, Class: "StackableCurrency" } currency)
                     yield return new ItemDrops.Drop(reward, currency);
+        }
+    }
+
+    // A Deserter's Touch (50%) or Grip (100%): "Equipment dropped is converted to Gold". Uniques stay items (an
+    // assumption: the client text does not say). The amount follows Deepwater's charted conversion.
+    static void EquipmentToGold(Player player, List<ItemDrops.Drop> drops, int pct, int level, Random rng)
+    {
+        if (ItemsFor(player).Find(ItemDrops.GoldId) is not { Supported: true } goldType) return;
+        for (int i = 0; i < drops.Count; i++)
+        {
+            var item = drops[i].Item;
+            if (!ItemDrops.EquipmentClasses.Contains(drops[i].Type.Class) || item.Rarity == ItemRarity.Unique) continue;
+            if (pct < 100 && rng.Next(100) >= pct) continue;
+            double scale = item.Rarity switch { ItemRarity.Magic => 1.5, ItemRarity.Rare => 2.5, _ => 1.0 };
+            int amount = Math.Max(1, (int)Math.Round((8 + 2.5 * Math.Max(1, level)) * scale * (0.75 + 0.5 * rng.NextDouble())));
+            drops[i] = new(ItemCatalog.Create(goldType) with { StackSize = (ushort)Math.Min(amount, ushort.MaxValue) }, goldType);
         }
     }
 
