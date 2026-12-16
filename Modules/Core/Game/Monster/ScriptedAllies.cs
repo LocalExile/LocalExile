@@ -3,6 +3,36 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static StunHit AllyStunModifiers(StunHit hit, MonsterModEffects effects, IReadOnlyDictionary<uint, int>? skill,
+        bool fullLife, bool critical)
+    {
+        int Get(uint key) => ActorScale.Saturate((long)effects[key] + (skill?.GetValueOrDefault(key) ?? 0));
+        if (Get(Stat.CannotStun) != 0) return hit with { Damage = 0 };
+        long duration = (long)Get(Stat.BaseStunDurationPlusPct)
+            + (fullLife ? Get(Stat.StunDurationPlusPctVsEnemiesThatAreOnFullLife) : 0)
+            + (critical ? Get(Stat.StunDurationOnCriticalStrikePlusPct) : 0);
+        return hit with
+        {
+            ThresholdReductionPct = Get(Stat.BaseStunThresholdReductionPlusPct),
+            DurationPct = ActorScale.Saturate(duration),
+            DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
+            Guaranteed = hit.Damage > 0 && (Get(Stat.AlwaysStun) > 0 || fullLife && Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0),
+            LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
+        };
+    }
+
+    static void RecoverCompanionOnStun(Player player, uint id, SpawnedMonster body, int gain, double now)
+    {
+        if (player.Companion is not { } active || !ReferenceEquals(active.Monster, body) || body.Dead || body.Life == 0
+            || LifeRecovery.NonLeechBlocked(key => body.Effects[key])) return;
+        uint cap = MonsterRecoveryCeiling(body, body.Life, body.MaxLife);
+        if (body.Life >= cap) return;
+        body.Life = (uint)Math.Min(cap, (long)body.Life + gain);
+        if (body.Life == body.MaxLife && CompanionDefences.TryGetValue(active, out var defence))
+            defence.Recovery.PoolsChanged(body, defence.Shield, now);
+        player.Area.Life.Set(id, AreaLife.LifePool, body.Life);
+    }
+
     public static TargetStateSnapshot AllyTargetSnapshot(Player player, SpawnedMonster? source,
         SpawnedMonster target, double now, bool projectile) =>
         TargetStateSnapshot.From(target, now, source?.ObjectId ?? 0,
@@ -249,7 +279,8 @@ public static partial class Game
         double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
         int threshold = effects[Stat.BaseStunThresholdReductionPlusPct];
-        if (source.IsAlliedCompanion && !attack.Spell && !attack.Secondary)
+        bool companionHit = player.Companion?.EntityId == sourceId && ReferenceEquals(player.Companion.Monster, source);
+        if (!companionHit && source.IsAlliedCompanion && !attack.Spell && !attack.Secondary)
             threshold = ActorScale.Saturate((long)threshold + (skillStats?.GetValueOrDefault(Stat.BaseStunThresholdReductionPlusPct) ?? 0));
         var stun = new StunHit(stunning, threshold,
             effects[Stat.BaseStunDurationPlusPct], Melee: melee)
@@ -257,6 +288,8 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
         };
+        if (companionHit)
+            stun = AllyStunModifiers(stun, effects, skillStats, target.Life == target.MaxLife, critical);
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
@@ -284,9 +317,15 @@ public static partial class Game
         if (damage > 0) onDamage?.Invoke(mitigated, damage, critical);
         if (player.Companion?.EntityId == sourceId)
         {
-            if (stunning > 0 && !source.Dead && source.Life > 0 && ReferenceEquals(player.Companion.Monster, source))
-                stun = stun with { OnStun = () => CompanionCharges.Stunned(player, sourceId, source,
-                    effects, skillStats, melee && !projectile, random, now) };
+            if (companionHit && stun.Damage > 0 && !source.Dead && source.Life > 0)
+            {
+                int gain = stun.LifeGainedOnStun;
+                stun = stun with { OnStun = () =>
+                {
+                    CompanionCharges.Stunned(player, sourceId, source, effects, skillStats, melee && !projectile, random, now);
+                    if (gain > 0) RecoverCompanionOnStun(player, sourceId, source, gain, now);
+                } };
+            }
             if (hit.Life > 0 && damage > 0)
                 ExposureOnHitLocked(target, skillStats is null
                     ? key => effects[key]
