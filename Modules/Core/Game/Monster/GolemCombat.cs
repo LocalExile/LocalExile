@@ -58,7 +58,7 @@ public static partial class Game
         if (percent > 0) GolemSaneRegeneration.GetOrCreateValue(golem).Begin(now, 1, percent / 100d);
     }
 
-    internal static bool GolemCurrent(Player player, GolemState.Golem g) => CurrentGameWork && !player.Closed && !player.LeavingArea
+    public static bool GolemCurrent(Player player, GolemState.Golem g) => CurrentGameWork && !player.Closed && !player.LeavingArea
         && (player.Golems.All.GetValueOrDefault(g.Id) == g || player.Reservations.Fighters.GetValueOrDefault(g.Id) == g || player.Summons.Fighters.GetValueOrDefault(g.Id) == g)
         && player.Area.Monsters.GetValueOrDefault(g.Id) == g.Monster;
 

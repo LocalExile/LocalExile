@@ -1088,6 +1088,7 @@ public sealed record ObjectProjectileOffense(string Label, Func<Game.ProjectileS
 {
     public Action<(int X, int Y)>? OnLanding { get; init; }
     public Action<ProjectileEntity>? OnSpawn { get; init; }
+    public Action<ProjectileEntity>? OnReturn { get; init; }
     public Action<ProjectileEvent>? OnEnd { get; init; }
     /// <summary>The rig clips the object needs to be seen (Game.MonsterProjectilePresentation).</summary>
     public Game.ProjectilePresentation? Presentation { get; init; }

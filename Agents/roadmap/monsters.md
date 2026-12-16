@@ -73,6 +73,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   BaseData/stats wire parity, build armour and voice cues. Verify `kitava_heart_damage_taken` damage scaling,
   voice timing, walk-off distance and cover-closing distance against a reference.
   Measure the lifetime of Arctic Armour ice patches left by hired companions against a reference.
+  Compare the Relic of Binding trigger radius and damage estimate with reference captures of enemy travel skills.
   Calibrate Tunnelslam travel speed against reference timings at known distances.
   Check hired follower collision in narrow passages with a late-joining party member in both movement modes.
   Compare hired follower attack timing and ground effects with rendered encounters at different attack speeds.

@@ -80,8 +80,9 @@ public sealed class PackCatalog
         /// pack whose Id prefix is a sibling area never spawns that sibling's boss as a roaming mini-boss).</summary>
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
 
-        /// <summary>Which magic/rare chances the packs roll with: true the map's, false the campaign's, null by the area
-        /// (<see cref="ServerLevels.IsMapArea"/>). A league can set it with campaign packs (<see cref="GameEvents.InstancePacks"/>).</summary>
+        /// <summary>Which map population rules the packs use (density and magic/rare chances): true the map's, false the
+        /// campaign's, null by the area (<see cref="ServerLevels.IsMapArea"/>). A league can set it with campaign packs
+        /// (<see cref="GameEvents.InstancePacks"/>).</summary>
         public bool? MapRarity { get; init; }
 
         /// <summary>The instance's scattered packs with a positive range, by their full Id: a room point may name one
@@ -618,6 +619,9 @@ public static class AreaPopulation
 
     // One scattered pack per this many walkable cells (The Coast seed 1: 404 620 cells → 45 packs).
     public const int CellsPerPack = 9000;
+    // Maps carry about twice the coastal scattering density: official Dunes runs averaged ~1.8x the campaign
+    // scattered pack count for the same walkable area, so maps use their own cells-per-pack budget.
+    public const int MapCellsPerPack = 5000;
     // Percent of scattered packs that are magic (every member), and that have one rare member (the rest stay normal).
     public const int MagicChance = 12, RareChance = 6;
     // At least this many packs with a rare in an area that has scattered packs.
@@ -1037,12 +1041,16 @@ public static class AreaPopulation
         }
         if (packs.Count == 0 || !ordinaryPacks) return spawns;
         double size = scale.Size > 0 ? scale.Size : 1;
-        int wanted = (int)Math.Round(packCells / (double)CellsPerPack
-            * SystemSettings.Default.MonsterPackDensityMultiplier * area.Density);
+        int cellsPerPack = mapArea ? MapCellsPerPack : CellsPerPack;
+        double density = double.IsFinite(area.Density) && area.Density > 0 ? area.Density : 0;
+        double rawWanted = packCells / (double)cellsPerPack
+            * SystemSettings.Default.MonsterPackDensityMultiplier * density;
+        long baseWanted = double.IsFinite(rawWanted) ? (long)Math.Min(int.MaxValue, Math.Round(rawWanted)) : int.MaxValue;
         // Room packs consume only the ordinary budget. Explicit additional packs still stand even when the rooms
         // already exceed that budget.
-        wanted = Math.Max(0, wanted - roomPlaced)
-            + Math.Max(0, scale.ExtraNormal) + Math.Max(0, scale.ExtraMagic) + Math.Max(0, scale.ExtraRare);
+        long totalWanted = Math.Max(0L, baseWanted - roomPlaced)
+            + Math.Max(0L, scale.ExtraNormal) + Math.Max(0L, scale.ExtraMagic) + Math.Max(0L, scale.ExtraRare);
+        int wanted = (int)Math.Min(int.MaxValue, totalWanted);
         if (wanted <= 0)
         {
             notes.Add($"{roomPlaced} room pack point(s) place the area's packs");
@@ -1069,10 +1077,9 @@ public static class AreaPopulation
             rarities = [.. Enumerable.Repeat(MonsterRarity.Normal, plans.Count)];
         else
         {
-            // Rarity per pack: rare (one rare member), magic (all members) or normal; at least MinRares rares, and in a map
-            // at least a quarter of the packs [ESTIMATE], so an unlucky roll still has a map's density of rares.
+            // Rarity per pack: rare (one rare member), magic (all members) or normal; at least MinRares rares.
             rarities = Enumerable.Range(0, ordinaryPacksCount).Select(_ => RollRarity(rng.Next(100), mapArea)).ToList();
-            int minRares = Math.Min(mapArea ? Math.Max(MinRares, ordinaryPacksCount / 4) : MinRares, ordinaryPacksCount);
+            int minRares = Math.Min(MinRares, ordinaryPacksCount);
             int rareCount = rarities.Count(r => r == MonsterRarity.Rare);
             if (rareCount < minRares)
                 RaiseRandomToRare(rarities, minRares - rareCount, rng);

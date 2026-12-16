@@ -1936,8 +1936,11 @@ public static partial class Game
                 if (value.Reason is ProjectileEndReason.Distance or ProjectileEndReason.Terrain
                     && p.Use.Payload is ProjectileOffense { VoidShotArrival: { } arrive })
                     arrive((x, y), value.At / (double)ProjectileRuntime.QuantaPerSecond);
-                if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is ProjectileOffense { VenomGyre: { } caught })
-                    CatchVenomGyre(p.Use, caught);
+                if (value.Reason == ProjectileEndReason.Returned)
+                {
+                    if (p.Use.Payload is ProjectileOffense { VenomGyre: { } caught }) CatchVenomGyre(p.Use, caught);
+                    if (p.Use.Payload is ObjectProjectileOffense { OnReturn: { } objectReturn }) objectReturn(p);
+                }
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ObjectProjectileOffense { OnLanding: { } onLanding })
                     onLanding((x, y));
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })
