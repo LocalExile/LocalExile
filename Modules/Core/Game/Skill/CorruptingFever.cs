@@ -19,7 +19,7 @@ public static partial class Game
         public GemSourceLifetimes.SourceLifetime? Source;
     }
 
-    readonly record struct CorruptedBloodStack(double DamagePerSecond, DegenLootSource Loot);
+    readonly record struct CorruptedBloodStack(double DamagePerSecond, DegenLootSource Loot, uint SourcePlayer);
 
     sealed class MonsterCorruptedBloodState
     {
@@ -246,7 +246,7 @@ public static partial class Game
         var cb = MonsterCorruptedBloods.GetValue(monster, static _ => new());
         cb.Settle(now);
         if (sourceId is null) dps *= RavenousDealtFactor(player, monster);
-        var stack = new CorruptedBloodStack(dps, new(now, loot));
+        var stack = new CorruptedBloodStack(dps, new(now, loot), player.Id);
         for (int i = 0; i < count; i++)
         {
             if (cb.Stacks.Count < MonsterCorruptedBloodMaxStacks) cb.Stacks.Add(stack);
@@ -272,6 +272,26 @@ public static partial class Game
 
     internal static int MonsterCorruptedBloodStacks(SpawnedMonster monster, double now) =>
         MonsterCorruptedBloods.TryGetValue(monster, out var cb) && cb.ActiveAt(now) ? cb.Stacks.Count : 0;
+
+    static double ConsumeOwnedMonsterCorruptedBloodLocked(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        if (!MonsterCorruptedBloods.TryGetValue(monster, out var cb) || !cb.ActiveAt(now)) return 0;
+        double dps = cb.Stacks.Where(stack => stack.SourcePlayer == player.Id).Sum(stack => stack.DamagePerSecond);
+        if (dps <= 0) return 0;
+
+        cb.Settle(now);
+        cb.Stacks.RemoveAll(stack => stack.SourcePlayer == player.Id);
+        double remaining = cb.Until - now;
+        if (cb.Stacks.Count > 0)
+            player.Area.Buffs.Set(id, new(MonsterCorruptedBloodBuffRow, cb.SourceActor, cb.Skill,
+                U68: Buff.Seconds(remaining), Stacks: (ushort)cb.Stacks.Count, KeepInstance: true));
+        else if (cb.Shown)
+        {
+            player.Area.Buffs.Clear(id, MonsterCorruptedBloodBuffRow, cb.SourceActor);
+            cb.Shown = false;
+        }
+        return dps * remaining;
+    }
 
     internal static bool HasCorruptedBloodDamage(GameArea area) =>
         ActiveCorruptedBloodAreas.TryGetValue(area, out var active) && active.Count > 0;
