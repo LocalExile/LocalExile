@@ -324,8 +324,7 @@ public sealed partial class MercenaryModule
                 computed = MercenaryEquipment.ComputeEquipped(player, kind, build, merc.Level, AreaLevelOf(player), items,
                     merc.IsPermanent, merc.Skills, null, false, nearby);
         }
-        uint initialEs = computed.Mods.Effects[Stat.StartAtZeroEnergyShield] != 0
-            || computed.Mods.Effects[Stat.NoEnergyShieldRecovery] != 0 ? 0 : computed.MaxEnergyShield;
+        uint initialEs = computed.StartsWithEmptyShield ? 0 : computed.MaxEnergyShield;
         var builtKit = BuildCompanionKit(player, allied, merc, computed);
         var actorSkills = BuildCompanionActorSkills(player, allied, merc, builtKit.ScaledKit);
         uint id;
@@ -396,7 +395,7 @@ public sealed partial class MercenaryModule
         if (resume is not null)
         {
             runtime.LastCombatVoice = resume.LastCombatVoice ?? double.NegativeInfinity;
-            runtime.ShieldPool.Restore(resume.Shield, runtime.LastTick);
+            if (!computed.StartsWithEmptyShield) runtime.ShieldPool.Restore(resume.Shield, runtime.LastTick);
             runtime.LastSentEs = runtime.ShieldPool.Current;
             runtime.LastSentEsRecharging = runtime.ShieldPool.Recharging;
             foreach (var (effect, ready) in resume.Cooldowns) runtime.Cooldowns[effect] = ready;
@@ -3910,8 +3909,7 @@ public sealed partial class MercenaryModule
         }
 
         int webShieldGain = m.Effects[Stat.EnergyShieldGainWhenYouHitEnemyAffectedBySpidersWeb];
-        bool restoreWebShield = webShieldGain > 0 && target.SpiderWebs.Count(now) > 0
-            && m.Effects[Stat.NoEnergyShieldRecovery] == 0;
+        bool restoreWebShield = webShieldGain > 0 && target.SpiderWebs.Count(now) > 0;
         const uint rareHitCharge = Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct;
         int powerChargeOnRareHit = effects[rareHitCharge];
         if (offence.Attack.Effect is int attackEffect
@@ -4037,9 +4035,11 @@ public sealed partial class MercenaryModule
             if (offence.Attack.Effect is int effect && SkillsFor(player).EffectId(effect) == "SmiteMercenary"
                 && player.Companion is { IsPermanent: true } ownerCompanion && ownerCompanion.EntityId == comp.EntityId)
                 StartCompanionSmiteAura(player, comp, ownerCompanion, effect, now);
-            if (restoreWebShield)
+            if (restoreWebShield && !m.Dead && m.Effects[Stat.NoEnergyShieldRecovery] == 0
+                && m.Effects[Stat.CannotRecoverEnergyShield] == 0)
             {
-                comp.ShieldPool.Gain(webShieldGain);
+                uint shieldCap = (uint)((long)comp.ShieldPool.Maximum * global::Game.CompanionRecoveryCeilingPct(m) / 100);
+                comp.ShieldPool.Gain(webShieldGain, shieldCap);
                 comp.LastSentEs = comp.ShieldPool.Current;
                 player.Area.Life.Set(comp.EntityId, AreaLife.EnergyShieldPool, comp.ShieldPool.Current);
             }

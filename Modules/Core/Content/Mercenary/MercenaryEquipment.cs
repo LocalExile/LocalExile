@@ -71,6 +71,8 @@ public static class MercenaryEquipment
         int EquippedUniqueCount,
         IReadOnlyList<(uint Key, int Value)> ClientStats)
     {
+        internal bool StartsWithEmptyShield => Mods.Effects[Stat.StartAtZeroEnergyShield] != 0
+            || Mods.Effects[Stat.NoEnergyShieldRecovery] != 0;
         internal Presence Watched { get; init; }
         internal Presence Applied { get; init; }
         internal (int Endurance, int Frenzy, int Power)? ChargeSnapshot { get; init; }
