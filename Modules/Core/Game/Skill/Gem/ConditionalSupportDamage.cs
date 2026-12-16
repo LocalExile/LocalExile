@@ -77,13 +77,13 @@ public static partial class Game
         int recentIgnites = controlledBlaze is not null
             ? ControlledBlazeIgnitesLocked(player, controlledBlaze, now)?.Count ?? 0 : 0;
         double more = ConditionalSupportMore(skill, attack, target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-            FlaskRecovery.LowLife(target.Life, target.MaxLife), fullLife,
+            MonsterOnLowLife(target), fullLife,
             Lifetap.ActiveAt(player, now), target.Poisons.Stacks(now), powerCharges: StandardChargeCount(player, ChargeType.Power),
             arcaneSurge: Get(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) != 0
                 && ArcaneSurgeActive(player, now), recentIgnites: recentIgnites,
             enduranceCharges: StandardChargeCount(player, ChargeType.Endurance));
         var packet = more == 1 ? rolled : rolled.Scale(more);
-        if (attack && target.Bleeds.Burning && Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) is int bloodlust and not 0)
+        if (attack && target.Bleeds.BurningAt(now) && Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) is int bloodlust and not 0)
             packet = packet.ScalePhysicalOrigin(1 + bloodlust / 100.0);
         // Fallback for callers that have not resolved Immolate pre-resolution (Combat and Projectiles pass immolateResolved: true).
         if (!immolateResolved)

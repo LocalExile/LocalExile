@@ -60,6 +60,7 @@ public static partial class Game
     {
         var mods = ImpurityHitMods(target, now, hitMods ?? new(0, 0, 0, cannotPenetrateOrIgnore)
             { ElementalUsesLowestResistance = elementalUsesLowestResistance });
+        packet = PlayerDamageTaken.ShiftMonsterHit(target.Effects, packet);
         var elemental = ReadElementalHitResistances(target, packet, now, penetration, strike, mods);
         return packet.Select((type, range) =>
         {

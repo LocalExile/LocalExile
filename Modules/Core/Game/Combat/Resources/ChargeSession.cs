@@ -43,6 +43,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     int pendingLife;
     int pendingSelfColdDamage;
     bool enduranceChargeLost;
+    int appliedBowArrows;
 
     static readonly Charges.Limits Default = new(ChargePanelStats.BaseMaximumCharges, 0, Charges.BaseDurationMs);
 
@@ -145,7 +146,9 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         Record(Stat.EnduranceOnlyConduit);
         spare = observed;
         observed = seen;
-        if (preservedAny) Woken?.Invoke();
+        bool bowArrowsGone = BowArrows != 0 && Observed(ChargeTriggers.BowArrowsOnMaximumFrenzy) == 0;
+        if (bowArrowsGone) BowArrows = 0;
+        if (preservedAny || bowArrowsGone) Woken?.Invoke();
     }
 
     int Observed(uint name) => observed.GetValueOrDefault(name);
@@ -175,6 +178,9 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
         pendingSelfColdDamage = 0;
         enduranceChargeLost = false;
+        bool hadBowArrows = BowArrows != 0;
+        BowArrows = 0;
+        if (hadBowArrows) Woken?.Invoke();
         return any;
     }
 
@@ -203,6 +209,26 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         int cold = pendingSelfColdDamage;
         pendingSelfColdDamage = 0;
         return cold;
+    }
+
+    /// <summary>The additional arrows the next bow attack fires: the Frenzy Charges lost on reaching the maximum
+    /// (<see cref="ChargeTriggers.BowArrowsOnMaximumFrenzy"/>). Reaching it again replaces them.</summary>
+    public int BowArrows { get; private set; }
+
+    /// <summary>How often <see cref="BowArrows"/> was set: a Barrage settles its volley when it starts and takes no later arrows.</summary>
+    internal int BowArrowsGains { get; private set; }
+
+    /// <summary>Whether <see cref="BowArrows"/> changed since the last step: the skill records carry the count.</summary>
+    internal bool BowArrowsChanged => BowArrows != appliedBowArrows;
+
+    /// <summary>The bow attack released now fires them.</summary>
+    internal int TakeBowArrows()
+    {
+        int arrows = BowArrows;
+        if (arrows == 0) return 0;
+        BowArrows = 0;
+        Woken?.Invoke();
+        return arrows;
     }
 
     /// <summary>What one step did: whether the charges the stats count changed, and lines for the log.</summary>
@@ -406,7 +432,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         foreach (var type in Charges.Types)
             if (State.Clamp(type, limits[(int)type])) log.Add($"{Charges.Name(type)} charges down to the maximum {limits[(int)type].Maximum}");
         Settle(now, rng ?? Random.Shared, log);
-        bool changed = false;
+        bool changed = BowArrowsChanged;
+        appliedBowArrows = BowArrows;
         foreach (var type in Charges.Types)
         {
             int count = Effective(type);
@@ -492,7 +519,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
             (toMaximum ? " (to maximum)" : "") + $", {l.DurationMs / 1000.0:0.###} s");
-        // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple): only the gain that reaches it.
+        // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple, The Gluttonous Tide): only the gain that reaches it.
         if (before < l.Maximum && now2 >= l.Maximum && !Converted(gain.Type))
         {
             if (gain.Type == ChargeType.Power && Observed(ChargeTriggers.ColdDamageOnMaximumPower) is int selfCold and > 0)
@@ -501,6 +528,11 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
                 log.Add($"self_cold_damage_on_reaching_maximum_power_charges: {selfCold} Cold damage on reaching maximum Power Charges");
             }
             foreach (var trigger in ChargeTriggers.OnMaximum(gain.Type, Observed)) Apply(trigger, now, rng, log);
+            if (gain.Type == ChargeType.Frenzy && Observed(ChargeTriggers.BowArrowsOnMaximumFrenzy) != 0)
+            {
+                BowArrows = Math.Max(0, now2 - Effective(ChargeType.Frenzy));
+                BowArrowsGains++;
+            }
         }
     }
 

@@ -86,10 +86,16 @@ public static partial class Game
                     if (MonsterGrantsKillFlaskCharges(m))
                         await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
                             BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
-                    if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0 && !m.CorpseConsumed
+                    if (!other.Closed && !other.LeavingArea && ReferenceEquals(instance, other.Instance)
+                        && other.PlayerLife > 0 && !m.CorpseConsumed
                         && HasGravebind(other) && Dist(other.Walk.Position(AreaTime(other)), at) <= GravebindRadius
                         && ClaimGravebindPartyKill(m))
                     {
+                        using (ProjectileMutation(other, advance: false))
+                        {
+                            RampageOnKillLocked(other, m);
+                            KillstreakOnKillLocked(other, m);
+                        }
                         if (ChargesOnKillEvent(other, m, skillStats: null) is { } killEvent && other.PlayerLife > 0)
                             GainAfterKillRecovery(other, killEvent);
                         var sources = ReadEquippedLocalKillFlags(other);

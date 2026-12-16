@@ -164,6 +164,7 @@ public static partial class AtlasAnomalies
         await Send(player, InstanceInventories.AddInventory(OfferTabId, NpcShops.Tab, NpcShops.Manager, display),
             $"0x00c0 Anomaly offer tab {OfferTabId} ({title}): {arranged.Count} item(s)");
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, false, [OfferTabId], [new InstanceNpcs.Choice(0, title)]),
             $"0x008c open {title}");
     }
@@ -255,8 +256,7 @@ public static partial class AtlasAnomalies
             await TransitionAnomalyDealerAsync(player, active.Corrupted ? VaalUniqueDealerPath : NamelessSeerPath);
             if (player.TalkingTo != 0)
             {
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
+                ClearNpcDialogueState(player);
                 await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue after the gift");
             }
             await ClearInstanceAnomaly(player, state);

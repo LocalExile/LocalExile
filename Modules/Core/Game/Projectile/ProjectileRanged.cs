@@ -63,7 +63,7 @@ public static partial class Game
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId
                     && (ordinal == 0 || SelfAttackRepeats(CharacterPlayerStats(player)) >= ordinal),
                 () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll,
-                    release, distiller, (uint)(repeats - ordinal)),
+                    release, distiller, (uint)(repeats - ordinal), ordinal == 0 ? TakeDefaultBowArrows(player) : 0),
                 ordinal == 0 ? pen : null);
         }
         return Task.CompletedTask;
@@ -80,7 +80,7 @@ public static partial class Game
 
     static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
         (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release,
-        MasterDistillerBonus distiller, uint repeatsLeft)
+        MasterDistillerBonus distiller, uint repeatsLeft, int additionalArrows = 0)
     {
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
         using var snapshot = new PlayerStatScope(player, fresh: true);
@@ -244,6 +244,7 @@ public static partial class Game
         var profile = OrdinaryRangedProfile(player, projectileId, weapon.Bow, key => key switch
         {
             Stat.AttacksNumberOfAdditionalProjectiles => ActorScale.Saturate((long)Get(key) + OffHandProjectiles(hand, local)),
+            Stat.NumberOfAdditionalArrows => ActorScale.Saturate((long)Get(key) + additionalArrows),
             Stat.NumberOfAdditionalChainsForProjectiles when hand == AttackHand.Main =>
                 ActorScale.Saturate((long)Get(key) + (local?.GetValueOrDefault(Stat.AttacksNumOfAdditionalChainsWhenInMainHand) ?? 0)),
             _ => Get(key)
@@ -264,6 +265,9 @@ public static partial class Game
                 : null,
         };
     }
+
+    static int TakeDefaultBowArrows(Player player) =>
+        WeaponProfileFor(player, activeSet: true).Bow ? ChargesOf(player).TakeBowArrows() : 0;
 
     // The ordinary shot's flight as the server simulates it, and with it the count the client's record carries.
     static ProjectileProfile OrdinaryRangedProfile(Player player, string projectileId, bool bow, Func<uint, int> get)
@@ -295,7 +299,9 @@ public static partial class Game
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
         if (!player.Connection.LockstepClient || OrdinaryRangedAttack.ProjectileId(weapon) is not { } projectileId) return [];
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int bowArrows = weapon.Bow ? PendingBowArrows(player) : 0;
+        int Get(uint key) => ActorScale.Saturate((long)character.GetValueOrDefault(key)
+            + (key == Stat.NumberOfAdditionalArrows ? bowArrows : 0));
         // A single default attack record cannot express alternating wand counts. Send the actual
         // projectile objects for these volleys, as for a predictive client.
         if (weapon.DualWield && OffHandProjectiles(AttackHand.Off, EquippedOffhandWeaponFor(player)?.LocalSources) != 0)
@@ -323,7 +329,8 @@ public static partial class Game
         if (character.GetValueOrDefault(Stat.ModifiersToClawAttackSpeedAlsoAffectUnarmedMeleeAttackSpeed) != 0
             || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
             || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0
-            || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0)
+            || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0
+            || character.GetValueOrDefault(Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare) != 0)
         {
             var weapon = WeaponFor(player);
             int speed = weapon.IncreasedAttackSpeed(character);

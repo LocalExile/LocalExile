@@ -8,11 +8,13 @@ public static partial class Game
         (int)Math.Clamp((long)count + get(Stat.BarrageNumOfAdditionalProjectiles), 1, 256);
 
     static void ScheduleBarrage(Player player, ProjectileSession session, ushort skill, int effect,
-        double startedAt, double attackSeconds, ushort sequence, Func<bool> valid, Func<double, ProjectileUse> capture, Action? completed = null)
+        double startedAt, double attackSeconds, ushort sequence, Func<bool> valid, Func<double, ProjectileUse> capture, Action? completed = null,
+        int additionalArrows = 0)
     {
         if (ResolveProjectileDefinition(effect) is not { } definition) return;
         var stats = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skill).Stats);
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)stats.GetValueOrDefault(key)
+            + (key == Stat.NumberOfAdditionalArrows ? additionalArrows : 0));
         bool arrows = FiresArrows(effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows));
         int count = BarrageProjectileCount(definition.Parameters.Resolve(Get, 1, arrows).Count, Get);
         int extra = Math.Clamp(Get(Stat.BarrageFinalVolleyFiresXAdditionalProjectilesSimultaneously), 0, 255);

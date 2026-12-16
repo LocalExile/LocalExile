@@ -32,8 +32,19 @@ public static partial class Game
         LoadMonsterPackBeaconModData();
     }
 
-    static bool MonsterOnLowLife(SpawnedMonster monster) => !monster.Dead && monster.Life > 0
-        && (ulong)monster.Life * 2 <= monster.MaxLife;
+    internal static bool MonsterOnLowLife(SpawnedMonster monster) =>
+        !monster.Dead && LowLife.Is(monster.Life, monster.MaxLife, LowLifeThresholdPct(monster.Effects.Stats));
+
+    internal static bool MonsterOnFullLife(SpawnedMonster monster) =>
+        !monster.Dead && MonsterLifeIsFull(monster, monster.Life);
+
+    internal static bool MonsterLifeIsFull(SpawnedMonster monster, uint life) =>
+        life > 0 && monster.MaxLife > 0
+        && (life >= monster.MaxLife
+            || monster.Effects.Stats.Count != 0
+                && (monster.Effects[Stat.FullLifeThresholdPctOverride] > 0
+                    || monster.Effects[Stat.YouCountAsFullLifeWhileAffectedByVulnerability] != 0)
+                && CountsAsFullLife(life, monster.MaxLife, monster.Effects.Stats));
     // Monster-domain Mods.dat rows, their names and effects; loaded with the first magic or rare monster.
     public static MonsterModCatalog MonsterModRolls = default!;
 
@@ -786,7 +797,7 @@ public static partial class Game
         if (noExtra || m.Effects.NoExtraCriticalDamage || m.Effects.CannotBeCrit) return 100;
         long ordinary = 300;
         if (!bonuses.FixedMultiplier)
-            ordinary = (long)multiplier + m.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]
+            ordinary = (long)multiplier + HitCurseStat(m, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, at)
                 + bonuses.Against(m, at, source);
         if (ordinary > 100)
         {
@@ -1093,6 +1104,7 @@ public static partial class Game
                 frostBomb = null;
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
+            var hinders = HinderRegenerationOf(m);
             int nearbyPct = DarkReaperRegenerationTaken(m, nearbyRegeneration?.Invoke(m) ?? 0);
             if (perMinute > 0 || flatPerMinute > 0
                 || Quantities.HasOverrides && !PanelStats.ZealotsOath(key => effects[key]))
@@ -1114,7 +1126,7 @@ public static partial class Game
                     + window(Math.Max(first, m.PlayerHitAt), Math.Min(last, m.PlayerHitAt + RecentlySeconds))
                         * (recentFactor - nearbyFactor);
                 double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last, AfterRecentHit);
-                double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterOwnedHits)
+                double AfterHinder(double first, double last) => hinders?.ReducedTime(first, last, AfterOwnedHits)
                     ?? AfterOwnedHits(first, last);
                 double RecoveryBetween(double first, double last) =>
                     m.Poisons.LifeRegenerationTime(first, last, RecoveryWithoutPoison);

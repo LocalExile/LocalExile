@@ -1175,15 +1175,16 @@ public static partial class Game
 
     static void HinderNearbyOnMineLandLocked(Player player, PlacedSkills.Placed placed, double now)
     {
-        int hinderMs = (placed.Offense?.Caster ?? CharacterPlayerStats(player))
-            .GetValueOrDefault(Stat.MinesHinderNearbyEnemiesForXMsOnArming);
+        var stats = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+        int hinderMs = stats.GetValueOrDefault(Stat.MinesHinderNearbyEnemiesForXMsOnArming);
         if (hinderMs <= 0) return;
         double seconds = hinderMs / 1000.0;
         foreach (var (_, monster) in player.Area.MonstersNear(placed.At, MineLandHinderRadius))
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable) continue;
             if (Dist(placed.At, monster.Walk.Position(now)) <= MineLandHinderRadius)
-                ApplyHinderLocked(monster, now, seconds: seconds);
+                ApplyHinderLocked(monster, now, regeneration: stats.GetValueOrDefault(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
+                    seconds: seconds, chaosTaken: stats.GetValueOrDefault(Stat.HinderEnemyChaosDamageTakenPlusPct));
         }
     }
 
@@ -2087,7 +2088,8 @@ public static partial class Game
             }
             if (IsBarrageGem(effect))
                 ScheduleBarrage(player, session, placed.Skill, placed.Effect, now,
-                    SupportedAttackSeconds(player, placed.Skill, sequence), sequence,
+                    AttackSecondsForHand(player, placed.Skill, AttackHandFor(player, placed.Skill, sequence), startingPair: false,
+                        selfUsed: false), sequence,
                     () => RuntimeCurrent() && player.PlayerLife > 0
                         && (placed.Source is null || player.GemSourceLifetimes.IsCurrent(placed.Source)),
                     _ => Capture());

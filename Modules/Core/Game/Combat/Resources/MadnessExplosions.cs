@@ -107,8 +107,9 @@ public static partial class Game
                     var strike = new HitResistances.Strike(Critical: critical, Attack: false);
                     bool invert = hitRolls.InvertsResistance(player.Madness.Random);
                     var defenses = ImpurityHitMods(target, now, resistanceMods);
-                    var elemental = ReadElementalHitResistances(target, rolled, now, penetration, strike, defenses);
-                    var mitigated = rolled.Select((type, range) =>
+                    var shifted = PlayerDamageTaken.ShiftMonsterHit(target.Effects, rolled);
+                    var elemental = ReadElementalHitResistances(target, shifted, now, penetration, strike, defenses);
+                    var mitigated = shifted.Select((type, range) =>
                     {
                         if (range.IsZero || target.Effects.IsImmuneTo(type)) return default;
                         var (resistanceType, value) = ElementalHitResistance(target, type, penetration, now, strike, defenses, elemental);

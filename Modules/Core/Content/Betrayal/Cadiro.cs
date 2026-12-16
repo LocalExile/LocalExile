@@ -108,6 +108,7 @@ internal static class Cadiro
         player.Instance.ContentState[OpenKey(player)] = JsonSerializer.Serialize(new Window(npc, [.. arranged.Select(i => i.Id)]));
         player.Shop = null;
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         await Send(player, InstanceInventories.AddInventory(Tab, NpcShops.Tab, NpcShops.Manager, arranged),
             $"0x00c0 Cadiro: {arranged.Count} offers at {deal.Price} gold");
         await Send(player, InstanceNpcs.Dialogue(npc, 0, false, [Tab], [new InstanceNpcs.Choice(0, talk.Option)]),

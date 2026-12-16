@@ -668,8 +668,8 @@ static class VendorsFeature
         {
             var shape = ShapeOf(item) ?? new PlayerInventories.Shape(1, 1, "");
             (byte X, byte Y)? spot = null;
-            for (byte y = 0; y + shape.Height <= NpcShops.Offer.Height && spot is null; y++)
-                for (byte x = 0; x + shape.Width <= NpcShops.Offer.Width && spot is null; x++)
+            for (byte x = 0; x + shape.Width <= NpcShops.Offer.Width && spot is null; x++)
+                for (byte y = 0; y + shape.Height <= NpcShops.Offer.Height && spot is null; y++)
                     if (!Enumerable.Range(x, shape.Width).Any(cx => Enumerable.Range(y, shape.Height).Any(cy => occupied[cx, cy]))) spot = (x, y);
             // Retail 3.30 (capture-20261209-215736): over 60 entries the window keeps the first 60, Accept disabled.
             // Ours does the same for any reward that does not fit (large items too; not retail-checked).
@@ -737,7 +737,7 @@ static class VendorsFeature
     internal static async Task AnswerSale(Player player, (uint Other, byte Answer) a)
     {
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b1 trade answer {a.Answer} (trade {a.Other})");
-        await CloseSale(player, accepted: a.Answer != 0);
+        await CloseSale(player, accepted: a.Answer != 0, toList: a.Answer == 0);
     }
 
     // An item Shift-clicked in an inventory while the sell window is open goes into a free cell of the offer.
@@ -762,10 +762,13 @@ static class VendorsFeature
     // outputs shown as placeholders verify worst-case room before drawing so a full inventory cannot probe or re-roll the
     // draw, then stack normally onto existing inventory stacks when paid. When it doesn't fit nothing changes and the
     // window stays open. Cancelled: every offered item is in its cell again (it kept it). Then S→C 0xb9 closes the window.
-    internal static async Task CloseSale(Player player, bool accepted)
+    internal static async Task CloseSale(Player player, bool accepted, bool toList = false)
     {
         NpcSale? sale;
         lock (player.Npcs) sale = player.Sale;
+        uint talkingId = player.TalkingTo;
+        toList &= sale is not null && talkingId != 0 && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && NpcWindowHasList(player);
         if (sale is null) Console.WriteLine($"[gateway] {player.Connection.Remote} trade: no sale open");
         accepted &= sale is not null;
         var items = ItemsOf(player);
@@ -858,9 +861,14 @@ static class VendorsFeature
         }
         // The client is still talking to the NPC (session +0xd7c0 = 2, +0xd7c4 = the NPC, live 2026-10-19) and the player cannot
         // move until 0x84 with object 0 ends the talk (which also plays the NPC's NPCAudios2 farewell, FUN_142150700).
-        // Cancel sends 0x85 for it, Accept sends nothing, so end it here.
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
+        // Neither Cancel nor Accept sends 0x85 for it, so end it here; the player's own Cancel goes back to the options.
+        if (toList && talkingId != 0 && player.TalkingTo == talkingId
+            && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+        {
+            ReturnToNpcListAfterSale(player);
+            return;
+        }
+        ClearNpcDialogueState(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (sale over)");
     }
 
@@ -882,6 +890,7 @@ static class VendorsFeature
         await Send(player, InstanceInventories.AddInventory(mine, NpcShops.Offer, NpcShops.Manager), $"0x00c0 sell offer {mine} (manager {NpcShops.Manager})");
         await Send(player, InstanceInventories.AddInventory(theirs, NpcShops.Offer, NpcShops.Manager), $"0x00c0 {npc.Npc.Name}'s offer {theirs} (manager {NpcShops.Manager})");
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         await SendSaleWindow(player, sale);
     }
 
@@ -910,8 +919,7 @@ static class VendorsFeature
         if (player.Character.Ssf)
         {
             if (player.Commands is { } cmds) await cmds.Reply("Async-trade merchant shops are unavailable in Solo Self-Found.");
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
+            ClearNpcDialogueState(player);
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close dialogue (async trade unavailable in SSF)");
             return;
         }
@@ -920,8 +928,7 @@ static class VendorsFeature
         if (MerchantOwner(player) is not { } ownerAccount)
         {
             player.Shop = null;
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
+            ClearNpcDialogueState(player);
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close dialogue (no merchant visit)");
             return;
         }
@@ -965,6 +972,7 @@ static class VendorsFeature
         if (MerchantHighlight(player, merchant, ownerTrade, catalog) is { } highlight)
             await Send(player, highlight, "0x008e merchant listing highlight");
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         await Send(player, InstanceNpcs.Dialogue(npcObject, 0, flag: true, ids,
             [.. tabs.Select(t => new InstanceNpcs.Choice(unchecked((int)t.TabColour), t.Name))]),
             $"0x008c open async-trade merchant window with {tabs.Count} tab(s), {merchant.Listings.Count} listing(s)");
@@ -1023,6 +1031,7 @@ static class VendorsFeature
                 NpcShops.Manager, tabs[i].Items, nativeTabs ? (byte)0x60 : null),
                 $"0x00c0 shop tab {ids[i]} \"{tabs[i].Name}\" (manager {NpcShops.Manager}) of {npc.Npc.Name}: {tabs[i].Items.Count} items");
         player.InNpcTalk = false;
+        player.NpcWindowOpen = true;
         // 0x8c's u16 is the window kind (0x140740840, +0x5f0: 0 buy, 1-4 haggle/deal/exchange/expedition, 9 Azmeri, 10 black
         // market, 11 unset), its u8 the async trade mode ("Merchant" title, +78 height, 0x14073ef50). The NPC's DialogueStyle
         // picks the window, not the u8 (0x140dca580). A tab's compact value is its colour (0x14073ef50: ARGB, 0 the default).

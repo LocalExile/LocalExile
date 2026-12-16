@@ -99,9 +99,9 @@ public static class PlayerDamageTaken
     static readonly uint[] TypedAvoidStats = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"avoid_{t.ToString().ToLowerInvariant()}_damage_%"))];
     static readonly string[] ShiftScaleInputs = ["shift_pct"];
 
-    static uint TypedIncreased(DamageType type) => TypedIncreasedStats[(int)type];
+    internal static uint TypedIncreased(DamageType type) => TypedIncreasedStats[(int)type];
 
-    static uint TypedFlat(DamageType type) => TypedFlatStats[(int)type];
+    internal static uint TypedFlat(DamageType type) => TypedFlatStats[(int)type];
 
     static uint TypedAvoid(DamageType type) => TypedAvoidStats[(int)type];
 
@@ -303,6 +303,26 @@ public static class PlayerDamageTaken
     public static DamagePacket Shift(DamagePacket hit, Func<uint, int> get) => Shift(hit, get, Shifts);
 
     public static DamagePacket ShiftOverTime(DamagePacket damage, Func<uint, int> get) => Shift(damage, get, OverTimeShifts);
+
+    // Monster effects are snapshots. Check for relevant stats once per snapshot so ordinary hits
+    // don't scan every shift rule or allocate a stat reader.
+    sealed record MonsterShifts(bool Hit, bool OverTime);
+    static readonly RuleTable<MonsterModEffects, MonsterShifts> MonsterShiftRules = new();
+
+    static MonsterShifts ReadShifts(MonsterModEffects effects)
+    {
+        bool extra = effects[Stat.FireDamageTakenPctCausesAdditionalPhysicalDamage] > 0;
+        return new(extra || Shifts.Any(rule => effects[rule.Stat] != 0),
+            extra || OverTimeShifts.Any(rule => effects[rule.Stat] != 0));
+    }
+
+    internal static DamagePacket ShiftMonsterHit(MonsterModEffects effects, DamagePacket damage) =>
+        effects.Stats.Count != 0 && MonsterShiftRules.GetValue(effects, ReadShifts).Hit
+            ? Shift(damage, effects.Stats.GetValueOrDefault) : damage;
+
+    internal static DamagePacket ShiftMonsterDot(MonsterModEffects effects, DamagePacket damage) =>
+        effects.Stats.Count != 0 && MonsterShiftRules.GetValue(effects, ReadShifts).OverTime
+            ? ShiftOverTime(damage, effects.Stats.GetValueOrDefault) : damage;
 
     static DamagePacket Shift(DamagePacket damage, Func<uint, int> get, (uint Stat, DamageType[] From, DamageType To)[] shifts)
     {
