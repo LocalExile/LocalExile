@@ -239,6 +239,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Server checks cover delayed frames, mixed recovery and overlapping effects.
   Client timing and party play still need coverage.
 
+- Server checks cover charge thresholds on guardians and hired mercenaries, including bonuses from
+  a shield passed to a minion through Necromantic Aegis. They also cover weapon speed, damage conversion,
+  critical hits and damaging ailments on minion attacks. Charge expiry during party play still needs live coverage.
+
 - Server checks cover guardian equipment and inherited gloves as enemies enter and leave range. They also cover
   hireling ring reflections, item aliases, weapon hands and level bonuses. Party transfers still need live coverage.
 

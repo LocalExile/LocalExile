@@ -8,6 +8,7 @@ public static partial class Game
         MonsterPoisons.Settings Poison, int PoisonChance, int AdditionalPoisons, Penetration.PerType Penetration,
         LeechSources? Recovery = null, GolemState.Ability? AgainstIgnited = null)
     {
+        public WeaponProfile Hand { get; init; }
         public GolemState.Ability? ContactArea { get; init; }
         public GolemState.Ability? AgainstPierced { get; init; }
         public GolemState.Ability? AgainstBlinded { get; init; }

@@ -161,7 +161,27 @@ public static partial class Game
 
     static bool GuardianFortified(Player player, GolemState.Golem golem, double now) =>
         MinionFortification.TryGetValue(golem, out var session) && session.Read(now).Current > 0
-        || golem.Monster is { } body && MinionFortificationStacksLocked(player, golem, body.Walk.Position(now), now) > 0;
+        || golem.Monster is { Walk: { } walk }
+            && MinionFortificationStacksLocked(player, golem, walk.Position(now), now) > 0;
+
+    static int MinionChargeMaximum(GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> values, ChargeType type) =>
+        golem.ChargesFollowOwner || GolemStat(playerStats, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+            ? ChargeMaxima.Of(type, key => GolemStat(playerStats, key))
+            : ChargeMaxima.Of(type, key => GolemStat(values, key));
+
+    static int MinionHeldCharges(GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> values, ChargeType type) =>
+        Math.Min(MinionChargeMaximum(golem, playerStats, values, type), golem.CombatCharges?.Held(type) ?? 0);
+
+    static int MinionEffectiveCharges(GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> values, ChargeType type)
+    {
+        int maximum = MinionChargeMaximum(golem, playerStats, values, type);
+        return ChargeScaling.CountsAsMaximum(type, key => GolemStat(values, key))
+            ? maximum
+            : Math.Min(maximum, golem.CombatCharges?.Held(type) ?? 0);
+    }
 
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
@@ -324,11 +344,12 @@ public static partial class Game
         if (HasAttributeEquipment(golem) && golem.Gear.Count > 0)
         {
             using var leagueScope = new GameEvents.ItemLeagueScope(player);
-            bool fortified = golem.Gear.ContainsKey(Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified)
+            bool fortified = GolemStat(golem.Gear, Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified) != 0
                 && GuardianFortified(player, golem, now);
             AttributeOffenceSources.ApplyFrom(values, golem.Gear, finalStrength, finalDexterity, finalIntelligence,
                 GameData.CurrentLeague(), fortified);
-            AttributeDefenceSources.ApplyFrom(values, golem.Gear, finalStrength);
+            // GolemPools (ES per 5 Str) and GolemDamage (Block per 50 Str) evaluate those two rules from final Strength.
+            AttributeDefenceSources.ApplyFrom(values, golem.Gear, finalStrength, includeEnergyShieldAndBlock: false);
             // There is no body yet while building the first set of abilities.
             int wearerLevel = golem.Monster?.Level ?? spawnLevel;
             void PerLevel(uint source, uint destination)
@@ -345,11 +366,6 @@ public static partial class Game
             PerLevel(Stat.ElementalDamagePlusPctPerLevel, Stat.ElementalDamagePlusPct);
             PerLevel(Stat.BasePhysicalDamagePctToConvertToChaosPerLevel, Stat.BasePhysicalDamagePctToConvertToChaos);
             PerLevel(Stat.AccuracyRatingPerLevel, Stat.AccuracyRating);
-            // The gear coefficient has already supplied flat shield. Only other sources still need the pool conversion.
-            int applied = GolemStat(golem.Gear, Stat.MaximumEnergyShieldPlusPer5Strength);
-            if (applied != 0)
-                values[Stat.MaximumEnergyShieldPlusPer5Strength] = ActorScale.Saturate(
-                    (long)values.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPer5Strength) - applied);
             if (golem.Gear.Keys.Any(LifeManaPoolSources.IsLifeInput))
                 AddStat(Stat.BaseMaximumLife, ActorScale.Saturate(LifeManaPoolSources.AdditionalLife(
                     wearerLevel, finalDexterity, finalIntelligence, new(
@@ -376,7 +392,7 @@ public static partial class Game
         if (golem.Weapon is not null && golem.Equipment.GetValueOrDefault((byte)2) is { } mainHand
             && PlainItemSum(mainHand, ItemsFor(player).Mods).GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) is > 0 and var divisor)
             AddStat(Stat.DamagePlusPct, Math.Max(0, values.GetValueOrDefault(Stat.Strength)) / divisor);
-        AddNecromanticShieldStats(player, playerStats, values);
+        AddNecromanticShieldStats(player, golem, playerStats, values);
         var guardianDefences = SharedGuardianDefences(player, golem, playerStats);
         AddStat(Stat.BasePhysicalDamageReductionRating, guardianDefences.Armour);
         AddStat(Stat.BaseEvasionRating, guardianDefences.Evasion);
@@ -400,7 +416,7 @@ public static partial class Game
         }
         var flaskSources = MinionUtilityFlaskSources(player, golem, now);
         IEnumerable<UtilityFlasks.Source> utility = flaskSources;
-        bool hasOnslaught = MinionHasOnslaught(golem, playerStats, now);
+        bool hasOnslaught = MinionHasOnslaught(golem, playerStats, now, values);
         if (ItemsFor(player).Onslaught is { } onslaught && (flaskSources.Count > 0 || hasOnslaught))
         {
             if (hasOnslaught)
@@ -417,17 +433,21 @@ public static partial class Game
                 AddStat(stat, value);
         if (values.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0)
             AddStat(Stat.BaseAvoidChillPct, values.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught));
-        if (golem.CombatCharges is { } charges)
+        bool MinionCountsAsMax(ChargeType type) => ChargeScaling.CountsAsMaximum(type, key => GolemStat(values, key));
+        bool anyCountedMax = MinionCountsAsMax(ChargeType.Endurance)
+            || MinionCountsAsMax(ChargeType.Frenzy)
+            || MinionCountsAsMax(ChargeType.Power);
+        if (golem.CombatCharges is not null || anyCountedMax)
         {
             if (values.ContainsKey(Stat.DamageVsEnemiesOnFullLifePerPowerChargePlusPct)
                 || values.ContainsKey(Stat.DamageVsEnemiesOnLowLifePerPowerChargePlusPct))
-                values[Stat.CurrentPowerCharges] = charges.Held(ChargeType.Power);
-            int frenzy = charges.Held(ChargeType.Frenzy);
+                values[Stat.CurrentPowerCharges] = MinionEffectiveCharges(golem, playerStats, values, ChargeType.Power);
+            int frenzy = MinionEffectiveCharges(golem, playerStats, values, ChargeType.Frenzy);
             values[Stat.AttackSpeedPlusPct] = values.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 4 * frenzy;
             values[Stat.CastSpeedPlusPct] = values.GetValueOrDefault(Stat.CastSpeedPlusPct) + 4 * frenzy;
             values[Stat.CriticalStrikeChancePlusPct] = values.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct)
-                + MinionPowerChargeCritIncrease * charges.Held(ChargeType.Power);
-            int endurance = charges.Held(ChargeType.Endurance);
+                + MinionPowerChargeCritIncrease * MinionEffectiveCharges(golem, playerStats, values, ChargeType.Power);
+            int endurance = MinionEffectiveCharges(golem, playerStats, values, ChargeType.Endurance);
             values[Stat.BaseAdditionalPhysicalDamageReductionPct] = values.GetValueOrDefault(Stat.BaseAdditionalPhysicalDamageReductionPct)
                 + 4 * endurance;
             values[Stat.AdditionalElementalDamageReductionPct] = values.GetValueOrDefault(Stat.AdditionalElementalDamageReductionPct)
@@ -443,18 +463,13 @@ public static partial class Game
             if (ChargeEffects.HasAny(golem.Own, ChargeScaling.RuleStats)
                 || chargeGear && ChargeEffects.HasAny(golem.Gear, ChargeScaling.RuleStats))
             {
-                int Held(ChargeType type) => golem.CombatCharges?.Held(type) ?? 0;
-                int Maximum(ChargeType type)
-                {
-                    int? inherited = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
-                        ? ChargeMaxima.Of(type, Get) : null;
-                    return Charges.LimitsOf(type, key => GolemStat(values, key), Held(type), inherited).Maximum;
-                }
+                int Held(ChargeType type) => MinionHeldCharges(golem, playerStats, values, type);
+                int Maximum(ChargeType type) => MinionChargeMaximum(golem, playerStats, values, type);
                 int Coefficient(uint key) => ActorScale.Saturate((long)GolemStat(golem.Own, key)
                     + (chargeGear ? GolemStat(golem.Gear, key) : 0));
                 foreach (var (stat, value) in ChargeEffects.Expand(Coefficient, Held, static _ => false,
-                    ChargeScaling.Rules, Maximum, includePhysicalReduction: false))
-                    AddStat(stat, value);
+                    ChargeScaling.Rules, Maximum, includePhysicalReduction: false, countsAsMax: MinionCountsAsMax))
+                    AddStat(ProjectShieldStatKey(stat), value);
             }
         }
         if (golem.Definition.Kind == "AnimatedGuardian")
@@ -466,29 +481,41 @@ public static partial class Game
                 AddStat(Stat.MaximumLifePlusPct, life);
                 AddStat(Stat.BaseLifeRegenerationRatePerMinute, regen);
             }
-            int frenzy = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
-            int endurance = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+            int frenzy = MinionEffectiveCharges(golem, playerStats, values, ChargeType.Frenzy);
             if (frenzy > 0 && GolemStat(golem.Gear, Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is > 0 and var poisonChance)
             {
-                int? inheritedMaximum = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
-                    ? ChargeMaxima.Of(ChargeType.Frenzy, Get) : null;
-                var limits = Charges.LimitsOf(ChargeType.Frenzy, key => GolemStat(values, key), frenzy, inheritedMaximum);
-                if (limits.Maximum > 0 && frenzy >= limits.Maximum) AddStat(Stat.ChanceToPoisonOnHitWithAttacksPct, poisonChance);
+                int maxFrenzy = MinionChargeMaximum(golem, playerStats, values, ChargeType.Frenzy);
+                if (maxFrenzy > 0 && frenzy >= maxFrenzy) AddStat(Stat.ChanceToPoisonOnHitWithAttacksPct, poisonChance);
             }
-            if (endurance > 0 && GolemStat(golem.Gear, Stat.CannotBeShockedWhileAtMaximumEnduranceCharges) != 0)
+            if (GolemStat(golem.Gear, Stat.CannotBeShockedWhileAtMaximumEnduranceCharges) != 0)
             {
-                int? inheritedMaximum = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
-                    ? ChargeMaxima.Of(ChargeType.Endurance, Get) : null;
-                var limits = Charges.LimitsOf(ChargeType.Endurance, key => GolemStat(values, key), endurance, inheritedMaximum);
-                if (limits.Maximum > 0 && endurance >= limits.Maximum) AddStat(Stat.BaseImmuneToShock, 1);
+                int maxEndurance = MinionChargeMaximum(golem, playerStats, values, ChargeType.Endurance);
+                if (StandardChargesAtMaximum(MinionHeldCharges(golem, playerStats, values, ChargeType.Endurance),
+                        maxEndurance, converted: false, MinionCountsAsMax(ChargeType.Endurance)))
+                    AddStat(Stat.BaseImmuneToShock, 1);
             }
-            AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)frenzy
-                * GolemStat(golem.Gear, Stat.MovementVelocityPlusPctPerFrenzyCharge)));
-            AddStat(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate((long)endurance
-                * GolemStat(golem.Gear, Stat.LifeRegenPerMinutePerEnduranceCharge)));
-            if (endurance == 0)
-                AddStat(Stat.AdditionalMaximumAllResistancesPct,
-                    GolemStat(golem.Gear, Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges));
+            // Equipment also has effects at zero charges. Only expand the guardian's own gear here.
+            if (golem.Gear.Count > 0)
+            {
+                using var leagueScope = new GameEvents.ItemLeagueScope(player);
+                int Held(ChargeType type) => MinionHeldCharges(golem, playerStats, values, type);
+                int Maximum(ChargeType type) => MinionChargeMaximum(golem, playerStats, values, type);
+                int Effective(ChargeType type) => MinionEffectiveCharges(golem, playerStats, values, type);
+                ApplyMaximumChargeGear(golem.Gear, values, Held, Maximum, guardian: true,
+                    countsAsMaximum: MinionCountsAsMax, mapTarget: ProjectShieldStatKey);
+                if (ChargeEffects.HasAny(golem.Gear, ChargeScaling.RuleStats))
+                    foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Gear, key),
+                        Held, static _ => false, ChargeScaling.Rules, maximum: Maximum,
+                        includePhysicalReduction: false, countsAsMax: MinionCountsAsMax))
+                        AddStat(ProjectShieldStatKey(stat), value);
+                if (HasItemChargeEffects(golem.Gear))
+                {
+                    foreach (var (stat, value) in ItemChargeDefences.Expand(key => GolemStat(golem.Gear, key), Effective, static _ => false))
+                        AddStat(ProjectShieldStatKey(stat), value);
+                    foreach (var (stat, value) in ItemChargeDamage.Expand(key => GolemStat(golem.Gear, key), Effective, static _ => false))
+                        AddStat(ProjectShieldStatKey(stat), value);
+                }
+            }
         }
         if (values.GetValueOrDefault(Stat.AdditiveLifeModifiersApplyToAttackDamageAt30PctValue) != 0)
             AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate(((long)values.GetValueOrDefault(Stat.MaximumLifePlusPct)
@@ -755,6 +782,7 @@ public static partial class Game
             ? WeaponFor(player).AttackMs : golem.Weapon?.AttackMs ?? variety.AttackMs;
         double zombiePhysicalMore = golem.Definition.Kind == "Zombie"
             ? Math.Max(0, 1 + GolemStat(playerStats, Stat.ZombiePhysicalDamagePlusPctFinal) / 100d) : 1;
+        var minionHand = MinionWeaponProfile(player, golem);
         int? ownerAttackCrit = MinionOwnerAttackCritical(player, playerStats);
         int Own(uint name) => GolemStat(golem.Own, name);
         int shieldLeechIncrease = Own(Stat.DamagePlusPctWhileEsLeeching);
@@ -814,11 +842,19 @@ public static partial class Game
                 projectile ??= new(golem.Weapon is { WieldingWand: true } ? OrdinaryRangedAttack.Wand : OrdinaryRangedAttack.Arrow, 750, false, 2);
             // The default attack (406) lists both types. Use its actual delivery for support and damage checks.
             bool rangedDefault = effect == 406 && projectile is not null;
-            bool projectileSkill = effect == 406 ? rangedDefault : effect != CannibalMoltenStrike
+            bool melee = !spell && catalog.IsMelee(effect) && projectile is null && golem.Weapon is not { Melee: false };
+            bool projectileSkill = effect == 406 ? rangedDefault : !melee && effect != CannibalMoltenStrike
                 && (projectile is not null || Raw(Stat.BaseIsProjectile) != 0 || catalog.IsProjectile(effect));
             double seconds = (spell || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
                 ? catalog.CastTimeMs(effect) / 1000.0 : attackMs / 1000.0;
-            double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d) * (1 + (spell ? mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct] : mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)) / 100.0);
+            // AttackAndCastSpeed is already folded into AttackSpeed in GolemModifiers.
+            long increasedSpeed = spell
+                ? (long)mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct]
+                : (long)mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct);
+            if (!spell && catalog.IsAttack(effect))
+                increasedSpeed += MinionAttackSpeed(minionHand, key => mods[key], melee);
+            double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d)
+                * (1 + increasedSpeed / 100.0);
             speed *= Math.Max(.01, 1 + Raw(spell ? Stat.ActiveSkillCastSpeedPlusPctFinal : Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
             speed *= Math.Max(.01, 1 + Own(spell ? Stat.Of("active_skill_minion_cast_speed_+%_final") : Stat.ActiveSkillMinionAttackSpeedPlusPctFinal) / 100d);
             bool multistrike = !rangedDefault && MinionMultistrikeMatches(player, golem, effect);
@@ -952,7 +988,8 @@ public static partial class Game
                 }
                 return result;
             }
-            var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);
+            var strikingWeapon = !spell && catalog.IsAttack(effect) ? golem.Weapon : null;
+            var weaponDamageStat = WeaponAttributeDamage.Read(strikingWeapon?.ItemClass is not null, stat => mods[stat]);
             var rawDamage = damage;
             bool lowLifeClaw = !spell && catalog.IsAttack(effect) && golem.Weapon is { } claw
                 && (mods[Stat.ClawDamagePlusPctWhileOnLowLife] != 0 || mods[Stat.PhysicalClawDamagePlusPctWhenOnLowLife] != 0)
@@ -971,7 +1008,7 @@ public static partial class Game
                 * MinionNecromancerCorpseDamage(mods)
                 * Math.Max(0, 1 + Raw(Stat.ActiveSkillDamagePlusPctFinal) / 100.0)
                 * (golem.Definition.IsGolem ? Math.Max(0, 1 + GolemTether(playerStats, "damage") / 100.0) : 1);
-            more *= 1 + .04 * (golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0);
+            more *= 1 + .04 * MinionEffectiveCharges(golem, playerStats, mods.Stats, ChargeType.Frenzy);
             // The abilities are also built while a minion is being summoned, before its monster exists.
             if (GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) is var lowLifeMore and not 0
                 && golem.Monster is { } self && MonsterOnLowLife(self))
@@ -983,12 +1020,45 @@ public static partial class Game
             more *= HeraldLifeReservationDamageMore(player, HeraldAuraForMinion(player, golem), playerStats);
             var types = new HashSet<int>();
             if (spell) types.Add(1);
-            else { types.Add(0); if (catalog.IsMelee(effect) && projectile is null && golem.Weapon is not { Melee: false }) types.Add(19); }
+            else { types.Add(0); if (melee) types.Add(19); }
             if (Raw(Stat.IsAreaDamage) != 0) types.Add(7);
             if (projectileSkill) types.Add(2);
             var supportStats = golem.Own.Select(p => (Id: p.Key, p.Value))
                 .Where(p => multistrike || p.Id != Stat.SupportMultipleAttackDamagePlusPctFinal).ToArray();
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
+            bool bow = strikingWeapon is { Bow: true };
+            double SkillIncrease(DamageTypeHistory history)
+            {
+                bool Has(DamageTypeHistory type) => (history & type) != 0;
+                if (spell)
+                    return (Has(DamageTypeHistory.Physical) ? (double)mods[Stat.PhysicalDamageWithSpellSkillsPlusPct] : 0)
+                        + (Has(DamageTypeHistory.Fire) ? mods[Stat.FireDamageWithSpellSkillsPlusPct] : 0)
+                        + (Has(DamageTypeHistory.Cold) ? mods[Stat.ColdDamageWithSpellSkillsPlusPct] : 0)
+                        + (Has(DamageTypeHistory.Lightning) ? mods[Stat.LightningDamageWithSpellSkillsPlusPct] : 0)
+                        + (Has(DamageTypeHistory.Chaos) ? mods[Stat.ChaosDamageWithSpellSkillsPlusPct] : 0);
+                if (!catalog.IsAttack(effect)) return 0;
+                double amount = melee ? mods[Stat.MeleeDamagePlusPct] : 0;
+                if (bow) amount += (double)mods[Stat.BowDamagePlusPct] + mods[Stat.BowHitAndAilmentDamagePlusPct]
+                    + mods[Stat.DamagePlusPctWithBowSkills];
+                if (Has(DamageTypeHistory.Physical))
+                    amount += (double)mods[Stat.PhysicalAttackDamagePlusPct] + mods[Stat.PhysicalDamageWithAttackSkillsPlusPct]
+                        + (bow ? mods[Stat.PhysicalBowDamagePlusPct] : 0);
+                if (Has(DamageTypeHistory.Elemental))
+                    amount += (double)mods[Stat.ElementalDamageWithAttackSkillsPlusPct] + (bow ? mods[Stat.BowElementalDamagePlusPct] : 0);
+                if (Has(DamageTypeHistory.Fire))
+                    amount += (double)mods[Stat.FireDamageWithAttackSkillsPlusPct] + (melee ? mods[Stat.MeleeFireDamagePlusPct] : 0);
+                if (Has(DamageTypeHistory.Cold)) amount += mods[Stat.ColdDamageWithAttackSkillsPlusPct];
+                if (Has(DamageTypeHistory.Lightning)) amount += mods[Stat.LightningDamageWithAttackSkillsPlusPct];
+                if (Has(DamageTypeHistory.Chaos)) amount += mods[Stat.ChaosDamageWithAttackSkillsPlusPct];
+                return amount;
+            }
+            int withWeapon = 0;
+            HitIncreases weaponIncreases = default;
+            if (strikingWeapon?.ItemClass is not null)
+            {
+                withWeapon = WeaponTypeDamage.Any(strikingWeapon, weaponDamageStat, melee);
+                weaponIncreases = WeaponTypeDamage.Of(strikingWeapon, weaponDamageStat, melee);
+            }
             bool trackPhysicalOrigin = types.Contains(19) && Own(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0;
             var areaTypes = coneConversion is not null ? new HashSet<int>(types) { 7 }
                 : SpectreExplosiveArrow(effect) ? new HashSet<int>(types.Where(t => t is not (0 or 19))) { 7 } : null;
@@ -1031,6 +1101,17 @@ public static partial class Game
                             increase += secondary ? mods[typedStat] : weaponDamageStat(typedStat);
                         }
                     if ((path.History & DamageTypeHistory.Elemental) != 0) increase += mods[Stat.ElementalDamagePlusPct];
+                    if (!secondary)
+                    {
+                        // Apply each family bonus once. A converted portion keeps the original types.
+                        increase += withWeapon + SkillIncrease(path.History);
+                        if ((path.History & DamageTypeHistory.Physical) != 0) increase += weaponIncreases.Physical;
+                        if ((path.History & DamageTypeHistory.Elemental) != 0)
+                            increase += weaponIncreases.Elemental;
+                        if (weaponIncreases.Typed is { } extra)
+                            foreach (var bonus in extra)
+                                if ((path.History & bonus.History) != 0) increase += bonus.Increased;
+                    }
                     if (!secondary && types.Contains(19) && (path.History & DamageTypeHistory.Physical) != 0)
                         increase += mods[Stat.MeleePhysicalDamagePlusPct];
                     var (general, typed) = GemSupportDamage.Multipliers(path.History, supportStats, areaHit ? areaTypes! : types);
@@ -1234,6 +1315,8 @@ public static partial class Game
                     int value = mods[name] + Raw(name);
                     return name switch
                     {
+                        // Zero denotes a one-handed sword. An absent weapon needs the explicit empty-hand value.
+                        Stat.MainHandWeaponType => WeaponTypeStats.Of(strikingWeapon?.ItemClass),
                         Stat.BaseChanceToIgnitePct when spiritAlwaysIgnites => Math.Max(100, value),
                         Stat.CriticalAilmentDotMultiplierPlus => value + 30,
                         Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage + shieldLeechIncrease
@@ -1245,6 +1328,8 @@ public static partial class Game
                     };
                 }
                 string ailmentHand = secondary ? "secondary" : hand;
+                // The default attack supports both delivery modes, including when a melee hand swings it.
+                bool projectileAttack = !spell && !secondary && !melee && projectileSkill;
                 // Only additions to the base damage can feed ailments. Hit-only damage stays in WithAddedDamage.
                 var source = contactDamage ?? rawDamage;
                 if (canAddDamage && contactDamage is null)
@@ -1252,8 +1337,9 @@ public static partial class Game
                     source = against.AddBaseTo(source, addedDamageEffectiveness);
                     if (contactMods.Flat is { } flat) source = source.Add(flat.Scale(addedDamageEffectiveness));
                 }
-                var rows = AilmentPanelStats.Compute(new(ailmentHand, spell && !secondary, !spell && !secondary && projectile is null)
+                var rows = AilmentPanelStats.Compute(new(ailmentHand, spell && !secondary, !secondary && melee)
                 {
+                    WeaponStats = secondary ? null : weaponLocal,
                     BleedIncreased = against.BleedIncreased,
                     BleedMorePct = against.BleedMorePct,
                     BleedDotMultiplierPlus = against.BleedDotMultiplierPlus,
@@ -1276,16 +1362,20 @@ public static partial class Game
                 ignite = ignite with { Min = ignite.Min * elementalMore, Max = ignite.Max * elementalMore,
                     CriticalMin = ignite.CriticalMin * elementalMore, CriticalMax = ignite.CriticalMax * elementalMore };
                 var bleed = spell || secondary ? MonsterIgnites.Settings.None
-                    : BleedSettings(rows, ailmentHand, AilmentStat, weaponLocal, projectile is null, projectile is not null);
+                    : BleedSettings(rows, ailmentHand, AilmentStat, weaponLocal, melee,
+                        strikingWeapon?.Bow ?? (projectile is not null), projectileAttack);
                 double bleedMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionBleedingDamagePlusPctFinal) / 100d) * zombiePhysicalMore;
                 bleed = bleed with { Min = bleed.Min * bleedMore, Max = bleed.Max * bleedMore,
                     CriticalMin = bleed.CriticalMin * bleedMore, CriticalMax = bleed.CriticalMax * bleedMore };
-                var poison = PoisonSettingsFrom(rows, ailmentHand, AilmentStat, secondary ? null : weaponLocal);
-                int chance = AilmentStat(Stat.BaseChanceToPoisonOnHitPct) + (secondary ? 0 : poison.WeaponChance
-                    + AilmentStat(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct));
+                var poison = PoisonSettingsFrom(rows, ailmentHand, AilmentStat, secondary ? null : weaponLocal,
+                    projectileAttack, melee: melee && !secondary, weaponClass: secondary ? null : strikingWeapon?.ItemClass);
+                int chance = ActorScale.Saturate((long)AilmentStat(Stat.BaseChanceToPoisonOnHitPct)
+                    + (secondary ? 0 : (long)poison.WeaponChance + poison.ProjectileChance
+                        + AilmentStat(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct)));
                 return new(ignite, bleed, poison, chance, AilmentStat(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies),
                     penetration, secondary ? LeechSources.From(LeechStat, false, secondary: true) : recovery)
                 {
+                    Hand = minionHand with { Melee = melee },
                     TargetContext = secondary ? targetContext with { Spell = false, Melee = false, Secondary = true } : targetContext,
                     AreaSkill = iceCone || secondary || catalog.IsArea(effect),
                     ElementalSkill = IsElementalSkill(player, effect),
@@ -1313,6 +1403,40 @@ public static partial class Game
         }
         return result;
     }
+
+    // The owner can hold a different weapon. Resolve the hand actually used by the minion.
+    static WeaponProfile MinionWeaponProfile(Player player, GolemState.Golem golem)
+    {
+        var weapon = golem.Weapon;
+        string? itemClass = weapon?.ItemClass;
+        var items = ItemsFor(player);
+        bool shield = golem.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } item
+            && items.ByHash(item.TypeHash)?.Class == "Shield";
+        bool dualWield = golem.Equipment.GetValueOrDefault(PlayerInventories.Weapon1) is { } mainItem
+            && CountsAsDualWielding(mainItem, items.Mods);
+        bool two = WeaponTypeDamage.TwoHanded(itemClass);
+        bool one = !two && itemClass is not null;
+        bool melee = weapon?.Melee ?? true;
+        var family = WeaponTypeDamage.FamilyOf(itemClass);
+        bool all = WeaponIdentity.AllOneHandMelee(weapon?.LocalSources);
+        return new WeaponProfile(shield, dualWield, family == "staff", weapon?.Bow == true, false,
+            Unarmed: itemClass is null, OneHand: one, TwoHand: two, Melee: melee,
+            OneHandMelee: one && melee, TwoHandMelee: two && melee,
+            Axe: all || family == "axe", Sword: all || family == "sword", Mace: all || family == "mace",
+            Claw: all || family == "claw", Dagger: all || family == "dagger", Wand: family == "wand");
+    }
+
+    static long MinionAttackSpeed(WeaponProfile hand, Func<uint, int> get, bool melee) =>
+        AttackFamilySpeed(hand, get)
+        + (melee ? get(Stat.MeleeAttackSpeedPlusPct) : 0)
+        + (melee && hand.Unarmed ? get(Stat.UnarmedMeleeAttackSpeedPlusPct) : 0)
+        + (hand.OneHand ? get(Stat.OneHandedAttackSpeedPlusPct) : 0)
+        + (hand.OneHandMelee ? get(Stat.OneHandedMeleeAttackSpeedPlusPct) : 0)
+        + (hand.TwoHandMelee ? get(Stat.TwoHandedMeleeAttackSpeedPlusPct) : 0)
+        + (hand.DualWield ? get(Stat.AttackSpeedWhileDualWieldingPlusPct) : 0)
+        + (hand.Shield ? (long)get(Stat.AttackSpeedPlusPctWhileHoldingShield) + get(Stat.ShieldAttackSpeedPlusPct) : 0)
+        + (hand.Bow ? get(Stat.BowAttackSpeedPlusPct) : 0)
+        + (hand.Staff ? get(Stat.StaffAttackSpeedPlusPct) : 0);
 
     static int MinionWeaponCritical(Player player, GolemState.Golem golem)
     {
@@ -1539,7 +1663,7 @@ public static partial class Game
         bool shieldWasEmpty = golem.Shield == 0;
         if (shieldControlsMight) hash.Add(shieldWasEmpty);
         hash.Add(OwnerMaximumPowerCharges(playerStats));
-        if (GolemStat(playerStats, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0)
+        if (golem.ChargesFollowOwner || GolemStat(playerStats, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0)
             foreach (var (stat, value) in ChargeMaxima.Compute(key => GolemStat(playerStats, key))) hash.Add((stat, value));
         if (golem.CombatCharges is { } charges)
         {
@@ -1554,7 +1678,7 @@ public static partial class Game
         foreach (var p in golem.Auras.OrderBy(p => p.Key)) hash.Add(p);
         foreach (var p in golem.Utility.OrderBy(p => p.Key)) hash.Add(p);
         if (HasAttributeEquipment(golem)
-            && golem.Gear.ContainsKey(Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified))
+            && GolemStat(golem.Gear, Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified) != 0)
             hash.Add(GuardianFortified(player, golem, now));
         foreach (var p in golem.Gear.OrderBy(p => p.Key)) hash.Add(p);
         int input = hash.ToHashCode();
