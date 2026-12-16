@@ -619,19 +619,22 @@ public static class MercenaryEquipment
         stats[Stat.Dexterity] = dex;
         stats[Stat.Intelligence] = intel;
 
+        bool noAllInherent = Get(Stat.KeystoneSupremeProdigy) != 0;
         bool magebane = Get(Stat.KeystoneMagebane) != 0;
-        if (Get(InherentAttributeBonuses.NoStrengthBonuses) == 0)
+        if (!noAllInherent && Get(InherentAttributeBonuses.NoStrengthBonuses) == 0)
         {
             if (Get(InherentAttributeBonuses.NoLifeFromStrength) == 0) Add(Stat.BaseMaximumLife, str / 2);
-            Add(Stat.MeleePhysicalDamagePlusPct, (long)DamageStats.StrengthDamageBonus(Get));
+            double strDmg = DamageStats.StrengthDamageBonus(Get);
+            if (double.IsFinite(strDmg))
+                Add(Stat.MeleePhysicalDamagePlusPct, (long)Math.Clamp(strDmg, int.MinValue, int.MaxValue));
         }
-        if (Get(InherentAttributeBonuses.NoDexterityBonuses) == 0)
+        if (!noAllInherent && Get(InherentAttributeBonuses.NoDexterityBonuses) == 0)
         {
             Add(Stat.AccuracyRating, dex * (Get(Stat.DexterityAccuracyBonusGrantsAccuracyRatingPlus3PerDexterityInstead) != 0 ? 3L : 2L));
             if (!magebane && Get(Stat.GainNoInherentEvasionRatingPlusPctFromDexterity) == 0)
                 Add(Stat.EvasionRatingPlusPct, dex / 5);
         }
-        if (Get(InherentAttributeBonuses.NoIntelligenceBonuses) == 0)
+        if (!noAllInherent && Get(InherentAttributeBonuses.NoIntelligenceBonuses) == 0)
         {
             if (Get(InherentAttributeBonuses.NoManaFromIntelligence) == 0) Add(Stat.BaseMaximumMana, intel / 2);
             Add(Stat.MaximumEnergyShieldPlusPct, intel / 5);
@@ -650,12 +653,22 @@ public static class MercenaryEquipment
             + StrengthMana.Flat(str, Get(StrengthMana.PerFourStrength)));
         Add(Stat.AccuracyRating, (long)level * Get(Stat.AccuracyRatingPerLevel));
         Add(Stat.MaximumEnergyShieldPlusPct, (long)Get(AttributeDefenceSources.EnergyShieldPerTenStrength) * (str / 10));
-        Add(Stat.EvasionRatingPlusPct, (long)Get(AttributeDefenceSources.EvasionPerTenIntelligence) * (intel / 10));
+        Add(Stat.EvasionRatingPlusPct, ((long)Get(AttributeDefenceSources.EvasionPerTenIntelligence)
+            + Get(AttributeDefenceSources.MasteryEvasionPerTenIntelligence)) * (intel / 10));
 
-        // MonsterModEffects reads monster block, not the player block bucket.
-        int before = Get(Stat.AdditionalBlockPct);
+        // Move the strength-block delta from the player block bucket to MonsterBaseBlockPct so Luminary's
+        // MonsterBaseBlockPct + AdditionalBlockPct sum never double-counts it while MonsterModEffects still reads it.
+        bool hadBlock = stats.TryGetValue(Stat.AdditionalBlockPct, out int beforeBlock);
         AttributeDefenceSources.Apply(stats, Program.Stats, str);
-        Add(Stat.MonsterBaseBlockPct, (long)Get(Stat.AdditionalBlockPct) - before);
+        long blockDelta = (long)Get(Stat.AdditionalBlockPct) - beforeBlock;
+        if (blockDelta != 0)
+        {
+            Add(Stat.MonsterBaseBlockPct, blockDelta);
+            if (hadBlock) stats[Stat.AdditionalBlockPct] = beforeBlock;
+            else stats.Remove(Stat.AdditionalBlockPct);
+        }
+        if (str >= 200 && Get(Stat.ResistAllElementsPctWith200OrMoreStrength) is int nomadRes and not 0)
+            Add(Stat.BaseResistAllElementsPct, nomadRes);
         AttributeOffenceSources.Apply(stats, Program.Stats, str, dex, intel);
         ApplyEldritchCombatSourceBonuses(stats, str, dex, conditions);
     }
@@ -665,6 +678,7 @@ public static class MercenaryEquipment
         IReadOnlyList<MercenaryTables.RolledSkill>? skills, IReadOnlyDictionary<uint, int>? receivedAuras,
         bool esRecharging, Presence nearby)
     {
+        using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
         var equipment = items.Select(i => (PlayerInventories.MercenarySlotAtX(i.X)?.EquipmentRow ?? byte.MaxValue, i)).ToArray();
         if (Array.FindIndex(equipment, slot => slot.Item1 is PlayerInventories.Ring1 or PlayerInventories.Ring2
@@ -678,6 +692,7 @@ public static class MercenaryEquipment
         {
             // The owner being fortified does not grant fortification to the companion.
             ["_while_fortified"] = false,
+            ["_while_you_have_fortify"] = false,
             [StatConditions.UniqueEnemyInPresence] = (nearby & Presence.Unique) != 0,
             [StatConditions.CelestialBossInPresence] = (nearby & Presence.Pinnacle) != 0,
         };

@@ -249,15 +249,22 @@ public sealed partial class MercenaryModule
         return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
     }
 
+    [ThreadStatic] static List<EntityId>? presenceCandidates;
+
     // Presence belongs to the wearer. The owner's position and the follower's own unique rarity do not count.
     internal static MercenaryEquipment.Presence PresenceAtLocked(Player player, (int X, int Y) at, double now,
         MercenaryEquipment.Presence watched)
     {
         var nearby = MercenaryEquipment.Presence.None;
-        if (watched == nearby) return nearby;
-        foreach (var (_, enemy) in player.Area.MonstersNear(at, PresenceRadius))
+        var area = player.Area;
+        if (watched == nearby || area.Monsters.Count == 0 || !double.IsFinite(now)) return nearby;
+        var candidates = presenceCandidates ??= [];
+        candidates.Clear();
+        area.Grid.Near(at, PresenceRadius + GameArea.WalkSlack, candidates);
+        for (int i = 0; i < candidates.Count; i++)
         {
-            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > PresenceRadius)
+            if (!area.Monsters.TryGetValue(candidates[i].Value, out var enemy)
+                || !enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > PresenceRadius)
                 continue;
             if (enemy.Rarity == MonsterRarity.Unique) nearby |= MercenaryEquipment.Presence.Unique;
             if ((watched & MercenaryEquipment.Presence.Pinnacle) != 0 && BossMods.Has(enemy.Variety, BossMods.PinnacleAtlasBoss))
@@ -287,13 +294,17 @@ public sealed partial class MercenaryModule
         var at = resume is null ? spawnAt ?? NextToPlayer(player, Math.Clamp(allied.ObjectSize - 1, 0, 127)) : default;
         if (computed.Watched != MercenaryEquipment.Presence.None)
         {
-            MercenaryEquipment.Presence nearby;
+            var nearby = MercenaryEquipment.Presence.None;
             using (ProjectileMutation(player))
             {
                 double now = AreaTime(player);
+                bool hasPos = resume is null;
                 if (resume is not null && player.Area.Monsters.TryGetValue(resume.Id, out var kept))
+                {
                     at = kept.Walk.Position(now);
-                nearby = PresenceAtLocked(player, at, now, computed.Watched);
+                    hasPos = true;
+                }
+                if (hasPos) nearby = PresenceAtLocked(player, at, now, computed.Watched);
             }
             if (nearby != MercenaryEquipment.Presence.None)
                 computed = MercenaryEquipment.ComputeEquipped(player, kind, build, merc.Level, AreaLevelOf(player), items,
