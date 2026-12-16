@@ -491,7 +491,7 @@ public static partial class Game
             {
                 groundAilmentAny = true;
                 InflictedLocked(player, monster, monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill,
-                    (1UL << 61) | player.Id, .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10,
+                    (1UL << 61) | player.Id, .3, now, _ => 0, n => monster.Effects[n], stated: 10,
                     coldTakenFromChill: chilledGround.ChillIncreasesColdDamageTaken, owner: player.Id), countAsInflicted: false);
             }
             if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ShockedGround, id))
