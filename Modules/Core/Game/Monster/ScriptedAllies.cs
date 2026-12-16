@@ -163,6 +163,10 @@ public static partial class Game
                     : MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
             if (mayNotify && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Chill)) onNewChill!();
+            if (source.Effects[Stat.EnemiesShockedByYourHitsAreDebilitated] != 0)
+                foreach (var ailment in elementalAilments)
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Shock)
+                        ApplyDebilitateLocked(player, targetId, target, now, ailment.Until - now, sourceId);
             if (player.Companion?.EntityId == sourceId
                 && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Freeze))
                 ApplyPolaricFrostOnFreezeLocked(target, now,
