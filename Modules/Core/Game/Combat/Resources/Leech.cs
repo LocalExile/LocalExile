@@ -182,11 +182,11 @@ public static partial class Game
         var gain = sources.GainOnHit;
         if (sources.Attack && target.HasCurses)
         {
-            var curses = target.Curses;
-            extraLife += Math.Max(0, curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
-            extraMana += Math.Max(0, curses[Stat.ManaLeechOnAnyDamageWhenHitByAttackPermyriad]);
-            gain.Life += curses[Stat.LifeGrantedWhenHitByAttacks];
-            gain.Mana += curses[Stat.ManaGrantedWhenHitByAttacks];
+            var curses = target.Curses.StatsAt(now);
+            extraLife += Math.Max(0, curses.GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad));
+            extraMana += Math.Max(0, curses.GetValueOrDefault(Stat.ManaLeechOnAnyDamageWhenHitByAttackPermyriad));
+            gain.Life += curses.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks);
+            gain.Mana += curses.GetValueOrDefault(Stat.ManaGrantedWhenHitByAttacks);
         }
         var amounts = sources.TargetAmounts(target, now, taken, directDamage, extraLife, extraMana, extraEs);
         if (directDamage > 0 && taken.MinTotal > 0)

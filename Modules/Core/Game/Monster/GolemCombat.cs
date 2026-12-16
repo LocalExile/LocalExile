@@ -1240,13 +1240,14 @@ public static partial class Game
         if (!a.Attack.Secondary)
             MinionUnholyMightOnSpellHitLocked(player, g, a.Attack.Spell,
                 currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
+        var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
         if (attackHit && damage > 0)
-            MinionGainsLifeOnHitLocked(player, g, a, target);
+            MinionGainsLifeOnHitLocked(player, g, a, curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
         if (damage > 0)
         {
             int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
                 && effects[Stat.CannotLeechLife] == 0 && effects[Stat.BaseCannotLeechLife] == 0
-                ? target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad] : 0;
+                ? curseStats?.GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad) ?? 0 : 0;
             GrantMinionLifeLeech(player, g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech);
             if (profile is not null) GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now, attackHit);
         }
@@ -1391,7 +1392,7 @@ public static partial class Game
     }
 
     static void MinionGainsLifeOnHitLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
-        SpawnedMonster target)
+        int curseGain)
     {
         var monster = minion.Monster;
         if (monster.Life >= monster.MaxLife) return;
@@ -1399,7 +1400,7 @@ public static partial class Game
         long gain = (long)monster.Effects[Stat.BaseLifeGainPerTarget] + GolemStat(ability.Stats, Stat.BaseLifeGainPerTarget)
             + (local?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0)
             + (local?.GetValueOrDefault(Stat.LocalLifeAndManaGainPerTarget) ?? 0)
-            + target.Curses[Stat.LifeGrantedWhenHitByAttacks];
+            + curseGain;
         RecoverMinionLifeLocked(player, minion, gain);
     }
 

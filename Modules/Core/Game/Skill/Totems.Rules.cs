@@ -374,7 +374,7 @@ public static partial class Game
             return;
         var (extraLife, _, extraEs) = sources.TargetBonuses(target, now);
         if (sources.Attack && target.HasCurses)
-            extraLife += Math.Max(0, target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
+            extraLife += Math.Max(0, target.Curses.StatsAt(now).GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad));
         var amounts = sources.TargetAmounts(target, now, taken, directDamage, extraLife + sources.TotemLifeLeech, 0, extraEs);
         if (critical && taken.MinTotal > 0)
             amounts.Life += directDamage * (((long)sources.LifeLeechOnAttackCritical + sources.LifeLeechOnCritical) / 10000d);
