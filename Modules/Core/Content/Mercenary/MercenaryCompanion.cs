@@ -62,6 +62,8 @@ public sealed partial class MercenaryModule
         public double RegenCarry;
         public readonly LeechRecoveryState LifeLeech = new();
         public bool NextOffHand;
+        public readonly HashSet<uint> WitheringStepTargets = [];
+        public (double Until, int Radius, int Stacks, double WitherSeconds) WitheringStep;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -749,6 +751,16 @@ public sealed partial class MercenaryModule
         for (int i = 0; i < baseKit.Count; i++)
         {
             var entry = baseKit[i];
+            if (skills.EffectId(entry.Effect) == "WitheringStepMercenary"
+                && NativeMonsterSkillStats(skills, entry.Effect, merc.Level) is { } slither)
+            {
+                double duration = slither.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                baseKit[i] = entry = entry with { Attack = entry.Attack with
+                {
+                    Use = new(MonsterSkillShape.Self, WitheringStepBuffRow, duration,
+                        new Dictionary<uint, int> { [Stat.PhaseThroughObjects] = 1 }),
+                } };
+            }
             if (skills.EffectId(entry.Effect) == "LightningWarpTrapsMercenary")
             {
                 var payload = entry.Attack.Trap ?? entry.Attack;
@@ -1738,6 +1750,7 @@ public sealed partial class MercenaryModule
                 TickCompanionDeathWalkLocked(player, activeCompanion, now);
             }
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
+            ApplyCompanionWitheringStepLocked(player, comp, now);
             bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
@@ -3414,6 +3427,19 @@ public sealed partial class MercenaryModule
             comp.GuardUntil = now + duration;
         }
 
+
+        if (catalog.EffectId(effect) == "WitheringStepMercenary"
+            && NativeMonsterSkillStats(catalog, effect, m.Level) is { } slither)
+        {
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            int Get(uint k) => slither.GetValueOrDefault(k) + m.Effects[k] + (support?.GetValueOrDefault(k) ?? 0);
+            int radius = SkillArea.Radius(WitheringStepBaseRadius, Get, spell: true);
+            double seconds = WitherDurationSeconds(slither.GetValueOrDefault(Stat.ActiveSkillWitheredBaseDurationMs) / 1000d, Get);
+            comp.WitheringStepTargets.Clear();
+            comp.WitheringStep = (now + duration, radius, slither.GetValueOrDefault(Stat.SlitherWitherStacks), seconds);
+            ApplyCompanionWitheringStepLocked(player, comp, now);
+        }
+
         // Warcry: taunt nearby enemies, and grant Endurance charges for Enduring Cry
         if (catalog.IsWarcry(effect))
         {
@@ -3688,6 +3714,17 @@ public sealed partial class MercenaryModule
         int radius = SkillArea.Radius(22, k => ActorScale.Saturate((long)native.GetValueOrDefault(k) + comp.Monster.Effects[k]), spell: true);
         PlaceCompanionBloodGroundLocked(player, comp, boilingBlood, from, radius,
             Stat.BaseSkillEffectDuration, SkillDurationModifiers.Kinds.None, defaultArt: 8);
+    }
+
+    static void ApplyCompanionWitheringStepLocked(Player player, CompanionRuntime comp, double now)
+    {
+        var step = comp.WitheringStep;
+        if (now >= step.Until || step.Stacks <= 0) return;
+        var centre = comp.Monster.Walk.Position(now);
+        foreach (var (id, monster) in player.Area.MonstersNear(centre, step.Radius))
+            if (MinionMayTarget(monster) && !ArenaHazards.Untargetable(player, monster)
+                && Dist(centre, monster.Walk.Position(now)) <= step.Radius && comp.WitheringStepTargets.Add(id))
+                ApplyWitherStacksLocked(monster, step.Stacks, step.WitherSeconds, k => comp.Monster.Effects[k], now, comp.EntityId);
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
