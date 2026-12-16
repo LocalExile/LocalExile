@@ -82,7 +82,9 @@ public static partial class Game
         int maxChaos = gem.Stats.GetValueOrDefault(Stat.SpellMaximumBaseChaosDamage);
         if (maxChaos <= 0) return;
 
-        var basePacket = DamagePacket.Of(DamageType.Chaos, minChaos, maxChaos);
+        double effectiveness = AddedEffectiveness(player, gem.Effect, gem.Level);
+        var basePacket = DamageStats.RawAdded(DamagePacket.Of(DamageType.Chaos, minChaos, maxChaos),
+            Get, spell: true, effectiveness);
         var conversion = DamageStats.Conversion(combined, Stats, attack: null);
         var modifiers = gem.Supports.SelectMany(s => s.Stats)
             .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
