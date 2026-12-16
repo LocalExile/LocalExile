@@ -548,14 +548,19 @@ public static class SanctumCombat
     // The wiki's figures (The First Crest); the client's data has no rate.
     public const int ExperiencePerAureus = 30000, MaxAureusConverted = 10000;
 
-    /// <summary>The First Crest, "Aureus Coins are converted to Experience upon defeating the Herald of the Scourge": takes the
-    /// run's Aureus and gives the experience for it, after the level penalty that a kill in this area has.</summary>
+    /// <summary>The First Crest, "Aureus Coins are converted to Experience upon defeating the Herald of the Scourge":
+    /// takes the run's Aureus and gives the experience for it, after the level penalty that a kill in this area
+    /// has (0 at or above <see cref="Progression.MaxLevel"/>).</summary>
     public static uint ConvertAureusToExperience(SanctumRun run, int playerLevel)
     {
-        if (run.Aureus <= 0 || SanctumRelics.UniqueRelicStat(run.ActiveUniqueRelic, Stat.MapLycia2AureusConvertedToExperience) <= 0) return 0;
-        double experience = (double)Math.Min(run.Aureus, MaxAureusConverted) * ExperiencePerAureus
-            * Progression.LevelPenalty(playerLevel, run.AreaLevel) * Progression.ExperienceMultiplier;
+        if (run.Aureus <= 0
+            || SanctumRelics.UniqueRelicStat(run.ActiveUniqueRelic, Stat.MapLycia2AureusConvertedToExperience) <= 0)
+            return 0;
+        int converted = run.Aureus;
         run.Aureus = 0;
+        if (playerLevel >= Progression.MaxLevel) return 0;
+        double experience = (double)Math.Min(converted, MaxAureusConverted) * ExperiencePerAureus
+            * Progression.LevelPenalty(Math.Max(1, playerLevel), run.AreaLevel) * Progression.ExperienceMultiplier;
         return (uint)Math.Clamp(Math.Round(experience), 0, uint.MaxValue);
     }
 
