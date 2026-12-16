@@ -145,7 +145,7 @@ public static partial class Game
 
     // ---- Active companion helpers ----
 
-    internal static bool CompanionAliveInArea(Player player, ActiveCompanion? companion) =>
+    public static bool CompanionAliveInArea(Player player, ActiveCompanion? companion) =>
         companion is not null
         && player.Area.Monsters.TryGetValue(companion.EntityId, out var held)
         && ReferenceEquals(held, companion.Monster)
@@ -596,6 +596,7 @@ public static partial class Game
     {
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
             || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
+            || BastionProtectionStat(player.Area, comp.Monster, BastionInvulnerabilityBuffRow, now) != 0
             || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))
             return false;
         var m = comp.Monster;
@@ -657,7 +658,7 @@ public static partial class Game
         if (attack.Spell)
         {
             maxBlock = Cap(Stat.BaseMaximumSpellBlockPct);
-            block = (long)effects[Stat.BaseSpellBlockPct] + effects[Stat.AdditionalSpellBlockPct];
+            block = (long)effects[Stat.BaseSpellBlockPct] + effects[Stat.AdditionalSpellBlockPct] + (comp.ExtraSpellBlock?.Invoke() ?? 0);
             if (MonsterOnLowLife(m)) block += effects[Stat.SpellBlockPctWhileOnLowLife];
             if (blockedAttackRecently)
                 block += effects[Stat.SpellBlockPctIfBlockedAnAttackRecently];
@@ -714,6 +715,7 @@ public static partial class Game
             CompanionDefences.TryGetValue(comp, out var defence);
             var equipment = defence?.Equipment() ?? default;
             int evasionAtImpact = Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock) > 0 ? CompanionEvasionAt(comp, now) : 0;
+            comp.OnBlockLocked?.Invoke(attacker, source, now);
             (uint stat, string curse) = attack.Spell
                 ? (Stat.CurseOnSpellBlockLevel15ElementalWeakness, "ElementalWeakness")
                 : projectileContact ? (Stat.CurseOnProjectileBlockLevel15TemporalChains, "TemporalChains")
@@ -836,6 +838,8 @@ public static partial class Game
             int value = (int)Math.Clamp(Math.Round(ignoreResistance ? range.Min
                 : DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min), 0, int.MaxValue);
             int share = PlayerHitMitigation.ArmourPercent(type, Get, Get(Stat.BaseArmourAppliesToChaosDamage) != 0);
+            if (DamageTypes.IsElemental(type))
+                share += BastionProtectionStat(player.Area, m, BastionPrismplateBuffRow, now);
             value = PlayerHitMitigation.AfterResistance(type, value, physReduction,
                 elementalReduction, (int)Math.Min(int.MaxValue, armourAtImpact), share, Get(Stat.KeystoneSacredBastion) != 0,
                 source.Effects[Stat.EnemyPhysReductionPctPenaltyVsHit]);

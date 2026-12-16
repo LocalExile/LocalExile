@@ -417,6 +417,8 @@ public sealed partial class MercenaryModule
         var activeHandle = new ActiveCompanion(id, monster, merc.IsPermanent)
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
+            OnBlockLocked = (attacker, source, now) => TriggerCompanionTempestShieldLocked(player, runtime, attacker, source, now),
+            ExtraSpellBlock = () => CompanionTempestShieldStats(player, runtime)?.GetValueOrDefault(Stat.ShieldSpellBlockPct) ?? 0,
             CurrentEnergyShield = () => runtime.ShieldPool.Current,
             EnergyShieldFull = () => runtime.ShieldPool.Full,
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
@@ -2681,7 +2683,10 @@ public sealed partial class MercenaryModule
     {
         var catalog = SkillsFor(player);
         int targetSize = Math.Max(0, LivingCollision.Size(target));
-        bool IsReady(MonsterKitSkill s) => !comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt;
+        bool IsReady(MonsterKitSkill s) => s.Effect is not (CompanionTempestShield or 4029)
+            && (s.Effect != 9792 || !comp.HolyRelicSpawning && !CompanionRelicAlive(player, comp))
+            && (!comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt);
+
         // A skill aimed at the target needs a clear line to it: in reach behind a wall, a projectile hit the wall and a
         // strike swung at it. Without one it closes in instead (the tick's approach), or the blocked-target backoff moves
         // it on to an enemy it can see.
@@ -4699,6 +4704,43 @@ public sealed partial class MercenaryModule
             if (KnockbackDestination(behind, at, 4,
                 (x, y) => player.Layout.WalkableFor(x, y, body) && !player.Barrier.Contains((x, y))) is { } pushed)
                 KnockbackCommitLocked(enemy, pushed, now, player.Area);
+        }
+    }
+
+    const int CompanionTempestShield = 1571;
+
+    static IReadOnlyDictionary<uint, int>? CompanionTempestShieldStats(Player player, CompanionRuntime comp) =>
+        comp.Computed.Weapons.HasShield && comp.EffectToSkillRow.ContainsKey(CompanionTempestShield)
+            ? NativeMonsterSkillStats(SkillsFor(player), CompanionTempestShield, comp.Monster.Level) : null;
+
+    static void TriggerCompanionTempestShieldLocked(Player player, CompanionRuntime comp, uint id,
+        SpawnedMonster target, double now)
+    {
+        const int effect = CompanionTempestShield;
+        if (CompanionTempestShieldStats(player, comp) is not { } stats || !MinionMayTarget(target)
+            || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), target)) return;
+        var source = comp.BaseKit.FirstOrDefault(k => k.Effect == effect)?.Attack
+            ?? BossKits.AttackFor(player, comp.Monster.Variety!, comp.Monster.Level, effect, 0x4000);
+        var attack = source with { Spell = true, Use = null };
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => ActorScale.Add(key, comp.Monster.Effects[key],
+            ActorScale.Add(key, stats.GetValueOrDefault(key), support?.GetValueOrDefault(key) ?? 0));
+        int chains = (int)Math.Clamp((Get(Stat.NumberOfChains) + (long)Get(Stat.TempestShieldNumOfAdditionalProjectilesInChain))
+            * (100L + Get(Stat.SupportChainCountPlusPctFinal)) / 100, 0, 24);
+        int radius = Math.Max(1, (int)Math.Round(60 * (100.0 + Get(Stat.ChainingRangePlusPct)) / 100));
+        var used = new HashSet<uint>();
+        for (int hop = 0; hop <= chains; hop++)
+        {
+            used.Add(id);
+            var at = target.Walk.Position(now);
+            var hit = EvaluateForEffectLocked(player, comp, effect, attack, target, now, false, useOverrideBase: true);
+            CommitCompanionSingleHitLocked(player, comp, id, target, hit, now, isProjectile: false);
+            var next = player.Area.MonstersNear(at, radius)
+                .Where(e => !used.Contains(e.Key) && MinionMayTarget(e.Value))
+                .Select(e => (e.Key, e.Value, Distance: Dist(at, e.Value.Walk.Position(now))))
+                .Where(e => e.Distance <= radius).OrderBy(e => e.Distance).ThenBy(e => e.Key).FirstOrDefault();
+            if (next.Key == 0) break;
+            (id, target) = (next.Key, next.Value);
         }
     }
 
