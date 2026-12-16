@@ -1030,7 +1030,7 @@ public static partial class Game
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
         bool fireOnlySplash, out bool blocked, double? projectileDistance = null, DamageRange projectileAddedFire = default,
-        bool piercedTarget = false)
+        bool piercedTarget = false, bool committedCast = false)
     {
         blocked = false;
         SupportedGem? releasedByShattering = null;
@@ -1080,7 +1080,7 @@ public static partial class Game
         if (piercedTarget && MinionHitProfiles.TryGetValue(current, out var piercingProfile)
             && piercingProfile.AgainstPierced is { } pierced)
             current = pierced;
-        if (releasedByShattering is null) a = CurrentMinionHit(a, current);
+        if (releasedByShattering is null && !committedCast) a = CurrentMinionHit(a, current);
         if (target.HasCurses)
         {
             target.Curses.Expire(now, rewardSouls: target is { Hostile: true, Dead: false, Life: > 0 });

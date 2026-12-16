@@ -145,6 +145,11 @@ public static partial class Game
             StartMonsterCastProximityShieldLocked(player.Area, fighter.Id, fighter.Monster, now, duration, friendly: true);
             return true;
         }
+        if (action.Ability.Effect == SpectreDischarge)
+        {
+            ReleaseSpectreDischargeLocked(player, fighter, now);
+            return true;
+        }
         if (ReleaseSpectreTimedPayloadLocked(player, fighter, action, now)) return true;
         if (action.Ability is { Effect: ConjurorCausticGround } ground)
         {

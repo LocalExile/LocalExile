@@ -734,7 +734,12 @@ public static partial class Game
                 seconds = Own(Stat.LivingLightningBeamAttackTimeMs) / 1000d;
             seconds = Math.Max(.1, seconds / Math.Max(.1, speed));
             var damage = DamagePacket.Empty;
-            if (spell)
+            if (effect == SpectreDischarge)
+                damage = MonsterKits.DischargeBaseDamage(Raw,
+                    RemovableSpectreCharge(golem, ChargeType.Endurance, now),
+                    RemovableSpectreCharge(golem, ChargeType.Frenzy, now),
+                    RemovableSpectreCharge(golem, ChargeType.Power, now));
+            else if (spell)
                 foreach (var type in DamageTypes.ConversionOrder)
                 {
                     string slug = type.ToString().ToLowerInvariant();
@@ -955,6 +960,11 @@ public static partial class Game
                 cooldownRecovery += GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct)
                     + Own(Stat.HolyRelicCooldownRecoveryPlusPct);
             double cd = catalog.CooldownMs(effect, skillLevel) / 1000.0 / Math.Max(.01, 1 + cooldownRecovery / 100.0);
+            if (effect == SpectreDischarge)
+            {
+                attack = attack with { Range = radius, Ranged = false };
+                cd = Math.Max(cd, 4);
+            }
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
                 Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit)
             { RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null };
