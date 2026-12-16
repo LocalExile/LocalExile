@@ -789,6 +789,10 @@ public sealed class MonsterIgnites
         }
         last = until;
         active.RemoveAll(i => i.Until <= until);
+        // A multiplier such as 3 * 0.15 can leave an integral tick just below its
+        // boundary. Snap only roundoff; a real fraction must wait for the next tick.
+        double nearest = Math.Round(damage);
+        if (nearest > damage && nearest - damage <= 1e-10) damage = nearest;
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
         carry = active.Count == 0 ? 0 : damage - whole;
         return (int)Math.Min(int.MaxValue, (long)pending + whole);
