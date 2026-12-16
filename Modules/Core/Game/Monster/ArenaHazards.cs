@@ -156,6 +156,8 @@ public static class ArenaHazards
                 if (g.Monster.Life == 0)
                 {
                     e.TypedMinionCarry.Remove(g.Id);
+                    if (lifeDamage > 0 && g.Definition.Id == MistyReflectionEffect)
+                        MistyReflectionKilled(p, g, now);
                     GolemDieLocked(p, g, now);
                 }
             }

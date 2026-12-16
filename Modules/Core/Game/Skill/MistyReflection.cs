@@ -1,6 +1,6 @@
 public static partial class Game
 {
-    const string MistyReflectionEffect = "MistyReflection";
+    internal const string MistyReflectionEffect = "MistyReflection";
     const ushort MistyReflectionDebuffRow = 2668;
     // BuffVisuals.misty_reflection_clone on the same visual-only buff used by other player copies.
     const ushort MistyReflectionVisual = 1138;
@@ -48,7 +48,7 @@ public static partial class Game
         }
     }
 
-    static void MistyReflectionKilled(Player player, GolemState.Golem clone, double now)
+    internal static void MistyReflectionKilled(Player player, GolemState.Golem clone, double now)
     {
         if (!player.Summons.Until.TryGetValue(clone.Id, out double until) || now >= until) return;
         var at = clone.Monster.Walk.Position(now);
