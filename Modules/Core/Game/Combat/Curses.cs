@@ -35,6 +35,11 @@ public static partial class Game
 
     static readonly RuleTable<SkillCatalog, IReadOnlyDictionary<uint, int>> TemporalChainsOnHitStats = new();
 
+    // Untimed callers use positive infinity as the sentinel for the current aggregate.
+    static int HitCurseStat(SpawnedMonster monster, uint stat, double at) =>
+        monster.ExistingCurses is not { } curses ? 0 : double.IsPositiveInfinity(at)
+            ? curses[stat] : curses.StatsAt(at).GetValueOrDefault(stat);
+
     static int ProjectileCurseStat(SpawnedMonster target, uint stat, double now)
     {
         if (!target.HasCurses || target.Curses[stat] == 0) return 0;

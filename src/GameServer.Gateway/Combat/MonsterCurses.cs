@@ -204,10 +204,17 @@ public sealed class MonsterCurses(Action? changed = null)
             if (curse.Applied <= now && now < curse.Until) yield return curse;
     }
 
+    public bool HasMark(double now)
+    {
+        foreach (var mark in All.Values)
+            if (mark.Mark && mark.IsActiveAt(now)) return true;
+        return false;
+    }
+
     public bool HasMark(uint caster, double now)
     {
         foreach (var mark in All.Values)
-            if (mark.Mark && mark.Caster == caster && mark.Applied <= now && now < mark.Until) return true;
+            if (mark.Mark && mark.Caster == caster && mark.IsActiveAt(now)) return true;
         return false;
     }
 

@@ -273,14 +273,14 @@ public static partial class Game
                 additionalIncrease: MinionPowerChargeCritIncrease * powerCharges + IcicleMineCriticalChance(t, now)
                     + GolemStat(beast.Utility, Stat.CriticalStrikeChancePlusPct),
                 additionalChance: BrittleCriticalChance(t, now),
-                additionalBaseChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
+                additionalBaseChance: HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now));
             double crit = 1;
             if (critical && !t.Effects.NoExtraCriticalDamage)
             {
                 double criticalBonus = .3
                     + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
                         + GolemStat(beast.Utility, Stat.BaseCriticalStrikeMultiplierPlus)
-                        + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d;
+                        + HitCurseStat(t, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, now)) / 100d;
                 if (criticalBonus > 0)
                     criticalBonus *= 1 - Math.Clamp(t.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct], 0, 100) / 100d;
                 crit = 1 + criticalBonus;

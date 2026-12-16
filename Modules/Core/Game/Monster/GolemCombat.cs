@@ -1140,7 +1140,7 @@ public static partial class Game
             (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0)
                 + IcicleMineCriticalChance(target, now),
             additionalChance: BrittleCriticalChance(target, now),
-            additionalBaseChance: target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]);
+            additionalBaseChance: HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now));
         if (critical && !target.Effects.NoExtraCriticalDamage)
         {
             double criticalBonus;
@@ -1156,7 +1156,7 @@ public static partial class Game
                     + (now - g.LastNonCriticalHitAt is >= 0 and <= RecentEvents.WindowSeconds
                         ? effects[Stat.CriticalStrikeMultiplierPlusIfHaveDealtNonCritRecently] : 0)
                     + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
-                    + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
+                    + HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, now) + witherBonus
                     + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
             }
             if (criticalBonus > 0)

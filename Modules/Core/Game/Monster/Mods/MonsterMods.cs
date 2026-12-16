@@ -786,7 +786,7 @@ public static partial class Game
         if (noExtra || m.Effects.NoExtraCriticalDamage || m.Effects.CannotBeCrit) return 100;
         long ordinary = 300;
         if (!bonuses.FixedMultiplier)
-            ordinary = (long)multiplier + m.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]
+            ordinary = (long)multiplier + HitCurseStat(m, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, at)
                 + bonuses.Against(m, at, source);
         if (ordinary > 100)
         {
