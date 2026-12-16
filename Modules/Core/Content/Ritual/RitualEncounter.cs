@@ -155,6 +155,8 @@ public sealed class RitualEncounter
         // reroll for players who already received it.
         public readonly HashSet<uint> EntryPairSentTo = [];
         public double Now;
+        public uint DirectionBeam;
+        public double DirectionBeamUntil;
         public double ScanAt;
         public double RevealAt;
         public Run? Run;
@@ -595,11 +597,18 @@ public sealed class RitualEncounter
 
     public async Task Advance(Player runner, double seconds)
     {
-        if (runner.Paused || Of(runner) is not { Altars.Count: > 0 } state || state.Done || !IsMonsterRunner(runner) || !Current(runner)) return;
+        if (runner.Paused || Of(runner) is not { Altars.Count: > 0 } state || !IsMonsterRunner(runner) || !Current(runner)) return;
         if (!await state.Gate.WaitAsync(0)) return;
         try
         {
-            if (state.Done || !Current(runner)) return;
+            if (!Current(runner)) return;
+            state.Now += Math.Max(0, seconds);
+            if (state.DirectionBeam != 0 && state.Now >= state.DirectionBeamUntil)
+            {
+                await SendWorldRemoval(runner, state.DirectionBeam);
+                state.DirectionBeam = 0;
+            }
+            if (state.Done) return;
             await Sync(runner, state);
             state.Now += Math.Max(0, seconds);
             double now = AreaTime(runner);
@@ -1382,6 +1391,23 @@ public sealed class RitualEncounter
         // Refresh stats now that state.Run is null so IsInRitual clears immediately.
         foreach (var peer in InstanceClients(player))
             await SendCharacterStats(peer, PlayerStatChange.Build);
+
+        if (state.DirectionBeam != 0)
+        {
+            await SendWorldRemoval(player, state.DirectionBeam);
+            state.DirectionBeam = 0;
+        }
+        if (state.Altars.Where(a => a.State < Done).MinBy(a => Distance(a.Cell, altar.Cell)) is { } next
+            && ClientTables.TableOrEmpty("MiscBeams").FirstOrDefault(r => r.TextOrNull("Id") == "RitualDirectionBeam")
+                is { Index: >= 0 and < ushort.MaxValue } beamRow)
+        {
+            var direction = new BeamEffectObject(altar.Cell.X, altar.Cell.Y, altar.Object,
+                next.Cell.X * BeamEffectObject.WorldPerCell, next.Cell.Y * BeamEffectObject.WorldPerCell,
+                next.Object, (ushort)beamRow.Index);
+            state.DirectionBeam = player.TakeObjectId();
+            state.DirectionBeamUntil = state.Now + 6;
+            await Create(player, state.DirectionBeam, BeamEffectObject.TypePath, direction.Blob(), "Ritual direction beam");
+        }
 
         // Final altar completion: Sacrificial Due Atlas passive (15% chance to drop a Blood-filled Vessel).
         bool allDone = state.Altars.All(a => a.State >= Done);
