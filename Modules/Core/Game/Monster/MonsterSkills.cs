@@ -1310,17 +1310,20 @@ public static partial class MonsterSkills
         {
             double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
             var hitAttack = a with { Use = null, AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = radius };
+            var trail = a.Effect is int skill ? CycloneTrailOf(player, id, m, skill, from) : null;
             for (double nextHit = startedAt + hitInterval * 0.5; nextHit <= arrives + 0.05; nextHit += hitInterval)
             {
                 if (!await WaitMonsterActionTime(player, id, m, action, Math.Min(nextHit, arrives))) return;
+                var currentAt = m.Walk.Position(AreaTime(player));
+                if (trail is not null) await trail.Follow(currentAt);
                 if (!a.Damage.IsZero)
                 {
-                    var currentAt = m.Walk.Position(AreaTime(player));
                     await MonsterAreaHit(player, id, m, hitAttack, action, currentAt, radius, seq);
                 }
                 if (nextHit >= arrives) break;
             }
-            await WaitMonsterActionTime(player, id, m, action, arrives);
+            if (await WaitMonsterActionTime(player, id, m, action, arrives) && trail is not null)
+                await trail.Follow(m.Walk.Position(AreaTime(player)));
         }
         finally
         {

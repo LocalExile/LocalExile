@@ -291,6 +291,11 @@ placement algorithms remain unknown.
   the rest rotate by least recently used, and a skill that reaches nothing in range waits while the boss walks in.
   Bosses whose MonsterVarieties row has `BossHealthBar` and whose type
   extends `Metadata/Monsters/BossLifeBar` show the big life bar once they aggro (12-quests.md §6).
+- A monster's Cyclone leaves the ground its skill names along the path (`cyclone_places_ground_*`: burning for Barkhul, desecrated
+  for Q'ura, chilled, shocked, tar), and an Ice Nova with `ice_nova_places_ground_ice` chills its whole area, hit or miss
+  (`Game.CycloneTrailOf`, `BossKits`). The time is `base_skill_effect_duration`, the reach `cyclone_*_path_radius` or else the
+  art's own radius (GroundEffects `__col4`). Estimates: the desecrated ground has no duration stat and takes Desecrate's 4 s; a
+  chill of 10 % and a shock of 15 % where the skill names no magnitude, as the other monster grounds.
 - A layout whose room fit finds no boss room at all still places the area's unique bosses: each stands at the walk map's
   deepest cell from the entrance (clear of the area transitions), the place a boss room would be. Our fallback, chosen so
   a seed nobody recorded has its boss; the room itself stays unplaced.
