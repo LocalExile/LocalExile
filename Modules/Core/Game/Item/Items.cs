@@ -2334,10 +2334,13 @@ public static partial class Game
         return fallback is null ? null : ItemCatalog.Create(fallback) with { StackSize = 1 };
     }
 
-    // 3.27 Stacked Deck modifiers, by the C→S 0x57 flag byte (live 2026-11-30): each click still opens one deck, but
-    // Shift + right-click (flag 2) drops the drawn card on the ground by the player and Ctrl + right-click (flag 1) puts it
-    // in the main inventory instead of on the cursor and names it in chat. Flag 0 (a plain right-click) keeps the cursor-first behaviour.
-    public const byte DeckOpenToGround = 2, DeckOpenToInventory = 1;
+    // 3.27 Stacked Deck modifiers, by the C→S 0x57 flag byte (live 2026-11-30; retail check 2026-12-16): bit 1 = Ctrl,
+    // bit 2 = Shift. Ctrl + right-click (flag 1) puts the drawn card in the main inventory and names it in chat; Ctrl + Shift
+    // + right-click (flag 3) drops it on the ground by the player (where available); Shift + right-click (flag 2) also
+    // drops it on the ground. Flag 0 (a plain right-click) keeps the cursor-first behaviour.
+    public const byte DeckOpenToGround = 2, DeckOpenToInventory = 1, DeckOpenToGroundWithCtrl = 3;
+
+    static bool DeckIsGroundFlag(byte flag) => (flag & DeckOpenToGround) != 0;
 
     // ClientStrings row 8009 SpecificDivinationCardHasBeenDrawnFromDeck: "Card drawn from the deck: <divination>{{{0}}}";
     // 0x0018 takes the row + 1 (8009 alone showed row 8008 "Foulborn {0}").
@@ -2363,11 +2366,261 @@ public static partial class Game
         await SendGroundItem(player, id, ground, $"0x02bb stacked open drew {name} onto the ground at ({cell.X}, {cell.Y})", justDropped: true);
     }
 
+    // A held right-click on a Stacked Deck: Ctrl + right-click (flag 1) puts cards into the main inventory, and Ctrl +
+    // Shift + right-click (flag 3) or Shift + right-click (flag 2) drops cards on the ground. The client repeats C→S 0x57
+    // while the button is held. Two seconds after the first request of a hold, while the modifier keys and right-click are
+    // still held, the rest of that stack drains through the same path, one card per 200 ms, until the stack is empty, a key
+    // is released, or the player leaves, dies, enters town, or closes the stash.
+    const int DeckHoldDrainDelayMs = 2000, DeckDrainIntervalMs = 200;
+
+    sealed class DeckDrainState
+    {
+        public uint InventoryId, ItemId;
+        public long Generation;
+        public byte Flag;
+        public bool Pending, Draining, HoldKeys;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, DeckDrainState> DeckDrains = new();
+
+    static bool DeckIsHoldFlag(byte flag) => flag is DeckOpenToInventory or DeckOpenToGround or DeckOpenToGroundWithCtrl;
+
+    static DeckDrainState? NoteDeckHold(Player player, uint inventoryId, uint itemId, byte flag)
+    {
+        var state = DeckDrains.GetOrCreateValue(player);
+        bool local = DeckHoldLocalClient(player);
+        bool holdKeys = local && DeckHoldKeysPhysicallyDown(flag);
+        lock (state)
+        {
+            if (state.Draining) return null;
+            // The client repeats the request while the button is held. Keep the timer from the first request of the hold
+            // so the 2 s mark still runs while the player is holding, and ignore the final request sent on release.
+            if (state.Pending && state.InventoryId == inventoryId && state.ItemId == itemId && state.Flag == flag) return null;
+            if (local && !holdKeys)
+            {
+                state.Pending = false;
+                state.Generation++;
+                return null;
+            }
+            state.InventoryId = inventoryId;
+            state.ItemId = itemId;
+            state.Flag = flag;
+            state.Pending = true;
+            state.HoldKeys = holdKeys;
+            state.Generation++;
+            return state;
+        }
+    }
+
+    static void StopDeckDrain(DeckDrainState state, long generation)
+    {
+        lock (state)
+        {
+            if (state.Generation != generation) return;
+            state.Draining = false;
+            state.Pending = false;
+        }
+    }
+
+    static void CancelDeckHold(Player player)
+    {
+        if (!DeckDrains.TryGetValue(player, out var state)) return;
+        lock (state)
+        {
+            state.Draining = false;
+            state.Pending = false;
+            state.HoldKeys = false;
+            state.Flag = 0;
+            state.Generation++;
+            state.InventoryId = 0;
+            state.ItemId = 0;
+        }
+    }
+
+    static void CancelDeckPending(DeckDrainState state, long generation)
+    {
+        lock (state)
+        {
+            if (state.Generation != generation) return;
+            state.Pending = false;
+        }
+    }
+
+    // The client sends C→S 0x57 on the mouse press and repeats it while the button is held (and sends no release message).
+    // For the local Windows client the Gateway shares the desktop, so the trigger and drain check the real Ctrl, Shift
+    // and right-button state; other clients (no shared desktop) fall back to the timer alone.
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(int vKey);
+
+    const int VkRButton = 0x02, VkShift = 0x10, VkControl = 0x11;
+
+    static bool DeckHoldLocalClient(Player player) =>
+        OperatingSystem.IsWindows()
+        && (player.Connection.Remote.StartsWith("127.0.0.1:", StringComparison.Ordinal)
+            || player.Connection.Remote.StartsWith("[::1]:", StringComparison.Ordinal));
+
+    static bool DeckHoldKeysPhysicallyDown(byte flag)
+    {
+        bool rmb = (GetAsyncKeyState(VkRButton) & 0x8000) != 0;
+        bool shift = (GetAsyncKeyState(VkShift) & 0x8000) != 0;
+        bool ctrl = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+        return flag switch
+        {
+            DeckOpenToInventory => rmb && ctrl,
+            DeckOpenToGroundWithCtrl => rmb && shift && ctrl,
+            _ => rmb && shift,
+        };
+    }
+
+    static bool DeckDrainLive(Player player, DeckDrainState state, long generation)
+    {
+        bool holdKeys;
+        byte flag;
+        lock (state)
+        {
+            if (!state.Draining || state.Generation != generation) return false;
+            holdKeys = state.HoldKeys;
+            flag = state.Flag;
+        }
+        if (holdKeys && !DeckHoldKeysPhysicallyDown(flag)) return false;
+        return !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !InTown(player)
+            && player.PendingTransfer is null;
+    }
+
+    static bool DeckHoldPending(Player player, DeckDrainState state, long generation)
+    {
+        lock (state)
+            if (!state.Pending || state.Draining || state.Generation != generation) return false;
+        return !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && !InTown(player) && player.PendingTransfer is null;
+    }
+
+    static bool BeginDeckDrain(Player player, DeckDrainState state, long generation, out long drainGeneration)
+    {
+        lock (state)
+        {
+            drainGeneration = 0;
+            if (!state.Pending || state.Draining || state.Generation != generation) return false;
+            state.Pending = false;
+            state.Draining = true;
+            state.Generation++;
+            drainGeneration = state.Generation;
+            return true;
+        }
+    }
+
+    static void ScheduleInventoryDeckDrain(Player player, byte row, uint itemId, ItemCatalog.BaseType type, DeckDrainState state)
+    {
+        long generation;
+        lock (state) generation = state.Generation;
+        AfterAsPlayer(player, DeckHoldDrainDelayMs / 1000.0, async p =>
+        {
+            if (!DeckHoldPending(p, state, generation)) return;
+            bool holdKeys;
+            byte flag;
+            lock (state) { holdKeys = state.HoldKeys; flag = state.Flag; }
+            if (holdKeys && !DeckHoldKeysPhysicallyDown(flag))
+            {
+                CancelDeckPending(state, generation);
+                Console.WriteLine($"[gateway] {p.Connection.Remote} <= stacked deck hold: inventory {PlayerInventories.InventoryId(row)} item {itemId} released before {DeckHoldDrainDelayMs / 1000.0:0.#} s, no drain");
+                return;
+            }
+            if (!BeginDeckDrain(p, state, generation, out long drainGeneration)) return;
+            var items = ItemsOf(p);
+            if (items.Items(row).FirstOrDefault(i => i.Id == itemId) is not { } current)
+            {
+                StopDeckDrain(state, drainGeneration);
+                return;
+            }
+            Console.WriteLine($"[gateway] {p.Connection.Remote} <= stacked deck hold: inventory {PlayerInventories.InventoryId(row)} item {itemId} held {DeckHoldDrainDelayMs / 1000.0:0.#} s, draining the stack");
+            EveryAsPlayer(p, DeckDrainIntervalMs,
+                () => DeckDrainLive(p, state, drainGeneration),
+                async pp =>
+                {
+                    if (!DeckDrainLive(pp, state, drainGeneration)) { StopDeckDrain(state, drainGeneration); return; }
+                    var inv = ItemsOf(pp);
+                    if (inv.Items(row).FirstOrDefault(i => i.Id == itemId) is not { } cur)
+                    {
+                        StopDeckDrain(state, drainGeneration);
+                        return;
+                    }
+                    if (!await UseStackedDecks(pp, inv, row, cur, type, flag))
+                    {
+                        StopDeckDrain(state, drainGeneration);
+                        return;
+                    }
+                    uint inventoryId = PlayerInventories.InventoryId(row);
+                    await Send(pp, InstanceItems.ItemUseResult(inventoryId, itemId, 1),
+                        $"0x0174 item use result inv=0x{inventoryId:x} item=0x{itemId:x} ok=1");
+                },
+                stopped: () => StopDeckDrain(state, drainGeneration));
+        });
+    }
+
+    static void ScheduleStashDeckDrain(Player player, AccountStash stash, int tab, uint itemId, ItemCatalog.BaseType type, DeckDrainState state)
+    {
+        long generation;
+        lock (state) generation = state.Generation;
+        AfterAsPlayer(player, DeckHoldDrainDelayMs / 1000.0, async p =>
+        {
+            if (!DeckHoldPending(p, state, generation)) return;
+            bool holdKeys;
+            byte flag;
+            lock (state) { holdKeys = state.HoldKeys; flag = state.Flag; }
+            if (holdKeys && !DeckHoldKeysPhysicallyDown(flag))
+            {
+                CancelDeckPending(state, generation);
+                Console.WriteLine($"[gateway] {p.Connection.Remote} <= stacked deck hold: stash tab {tab} item {itemId} released before {DeckHoldDrainDelayMs / 1000.0:0.#} s, no drain");
+                return;
+            }
+            if (!StashItemsUsable(p) || !ReferenceEquals(StashOf(p), stash)
+                || !BeginDeckDrain(p, state, generation, out long drainGeneration)) return;
+            if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is not { } current)
+            {
+                StopDeckDrain(state, drainGeneration);
+                return;
+            }
+            Console.WriteLine($"[gateway] {p.Connection.Remote} <= stacked deck hold: stash tab {tab} item {itemId} held {DeckHoldDrainDelayMs / 1000.0:0.#} s, draining the stack");
+            EveryAsPlayer(p, DeckDrainIntervalMs,
+                () => DeckDrainLive(p, state, drainGeneration) && StashItemsUsable(p) && ReferenceEquals(StashOf(p), stash),
+                async pp =>
+                {
+                    if (!DeckDrainLive(pp, state, drainGeneration) || !StashItemsUsable(pp) || !ReferenceEquals(StashOf(pp), stash))
+                    {
+                        StopDeckDrain(state, drainGeneration);
+                        return;
+                    }
+                    var inv = ItemsOf(pp);
+                    if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is not { } cur)
+                    {
+                        StopDeckDrain(state, drainGeneration);
+                        return;
+                    }
+                    if (!await UseStackedDecksFromStash(pp, inv, stash, tab, cur, type, flag))
+                    {
+                        StopDeckDrain(state, drainGeneration);
+                        return;
+                    }
+                    uint stashInventoryId = stash.InventoryOf(tab);
+                    await Send(pp, InstanceItems.ItemUseResult(stashInventoryId, itemId, 1),
+                        $"0x0174 item use result inv=0x{stashInventoryId:x} item=0x{itemId:x} ok=1");
+                },
+                stopped: () => StopDeckDrain(state, drainGeneration));
+        });
+    }
+
     static async Task<bool> UseStackedDecks(Player player,
         PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, byte flag)
     {
-        if (flag == DeckOpenToInventory) return await UseStackedDeck(player, items, row, item, type, allowCursor: false, announce: true);
-        if (flag != DeckOpenToGround) return await UseStackedDeck(player, items, row, item, type);
+        if (!DeckIsHoldFlag(flag)) CancelDeckHold(player);
+        if (flag == DeckOpenToInventory)
+        {
+            if (!await UseStackedDeck(player, items, row, item, type, allowCursor: false, announce: true)) return false;
+            uint invId = PlayerInventories.InventoryId(row);
+            if (items.Items(row).Any(i => i.Id == item.Id) && NoteDeckHold(player, invId, item.Id, flag) is { } hold)
+                ScheduleInventoryDeckDrain(player, row, item.Id, type, hold);
+            return true;
+        }
+        if (!DeckIsGroundFlag(flag)) return await UseStackedDeck(player, items, row, item, type);
         if (InTown(player)) return false;
         if (DrawStackedCard(player, type) is not { } card) return false;
         if (Saves.Atomically(() => items.ConsumeOne(row, item.Id)) is not { } taken) return false;
@@ -2376,14 +2629,25 @@ public static partial class Game
             taken.Left is { } left ? [left] : []), $"0x00bf inventory {inventoryId}: {type.Name} consumed");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await DropDrawnCard(player, card);
+        await SendCardDrawn(player, card);
+        if (taken.Left is not null && NoteDeckHold(player, inventoryId, item.Id, flag) is { } drain)
+            ScheduleInventoryDeckDrain(player, row, item.Id, type, drain);
         return true;
     }
 
     static async Task<bool> UseStackedDecksFromStash(Player player,
         PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, byte flag)
     {
-        if (flag == DeckOpenToInventory) return await UseStackedDeckFromStash(player, items, stash, tab, item, type, allowCursor: false, announce: true);
-        if (flag != DeckOpenToGround) return await UseStackedDeckFromStash(player, items, stash, tab, item, type);
+        if (!DeckIsHoldFlag(flag)) CancelDeckHold(player);
+        if (flag == DeckOpenToInventory)
+        {
+            if (!await UseStackedDeckFromStash(player, items, stash, tab, item, type, allowCursor: false, announce: true)) return false;
+            uint invId = stash.InventoryOf(tab);
+            if (stash.Inventory(tab).Items.Any(i => i.Id == item.Id) && NoteDeckHold(player, invId, item.Id, flag) is { } hold)
+                ScheduleStashDeckDrain(player, stash, tab, item.Id, type, hold);
+            return true;
+        }
+        if (!DeckIsGroundFlag(flag)) return await UseStackedDeckFromStash(player, items, stash, tab, item, type);
         if (InTown(player)) return false;
         if (DrawStackedCard(player, type) is not { } card) return false;
         var taken = Saves.Atomically<(bool Ok, InventoryItem? Left)>(() =>
@@ -2398,6 +2662,9 @@ public static partial class Game
             taken.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {taken.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         await DropDrawnCard(player, card);
+        await SendCardDrawn(player, card);
+        if (taken.Left is not null && NoteDeckHold(player, stash.InventoryOf(tab), item.Id, flag) is { } drain)
+            ScheduleStashDeckDrain(player, stash, tab, item.Id, type, drain);
         return true;
     }
 
