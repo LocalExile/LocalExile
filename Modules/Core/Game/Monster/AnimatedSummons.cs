@@ -187,6 +187,18 @@ public static partial class Game
                     AddDefence(Stat.BaseMaximumEnergyShield, ActorScale.Saturate(bonus.EnergyShield));
                 }
             }
+            int conditionalShield = GolemStat(fighter.Gear, Stat.MaximumEnergyShieldPlusIfNoDefenceModifiersOnEquipmentExceptBodyArmour);
+            if (fighter.Definition.Kind == "AnimatedGuardian" && conditionalShield > 0 && !fighter.Equipment.Any(slot => slot.Key != PlayerInventories.BodyArmour
+                && HasDefenceModifier(slot.Value)))
+                AddDefence(Stat.BaseMaximumEnergyShield, conditionalShield);
+
+            bool HasDefenceModifier(Item item)
+            {
+                foreach (var mod in ItemModStats.AllMods(item))
+                    if (catalog.Mods.ByHash(mod.Hash) is { } row && row.Tags.Contains("defences")) return true;
+                return false;
+            }
+
             void AddDefence(uint stat, int value)
             {
                 if (value > 0)

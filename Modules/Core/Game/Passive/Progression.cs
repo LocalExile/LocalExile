@@ -1152,7 +1152,7 @@ public static partial class Game
                     return true;
                 }
                 weapons = WeaponProfileFrom(
-                    row => EnergyBladeRow(player, row, inv.Items(row)),
+                    row => WeaponProfileRow(player, row, inv.Items(row)),
                     SolvedInactive, catalog, activeSet: true, () => false);
             }
             weapons = weapons.WithHollowPalm(
@@ -1546,7 +1546,8 @@ public static partial class Game
         AbyssJewels.Count(active, catalog, Stats, sources);
         ApplyJewelRound5Sources(sources, rawAttributes, sourcesKey.Nodes, tree,
             HasJewelRound5WeaponStanceStat(sources)
-                ? WeaponProfileFrom(items.Items, inactive.Contains, catalog, activeSet: true, () => false) : null);
+                ? WeaponProfileFrom(row => WeaponProfileRow(player, row, items.Items(row)),
+                inactive.Contains, catalog, activeSet: true, () => false) : null);
         // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
@@ -1684,7 +1685,8 @@ public static partial class Game
         }
         const uint daggerCrit = Stat.GladiatorCriticalStrikeChancePlusPctFinalWhileWieldingDagger;
         if (sources.GetValueOrDefault(daggerCrit) != 0
-            && !WeaponProfileFrom(row => items.Items(row), inactive.Contains, catalog, activeSet: true, () => false).Dagger)
+            && !WeaponProfileFrom(row => WeaponProfileRow(player, row, items.Items(row)),
+                inactive.Contains, catalog, activeSet: true, () => false).Dagger)
             sources.Remove(daggerCrit);
         double ringSpeed = 1, ringBurning = 1;
         foreach (var item in itemBonuses)
@@ -1752,7 +1754,8 @@ public static partial class Game
         }
         if (sources.GetValueOrDefault(Stat.PhysicalDotMultiplierPlusWhileWieldingAxesSwords) is not 0 and var physicalDot)
         {
-            var weapons = WeaponProfileFrom(items.Items, inactive.Contains, catalog, activeSet: true, () => false);
+            var weapons = WeaponProfileFrom(row => WeaponProfileRow(player, row, items.Items(row)),
+                inactive.Contains, catalog, activeSet: true, () => false);
             if (weapons.Axe || weapons.Sword)
                 sources[Stat.PhysicalDotMultiplierPlus] = ActorScale.Saturate(
                     (long)sources.GetValueOrDefault(Stat.PhysicalDotMultiplierPlus) + physicalDot);

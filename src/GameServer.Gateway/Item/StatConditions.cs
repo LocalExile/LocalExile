@@ -229,7 +229,7 @@ public static class StatConditions
         WhenInMainHand, WhenInOffHand, WhileInMainHand, WhileInOffHand,
     ];
 
-    static readonly string[] TrailingUnits = ["_permyriad", "_%_chance", "_+%", "_%", "_+"];
+    static readonly string[] TrailingUnits = ["_permyriad", "_%_chance", "_+%", "_-%", "_%", "_+"];
 
     static bool EndsWithCondition(string id, string condition) => id.EndsWith(condition, StringComparison.Ordinal)
         || TrailingUnits.Any(unit => id.EndsWith(condition + unit, StringComparison.Ordinal));

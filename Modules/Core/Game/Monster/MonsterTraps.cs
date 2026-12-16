@@ -190,7 +190,8 @@ public static partial class Game
                         continue;
                     PlacedActionRecords(bytes, trap.Id, trap.At, trap.At, 0x4000, 0xffff, player.MonsterOrderFlags);
                     trap.Spent = true;
-                    placed.Traps[trap.Id] = trap with { Until = now + trap.Payload.Ground!.Seconds };
+                    double linger = trap.Payload.Ground?.Seconds ?? 2 * IceTrapRuneInterval;
+                    placed.Traps[trap.Id] = trap with { Until = now + linger };
                     friendlyFired.Add(trap);
                     continue;
                 }
@@ -240,11 +241,16 @@ public static partial class Game
                 foreach (var (id, target) in player.Area.MonstersNear(trap.At, ability.Radius + 8).ToArray())
                     if (Dist(target.Walk.Position(now), trap.At) <= ability.Radius + LivingCollision.Size(target))
                         GolemHitLocked(player, spectre, ability, id, target, now);
-                var (dps, basis, increase) = GolemHazardDamage(player, spectre, now,
-                    GolemStat(ability.Stats, Stat.BaseChaosDamageToDealPerMinute) / 60d, area: true);
-                if (dps > 0)
-                    spectre.Hazards.Add(new(ability.Effect, trap.At, now + trap.Payload.Ground!.Seconds, ability.Radius,
-                        dps, DamageType.Chaos, UnitDamagePerSecond: basis, NormalDamageIncrease: increase) { LastAt = now });
+                if (ability.Effect == SpectreIceRuneTrap)
+                    QueueSpectreIceRunes(player, spectre, ability, trap, now);
+                if (trap.Payload.Ground is { } ground)
+                {
+                    var (dps, basis, increase) = GolemHazardDamage(player, spectre, now,
+                        GolemStat(ability.Stats, Stat.BaseChaosDamageToDealPerMinute) / 60d, area: true);
+                    if (dps > 0)
+                        spectre.Hazards.Add(new(ability.Effect, trap.At, now + ground.Seconds, ability.Radius,
+                            dps, DamageType.Chaos, UnitDamagePerSecond: basis, NormalDamageIncrease: increase) { LastAt = now });
+                }
             }
             await PublishMinionOutcomes(player);
         }
