@@ -20,9 +20,11 @@ public static partial class Game
         int repeat, bool cryExerted, RuthlessUse ruthless, int ancestralTargets, int? rallyingDamage, Func<DamageType?> selectElement, TraumaUse? traumaUse = null)
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
-        uint primary = LightningStrikeTarget(player, from, aim, targetId, now);
-        player.Area.Monsters.TryGetValue(primary, out var monster);
         var source = SupportedSkill(player, skillId);
+        var weapon = HandWeapon(player, AttackHandFor(player, skillId, sequence));
+        int reach = MeleeSkillReach(player, weapon, gem.Effect, source.Stats);
+        uint primary = LightningStrikeTarget(player, from, aim, targetId, now, contactReach: reach);
+        player.Area.Monsters.TryGetValue(primary, out var monster);
         var playerStats = CharacterPlayerStats(player);
         var element = selectElement();
         if (element is null) return null;
@@ -32,7 +34,7 @@ public static partial class Game
         double more = MeleeRepeatDamageMore(player, skillId, repeat);
         var contact = AreaSkillHitForUse(ruthless, player, skillId, gem, from, at,
             immediate: true, sequence: sequence, criticalRoll: critical, targetId: primary,
-            radiusOverride: WeaponFor(player).Range + (monster?.StopRange ?? 0), damageMore: more,
+            radiusOverride: reach + (monster?.StopRange ?? 0), damageMore: more,
             onHit: NoteContact, scheduledSession: session, cryExerted: cryExerted, repeat: repeat,
             targetFilter: (id, _) => id == primary, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
             traumaUse: traumaUse);
