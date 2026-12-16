@@ -26,6 +26,7 @@ public sealed partial class MercenaryModule
         public ushort[] LastSentSkillIds { get; set; } = [];
         public readonly Dictionary<int, double> Cooldowns = [];
         public readonly AvatarOfFireRotation Avatar = new();
+        public (PendingCompanionAttack Attack, double Until, double Next)? StaticStrike;
         public readonly Dictionary<uint, SpawnedMonster> FormationBallistas = [];
         public bool FormationSpawning;
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
@@ -1847,6 +1848,7 @@ public sealed partial class MercenaryModule
                     player.Npcs[comp.EntityId] = npc with { X = here.X, Y = here.Y };
 
             if (player.PlayerLife == 0 || grace) goto FlushAsync;
+            PulseCompanionStaticStrikeLocked(player, comp, now);
 
             // 5. Resolve pending skill contact
             if (comp.PendingAttack is { } pending)
@@ -3132,7 +3134,7 @@ public sealed partial class MercenaryModule
         }
 
         // 9. Area / Nova / Slam / Rain hits (+ Ground effect)
-        if (attack.AreaRadius > 0)
+        if (effect != 4722 && attack.AreaRadius > 0)
         {
             var center = attack.AreaAtSelf
                 ? m.Walk.Position(now)
@@ -3164,6 +3166,7 @@ public sealed partial class MercenaryModule
             anyHit = true;
             if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now);
         }
+        if (anyHit && effect == 4722) StartCompanionStaticStrikeLocked(player, comp, pending, now);
 
         // Chaining skills without projectile (e.g., Arc): chain to nearby distinct hostiles
         var catalog = SkillsFor(player);
@@ -4704,6 +4707,54 @@ public sealed partial class MercenaryModule
             if (KnockbackDestination(behind, at, 4,
                 (x, y) => player.Layout.WalkableFor(x, y, body) && !player.Barrier.Contains((x, y))) is { } pushed)
                 KnockbackCommitLocked(enemy, pushed, now, player.Area);
+        }
+    }
+
+    static void StartCompanionStaticStrikeLocked(Player player, CompanionRuntime comp, PendingCompanionAttack attack, double now)
+    {
+        int effect = attack.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Own(uint key) => native.GetValueOrDefault(key) + (support?.GetValueOrDefault(key) ?? 0);
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => comp.Monster.Effects[key], Own);
+        if (duration <= 0) return;
+        bool active = comp.StaticStrike is { } previous && previous.Until > now;
+        comp.StaticStrike = (attack, now + duration, active ? comp.StaticStrike!.Value.Next : now + Interval(Own));
+        player.Area.Buffs.Set(comp.EntityId, new(StaticStrikeBuffRow, comp.EntityId, attack.Sequence, U68: Buff.Seconds(duration),
+            ActiveSkill: (attack.ScaledAttack.SkillId, SkillsFor(player).ActionHash(effect) ?? 0x2254)));
+    }
+
+    static double Interval(Func<uint, int> get) =>
+        Math.Max(1, get(Stat.StaticStrikeBaseZapFrequencyMs)) / 1000d
+        / Math.Max(.01, 1 + get(Stat.StaticStrikeZapSpeedPlusPct) / 100d);
+
+    static void PulseCompanionStaticStrikeLocked(Player player, CompanionRuntime comp, double now)
+    {
+        if (comp.StaticStrike is not { } state) return;
+        if (now >= state.Until)
+        {
+            comp.StaticStrike = null;
+            player.Area.Buffs.Clear(comp.EntityId, StaticStrikeBuffRow, comp.EntityId);
+            return;
+        }
+        if (state.Next > now) return;
+        int effect = state.Attack.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => comp.Monster.Effects[key] + native.GetValueOrDefault(key) + (support?.GetValueOrDefault(key) ?? 0);
+        comp.StaticStrike = (state.Attack, state.Until, now + Interval(Get));
+        int radius = SkillArea.Radius(25, Get, spell: false);
+        int reach = Math.Max(1, (int)Math.Round(radius * (100.0 + Get(Stat.ChainingRangePlusPct)) / 100.0));
+        int count = Math.Clamp(Get(Stat.StaticStrikeNumberOfBeamTargets) + Get(Stat.StaticStrikeAdditionalNumberOfBeamTargets), 1, 24);
+        int chains = Math.Clamp(FinalChainCount(Get(Stat.NumberOfChains), Get(Stat.SupportChainCountPlusPctFinal)), 0, 24);
+        double more = Math.Max(0, 1 + Get(Stat.StaticStrikeBeamDamagePlusPctFinal) / 100d);
+        var attack = state.Attack.ScaledAttack;
+        foreach (var (id, _) in StaticStrikeTargets(player, comp.Monster.Walk.Position(now), radius, reach, count, chains, now))
+        {
+            if (!player.Area.Monsters.TryGetValue(id, out var enemy) || !MinionMayTarget(enemy)) continue;
+            var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, state.Attack.UseOffHand);
+            off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(more) } };
+            CommitCompanionSingleHitLocked(player, comp, id, enemy, off, now, false, state.Attack.Sequence);
         }
     }
 
