@@ -2291,7 +2291,9 @@ public static partial class Game
         int Chance(long extra) => SupportedCriticalChanceFor(player, gem, release: false, extra, null, 0, caster);
         int blindedCrit = player.Pools.VsBlindedCriticalPct;
         int critChance = CriticalChanceOn(player, monsterId, Chance(0), blindedCrit != 0 ? Chance(blindedCrit) : null,
-            SpellCriticalChanceVsGround(player, Chance, blindedCrit));
+            SpellCriticalChanceVsGround(player, Chance, blindedCrit), applyTargetStateFactors: false);
+        critChance = TargetStateCriticalChance(player, m, critChance, caster, gem.Stats, spell: true,
+            includeFullLifeIncrease: true, at: now, targetId: monsterId);
         bool twiceCritical = false;
         bool critical = CanCritTarget(m, playerStats, now)
             && RollCriticalStrike(player, critChance, out twiceCritical, gem.Stats, attack: false, playerStats: playerStats);
