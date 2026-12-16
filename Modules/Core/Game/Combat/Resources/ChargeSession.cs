@@ -178,7 +178,9 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
         pendingSelfColdDamage = 0;
         enduranceChargeLost = false;
+        bool hadBowArrows = BowArrows != 0;
         BowArrows = 0;
+        if (hadBowArrows) Woken?.Invoke();
         return any;
     }
 

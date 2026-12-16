@@ -192,8 +192,8 @@ public static partial class Game
         var player = session.Player;
         string id = SkillsFor(player).EffectId(gem.Effect)!;
         // from: where the volley leaves when it is not the player or a totem (a trap or mine, or a detached Mirage Archer).
-        var use = CaptureGemProjectile(player, session, skill, gem, aim, critical, sequence, from: from, totem: totem,
-            fromMirage: mirage, capturedSkill: capturedSkill);
+        var use = CaptureGemProjectile(player, session, skill, gem, aim, critical, weaponHand: null, sequence, from: from, totem: totem,
+            fromMirage: mirage, capturedSkill: capturedSkill, additionalArrows: additionalArrows);
         var shot = (ProjectileOffense)use.Payload!;
         var supported = capturedSkill ?? SupportedSkill(player, skill);
         var own = supported.Stats;
@@ -380,7 +380,8 @@ public static partial class Game
         if (variant)
         {
             // Expanding Rain of Arrows uses a 500 ms initial fall, then 35 ms per line arrow or 210 ms per ring pair.
-            int fallSpeed = RainOfArrowsFallSpeed(player, skill, playerStats, own, totem is not null);
+            int fallSpeed = RainOfArrowsFallSpeed(player, skill, playerStats, own, totem is not null,
+                selfUsed: !mirage && totem is null && !fromPlaced);
             double fallTime = 100d / (100 + fallSpeed);
             travel = Math.Max(0, .5 * Math.Min(2.4, fallTime) - (releasedAt - (actionStart ?? releasedAt)));
             spacing = (id == RainOfArrowsArtillery ? .035 : .21) * Math.Clamp(fallTime, .5, 2);
@@ -421,16 +422,17 @@ public static partial class Game
     }
 
     static int RainOfArrowsFallSpeed(Player player, ushort skill, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int> own, bool proxy = false) =>
-        ArrowRainTiming(player, skill, playerStats, own, proxy).FallSpeed;
+        IReadOnlyDictionary<uint, int> own, bool proxy = false, bool selfUsed = true) =>
+        ArrowRainTiming(player, skill, playerStats, own, proxy, selfUsed).FallSpeed;
 
     // The client's derived fall speed applies attack speed, half the combined arrow speed increase and
     // half the final projectile speed percent. Action speed only affects the release animation.
     static (int FallSpeed, double AttackSeconds) ArrowRainTiming(Player player, ushort skill,
-        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own, bool proxy = false)
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own, bool proxy = false, bool selfUsed = true)
     {
         int Get(uint stat) => playerStats.GetValueOrDefault(stat) + own.GetValueOrDefault(stat);
-        var (attackSeconds, attackIncrease, attackMore) = SupportedAttackTiming(player, skill, null, clampToTick: false, proxy);
+        var (attackSeconds, attackIncrease, attackMore) = SupportedAttackTiming(player, skill, null, clampToTick: false, proxy,
+            selfUsed: selfUsed);
         int arrowIncrease = playerStats.GetValueOrDefault(Stat.ProjectileSpeedPlusPct)
             + own.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct) + Get(Stat.BaseArrowSpeedPlusPct);
         float projectileMore =

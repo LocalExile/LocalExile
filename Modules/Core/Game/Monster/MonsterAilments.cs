@@ -694,6 +694,8 @@ public static partial class Game
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
             if (best is { Owner: { } owner } spread)
                 m.MarkSource(owner.Id, InflictedKeys[(int)AilmentType.Ignite], spread.Until);
+            if (best is { PreventsWitherExpiry: true } witherSpread)
+                ExtendWitherThroughIgniteLocked(m, now, witherSpread.Until);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";

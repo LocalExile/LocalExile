@@ -1361,8 +1361,10 @@ public static partial class Game
             * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0)
             * (proxy ? Math.Max(.01, 1 + Get(Stat.SupportAncestorSlamTotemAttackSpeedPlusPctFinal) / 100.0) : 1.0);
         if (offHand is not null) more *= OffHandRunegraftSpeedMultiplier(stats);
+        bool usedYourself = selfUsed && gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0
+            && PlacedKind(gem) == default && TriggerOnlyReason(player, gem) is null;
         if (!proxy && skills.IsAttack(gem.Effect))
-            more *= selfUsed ? SkillAttackTiming.SelfUsedAttackFactor(skills.IsMelee(gem.Effect), stats)
+            more *= usedYourself ? SkillAttackTiming.SelfUsedAttackFactor(skills.IsMelee(gem.Effect), stats)
                 : SkillAttackTiming.SuppressingFireAttackFactor(skills.IsMelee(gem.Effect), stats);
         if (unarmedMelee)
             more *= UnarmedMeleeAttackSpeedMultiplier(Get);
@@ -1379,8 +1381,13 @@ public static partial class Game
         }
         int barrageTime = Get(Stat.SupportBarrageAttackTimePlusPctPerProjectileFired);
         if (barrageTime > 0)
+        {
+            int extraArrows = !proxy && usedYourself ? BowArrowsFor(player, gem.Effect) : 0;
+            Func<uint, int> barrageGet = extraArrows == 0 ? Get
+                : k => k == Stat.NumberOfAdditionalArrows ? ActorScale.Saturate((long)Get(k) + extraArrows) : Get(k);
             // The native final-speed consumer divides by 1 + the per-projectile time penalty before rounding.
-            more /= 1 + (double)barrageTime * BarrageTimingProjectileCount(gem.Effect, Get) / 100;
+            more /= 1 + (double)barrageTime * BarrageTimingProjectileCount(gem.Effect, barrageGet) / 100;
+        }
         // Rage Support: "19% increased Attack Speed with at least 10 Rage" (the rage stat set carries current_rage).
         if (Get(Stat.CurrentRage) >= 10 && Get(Stat.AttackSpeedPlusPctWithAtLeast10Rage) is int rageSpeed and > 0
             && Stat.MainHandAttackSpeedPlusPct is var rageBucket)

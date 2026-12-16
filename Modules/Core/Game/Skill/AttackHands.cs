@@ -435,7 +435,8 @@ public static partial class Game
             return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
         }
         speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
-        double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault);
+        double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault)
+            * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats);
         if (mult == 1.0) return speed;
         return SkillAttackTiming.FinalSpeedPercent(speed, mult);
     }

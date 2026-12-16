@@ -1020,8 +1020,8 @@ public static partial class Game
                 stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             // The next bow attack's arrows (The Gluttonous Tide): the client draws its volley from this record. A totem, a
             // trap, a mine and a triggered skill do not fire them.
-            if (BowArrowsFor(player, effect) is int bowArrows and > 0 && own.GetValueOrDefault(Stat.IsTotem) == 0
-                && PlacedKind(supported) == default && TriggerOnlyReason(player, supported) is null)
+            if (BowArrowsFor(player, effect) is int bowArrows and > 0 && own.GetValueOrDefault(Stat.SkillCanFireArrows) != 0
+                && own.GetValueOrDefault(Stat.IsTotem) == 0 && PlacedKind(supported) == default && TriggerOnlyReason(player, supported) is null)
                 stats[Stat.NumberOfAdditionalArrows] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows) + bowArrows);
             ApplyProjectilePanelStats(effect, stats, playerStats.GetValueOrDefault(Stat.MainHandWeaponType));
             // These native actions read the derived fall speed directly from the network skill record.

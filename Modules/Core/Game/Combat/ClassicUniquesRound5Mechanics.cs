@@ -92,7 +92,8 @@ public static partial class Game
         double remaining = killed.Ignites.Until - now;
         double duration = double.IsFinite(remaining) && remaining > 0 ? remaining : BerekIgniteDurationSeconds;
         if (!double.IsFinite(duration) || duration <= 0) return 0;
-        bool takenAsChaos = killed.Ignites.TakenAsChaos;
+        bool takenAsChaos = killed.Ignites.TakenAsChaosAt(now);
+        bool preventsWitherExpiry = playerStats.GetValueOrDefault(Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0;
         var loot = (killed.Ignites.DamageLoot ?? killed.Ignites.EarliestLootAt(now))?.Loot ?? default;
 
         var at = killed.Walk.Position(now);
@@ -107,6 +108,8 @@ public static partial class Game
             if (other.Ignites.Add(now, dps, duration, loot, spreadOwner: player))
             {
                 if (takenAsChaos) other.Ignites.SetLastTakenAsChaos();
+                if (preventsWitherExpiry)
+                    ExtendWitherThroughIgniteLocked(other, now, now + duration / other.Ignites.ExpiryRate);
                 other.LastHitBy ??= player;
                 if (deferredIgniteIds is not null) deferredIgniteIds.Add(mid);
                 else player.Area.ActiveIgniteMonsters.Add(mid);
