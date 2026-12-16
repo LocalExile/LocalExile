@@ -16,7 +16,7 @@ public static partial class Game
         public ushort BuffRow;
         public uint Source;
         public bool Taking;
-        public readonly Dictionary<uint, double> MinionCarry = [];
+        public readonly Dictionary<uint, double[]> MinionCarry = [];
     }
     static readonly RuleTable<Player, EssenceAuraExposure> EssenceAuraExposures = new();
     static EssenceAura? EssenceDegenDefinition;
@@ -157,16 +157,14 @@ public static partial class Game
             if (EssenceAuraAt(player, state, m.Walk.Position(now), now) is not { } source)
             { state.MinionCarry.Remove(g.Id); continue; }
             double raw = m.MaxLife * source.Aura.ChaosLifePerMinute / 6000d;
-            double amount = raw * MonsterDotTaken(m, DamageType.Chaos, now)
-                * seconds + state.MinionCarry.GetValueOrDefault(g.Id);
-            int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
-            state.MinionCarry[g.Id] = amount - damage;
-            bool bypass = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-                && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
-            int life = g.ShieldPool.Damage(damage, bypass, now);
+            if (!state.MinionCarry.TryGetValue(g.Id, out var carry))
+                state.MinionCarry[g.Id] = carry = new double[5];
+            var packet = DamagePacket.Of(DamageType.Chaos, raw, raw);
+            var (life, healed, damaged) = ApplyMinionGroundPacket(player, g, packet, seconds, now, carry);
             m.Life = (uint)Math.Max(0, (long)m.Life - life);
             if (life > 0) MinionHeldAtOneLife(player, g, now);
-            if (damage > 0) player.Minions.OutputQueue.Add(new([], "Essence aura damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
+            if (damaged || healed)
+                player.Minions.OutputQueue.Add(new([], "Essence aura changes minion life", g.Id, m, PlayerMinions.OutputKind.Life));
             if (m.Life == 0) GolemDieLocked(player, g, now);
         }
     }

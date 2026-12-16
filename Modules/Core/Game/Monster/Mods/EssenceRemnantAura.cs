@@ -20,7 +20,7 @@ public static partial class Game
         public uint Source;
         public int SlowPct;
         public bool Taking;
-        public readonly Dictionary<uint, double> MinionCarry = [];
+        public readonly Dictionary<uint, double[]> MinionCarry = [];
     }
     static readonly RuleTable<Player, RemnantAuraExposure> RemnantAuraExposures = new();
     static RemnantAura? RemnantAuraDefinition;
@@ -178,14 +178,14 @@ public static partial class Game
             { state.MinionCarry.Remove(g.Id); continue; }
             double raw = m.MaxLife * source.Aura.PhysLifePerMinute / 6000d
                 + g.ShieldPool.Maximum * source.Aura.PhysEsPerMinute / 6000d;
-            double amount = raw * Math.Max(0, 1 - m.Effects.PhysicalReduction / 100d)
-                * MonsterDotTaken(m, DamageType.Physical, now) * seconds + state.MinionCarry.GetValueOrDefault(g.Id);
-            int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
-            state.MinionCarry[g.Id] = amount - damage;
-            int life = g.ShieldPool.Damage(damage, false, now);
+            if (!state.MinionCarry.TryGetValue(g.Id, out var carry))
+                state.MinionCarry[g.Id] = carry = new double[5];
+            var packet = DamagePacket.Of(DamageType.Physical, raw, raw);
+            var (life, healed, damaged) = ApplyMinionGroundPacket(conn, g, packet, seconds, now, carry);
             m.Life = (uint)Math.Max(0, (long)m.Life - life);
             if (life > 0) MinionHeldAtOneLife(conn, g, now);
-            if (damage > 0) conn.Minions.OutputQueue.Add(new([], "Remnant aura damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
+            if (damaged || healed)
+                conn.Minions.OutputQueue.Add(new([], "Remnant aura changes minion life", g.Id, m, PlayerMinions.OutputKind.Life));
             if (m.Life == 0) GolemDieLocked(conn, g, now);
         }
     }
