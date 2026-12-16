@@ -903,6 +903,9 @@ public sealed class MonsterElementalAilments
         if (kind == Kind.Freeze)
         {
             bool canBuildUp = rules.Freeze.BuildupDurationIncrease > 0 && rules.Freeze.BuildupSeconds > 0;
+            // Subtracting the absolute hit time from Until can move the 300 ms
+            // boundary in either direction. Keep the strict buildup rule at equality.
+            if (Math.Abs(seconds - .3) <= 1e-9) seconds = .3;
             if (!rules.Freeze.BypassHitDurationThreshold && (seconds < .3 || canBuildUp && seconds <= .3))
             {
                 if (canBuildUp && seconds >= .001)
