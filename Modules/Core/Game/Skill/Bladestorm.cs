@@ -170,6 +170,18 @@ public static partial class Game
                     if (attackProgress < 1) return;
                     attackProgress -= 1;
                     var centre = storm.Position(when);
+                    var pulseAttack = attack;
+                    if (attack.Gem.BladestormBaseBleedMore is int baseMore)
+                    {
+                        int stanceMore = Player.Stance == StanceCatalog.SandSelection ? 0
+                            : attack.Gem.Stats.GetValueOrDefault(Stat.ActiveSkillBleedingDamagePlusPctFinalInBloodStance);
+                        var liveStats = new Dictionary<uint, int>(attack.Gem.Stats)
+                        {
+                            [Stat.ActiveSkillBleedingDamagePlusPctFinal] =
+                                ActorScale.Saturate((100L + baseMore) * (100L + stanceMore) / 100 - 100),
+                        };
+                        pulseAttack = attack with { Gem = attack.Gem with { Stats = liveStats } };
+                    }
                     var hit = AreaSkillHitStrike(Player, gem.Id, gem, centre, centre, immediate: true, sequence,
                         actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0,
                         criticalRoll: CaptureSkillCriticalRoll(Player, gem.Id), channelGeneration: null, targetId: 0,
@@ -177,7 +189,7 @@ public static partial class Game
                         swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0, firstContactAt: null,
                         ruthlessUse: ruthless, priorTargets: null, scaledBlastChaos: 0, singleStrikeTarget: null,
                         onHit: null, scheduledSession: this, cryExerted, prepaidRawExtra: 0, baseChaos: 0, hammer: null,
-                        retainedAttack: attack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
+                        retainedAttack: pulseAttack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
                     if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Bladestorm hit must not yield.");
                     hit.GetAwaiter().GetResult();
                 });

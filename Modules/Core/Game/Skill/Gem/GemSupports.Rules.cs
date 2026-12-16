@@ -33,6 +33,7 @@ public static partial class Game
         internal GameServer.Core.World.DamageType? WildStrikeFollowupElement { get; init; }
         internal GameServer.Core.World.DamageType? PrismaticBurstElement { get; init; }
         internal DamagePacket? CapturedSpellBase { get; init; }
+        internal int? BladestormBaseBleedMore { get; init; }
     }
 
     public sealed record PlayerSkillSource(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem,
@@ -243,6 +244,9 @@ public static partial class Game
             own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
         MasteryMechanics.ApplyTaggedSkillStats(player, selected.Effect, own, supports);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
+        int? bladestormBaseBleedMore = IsBladestorm(SkillsFor(player).EffectId(selected.Effect))
+            && own.GetValueOrDefault(Stat.ActiveSkillBleedingDamagePlusPctFinalInBloodStance) != 0
+            ? own.GetValueOrDefault(Stat.ActiveSkillBleedingDamagePlusPctFinal) : null;
         ApplyStanceMeleeBleed(player, selected.Effect, own);
         if (SkillsFor(player).IsAura(selected.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
@@ -257,6 +261,7 @@ public static partial class Game
                 && GemRequirementsUnmetAt(player, selected.Place.Gem, requirements) is null,
             Host: selected.Place.ItemId, Group: group)
         {
+            BladestormBaseBleedMore = bladestormBaseBleedMore,
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment,
                 requirements?.Inactive ?? inactive),
         };
