@@ -526,6 +526,8 @@ public static partial class Game
             {
                 Stat.BaseChanceToIgnitePct => ActorScale.Saturate((long)ailments.IgniteChance + cursedChance + victim[Stat.ChanceToBeFrozenShockedIgnitedPct]),
                 Stat.DotMultiplierPlus => ActorScale.Saturate(multiplier),
+                Stat.IgniteDurationPlusPct => ActorScale.Saturate((long)ailments.IgniteDurationPlusPct + Get(Stat.BaseAllAilmentDurationPlusPct)),
+                Stat.FasterBurnPct when attack => ActorScale.Saturate((long)Get(n) + Get(Stat.FasterBurnFromAttacksPct)),
                 Stat.IgniteDamagePlusPct => ActorScale.Saturate((long)increased + Get(Stat.FireDamageOverTimePlusPct)
                     + ailments.IgniteDamageIncreasedPct),
                 Stat.AlwaysIgnite or Stat.ChanceToIgnitePct or Stat.ChanceToFreezeShockIgnitePct => 0, // Already included.
@@ -541,7 +543,15 @@ public static partial class Game
                 && !RandomRolls.Chance(ActorScale.Saturate((long)AvoidIgnitePct(victim, critical)
                     + MinionShockAvoidance(victim) + MinionSuppressionAvoidance(victim)
                     + (MonsterOnLowLife(target) ? victim[Stat.AvoidIgnitePctWhenOnLowLife] : 0)), 100, random))
-                AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond, ignite.RemainingSeconds);
+            {
+                double seconds = ignite.RemainingSeconds * MonsterIgnites.DurationMultiplier(Get)
+                    * More(Stat.ActiveSkillIgniteDurationPlusPctFinal);
+                if (seconds > 0)
+                {
+                    bool doubled = RandomRolls.Chance(Get(Stat.IgniteDamagePlus100PctFinalChance), 100, random);
+                    AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond * (doubled ? 2 : 1), seconds);
+                }
+            }
         }
 
         int bleedChance = Math.Max(effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,
