@@ -14,6 +14,8 @@ public static partial class Game
     const int SerpentSword = 417, SerpentShroud = 6863, ConjurorCausticGround = 5778;
     const int NavalGeyserCast = 11591, NavalGeyserSpawn = 11601, NavalGeyserImpact = 11605;
     const int NavalCannonFire = 10349, NavalCannonImpact = 7603, SlashingHorrorEnrage = 3361;
+    const int ZarokhNova = 10579, ZarokhNovaCentre = 7690, ZarokhNovaRing = 7691;
+    const int ZarokhCentreRadius = 15, ZarokhRingInner = 20, ZarokhRingOuter = 40;
     const int NavalTidalWave = 11593, NavalTidalImpact = 11595;
     const int SecretPoliceDaggersCast = 8003,
         SecretPoliceDagger1 = 6525, SecretPoliceDagger2 = 6526, SecretPoliceDagger3 = 6527;
@@ -34,7 +36,7 @@ public static partial class Game
 
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or NavalTidalWave or NavalGeyserCast or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
-        or DemonHarpyScreechCast or RhexScreechCast or EldritchEyeChannel or ThunderbirdScreechCast or ThunderbirdDashCast
+        or DemonHarpyScreechCast or RhexScreechCast or EldritchEyeChannel or ZarokhNova or ThunderbirdScreechCast or ThunderbirdDashCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
@@ -66,7 +68,7 @@ public static partial class Game
                 && distance >= GolemStat(ability.Stats, Stat.ProjectileMinimumRange) : ability.Effect == SerpentSword;
         if (SpectreVarietyStartsWith(fighter, "Metadata/Monsters/LeagueBetrayal/BetrayalSecretPolice2"))
             return ability.Effect == SecretPoliceDaggersCast;
-        if (ability.Effect is SerpentShroud or NavalCannonImpact or NavalTidalImpact or NavalGeyserSpawn or NavalGeyserImpact
+        if (ability.Effect is SerpentShroud or NavalCannonImpact or NavalTidalImpact or ZarokhNovaCentre or ZarokhNovaRing or NavalGeyserSpawn or NavalGeyserImpact
             or AstralProjectileImpact or AstralMineImpact or PustuleImpact or DruidicFlaskImpact
             or DemonHarpyScreechImpact or RhexScreechImpact or EldritchEyeBeam
             or ThunderbirdScreechImpact or ThunderbirdScreechExposureImpact
@@ -219,6 +221,11 @@ public static partial class Game
             }
             return true;
         }
+        if (action.Ability.Effect == ZarokhNova)
+        {
+            ReleaseZarokhNovaLocked(player, fighter, action, now);
+            return true;
+        }
         if (action.Ability.Effect == NavalTidalWave)
         {
             if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalTidalImpact) is { } wave)
@@ -229,6 +236,31 @@ public static partial class Game
         if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalCannonImpact) is { } impact)
             ProjectilesFor(player).ReleaseSpectreCannonBarrage(fighter, MinionEchoImpact(fighter, action, impact), action.Aim, now);
         return true;
+    }
+
+    static void ReleaseZarokhNovaLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        var start = fighter.Monster.Walk.Position(now);
+        if (MonsterSkills.Landing(player, fighter.Monster, start, action.Aim) is not { } landing
+            || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(start, landing, sight, 1)
+            || ClientPathfinder.Line(start, landing).Any(player.Barrier.Contains)) return;
+        if (start != landing)
+        {
+            fighter.Monster.Walk.Teleport(landing.X, landing.Y, now);
+            player.Minions.OutputQueue.Add(new(GameServer.Core.Protocol.Instance.InstanceProtocol.Teleport(fighter.Id,
+                landing.X, landing.Y), null, fighter.Id, fighter.Monster, WorldId: fighter.Id));
+        }
+        foreach (var hit in fighter.Abilities.Where(a => a.Effect is ZarokhNovaCentre or ZarokhNovaRing))
+        {
+            double inner = hit.Effect == ZarokhNovaRing ? hit.Radius * ZarokhRingInner / ZarokhRingOuter : 0;
+            foreach (var (id, target) in player.Area.MonstersNear(landing, hit.Radius + 8).ToArray())
+            {
+                double distance = Dist(target.Walk.Position(now), landing);
+                int size = LivingCollision.Size(target);
+                if (distance - size <= hit.Radius && distance + size >= inner)
+                    GolemHitLocked(player, fighter, hit, id, target, now);
+            }
+        }
     }
 
     static bool TryReserveWarlordImmortalCallLocked(Player player, GolemState.Golem spectre, (int X, int Y) here, double now)

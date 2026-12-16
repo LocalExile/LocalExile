@@ -947,6 +947,8 @@ public static partial class Game
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
             if (effect == EldritchEyeChannel) range = EldritchEyeBeamLength;
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
+            if (effect == ZarokhNova) range = Math.Max(Raw(Stat.LeapSlamMinimumDistance),
+                variety.AggroRange * (1 + Raw(Stat.SpellMaximumActionDistancePlusPct) / 100d));
             if (SpectreIncaLaser(effect)) range = 105;
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             bool dominanceSunder = AscendedDominanceSunder(effect);
@@ -955,7 +957,9 @@ public static partial class Game
                 zombieSlam ? Own(Stat.ZombieSlamAreaOfEffectPlusPct) : 0);
             ushort skill = (ushort)(0x4000 + index);
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
-            double? contactFraction = SpectreIncaLaser(effect) ? VaalOversoul.LaserContactFraction : dominanceSunder
+            double? contactFraction = SpectreIncaLaser(effect) ? VaalOversoul.LaserContactFraction
+                : effect == ZarokhNova ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction ?? 2.612 / 3.333
+                : dominanceSunder
                 ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction : contact?.Fraction;
             var attack = new MonsterAttack(skill, seconds, range, damage)
             {
@@ -1161,6 +1165,7 @@ public static partial class Game
         if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
             : effect == 1074 ? ShockNovaRadius : effect == SpectreLightningWarp ? 16
             : effect == NavalCannonImpact ? 20
+            : effect == ZarokhNovaCentre ? ZarokhCentreRadius : effect == ZarokhNovaRing ? ZarokhRingOuter
             : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
         if (dominanceSunder)
             radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + raw(Stat.ActiveSkillBaseRadiusPlus));
