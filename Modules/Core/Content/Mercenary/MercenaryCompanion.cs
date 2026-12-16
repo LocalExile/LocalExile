@@ -6486,6 +6486,7 @@ public sealed partial class MercenaryModule
                 var stats = new Dictionary<uint, int>();
                 MercenaryEquipment.ApplyMercenaryOnslaught(stats, m.Effects[Stat.OnslaughtEffectPlusPct],
                     m.Effects[Stat.BaseAvoidChillPctWhileHaveOnslaught]);
+                MercenaryEquipment.ApplyOnslaughtEquipment(stats, key => m.Effects[key]);
                 ushort tag = index < 0 ? player.NextBuff++ : comp.ActiveSelfBuffs[index].Tag;
                 var buff = new ActiveSelfBuff(CompanionOnslaughtKey, CompanionOnslaughtRow, tag,
                     stats, now + seconds);

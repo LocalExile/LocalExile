@@ -237,7 +237,6 @@ public static class MercenaryEquipment
             Apply(Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidColdDamagePct);
             Apply(Stat.AvoidElementalDamageWhilePhasingPct, Stat.AvoidLightningDamagePct);
         }
-        if (stats.GetValueOrDefault(Stat.GainOnslaughtWhileYouHaveFortify) != 0) ApplyMercenaryOnslaught(stats);
         if (watched != Wearer.None) ApplyFlaggedItemStats(stats, current);
         return keys is null ? [] : [.. keys];
     }
@@ -881,6 +880,20 @@ public static class MercenaryEquipment
         if (stats.GetValueOrDefault(Stat.CurrentlyHasOnslaught) != 0) return;
         ApplyMercenaryOnslaught(stats, stats.GetValueOrDefault(Stat.OnslaughtEffectPlusPct),
             stats.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught));
+        ApplyOnslaughtEquipment(stats, key => stats.GetValueOrDefault(key));
+    }
+
+    // Equipment bonuses during Onslaught are separate from the scaled buff itself.
+    internal static void ApplyOnslaughtEquipment(Dictionary<uint, int> stats, Func<uint, int> get)
+    {
+        void Add(uint key, long amount)
+        {
+            if (amount != 0) stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + amount);
+        }
+        int speed = get(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught);
+        Add(Stat.BaseMovementVelocityPlusPct, speed);
+        Add(Stat.AttackAndCastSpeedPlusPct, (long)speed + get(Stat.AttackAndCastSpeedPlusPctDuringOnslaught));
+        Add(Stat.AccuracyRatingPlusPct, get(Stat.AccuracyRatingPlusPctDuringOnslaught));
     }
 
     internal static void ApplyMercenaryOnslaught(Dictionary<uint, int> stats, int effectPct, int avoidChill)
@@ -1214,6 +1227,9 @@ public static class MercenaryEquipment
                 stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + bonus);
             }
         }
+        if (stats.GetValueOrDefault(Stat.BaseShouldHaveOnslaughtFromStat) != 0
+            || stats.GetValueOrDefault(Stat.GainOnslaughtWhileYouHaveFortify) != 0)
+            ApplyMercenaryOnslaught(stats);
         if (stats.GetValueOrDefault(Stat.GainOnslaughtWhileAtMaximumEnduranceCharges) != 0)
         {
             watchCharges = true;
