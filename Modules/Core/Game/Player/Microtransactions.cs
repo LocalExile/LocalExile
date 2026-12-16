@@ -777,7 +777,7 @@ public sealed class SkillArt
             }
         foreach (var row in Rows("BuffVisualsArtVariations"))
             if (Int(row, "__col2") is int v && row.Ints("BuffVisual") is [int b, ..])
-                buffs.TryAdd((row.Text("Buff") ?? "", v), (ushort)b);
+                buffs.TryAdd((row.Text("Buff") ?? "", v), checked((ushort)b));
         var varietyRows = Rows("MonsterVarieties");
         foreach (var row in Rows("MonsterVarietiesArtVariations"))
             if (Int(row, "__col1") is int v && row.Ints("MonsterVarietiesKeys") is [int mv, ..] && mv >= 0 && mv < varietyRows.Count

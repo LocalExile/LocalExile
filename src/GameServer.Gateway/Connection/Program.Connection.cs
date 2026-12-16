@@ -246,16 +246,53 @@ public partial class Program
                 player.Connection.Session = new(remote, stream, ciphers) { Hnc = new HncSender(keyring.Key(opening.Ticket)), Keyring = keyring };
                 ConnectionMetrics.Add(ciphers, player.Connection.Performance);
                 PacketHistories.Add(ciphers, player.Connection.Session.Packets);
-                left = player;
                 // Another connection's requests (a trade, a party invite) reach this client through its own send gate, and
                 // a rule that takes this connection over (AdmittingAsync) can tell it why before it is prepared.
                 player.Connection.Outbox = (bytes, log) => Send(remote, stream, ciphers, bytes, log);
+                using var reading = new CancellationTokenSource();
+                byte[] rest = [.. pending.Skip(InstanceProtocol.OpeningLength)];
+                if (MergedContentSnapshot.Current is { HasGameplayContent: true })
+                {
+                    try
+                    {
+                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                        reason = await LeceHandshake.AdmitAsync(player, stream, rest, timeout.Token);
+                    }
+                    catch
+                    {
+                        Client.Release(player);
+                        PlayersByCiphers.Remove(ciphers);
+                        player.Connection.Ended.TrySetResult();
+                        throw;
+                    }
+                    if (player.Connection.Session.Carry.Length > rest.Length)
+                        total += player.Connection.Session.Carry.Length - rest.Length;
+                    if (reason is not null)
+                    {
+                        Console.WriteLine($"[gateway] {remote} content refused: {reason}");
+                        try
+                        {
+                            // Before S→C 0x001d the client has no in-game chat HUD (LoadingState FUN_140d54c50);
+                            // S→C 0x0026 Disconnect delivers the refusal message directly to its disconnect UI and log.
+                            await Send(remote, stream, ciphers,
+                                InstanceProtocol.Disconnect(InstanceProtocol.DisconnectErrorCode, reason),
+                                "0x0026 content refused");
+                        }
+                        catch (Exception) { /* client may have already closed */ }
+                        Client.Release(player);
+                        PlayersByCiphers.Remove(ciphers);
+                        player.Connection.Ended.TrySetResult();
+                        goto Cleanup;
+                    }
+                    rest = []; // Already decrypted. OnClientData drains the buffered frames after admission.
+                }
+                // Only an admitted connection can own game state that needs Logic.Save or Logic.Left at cleanup.
+                left = player;
                 // From here the connection is in the area: everything it does to the game runs in the area's frames
                 // (AreaFrames), its messages too. The read loop answers ticks; the rest waits in the inbox for the frame's
                 // input phase (ClientInbox, issue #46).
                 var inbox = new ClientInbox(player.Connection.Performance);
                 player.Connection.Inbox = inbox;
-                using var reading = new CancellationTokenSource();
                 var frames = player.Frames;
                 WindowsTimerResolution.Acquire();
                 timerAcquired = true;
@@ -432,8 +469,8 @@ public partial class Program
                 }
                 try
                 {
-                    byte[] rest = [.. pending.Skip(InstanceProtocol.OpeningLength)];
-                    if (rest.Length > 0) await OnClientData(remote, stream, ciphers, rest, player, inbox, Stopwatch.GetTimestamp());
+                    if (rest.Length > 0 || player.Connection.Session.Carry.Length > 0)
+                        await OnClientData(remote, stream, ciphers, rest, player, inbox, Stopwatch.GetTimestamp());
                     // Closed early by C→S 0x153 (exit to character selection) or a handler error: the handler task cancels
                     // the read, and leaving the loop closes the connection.
                     while (!player.Closed)

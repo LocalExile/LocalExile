@@ -142,6 +142,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   WorldAreas and client.db, and a mod's `files/` is read before `data/game-files.zip` (`DatAppend`, `ModAreaRows`); the
   client gets the same row from the mod's LECE datpatch ([modding](../docs/dev/modding.md), "New areas"). Travel there
   requires a matching `areaRowsDigest` in the LECE 1.7.0 handshake (`LeceHandshake`).
+  Gateway verifies LECE table overlays in memory and checks gameplay or full digests before area output.
   Settings: a mod's or module's `settings.json` declares what
   can be tuned (ten types, defaults, limits); the user's values
   are in `data/mods/` and `data/modules/`, checked,

@@ -84,7 +84,7 @@ public readonly record struct TargetStateSnapshot(
         bool cursed = curseCount > 0;
         bool isMarked = marked || (target.HasCurses
             && (playerId != 0 ? target.Curses.HasMark(playerId, now) : target.Curses.HasMark(now)));
-        bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
+        bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now || target.AbyssalHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
             || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now))
             || Game.CurseHinder(target, now).Pct > 0;

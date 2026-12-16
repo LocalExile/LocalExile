@@ -431,6 +431,29 @@ public static partial class Game
         return affectedAllies;
     }
 
+    public static void GrantCompanionInfernalCryLocked(Player owner, SpawnedMonster companion,
+        IReadOnlyDictionary<uint, int> own, (int X, int Y) at, int radius, double now)
+    {
+        var actor = companion.Effects.Stats;
+        int Get(uint key) => ActorScale.Add(key, actor.GetValueOrDefault(key), own.GetValueOrDefault(key));
+        if (Get(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0) return;
+        double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            actor.GetValueOrDefault, own.GetValueOrDefault);
+        if (seconds <= 0) return;
+        double buffEffect = Math.Max(0, 1 + (Get(Stat.WarcryBuffEffectPlusPct) + (double)Get(Stat.SkillBuffEffectPlusPct)) / 100);
+        int power = WarcryPowerAt(owner, at, radius, now, "InfernalCry", actor, 0, own: own);
+        if (WarcryBuffStats("InfernalCry", power, buffEffect, own.GetValueOrDefault) is not { } values
+            || values[0].Value <= 0) return;
+        var gift = new WarcryGrant(owner.Area, InfernalCryBuffRow, companion.ObjectId, now + seconds, values);
+        foreach (var recipient in (owner.Instance?.PlayersExcept(owner.Id) ?? []).Prepend(owner))
+        {
+            if (recipient.Area != owner.Area || recipient.Closed || recipient.LeavingArea || recipient.PlayerLife == 0
+                || Dist(recipient.Walk.Position(now), at) > radius) continue;
+            ReceiveWarcry(owner.Area, recipient.Id, WarcryGrants.GetOrCreateValue(recipient), gift, now);
+            UpdateWarcryStats(recipient);
+        }
+    }
+
     static bool RallyingCryMirage(SpawnedMonster ally) =>
         ally.Variety?.Id.StartsWith("Metadata/Monsters/MirageWarrior/", StringComparison.Ordinal) == true;
 

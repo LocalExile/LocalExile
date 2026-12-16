@@ -95,6 +95,12 @@ public static class Client
         var payload = new ReadOnlyMemory<byte>(payloadBytes);
         // Let server mods observe the handshake even when the host already answered it.
         bool answered = row == DefaultRulesetId && await LeceHandshake.ObserveAsync(channel, payload);
+        if (answered && LeceHandshake.ContentRefusal(player) is { } refusal)
+        {
+            player.Connection.CloseReason = refusal;
+            player.Closed = true;
+            return true;
+        }
         if (await channel.DispatchRulesetLocalAsync(row, payload))
             return true;
 

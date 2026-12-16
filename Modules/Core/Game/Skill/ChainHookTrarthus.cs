@@ -25,14 +25,11 @@ public static partial class Game
 
         public int RageFor(uint owner)
         {
-            lock (gate) return byOwner.TryGetValue(owner, out var link) ? link.Strike.Rage : 0;
+            lock (gate) return byOwner.TryGetValue(owner, out var link) ? link.Strike?.Rage ?? 0 : 0;
         }
     }
 
     static readonly RuleTable<SpawnedMonster, TrarthusTargetLinks> TrarthusAttachments = new();
-
-    static bool HasTrarthusAttachment(Player player, SpawnedMonster target) =>
-        TrarthusAttachments.TryGetValue(target, out var links) && links.Contains(player.Id);
 
     static int TrarthusAttachmentRage(Player player, SpawnedMonster target) =>
         TrarthusAttachments.TryGetValue(target, out var links) ? links.RageFor(player.Id) : 0;
@@ -42,7 +39,11 @@ public static partial class Game
         RetainedAreaAttack Attack, SkillCriticalRoll? Critical, int Radius, int Length, int Rage, ushort Buff,
         ushort Sequence, RuthlessUse Ruthless, bool? CryExerted, int? RallyingDamage);
 
-    internal sealed record TrarthusLink(uint TargetId, SpawnedMonster Target, TrarthusStrike Strike);
+    internal sealed record CompanionTrarthusStrike(SpawnedMonster Actor, ushort Skill, int Length, int Radius,
+        Action<(int X, int Y), int, double> Snap);
+
+    internal sealed record TrarthusLink(uint TargetId, SpawnedMonster Target, TrarthusStrike? Strike,
+        CompanionTrarthusStrike? Companion = null);
 
     static bool IsTrarthusChainHook(string? effectId) => effectId is "ChainHookAltY" or "ChainHookAltMercenary";
 
@@ -60,18 +61,7 @@ public static partial class Game
         int range = Math.Min(length, ChainHookRange(StatValue(Stat.ChainHookRangePlusPct)));
         if (count <= 0 || range <= 0) return;
 
-        var origin = player.Walk.Position(now);
-        if (targetId != 0 && player.Area.Monsters.GetValueOrDefault(targetId) is { } aimed && ChainHookTarget(aimed))
-            aim = aimed.Walk.Position(now);
-        var direction = origin == aim ? (0d, -1d) : GroundSlamWave.Direction(origin, aim);
-        // The native attachment collector keeps the nearest eligible targets in its 55-degree sector.
-        var targets = player.Area.MonstersNear(origin, range)
-            .Where(e => ChainHookTarget(e.Value) && !HasTrarthusAttachment(player, e.Value))
-            .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-            .Select(e => (e.Key, e.Value, e.At, Distance: Dist(origin, e.At)))
-            .Where(e => e.Distance <= range && ChainHookInSector(origin, e.At, direction, e.Distance, ChainHookSearchCosine)
-                && ChainHookSight(player, origin, e.At))
-            .OrderBy(e => e.Distance).Take(count).ToArray();
+        var targets = TrarthusTargets(player, player.Id, player.Walk.Position(now), aim, targetId, range, count, now);
         if (targets.Length == 0) return;
 
         var attack = CaptureAreaAttack(player, gem.Id, source, hand, weapon, offCritical, damageMore, damageMore, "chain snap");
@@ -82,8 +72,42 @@ public static partial class Game
             StatValue(Stat.ChainHookAttachmentRageToGainPerHit), BuffRows.Find("chain_strike_attachment_buff"),
             sequence, ruthless, cryExerted, rallyingDamage);
         var session = ProjectilesFor(player);
-        foreach (var (id, target, _, _) in targets)
+        foreach (var (id, target) in targets)
             session.AttachTrarthus(new(id, target, strike), maximum, now);
+    }
+
+    static (uint Id, SpawnedMonster Target)[] TrarthusTargets(Player player, uint source, (int X, int Y) origin,
+        (int X, int Y) aim, uint targetId, int range, int count, double now)
+    {
+        if (player.Area.Monsters.GetValueOrDefault(targetId) is { } aimed && ChainHookTarget(aimed))
+            aim = aimed.Walk.Position(now);
+        var direction = origin == aim ? (0d, -1d) : GroundSlamWave.Direction(origin, aim);
+        // The native attachment collector keeps the nearest eligible targets in its 55-degree sector.
+        return player.Area.MonstersNear(origin, range)
+            .Where(e => ChainHookTarget(e.Value)
+                && (!TrarthusAttachments.TryGetValue(e.Value, out var links) || !links.Contains(source)))
+            .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+            .Select(e => (e.Key, e.Value, e.At, Distance: Dist(origin, e.At)))
+            .Where(e => e.Distance <= range && ChainHookInSector(origin, e.At, direction, e.Distance, ChainHookSearchCosine)
+                && ChainHookSight(player, origin, e.At))
+            .OrderBy(e => e.Distance).Take(count).Select(e => (e.Key, e.Value)).ToArray();
+    }
+
+    public static void AttachCompanionTrarthusLocked(Player player, SpawnedMonster actor, ushort skill, int effect,
+        (int X, int Y) aim, uint targetId, double now, Action<(int X, int Y), int, double> snap)
+    {
+        var stats = NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level);
+        int Get(uint key) => ActorScale.Add(key, actor.Effects[key], NativeMonsterStat(stats, key));
+        int maximum = Get(Stat.ChainHookMaxAttachedTargets);
+        int count = Math.Min(maximum, Get(Stat.ChainHookAttachesToXTargets));
+        int length = Get(Stat.ChainHookAttachmentRange);
+        int range = Math.Min(length, ChainHookRange(Get(Stat.ChainHookRangePlusPct)));
+        if (count <= 0 || range <= 0) return;
+        int radius = SkillArea.Radius(15, key => key == Stat.ActiveSkillBaseRadiusPlus ? 0 : Get(key), spell: false);
+        var strike = new CompanionTrarthusStrike(actor, skill, length, radius, snap);
+        var session = ProjectilesFor(player);
+        foreach (var (id, target) in TrarthusTargets(player, actor.ObjectId, actor.Walk.Position(now), aim, targetId, range, count, now))
+            session.AttachTrarthus(new(id, target, null, strike), maximum, now);
     }
 
     public sealed partial class ProjectileSession
@@ -91,17 +115,25 @@ public static partial class Game
         List<TrarthusLink>? trarthusLinks;
         GameArea? trarthusArea;
 
+        uint TrarthusSource(TrarthusLink link) => link.Companion?.Actor.ObjectId ?? Player.Id;
+
+        bool TrarthusCompanionCurrent(SpawnedMonster actor) => !actor.Dead && actor.Life > 0
+            && Player.Companion?.EntityId == actor.ObjectId
+            && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(actor.ObjectId), actor);
+
         internal void AttachTrarthus(TrarthusLink link, int maximum, double now)
         {
-            if (!Active || !TrarthusAttachments.GetOrCreateValue(link.Target).TryAdd(Player.Id, link)) return;
+            uint source = TrarthusSource(link);
+            if (!Active || !TrarthusAttachments.GetOrCreateValue(link.Target).TryAdd(source, link)) return;
             trarthusLinks ??= [];
             trarthusArea = Player.Area;
-            while (trarthusLinks.Count >= maximum)
-                BreakTrarthus(trarthusLinks[0], now, snap: true);
+            while (trarthusLinks.Count(other => TrarthusSource(other) == source) >= maximum)
+                BreakTrarthus(trarthusLinks.First(other => TrarthusSource(other) == source), now, snap: true);
             trarthusLinks.Add(link);
-            if (link.Strike.Buff != 0)
-                trarthusArea.Buffs.Set(link.TargetId, BuffRows.Spec(link.Strike.Buff, Player.Id, null)
-                    with { SourceSkill = link.Strike.Gem.Id });
+            ushort buff = link.Strike?.Buff ?? BuffRows.Find("chain_strike_attachment_buff");
+            if (buff != 0)
+                trarthusArea.Buffs.Set(link.TargetId, BuffRows.Spec(buff, source, null)
+                    with { SourceSkill = link.Strike?.Gem.Id ?? link.Companion!.Skill });
         }
 
         void ReconcileTrarthus()
@@ -114,13 +146,19 @@ public static partial class Game
             }
 
             double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
-            var owner = Player.Walk.Position(now);
             for (int i = links.Count - 1; i >= 0; i--)
             {
                 var link = links[i];
+                if (link.Companion is { } companion && !TrarthusCompanionCurrent(companion.Actor))
+                {
+                    BreakTrarthus(link, now, snap: false);
+                    continue;
+                }
+                var owner = link.Companion?.Actor.Walk.Position(now) ?? Player.Walk.Position(now);
+                int length = link.Strike?.Length ?? link.Companion!.Length;
                 bool present = ReferenceEquals(trarthusArea!.Monsters.GetValueOrDefault(link.TargetId), link.Target);
                 bool defeated = link.Target.Life == 0 || link.Target.Dead;
-                if (defeated || !present || Dist(owner, link.Target.Walk.Position(now)) > link.Strike.Length
+                if (defeated || !present || Dist(owner, link.Target.Walk.Position(now)) > length
                     || !ChainHookTarget(link.Target))
                     BreakTrarthus(link, now, snap: defeated || present && ChainHookTarget(link.Target));
             }
@@ -137,16 +175,25 @@ public static partial class Game
         void BreakTrarthus(TrarthusLink link, double now, bool snap)
         {
             trarthusLinks!.Remove(link);
-            if (TrarthusAttachments.TryGetValue(link.Target, out var links)) links.Remove(Player.Id, link);
-            if (link.Strike.Buff != 0)
-                trarthusArea!.Buffs.Clear(link.TargetId, link.Strike.Buff, Player.Id);
-            if (!snap || link.Strike.Radius <= 0) return;
+            uint source = TrarthusSource(link);
+            if (TrarthusAttachments.TryGetValue(link.Target, out var links)) links.Remove(source, link);
+            ushort buff = link.Strike?.Buff ?? BuffRows.Find("chain_strike_attachment_buff");
+            if (buff != 0) trarthusArea!.Buffs.Clear(link.TargetId, buff, source);
+            if (!snap || (link.Strike?.Radius ?? link.Companion!.Radius) <= 0) return;
 
             var centre = link.Target.Walk.Position(now);
             var area = trarthusArea;
-            ScheduleContact(Runtime.Now, () => Player.PlayerLife > 0 && ReferenceEquals(Player.Area, area), () =>
+            bool Current() => Active && Player.PlayerLife > 0 && ReferenceEquals(Player.Area, area)
+                && (link.Companion is null || TrarthusCompanionCurrent(link.Companion.Actor));
+            ScheduleContact(Runtime.Now, Current, () =>
             {
-                var strike = link.Strike;
+                if (link.Companion is { } companion)
+                {
+                    companion.Snap(centre, companion.Radius, ProjectileWorldTime(Player));
+                    Enqueue(() => PublishMinionOutcomes(Player));
+                    return;
+                }
+                var strike = link.Strike!;
                 var gem = strike.Gem;
                 var hit = AreaSkillHitForUse(strike.Ruthless, Player, gem.Id, gem, centre, centre, immediate: true,
                     sequence: strike.Sequence, criticalRoll: strike.Critical, radiusOverride: strike.Radius,

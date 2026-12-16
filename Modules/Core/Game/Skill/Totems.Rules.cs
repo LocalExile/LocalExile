@@ -1074,7 +1074,8 @@ public static partial class Game
         {
             foreach (var t in expired) player.RemoveBlocker(t.Id);
             PresentNearby(player);
-            TotemsDiedLocked(player, now, CharacterPlayerStats(player), expired.Count);
+            int owned = expired.Count(t => t.MercenaryOwner is null);
+            if (owned > 0) TotemsDiedLocked(player, now, CharacterPlayerStats(player), owned);
         }
         TickTotemRegenLocked(player, now);
         int poisonDeaths = 0;
@@ -1597,7 +1598,7 @@ public static partial class Game
     static void TickTotemUsesLocked(Player player, WorldRecordBuilder bytes)
     {
         double now = AreaTime(player);
-        foreach (var t in player.Totems.Living(now).Where(t => t.Effect < 0).ToArray())
+        foreach (var t in player.Totems.All.Where(t => t.Effect < 0 && t.Alive(now)).ToArray())
             TotemUseLocked(player, t, now, bytes);
     }
 

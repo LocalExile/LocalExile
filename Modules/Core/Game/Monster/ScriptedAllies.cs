@@ -58,7 +58,7 @@ public static partial class Game
         Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
         IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false) =>
         ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
-            baseCritPermyriad, penetration, out hitCode, out blocked, hitEffects, null, null, cannotCrit, ignoreEvasion,
+            baseCritPermyriad, penetration, out hitCode, out blocked, hitEffects, null, null, onDamage: null, cannotCrit, ignoreEvasion,
             ignorePhysicalReduction, cannotInflictAilments, ignite, weaponLocal, bleed, poison, onAttackHit, onKill,
             powerChargeOnRareHit, skillStats, offHand);
 
@@ -66,6 +66,21 @@ public static partial class Game
         SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
         int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, MonsterModEffects? hitEffects,
         Action? onNewChill, Action? onCriticalHit,
+        bool cannotCrit = false,
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
+        MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
+        MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad, penetration, out hitCode, out blocked, hitEffects, onNewChill, onCriticalHit, onDamage: null,
+            cannotCrit, ignoreEvasion, ignorePhysicalReduction, cannotInflictAilments, ignite, weaponLocal, bleed, poison,
+            onAttackHit, onKill, powerChargeOnRareHit, skillStats, offHand);
+
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
+        int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, MonsterModEffects? hitEffects,
+        Action? onNewChill, Action? onCriticalHit, Action<DamagePacket, int, bool>? onDamage,
         bool cannotCrit = false,
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
@@ -178,6 +193,7 @@ public static partial class Game
                     area: attack.AreaRadius > 0 || skill >= 0 && SkillsFor(player).IsArea(skill))
                 .ForWeapon(weaponLocal).Against(target, now);
             rolls = WithAilmentDoubleDamage(rolls, sourceId, target, now, effects.Stats);
+            rolls = WithIntimidatingCryExert(rolls, attack.IntimidatingExert);
             criticalDouble = HitRollModifiers.CriticalDoubleDamageOf(effects.Stats, skillStats);
             rolledBase = rolls.RollBeforeCritical(baseHit, random, criticalDouble, out lightningLuck);
         }
@@ -232,7 +248,10 @@ public static partial class Game
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
-        var stun = new StunHit(stunning, effects[Stat.BaseStunThresholdReductionPlusPct],
+        int threshold = effects[Stat.BaseStunThresholdReductionPlusPct];
+        if (source.IsAlliedCompanion && !attack.Spell && !attack.Secondary)
+            threshold = ActorScale.Saturate((long)threshold + (skillStats?.GetValueOrDefault(Stat.BaseStunThresholdReductionPlusPct) ?? 0));
+        var stun = new StunHit(stunning, threshold,
             effects[Stat.BaseStunDurationPlusPct], Melee: melee)
         {
             MonsterAttacker = true,
@@ -256,9 +275,13 @@ public static partial class Game
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken);
         ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
             ? new(0, now, default, random) : null;
+        if (source.IsAlliedCompanion && attack.Effect == 12226
+            && source.BuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) is > 0)
+            cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
+        if (damage > 0) onDamage?.Invoke(mitigated, damage, critical);
         if (player.Companion?.EntityId == sourceId)
         {
             if (hit.Life > 0 && damage > 0)
@@ -278,9 +301,25 @@ public static partial class Game
         if (damage > 0 && !attack.Spell && !attack.Secondary)
         {
             onAttackHit?.Invoke(mitigated, damage);
+            if (source.IsAlliedCompanion)
+                EnemyFortifyOnHitLocked(player, sourceId, source, attack, rolled, AilmentThresholdOf(target), target.Rarity, now);
             if (powerChargeOnRareHit > 0 && hit.Life > 0 && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                 && RandomRolls.Chance(powerChargeOnRareHit, 100, random))
                 GrantMonsterChargeLocked(player.Area, sourceId, source, ChargeType.Power, now, count: 1, allowFriendly: true);
+        }
+        if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
+            && skillStats?.GetValueOrDefault(Stat.ChanceToIntimidateOnHitPct) is > 0 and var chanceToIntimidate
+            && RandomRolls.Chance(chanceToIntimidate, 100, random))
+            ApplyIntimidateLocked(target, now, now + HitDebuffSeconds / target.RecipientDebuffRate,
+                effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
+        if (damage > 0 && hit.Life > 0 && source.IsAlliedCompanion && attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)
+            && !RandomRolls.Chance(target.Effects[Stat.AvoidCorruptedBloodPctChance], 100, random))
+        {
+            double dps = blood.PhysicalPerMinute / 60d
+                + rolled.AverageTotal * blood.AverageHitPercentPerMinute / 6000d;
+            if (dps > 0)
+                ApplyMonsterCorruptedBloodLocked(player, targetId, target, attack.SkillId, blood.Stacks,
+                    dps, blood.Seconds, now, default, sourceId);
         }
         if (damage > 0 && player.Companion is { } companion && companion.EntityId == sourceId)
             CompanionMapThornsOnHitLocked(player, companion, targetId, target, rolled, critical, now);
@@ -296,6 +335,9 @@ public static partial class Game
         }
         if (hit.Life > 0 && target.Hostile && player.Companion?.EntityId == sourceId)
             ItemHexesOnHitLocked(player, target, effects.Stats, now, casterId: sourceId);
+        if (damage > 0 && !cannotInflictAilments && source.IsAlliedCompanion && attack.Effect is int pestilent
+            && skillStats?.GetValueOrDefault(Stat.MambaStrikeDealPctOfAllPoisonTotalDamagePerMinute) is > 0)
+            MarkPestilentStrike(player, targetId, target, pestilent, skillStats, effects.Stats, now, sourceId);
         if (hit.Life == 0 && target.Hostile)
         {
             onKill?.Invoke();

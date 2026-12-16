@@ -6,10 +6,8 @@ using GameServer.Core;
 /// NPC voice lines by <c>NPCTextAudio</c> Id, for mods: a stock line from the client tables, or a line a client mod adds
 /// through LocalExile-ClientExtender (a <c>voiceLines</c> entry of its <c>.datpatch.json</c>). The client merges those into
 /// <c>Client/Mods/.merged-cache/</c>, and the row it gave each one is in that folder's <c>content-row-map.json</c>; the
-/// server's tables are the stock ones, so a mod line's row is read from there. Played with S→C 0x1c7
-/// (<see cref="InstanceNpcs.TextAudio"/>), which shows the line's text and plays its audio file.
-/// A mod line's row is the one of the server's own client folder: it is only right for clients with the same client mods
-/// (the server cannot see a connected client's row map).
+/// Gateway loads that table at startup. While a snapshot is active, only its validated rows may be sent.
+/// S→C 0x1c7 (<see cref="InstanceNpcs.TextAudio"/>) shows the line's text and plays its audio file.
 /// </summary>
 public static class VoiceLines
 {
@@ -20,7 +18,7 @@ public static class VoiceLines
     /// null (the line is not in the game, or the client's mods are not merged).</summary>
     public static ushort? Row(string id) =>
         !string.IsNullOrWhiteSpace(id) && ClientTables.TableOrNull("NPCTextAudio") is { } table
-            ? table.First("Id", id) is { } row ? Index(row.Index) : ModRow(id, table.Count)
+            ? table.First("Id", id) is { } row ? Index(row.Index) : ModRow(id, ClientTables.StockTableOrNull("NPCTextAudio")?.Count ?? table.Count, table.Count)
             : null;
 
     /// <summary>The <c>NPCs</c> row of an NPC by its Id (<c>Metadata/NPC/Act1/Nessa</c>), or null.</summary>
@@ -72,8 +70,11 @@ public static class VoiceLines
     static (string Path, DateTime Written, int StockRows, Dictionary<string, ushort> Rows)? cache;
     static readonly Lock gate = new();
 
-    static ushort? ModRow(string id, int stockRows)
+    static ushort? ModRow(string id, int stockRows, int mergedRows)
     {
+        // A later client merge must not introduce a row that was never negotiated on this connection.
+        if (MergedContentSnapshot.Current is { } snapshot)
+            return snapshot.Map.TryGetUInt16Row("NPCTextAudio", id, out ushort index) && index < mergedRows ? index : null;
         string path = RowMapPath;
         lock (gate)
         {
