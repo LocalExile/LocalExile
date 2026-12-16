@@ -539,7 +539,7 @@ public static partial class Game
         SpawnedMonster _, DamagePacket rolled)
     {
         double factor = UnboundAvatarElementalMore(player, playerStats);
-        return factor == 1 ? rolled : rolled.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(factor) : range);
+        return factor == 1 ? rolled : rolled.ScaleElementalOrigin(factor);
     }
 
     static double UnboundAvatarElementalMore(Player player, IReadOnlyDictionary<uint, int> playerStats)
