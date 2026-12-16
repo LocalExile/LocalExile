@@ -164,7 +164,7 @@ public static partial class Game
     {
         if (player.Instance is not { } instance || companion.Monster.Dead || player.Closed || player.LeavingArea) return;
         var caster = companion.Monster.Effects.Stats;
-        var area = SkillAreaStats(player, own, effect, caster);
+        var area = NonPlayerSkillAreaStats(player, own, effect, caster);
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(player, effect));
         int basis = area.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
@@ -186,20 +186,30 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, Func<bool> current)
     {
         if (player.Instance is not { } instance || !current()) return;
-        int basis = own.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        var area = NonPlayerSkillAreaStats(player, own, effect, caster);
+        int basis = area.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
         if (basis <= 0) basis = 30;
-        int radius = SkillArea.Radius(basis, MergeSkillStats(caster, own).GetValueOrDefault, spell: true);
+        int radius = SkillArea.Radius(basis, area.GetValueOrDefault, spell: true);
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(player, effect));
         if (radius <= 0 || duration <= 0) return;
         double now = AreaTime(player);
         var state = ZoneSpellAreas.GetOrCreateValue(instance);
+        using var mutation = ProjectileMutation(player, advance: false);
         if (state.CompanionSigils.Remove(player, out var old)) EndZoneSpell(old, now);
-        var sigil = new SigilZone(player, 0, effect, default, player.Layout.Near(target), radius, now, duration, own, MergeSkillStats(caster, own), false)
+        var sigil = new SigilZone(player, 0, effect, default, player.Layout.Near(target), radius, now, duration, own, area, false)
             { CompanionCurrent = current };
         state.CompanionSigils.Add(player, sigil);
         ShowZoneSpell(sigil, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao", basis);
         UpdateZoneRecipients(sigil, now, changedStage: false);
+    }
+
+    public static void EndCompanionZoneSpellsLocked(Player player)
+    {
+        if (!TryZoneSpellArea(player, out var area)) return;
+        double now = AreaTime(player);
+        if (area.CompanionShields.Remove(player, out var companionShield)) EndZoneSpell(companionShield, now);
+        if (area.CompanionSigils.Remove(player, out var companionSigil)) EndZoneSpell(companionSigil, now);
     }
 
     static void ShowZoneSpell(ZoneSpell zone, string art, int basis)

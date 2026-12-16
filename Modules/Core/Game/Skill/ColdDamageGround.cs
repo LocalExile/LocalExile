@@ -34,11 +34,12 @@ public static partial class Game
     const string SkillChilledGroundArt = "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao";
 
     public static void PlaceSkillChillingGroundLocked(Player player, (int X, int Y) at, int radius, double duration,
-        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt, bool proxy = false)
+        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt, bool proxy = false,
+        ProjectileSession? session = null)
     {
         if (duration <= 0 || radius <= 0) return;
         ShowReservationArtLocked(player, at, art, radius / 23f, duration);
-        ProjectilesFor(player).AddChillingGround(at, radius, duration, stats, proxy: proxy);
+        (session ?? ProjectilesFor(player)).AddChillingGround(at, radius, duration, stats, proxy: proxy);
     }
 
     static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap, bool totem = false)
@@ -162,7 +163,8 @@ public static partial class Game
             bool companionTrap = false)
         {
             var caster = casterOverride ?? (placed is not null ? TotemCasterStats(CharacterPlayerStats(Player)) : CharacterPlayerStats(Player));
-            var area = SkillAreaStats(Player, own, effect, caster);
+            var area = companionTrap ? NonPlayerSkillAreaStats(Player, own, effect, caster)
+                : SkillAreaStats(Player, own, effect, caster);
             int Own(uint key) => own.GetValueOrDefault(key);
             int Get(uint key) => area.GetValueOrDefault(key);
             double duration = placed?.EffectDurationSeconds

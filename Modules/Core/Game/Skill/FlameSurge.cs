@@ -32,7 +32,8 @@ public static partial class Game
             if (contact < ready) return;
             double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                 key => caster.GetValueOrDefault(key), key => own.GetValueOrDefault(key));
-            int radius = SkillRadius(Player, 25, own, spell: true, effect, caster);
+            int radius = companion ? NonPlayerSkillRadius(Player, 25, own, spell: true, effect, caster)
+                : SkillRadius(Player, 25, own, spell: true, effect, caster);
             if (duration <= 0 || radius <= 0) return;
             int cooldown = combusting ? 1000 : own.GetValueOrDefault(Stat.FlameSurgeBurningGroundCreationCooldownMs);
             ready = contact + ProjectileRuntime.Time(Math.Max(0, cooldown) / 1000d);

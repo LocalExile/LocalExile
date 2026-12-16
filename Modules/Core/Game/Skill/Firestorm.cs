@@ -185,7 +185,14 @@ public static partial class Game
                 if (due > end) return;
                 Runtime.Schedule(due, () =>
                 {
-                    if (run.Replaced || !current()) return;
+                    if (run.Replaced) return;
+                    if (!current())
+                    {
+                        run.Replaced = true;
+                        run.RemoveArt?.Invoke();
+                        storms.Remove(run);
+                        return;
+                    }
                     ImpactAt(large ? aim : RandomImpact(), large ? pattern.FirstRadius : pattern.Radius,
                         large ? pattern.FirstDamage : 1, large);
                     ScheduleImpact(due + spacing, large: false);
@@ -233,6 +240,16 @@ public static partial class Game
                         hitAndAilmentMore * suspension.More);
             });
         }
+        public void ClearCompanionIcestorms()
+        {
+            foreach (var run in companionIcestorms)
+            {
+                run.Replaced = true;
+                run.RemoveArt?.Invoke();
+            }
+            companionIcestorms.Clear();
+        }
+
         public void ReleaseCompanionIcestorm(int effect, (int X, int Y) aim, int radius,
             IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster, Func<bool> current,
             Action<(int X, int Y), int> hit)
@@ -241,11 +258,11 @@ public static partial class Game
             int Caster(uint key) => caster.GetValueOrDefault(key);
             var kinds = DurationKinds(Player, effect);
             double ground = SkillDurationModifiers.Seconds(Own(Stat.FirestormDropGroundIceDurationMs), Caster, Own, kinds);
-            var chillStats = MergeSkillStats(caster, skill);
+            var chillStats = NonPlayerSkillAreaStats(Player, skill, effect, caster);
             int spread = SkillArea.Radius(IcestormSpreadRadius, chillStats.GetValueOrDefault, spell: true);
             ReleaseIcestorm(aim, radius, spread, Own, Caster, kinds, companionIcestorms, current, (at, hitRadius) =>
             {
-                if (ground > 0) PlaceSkillChillingGroundLocked(Player, at, hitRadius, ground, chillStats);
+                if (ground > 0) PlaceSkillChillingGroundLocked(Player, at, hitRadius, ground, chillStats, session: this);
                 hit(at, hitRadius);
             });
         }
@@ -281,7 +298,14 @@ public static partial class Game
                 if (due > end) return;
                 Runtime.Schedule(due, () =>
                 {
-                    if (run.Replaced || !current()) return;
+                    if (run.Replaced) return;
+                    if (!current())
+                    {
+                        run.Replaced = true;
+                        run.RemoveArt?.Invoke();
+                        storms.Remove(run);
+                        return;
+                    }
                     var rng = AreaRng(Player);
                     double angle = rng.NextDouble() * Math.Tau;
                     double distance = Math.Sqrt(rng.NextDouble()) * spread;

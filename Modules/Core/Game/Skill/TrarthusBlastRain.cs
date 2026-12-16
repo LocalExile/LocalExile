@@ -70,7 +70,7 @@ public static partial class Game
             (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Blast Rain of Trarthus", DamageType.Fire)
         : Task.CompletedTask;
 
-    static void ApplyTrarthusBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)
+    public static void ApplyTrarthusBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)
     {
         var burns = TrarthusBurns.GetOrCreateValue(monster);
         burns.SetExpiryRate(now, monster.RecipientDebuffRate);

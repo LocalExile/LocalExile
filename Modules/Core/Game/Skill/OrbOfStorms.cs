@@ -170,7 +170,7 @@ public static partial class Game
             if (stormOrbs.TryGetValue(caster, out var previous)) RemoveStormOrb(previous);
             bool squalls = SkillsFor(Player).EffectId(effect) == "OrbOfStormsAltX";
             var stats = companion?.Effects.Stats ?? PlayerStatValues(Player);
-            var areaStats = companion is null ? null : SkillAreaStats(Player, own, effect, stats);
+            var areaStats = companion is null ? null : NonPlayerSkillAreaStats(Player, own, effect, stats);
             int radius = areaStats is null ? SkillRadius(Player, own, spell: true, effect)
                 : SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), areaStats.GetValueOrDefault, spell: true);
             int splitRadius = areaStats is null ? SkillRadius(Player, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), own, spell: true, effect, stats)
@@ -210,7 +210,8 @@ public static partial class Game
                     ? value.DurationSeconds.Value * 1000 / value.BaseMilliseconds : 1;
                 if (companion is not null)
                     speed = 1 / Math.Max(.1, 1 + ((double)companion.Effects[Stat.BaseCastSpeedPlusPct]
-                        + companion.Effects[Stat.CastSpeedPlusPct]) / 100);
+                        + companion.Effects[Stat.CastSpeedPlusPct]
+                        + Own(Stat.BaseCastSpeedPlusPct) + Own(Stat.CastSpeedPlusPct)) / 100);
                 int interval = Own(Stat.OrbOfStormsBaseBoltFrequencyMs);
                 long delay = ProjectileRuntime.Time(Math.Max(TickSeconds, interval * speed / 1000d));
                 Runtime.Schedule(Runtime.Now + delay, Pulse);
@@ -345,6 +346,11 @@ public static partial class Game
                 stormOrbBeams.Remove(id);
                 RemoveStormOrbObject(id);
             });
+        }
+
+        public void RemoveStormOrbForCaster(uint caster)
+        {
+            if (stormOrbs.TryGetValue(caster, out var orb)) RemoveStormOrb(orb);
         }
 
         void RemoveStormOrb(StormOrb orb)

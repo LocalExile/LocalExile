@@ -41,7 +41,7 @@ public static partial class Game
 
     public static double FireSpellGroundDps(Player player, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
         IReadOnlyDictionary<uint, int> stats, double seconds, int basePerMin,
-        bool mine = false, bool trap = false, bool totem = false)
+        bool mine = false, bool trap = false, bool totem = false, bool playerCaster = true)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (basePerMin <= 0 || DamageStats.Prohibited(DamageType.Fire, Get)) return 0;
@@ -54,7 +54,7 @@ public static partial class Game
         if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-            * InspirationElementalDamageFactor(player, own);
+            * (playerCaster ? InspirationElementalDamageFactor(player, own) : 1);
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
         if (mine || trap)
         {
@@ -110,17 +110,19 @@ public static partial class Game
         else Commit(area);
     }
 
-    public static double PlaceCompanionFlameDashGround(Player player, (int X, int Y) from, (int X, int Y) to,
-        ushort skill, int effect, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, double now)
+    public static double PlaceCompanionFlameDashGround(ProjectileSession session, (int X, int Y) from, (int X, int Y) to,
+        ushort skill, int effect, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, double damageMore = 1)
     {
-        var session = ProjectilesFor(player);
         if (!session.Active || from == to) return 0;
-        var stats = MergeSkillStats(caster, own);
+        var player = session.Player;
+        var stats = NonPlayerSkillAreaStats(player, own, effect, caster);
         double seconds = FlameDashGroundSeconds(player, skill, effect, own, caster);
         int radius = SkillArea.Radius(7, stats.GetValueOrDefault, spell: true);
-        double dps = FireSpellGroundDps(player, own, caster, stats, seconds, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute));
+        double dps = FireSpellGroundDps(player, own, caster, stats, seconds,
+            own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute), playerCaster: false) * damageMore;
         if (dps > 0 && radius > 0 && seconds > 0)
-            session.AddBurningGroundSegment(ProjectileSession.Vector(from), ProjectileSession.Vector(to), radius, seconds, dps, ProjectileRuntime.Time(now), KillLootSupport.Read(own));
+            session.AddBurningGroundSegment(ProjectileSession.Vector(from), ProjectileSession.Vector(to), radius, seconds, dps,
+                session.Runtime.Now, KillLootSupport.Read(own));
         return seconds;
     }
 
@@ -336,13 +338,16 @@ public static partial class Game
                 visual = new Visual(id, default);
                 Player.TrackProjectileObject(id);
                 float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
-                var ground = new GroundEffectObject((int)Math.Round(centre.X), (int)Math.Round(centre.Y),
-                    kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 };
+                int x = (int)Math.Round(centre.X), y = (int)Math.Round(centre.Y);
                 Create(id, () =>
                 {
                     if (visual.Ended) return null;
                     visual.Created = true;
-                    return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
+                    return kind.UseEffectObject
+                        ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                            new EffectObject(x, y, kind.Art) { Flags0 = EffectObject.FixedRotation, Scale = scale }.Blob())
+                        : InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+                            new GroundEffectObject(x, y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 }.Blob());
                 }, wake: true);
             }
             var placed = AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,

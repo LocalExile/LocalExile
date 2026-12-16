@@ -28,7 +28,9 @@ public static partial class Game
         {
             var direction = GroundSlamWave.Direction(from, aim);
             if (direction == default) direction = (1, 0);
-            int Radius(int baseRadius) => SkillRadius(Player, baseRadius, own, spell: true, effect, caster);
+            int Radius(int baseRadius) => companion
+                ? NonPlayerSkillRadius(Player, baseRadius, own, spell: true, effect, caster)
+                : SkillRadius(Player, baseRadius, own, spell: true, effect, caster);
             int radius = Radius(ShockNovaRadius), ringOuter = Radius(ShockNovaRingOuter), ringInner = Radius(ShockNovaRingInner);
             int total = companion ? 1 + Math.Clamp(own.GetValueOrDefault(Stat.SkillRepeatCount), 0, 8)
                 : ShockNovaProcessionRepeats(Player, effect, level, quality) + 1;

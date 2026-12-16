@@ -335,8 +335,11 @@ static partial class Game
                         {
                             // An invulnerable target grants none (SiphonRegenerationRate skips it the same way).
                             if (cast.RecoverLife is { } recover) (recoveries ??= []).Add((recover, earned));
-                            else CreditSiphonRegenerationLocked(player, cast.Caster, earned);
-                            regeneration += earned;
+                            else
+                            {
+                                CreditSiphonRegenerationLocked(player, cast.Caster, earned);
+                                regeneration += earned;
+                            }
                         });
                 ShowEssenceDrain(player, id, m);
                 if (damage <= 0)
@@ -357,7 +360,7 @@ static partial class Game
                 ApplyLosses(Math.Clamp((before - m.Life) / Math.Min(damage, before), 0, 1));
                 if (recoveries is not null && m.Life < before)
                 {
-                    double applied = Math.Clamp((before - m.Life) / sum, 0, 1);
+                    double applied = sum > 0 ? Math.Clamp((before - m.Life) / sum, 0, 1) : 1;
                     foreach (var (recover, life) in recoveries) recover(life * applied);
                 }
                 m.Aggro = m.Life > 0;

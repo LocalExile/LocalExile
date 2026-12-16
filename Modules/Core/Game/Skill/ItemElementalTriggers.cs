@@ -704,8 +704,6 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
         PlaceAlliedShockedGroundLocked(player, centre, radius, baseShock, duration, playerStats, now);
-
-
         return true;
     }
 
@@ -751,8 +749,6 @@ public static partial class Game
         }
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);
-
-
     }
 
     internal static void TickItemShockedGroundsLocked(Player player, double now)

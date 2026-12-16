@@ -898,7 +898,7 @@ public static partial class Game
         finalDamage -= absorbedWard;
         if (finalDamage > 0 && comp.ModifyTakenHitLocked is { } modify)
         {
-            int remaining = modify(finalDamage, now);
+            int remaining = Math.Clamp(modify(finalDamage, now), 0, finalDamage);
             chaosDamage = (int)((long)chaosDamage * remaining / finalDamage);
             nonChaosDamage = remaining - chaosDamage;
             finalDamage = remaining;
