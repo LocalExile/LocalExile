@@ -3559,6 +3559,8 @@ public sealed partial class MercenaryModule
             ExecuteCompanionAllyBuffLocked(player, comp, effect, allySpec, use, now, ref allyStatRefresh);
             return;
         }
+        if (effect == 11985 && NativeMonsterSkillStats(catalog, effect, m.Level) is { } cry)
+            use = BattlemagesCryBuff(player, comp, cry, m.Walk.Position(now), use, now);
         double duration = Math.Max(2.0, use.Seconds);
         ushort tag = player.NextBuff++;
 
@@ -5224,4 +5226,22 @@ public sealed partial class MercenaryModule
         });
     }
 
+    static MonsterSkillUse BattlemagesCryBuff(Player player, CompanionRuntime comp, IReadOnlyDictionary<uint, int> own,
+        (int X, int Y) at, MonsterSkillUse use, double now)
+    {
+        const string effect = "BattlemagesCry";
+        var actor = comp.Monster.Effects.Stats;
+        int Get(uint key) => ActorScale.Add(key, actor.GetValueOrDefault(key), own.GetValueOrDefault(key));
+        if (Get(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0 || Get(Stat.KeystoneCallToArms) != 0
+            || WarcryBuffRow(effect) is not ushort row) return use;
+        int radius = SkillArea.Radius(45, Get, spell: false);
+        int power = WarcryPowerAt(player, at, radius, now, effect, actor, 0, own: own);
+        double strength = Math.Max(0, 1 + (Get(Stat.WarcryBuffEffectPlusPct) + (double)Get(Stat.SkillBuffEffectPlusPct)
+            + Get(Stat.BattlemagesCryBuffEffectPlusPct)) / 100d);
+        if (WarcryBuffStats(effect, power, strength, own.GetValueOrDefault) is not { } values || values[0].Value <= 0) return use;
+        double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            actor.GetValueOrDefault, own.GetValueOrDefault);
+        return use with { BuffRow = row, Stats = values.ToDictionary(v => v.Key, v => v.Value),
+            Seconds = seconds > 0 ? seconds : use.Seconds };
+    }
 }
