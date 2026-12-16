@@ -2281,8 +2281,11 @@ public static partial class Game
         };
         if (SkillsFor(player).IsBrand(gem.Effect) && BrandMonsterMarks.TryGetValue(m, out var bm) && bm.AttachedCount > 0)
             brandSpecific += BrandStat(playerStats, "sigil_attached_target_damage_+%");
-        var hit = SupportedHitFrom(inputs, suppress: true, additionalIncreased: vsBlinded + brandSpecific,
-            addedPhysical: PoachersAddedPhysical(m, now).Add(MasterOfMetalAddedPhysical(playerStats, m)));
+        var contact = ContactDamage(player, m, now, inputs.Caster);
+        var hit = SupportedHitFrom(inputs, suppress: true, additionalIncreased: vsBlinded + brandSpecific + contact.HitIncrease,
+            addedPhysical: PoachersAddedPhysical(m, now).Add(MasterOfMetalAddedPhysical(playerStats, m)), contact: contact);
+        hitMore *= contact.HitMore;
+        ailmentMore *= contact.AilmentMore;
         if (hitMore != 1.0) hit = hit.Scale(hitMore);
 
         var rolled = WithConditionalSupportDamageLocked(player, gem.Stats, attack: false, m,
@@ -2382,7 +2385,7 @@ public static partial class Game
 
         if (!m.Dead)
         {
-            var poison = SupportedPoison(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded, capturedInputs: inputs);
+            var poison = SupportedPoison(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
             if (ailmentMore != 1.0)
                 poison = poison.ScaleDamage(ailmentMore);
             AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
@@ -2390,7 +2393,7 @@ public static partial class Game
                 blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: playerHit,
                 decay: totem is not null ? new(DecayActor.Totem)
                     : placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
-            var ignite = SupportedIgnite(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded, capturedInputs: inputs);
+            var ignite = SupportedIgnite(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
             if (ignite.Max > 0)
             {
                 if (ailmentMore != 1.0)
