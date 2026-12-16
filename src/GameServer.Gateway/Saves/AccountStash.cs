@@ -1481,7 +1481,11 @@ public sealed partial class AccountStash
 
     /// <summary>Replaces an item in a tab with a changed copy (same id and cell), saved; null when it is not there (currency
     /// used on an item in the stash, e.g. the currency tab's crafting slot).</summary>
-    public InventoryItem? Change(int tab, uint itemId, Func<Item, Item> change)
+    public InventoryItem? Change(int tab, uint itemId, Func<Item, Item> change) => Change(tab, itemId, change, freshId: false);
+
+    /// <summary><see cref="Change(int, uint, Func{Item, Item})"/>; when <paramref name="freshId"/> is true the changed item
+    /// gets a fresh stash item id in the same cell, so a client that waits for a new id there sees the change.</summary>
+    public InventoryItem? Change(int tab, uint itemId, Func<Item, Item> change, bool freshId)
     {
         InventoryItem result;
         lock (_lock)
@@ -1491,8 +1495,10 @@ public sealed partial class AccountStash
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
             string? priorNote = items[at].Item.Note;
-            result = items[at] = items[at] with { Item = change(items[at].Item) };
-            if (!string.Equals(priorNote, result.Item.Note, StringComparison.Ordinal)) _itemNotesDirty = true;
+            result = items[at] = items[at] with { Id = freshId ? _nextItemId++ : items[at].Id, Item = change(items[at].Item) };
+            // Notes are saved by item id.
+            if (!string.Equals(priorNote, result.Item.Note, StringComparison.Ordinal) || freshId && result.Item.Note is { Length: > 0 })
+                _itemNotesDirty = true;
         }
         Persist(tab);
         return result;

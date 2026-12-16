@@ -794,8 +794,9 @@ public static class ItemMoves
         Saves.Atomically(() => UseInTransaction(items, stash, used, target, change, held, expected: null));
 
     // The caller owns the transaction so a failure after consumption rolls back before it handles the refusal.
+    // freshTargetId gives the changed target a new item id in its cell (a held, repeated currency use).
     internal static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? UseInTransaction(PlayerInventories items, AccountStash stash,
-        Spot used, Spot target, Item? change, Item? held, Item? expected)
+        Spot used, Spot target, Item? change, Item? held, Item? expected, bool freshTargetId = false)
     {
         if (used == target || change is null && held is null) return null;
         if (!Present(items, stash, used) || Find(items, stash, target) is not { } current
@@ -806,7 +807,8 @@ public static class ItemMoves
         InventoryItem? changed = null;
         if (change is not null)
         {
-            changed = target.Tab is int tab ? stash.Change(tab, target.Id, _ => change) : items.Change(target.Row, target.Id, _ => change);
+            changed = target.Tab is int tab ? stash.Change(tab, target.Id, _ => change, freshTargetId)
+                : items.Change(target.Row, target.Id, _ => change, freshTargetId);
             if (changed is null) throw new CurrencyTargetChanged();
         }
         return (left, changed, held is null ? null : items.Add(Cursor, 0, 0, held));

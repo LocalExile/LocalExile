@@ -3147,7 +3147,8 @@ public static partial class Game
             ? target.Item : null;
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
         if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
-            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft, onSpent: spent)
+            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft, onSpent: spent,
+            freshTargetId: RepeatsOnTarget(type.Id, targetSpot))
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
@@ -3388,6 +3389,15 @@ public static partial class Game
         return true;
     }
 
+    // The regular quality currencies repeat while the player holds Ctrl and the left button on an item, the currency on the
+    // cursor: the client sends the use again each time the item in that cell comes back with a new id (its repeat for
+    // currency used on an item), so the changed item gets a fresh id. At maximum quality the use is refused and the repeat
+    // stops. Worn items keep their id (skills and the flask bar refer to it).
+    static bool RepeatsOnTarget(string currency, ItemMoves.Spot target) =>
+        currency is CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.GlassblowersBauble
+            or CurrencyEffects.GemcuttersPrism or CurrencyEffects.CartographersChisel
+        && (target.Tab is not null || target.Row is PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory);
+
     // A currency use (C→S 0x71 / Shift 0x72) committed for any inventory and stash combination (ItemMoves.Use): one 0xbf per
     // place changed, one for both when the currency and the target share it, removing and adding the same ids as the client
     // needs; then the cursor when a new item is held. A tab the panel shows again after a tab switch unloaded it is loaded
@@ -3396,7 +3406,8 @@ public static partial class Game
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
         IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, bool useEffect = true,
-        bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null, Func<Task>? onSpent = null)
+        bool heldAfterUse = false, Item? expected = null, GameEvents.PaidCurrencyCraft? paidCraft = null, Func<Task>? onSpent = null,
+        bool freshTargetId = false)
     {
         PlayerInventories.Consumption? payment = null;
         bool unlocked = false;
@@ -3406,7 +3417,7 @@ public static partial class Game
         {
             applied = Saves.Atomically(() =>
             {
-                var moved = ItemMoves.UseInTransaction(items, stash, used, target, change, held, expected);
+                var moved = ItemMoves.UseInTransaction(items, stash, used, target, change, held, expected, freshTargetId);
                 if (moved is null) return null;
                 if (paidCraft is { } craft)
                 {
