@@ -437,7 +437,7 @@ public static partial class Game
         if (spellDamage && Get(Stat.KeystoneBattlemage) != 0
             && WeaponIn(player, ActiveMainHand(player))?.LocalDamage is { } mainHandDamage)
             basePacket = basePacket.Add(mainHandDamage.Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
-        if (effectId == FireBurstOnHitEffect)
+        if (spellDamage)
             basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
 
         // Death Walk is a spell trigger, but its native corpse-life hit is secondary damage.
