@@ -161,8 +161,9 @@ public static partial class Game
         {
             state.Until = RecipientEffectTime.RetimedDeadline(state.Until, now, state.ExpiryRate, rate);
             state.ExpiryRate = rate;
-            System.Diagnostics.Debug.Assert(state.Until > now);
-            player.Area.Buffs.Set(player.Id, HerEmbraceBuff(player, state, now));
+            System.Diagnostics.Debug.Assert(state.Until >= now);
+            if (state.Until > now)
+                player.Area.Buffs.Set(player.Id, HerEmbraceBuff(player, state, now));
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
         SettleHerEmbrace(player, state, now);

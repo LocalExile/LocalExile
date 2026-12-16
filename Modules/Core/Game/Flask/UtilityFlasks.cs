@@ -464,16 +464,16 @@ public static partial class Game
     {
         if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea
             || !player.UtilityFlaskEffects.Any && !player.AlchemistsGenius.Active && !HasPendingUniqueFlaskEffects(player)
-                && player.FlaskAutomation.MovedChargeBlocks.Count == 0) return;
+                && player.FlaskAutomation.MovedChargeBlocks.IsEmpty) return;
         bool dead = player.PlayerLife == 0;
         bool disabled = UtilityFlasksDisabled(player);
         double now = updates.Schedule.Now(player);
         var moved = Automation(player).MovedChargeBlocks;
         if (dead) moved.Clear();
-        else if (moved.Count > 0)
-            foreach (uint item in moved.Where(entry => !ReferenceEquals(entry.Value.Instance, player.Instance)
-                || entry.Value.Until <= now).Select(entry => entry.Key).ToArray())
-                moved.Remove(item);
+        else if (!moved.IsEmpty)
+            foreach (var entry in moved)
+                if (!ReferenceEquals(entry.Value.Instance, player.Instance) || entry.Value.Until <= now)
+                    moved.TryRemove(entry.Key, out _);
         if (!player.UtilityFlaskEffects.Any && !player.AlchemistsGenius.Active && !HasPendingUniqueFlaskEffects(player)) return;
         if (dead || disabled) ClearUtilityFlaskDamage(player, now);
         else AccrueUtilityFlaskDamage(player, now);

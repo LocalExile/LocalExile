@@ -107,14 +107,19 @@ public static class FlaskCharges
         if (!flasks.Any(f => !f.Full && (character.Chance > 0 || character.Sure > 0 || f.Chance > 0 || f.Sure > 0))) return gains;
         if (!carry.TryCrit(now)) return gains;
         uint? localRecipient = null;
+        long localCharges = 0;
         foreach (var f in flasks)
         {
-            if (f.Full) continue;
-            if (f.Chance > 0 && roll(100) < f.Chance) localRecipient ??= f.Id;
-            if (f.Sure > 0) gains[f.Id] = gains.GetValueOrDefault(f.Id) + f.Sure;
+            if (f.Full || localRecipient is not null) continue;
+            long gain = (f.Chance > 0 && roll(100) < f.Chance ? 1L : 0) + Math.Max(0, f.Sure);
+            if (gain > 0)
+            {
+                localRecipient = f.Id;
+                localCharges = gain;
+            }
         }
         long charges = (character.Chance > 0 && roll(100) < character.Chance ? 1L : 0) + Math.Max(0, character.Sure);
-        if (localRecipient is uint localId) gains[localId] = gains.GetValueOrDefault(localId) + 1d + charges;
+        if (localRecipient is uint localId) gains[localId] = gains.GetValueOrDefault(localId) + localCharges + charges;
         else if (charges > 0 && flasks.Where(f => !f.Full).Select(f => (uint?)f.Id).FirstOrDefault() is uint id)
             gains[id] = gains.GetValueOrDefault(id) + charges;
         return gains;

@@ -285,7 +285,11 @@ public sealed class DamagePacket
     public DamagePacket Add(DamageType type, DamageRange range) => Add(type, range, physicalOrigin: false);
 
     /// <summary>Keeps a physical-origin portion identifiable after conversion, until a target-dependent modifier is applied.</summary>
-    public DamagePacket Add(DamageType type, DamageRange range, bool physicalOrigin, bool elementalOrigin = false)
+    public DamagePacket Add(DamageType type, DamageRange range, bool physicalOrigin) =>
+        Add(type, range, physicalOrigin, elementalOrigin: false);
+
+    /// <summary>Keeps physical-origin and elemental-origin portions identifiable after conversion, until target-dependent modifiers are applied.</summary>
+    public DamagePacket Add(DamageType type, DamageRange range, bool physicalOrigin, bool elementalOrigin)
     {
         range = range.Normalized.NonNegative;
         var ranges = (DamageRange[])_ranges.Clone();

@@ -132,7 +132,12 @@ public sealed class IncomingDamagingAilments
 
     /// <summary>Adds one independently expiring poison stack.</summary>
     public bool ApplyPoison(double now, double perSecond, double seconds, uint? source = null, bool reflected = false,
-        Func<uint, int>? victim = null, double durationFactor = 1, int? sourceCategory = null)
+        Func<uint, int>? victim = null, double durationFactor = 1) =>
+        ApplyPoison(now, perSecond, seconds, source, reflected, victim, durationFactor, null);
+
+    /// <summary>Adds one independently expiring poison stack, retaining the inflicting monster category when known.</summary>
+    public bool ApplyPoison(double now, double perSecond, double seconds, uint? source, bool reflected,
+        Func<uint, int>? victim, double durationFactor, int? sourceCategory)
     {
         if (now < poisonProtectedUntil || victim is not null && PreventsPoison(victim)) return false;
         if (!(perSecond > 0) || !(seconds > 0)) return false;
@@ -331,7 +336,24 @@ public sealed class IncomingDamagingAilments
         Func<uint, double, double>? sourceFactor,
         Func<uint, double, double, IEnumerable<double>>? sourceBoundaries,
         Func<uint, double, int>? sourceIncreased,
-        ShiftedDamage? shiftedPhysical, ShiftedDamage? shiftedChaos, Func<int?, double>? poisonSourceFactor = null)
+        ShiftedDamage? shiftedPhysical, ShiftedDamage? shiftedChaos) =>
+        Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
+            immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
+            physicalDamageTime, dotTakenFactor, damageChaos, inCausticCloud, observeBleed, physicalTakenFactor,
+            damageBleed, sourceFactor, sourceBoundaries, sourceIncreased, shiftedPhysical, shiftedChaos, null);
+
+    public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
+        Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
+        int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
+        Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
+        DamageTakenWindow physicalDamageTime, double dotTakenFactor,
+        Func<int, double, int>? damageChaos, bool inCausticCloud,
+        Action<int, double>? observeBleed, double physicalTakenFactor,
+        Func<int, double, int>? damageBleed,
+        Func<uint, double, double>? sourceFactor,
+        Func<uint, double, double, IEnumerable<double>>? sourceBoundaries,
+        Func<uint, double, int>? sourceIncreased,
+        ShiftedDamage? shiftedPhysical, ShiftedDamage? shiftedChaos, Func<int?, double>? poisonSourceFactor)
     {
         LastBleedTaken = 0;
         Reconcile(get);

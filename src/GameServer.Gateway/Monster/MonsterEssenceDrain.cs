@@ -100,8 +100,12 @@ public sealed class MonsterEssenceDrain
         Advance(now, factor, dealt, factorBetween, damageToKill, null);
 
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate) =>
+        Advance(now, factor, dealt, factorBetween, damageToKill, regenerate, null);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
         Func<double, double, double>? factorBetween, double damageToKill, Action<Cast, double>? regenerate,
-        Func<Cast, double>? casterFactor = null)
+        Func<Cast, double>? casterFactor)
     {
         DamageLoot = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);

@@ -637,7 +637,7 @@ public static partial class Game
                 * (skillPoisonSeconds > 0 ? skillPoisonSeconds / Ailments.PoisonDurationSeconds : 1)
                 * Math.Max(0, 1 + Source(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100d);
             player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more * speed * damageMultiplier
-                * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source,
+                * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source, reflected: false,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player),
                 sourceCategory: m.Hostile ? m.Variety?.Category : null);
         }
