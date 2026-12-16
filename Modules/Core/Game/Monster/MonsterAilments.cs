@@ -1340,7 +1340,10 @@ public static partial class Game
             if (!catalog.HasType(effect, "Cold")) skillExposure.Cold = 0;
             if (!catalog.HasType(effect, "Lightning")) skillExposure.Lightning = 0;
         }
-        ExposureOnHitLocked(m, name => Player(name) + Skill(name), mitigated, now, AreaRng(player), dominantExposure, skillExposure);
+        int cinderflameExposure = CinderflameExposure(m, Player(Stat.FireExposureOnHitMagnitudeVsMaxStacksResentmentDebuff), now);
+        ExposureOnHitLocked(m, name => name == Stat.FireExposureOnHitMagnitude
+            ? Math.Min(Player(name) + Skill(name), cinderflameExposure) : Player(name) + Skill(name),
+            mitigated, now, AreaRng(player), dominantExposure, skillExposure);
         int WitherStat(uint name) => ActorScale.Saturate((long)Player(name) + Skill(name)
             + (preCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? witherAgainstCursed : 0)
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
