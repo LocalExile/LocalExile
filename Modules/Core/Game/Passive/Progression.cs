@@ -3121,20 +3121,7 @@ public static partial class Game
         // Attack speed passives, conditional on the equipped weapon shape as in PoB's ModFlags: generic, melee,
         // one-/two-handed melee, all one-handed, the weapon families, shields and dual wielding. Minion, totem and
         // timed/conditional stats are not player attack speed here.
-        int attackSpeed = Get(Stat.AttackSpeedPlusPct) + Get(Stat.AttackAndCastSpeedPlusPct)
-            + (weapons.Melee ? Get(Stat.MeleeAttackSpeedPlusPct) : 0)
-            + (weapons.OneHandMelee ? Get(Stat.OneHandedMeleeAttackSpeedPlusPct) : 0)
-            + (weapons.TwoHandMelee ? Get(Stat.TwoHandedMeleeAttackSpeedPlusPct) : 0)
-            + (weapons.OneHand ? Get(Stat.OneHandedAttackSpeedPlusPct) : 0)
-            + (weapons.Unarmed ? Get(Stat.UnarmedMeleeAttackSpeedPlusPct) : 0)
-            + (weapons.Shield ? Get(Stat.AttackSpeedPlusPctWhileHoldingShield) + Get(Stat.ShieldAttackSpeedPlusPct) : 0)
-            + (weapons.DualWield ? Get(Stat.AttackSpeedWhileDualWieldingPlusPct) : 0)
-            + ActorScale.Saturate(AttackFamilySpeed(weapons, Get))
-            + (weapons.Bow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
-            + (weapons.Staff ? Get(Stat.StaffAttackSpeedPlusPct) : 0);
-        int castSpeedAsAttack = Get(Stat.UniqueHelmetCastSpeedPlusPctAppliesToAttackSpeedAtPctOfOriginalValue);
-        if (castSpeedAsAttack != 0)
-            attackSpeed = ActorScale.Saturate(attackSpeed + (long)castSpeedAsAttack * PanelStats.Of(Stat.CastSpeedPlusPct, Get) / 100);
+        int attackSpeed = AttackSpeedIncrease(weapons, Get);
         // PoB Misc.lua: 10% more attack speed while dual wielding; unarmed attacks count as dual wielding.
         // ItemWeaponStats already applies the weapon's local speed to its duration, before character increases.
         // The Claw Mastery doubles it while wielding two claws.

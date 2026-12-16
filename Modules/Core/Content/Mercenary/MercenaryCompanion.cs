@@ -845,6 +845,18 @@ public sealed partial class MercenaryModule
         _ => false,
     };
 
+    static WeaponProfile AttackingProfile(MercenaryEquipment.EquippedWeapons weapons, MercenaryEquipment.WeaponHand? hand,
+        bool melee, bool bow, bool wand)
+    {
+        static bool Claw(MercenaryEquipment.WeaponHand? w) => WeaponIdentity.CountsAs(w?.ItemClass, w?.LocalStats, "Claw");
+        bool oneHandMelee = hand is { IsMelee: true, IsTwoHand: false };
+        var shape = new WeaponProfile(weapons.HasShield, weapons.IsDualWielding, hand?.ItemClass is "Staff" or "Warstaff",
+            bow, Claw(weapons.MainHand) && Claw(weapons.OffHand), Unarmed: hand is null,
+            OneHand: oneHandMelee || wand, TwoHand: hand?.IsTwoHand == true, Melee: melee,
+            OneHandMelee: oneHandMelee, TwoHandMelee: hand is { IsMelee: true, IsTwoHand: true });
+        return WithAttackFamily(shape, hand?.ItemClass, hand?.LocalStats) with { Wand = wand };
+    }
+
     static CompanionOffence EvaluateCompanionOffence(
         Player player, MonsterCatalog.Variety variety, HiredMercenary merc,
         MercenaryEquipment.ComputedStats computed, MonsterKitSkill entry,
@@ -1333,6 +1345,7 @@ public sealed partial class MercenaryModule
                 wieldingBow: isBow, additional: extra, typedMore: SkillMore).Round();
         }
 
+        var attacking = AttackingProfile(weapons, hand, isMelee, isBow, isWand);
         // 5. Attack / Cast / Trap / Warcry Speed Scaling
         double baseSec;
         double speedInc;
@@ -1363,13 +1376,23 @@ public sealed partial class MercenaryModule
             int weaponMs = hand?.AttackMs ?? variety.AttackMs;
             int extraMs = Get(Stat.AdditionalWeaponBaseAttackTimeMs);
             baseSec = Math.Max(0.15, (weaponMs + extraMs) / 1000.0);
-            speedInc = Get(Stat.AttackSpeedPlusPct) + Get(Stat.AttackAndCastSpeedPlusPct)
-                + (companion is null || companion.Life == companion.MaxLife ? Get(Stat.AttackSpeedPlusPctWhenOnFullLife) : 0)
-                + (isMelee ? Get(Stat.MeleeAttackSpeedPlusPct) : 0)
-                + (isBow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
-                + (isWand ? Get(Stat.WandAttackSpeedPlusPct) : 0)
-                + (weapons.IsDualWielding ? Get(Stat.AttackSpeedWhileDualWieldingPlusPct) : 0);
-            if (weapons.IsDualWielding) speedMore *= 1.10; // PoE inherent 10% more dual-wield attack speed
+            speedInc = AttackSpeedIncrease(attacking, Get);
+            if (companion is null || companion.Life == companion.MaxLife)
+                speedInc += Get(Stat.AttackSpeedPlusPctWhenOnFullLife);
+            if (useOffHand && weapons.OffHand is not null)
+            {
+                int WeaponStat(uint key) => key switch
+                {
+                    Stat.MainHandWeaponType => WeaponTypeStats.Of(weapons.MainHand?.ItemClass),
+                    Stat.OffHandWeaponType => WeaponTypeStats.Of(weapons.OffHand.ItemClass),
+                    WeaponIdentity.MainAllOneHandMelee => WeaponIdentity.AllOneHandMelee(weapons.MainHand?.LocalStats) ? 1 : 0,
+                    WeaponIdentity.OffAllOneHandMelee => WeaponIdentity.AllOneHandMelee(weapons.OffHand.LocalStats) ? 1 : 0,
+                    _ => Get(key),
+                };
+                speedInc += OffHandAttackSpeedBonus(attacking, WeaponStat);
+            }
+            // The companion's fallback attack uses the variety's timing without unarmed alternation.
+            if (hand is not null) speedMore *= 1 + InherentAttackSpeedMore(attacking, Get) / 100d;
             int geplSpeedMult = MercenaryTables.AttackSpeedMultiplierPct(effect, merc.Level);
             if (geplSpeedMult != 0) speedMore *= Math.Max(0.2, 1.0 + geplSpeedMult / 100.0);
             speedMore *= Math.Max(0.2, 1.0 + Get(Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
