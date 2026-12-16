@@ -182,7 +182,7 @@ Every state also exists with `a2q1/a2q2/a2q3-QuestRewardTaken` (3 more Orders ea
 | Orrery | `…/MaligaroOrrery_Main` (extends `QuestObjects/MapRoom/Orrery`: StateMachine, MinimapIcon) | same tile, record `temple_maporrery4_orrery` | not created | display only (StateMachine state) |
 | Sanctum portals | `Metadata/QuestObjects/Act7/MaligaroPortalTransition` (AreaTransition + Transitionable, icon 28) | not in any room/tile: spawned by the device | none | spawn after step 5 (destination `2_7_5_map`); not in `object-types.json` |
 | Maligaro | MV 5692 (boss bar) | `Area5Map/Rooms/boss.arm` `mapboss1` | NOT placed (no `mapboss`) | place at `mapboss1` |
-| Black Death / Fidelitas | MV 5698 / MV 5700 | same room `mapboss2` / `mapboss3` | NOT placed | place (Black Death drops the venom) |
+| Black Death / Fidelitas | MV 5698 / MV 5700 | same room `mapboss2` / `mapboss3` | NOT placed | place (BlackVenom drops from Maligaro's final death) |
 | Arena door | `MiscellaneousObjects/AnimateReversible` (maligarodoor.ao) | `boss.arm` (184, 138) | — | not needed for the driver |
 | Sin | `Metadata/NPC/Act7/SinMaligaro` (extends SinBossNoPantheon) | spawned at the kill | not created | spawn (or use SinTown 1108) |
 
