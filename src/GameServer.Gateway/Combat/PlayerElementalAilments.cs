@@ -673,14 +673,19 @@ public sealed class PlayerElementalAilments
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
         {
-            int intel = get(Stat.Intelligence);
-            int solipsism = Math.Max(0, intel) / 15 * 2;
-            if (Quantities.HasOverrides)
-                solipsism = (int)Math.Clamp(Quantities.OfDouble("player_ailment_solipsism_reduction", solipsism, s_playerAilmentSolipsismReductionInputs,
-                    [intel]), int.MinValue, int.MaxValue);
-            reducedPct += solipsism;
+            int reducedPct = get(KindStats[(int)kind].SelfDuration);
+            // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
+            if (get(Stat.KeystoneSolipsism) != 0)
+            {
+                int intel = get(Stat.Intelligence);
+                int solipsism = Math.Max(0, intel) / 15 * 2;
+                if (Quantities.HasOverrides)
+                    solipsism = (int)Math.Clamp(Quantities.OfDouble("player_ailment_solipsism_reduction", solipsism, s_playerAilmentSolipsismReductionInputs,
+                        [intel]), int.MinValue, int.MaxValue);
+                reducedPct += solipsism;
+            }
+            seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         }
-        seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         // A minimum can extend a successful freeze only after the 300 ms check.
@@ -730,8 +735,6 @@ public sealed class PlayerElementalAilments
                 [useIgniteModifiers ? 1 : 0, reduction, abberath]);
     }
 
-    // A chill, freeze or shock reflected back onto the player (a Mirrored monster) with the effect and duration it
-    // landed with: then the player's own effect and duration modifiers, caps, immunity and avoidance, as for a hit.
     public void Inflict(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random) =>
         Inflict(kind, magnitude, seconds, now, get, random, canInflict: null);
 

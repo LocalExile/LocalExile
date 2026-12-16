@@ -469,7 +469,7 @@ public static partial class Game
         var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
         var rng = random ?? AreaRng(player);
         ApplyPlayerAilmentsLocked(player, now, ailments =>
-            ailments.Inflict(PlayerElementalAilments.Kind.Ignite, dps, seconds, now, defences, rng));
+            ailments.Inflict(PlayerElementalAilments.Kind.Ignite, dps, seconds, now, defences, rng, reflected: true));
     }
 
 }
