@@ -67,6 +67,8 @@ public sealed partial class MercenaryModule
         public int IntimidatingExerts;
         public double NextSpiderPulse;
         public readonly HashSet<SpawnedMonster> PrideTargets = [];
+        public PlayerMinions.Aura? VaalVitalityAura;
+        public double VaalVitalityEnds;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -754,6 +756,21 @@ public sealed partial class MercenaryModule
             var fallback = BossKits.KitFromEffects(player, variety, merc.Level,
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
+        }
+        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "VaalVitalityMercenary"))
+        {
+            var (_, native, _, _) = GolemData.Skill(skills, effect, merc.Level);
+            int index = baseKit.FindIndex(k => k.Effect == effect);
+            double seconds = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+            var buffStats = new Dictionary<uint, int>();
+            ushort buffRow = 0;
+            var utility = new MonsterKitSkill(effect,
+                new MonsterAttack((ushort)(0x4000 + (index < 0 ? baseKit.Count : index)),
+                    skills.CastTimeMs(effect) / 1000d, 55, DamagePacket.Empty)
+                { Effect = effect, Spell = true, Ranged = true,
+                    Use = new(MonsterSkillShape.Self, buffRow, seconds, buffStats) },
+                Math.Max(seconds, skills.CooldownMs(effect, skills.MaxLevelAt(effect, merc.Level)) / 1000d));
+            if (index < 0) baseKit.Add(utility); else baseKit[index] = utility;
         }
         // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
@@ -1779,7 +1796,7 @@ public sealed partial class MercenaryModule
             }
 
             // 3. Non-curse aura sharing (scaled by Bestowed Knighthood) + Blasphemy curse auras
-            if ((comp.SharedAuras.Length > 0 || comp.SmiteAura is not null)
+            if ((comp.SharedAuras.Length > 0 || comp.SmiteAura is not null || comp.VaalVitalityAura is not null)
                 && player.Companion is { } ac && ac.EntityId == comp.EntityId)
                 PublishCompanionAuras(player, comp, ac, now);
             if (now - comp.LastAuraSync >= 0.25)
@@ -3448,6 +3465,31 @@ public sealed partial class MercenaryModule
         }
 
 
+        if (catalog.EffectId(effect) == "VaalVitalityMercenary"
+            && NativeMonsterSkillStats(catalog, effect, m.Level) is { } vitality)
+        {
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            int Own(uint stat) => vitality.GetValueOrDefault(stat) + (support?.GetValueOrDefault(stat) ?? 0);
+            int radius = SkillArea.Radius(AuraCatalog.BaseRadius, Own, spell: true);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), k => m.Effects[k], Own,
+                SkillDurationModifiers.Kinds.Vaal);
+            int regeneration = Own(Stat.LifeRegenerationRatePerMinutePct);
+            if (radius > 0 && seconds > 0 && regeneration > 0)
+            {
+                comp.VaalVitalityAura = new("VaalVitality", global::BuffRows.Find("vaal_aura_life_regen"), radius,
+                    [(Stat.LifeRegenerationRatePerMinutePct, regeneration)])
+                {
+                    SharesWithAllies = true,
+                    AffectsSource = true,
+                    OwnAuraEffectPct = m.Effects[Stat.NonCurseAuraEffectPlusPct] + m.Effects[Stat.AuraEffectPlusPct]
+                        + (support?.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPct) ?? 0),
+                };
+                comp.VaalVitalityEnds = now + seconds;
+                if (player.Companion is { } owner && owner.EntityId == comp.EntityId)
+                    PublishCompanionAuras(player, comp, owner, now);
+            }
+        }
+
         if (catalog.EffectId(effect) == "WitheringStepMercenary"
             && NativeMonsterSkillStats(catalog, effect, m.Level) is { } slither)
         {
@@ -4193,8 +4235,11 @@ public sealed partial class MercenaryModule
     static void PublishCompanionAuras(Player player, CompanionRuntime comp, ActiveCompanion companion, double now)
     {
         if (now >= comp.SmiteAuraUntil) comp.SmiteAura = null;
-        SyncCompanionSharedAuras(player, companion,
-            comp.SmiteAura is { } smite ? [.. comp.SharedAuras, smite] : comp.SharedAuras, now);
+        if (now >= comp.VaalVitalityEnds) comp.VaalVitalityAura = null;
+        var auras = comp.SharedAuras;
+        if (comp.SmiteAura is { } smite) auras = [.. auras, smite];
+        if (comp.VaalVitalityAura is { } vitality) auras = [.. auras, vitality];
+        SyncCompanionSharedAuras(player, companion, auras, now);
     }
 
     static void OnCompanionHitEnemyLocked(Player player, CompanionRuntime comp, SpawnedMonster target, double now)
