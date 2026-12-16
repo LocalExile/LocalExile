@@ -32,7 +32,10 @@ public static partial class Game
             // The order a monster's hit takes (Monsters.cs): damage taken as shifts the packet, each type taken is avoided
             // (Elusive's one roll for the whole hit first), the Gambler's one 90% resistance roll and each type's resistance,
             // then block, one armour decision for the hit, and each part through armour and the rest.
-            var shifted = PlayerDamageTaken.Shift(DamagePacket.Of(type, amount, amount), stats.GetValueOrDefault);
+            var incoming = DamagePacket.Of(type, amount, amount);
+            if (source is not null)
+                incoming = incoming.Scale(source.Ailments.ChillDamageDealtFactor(now)
+            var shifted = PlayerDamageTaken.Shift(incoming, stats.GetValueOrDefault);
             var kept = PlayerDamageTaken.Avoid(shifted, stats.GetValueOrDefault, player.IncomingHitRandom, out var avoided,
                 ElusiveAvoidPct(player));
             var mitigated = HitRollsFor(stats).MitigateIncomingHit(kept, t =>
