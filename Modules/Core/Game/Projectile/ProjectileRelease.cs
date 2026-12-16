@@ -695,6 +695,8 @@ public static partial class Game
             && (IsSpectralHelix(effect) || effect == "SpectralHelixAltX"
                 || GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
                 || GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effect));
+        int beamChains = admittedGem.WildStrikeFollowupElement == DamageType.Lightning
+            ? own.GetValueOrDefault(Stat.AdditionalBeamOnlyChains) : 0;
         int Get(uint k) => k switch
         {
             Stat.ActiveSkillProjectileSpeedPlusPctVariationFinal when offHandVariation =>
@@ -703,7 +705,7 @@ public static partial class Game
             Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
             Stat.NumberOfAdditionalArrows => ActorScale.Saturate((long)merged.GetValueOrDefault(k) + additionalArrows),
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Saturate(
-                (long)merged.GetValueOrDefault(k) + extraPlacedChains + extraMainHandChains),
+                (long)merged.GetValueOrDefault(k) + extraPlacedChains + extraMainHandChains + beamChains),
             _ => merged.GetValueOrDefault(k),
         };
         int Player(uint k) => playerStats.GetValueOrDefault(k);
