@@ -1478,6 +1478,8 @@ public sealed partial class MercenaryModule
             long traumaMore = (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTrauma)
                 + Math.Min(200, (long)trauma * Get(Stat.TraumaStrikeDamagePlusPctFinalPerTraumaCapped));
             double commonMore = against.GeneralMoreFactor * Math.Max(0, 1 + traumaMore / 100d);
+            if (effect == 12226 && target is not null && FlaskRecovery.LowLife(target.Life, target.MaxLife))
+                commonMore = MulMore(commonMore, selfBuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) ?? 0);
             if (target is not null && companion is not null) commonMore *= contact.HitMore;
             if (merc.IsPermanent)
                 commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(computed.EquippedUniqueCount);
@@ -3583,25 +3585,10 @@ public sealed partial class MercenaryModule
             return;
         }
         double duration = use.Seconds > 0 ? use.Seconds : 2.0;
-        ushort tag = player.NextBuff++;
-
         // Abyssal Cry carries its enemy movement penalty on the skill, not on the caster.
         if ((use.Stats.Count > 0 || use.BuffRow > 0)
             && !use.Stats.ContainsKey(Stat.AbyssalCryMovementVelocityPlusPctPerOneHundredNearbyEnemies))
-        {
-            for (int i = comp.ActiveSelfBuffs.Count - 1; i >= 0; i--)
-            {
-                var old = comp.ActiveSelfBuffs[i];
-                if (old.Effect != effect) continue;
-                comp.ActiveSelfBuffs.RemoveAt(i);
-                if (old.BuffRow > 0)
-                    player.Area.Buffs.Clear(comp.EntityId, old.BuffRow, comp.EntityId, tag: old.Tag);
-            }
-            comp.ActiveSelfBuffs.Add(new ActiveSelfBuff(effect, use.BuffRow, tag, use.Stats, now + duration));
-            RebuildCompanionBuffStatsLocked(comp);
-            if (use.BuffRow > 0)
-                player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(use.BuffRow, comp.EntityId, use.Stats, duration, tag: tag));
-        }
+            SetCompanionSelfBuffLocked(player, comp, effect, use.BuffRow, use.Stats, duration, now);
 
         // Guard skill (Molten Shell / Steelskin): absorb incoming hit damage into temporary guard pool
         if (catalog.HasType(effect, "Guard") || use.Stats.ContainsKey(Stat.MoltenShellDamageAbsorbedPct))
@@ -4367,6 +4354,25 @@ public sealed partial class MercenaryModule
             interval, scale, pending.UseOffHand, id));
     }
 
+    static void SetCompanionSelfBuffLocked(Player player, CompanionRuntime comp, int effect, ushort row,
+        IReadOnlyDictionary<uint, int> stats, double seconds, double now)
+    {
+        if (seconds <= 0) return;
+        ushort tag = player.NextBuff++;
+        for (int i = comp.ActiveSelfBuffs.Count - 1; i >= 0; i--)
+        {
+            var old = comp.ActiveSelfBuffs[i];
+            if (old.Effect != effect || old.BuffRow != row) continue;
+            comp.ActiveSelfBuffs.RemoveAt(i);
+            if (old.BuffRow > 0)
+                player.Area.Buffs.Clear(comp.EntityId, old.BuffRow, comp.EntityId, tag: old.Tag);
+        }
+        comp.ActiveSelfBuffs.Add(new ActiveSelfBuff(effect, row, tag, stats, now + seconds));
+        RebuildCompanionBuffStatsLocked(comp);
+        if (row > 0)
+            player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
+    }
+
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
         => comp.BaseKit.FirstOrDefault(k => k.Effect == effect)?.Attack ?? fallback;
 
@@ -4657,6 +4663,24 @@ public sealed partial class MercenaryModule
             powerChargeOnRareHit: powerChargeOnRareHit,
             onKill: () =>
             {
+            if (target.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique)
+                && offence.Attack.Effect == 12226
+                && NativeMonsterSkillStats(SkillsFor(player), 12226, m.Level) is { } cleave)
+            {
+                int Own(uint key) => cleave.GetValueOrDefault(key);
+                double Seconds(uint key, SkillDurationModifiers.Kinds kind) =>
+                    SkillDurationModifiers.Seconds(Own(key), k => m.Effects[k], Own, kind | SkillDurationModifiers.Kinds.Vaal);
+                SetCompanionSelfBuffLocked(player, comp, 12226, VaalCleaveExecutionerBuffRow, new Dictionary<uint, int>
+                {
+                    [Stat.VaalCleaveExecutionerAreaOfEffectPlusPct] = Own(Stat.VaalCleaveExecutionerAreaOfEffectPlusPct),
+                    [Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct] = Own(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct),
+                }, Seconds(Stat.BaseSecondarySkillEffectDuration, SkillDurationModifiers.Kinds.Secondary), now);
+                if (target.Rarity == MonsterRarity.Rare && Own(Stat.VaalCleaveStealModsOnKill) != 0
+                    && VaalCleaveStolenStats(player, target) is { Count: > 0 } stolen)
+                    SetCompanionSelfBuffLocked(player, comp, 12226, VaalCleaveStolenModsBuffRow, stolen,
+                        Seconds(Stat.BaseSkillEffectDuration, SkillDurationModifiers.Kinds.None), now);
+            }
+
                 if (effects[Stat.AddFrenzyChargeOnKillPctChance] is > 0 and var frenzyChance
                     && RandomRolls.Chance(frenzyChance, 100, rng))
                     GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Frenzy, now, count: 1, allowFriendly: true);

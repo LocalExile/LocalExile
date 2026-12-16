@@ -239,6 +239,9 @@ public static partial class Game
         var cull = player.Companion?.EntityId == sourceId
             ? Cull.Of(effects.Stats, skillStats, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
             : default;
+        if (source.IsAlliedCompanion && attack.Effect == 12226
+            && source.BuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) is > 0)
+            cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken);
         ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
             ? new(0, now, default, random) : null;
