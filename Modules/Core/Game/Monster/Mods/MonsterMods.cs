@@ -872,10 +872,12 @@ public static partial class Game
         return resistance;
     }
 
-    static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken)
+    static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken,
+        GolemState.Golem? minion = null)
     {
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects.IsImmuneTo(type)) return 0;
         var resistance = MonsterDotResistance(m, type, now);
+        if (minion is not null) resistance = MinionDotResistance(m, type, now, resistance);
         double increasedTaken = type switch
         {
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
@@ -886,6 +888,7 @@ public static partial class Game
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);
+        if (minion is not null) increasedTaken += MinionDotIncrease(minion, type, now);
         double factor = (100 - DamageModel.Capped(resistance.Value, resistance.Maximum)) / 100.0
             * MonsterDamageTaken(m, spell: false, now, DamageTypes.IsElemental(type), hit: false,
                 chaos: type == DamageType.Chaos, increasedPct: increasedTaken, overTime: true, maimTaken: maimTaken);

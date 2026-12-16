@@ -21,6 +21,8 @@ public static partial class Game
         if (monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
+            if (!damageOverTime && stun is { Damage: > 0, Blocked: false } contact && HasMinionItemStats(fighter))
+                stun = WithMinionItemStun(player, fighter, contact, now);
             if (hit.Life == 0)
             {
                 RecoverMinionLifeLocked(player, fighter, (monster.CurseStatsAtDeath ?? monster.ExistingCurses?.StatsAt(now))
@@ -71,16 +73,39 @@ public static partial class Game
         }
     }
 
+    static StunHit WithMinionItemStun(Player player, GolemState.Golem fighter, StunHit hit, double now)
+    {
+        // A successful stun may not start a new flinch. Preserve the summon support's
+        // callback and roll only the fighter's own equipment on the same confirmation.
+        return hit with { OnStun = hit.OnStun + (() =>
+            ApplyMinionItemCharges(player, fighter, new ChargeEvent.Stun(hit.Melee),
+                MinionWeaponProfile(player, fighter), now, AreaRng(player))) };
+    }
+
     static void ApplyMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim,
         (int X, int Y) at, double now)
     {
+        if (!fighter.Monster.Dead && fighter.Monster.Life > 0)
+            RecordMinionItemKill(fighter, now, victim.CursedAtDeath);
         CurseCharges(player, victim, death: true, now, fighter);
-        if (fighter.Definition.Kind == "AnimatedGuardian")
+        // Handle equipment here so damage over time and secondary kills also use the
+        // victim's death snapshot. Skill grants stay on the skill's own hit path.
+        if (HasMinionItemStats(fighter) || fighter.Definition.Kind == "AnimatedGuardian")
         {
-            if (fighter.Monster.Effects[Stat.AddEnduranceChargeOnKill] != 0)
-                GrantMinionChargeLocked(player, fighter, ChargeType.Endurance, 1, now);
-            ApplyGuardianDeathsOathLocked(player, fighter, now);
+            var killed = new ChargeEvent.Kill(victim.Rarity, victim.FrozenAtDeath ?? victim.Ailments.FrozenAtDeath(now),
+                victim.Poisons.StacksAtDeath(now))
+            {
+                Ignited = victim.Ignites.Burning || victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now),
+                Chilled = victim.ChilledAtDeath ?? victim.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = victim.ShockedAtDeath ?? victim.Ailments.ShockedAtDeath(now),
+                Cursed = victim.CursedAtDeath,
+                WitherStacks = victim.WitherStacksAtDeath,
+                Taunted = victim.TauntedAtDeath || victim.TauntedUntil > now,
+            };
+            ApplyMinionItemCharges(player, fighter, killed, MinionWeaponProfile(player, fighter), now, AreaRng(player));
         }
+        if (fighter.Definition.Kind == "AnimatedGuardian")
+            ApplyGuardianDeathsOathLocked(player, fighter, now);
         if (fighter.Definition.Kind == "RagingSpirit" && (victim.Ignites.DiedBurning || victim.Ignites.IgnitedAt(now))
             && PlayerStatValues(player).GetValueOrDefault(Stat.RagingSpiritsRefreshDurationWhenTheyKillIgnitedEnemy) != 0
             && player.Summons.Definitions.TryGetValue(fighter.Id, out var spirit) && spirit.Family == "RagingSpirit")

@@ -242,7 +242,20 @@ public static partial class Game
             replacement.RecallUntil = oldGolem.RecallUntil;
             replacement.RecallRate = oldGolem.RecallRate;
         }
+        if (MinionItemEvents.TryGetValue(oldGolem, out var events))
+            MinionItemEvents.AddOrUpdate(replacement, events);
+        if (MinionRegeneration.TryGetValue(oldGolem, out var windows))
+        {
+            MinionRegeneration.Remove(oldGolem);
+            MinionRegeneration.AddOrUpdate(replacement, windows);
+        }
+        if (MinionChargeClocks.TryGetValue(oldGolem, out var chargeClocks))
+        {
+            MinionChargeClocks.Remove(oldGolem);
+            MinionChargeClocks.AddOrUpdate(replacement, chargeClocks);
+        }
         replacement.BlockedAt = oldGolem.BlockedAt;
+        replacement.SuppressedAt = oldGolem.SuppressedAt;
         replacement.LastNonCriticalHitAt = oldGolem.LastNonCriticalHitAt;
         replacement.LastShockedEnemyAt = oldGolem.LastShockedEnemyAt;
         replacement.ItemShockedGroundReadyAt = oldGolem.ItemShockedGroundReadyAt;
