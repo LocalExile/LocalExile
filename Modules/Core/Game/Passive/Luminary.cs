@@ -950,24 +950,7 @@ public static partial class Game
         // One charge event per accepted hit, even when the shield and life take separate portions.
         CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, critical, random, now, suppressed);
         if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)
-        {
-            var sourceEffects = source.Effects;
-            var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
-            int Attacker(uint stat) => stat switch
-            {
-                Stat.NeverChill when settings.NeverChill => 1,
-                Stat.NeverFreeze when settings.NeverFreeze => 1,
-                Stat.NeverShock when settings.NeverShock => 1,
-                Stat.ChanceToFreezePct => settings.FreezeChance,
-                Stat.ChanceToShockPct => settings.ShockChance,
-                Stat.AllDamageCanChill when settings.AllDamageCanChill => 1,
-                Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
-                Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
-                Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
-                _ => settings.SourceStat(stat),
-            };
-            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
-        }
+            AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, now);
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.

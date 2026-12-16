@@ -326,6 +326,78 @@ public static partial class Game
         guardian.Hazards.Add(new(effect, at, now + seconds, radius, dps, DamageType.Chaos) { LastAt = now, Object = objectId });
     }
 
+    static void AllyHitAilmentsLocked(Player player, uint id, SpawnedMonster m, SpawnedMonster source,
+        MonsterAttack attack, DamagePacket mitigated, bool critical, bool suppressedRecently, double now)
+    {
+        var effects = m.Effects;
+        var sourceEffects = source.Effects;
+        var settings = MergeMonsterModAilments(attack.Ailments, source);
+        long extra = effects[Stat.ChanceToBeFrozenShockedIgnitedPct];
+        if (m.HasCurses && m.Curses.HasActive(now))
+            extra += sourceEffects[Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies];
+        // Snapshot the conditions before Inflict can chill the target with this same hit.
+        bool cursed = m.HasCurses && m.Curses.HasActive(now);
+        bool chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+        bool shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0;
+        int criticalEffect = critical && settings.SourceStat(Stat.KeystoneElementalOverload) == 0
+            ? settings.SourceStat(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
+        int Raw(uint stat) => stat switch
+        {
+            Stat.FreezeDurationPlusPct => ActorScale.Saturate((long)settings.FreezeDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+            Stat.ChillDurationPlusPct => ActorScale.Saturate((long)settings.ChillDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+            Stat.ShockDurationPlusPct => ActorScale.Saturate((long)settings.ShockDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+            Stat.ChillEffectPlusPct => ActorScale.Saturate((long)settings.ChillEffectPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+            Stat.ShockEffectPlusPct => ActorScale.Saturate((long)settings.ShockEffectPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+            _ => settings.SourceStat(stat),
+        };
+        int Attacker(uint stat) => stat switch
+        {
+            Stat.VirtualChillDurationPlusPct or Stat.VirtualShockDurationPlusPct => PanelStats.Of(stat, Raw),
+            Stat.VirtualFreezeDurationPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw)
+                + (cursed ? Raw(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) : 0)),
+            Stat.VirtualChillEffectPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw) + criticalEffect
+                + (shocked ? Raw(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies) : 0)),
+            Stat.VirtualShockEffectPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw) + criticalEffect
+                + (chilled ? Raw(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies) : 0)
+                + (cursed ? Raw(Stat.ShockEffectAgainstCursedEnemiesPlusPct) : 0)),
+            Stat.NeverChill when settings.NeverChill => 1,
+            Stat.NeverFreeze when settings.NeverFreeze => 1,
+            Stat.NeverShock when settings.NeverShock => 1,
+            Stat.ChanceToFreezePct => ActorScale.Saturate(settings.FreezeChance + extra),
+            Stat.ChanceToShockPct => ActorScale.Saturate(settings.ShockChance + extra),
+            Stat.AllDamageCanChill when settings.AllDamageCanChill || effects[Stat.AllDamageTakenCanChill] != 0 => 1,
+            Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
+            Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
+            Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
+            _ => settings.SourceStat(stat),
+        };
+        bool coldImmune = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now
+            || effects[Stat.CannotBeChilledOrFrozenWhileMoving] != 0 && m.Walk.Moving(now);
+        bool shockImmune = effects[Stat.CannotBeShockedOrIgnitedWhileMoving] != 0 && m.Walk.Moving(now)
+            || effects[Stat.CannotBeShockedWhileFrozen] != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
+            || effects[Stat.CannotBeShockedWithIntHigherThanStrength] != 0 && effects[Stat.Intelligence] > effects[Stat.Strength];
+        int Defender(uint stat) => stat switch
+        {
+            Stat.ImmuneToChill when coldImmune || effects[Stat.CannotBeChilledWhileBurning] != 0 && m.Ignites.BurningAt(now) => 1,
+            Stat.ImmuneToFreeze when coldImmune || effects[Stat.CannotBeFrozenWithDexHigherThanInt] != 0
+                && effects[Stat.Dexterity] > effects[Stat.Intelligence] => 1,
+            Stat.ImmuneToShock when shockImmune => 1,
+            Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects, suppressedRecently)),
+            Stat.AvoidChillPct or Stat.AvoidFreezePct => ActorScale.Saturate((long)effects[stat] + MinionShockAvoidance(effects)),
+            _ => effects[stat],
+        };
+        var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, player.IncomingHitRandom);
+        int reflectRadius = effects[Stat.ReflectShocksToEnemiesInRadius];
+        if (reflectRadius > 0 && ailments.FirstOrDefault(e => e.Kind == MonsterElementalAilments.Kind.Shock) is { } reflectedShock)
+        {
+            var at = m.Walk.Position(now);
+            foreach (var (_, enemy) in player.Area.MonstersNear(at, reflectRadius))
+                if (MinionMayTarget(enemy) && !enemy.WorldHidden && Dist(at, enemy.Walk.Position(now)) <= reflectRadius)
+                    enemy.Ailments.ApplyAura(MonsterElementalAilments.Kind.Shock, id, reflectedShock.Until - now,
+                        now, _ => 0, key => enemy.Effects[key], (int)Math.Round(reflectedShock.Magnitude));
+        }
+    }
+
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
@@ -781,75 +853,8 @@ public static partial class Game
                 mitigated[DamageType.Physical].Min * leechScale,
                 (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
             if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
-            var sourceEffects = source.Effects;
-            var settings = MergeMonsterModAilments(attack.Ailments, source);
             if (!elementalImmune && m.Life > 0)
-            {
-                long extra = effects[Stat.ChanceToBeFrozenShockedIgnitedPct];
-                if (m.HasCurses && m.Curses.HasActive(now))
-                    extra += sourceEffects[Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies];
-                // Snapshot the conditions before Inflict can chill the target with this same hit.
-                bool cursed = m.HasCurses && m.Curses.HasActive(now);
-                bool chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
-                bool shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0;
-                int criticalEffect = critical && settings.SourceStat(Stat.KeystoneElementalOverload) == 0
-                    ? settings.SourceStat(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
-                int Raw(uint stat) => stat switch
-                {
-                    Stat.FreezeDurationPlusPct => ActorScale.Saturate((long)settings.FreezeDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
-                    Stat.ChillDurationPlusPct => ActorScale.Saturate((long)settings.ChillDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
-                    Stat.ShockDurationPlusPct => ActorScale.Saturate((long)settings.ShockDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
-                    Stat.ChillEffectPlusPct => ActorScale.Saturate((long)settings.ChillEffectPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
-                    Stat.ShockEffectPlusPct => ActorScale.Saturate((long)settings.ShockEffectPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
-                    _ => settings.SourceStat(stat),
-                };
-                int Attacker(uint stat) => stat switch
-                {
-                    Stat.VirtualChillDurationPlusPct or Stat.VirtualShockDurationPlusPct => PanelStats.Of(stat, Raw),
-                    Stat.VirtualFreezeDurationPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw)
-                        + (cursed ? Raw(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) : 0)),
-                    Stat.VirtualChillEffectPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw) + criticalEffect
-                        + (shocked ? Raw(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies) : 0)),
-                    Stat.VirtualShockEffectPlusPct => ActorScale.Saturate((long)PanelStats.Of(stat, Raw) + criticalEffect
-                        + (chilled ? Raw(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies) : 0)
-                        + (cursed ? Raw(Stat.ShockEffectAgainstCursedEnemiesPlusPct) : 0)),
-                    Stat.NeverChill when settings.NeverChill => 1,
-                    Stat.NeverFreeze when settings.NeverFreeze => 1,
-                    Stat.NeverShock when settings.NeverShock => 1,
-                    Stat.ChanceToFreezePct => ActorScale.Saturate(settings.FreezeChance + extra),
-                    Stat.ChanceToShockPct => ActorScale.Saturate(settings.ShockChance + extra),
-                    Stat.AllDamageCanChill when settings.AllDamageCanChill || effects[Stat.AllDamageTakenCanChill] != 0 => 1,
-                    Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
-                    Stat.AllDamageCanFreeze when settings.AllDamageCanFreeze => 1,
-                    Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
-                    _ => settings.SourceStat(stat),
-                };
-                bool coldImmune = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now
-                    || effects[Stat.CannotBeChilledOrFrozenWhileMoving] != 0 && m.Walk.Moving(now);
-                bool shockImmune = effects[Stat.CannotBeShockedOrIgnitedWhileMoving] != 0 && m.Walk.Moving(now)
-                    || effects[Stat.CannotBeShockedWhileFrozen] != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
-                    || effects[Stat.CannotBeShockedWithIntHigherThanStrength] != 0 && effects[Stat.Intelligence] > effects[Stat.Strength];
-                int Defender(uint stat) => stat switch
-                {
-                    Stat.ImmuneToChill when coldImmune || effects[Stat.CannotBeChilledWhileBurning] != 0 && m.Ignites.BurningAt(now) => 1,
-                    Stat.ImmuneToFreeze when coldImmune || effects[Stat.CannotBeFrozenWithDexHigherThanInt] != 0
-                        && effects[Stat.Dexterity] > effects[Stat.Intelligence] => 1,
-                    Stat.ImmuneToShock when shockImmune => 1,
-                    Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects, suppressedRecently)),
-                    Stat.AvoidChillPct or Stat.AvoidFreezePct => ActorScale.Saturate((long)effects[stat] + MinionShockAvoidance(effects)),
-                    _ => effects[stat],
-                };
-                var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, random);
-                int reflectRadius = effects[Stat.ReflectShocksToEnemiesInRadius];
-                if (reflectRadius > 0 && ailments.FirstOrDefault(e => e.Kind == MonsterElementalAilments.Kind.Shock) is { } reflectedShock)
-                {
-                    var at = m.Walk.Position(now);
-                    foreach (var (_, enemy) in player.Area.MonstersNear(at, reflectRadius))
-                        if (MinionMayTarget(enemy) && !enemy.WorldHidden && Dist(at, enemy.Walk.Position(now)) <= reflectRadius)
-                            enemy.Ailments.ApplyAura(MonsterElementalAilments.Kind.Shock, g.Id, reflectedShock.Until - now,
-                                now, _ => 0, key => enemy.Effects[key], (int)Math.Round(reflectedShock.Magnitude));
-                }
-            }
+                AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, now);
             if (EqualisingPercent(player, source) is > 0 and var equalising)
             {
                 uint equalisingLoss = HitResourceLoss(m.Life, m.MaxLife, equalising);
