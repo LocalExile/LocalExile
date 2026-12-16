@@ -131,23 +131,29 @@ public static partial class Game
 
     static void StepBannerAuraLocked(Player owner, PlacedBanner banner, double now)
     {
+        bool selfOnly = SkillsFor(owner).IsAura(banner.Gem.Effect)
+            && CharacterPlayerStats(owner).GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0;
+        bool Eligible(Player recipient) => (!selfOnly || ReferenceEquals(owner, recipient))
+            && BannerReachesRecipient(recipient, banner, now);
+
         void For(Player recipient)
         {
-            if (!BannerReachesRecipient(recipient, banner, now)) return;
+            if (!Eligible(recipient)) return;
             if (!banner.Recipients.Add(recipient)) return;
             owner.Area.Buffs.Set(recipient.Id, BuffRows.Spec(banner.Row, banner.Object, banner.Stats));
             BannerRecipientChanged(recipient, banner);
         }
 
         foreach (var recipient in banner.Recipients.ToArray())
-            if (!ReferenceEquals(recipient.Instance, owner.Instance) || !BannerReachesRecipient(recipient, banner, now))
+            if (!ReferenceEquals(recipient.Instance, owner.Instance) || !Eligible(recipient))
             {
                 owner.Area.Buffs.Clear(recipient.Id, banner.Row, banner.Object);
                 banner.Recipients.Remove(recipient);
                 BannerRecipientChanged(recipient, banner);
             }
         For(owner);
-        foreach (var ally in owner.Instance.PlayersExcept(owner.Id)) For(ally);
+        if (!selfOnly)
+            foreach (var ally in owner.Instance.PlayersExcept(owner.Id)) For(ally);
     }
 
     static void AddBannerEnemyZone(Player player, PlacedBanner banner, Func<uint, int> get)
