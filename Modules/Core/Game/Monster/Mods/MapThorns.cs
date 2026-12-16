@@ -90,6 +90,30 @@ public static partial class Game
         TotemsDiedLocked(player, now, ownerStats);
     }
 
+    static bool AllyReflectImmune(MonsterModEffects effects, bool physical, bool critical) =>
+        effects[Stat.ImmuneToReflectedDamage] != 0 || effects[Stat.DamageCannotBeReflected] != 0
+        || effects[Stat.VirtualDamageCannotBeReflected] != 0
+        || critical && effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0
+        || effects[physical ? Stat.CannotTakeReflectedPhysicalDamage : Stat.CannotTakeReflectedElementalDamage] != 0
+        || effects[physical ? Stat.VirtualCannotTakeReflectedPhysicalDamage : Stat.VirtualCannotTakeReflectedElementalDamage] != 0
+        || !physical && effects[Stat.ElementalDamageCannotBeReflected] != 0;
+
+    static long SharedReflectPrevention(IReadOnlyDictionary<uint, int> stats, bool physical) =>
+        (long)stats.GetValueOrDefault(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
+        + stats.GetValueOrDefault(physical ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
+            : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
+        - stats.GetValueOrDefault(physical ? Stat.MinusPctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
+            : Stat.MinusPctOfYourAndYourMinionsElementalDamageCannotBeReflected);
+
+    static double AllyReflectableFactor(MonsterModEffects effects, bool physical, long extraPrevention = 0)
+    {
+        long prevented = extraPrevention + SharedReflectPrevention(effects.Stats, physical)
+            + effects[Stat.PctOfYourDamageCannotBeReflected] - effects[Stat.MinusPctOfYourDamageCannotBeReflected]
+            + effects[physical ? Stat.PctOfYourPhysicalDamageCannotBeReflected : Stat.PctOfYourElementalDamageCannotBeReflected]
+            + effects[physical ? Stat.VirtualPctOfYourPhysicalDamageCannotBeReflected : Stat.VirtualPctOfYourElementalDamageCannotBeReflected];
+        return 1 - Math.Clamp(prevented, 0, 100) / 100d;
+    }
+
     static void CompanionMapThornsOnHitLocked(Player player, ActiveCompanion companion, uint enemy,
         SpawnedMonster monster, DamagePacket hit, bool critical, double now)
     {
@@ -111,9 +135,8 @@ public static partial class Game
             var body = companion.Monster;
             var effects = body.Effects;
             bool phys = type == DamageType.Physical;
-            if (body.Invulnerable || effects.IsImmuneTo(type) || effects[Stat.BaseCannotBeDamaged] != 0 || effects[Stat.ImmuneToReflectedDamage] != 0
-                || effects[Stat.DamageCannotBeReflected] != 0 || critical && effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0
-                || effects[phys ? Stat.CannotTakeReflectedPhysicalDamage : Stat.CannotTakeReflectedElementalDamage] != 0) return;
+            if (body.Invulnerable || effects.IsImmuneTo(type) || effects[Stat.BaseCannotBeDamaged] != 0
+                || AllyReflectImmune(effects, phys, critical)) return;
             int reacted;
             int armour = (int)Math.Clamp(Math.Round(CompanionArmourAt(companion, now)), 0, int.MaxValue);
             int share = PlayerHitMitigation.ArmourPercent(type, key => effects[key], false);
@@ -138,7 +161,7 @@ public static partial class Game
             }
             int taken = ActorScale.Saturate((long)effects[Stat.ReflectDamageTakenPlusPct]
                 + effects[phys ? Stat.PhysicalReflectDamageTakenPlusPct : Stat.ElementalReflectDamageTakenPlusPct]);
-            int damage = (int)Math.Clamp(Math.Round(reacted * DamageFactor(taken)), 0, int.MaxValue);
+            int damage = (int)Math.Clamp(Math.Round(reacted * DamageFactor(taken) * AllyReflectableFactor(effects, phys)), 0, int.MaxValue);
             if (damage == 0 || companion.ApplyDamageLocked is not { } apply) return;
             receivedAt = now;
             apply(player, companion.Ward.Damage(damage, now, key => effects[key]), now);
@@ -167,25 +190,22 @@ public static partial class Game
             var effects = body.Effects;
             int Skill(uint key) => GolemStat(action.Stats, key);
             int Owner(uint key) => GolemStat(minion.Player, key);
+            bool phys = type == DamageType.Physical;
             if (GolemIgnoresDots(minion) || MinionRecentlySummonedImmune(minion, now) || effects[Stat.BaseCannotBeDamaged] != 0
                 || effects.IsImmuneTo(type)
-                || effects[Stat.DamageCannotBeReflected] != 0 || Skill(Stat.DamageCannotBeReflected) != 0
+                || AllyReflectImmune(effects, phys, critical) || Skill(Stat.DamageCannotBeReflected) != 0
                 || Owner(Stat.MinionsDamageCannotBeReflected) != 0
-                || critical && (effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0 || Skill(Stat.CriticalStrikeDamageCannotBeReflected) != 0)
+                || critical && Skill(Stat.CriticalStrikeDamageCannotBeReflected) != 0
                 || DamageTypes.IsElemental(type) && (GolemElementalImmune(minion) || Skill(Stat.ElementalDamageCannotBeReflected) != 0))
                 return;
-            bool phys = type == DamageType.Physical;
             int typedReflect = effects[phys ? Stat.PhysicalReflectDamageTakenPlusPct : Stat.ElementalReflectDamageTakenPlusPct]
                 + Owner(phys ? Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct
                     : Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct);
             double taken = Math.Max(0, 1 + (typedReflect + (double)effects[Stat.ReflectDamageTakenPlusPct]
                 + Owner(Stat.MinionsReflectedDamageTakenPlusPct) + Owner(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)) / 100d);
-            double prevented = (double)Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
-                + Owner(phys ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
-                    : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
+            double reflectable = AllyReflectableFactor(effects, phys, SharedReflectPrevention(minion.Player, phys)
                 - Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
-                - Skill(Stat.MinusPctOfYourDamageCannotBeReflected);
-            double reflectable = Math.Max(0, 1 - prevented / 100d);
+                - Skill(Stat.MinusPctOfYourDamageCannotBeReflected));
             double mitigated = basis;
             if (phys)
             {
