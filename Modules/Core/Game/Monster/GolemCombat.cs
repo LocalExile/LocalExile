@@ -1694,6 +1694,13 @@ public static partial class Game
         MinionHitChargesLocked(player, g, target, supported.Stats, critical, hit.Life == 0, now, random);
         if (melee)
             MinionBeheadOnStrikeLocked(player, g, a, target, supported.Stats, hit.Life == 0);
+        if (critical && g.Definition.Kind == "AnimatedGuardian"
+            && RandomRolls.Chance(effects[Stat.ChanceToGainChaoticMightOnCritFor4SecondsPct], 100, random))
+        {
+            ushort row = BuffRows.Find("old_unholy_might");
+            System.Diagnostics.Debug.Assert(row == 2452);
+            if (row != 0) AddMinionStatBuff(player, g, GuardianChaoticMight, row, g.Id, GuardianChaoticMight, 4);
+        }
         if (g.Definition.Kind == "Spectre" && damage > 0) SpectreRoleOnHitLocked(player, g, a, id, target, now);
         SpectreShockExplosionLocked(player, g, a, target, to, now);
         if (!target.Dead)
