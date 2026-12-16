@@ -148,6 +148,7 @@ public sealed class MonsterPlacedObjects
         double LandAt, double Armed, double Until, double TriggerRadius)
     {
         public bool Landed;
+        public (GolemState.Golem Owner, GolemState.Ability Ability)? Friendly { get; init; }
         /// <summary>Set off, it stays until <see cref="Until"/> only because its action draws the ground it left
         /// (Fire Trap's burning ground); it is set off no more.</summary>
         public bool Spent;
@@ -248,6 +249,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public int DamageMoreVsBurning { get; init; }
     public int DamageMoreAtAreaCentre { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
+    public bool ProjectileContact { get; init; }
     public int FortifyOnMeleeHitPct { get; init; }
     public bool GrantsFrenzyOnHit { get; init; }
     public int FrenzyPhysicalDamagePerCharge { get; init; }

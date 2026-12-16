@@ -4909,6 +4909,14 @@ public static partial class Game
         return blockChance;
     }
 
+    static bool RollPlayerBlock(Player player, int chance, IReadOnlyDictionary<uint, int> stats, double now, bool spell)
+    {
+        long luck = PlayerHitMitigation.BlockLuck(stats.GetValueOrDefault, spell,
+            player.RecentEvents.Happened(StatConditions.Blocked, now));
+        bool forceLucky = spell ? player.ForceSpellBlockLucky : player.ForceAttackBlockLucky;
+        return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0);
+    }
+
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
     // evasion rating, the cannot-evade list and the attack-only evade terms. Shared by monster hits and map Thorns.
     internal static int AttackHitChanceAgainstPlayer(Player player, uint id, SpawnedMonster m,
@@ -4949,6 +4957,7 @@ public static partial class Game
     {
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
         if (!CurrentGameWork) return null;
+        if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
         bool spellHit = a.Spell && !a.Secondary, attackHit = !a.Spell && !a.Secondary;
         bool projectile = a.Projectile is not null;
         bool meleeHit = attackHit && !a.Ranged && !projectile;
@@ -5129,9 +5138,7 @@ public static partial class Game
         {
             if (a.Secondary || a.CannotBeBlockedDodgedOrSuppressed) return false;
             int blockChance = PlayerBlockChanceAgainst(player, m, stats, map, now, a.Spell, projectile, attackHit);
-            return DamageModel.Blocks(blockChance, player.IncomingHitRandom.NextDouble() * 100,
-                a.Spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky,
-                a.Spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky);
+            return RollPlayerBlock(player, blockChance, stats, now, a.Spell);
         }
         int overwhelmChance = m.Effects[Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance];
         bool ignorePhysicalReduction = overwhelmChance > 0 && mitigated[DamageType.Physical].Min > 0
@@ -5412,7 +5419,7 @@ public static partial class Game
             InflictMonsterBlind(player, id, m, now, (blindAttackerChance, StatOf(Stat.BlindEffectPlusPct), BlindSeconds(StatOf)),
                 AreaRng(player), ownerStats: stats);
         ReservationWhenHitLocked(player, id, m, blocked, now);
-        OnPlayerHitAscendancyLocked(player, now, stats);
+        OnPlayerHitAscendancyLocked(player, now, stats, (uint)lifeBefore);
         if (player.PlayerLife > 0 && StatOf(Stat.DamageTakenPlusPctToAnElementFor4SecondsWhenHitByDamageFromAnElement) != 0)
             ElementalAdaptationOnHitLocked(player, ailmentTaken, now, stats);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }

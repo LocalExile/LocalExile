@@ -783,7 +783,7 @@ public static partial class Game
     internal static void ChargeSideEffectsLocked(Player player, ChargeSession session, double now)
     {
         int life = session.TakeLifeGained();
-        if (life > 0 && player.PlayerLife > 0)
+        if (life > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(PlayerStatValues(player).GetValueOrDefault))
         {
             var leech = LeechOf(player);
             uint before = player.PlayerLife;

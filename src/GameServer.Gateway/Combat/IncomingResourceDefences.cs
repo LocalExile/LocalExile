@@ -132,6 +132,9 @@ public static class IncomingResourceDefences
         (int)Math.Clamp((long)get(Stat.ChaosDamageTakenOverTimePlusPct)
             + (inCausticCloud ? get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0), int.MinValue, int.MaxValue);
 
+    public static int IncreasedWhileLeeching(Func<uint, int> get) =>
+        get(Stat.IsLeeching) != 0 ? get(Stat.DamageTakenPlusPctWhileLeeching) : 0;
+
     public static int TakenOverTime(double damage, Func<uint, int> get, ref double carry, int lessPct = 0,
         int typedIncreasedPct = 0, int reductionPct = 0, int finalTakenPct = 0) =>
         TakenOverTime(damage, get, ref carry, lessPct, false, typedIncreasedPct, reductionPct, finalTakenPct);
@@ -139,7 +142,7 @@ public static class IncomingResourceDefences
     internal static int TakenOverTime(double damage, Func<uint, int> get, ref double carry, int lessPct,
         bool increasedApplied, int typedIncreasedPct, int reductionPct = 0, int finalTakenPct = 0)
     {
-        long totalInc = increasedApplied ? 0 : (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct) + typedIncreasedPct;
+        long totalInc = increasedApplied ? 0 : (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct) + typedIncreasedPct + IncreasedWhileLeeching(get);
         double overTimeFactor = FinalOverTimeTakenFactor(get, lessPct);
         double earned = Math.Max(0, damage)
             * Math.Max(0, 1 + totalInc / 100.0)

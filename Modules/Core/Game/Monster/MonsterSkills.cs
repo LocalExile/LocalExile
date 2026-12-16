@@ -357,9 +357,11 @@ public static partial class MonsterSkills
         // A summon on its cooldown or at the cap of living summons waits too: chosen, the boss stood until it could.
         && Game.SummonReadyLocked(player, id, m, a, now, cachedAreaLists);
 
+    internal const int MonsterAllyBuffRange = 45;
+
     static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, SpawnedMonster caster, int effect, double now)
     {
-        const int radius = 45;
+        const int radius = MonsterAllyBuffRange;
         var from = caster.Walk.Position(now);
         (uint Id, SpawnedMonster Monster)? best = null;
         double bestDistance = radius;
@@ -1154,13 +1156,13 @@ public static partial class MonsterSkills
     }
 
     /// <summary>The stat that makes a travel a charge: its user's movement speed while it runs (Shield Charge's).</summary>
-    const uint ChargeStat = Stat.BaseMovementVelocityPlusPct;
+    internal const uint ChargeStat = Stat.BaseMovementVelocityPlusPct;
 
     /// <summary>A charge's farthest run and the radius its end hits within (cells; the player's: ShieldCharge.cs).</summary>
-    const int ChargeDistance = 75, ChargeEndRadius = 16;
+    internal const int ChargeDistance = 75, ChargeEndRadius = 16;
 
     /// <summary>How much later than its order a lockstep client's monster starts its charge (seconds, measured).</summary>
-    const double ChargeStartDelay = .085;
+    internal const double ChargeStartDelay = .085;
 
     /// <summary>A charge (Shield Charge): the client runs it as a walk at the actor's own movement speed (0x141e827a0
     /// reads movement_velocity_+% from its Stats), so its length is the distance over that speed, not the attack time.
@@ -1350,7 +1352,7 @@ public static partial class MonsterSkills
 
     /// <summary>Where a travel lands: short of the player on the line from the monster, on a walkable cell outside
     /// barriers; null when no valid cell exists (cancelling the travel).</summary>
-    static (int X, int Y)? Landing(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
+    internal static (int X, int Y)? Landing(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) playerAt)
     {
         int size = Math.Max(0, LivingCollision.Size(m));
         double dx = from.X - playerAt.X, dy = from.Y - playerAt.Y, d = Math.Sqrt(dx * dx + dy * dy);

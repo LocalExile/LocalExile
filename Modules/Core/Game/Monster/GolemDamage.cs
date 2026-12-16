@@ -222,13 +222,98 @@ public static partial class Game
         return (int)Math.Clamp(spellChance, 0, Cap(effects[Stat.BaseMaximumSpellBlockPct]));
     }
 
+    sealed class SpectreShell(GolemState.Ability ability, double until, double threshold)
+    {
+        public GolemState.Ability Ability { get; } = ability;
+        public double Until { get; } = until;
+        public double Remaining = threshold;
+    }
+    static readonly RuleTable<GolemState.Golem, SpectreShell> SpectreShells = new();
+
+    static bool TryReserveSpectreMoltenShell(Player player, GolemState.Golem fighter, (int X, int Y) here, double now)
+    {
+        if (LiveSpectreShell(player, fighter, now) is not null
+            || fighter.Abilities.FirstOrDefault(a => a.Effect == SpectreMoltenShell && GolemReady(fighter, a, now)) is not { } shell
+            || !player.Area.MonstersNear(here, 35).Any(p => p.Value is { Hostile: true, Dead: false, Invulnerable: false }))
+            return false;
+        GolemReserveLocked(player, fighter, shell, 0, null, here, now);
+        return true;
+    }
+
+    static void StartSpectreMoltenShell(Player player, GolemState.Golem fighter, GolemState.Ability ability, double now)
+    {
+        const ushort buffRow = 113;
+        int Own(uint key) => GolemStat(ability.Stats, key);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => fighter.Monster.Effects[key], Own);
+        int threshold = Own(Stat.FireShieldDamageThreshold);
+        int armour = Own(Stat.BasePhysicalDamageReductionRating);
+        if (seconds <= 0 || threshold <= 0 || armour <= 0) return;
+        if (SpectreShells.TryGetValue(fighter, out var previous)) RemoveMinionStatBuffs(player, fighter, previous);
+        var shell = new SpectreShell(ability, now + seconds, threshold);
+        SpectreShells.AddOrUpdate(fighter, shell);
+        AddMinionStatBuff(player, fighter, shell, buffRow, fighter.Id,
+            new Dictionary<uint, int> { [Stat.BasePhysicalDamageReductionRating] = armour }, seconds);
+    }
+
+    static SpectreShell? LiveSpectreShell(Player player, GolemState.Golem fighter, double now)
+    {
+        if (!SpectreShells.TryGetValue(fighter, out var shell)) return null;
+        if (now < shell.Until) return shell;
+        SpectreShells.Remove(fighter);
+        RemoveMinionStatBuffs(player, fighter, shell);
+        return null;
+    }
+
+    static void ChargeSpectreMoltenShell(Player player, GolemState.Golem fighter, SpectreShell? shell, double prevented, double now)
+    {
+        if (shell is null || prevented <= 0 || (shell.Remaining -= prevented) > 0) return;
+        SpectreShells.Remove(fighter);
+        RemoveMinionStatBuffs(player, fighter, shell);
+        var centre = fighter.Monster.Walk.Position(now);
+        foreach (var (id, target) in player.Area.MonstersNear(centre, shell.Ability.Radius + 8).ToArray())
+            if (Dist(centre, target.Walk.Position(now)) <= shell.Ability.Radius + LivingCollision.Size(target))
+                ResolveGolemHitLocked(player, fighter, shell.Ability, id, target, now, 1, projectile: false);
+    }
+
+    static void PlaceGuardianBlockDesecrationLocked(Player player, GolemState.Golem guardian, double now)
+    {
+        var effects = guardian.Monster.Effects;
+        double seconds = effects[Stat.DesecrateOnBlockDurationMs] / 1000d;
+        double radius = MinionFireRadius(guardian, effects[Stat.DesecrateOnBlockBaseRadius]);
+        double basis = effects[Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute] / 60d;
+        var (dps, _, _) = MinionHazardDamage(player, guardian, now, basis, area: true);
+        if (seconds <= 0 || radius <= 0 || dps <= 0 || DamageStats.Prohibited(DamageType.Chaos, stat => effects[stat])) return;
+        var at = guardian.Monster.Walk.Position(now);
+        const int effect = (int)Stat.DesecrateOnBlockPctChanceToCreate;
+        if (guardian.Hazards.FirstOrDefault(h => h.Effect == effect && h.At == at && h.Radius == radius) is { } existing)
+        {
+            if (existing.Object is uint previous)
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(previous), null, WorldId: previous, RemovesObject: true));
+            guardian.Hazards.Remove(existing);
+        }
+        uint? objectId = null;
+        if (GroundKindOf("Desecration") is { } kind)
+        {
+            uint id = player.TakeObjectId();
+            objectId = id;
+            float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
+            var ground = new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 };
+            player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+                ground.Blob()), null, WorldId: id, CreatesObject: true));
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
+        }
+        guardian.Hazards.Add(new(effect, at, now + seconds, radius, dps, DamageType.Chaos) { LastAt = now, Object = objectId });
+    }
+
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
-        if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
+        if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)
+            || !reflectedPhysical && FriendlyCastShieldBlocksLocked(player, source, g.Monster.Walk.Position(now), now)) return false;
         using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
+        var moltenShell = reflectedPhysical ? null : LiveSpectreShell(player, g, now);
         ExpireMinionChargesLocked(player, g, now);
         RefreshGolemLocked(player, g, currentPlayer, now);
         if (g.Monster.Dead || g.Monster.Life == 0 || g.Monster.Effects[Stat.BaseCannotBeDamaged] != 0) return false;
@@ -282,6 +367,25 @@ public static partial class Game
                 && source is { Hostile: true, Dead: false, Life: > 0 }
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
                 ApplyIntimidateLocked(source, now, double.PositiveInfinity, effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
+            if (!reflectedPhysical && g.Definition.Kind == "AnimatedGuardian"
+                && RandomRolls.Chance(effects[Stat.DesecrateOnBlockPctChanceToCreate], 100, random))
+                PlaceGuardianBlockDesecrationLocked(player, g, now);
+            int chillOnBlock = effects[Stat.ChillAttackersFor4SecondsOnBlockPctChance];
+            int shockOnBlock = effects[Stat.ShockAttackersFor4SecondsOnBlockPctChance];
+            if (actorSource && !reflectedPhysical && (chillOnBlock > 0 || shockOnBlock > 0)
+                && source is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
+            {
+                int BlockingStats(uint stat) => effects[stat];
+                int EnemyStats(uint stat) => source.Effects[stat];
+                double ailmentArea = AilmentArea(BlockingStats, static _ => 0, spell: false);
+                bool chilled = RandomRolls.Chance(chillOnBlock, 100, random)
+                    && source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 4, now, BlockingStats, EnemyStats, ailmentArea) is not null;
+                bool shocked = RandomRolls.Chance(shockOnBlock, 100, random)
+                    && source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, BlockingStats, EnemyStats, ailmentArea,
+                        stated: null, rules: MonsterShockRules(BlockingStats)) is not null;
+                if (chilled || shocked) source.PresentationChanged?.Invoke();
+            }
             if (GolemTracksBlockTypes(effects))
             {
                 var history = GolemBlocks.GetOrCreateValue(g);
@@ -342,7 +446,7 @@ public static partial class Game
             if (meleeThornsContact && !partialBlock)
                 ApplyMeleeThornsToMonsterLocked(player, attacker, source, effects.Stats, now, byMinion: true);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Life));
-            if (!partialBlock && (reflectedPhysical || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
+            if (!partialBlock && moltenShell is null && (reflectedPhysical || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0))
                 return false;
         }
@@ -398,6 +502,9 @@ public static partial class Game
         if (meleeThornsContact && !projectileContact) increasedTaken += effects[Stat.MeleeDamageTakenPlusPct];
         if (projectileContact) increasedTaken += effects[Stat.ProjectileDamageTakenPlusPct];
         if (MonsterOnLowLife(m)) increasedTaken += effects[Stat.DamageTakenPlusPctOnLowLife];
+        int movingPhysical = effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving];
+        int stationaryElemental = effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
+        bool moving = (movingPhysical != 0 || stationaryElemental != 0) && m.Walk.Moving(now);
         int prevented = 0;
         bool suppressed = false;
         if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed)
@@ -427,6 +534,7 @@ public static partial class Game
             interceptedPct = Math.Clamp(ScaledLinkStat(link, Stat.SoulLinkGrantsTakePctOfHitDamageFromSoulLinkSourceEnergyShieldBeforeYou,
                 linkEffect), 0, 100);
         }
+        double physicalPreventedByArmour = 0;
         var damageToMitigate = PlayerDamageTaken.Shift(rolled, name => effects[name]);
         damageToMitigate = PlayerDamageTaken.Avoid(damageToMitigate, name => effects[name], random, out var avoided);
         var landed = PlayerDamageTaken.Landed(rolled, name => effects[name], avoided);
@@ -450,9 +558,11 @@ public static partial class Game
             if (type == DamageType.Physical)
             {
                 double armour = GolemArmour(g, now);
-                double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value)
-                    + (effects.PhysicalReduction - CrushReduction(m, now)
-                        + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0);
+                double flatReduction = (effects.PhysicalReduction - CrushReduction(m, now) + (moving ? movingPhysical : 0)
+                    + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0;
+                double reduction = Math.Min(.9, armour / Math.Max(1, armour + 5 * value) + flatReduction);
+                if (moltenShell is not null && armour > 0)
+                    physicalPreventedByArmour = Math.Max(0, value * (reduction - Math.Min(.9, flatReduction)));
                 value = (int)Math.Round(value * (1 - reduction));
             }
             else if (type == DamageType.Chaos && effects[Stat.BaseArmourAppliesToChaosDamage] != 0)
@@ -480,7 +590,7 @@ public static partial class Game
                 value = WardBreakEffects.RangedPhysical(value, projectileContact, key => effects[key]);
             double increase = increasedTaken + effects[PlayerDamageTaken.TypedIncreased(type)];
             bool elemental = DamageTypes.IsElemental(type);
-            if (elemental) increase += effects[Stat.ElementalDamageTakenPlusPct];
+            if (elemental) increase += (long)effects[Stat.ElementalDamageTakenPlusPct] + (moving ? 0 : stationaryElemental);
             double typeTaken = effects.DamageTaken(spellHit, increase);
             if (elemental) typeTaken *= Math.Max(0, 1 + effects[Stat.ElementalDamageTakenPlusPctFinal] / 100d);
             value = (int)Math.Round(value * typeTaken * taken
@@ -514,6 +624,9 @@ public static partial class Game
         }
         if (blocked && !partialBlock)
         {
+            ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour + mitigated[DamageType.Physical].Min, now);
+            if (unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
+                || effects[Stat.CannotBeStunnedByBlockedHits] != 0) return false;
             long preBlockDamage = (long)Math.Round(mitigated.MinTotal);
             if (preBlockDamage > 0
                 && (!suppressed || effects[Stat.CannotBeStunnedBySuppressedSpellDamage] == 0)
@@ -632,6 +745,8 @@ public static partial class Game
         GolemWhenHitLocked(player, g, source, now);
         if (m.Life > 0)
         {
+            ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour
+                + Math.Max(0, unblockedMitigated[DamageType.Physical].Min - mitigated[DamageType.Physical].Min), now);
             if (source.Hostile) GuardianChargesWhenHitLocked(player, g, critical, now, random);
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
             if (!blocked)
@@ -827,6 +942,7 @@ public static partial class Game
     {
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
+        GolemActionClocks.Remove(g);
         ClearMinionAfflictionLocked(player, g);
         ClearGuardianDeathsOathLocked(player, g);
         SyncGuardianTyrantResistance(player, g, 0, now);

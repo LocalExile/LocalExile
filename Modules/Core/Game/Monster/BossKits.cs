@@ -1833,11 +1833,10 @@ public static class BossKits
             };
         if (IsDelayedBlast(effectId))
         {
-            const string marker = "Metadata/Effects/Spells/monsters_effects/act3/citystalker_richmens/delayblast.ao";
             return attack with
             {
                 AreaRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(14, Get, spell: true),
-                Strike = new(1.0, marker, null, 0, false),
+                Strike = DelayedBlastStrike,
                 Projectile = null,
             };
         }
@@ -2001,6 +2000,9 @@ public static class BossKits
         return catalog.HasType(effect, "Chains") || !attack.Ranged || (body && !attack.Damage.IsZero) ? attack : null;
     }
 
+    internal static readonly MonsterDelayedStrike DelayedBlastStrike = new(1,
+        "Metadata/Effects/Spells/monsters_effects/act3/citystalker_richmens/delayblast.ao", null, 0, false);
+
     internal static bool IsDelayedBlast(string? effectId) => effectId is "DelayedBlastSpectre" or "BellyTotemDelayedBlast";
 
     /// <summary>The ground a skill's class leaves where <paramref name="at"/> says (ActionClasses.GroundSpec), its kind's
@@ -2010,6 +2012,7 @@ public static class BossKits
     internal static ActionClasses.GroundSpec? ActionGround(string? effectId, ActionClasses.ActionClass? kind) => effectId switch
     {
         "AtlasFrostboltVortex" => new("Maelstorm", Stat.GroundMaelstromArtVariation, ActionClasses.GroundAt.ProjectileEnd),
+        "MinerThrowFireSpectre" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChimeralFlameBreath" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChromeArcticBreath" => new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "CastGroundEffectGoldenTar" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.Landing),
@@ -2024,7 +2027,7 @@ public static class BossKits
         _ => kind?.Ground,
     };
 
-    static MonsterGroundSpec? SkillGround(ActionClasses.ActionClass? kind, ActionClasses.GroundSpec? spec,
+    internal static MonsterGroundSpec? SkillGround(ActionClasses.ActionClass? kind, ActionClasses.GroundSpec? spec,
         ActionClasses.GroundAt at, Func<uint, int> get,
         IReadOnlyList<string> names, double? radius, bool spell)
     {

@@ -276,14 +276,7 @@ public static partial class Game
         var to = m.Walk.Position(now);
         double dx = from.X - to.X, dy = from.Y - to.Y;
         if (temporal && radius > 0 && dx * dx + dy * dy > (double)radius * radius) return true;
-        if (!cast || !CanShareMonsterAura(m)) return false;
-        foreach (var (id, shield) in shields!)
-        {
-            if (!MonsterCastShieldCurrent(player.Area, id, shield, now)) continue;
-            var centre = shield.Source.Walk.Position(now);
-            if (InsideMonsterCastShield(to, centre) && !InsideMonsterCastShield(from, centre)) return true;
-        }
-        return false;
+        return cast && CanShareMonsterAura(m) && CastShieldBlocksLocked(player.Area, from, to, now, friendly: false);
     }
 
     static bool UndyingTotemProtectsLocked(GameArea area, SpawnedMonster target)
@@ -311,7 +304,7 @@ public static partial class Game
     internal static void StepMonsterAurasForPlayersLocked(GameArea area, Player[] players,
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double seconds, double now)
     {
-        StepMonsterCastShieldsLocked(area, now);
+        StepMonsterCastShieldsLocked(area, players, now);
         // 1. Gather living aura carriers (fast pass; avoids allocations when no carriers exist).
         List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, MonsterAuraFlags Flags)>? carriers = null;
         for (int i = 0; i < living.Count; i++)

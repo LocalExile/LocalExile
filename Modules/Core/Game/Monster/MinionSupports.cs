@@ -176,12 +176,15 @@ public static partial class Game
         int Own(uint n) => GolemStat(fighter.Own, n);
         if (original.Attack.Spell)
         {
-            if (action.RepeatIndex == 0 && MinionSpellEchoRepeats(player, original.Effect, Own) is > 0 and int repeats)
+            int nativeRepeats = SpectreIncaLaser(original.Effect)
+                ? Math.Clamp(GolemStat(original.Stats, Stat.SkillRepeatCount), 0, 8) : 0;
+            int repeats = MinionSpellEchoRepeats(player, original.Effect, Own) + nativeRepeats;
+            if (action.RepeatIndex == 0 && repeats > 0)
             {
                 MinionEchoes.AddOrUpdate(original, new(repeats, Own(Stat.SpellEchoPlusChanceDoubleDamagePctFinal)));
                 action.Original = original;
                 action.RepeatsRemaining = repeats;
-                action.RepeatCriticalRoll = AreaRng(player).Next(10_000);
+                if (nativeRepeats == 0) action.RepeatCriticalRoll = AreaRng(player).Next(10_000);
             }
             if (action.RepeatCriticalRoll is not int roll) return original;
             bool finalRepeat = action.RepeatIndex > 0 && action.RepeatsRemaining == 0;
@@ -252,7 +255,7 @@ public static partial class Game
         int Own(uint n) => GolemStat(fighter.Own, n);
         if (repeat.Generation != fighter.Monster.ActionGeneration || repeat.RepeatsRemaining <= 0 || repeat.Original is not { } a
             || Own(Stat.DisableSkillRepeats) != 0) return false;
-        if (a.Attack.Spell ? !MinionEchoCurrent(player, fighter, repeat)
+        if (a.Attack.Spell ? !SpectreIncaLaser(a.Effect) && !MinionEchoCurrent(player, fighter, repeat)
             : Own(Stat.BaseMeleeAttackRepeatCount) <= 0 || Own(Stat.DisableAttackRepeats) != 0) return false;
         var at = fighter.Monster.Walk.Position(now);
         var target = player.Area.MonstersNear(at, a.Attack.Range).Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0

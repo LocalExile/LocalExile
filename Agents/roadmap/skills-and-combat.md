@@ -15,7 +15,14 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Verify hired mercenary bonuses as a boss enters and leaves range while the owner stays outside.
+  Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
+- Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
+
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
+
+- Move a guardian and a Mirror Arrow clone across a boss's presence boundary with the owner outside range.
+  Compare a hireling's reflected ring bonuses after swapping hands and changing areas.
 
 - Check Rampage and Fortification across party area transfers. Compare each player's private quest objects
   when another party member disconnects and rejoins during a timed buff.
@@ -53,6 +60,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Fortification extensions:** other conditional sources, permanent grants and monster ailment thresholds.
   See [Fortification](../docs/game/fortification.md).
 - **Aura caster art:** confirm the received buff's top-left icon live; radius-scaled aura rings need their radius.
+- Compare Hydra side arrows with the original encounter near walls and on uneven ground.
 - **Raise Spectre:** compare which corpse the client selects when two itemised bodies of different sizes overlap.
 - **Fallen spectres:** verify the original orb placement and cosmetic variants while several spectres await recovery.
 - **Spark start cell:** the server flies each spark on the client's wander but from the server's walk position, so a
@@ -121,6 +129,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     duration/application and stacking. Left/right ring operators are slot-local: do not sum them globally.
   - Defences: official fractional/group arithmetic, the remaining prohibitions and conversions, all-source immediate
     Life publication, other Shaper's Touch effects, Ward and the conditional/more pool operators.
+  - Check mercenary hit mitigation and regeneration through shield swaps, linked defences and area changes.
   - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
