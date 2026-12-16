@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -17,6 +18,11 @@ public static partial class Game
         EyrieArcherSpawnCrystal = 9855, EyrieArcherCrystalImpact = 7063;
     const int DemonHarpyScreechCast = 8243, DemonHarpyScreechImpact = 7329,
         RhexScreechCast = 8157, RhexScreechImpact = 7102;
+    const int WarlordImmortalCall = 311;
+    const ushort ImmortalCallBuff = 108;
+    static readonly Dictionary<uint, int> WarlordImmortalCallStats = new() { [Stat.PhysicalImmunity] = 1 };
+    const int ThunderbirdScreechCast = 11290, ThunderbirdScreechImpact = 11241, ThunderbirdScreechExposureImpact = 11242,
+        ThunderbirdDashCast = 11292, ThunderbirdDashGt1 = 11235, ThunderbirdDashGt2 = 11237, ThunderbirdDashZap = 7123;
     const int CannibalPartnerRadius = 60;
 
     static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, int Effect), bool>> SpectrePlayableCache = new();
@@ -25,7 +31,7 @@ public static partial class Game
 
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
-        or DemonHarpyScreechCast or RhexScreechCast
+        or DemonHarpyScreechCast or RhexScreechCast or ThunderbirdScreechCast or ThunderbirdDashCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
@@ -60,9 +66,15 @@ public static partial class Game
         if (ability.Effect is SerpentShroud or NavalCannonImpact
             or AstralProjectileImpact or AstralMineImpact or PustuleImpact or DruidicFlaskImpact
             or DemonHarpyScreechImpact or RhexScreechImpact
+            or ThunderbirdScreechImpact or ThunderbirdScreechExposureImpact
+            or ThunderbirdDashGt1 or ThunderbirdDashGt2 or ThunderbirdDashZap
             or SecretPoliceDagger1 or SecretPoliceDagger2 or SecretPoliceDagger3
             or EyrieArcherSpawnCrystal or EyrieArcherCrystalImpact)
             return false;
+        if (ability.Effect == ThunderbirdScreechCast)
+            return distance <= 32;
+        if (ability.Effect == ThunderbirdDashCast)
+            return distance <= 45;
         if (SpectreUtilityAction(ability.Effect)) return true;
         if (!HasPositiveDamage(ability.Attack.Damage)) return false;
         return Program.Skills is not { } catalog || IsSpectreEffectPlayable(catalog, fighter.Monster.Variety, ability.Effect);
@@ -162,6 +174,21 @@ public static partial class Game
             GrantTurtleBoonLocked(player, fighter, action.Ability, now);
             return true;
         }
+        if (action.Ability is { Effect: WarlordImmortalCall } immortalCall)
+        {
+            ReleaseWarlordImmortalCallLocked(player, fighter, immortalCall, now);
+            return true;
+        }
+        if (action.Ability.Effect == ThunderbirdScreechCast)
+        {
+            ReleaseThunderbirdScreechLocked(player, fighter, action, now);
+            return true;
+        }
+        if (action.Ability.Effect == ThunderbirdDashCast)
+        {
+            ReleaseThunderbirdDashLocked(player, fighter, action, now);
+            return true;
+        }
         if (action.Ability.Effect == SecretPoliceDaggersCast)
         {
             ReleaseSecretPoliceDaggersLocked(player, fighter, action, now);
@@ -193,6 +220,103 @@ public static partial class Game
             && NamedProjectile(SkillsFor(player), "Metadata/Projectiles/GhostCannonball", lobbed: true) is { } payload)
             GolemLaunch(player, fighter, MinionEchoImpact(fighter, action, impact with { Projectile = payload }), action.Aim, now);
         return true;
+    }
+
+    static bool TryReserveWarlordImmortalCallLocked(Player player, GolemState.Golem spectre, (int X, int Y) here, double now)
+    {
+        if (spectre.Monster.Effects[Stat.PhysicalImmunity] != 0
+            || spectre.Abilities.FirstOrDefault(a => a.Effect == WarlordImmortalCall && GolemReady(spectre, a, now)) is not { } ic)
+            return false;
+        bool hasRemovableEndurance = !spectre.ChargesFollowOwner
+            && spectre.CombatCharges is { } charges
+            && charges.Held(ChargeType.Endurance) is > 0 and var held
+            && held > Charges.LimitsOf(ChargeType.Endurance, key => spectre.Monster.Effects[key], held,
+                PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                    ? ChargeMaxima.Of(ChargeType.Endurance, key => PlayerStat(player, key)) : null).Minimum;
+        if (!hasRemovableEndurance && spectre.Monster.Life >= spectre.Monster.MaxLife) return false;
+        GolemReserveLocked(player, spectre, ic, 0, null, here, now);
+        return true;
+    }
+
+    static void ReleaseWarlordImmortalCallLocked(Player player, GolemState.Golem fighter, GolemState.Ability ic, double now)
+    {
+        if (!GolemCurrent(player, fighter) || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
+        ExpireMinionChargesLocked(player, fighter, now);
+        int consumed = 0;
+        if (!fighter.ChargesFollowOwner && fighter.CombatCharges is { } charges
+            && charges.Held(ChargeType.Endurance) is > 0 and var held)
+        {
+            int? maximum = PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                ? ChargeMaxima.Of(ChargeType.Endurance, key => PlayerStat(player, key)) : null;
+            var limits = Charges.LimitsOf(ChargeType.Endurance, name => fighter.Monster.Effects[name], held, maximum);
+            var (before, after) = charges.Lose(ChargeType.Endurance, held, limits);
+            consumed = Math.Max(0, before - after);
+            if (after != before)
+            {
+                PublishMinionChargeLocked(player, fighter, ChargeType.Endurance, after,
+                    after <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(ChargeType.Endurance), now);
+                if (consumed > 0)
+                    RecoverMinionLifeLocked(player, fighter, (long)consumed
+                        * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+                if (after == 0 && charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0
+                    && charges.Held(ChargeType.Power) == 0
+                    && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)
+                    fighter.CombatCharges = null;
+            }
+        }
+        long baseMs = GolemStat(ic.Stats, Stat.BaseSkillEffectDuration)
+            + (long)consumed * GolemStat(ic.Stats, Stat.BaseBuffDurationMsPlusPerRemovableEnduranceCharge);
+        if (baseMs <= 0) return;
+        double seconds = SkillDurationModifiers.Seconds((int)Math.Clamp(baseMs, 0, int.MaxValue), _ => 0,
+            key => GolemStat(ic.Stats, key) + GolemStat(fighter.Own, key), DurationKinds(player, ic.Effect));
+        if (seconds <= 0) return;
+        AddMinionStatBuff(player, fighter, fighter, ImmortalCallBuff, fighter.Id, WarlordImmortalCallStats, seconds);
+    }
+
+    static void ReleaseThunderbirdScreechLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        if (!GolemCurrent(player, fighter) || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
+        var screech = fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdScreechExposureImpact)
+            ?? fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdScreechImpact);
+        if (screech is null) return;
+        var hit = MinionEchoImpact(fighter, action, screech);
+        double radius = Math.Max(screech.Radius, 28);
+        if (screech.Radius > 0) radius *= hit.Radius / screech.Radius;
+        var at = fighter.Monster.Walk.Position(now);
+        foreach (var (enemyId, enemy) in player.Area.MonstersNear(at, radius + 8).ToArray())
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+                && Dist(enemy.Walk.Position(now), at) <= radius + LivingCollision.Size(enemy))
+                GolemHitLocked(player, fighter, hit, enemyId, enemy, now);
+    }
+
+    static void ReleaseThunderbirdDashLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        if (!GolemCurrent(player, fighter) || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
+        var start = fighter.Monster.Walk.Position(now);
+        var end = start;
+        double dx = action.Aim.X - start.X, dy = action.Aim.Y - start.Y;
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        if (dist > 1)
+        {
+            double maxDash = Math.Min(dist, 30);
+            var candidate = (start.X + (int)Math.Round(dx / dist * maxDash), start.Y + (int)Math.Round(dy / dist * maxDash));
+            if (GolemDashPath(player, fighter.Monster, start, candidate))
+            {
+                end = candidate;
+                fighter.Monster.Walk = player.NewMonsterWalk(fighter.Id, end.X, end.Y,
+                    fighter.Monster.Walk.Speed, LivingCollision.Size(fighter.Monster), false);
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(fighter.Id, end.X, end.Y,
+                    worldZ: InstanceProtocol.FollowTerrainZ), null, fighter.Id, fighter.Monster, WorldId: fighter.Id));
+            }
+        }
+        if (fighter.Abilities.FirstOrDefault(a => a.Effect == ThunderbirdDashZap) is not { } zap) return;
+        var hit = MinionEchoImpact(fighter, action, zap);
+        double radius = Math.Max(zap.Radius, 20);
+        if (zap.Radius > 0) radius *= hit.Radius / zap.Radius;
+        foreach (var (enemyId, enemy) in player.Area.MonstersNear(end, radius + 8).ToArray())
+            if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+                && Dist(enemy.Walk.Position(now), end) <= radius + LivingCollision.Size(enemy))
+                GolemHitLocked(player, fighter, hit, enemyId, enemy, now);
     }
 
     static void ReleaseSecretPoliceDaggersLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)

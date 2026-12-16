@@ -699,7 +699,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Straight minion projectiles need a clear shot. The Wretched Defiler spectre fires its timed spiral and supports Spell Echo and Returning Projectiles.
 - Spectre roars grant native charges ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Blood Demon Pride ramps per enemy. Spectre proximity, low-life and construct buffs apply to eligible recipients.
-- Itemised spectres cast their ally auras. Animate Guardian shows its gear in the read-only equipment panel.
+- Itemised corpses can be raised as spectres; shared minion auras deduplicate buff icons and apply ally bonuses
+  (including crit multiplier and lucky lightning). Conjuror of Rot, Forest Tiger, Warlord, and Primal Thunderbird use
+  their spectre-specific abilities. Animate Guardian shows its gear in the read-only equipment panel.
 - Chains of Command weapons can strike up to recall distance. Roster links wait for the minion's create.
 - Fallen permanent spectres keep their slot and show a Dead Spectre buff and orb until they recover at full life
   in a new area.
