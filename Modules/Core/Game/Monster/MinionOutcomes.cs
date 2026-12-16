@@ -21,6 +21,8 @@ public static partial class Game
         if (monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
         {
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
+            if (!damageOverTime && stun is { Damage: > 0, Blocked: false } contact && UsesMinionItemCharges(fighter))
+                stun = WithMinionItemStun(player, fighter, contact, now);
             if (hit.Life == 0)
             {
                 RecoverMinionLifeLocked(player, fighter, (monster.CurseStatsAtDeath ?? monster.ExistingCurses?.StatsAt(now))
@@ -69,6 +71,15 @@ public static partial class Game
             if (skill is not null)
                 MinionDevourKillingBlowLocked(player, fighter, id, monster, skill, now);
         }
+    }
+
+    static StunHit WithMinionItemStun(Player player, GolemState.Golem fighter, StunHit hit, double now)
+    {
+        // A successful stun may not start a new flinch. Preserve the summon support's
+        // callback and roll only the fighter's own equipment on the same confirmation.
+        return hit with { OnStun = hit.OnStun + (() =>
+            ApplyMinionItemCharges(player, fighter, new ChargeEvent.Stun(hit.Melee),
+                MinionWeaponProfile(player, fighter), now, AreaRng(player))) };
     }
 
     static void ApplyMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim,
