@@ -15,9 +15,14 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Verify hired mercenary bonuses as a boss enters and leaves range while the owner stays outside.
+  Swap attribute gear and compare the follower's life and energy shield before and after an area transfer.
 - Compare hired mercenary attack and spell damage after weapon swaps and changes to conversion supports in game.
 
 - Compare guardian gear effects across area changes and simultaneous kills by different minions.
+
+- Move a guardian and a Mirror Arrow clone across a boss's presence boundary with the owner outside range.
+  Compare a hireling's reflected ring bonuses after swapping hands and changing areas.
 
 - Check Rampage and Fortification across party area transfers. Compare each player's private quest objects
   when another party member disconnects and rejoins during a timed buff.

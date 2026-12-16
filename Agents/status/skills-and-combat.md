@@ -230,11 +230,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Hired mercenaries use their own position for unique and pinnacle enemy conditions and their own final attributes
+  for equipment bonuses. Server tests cover range boundaries and attribute thresholds.
 - Server checks cover hired mercenary hit damage from attributes, weapon families and converted damage types.
 
 - Flask recovery, tincture burn and critical-hit rewards now use the event clock and current charge limits.
   Server checks cover delayed frames, mixed recovery and overlapping effects.
   Client timing and party play still need coverage.
+
+- Server checks cover guardian equipment and inherited gloves as enemies enter and leave range. They also cover
+  hireling ring reflections, item aliases, weapon hands and level bonuses. Party transfers still need live coverage.
 
 - Server checks cover Fortification expiry and transfer, map Rampage duration, skill-specific modifiers,
   monster replacement and private object replay. Live checks cover a subset of combat.

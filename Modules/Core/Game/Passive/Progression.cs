@@ -1668,35 +1668,7 @@ public static partial class Game
                     Stat.SpectralThrowAndSpectralHelixActiveSkillProjectileSpeedPlusPctVariationFinalFromOffHand);
             }
         }
-        // Ring-slot stats apply only from the ring in their slot. Stats.dat marks some global (their unqualified sum
-        // reached the sources) and the others local (they never did): replace both with the valid slot's values.
-        bool globalRingSlotStats = false;
-        foreach (var (_, scoped, _) in ItemStatAliases.RingSlotStats) globalRingSlotStats |= sources.Remove(scoped);
-        foreach (var (row, equipped) in equipment)
-        {
-            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)
-                || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
-            var source = equipped.Item;
-            if (ReflectsOtherRing(source, catalog.Mods))
-            {
-                // Kalandra's Touch: this slot's stats of the ring it reflects, as HitDebuffs.PolaricRingDebuffSeconds.
-                byte otherRow = row == PlayerInventories.Ring1 ? PlayerInventories.Ring2 : PlayerInventories.Ring1;
-                if (equipment.FirstOrDefault(e => e.Row == otherRow).Item is not { } other || inactive.Contains(other.Id)
-                    || !active.Contains(other.Item) || ReflectsOtherRing(other.Item, catalog.Mods)) continue;
-                source = other.Item;
-            }
-            Dictionary<uint, long>? global = null;
-            if (globalRingSlotStats)
-            {
-                global = [];
-                foreach (var (id, value) in ItemModStats.Values(source, catalog.Mods, subject: conditionSubject, statExists: Stats.Has))
-                    global[id] = global.GetValueOrDefault(id) + value;
-            }
-            foreach (var (slot, scoped, output) in ItemStatAliases.RingSlotStats)
-                if (slot == row && ItemModStats.LocalValue(source, catalog.Mods, scoped)
-                        + (global?.GetValueOrDefault(scoped) ?? 0) is var value and not 0)
-                    sources[output] = ActorScale.Saturate((long)sources.GetValueOrDefault(output) + value);
-        }
+        ApplyRingSlotStats(equipment, inactive, active, catalog, conditionSubject, sources);
         foreach (uint key in ItemStatAliases.RingFinalStats)
         {
             decimal factor = 1;

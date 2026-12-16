@@ -137,6 +137,8 @@ public static partial class Game
             session.Schedule(ProjectileRuntime.Time(now + delay), () => CurrentGameWork && session.Active, () =>
                 new ProjectileUse(profile, new(player.Id, player.ProjectileEpoch), emitter, 1, new(sx, sy), new(tx, ty))
                 {
+                    EnemyContactsFrom = stats.GetValueOrDefault(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
+                        ? TargetAccuracy.CloseRangeCells : 0,
                     Payload = new ProjectileOffense(packet, false, 10000, 500, 150, GhostCannonsEffect)
                     {
                         Effect = gem.Effect,
