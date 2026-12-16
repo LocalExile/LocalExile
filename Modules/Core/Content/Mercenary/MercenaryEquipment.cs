@@ -685,12 +685,16 @@ public static class MercenaryEquipment
         return RollMonsterShrineBuffs(mods, 1, new Random(seed));
     }
 
-    public static MonsterModSet Effects(IReadOnlyList<Worn> equipment, int difficulty = 0, IReadOnlyDictionary<uint, int>? area = null)
+    public static MonsterModSet Effects(IReadOnlyList<Worn> equipment, int difficulty = 0, IReadOnlyDictionary<uint, int>? area = null) =>
+        Effects(equipment, difficulty, area, equipment.Count == 0 ? (byte)1 : equipment[0].Item.ItemLevel);
+
+    public static MonsterModSet Effects(IReadOnlyList<Worn> equipment, int difficulty, IReadOnlyDictionary<uint, int>? area, byte level)
     {
         // Wild mercenaries use the same equipped slots as escorts, without the duel's encounter scaling.
         var stats = new Dictionary<uint, int>();
         var loadout = ApplyEquipmentMods(stats, ToInventoryItems(equipment), Presence.None, duel: true);
         AddEncounterDefences(stats, loadout.Equipment, shieldMorePct: 0);
+        ApplyEquippedAttributes(stats, level, loadout.Conditions, loadout.Hands);
         stats[Stat.MonsterNoAdditionalPlayerScaling] = 1;
         stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
         stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
