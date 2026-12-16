@@ -2777,6 +2777,14 @@ public static partial class Game
             if (eternal) SuspendManaReservedAurasLocked(player);
             started = aura;
             ClampReservedResources(player);
+            if (effectId == "SummonSkitterbots")
+            {
+                var stats = CharacterPlayerStats(player);
+                if (SkitterHexFor(player, cold: true) is not null)
+                    RecoverOnFreshCurseLocked(player, stats.GetValueOrDefault);
+                if (SkitterHexFor(player, cold: false) is not null)
+                    RecoverOnFreshCurseLocked(player, stats.GetValueOrDefault);
+            }
         }
         if (started is not null)
         {
