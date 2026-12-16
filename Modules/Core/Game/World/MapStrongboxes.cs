@@ -1219,6 +1219,13 @@ public static partial class MapStrongboxes
         while (box.Pending.Count > 0 && !player.Closed && !player.LeavingArea)
         {
             var spawn = box.Pending[0];
+            if (spawn.Pack == "ChestSummonTormentContinous")
+            {
+                await MapTorment.SpawnSpiritsAt(player, [(spawn.X, spawn.Y)], level);
+                box.Pending.RemoveAt(0);
+                Keep(player, area);
+                continue;
+            }
             if (Monsters.Find(spawn.Variety.ToString()) is not { } variety)
             {
                 // A guard the catalog does not have can never be spawned: the box must not wait for it for ever
