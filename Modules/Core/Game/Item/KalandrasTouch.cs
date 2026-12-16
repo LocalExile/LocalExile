@@ -25,9 +25,12 @@ public static partial class Game
         if (At(LeftRing) is not { } left || At(RightRing) is not { } right) yield break;
         bool leftReflects = ReflectsOtherRing(left.Item, mods), rightReflects = ReflectsOtherRing(right.Item, mods);
         if (leftReflects == rightReflects) yield break;
-        // One copy per ring, so the item caches keyed by reference (ItemModStats.Local) keep working.
-        yield return Reflections.GetValue(leftReflects ? right.Item : left.Item, ring => ring with { Sockets = [], Links = null });
+        yield return ReflectedRing(leftReflects ? right.Item : left.Item);
     }
+
+    // Reuse the copy for both item stats and lookups keyed by item reference.
+    static Item ReflectedRing(Item source) =>
+        Reflections.GetValue(source, ring => ring with { Sockets = [], Links = null });
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, Item> Reflections = new();
 }

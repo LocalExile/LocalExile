@@ -1263,7 +1263,7 @@ public static partial class Game
                 || raw.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumberedSlots(player));
             bool offHandEmpty = equipment.All(e => e.Row != PlayerInventories.Offhand1);
             bool axe = weapons.Axe;
-            var rings = ConditionalRings(equipment, activeItems);
+            var rings = ConditionalRings(equipment, activeItems, catalog.Mods);
             var hands = ConditionalHands(equipment, activeItems, catalog.Mods);
             return new(DualWield: weapons.DualWield, Shield: weapons.Shield, TwoHanded: weapons.TwoHand,
                 OneHanded: weapons.OneHand, OffHandEmpty: offHandEmpty, Axe: axe, Auras: auraEffects, Recent: recentEvents,
