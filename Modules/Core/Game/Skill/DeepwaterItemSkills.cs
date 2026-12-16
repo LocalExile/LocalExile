@@ -57,6 +57,7 @@ public static partial class Game
         if (!session.Active) return 0;
 
         uint matchingHost = 0;
+        AttackHand matchingHand = AttackHand.Main;
         SkillCatalog.Unarmed? matchingWeapon = null;
         CheckHand(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
         if (matchingHost == 0 && secondWeapon is not null) CheckHand(PlayerInventories.Offhand1, secondWeapon);
@@ -123,6 +124,7 @@ public static partial class Game
             Range = range,
         };
 
+        var accuracy = SupportedAccuracy(player, source.Id, matchingHand);
         int fired = 0;
         for (int i = 0; i < count; i++)
         {
@@ -145,6 +147,7 @@ public static partial class Game
                         Level = gem.Level,
                         SourceSkill = source.Id,
                         WeaponAttack = false,
+                        AccuracyProfile = accuracy,
                     },
                 });
             fired++;
@@ -164,6 +167,7 @@ public static partial class Game
             if (ItemsOf(player).Items(row).FirstOrDefault() is { } host && !IsInactive(player, host.Id))
             {
                 matchingHost = host.Id;
+                matchingHand = row == PlayerInventories.Offhand1 ? AttackHand.Off : AttackHand.Main;
                 matchingWeapon = swinging;
             }
         }
