@@ -3937,9 +3937,18 @@ public sealed partial class MercenaryModule
             };
         }
 
-        session.Schedule(ProjectileRuntime.Time(now),
-            () => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead,
-            () => new(profile, owner, owner, 1, fromVec, toVec)
+        bool Current() => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead;
+        if (effect == 12243 && skillStats is not null)
+        {
+            int Own(uint key) => skillStats.GetValueOrDefault(key) + (supp?.GetValueOrDefault(key) ?? 0);
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), m.Effects.Stats.GetValueOrDefault,
+                key => Own(key) + (key == Stat.SkillEffectDurationPlusPct ? Get(Stat.CausticArrowDurationPlusPct) : 0));
+            double dps = ChaosGroundDps(Get, Own, Stat.CausticArrowDamagePlusPct);
+            int radius = SkillArea.Radius(20, Get, spell: false);
+            var art = GroundArt.Of("CausticCloud", Own(Stat.VaalCausticArrowGroundArtVariation)) ?? GroundArt.Of("CausticCloud", 2);
+            if (duration > 0 && dps > 0 && radius > 0)
+                offense = offense with { OnSpawn = flight => StartCompanionCausticTrail(session, flight, radius, duration, dps, art, Current) };
+        }
         var use = new ProjectileUse(profile, owner, emitterKey, 1, fromVec, toVec)
         {
             Payload = offense,
@@ -4567,6 +4576,29 @@ public sealed partial class MercenaryModule
             var spot = (origin.X + (int)Math.Round(cos * 10), origin.Y + (int)Math.Round(sin * 10));
             session.EnqueueLater(() => SpawnCompanionWeaponFighter(player, comp, "Metadata/Monsters/Mirage/RangerMirage",
                 shot, spot, seconds, count));
+        }
+    }
+
+    static void StartCompanionCausticTrail(ProjectileSession session, ProjectileEntity flight, int radius, double duration,
+        double dps, GroundArt? art, Func<bool> current)
+    {
+        var runtime = session.Runtime;
+        double spacing = Math.Max(1, radius / 2d);
+        var last = flight.Position;
+        session.PlaceCausticGround(last, radius, duration, dps, art);
+        Schedule();
+        void Schedule() => runtime.Schedule(runtime.Now + ProjectileRuntime.Time(Math.Clamp(spacing / flight.Speed, .01, .1)), Sample);
+        void Sample()
+        {
+            if (!session.Active || !current() || !runtime.InFlight(flight.Id)) return;
+            var segment = flight.Position - last;
+            int pieces = Math.Min(64, (int)Math.Floor(segment.Length / spacing));
+            for (int i = 0; i < pieces; i++)
+            {
+                last += segment.Unit * spacing;
+                session.PlaceCausticGround(last, radius, duration, dps, art);
+            }
+            Schedule();
         }
     }
 

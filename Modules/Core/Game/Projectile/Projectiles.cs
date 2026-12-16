@@ -412,7 +412,7 @@ public static partial class Game
                 });
         }
 
-        internal void ScheduleContact(long at, Func<bool> valid, Action contact)
+        public void ScheduleContact(long at, Func<bool> valid, Action contact)
         {
             if (!Active) return;
             Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
@@ -1854,6 +1854,8 @@ public static partial class Game
             var p = value.Projectile;
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
+            if (valid && value.Kind == ProjectileEventKind.Spawn && p.Use.Payload is ObjectProjectileOffense { OnSpawn: { } spawned })
+                spawned(p);
             if (value.Kind == ProjectileEventKind.End && !valid) breakSegmentOrigin.Remove(p.Id);
             if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
                 VaalCausticTrailEvent(value, trail, valid);
@@ -1934,8 +1936,11 @@ public static partial class Game
                 if (value.Reason is ProjectileEndReason.Distance or ProjectileEndReason.Terrain
                     && p.Use.Payload is ProjectileOffense { VoidShotArrival: { } arrive })
                     arrive((x, y), value.At / (double)ProjectileRuntime.QuantaPerSecond);
-                if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is ProjectileOffense { VenomGyre: { } caught })
-                    CatchVenomGyre(p.Use, caught);
+                if (value.Reason == ProjectileEndReason.Returned)
+                {
+                    if (p.Use.Payload is ProjectileOffense { VenomGyre: { } caught }) CatchVenomGyre(p.Use, caught);
+                    if (p.Use.Payload is ObjectProjectileOffense { OnReturn: { } objectReturn }) objectReturn(p);
+                }
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ObjectProjectileOffense { OnLanding: { } onLanding })
                     onLanding((x, y));
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })
