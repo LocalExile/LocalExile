@@ -299,7 +299,8 @@ public static partial class Game
         int Get(uint key) => ActorScale.Add(key, ownerStats.GetValueOrDefault(key),
             source?.Skill.GetValueOrDefault(key) ?? 0);
         var rolls = CorpseExplosionRolls(ownerStats);
-        if (source is not null) rolls = rolls.ForSkill(source.Skill.GetValueOrDefault, spell: false);
+        if (source is not null) rolls = rolls.ForSkill(source.Skill.GetValueOrDefault, spell: false,
+            elementalSkill: IsElementalSkill(player, source.Effect));
         var conversionUse = conversion ?? DamageStats.Conversion(ownerStats, Stats, attack: null);
         var blind = BlindHitInput.CaptureSecondary(ownerStats, source?.Skill);
         bool canPoison = CanPoisonWithSecondaryExplosion(Get);
