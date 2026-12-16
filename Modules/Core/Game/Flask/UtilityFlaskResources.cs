@@ -27,15 +27,18 @@ public static partial class Game
         return ApplyVaalSoulsOnFlaskUseLocked(player, local, spent, now);
     }
 
-    static void AccrueUtilityFlaskDamage(Player player, double now, int? flaskChaosPerMinute = null)
+    static void AccrueUtilityFlaskDamage(Player player, double now, int? flaskChaosPerMinute = null) =>
+        AccrueUtilityFlaskDamage(player.UtilityFlaskEffects, player.PlayerMaxLife, now, player, flaskChaosPerMinute);
+
+    internal static void AccrueUtilityFlaskDamage(UtilityFlasks.Effects effects, uint maximumLife, double now,
+        Player? player = null, int? flaskChaosPerMinute = null)
     {
-        var effects = player.UtilityFlaskEffects;
         var progress = effects.SelfDamage;
         double from = progress.Through;
         if (now <= from) return;
         progress.Through = now;
         if (double.IsNaN(from)) return;
-        if ((effects.Any || HasLinkedPeerFlasks(player))
+        if (player is not null && (effects.Any || HasLinkedPeerFlasks(player))
             && (flaskChaosPerMinute ?? PlayerStat(player, Stat.ChaosDamagePerMinuteWhileAffectedByFlask)) > 0)
         {
             if (effects.Any)
@@ -61,11 +64,11 @@ public static partial class Game
                     flatRate = Math.Max(flatRate, effect.SelfChaosDamageFlatPerMinute);
                 }
             }
-            double perSecond = player.PlayerMaxLife * (double)percentRate / 6000 + flatRate / 60d;
+            double perSecond = maximumLife * (double)percentRate / 6000 + flatRate / 60d;
             if (perSecond > 0)
             {
                 progress.Pending += perSecond * (next - from);
-                progress.DamageIntervals.Add((from, next, perSecond));
+                if (player is not null) progress.DamageIntervals.Add((from, next, perSecond));
             }
             from = next;
         }
