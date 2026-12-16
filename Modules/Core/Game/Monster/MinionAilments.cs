@@ -11,6 +11,8 @@ public static partial class Game
         public GolemState.Ability? ContactArea { get; init; }
         public GolemState.Ability? AgainstPierced { get; init; }
         public GolemState.Ability? AgainstBlinded { get; init; }
+        public TargetStateContext TargetContext { get; init; }
+        public bool CheckTargetCrit { get; init; }
         public DamageRange AddedPhysicalAgainstBleeding { get; init; }
         public GolemState.Ability? AgainstAbyssal { get; init; }
         public Func<DamageRange, DamageRange, DamageRange, int, DamageRange, DamagePacket>? HitWithAddedDamage { get; init; }

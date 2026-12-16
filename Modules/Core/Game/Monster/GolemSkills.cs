@@ -898,12 +898,12 @@ public static partial class Game
                 }
                 return result;
             }
-            bool lowLifeClaw = !spell && golem.Weapon is { } claw
+            var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);
+            var rawDamage = damage;
+            bool lowLifeClaw = !spell && catalog.IsAttack(effect) && golem.Weapon is { } claw
                 && (mods[Stat.ClawDamagePlusPctWhileOnLowLife] != 0 || mods[Stat.PhysicalClawDamagePlusPctWhenOnLowLife] != 0)
                 && WeaponIdentity.CountsAs(claw.ItemClass, claw.LocalSources, "Claw")
                 && golem.Monster is { } attacker && MonsterOnLowLife(attacker);
-            var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);
-            var rawDamage = damage;
             double more = Math.Max(0, 1 + mods[Stat.MonsterRarityDamagePlusPctFinal] / 100d)
                 * Math.Max(0, 1 - mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d)
                 * Math.Max(0, 1 + Own(Stat.VaalUpgradeMinionDamagePlusPctFinal) / 100d)
@@ -1086,6 +1086,9 @@ public static partial class Game
                 && mods[Stat.CannotLeechEnergyShield] == 0 && mods[Stat.BaseCannotLeechEnergyShield] == 0
                 ? LeechSources.Coefficients("energy_shield", LeechStat, !spell, weaponLocal is null ? null : weaponLocal.GetValueOrDefault)
                 : DamagePacket.Empty;
+            var targetContext = new TargetStateContext(Spell: spell, Melee: types.Contains(19), Projectile: projectileSkill,
+                Bow: golem.Weapon is { Bow: true }, HasWeapon: golem.Weapon is not null, EffectId: id);
+            bool checkTargetCrit = MinionHasTargetCritical(mods.Stats, raw, targetContext);
             bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
             DamageRange againstBleeding = default;
             if (canAddDamage && !spell && golem.Definition.Kind == "Clone")
@@ -1182,6 +1185,8 @@ public static partial class Game
                     penetration, lifeLeech, shieldLeech)
                 {
                     AddedPhysicalAgainstBleeding = againstBleeding,
+                    TargetContext = secondary ? targetContext with { Spell = false, Melee = false, Secondary = true } : targetContext,
+                    CheckTargetCrit = checkTargetCrit,
                     HitWithAddedDamage = canAddDamage && contactDamage is null ? WithAddedDamage : null,
                 };
 

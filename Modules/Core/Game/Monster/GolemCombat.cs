@@ -1464,11 +1464,14 @@ public static partial class Game
         }
         bool prey = IsPrey(player, g.Own, id, target, now);
         int roll = a.RepeatCriticalRoll ?? (effects[MinionCritProhibition] == 0 && effects[Stat.AlwaysCrit] == 0 ? AreaRng(player).Next(10_000) : 0);
-        bool critical = CanCritTarget(target, effects.Stats, now) && GolemCriticalStrike(a, g.Monster.Mods, roll,
-            (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0)
-                + IcicleMineCriticalChance(target, now),
-            additionalChance: BrittleCriticalChance(target, now),
-            additionalBaseChance: HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now));
+        var targetCrit = MinionTargetCritical(player, g, a, id, target, now);
+        bool critical = CanCritTarget(target, effects.Stats, now) && !GolemCannotCrit(a, g.Monster.Mods)
+            && (effects[Stat.AlwaysCrit] != 0 || AlwaysCritShockedTarget(target, effects.Stats, a.Stats, now)
+                || roll < GolemCriticalChanceCore(a, g.Monster.Mods,
+                    ActorScale.Saturate(targetCrit.CritChanceIncreased + IcicleMineCriticalChance(target, now)
+                        + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0)),
+                    ActorScale.Saturate(targetCrit.BaseCritPermyriad + HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now)),
+                    targetCrit.CritChanceMoreFactor) + BrittleCriticalChance(target, now));
         if (critical && !target.Effects.NoExtraCriticalDamage)
         {
             double criticalBonus;
@@ -1480,6 +1483,7 @@ public static partial class Game
                 if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
                 criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
                     + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
+                    + (double)targetCrit.CritMultiplierPlus
                     + GolemBlockCriticalMultiplier(player, g, now)
                     + (now - g.LastNonCriticalHitAt is >= 0 and <= RecentEvents.WindowSeconds
                         ? effects[Stat.CriticalStrikeMultiplierPlusIfHaveDealtNonCritRecently] : 0)
@@ -1881,6 +1885,41 @@ public static partial class Game
         }
     }
 
+    static bool MinionHasTargetCritical(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> skill,
+        TargetStateContext context)
+    {
+        bool Has(uint key) => GolemStat(stats, key) != 0 || GolemStat(skill, key) != 0;
+        return TargetStateModifiers.HasAnyCriticalModifier(stats, skill, context.Spell, context.Melee, includeFullLifeIncrease: true)
+            || Has(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies) || Has(Stat.CriticalStrikeMultiplierPlusVsBurningEnemies)
+            || Has(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife)
+            || Has(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife);
+    }
+
+    // Evaluate the attacker's own stats against the target before the hit changes its life or ailments.
+    static TargetStateEffects MinionTargetCritical(Player player, GolemState.Golem g, GolemState.Ability a,
+        uint id, SpawnedMonster target, double now)
+    {
+        var stats = g.Monster.Effects.Stats;
+        int Sum(uint key) => ActorScale.Saturate((long)GolemStat(stats, key) + GolemStat(a.Stats, key));
+        MinionHitProfiles.TryGetValue(a, out var profile);
+        var context = profile?.TargetContext ?? new(Spell: a.Attack.Spell, Secondary: a.Attack.Secondary, Melee: MinionMelee(player, a));
+        int blind = Sum(Stat.CriticalStrikeChancePlusPctVsBlindedEnemies);
+        int poison = Sum(Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies);
+        TargetStateEffects result = default;
+        if ((profile?.CheckTargetCrit ?? MinionHasTargetCritical(stats, a.Stats, context)) || MaimCriticalChanceMore(target, now) != 0)
+        {
+            var state = TargetStateSnapshot.From(target, now, g.Id,
+                burning: Sum(Stat.CriticalStrikeMultiplierPlusVsBurningEnemies) != 0 && BurningTarget(player, target, now),
+                onConsecratedGround: EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
+            result = TargetStateModifiers.Evaluate(in state, context, stats, a.Stats);
+        }
+        else result = result with { CritChanceMoreFactor = 1 };
+        long increase = result.CritChanceIncreased;
+        if (blind != 0 && Blinded(player, id, now)) increase += blind;
+        if (poison != 0 && target.Poisons.Stacks(now) > 0) increase += poison;
+        return result with { CritChanceIncreased = increase };
+    }
+
     // GolemModifiers strips the minion_ prefix from minion_cannot_crit.
     static readonly uint MinionCritProhibition = Stat.Of("cannot_crit");
 
@@ -1894,7 +1933,8 @@ public static partial class Game
         return GolemCriticalChanceCore(ability, mods, additionalIncrease);
     }
 
-    static int GolemCriticalChanceCore(GolemState.Ability ability, MonsterModSet mods, int additionalIncrease, int additionalBaseChance = 0)
+    static int GolemCriticalChanceCore(GolemState.Ability ability, MonsterModSet mods, int additionalIncrease, int additionalBaseChance = 0,
+        double more = 1)
     {
         if (!ability.Attack.Spell && mods.Effects[Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance] != 0)
             return (int)Math.Clamp((long)ability.Crit + additionalBaseChance, 0, 10_000);
@@ -1903,7 +1943,7 @@ public static partial class Game
         double baseChance = ability.Crit + (double)mods.Effects[WakenedFuryChance] + mods.Effects[Stat.AdditionalBaseCriticalStrikeChance] + additionalBaseChance;
         double chance = baseChance * Math.Max(0, 100L + increased) / 100.0;
         chance = chance * Math.Max(0L, 100L + mods.Effects[CriticalChanceFinal.ControlledDestruction]) / 100.0;
-        return (int)Math.Clamp(chance, 0, 10_000);
+        return (int)Math.Clamp(chance * more, 0, 10_000);
     }
 
     public static DamagePacket GolemRollHit(DamagePacket damage, MonsterModEffects effects, bool spell, Random random) =>
