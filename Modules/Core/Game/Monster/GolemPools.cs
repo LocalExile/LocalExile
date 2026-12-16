@@ -76,7 +76,7 @@ public static partial class Game
             : (uint)Math.Clamp(Math.Floor(remainingLife), 1, int.MaxValue);
 
         double energyShieldIncreased = (long)effects[Stat.MaximumEnergyShieldPlusPct] + jointPools;
-        double defencesIncreased = effects[Stat.GlobalDefencesPlusPct];
+        double defencesIncreased = (long)effects[Stat.GlobalDefencesPlusPct] + effects[Stat.CombinedGlobalDefencesPlusPct];
         double joint = Math.Max(0, 1 + ((double)lifeIncreased + energyShieldIncreased - jointPools + defencesIncreased) / 100);
         double energyShieldMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionEnergyShieldPlusPctFinal) / 100.0)
             * Math.Max(0, 1 + effects[Stat.EnergyShieldPlusPctFinalForMinion] / 100.0);
@@ -86,7 +86,9 @@ public static partial class Game
         double flat = (effects[Stat.BaseMaximumEnergyShield] + shieldFromStrength)
             * Math.Max(0, 1 + (energyShieldIncreased + defencesIncreased) / 100d)
             * energyShieldMore;
-        bool noEnergyShield = effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0;
+        bool noEnergyShield = effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0 || effects[Stat.NoEnergyShield] != 0
+            || effects[Stat.YouHaveNoArmourOrEnergyShield] != 0 || effects[Stat.KeystoneMiracleOfThaumaturgy] != 0
+            || effects[Stat.KeystoneVoranasAdaption] != 0;
         int shieldFromLife = effects[Stat.MaximumEnergyShieldIsXPctOfMaximumLife];
         double maximumEnergyShield = fatal || noEnergyShield ? 0
             : shieldFromLife > 0 ? Math.Min(int.MaxValue, (long)maximumLife * shieldFromLife / 100)

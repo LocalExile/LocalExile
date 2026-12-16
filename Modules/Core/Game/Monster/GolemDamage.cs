@@ -899,6 +899,10 @@ public static partial class Game
         };
     }
 
+    static long MinionArmourAndEvasionIncrease(Func<uint, int> get) =>
+        (long)get(Stat.GlobalDefencesPlusPct) + get(Stat.CombinedGlobalDefencesPlusPct)
+        + get(Stat.CombinedArmourAndEvasionRatingPlusPct) + get(Stat.EvasionAndPhysicalDamageReductionRatingPlusPct);
+
     static int GolemEvasion(int level, SpawnedMonster? monster, Func<uint, int> get, double now)
     {
         int coldOvercap = 0;
@@ -912,14 +916,18 @@ public static partial class Game
         int basis = (Monsters.BaseEvasion(level) ?? 0) + get(Stat.BaseEvasionRating);
         int movement = monster?.Walk.Moving(now) == true
             ? get(Stat.EvasionRatingPlusPctWhileMoving) : get(Stat.EvasionRatingPlusPctWhileStationary);
-        double scaled = Math.Round(basis * (1 + (get(Stat.EvasionRatingPlusPct) + (double)lowLife + onslaught + coldOvercap + movement) / 100));
+        int fullLife = monster is not null && MonsterOnFullLife(monster) ? get(Stat.EvasionRatingPlusPctWhenOnFullLife) : 0;
+        long increased = MinionArmourAndEvasionIncrease(get) + get(Stat.EvasionRatingPlusPct)
+            + lowLife + fullLife + onslaught + coldOvercap + movement;
+        double scaled = Math.Round(basis * Math.Max(0, 1 + increased / 100d));
         return (int)Math.Max(0, scaled * (1 + get(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0));
     }
 
     static double GolemArmour(GolemState.Golem minion, double now)
     {
         var effects = minion.Monster.Effects;
-        if (effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0) return 0;
+        if (effects[Stat.MinionsHaveNoArmourOrEnergyShield] != 0 || effects[Stat.YouHaveNoArmourOrEnergyShield] != 0
+            || effects[Stat.NoPhysicalDamageReductionRating] != 0) return 0;
         int fireOvercap = 0;
         if (effects[Stat.ArmourIncreasedByOvercappedFireResistance] != 0)
         {
@@ -934,6 +942,7 @@ public static partial class Game
             + (now - minion.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds ? effects[Stat.XArmourIfYouHaveBlockedRecently] : 0)
             + (moving ? 0 : effects[Stat.ArmourWhileStationary]))
             * Math.Max(0, 1 + (effects[Stat.PhysicalDamageReductionRatingPlusPct] + (double)fireOvercap
+                + MinionArmourAndEvasionIncrease(key => effects[key])
                 + (moving ? 0 : effects[Stat.ArmourPlusPctWhileStationary])
                 + (minion.Shield <= 0 ? effects[Stat.ArmourPlusPctWhileNoEnergyShield] : 0)) / 100.0)
             * Math.Max(0, 1 + effects[Stat.BasaltFlaskArmourPlusPctFinal] / 100.0)
