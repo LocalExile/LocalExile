@@ -141,6 +141,7 @@ public static partial class Game
         double radiusScale = Math.Sqrt(Math.Max(0, 1 + aoePct / 100d));
         if (emitter.RadiusScale == radiusScale && SameSharedAuras(emitter.Auras, auras)) return;
         HashSet<EntityId>? changedRecipients = null;
+        HashSet<(uint Recipient, ushort Row)>? removedBuffs = null;
         bool removedOnslaught = false;
         foreach (var old in emitter.Auras)
             if (!auras.Any(next => SameSharedAura(old, next)))
@@ -151,6 +152,7 @@ public static partial class Game
                     owner.Area.Buffs.Clear(id.Value, old.BuffRow, source.Id);
                     emitter.PublishedSpectreBuffs?.Remove((id.Value, old.BuffRow));
                     (changedRecipients ??= []).Add(id);
+                    (removedBuffs ??= []).Add((id.Value, old.BuffRow));
                 }
             }
         emitter.Auras = auras;
@@ -160,6 +162,9 @@ public static partial class Game
             auras.Select(aura => ((uint)aura.BuffRow,
                 aura.RadiusIncludesSourceArea ? aura.Radius : (int)Math.Round(aura.Radius * radiusScale), at)),
             new(ReachesAlliesBut(owner, 0), new(source.Id), recipient => RefreshMinionAuraRecipient(emitter, recipient.Value)));
+        if (removedBuffs is not null)
+            foreach (var (recipient, row) in removedBuffs)
+                ReconcileMinionAuraBuffRow(area, owner, recipient, row, now);
         if (changedRecipients is not null)
             foreach (var id in changedRecipients) RefreshMinionAuraRecipient(emitter, id.Value, removedOnslaught);
     }
@@ -183,25 +188,76 @@ public static partial class Game
     static void RefreshMinionAuraRecipient(MinionAuraEmitter emitter, uint recipient, bool onslaughtRemoved = false)
     {
         var (owner, source, registered) = emitter;
-        bool active = SharedMinionAuraActive(emitter, AreaTime(owner));
+        if (owner.Frames.Area is not { } area) return;
+        double now = AreaTime(owner);
+        bool active = SharedMinionAuraActive(emitter, now);
         foreach (var aura in emitter.Auras)
         {
             bool inside = active && ReachesFromMinionAura(emitter, aura, recipient);
             if (registered && recipient == owner.Id) source.OwnerBuff = inside ? (ushort)1 : (ushort)0;
-            if (inside)
-            {
-                emitter.PublishedSpectreBuffs?.Add((recipient, aura.BuffRow));
-                owner.Area.Buffs.Set(recipient, new(aura.BuffRow, source.Id,
-                    Values: aura.BuffValues ?? [.. aura.Stats.Select(stat => unchecked((uint)stat.Value))]));
-            }
-            else
-            {
-                emitter.PublishedSpectreBuffs?.Remove((recipient, aura.BuffRow));
-                owner.Area.Buffs.Clear(recipient, aura.BuffRow, source.Id);
-            }
+            ReconcileMinionAuraBuffRow(area, owner, recipient, aura.BuffRow, now);
         }
         InvalidateMinionAuraRecipient(owner, recipient,
             onslaughtRemoved || emitter.Auras.Any(aura => aura.EffectId == ForestWarriorOnslaught));
+    }
+
+    static void ReconcileMinionAuraBuffRow(GameArea area, Player context, uint recipient, ushort buffRow, double now)
+    {
+        if (!SharedMinionAuraEmitters.TryGetValue(area, out var emitters) || emitters.Count == 0) return;
+        MinionAuraEmitter? winner = null;
+        PlayerMinions.Aura? winnerAura = null;
+        long bestStrength = long.MinValue;
+        foreach (var entry in emitters.Values)
+        {
+            if (!SharedMinionAuraActive(entry, now)) continue;
+            for (int i = 0; i < entry.Auras.Length; i++)
+            {
+                var candidate = entry.Auras[i];
+                if (candidate.BuffRow != buffRow || !ReachesFromMinionAura(entry, candidate, recipient)) continue;
+                long strength = SharedAuraStrength(AuraCatalog.Family(candidate.EffectId), candidate.Stats, candidate.PoolBonus);
+                if (winner is null || strength > bestStrength
+                    || (strength == bestStrength && entry.Source.Id < winner.Source.Id))
+                {
+                    winner = entry;
+                    winnerAura = candidate;
+                    bestStrength = strength;
+                }
+            }
+        }
+        if (winner is not null)
+        {
+            var recipientPlayer = context.Id == recipient ? context : AreaPlayer(context, recipient);
+            if (recipientPlayer is not null && AffectingAuras(recipientPlayer).Any(a => a.BuffRow == buffRow))
+            {
+                winner = null;
+                winnerAura = null;
+            }
+        }
+        foreach (var entry in emitters.Values)
+        {
+            if (ReferenceEquals(entry, winner))
+            {
+                entry.PublishedSpectreBuffs?.Add((recipient, buffRow));
+                area.Buffs.Keep(recipient, new(buffRow, entry.Source.Id,
+                    Values: winnerAura!.BuffValues ?? [.. winnerAura.Stats.Select(stat => unchecked((uint)stat.Value))]));
+            }
+            else if (entry.PublishedSpectreBuffs?.Remove((recipient, buffRow)) == true
+                || entry.Auras.Any(a => a.BuffRow == buffRow))
+                area.Buffs.Clear(recipient, buffRow, entry.Source.Id);
+        }
+    }
+
+    static void ReconcilePlayerMinionAuraBuffs(Player player, double now)
+    {
+        if (player.Frames.Area is not { } area || !SharedMinionAuraEmitters.TryGetValue(area, out var emitters)
+            || emitters.Count == 0) return;
+        HashSet<ushort>? rows = null;
+        foreach (var entry in emitters.Values)
+            for (int i = 0; i < entry.Auras.Length; i++)
+                (rows ??= []).Add(entry.Auras[i].BuffRow);
+        if (rows is null) return;
+        foreach (ushort row in rows)
+            ReconcileMinionAuraBuffRow(area, player, player.Id, row, now);
     }
 
     static bool ReachesFromMinionAura(MinionAuraEmitter emitter, PlayerMinions.Aura aura, uint recipient) =>
@@ -213,16 +269,23 @@ public static partial class Game
     {
         if (owner.Frames.Area is not { } area || !SharedMinionAuraEmitters.TryGetValue(area, out var emitters)
             || !emitters.Remove(source, out var emitter)) return;
-        if (emitter.EnemyCurseEffect != 0) SyncGuardianCurseAura(emitter, 0, AreaTime(owner));
+        double now = AreaTime(owner);
+        if (emitter.EnemyCurseEffect != 0) SyncGuardianCurseAura(emitter, 0, now);
         emitter.Source.OwnerBuff = 0;
         var recipients = new HashSet<EntityId>();
+        HashSet<(uint Recipient, ushort Row)>? clearedBuffs = null;
         foreach (var aura in emitter.Auras)
             foreach (var recipient in ZoneMembers(owner, source, MinionAuraZones, aura.BuffRow))
             {
-                owner.Area.Buffs.Clear(recipient.Value, aura.BuffRow, source);
+                area.Buffs.Clear(recipient.Value, aura.BuffRow, source);
+                emitter.PublishedSpectreBuffs?.Remove((recipient.Value, aura.BuffRow));
                 recipients.Add(recipient);
+                (clearedBuffs ??= []).Add((recipient.Value, aura.BuffRow));
             }
         DropZones(owner, source, MinionAuraZones);
+        if (clearedBuffs is not null)
+            foreach (var (recipient, row) in clearedBuffs)
+                ReconcileMinionAuraBuffRow(area, owner, recipient, row, now);
         bool onslaught = emitter.Auras.Any(aura => aura.EffectId == ForestWarriorOnslaught);
         foreach (var recipient in recipients) InvalidateMinionAuraRecipient(owner, recipient.Value, onslaught);
     }
