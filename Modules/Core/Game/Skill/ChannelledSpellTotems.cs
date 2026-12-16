@@ -120,6 +120,10 @@ public static partial class Game
 
     static void PulseTotemScorchingRayLocked(Player player, TotemState.Totem totem,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now)
+        => PulseTotemScorchingRayLocked(player, totem.Id, totem.At, own, caster, aim, now);
+
+    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now)
     {
         var stats = MergeSkillStats(caster, own);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
@@ -146,12 +150,11 @@ public static partial class Game
 
         int maximum = Math.Max(1, own.GetValueOrDefault(Stat.DisplayMaxFireBeamStacks));
         double extraStage = Math.Max(0, 1 + own.GetValueOrDefault(Stat.FireBeamAdditionalStackDamagePlusPctFinal) / 100d);
-        var origin = totem.At;
         double angle = Math.Atan2(aim.Y - origin.Y, aim.X - origin.X);
         var (sin, cos) = Math.SinCos(angle);
         var middle = (origin.X + cos * length / 2, origin.Y + sin * length / 2);
         var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
-        var source = new RaySource(player, totem.Id);
+        var source = new RaySource(player, sourceId);
 
         foreach (var (id, target) in player.Area.MonstersNear(middle, length / 2 + RayHalfWidth))
         {

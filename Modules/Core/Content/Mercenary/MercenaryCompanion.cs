@@ -193,6 +193,7 @@ public sealed partial class MercenaryModule
         double expiresAt, double nextActAt)
     {
         public readonly int SourceEffect = sourceEffect;
+        public uint RaySourceId { get; init; }
         public readonly MonsterAttack BodyAttack = bodyAttack;
         public readonly (int X, int Y) At = at;
         public readonly double ExpiresAt = expiresAt;
@@ -2307,6 +2308,11 @@ public sealed partial class MercenaryModule
                 continue;
             }
             if (now < s.NextActAt) continue;
+            if (s.RaySourceId != 0)
+            {
+                PulseCompanionRayTotemLocked(player, comp, s, now);
+                continue;
+            }
             s.NextActAt = now + Math.Max(0.4, s.BodyAttack.Seconds);
 
             var tgt = NearestCompanionTargetLocked(player, s.At, player.Walk.Position(now), now, CompanionAggroRange, CompanionOwnerMaxRange);
@@ -3670,7 +3676,7 @@ public sealed partial class MercenaryModule
         }
 
         // If the skill itself deals immediate hit damage (e.g. Absolution / Holy Strike), apply that hit too!
-        if (!pending.ScaledAttack.Damage.IsZero && !pending.Target.Dead && MinionMayTarget(pending.Target))
+        if (effect != 6055 && !pending.ScaledAttack.Damage.IsZero && !pending.Target.Dead && MinionMayTarget(pending.Target))
         {
             var off = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, pending.Target, now, pending.UseOffHand);
             CommitCompanionSingleHitLocked(player, comp, pending.TargetId, pending.Target, off, now, isProjectile: false);
@@ -3693,6 +3699,13 @@ public sealed partial class MercenaryModule
         {
             int durMs = Math.Max(native.GetValueOrDefault(Stat.BaseTotemDuration), native.GetValueOrDefault(Stat.BaseSkillEffectDuration));
             if (durMs > 0) lifetime = Math.Clamp(durMs / 1000.0, 3.0, 20.0);
+        }
+        if (effect == 6055)
+        {
+            double interval = Math.Max(.03, pending.ScaledAttack.Seconds);
+            comp.ActiveSummons.Add(new CompanionSummon(effect, bodyAttack with { Seconds = interval },
+                placeAt, now + lifetime, now + interval) { RaySourceId = player.TakeObjectId() });
+            return;
         }
         comp.ActiveSummons.Add(new CompanionSummon(effect, bodyAttack, placeAt, now + lifetime, now + 0.3));
     }
@@ -5106,6 +5119,27 @@ public sealed partial class MercenaryModule
                     contactFilter: filter, onHit: onHit);
                 session.Enqueue(() => PublishMinionOutcomes(player));
             }, placeGround: (radius, duration, when) => PlaceCompanionConsecratedGroundLocked(player, pending.Aim, duration, when, radius));
+    }
+
+    static void PulseCompanionRayTotemLocked(Player player, CompanionRuntime comp, CompanionSummon totem, double now)
+    {
+        var catalog = SkillsFor(player);
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(catalog, totem.SourceEffect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(totem.SourceEffect, out var support);
+        var own = support is null ? native : MergeSkillStats(native, support);
+        var caster = actor.Effects.Stats;
+        double length = RayBaseLength * Math.Max(0, 1 + (caster.GetValueOrDefault(Stat.FireBeamLengthPlusPct)
+            + own.GetValueOrDefault(Stat.FireBeamLengthPlusPct)) / 100d);
+        if (length <= 0) return;
+        totem.NextActAt = now + Math.Max(.03, totem.BodyAttack.Seconds);
+        var target = player.Area.MonstersNear(totem.At, length)
+            .Where(entry => MinionMayTarget(entry.Value) && !entry.Value.Invulnerable)
+            .Select(entry => entry.Value.Walk.Position(now))
+            .Where(at => Dist(totem.At, at) <= length && MeleeArcSight(player, totem.At, at))
+            .OrderBy(at => Dist(totem.At, at)).Select(at => ((int X, int Y)?)at).FirstOrDefault();
+        if (target is { } aim)
+            PulseTotemScorchingRayLocked(player, totem.RaySourceId, totem.At, own, caster, aim, now);
     }
 
 }
