@@ -150,8 +150,16 @@ public static partial class Game
                 double now = AreaTime(player);
                 NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
                 corpses.Enqueue(id);
-                while (corpses.Count > maximum && player.Area.Monsters.GetValueOrDefault(corpses.Peek()) is not { CorpseConsumed: false })
-                    corpses.Dequeue();
+                if (corpses.Count > maximum)
+                {
+                    int queued = corpses.Count;
+                    for (int i = 0; i < queued; i++)
+                    {
+                        uint candidate = corpses.Dequeue();
+                        if (player.Area.Monsters.GetValueOrDefault(candidate) is { CorpseConsumed: false })
+                            corpses.Enqueue(candidate);
+                    }
+                }
                 while (corpses.Count > maximum)
                 {
                     uint expired = corpses.Dequeue();
