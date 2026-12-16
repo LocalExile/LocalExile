@@ -98,7 +98,7 @@ static partial class Sirus
                     double factor = PlayerAilmentDamageTakenFactor(p, now, Get(global::Stat.BaseDamageTakenPlusPct)
                         + Get(global::Stat.DegenEffectPlusPct) + conditional
                         + Get(global::Stat.Of(type.ToString().ToLowerInvariant() + "_damage_taken_+%")))
-                        * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.AnyLife);
+                        * PlayerFinalOverTimeTakenFactor(p, Get, p.FlaskEffects.CategoriesAt(now).Life);
                     double earned = e.DotCarry[slot];
                     if (raw[type].Min > 0 && !immune.Contains(type))
                         earned += raw[type].Min * Math.Max(0, 1 - resistance / 100d)

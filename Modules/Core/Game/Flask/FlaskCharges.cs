@@ -93,6 +93,7 @@ public static partial class Game
             if (catalog.ByHash(flask.Item.TypeHash) is not { } type || catalog.FlaskChargesOf(type) is not { } baseUse) continue;
             var local = ItemModStats.Local(flask.Item, catalog.Mods);
             bool empty = local.GetValueOrDefault(Stat.LocalFlaskLoseAllChargesOnEnteringNewArea) != 0;
+            if (empty || refill) player.FlaskChargeCarry.ClearPartial(flask.Id);
             int current = flask.Item.Charges;
             int requested = empty ? 0 : refill ? Math.Max(current, FlaskCharges.Of(baseUse, local).MaxCharges) : current;
             if (requested == current || inventory.ChangeUnsaved(PlayerInventories.Flask, flask.Id,
@@ -127,7 +128,10 @@ public static partial class Game
                     && ItemsFor(player).ByHash(changed.Item.TypeHash) is { } flaskType
                     && ItemsFor(player).FlaskChargesOf(flaskType) is { } baseCharges
                     && changed.Item.Charges >= FlaskCharges.Of(baseCharges, ItemModStats.Local(changed.Item, ItemsFor(player).Mods)).MaxCharges)
+                {
+                    player.FlaskChargeCarry.ClearPartial(changed.Id);
                     QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Full, changed.Id, changed.X);
+                }
             bool chargesOnly = done.Removed.Length == done.Changed.Count
                 && done.Changed.All(c => Array.IndexOf(done.Removed, c.Id) >= 0
                     && before.TryGetValue(c.Id, out var prev)
@@ -281,9 +285,23 @@ public static partial class Game
         await ChangeFlaskBar(player, items =>
         {
             List<InventoryItem> changed = [];
-            foreach (var (flask, local, charges, gain) in gaining)
+            var bar = items.Items(PlayerInventories.Flask);
+            foreach (var candidate in gaining)
             {
-                if (!CanGainFlaskCharges(player, flask, local, character)) continue;
+                // A refill, removal or mod change can win the gate after the initial eligibility scan.
+                var flask = bar.FirstOrDefault(f => f.Id == candidate.Flask.Id);
+                if (flask is null || flask.Item.TypeHash != candidate.Flask.Item.TypeHash) continue;
+                var local = candidate.Local;
+                var charges = candidate.Charges;
+                double gain = candidate.Gain;
+                if (!ReferenceEquals(flask.Item.Mods, candidate.Flask.Item.Mods))
+                {
+                    if (catalog.ByHash(flask.Item.TypeHash) is not { } type || catalog.FlaskChargesOf(type) is not { } basis) continue;
+                    local = FlaskLocalStats(player, flask.Item);
+                    charges = FlaskCharges.Of(basis, local);
+                    gain = chargesFor(flask, local);
+                }
+                if (gain <= 0 || flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, character)) continue;
                 int whole = player.FlaskChargeCarry.Take(flask.Id, gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
                 if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, i => Flasks.Gain(i, charges, whole)) is { } done)
                 {
@@ -305,7 +323,7 @@ public static partial class Game
         {
             double now = AreaTime(player);
             foreach (var effect in player.UtilityFlaskEffects.All())
-                if (effect.Ends > now && effect.ItemId != item)
+                if (effect.Started <= now && effect.Ends > now && effect.ItemId != item)
                     chalice = Math.Max(chalice, effect.LocalStats?.GetValueOrDefault(ChaliceOtherFlaskCharges) ?? 0);
         }
         return FlaskCharges.GainMultiplier(local, character, ActorScale.Saturate((long)areaIncrease + chalice));
@@ -327,13 +345,13 @@ public static partial class Game
         var activeEffect = player.UtilityFlaskEffects.Of(flask.Id);
         local ??= FlaskLocalStats(player, flask.Item);
         if (local.GetValueOrDefault(ChaliceBlocksCharges) != 0
-            && player.UtilityFlaskEffects.FirstWithLocalStat(ChaliceBlocksCharges, effect => effect.Ends > now) is not null)
+            && player.UtilityFlaskEffects.HasActiveLocalStat(ChaliceBlocksCharges, now))
             return false;
         if (local.GetValueOrDefault(Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect) != 0
-            && player.UtilityFlaskEffects.FirstWithLocalStat(
-                Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect, effect => effect.Ends > now) is not null)
+            && player.UtilityFlaskEffects.HasActiveLocalStat(
+                Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect, now))
             return false;
-        bool running = activeEffect is not null && activeEffect.Ends > now;
+        bool running = activeEffect is not null && activeEffect.Started <= now && activeEffect.Ends > now;
         if (FlaskEnchantments.BlocksGain(local, running)) return false;
         var rules = LeagueFor(player).Rules;
         var catalog = ItemsFor(player);
@@ -454,8 +472,25 @@ public static partial class Game
     public static Task GainFlaskChargesWhenHit(Player player) => GainFlaskChargesWhenHit(player, critical: false);
 
     public static Task GainFlaskChargesWhenHit(Player player, bool critical) =>
-        GainFlaskCharges(player, (_, local) => local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit)
-            + (critical ? local.GetValueOrDefault(Stat.LocalRechargeOnTakeCrit) : 0), "hit");
+        GainFlaskChargesWhenHit(player, 1, critical ? 1 : 0);
+
+    static Task GainFlaskChargesWhenHit(Player player, int hits, int criticalHits)
+    {
+        // One character roll per received critical hit, shared by every flask in the batch.
+        double bonus = 0;
+        if (criticalHits > 0)
+        {
+            var stats = PlayerStatValues(player);
+            int amount = stats.GetValueOrDefault(Stat.GainFlaskChargeWhenCritAmount);
+            int chance = stats.GetValueOrDefault(Stat.GainFlaskChargeWhenCritPct);
+            if (amount > 0 && chance > 0)
+                for (int i = 0; i < criticalHits; i++)
+                    if (GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) bonus += amount;
+        }
+        return GainFlaskCharges(player, (_, local) => bonus
+            + (double)hits * local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit)
+            + (double)criticalHits * local.GetValueOrDefault(Stat.LocalRechargeOnTakeCrit), "hit");
+    }
 
     // "Flasks gain # charges every 3 seconds" (FlaskCharges.PerThreeSeconds: every flask, utility, life, life on low life,
     // mana), every 3 s of the area's frames (a pause holds them) while the player's updates run.
@@ -492,7 +527,8 @@ public static partial class Game
             && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f)) ? 1 : 0;
         int ryslatha = !player.RecentEvents.Happened(StatConditions.UsedLifeFlask, AreaTime(player))
             ? character.GetValueOrDefault(Stat.LifeFlasksGainXChargesEvery3SecondsIfYouHaveNotUsedALifeFlaskRecently) : 0;
-        int Get(uint key) => character.GetValueOrDefault(key) + (key == Stat.LifeFlaskChargesRecoveredPer3Seconds ? alchemist + ryslatha : 0);
+        int Get(uint key) => ActorScale.Saturate((long)character.GetValueOrDefault(key)
+            + (key == Stat.LifeFlaskChargesRecoveredPer3Seconds ? (long)alchemist + ryslatha : 0));
         // The periodic life-flask modifier also applies when a character counts as Low Life.
         bool lowLife = Get(Stat.LifeFlaskChargesRecoveredPer3SecondsOnLowLife) != 0 && PlayerIsLowLife(player);
         int inactiveGain = Math.Max(0, Get(Stat.FlasksGainXChargesWhileInactiveEvery3Seconds));
@@ -507,7 +543,7 @@ public static partial class Game
             if (catalog.ByHash(f.Item.TypeHash) is not { } type) return 0;
             double gain = FlaskCharges.PerThreeSeconds(Get, life: catalog.FlaskOf(type)?.LifePerUse > 0,
                 mana: catalog.FlaskOf(type)?.ManaPerUse > 0, utility: catalog.UtilityFlaskOf(type) is not null, lowLife);
-            if (inactiveGain > 0 && (player.UtilityFlaskEffects.Of(f.Id) is not { } active || active.Ends <= now)
+            if (inactiveGain > 0 && !player.UtilityFlaskEffects.ActiveAt(f.Id, now)
                 && !player.FlaskEffects.IsActive(f.Id, now) && !permanent.Any(flask => flask.Id == f.Id))
                 gain += inactiveGain;
             return gain;
@@ -550,6 +586,9 @@ public static partial class Game
     public static InventoryItem EmptyIfEquippedInHostileArea(Player player, PlayerInventories items, InventoryItem placed)
     {
         var equipped = FlaskWhenEquipped(player, placed.Item);
+        if (equipped.Charges != placed.Item.Charges || !FlaskCharges.FullShortcut && !InTown(player)
+            && HideoutCatalog.ByArea(player.Layout.Hash) is null)
+            player.FlaskChargeCarry.ClearPartial(placed.Id);
         return equipped == placed.Item ? placed : items.Change(PlayerInventories.Flask, placed.Id, _ => equipped) ?? placed;
     }
 }
