@@ -3009,6 +3009,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (SkillsFor(player).EffectId(effect) == "KineticRainAltXMercenary")
+        {
+            ReleaseCompanionKineticRainLocked(player, comp, pending);
+            return false;
+        }
+
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
@@ -4166,6 +4172,34 @@ public sealed partial class MercenaryModule
                     useOffHand: false, damageScale: damageMore);
                 session.Enqueue(() => PublishMinionOutcomes(player));
             }, actorEffect: effect);
+    }
+
+    void ReleaseCompanionKineticRainLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending)
+    {
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint k) => ActorScale.Saturate((long)native.GetValueOrDefault(k) + comp.Monster.Effects[k]
+            + (support?.GetValueOrDefault(k) ?? 0));
+        int reach = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false);
+        int width = SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: false);
+        int radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius), Get, spell: false);
+        if (reach <= 0 || width <= 0 || radius <= 0) return;
+        int count = Math.Clamp(Get(Stat.BaseNumberOfProjectiles) + Get(Stat.NumberOfAdditionalProjectiles), 1, 64);
+        var session = ProjectilesFor(player);
+        var area = player.Area;
+        var origin = ProjectileSession.Vector(pending.From);
+        var target = ProjectileSession.Vector(pending.Aim);
+        var points = KineticRainLandings(session, origin, target, reach, width, count, 1, session.ActorKey(comp.EntityId, comp.Monster));
+        bool Current() => session.Active && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && !comp.Monster.Dead && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == comp.EntityId;
+        ScheduleKineticRain(session, points, Current, point =>
+        {
+            var cell = ((int)Math.Round(point.X), (int)Math.Round(point.Y));
+            ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, cell, radius,
+                ProjectileWorldTime(player), pending.UseOffHand, sequence: pending.Sequence);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
