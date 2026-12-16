@@ -222,6 +222,36 @@ public static partial class Game
         return (int)Math.Clamp(spellChance, 0, Cap(effects[Stat.BaseMaximumSpellBlockPct]));
     }
 
+    static void PlaceGuardianBlockDesecrationLocked(Player player, GolemState.Golem guardian, double now)
+    {
+        var effects = guardian.Monster.Effects;
+        double seconds = effects[Stat.DesecrateOnBlockDurationMs] / 1000d;
+        double radius = MinionFireRadius(guardian, effects[Stat.DesecrateOnBlockBaseRadius]);
+        double basis = effects[Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute] / 60d;
+        var (dps, _, _) = MinionHazardDamage(player, guardian, now, basis, area: true);
+        if (seconds <= 0 || radius <= 0 || dps <= 0 || DamageStats.Prohibited(DamageType.Chaos, stat => effects[stat])) return;
+        var at = guardian.Monster.Walk.Position(now);
+        const int effect = (int)Stat.DesecrateOnBlockPctChanceToCreate;
+        if (guardian.Hazards.FirstOrDefault(h => h.Effect == effect && h.At == at && h.Radius == radius) is { } existing)
+        {
+            if (existing.Object is uint previous)
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(previous), null, WorldId: previous, RemovesObject: true));
+            guardian.Hazards.Remove(existing);
+        }
+        uint? objectId = null;
+        if (GroundKindOf("Desecration") is { } kind)
+        {
+            uint id = player.TakeObjectId();
+            objectId = id;
+            float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
+            var ground = new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 };
+            player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+                ground.Blob()), null, WorldId: id, CreatesObject: true));
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
+        }
+        guardian.Hazards.Add(new(effect, at, now + seconds, radius, dps, DamageType.Chaos) { LastAt = now, Object = objectId });
+    }
+
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false)
     {
@@ -282,6 +312,9 @@ public static partial class Game
                 && source is { Hostile: true, Dead: false, Life: > 0 }
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
                 ApplyIntimidateLocked(source, now, double.PositiveInfinity, effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
+            if (!reflectedPhysical && g.Definition.Kind == "AnimatedGuardian"
+                && RandomRolls.Chance(effects[Stat.DesecrateOnBlockPctChanceToCreate], 100, random))
+                PlaceGuardianBlockDesecrationLocked(player, g, now);
             int chillOnBlock = effects[Stat.ChillAttackersFor4SecondsOnBlockPctChance];
             int shockOnBlock = effects[Stat.ShockAttackersFor4SecondsOnBlockPctChance];
             if (actorSource && !reflectedPhysical && (chillOnBlock > 0 || shockOnBlock > 0)
