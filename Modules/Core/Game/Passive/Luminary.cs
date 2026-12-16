@@ -771,6 +771,7 @@ public static partial class Game
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         if (source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
             rolled = rolled.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion));
+        rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         double suppressionFactor = 1;
         bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;

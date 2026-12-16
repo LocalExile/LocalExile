@@ -507,6 +507,7 @@ public static partial class Game
             out bool critical, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack));
         double incoming = multiplier * CompanionTauntedHitAgainstOtherFactor(player, attacker, now) * SappedDamageFactor(attacker, now) * attacker.Ailments.ChillDamageDealtFactor(now);
         if (incoming != 1) rolled = rolled.Scale(incoming);
+        rolled = LimitMonsterHitTypes(rolled, attack, attacker.Effects);
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
         // are from MonsterTypes; defensive player/ally auras (Determination, Grace, Discipline, Vitality, Purities) apply.
         var variety = Monsters.Find(totem.VarietyId);

@@ -515,6 +515,7 @@ public static partial class Game
                 rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
             }
         }
+        if (!reflectedPhysical) rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         bool elementalImmune = GolemElementalImmune(g);
         bool chaosNoBypass = !GolemChaosBypassesEnergyShield(g);
         if (reflectedPhysical && (effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
