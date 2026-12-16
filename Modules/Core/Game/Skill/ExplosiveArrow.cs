@@ -124,16 +124,29 @@ public static partial class Game
                 new(left.Min + right.Min, left.Max + right.Max, left.CriticalMin + right.CriticalMin, left.CriticalMax + right.CriticalMax);
         }
 
-        public DamagePacket ExplosionHit(DamageRange addedPhysical = default)
+        public DamagePacket ExplosionHit(DamageRange addedPhysical = default, bool burning = false)
         {
             var hit = Hit;
-            if (!addedPhysical.IsZero)
+            if (!addedPhysical.IsZero || burning)
             {
                 hit = DamagePacket.Empty;
                 foreach (var (fuse, more, _) in hitSources)
                 {
-                    var fuseHit = fuse.HitInputs is { } inputs
-                        ? SupportedHitFrom(inputs, suppress: false, addedPhysical) : fuse.Damage.Hit;
+                    var fuseHit = fuse.Damage.Hit;
+                    if (fuse.HitInputs is { } inputs)
+                    {
+                        var fire = default(DamageRange);
+                        if (burning)
+                        {
+                            int min = inputs.Get(Stat.GlobalMinimumAddedFireDamageVsBurningEnemies);
+                            int max = inputs.Get(Stat.GlobalMaximumAddedFireDamageVsBurningEnemies);
+                            fire = new(min, Math.Max(min, max));
+                        }
+                        if (!fire.IsZero)
+                            inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Fire, fire.Scale(inputs.AddedDamageEffectiveness)) };
+                        if (!fire.IsZero || !addedPhysical.IsZero)
+                            fuseHit = SupportedHitFrom(inputs, suppress: false, addedPhysical);
+                    }
                     hit = hit.Add(fuseHit.Scale(more));
                 }
             }

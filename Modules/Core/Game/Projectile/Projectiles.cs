@@ -1390,8 +1390,11 @@ public static partial class Game
                 shot = shot.Against(targetBlinded, targetWebs, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
                     conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random);
             }
-            if (contact.IsArea && !addedPhysical.IsZero && shot.ExplosiveBlast is { } blast)
-                shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical) };
+            if (contact.IsArea && shot.ExplosiveBlast is { } blast)
+            {
+                shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical, BurningTarget(Player, target, at)) };
+                immolateResolved = true;
+            }
             var steel = shot.LancingSteelHits;
             if (steel?.Targets.Contains(contact.Target) == true)
                 shot = shot.ScaleDamage(steel.RepeatMultiplier);
