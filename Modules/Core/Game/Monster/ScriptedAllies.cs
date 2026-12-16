@@ -96,6 +96,9 @@ public static partial class Game
         var cull = player.Companion?.EntityId == sourceId
             ? Cull.Of(source.Effects.Stats, null, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
             : default;
+        bool cannotKillUnfrozen = source.Effects[Stat.HitsCanOnlyKillFrozenEnemies] != 0
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) <= 0;
+        if (cannotKillUnfrozen) cull = cull with { CannotKill = true };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage,
             ignorePhysicalReduction: ignorePhysicalReduction);
         ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
