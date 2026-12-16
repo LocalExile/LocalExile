@@ -196,8 +196,9 @@ public static partial class AtlasAnomalies
         if (state.Cleared || player.PlayerLife == 0)
             return await use.Refuse(player, "You cannot use this strongbox right now.");
         if (await LiveAnomalyOwner(player, state) is not { } owner) return true;
-        // The box of an earlier discovery cannot be opened any more, so it takes no orb.
-        if (!CurrentBox(player, LoadBox(PersonalStashOf(owner))))
+        // Neither the box of an earlier discovery nor one whose last open is paid gives another reward, so they take no orb.
+        var box = LoadBox(PersonalStashOf(owner));
+        if (!CurrentBox(player, box) || box.Opens >= BoxMaxOpens)
             return await use.Refuse(player, "You cannot use this strongbox right now.");
         if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.ObjX, state.ObjY), 20))
             return await use.Refuse(player, "You are too far from the strongbox.");
