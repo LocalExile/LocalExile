@@ -26,6 +26,8 @@ public sealed partial class MercenaryModule
         public ushort[] LastSentSkillIds { get; set; } = [];
         public readonly Dictionary<int, double> Cooldowns = [];
         public readonly AvatarOfFireRotation Avatar = new();
+        public readonly Dictionary<uint, SpawnedMonster> FormationBallistas = [];
+        public bool FormationSpawning;
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
         public PlayerMinions.Aura? SmiteAura;
@@ -190,6 +192,7 @@ public sealed partial class MercenaryModule
     sealed class CompanionSummon(int sourceEffect, MonsterAttack bodyAttack, (int X, int Y) at,
         double expiresAt, double nextActAt)
     {
+        public (SpawnedMonster Body, (int X, int Y) Aim)? Formation { get; init; }
         public readonly int SourceEffect = sourceEffect;
         public readonly MonsterAttack BodyAttack = bodyAttack;
         public readonly (int X, int Y) At = at;
@@ -531,7 +534,7 @@ public sealed partial class MercenaryModule
             companions.Remove(player);
             comp.Closed = true;
             entityId = comp.EntityId;
-            cleanupIds = CollectAndClearCompanionObjects(comp);
+            cleanupIds = CollectAndClearCompanionObjects(player, comp);
             ClearCompanionSharedAuras(player, entityId);
             ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
             ClearCompanionTauntsLocked(player, entityId);
@@ -591,7 +594,7 @@ public sealed partial class MercenaryModule
             if (companions.TryGetValue(player, out var comp))
             {
                 comp.Closed = true;
-                RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(comp));
+                RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(player, comp));
                 ClearCompanionSharedAuras(player, comp.EntityId);
                 ClearCompanionBlasphemyAurasLocked(player, comp, player.Closed ? player.Area.Time : AreaTime(player));
                 ClearCompanionTauntsLocked(player, comp.EntityId);
@@ -631,9 +634,12 @@ public sealed partial class MercenaryModule
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
     }
 
-    static List<uint> CollectAndClearCompanionObjects(CompanionRuntime comp)
+    static List<uint> CollectAndClearCompanionObjects(Player player, CompanionRuntime comp)
     {
         List<uint> ids = [];
+        foreach (var (id, totem) in comp.FormationBallistas)
+            if (RetireCompanionSentinelLocked(player, id, totem)) ids.Add(id);
+        comp.FormationBallistas.Clear();
         foreach (var s in comp.ActiveStrikes)
             if (s.HasVisual && s.MarkerId != 0) ids.Add(s.MarkerId);
         foreach (var t in comp.ActiveTraps)
@@ -2292,6 +2298,21 @@ public sealed partial class MercenaryModule
             }
             if (now < s.NextActAt) continue;
             s.NextActAt = now + Math.Max(0.4, s.BodyAttack.Seconds);
+            if (s.Formation is { } shot)
+            {
+                comp.ActiveSummons.RemoveAt(i);
+                var body = shot.Body;
+                if (body.Dead || body.Life == 0 || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(body.ObjectId), body)) continue;
+                ushort sequence = body.NextSequence();
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(body.ObjectId, s.At.X, s.At.Y,
+                    shot.Aim.X, shot.Aim.Y, s.BodyAttack.SkillId, sequence, player.MonsterOrderFlags),
+                    null, body.ObjectId, body, WorldId: body.ObjectId));
+                if (s.BodyAttack.Projectile is { } projectile)
+                    launchedProjectile |= LaunchCompanionProjectileLocked(player, comp, s.SourceEffect, s.BodyAttack, projectile,
+                        s.At, shot.Aim, now, false, sequence: sequence, emitter: body);
+                body.ExpiresAt = Math.Min(body.ExpiresAt, now + Math.Max(.15, s.BodyAttack.Seconds));
+                continue;
+            }
 
             var tgt = NearestCompanionTargetLocked(player, s.At, player.Walk.Position(now), now, CompanionAggroRange, CompanionOwnerMaxRange);
             if (tgt is not { } enemy) continue;
@@ -2696,6 +2717,7 @@ public sealed partial class MercenaryModule
                 comp.Computed.StatValues.GetValueOrDefault(Stat.BaseNumberOfTotemsAllowed)
                 + (supp?.GetValueOrDefault(Stat.BaseNumberOfTotemsAllowed) ?? 0));
             int activeCount = comp.ActiveSummons.Count(a => a.SourceEffect == skill.Effect);
+            if (skill.Effect == 5160 && (comp.FormationSpawning || comp.ActiveSummons.Any(s => s.SourceEffect == skill.Effect))) continue;
             if (activeCount < limit)
                 return (skill, null);
         }
@@ -3534,6 +3556,12 @@ public sealed partial class MercenaryModule
         var here = comp.Monster.Walk.Position(now);
         var placeAt = ((here.X + at.X) / 2, (here.Y + at.Y) / 2);
 
+        if (effect == 5160)
+        {
+            QueueCompanionBallistaFormationLocked(player, comp, pending, summon);
+            return;
+        }
+
         MonsterAttack bodyAttack;
         if (summon.Effect >= 0 && Monsters.Find(summon.Variety.ToString()) is { } bodyVar
             && BossKits.BodyAttack(player, bodyVar, comp.Mercenary.Level, summon.Effect, 0x4000) is { } resolved)
@@ -3702,7 +3730,7 @@ public sealed partial class MercenaryModule
         SkillCatalog.MonsterProjectileInfo proj, (int X, int Y) from, (int X, int Y) aim, double now, bool useOffHand,
         bool useOverrideBase = false, uint excludeTarget = 0, Func<int, double, double[]>? volleyAngles = null,
         string? flightVisual = null, Func<int, (ProjectileVector[] Targets, double[] Speeds, double Seconds)>? landings = null,
-        ushort sequence = 0xffff)
+        ushort sequence = 0xffff, SpawnedMonster? emitter = null)
     {
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
@@ -3898,6 +3926,16 @@ public sealed partial class MercenaryModule
         session.Schedule(ProjectileRuntime.Time(now),
             () => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead,
             () => new(profile, owner, owner, 1, fromVec, toVec)
+        var use = new ProjectileUse(profile, owner, emitterKey, 1, fromVec, toVec)
+        {
+            Payload = offense,
+            ReturnAnchor = canReturn ? owner : null,
+            ProjectileTargets = landing?.Targets,
+            ProjectileSpeeds = landing?.Speeds,
+            Sequence = sequence,
+        };
+        use = use with { EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
+            ? TargetAccuracy.CloseRangeCells : 0 };
             {
                 EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
                     ? TargetAccuracy.CloseRangeCells : 0,
@@ -4331,7 +4369,7 @@ public sealed partial class MercenaryModule
         m.Dead = true;
         m.Aggro = false;
         comp.Closed = true;
-        var cleanupIds = CollectAndClearCompanionObjects(comp);
+        var cleanupIds = CollectAndClearCompanionObjects(player, comp);
         ClearCompanionSharedAuras(player, comp.EntityId);
         ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
         ClearCompanionTauntsLocked(player, comp.EntityId);
@@ -4381,5 +4419,62 @@ public sealed partial class MercenaryModule
         RemoveEntitySync(player, comp.EntityId);
         companions.Remove(player);
         return cleanupIds;
+    }
+    static void QueueCompanionBallistaFormationLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        SkillCatalog.MonsterSummonInfo summon)
+    {
+        if (comp.FormationSpawning || Monsters.Find(summon.Variety.ToString()) is not { Supported: true } variety
+            || NativeMonsterSkillStats(SkillsFor(player), 5160, comp.Monster.Level) is not { } stats) return;
+        int count = Math.Clamp(stats.GetValueOrDefault(Stat.ActiveSkillSummonXTotemsInRingOverride), 0, 20);
+        double radius = Math.Max(1, stats.GetValueOrDefault(Stat.TotemFormationRadiusOverride)) * count;
+        var attack = UnscaledBaseAttack(comp, 5160, pending.Skill.Attack);
+        var projectile = attack.Projectile ?? new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
+        attack = attack with { Summon = null, Projectile = projectile };
+        var skills = BossKits.SkillsOf(player, variety, comp.Monster.Level, [new(5160, attack, 0)]);
+        var aim = pending.Aim;
+        var area = player.Area;
+        var used = new HashSet<(int X, int Y)>();
+        bool Current() => CurrentGameWork && !comp.Closed && !comp.Monster.Dead && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == comp.EntityId;
+        foreach (var (id, old) in comp.FormationBallistas.ToArray())
+            if (old.Dead || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), old))
+                comp.FormationBallistas.Remove(id);
+        comp.FormationSpawning = true;
+        ProjectilesFor(player).EnqueueLater(async () =>
+        {
+            try
+            {
+                for (int i = 0; i < count && Current(); i++)
+                {
+                    var (sin, cos) = Math.SinCos(i * Math.Tau / count);
+                    var spot = player.Layout.Near((aim.X + (int)Math.Round(cos * radius), aim.Y + (int)Math.Round(sin * radius)));
+                    if (spot == aim || !used.Add(spot)) continue;
+                    await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, spot.X, spot.Y,
+                        friendly: true, instanceOwned: true, unrisen: false, ownedCurrent: Current, ownedSkills: skills, owned: (id, body) =>
+                        {
+                            double born = AreaTime(player);
+                            body.SummonerId = comp.EntityId;
+                            body.NoRewards = true;
+                            body.ExpiresAt = born + summon.Lifetime;
+                            comp.FormationBallistas[id] = body;
+                            comp.ActiveSummons.Add(new CompanionSummon(5160, attack, spot, body.ExpiresAt, born + .3)
+                                { Formation = (body, aim) });
+                        });
+                }
+            }
+            finally { comp.FormationSpawning = false; }
+        });
+    }
+
+    static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
+    {
+        if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), sentinel)) return false;
+        sentinel.Dead = true;
+        sentinel.Life = 0;
+        sentinel.ActionGeneration++;
+        player.Area.Monsters.Remove(id);
+        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        player.Minions.Attacks.Remove(id);
+        return true;
     }
 }

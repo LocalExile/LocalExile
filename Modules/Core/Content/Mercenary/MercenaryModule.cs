@@ -125,7 +125,7 @@ public sealed partial class MercenaryModule : IModule
                         // The body remains in the area. The next module binds its own callbacks to that same
                         // body, without spawning a second one or counting this as another area for a recruit.
                         // An owner can leave before the next module binds, or the module may stay disabled.
-                        RetirePlacedObjects(p, area, CollectAndClearCompanionObjects(comp));
+                        RetirePlacedObjects(p, area, CollectAndClearCompanionObjects(p, comp));
                         bool bodyRemains = false;
                         if (!comp.Closed && !p.Closed && !p.LeavingArea && !comp.Monster.Dead
                             && p.Companion?.EntityId == comp.EntityId && p.Instance is { } instance)
