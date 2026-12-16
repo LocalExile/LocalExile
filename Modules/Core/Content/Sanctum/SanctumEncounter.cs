@@ -504,8 +504,8 @@ public sealed class SanctumEncounter
         RevealAhead(run, node.Floor, node.Stage, SanctumCombat.RoomsAheadVisible(run));
 
         // Apply visible room affliction on entry if present (only once per room).
-        if (isNewChoice && node.AfflictionRow is { } affRow && SanctumTables.EffectsByRow.ContainsKey(affRow) && run.AddEffect(affRow))
-            SanctumCombat.GainInspiration(run, run.Relics.InspirationOnAffliction);
+        if (isNewChoice && node.AfflictionRow is { } affRow && SanctumTables.EffectsByRow.ContainsKey(affRow))
+            run.AddEffect(affRow);
 
         // "Every room grants a random Minor Affliction".
         if (isNewChoice && run.HasEffect("AfflictionEveryRoomIsAfflicted")
@@ -1809,7 +1809,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 log: false, owned: (_, m) => m.NoRewards = true), "SpawnMonster");
         if (gainedResolve) Observe(SanctumWire.SyncCombatHud(player, run), "SyncCombatHud");
 
-        if (SanctumTables.MinibossIds.Contains(variety, StringComparer.OrdinalIgnoreCase) && rng.Next(100) < 60)
+        if (SanctumTables.MinibossIds.Contains(variety, StringComparer.OrdinalIgnoreCase)
+            && rng.Next(100) < 60 * (100 + run.Relics.IncreasedRelicQuantityPct) / 100)
             await DropRolledRelic(player, at, run.AreaLevel, rng, "Sanctum Miniboss Relic");
 
         SaveRun(player, run);
@@ -1904,6 +1905,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
     async Task CompleteSanctumRun(Player player, SanctumRun run, RoomSession session, (int X, int Y) at, Random rng)
     {
+        run.OnHeraldDefeated();
         run.Completed = true;
         run.Active = false;
         SaveRun(player, run);
@@ -3016,15 +3018,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         SaveRun(player, run);
         FlushRun(player, notify: false);
 
-        var rng = Random.Shared;
         int dropped = 0;
         foreach (var offer in toClaim)
         {
             var bt = Items.Find(offer.BaseItemId);
             if (bt is not { Supported: true }) continue;
             int qty = offer.StackCount;
-            if (run.Relics.DuplicateDeferredRewardChancePct > 0 && rng.Next(100) < run.Relics.DuplicateDeferredRewardChancePct)
-                qty *= 2;
 
             var item = ItemCatalog.Create(bt) with { StackSize = (ushort)Math.Clamp(qty, 1, ushort.MaxValue) };
             await DropGroundItem(player, at, item, $"Sanctum {label} Reward ({qty}x {offer.DisplayName})");

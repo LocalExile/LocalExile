@@ -226,7 +226,7 @@ public static class SanctumCombat
         // 2. Armour -> Resolve Mitigation.
         double mitPct = noDefences || run.HasEffect("AfflictionNoResolveReduction")
             ? 0.0
-            : Math.Min(75.0, ArmourResolveMitigationPct(armour, run.Relics.ResolveMitigationBonusPct) * defences);
+            : Math.Min(75.0, ArmourResolveMitigationPct(armour) * defences);
         int resolveLoss = ComputeSanctumHitResolveLoss(baseResolveDamage, mitPct);
 
         // Ivory Charm ignores the first Resolve lost from Hits in each room; Dimensional Shard (1s) after any Hit loss.
@@ -324,7 +324,7 @@ public static class SanctumCombat
         // Demonic Skull, Haemorrhage, and Unique Relics with sanctum_cannot_recover_health.
         if (run.HasNoResolveRecovery || run.HasEffect("AfflictionNoSanctumHealthRecovery") || run.HasEffect("AfflictionNoResolveRecoveredThisFloor")) return 0;
 
-        double increased = 0;
+        double increased = run.Relics.IncreasedResolveRecoveryPct;
         if (run.HasEffect("AfflictionSanctumRecovery")) increased -= 50;
         if (run.HasEffect("BoonSanctumRecovery")) increased += 50;
         if (run.HasEffect("BoonResolveRecoveryOnLowResolve") && IsLowResolve(run)) increased += 100;
@@ -357,7 +357,7 @@ public static class SanctumCombat
             return 0;
         if (source == AureusSource.Chest && run.HasEffect("AfflictionNoGoldFromChests")) return 0;
 
-        double increased = run.Relics.IncreasedAureusPct;
+        double increased = 0;
         if (run.HasEffect("BoonAureusGainOnLowResolve") && IsLowResolve(run)) increased += 100;
         double mult = Math.Max(0.0, 1.0 + increased / 100.0);
         if (run.HasEffect("BoonMoreGold")) mult *= 1.50;
@@ -366,6 +366,9 @@ public static class SanctumCombat
         {
             if (run.HasEffect("BoonDoubleGold")) mult *= 2;
             if (run.HasEffect("BoonDoubleGoldThisFloor")) mult *= 2;
+            // Relics: "Monsters / Chests have % chance to drop Double Aureus Coins".
+            int doubled = source == AureusSource.Monster ? run.Relics.MonsterDoubleAureusChancePct : run.Relics.ChestDoubleAureusChancePct;
+            if (Random.Shared.Next(100) < doubled) mult *= 2;
         }
         return ComputeSanctumScaledAureus(baseAmount, mult);
     }
@@ -403,7 +406,7 @@ public static class SanctumCombat
         if (run.HasEffect("AfflictionLoseAllGoldOnFloorComplete")) run.Aureus = 0;
         run.ConsumeEffect("AfflictionNoResolveRecoveredThisFloor");   // Haemorrhage: "removed after killing the next Floor Boss"
         run.ConsumeEffect("BoonDoubleGoldThisFloor");
-        if (run.HasEffect("BoonShieldAtStartOfFloor")) GainInspiration(run, 100);
+        GainInspiration(run, run.Relics.InspirationAtStartOfFloor + (run.HasEffect("BoonShieldAtStartOfFloor") ? 100 : 0));
     }
 
     /// <summary>How many stages past the current one the Sanctum Map shows (Relics, Glass Eye boon, Blindfold-style affliction).</summary>
@@ -434,6 +437,7 @@ public static class SanctumCombat
     {
         run.AdjustMaxResolve(run.Relics.MaxResolveOnFountainUse);
         if (run.HasEffect("BoonGainExtraResolveOnFountainUse")) run.AdjustMaxResolve(40);
+        RestoreResolve(run, run.Relics.ResolveOnFountainUse);
     }
 
     /// <summary>
@@ -444,7 +448,8 @@ public static class SanctumCombat
     {
         run.ConsumeEffect("BoonCannotLoseResolve");
 
-        if (run.HasEffect("BoonHealOnRoomComplete")) RestoreResolve(run, 15);
+        RestoreResolve(run, run.Relics.ResolveOnRoomCompletion + (run.HasEffect("BoonHealOnRoomComplete") ? 15 : 0));
+        run.Aureus += ScaleAureusGain(run, run.Relics.AureusOnRoomCompletion);
         if (run.HasEffect("AfflictionLose%ResolveOnRoomCompletion"))
         {
             int loss = (int)Math.Floor(run.Resolve * 0.05);
