@@ -25,6 +25,9 @@ public static partial class Game
             CriticalMultiplierOn(target, multiplier, now, stats, gem.Stats, player), twice) : 100;
         if (critical) damage = DamageModel.CriticalDamage(damage, appliedMultiplier);
         int chaos = MonsterHitChaosDamage(target, resisted, !attack, now, damage, takenRules);
+        var cull = canCull ? Cull.Of(stats, gem.Stats, critical, spell: !attack)
+            : new Cull(0, 0, CannotKill: stats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+            { OnlyKillsFrozen = stats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
         if ((critical ? criticalImpale : impale) is { } rules)
             damage = WithImpaleHitLocked(player, target, damage, rolled, critical, appliedMultiplier, rules).Damage;
         var amount = damage;
@@ -508,7 +511,8 @@ public static partial class Game
                     }
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                         baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
-                        out bool critical, out var resisted, out _, out _, leech) is not { } accepted)
+                        out bool critical, out var resisted, out int multiplier, out var takenRules, leech,
+                        canCull: true, blockedPct: blockedPct) is not { } accepted)
                         continue;
                     if (damage > 0 && !accepted.StageStarts)
                         AilmentsOnHitLocked(player, id, monster, resisted, spell: true, critical, multiplier, playerStats,
