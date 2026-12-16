@@ -2453,6 +2453,23 @@ public sealed partial class MercenaryModule
                 if (trap.HasVisual) comp.RetiringTrapVisuals.Add((trap.Id, now + .6 + Math.Max(0, displaySeconds)));
                 continue;
             }
+            if (trap.Effect == 5179 && NativeMonsterSkillStats(SkillsFor(player), trap.Effect, comp.Monster.Level) is { } iceTrap)
+            {
+                var session = ProjectilesFor(player);
+                var area = player.Area;
+                comp.SupportStatsByEffect.TryGetValue(trap.Effect, out var support);
+                int Get(uint stat) => ActorScale.Saturate((long)comp.Monster.Effects[stat] + iceTrap.GetValueOrDefault(stat)
+                    + (support?.GetValueOrDefault(stat) ?? 0));
+                bool Current() => session.Active && !comp.Closed && !comp.Monster.Dead && !player.Closed && !player.LeavingArea
+                    && player.PlayerLife > 0 && ReferenceEquals(player.Area, area);
+                ReleaseCompanionIceTrap(player, trap.Id, trap.At, now, Get, Current, (at, radius, when) =>
+                {
+                    if (ApplyCompanionAreaDamageLocked(player, comp, trap.Effect, payload, at, radius, when,
+                        useOffHand: false, useOverrideBase: true, lineOfSight: true))
+                        session.Enqueue(() => PublishMinionOutcomes(player));
+                });
+                continue;
+            }
             if (trap.Effect == 2458 && payload.Projectile is null)
             {
                 const string orbitingBall = "Metadata/Projectiles/BallLightningPlayer";

@@ -69,6 +69,32 @@ public static partial class Game
         }
     }
 
+    public static void ReleaseCompanionIceTrap(Player player, uint id, (int X, int Y) at, double now,
+        Func<uint, int> get, Func<bool> current, Action<(int X, int Y), int, double> hit)
+    {
+        int Radius(uint stat) => SkillArea.Radius(get(stat), get, spell: true);
+        int centre = Radius(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        int first = Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
+        int second = Radius(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius);
+        if (centre > 0) hit(at, centre, now);
+        float angle = IceTrapAngle(id);
+        float distance = SkillArea.Radius(18, get, spell: true) + first * .5f;
+        var session = ProjectilesFor(player);
+        Queue(1, angle, first);
+        Queue(2, angle + MathF.PI / 4, second);
+
+        void Queue(int wave, float direction, int radius)
+        {
+            if (radius <= 0) return;
+            var points = IceTrapRing(player, at, direction, distance);
+            session.ScheduleContact(ProjectileRuntime.Time(now + wave * IceTrapRuneInterval), current, () =>
+            {
+                double when = ProjectileWorldTime(player);
+                foreach (var point in points) hit(point, radius, when);
+            });
+        }
+    }
+
     static void ReleaseIceTrap(Player player, PlacedSkills.Placed placed, IceTrapRunes runes,
         double now, double more, bool currentSkill, bool spellDamage)
     {
