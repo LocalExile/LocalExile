@@ -158,7 +158,13 @@ public static partial class Game
             Runtime.Schedule(Math.Max(Runtime.Now, ProjectileRuntime.Time(now)), () =>
             {
                 if (!Active || Player.PlayerLife == 0) return;
-                Runtime.Impact(use with { Origin = origin, Payload = shot with { SomaticApplications = null } }, origin, shell.AreaHit);
+                var blast = shot with
+                {
+                    SomaticApplications = null, ProjectileAttack = false, DirectAttackContact = false,
+                    FarShot = false, PointBlank = false,
+                };
+                System.Diagnostics.Debug.Assert(blast.AreaHit is not null && blast.ConeAilments is not null);
+                Runtime.Impact(use with { Origin = origin, Payload = blast }, origin, shell.AreaHit);
                 var next = SomaticTarget(use, origin, origin, excluded);
                 if (next is null) return;
                 int transfers = shot.SkillStats.GetValueOrDefault(Stat.KineticShellTransferToXTargetsOnProjectileHit);
