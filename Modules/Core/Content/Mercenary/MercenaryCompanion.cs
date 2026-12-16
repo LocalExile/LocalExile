@@ -2932,7 +2932,7 @@ public sealed partial class MercenaryModule
             m.Walk.Order(here.X, here.Y, now);
             if (attack.AreaAtSelf)
             {
-                if (SkillsFor(player).EffectId(skill.Effect) is not ("RemoteSlamMercenary" or "ChainHookAltMercenary"))
+                if (SkillsFor(player).EffectId(skill.Effect) is not ("RemoteSlamMercenary" or "PerforateMercenary" or "ChainHookAltMercenary"))
                     aim = here;
                 actionTargetId = null;
             }
@@ -3035,6 +3035,12 @@ public sealed partial class MercenaryModule
         if (SkillsFor(player).EffectId(effect) == "RemoteSlamMercenary")
         {
             ReleaseCompanionTunnelslamLocked(player, comp, pending, now);
+            return false;
+        }
+
+        if (SkillsFor(player).EffectId(effect) == "PerforateMercenary")
+        {
+            ReleaseCompanionPerforateLocked(player, comp, pending, now);
             return false;
         }
 
@@ -4253,6 +4259,38 @@ public sealed partial class MercenaryModule
                 intimidatingExert: pending.IntimidatingExert, lineOfSight: true);
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
+    }
+
+    void ReleaseCompanionPerforateLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var actor = comp.Monster;
+        var stats = NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level);
+        int Own(uint key) => stats?.GetValueOrDefault(key) ?? 0;
+        var origin = actor.Walk.Position(now);
+        var attack = UnscaledBaseAttack(comp, effect, pending.Skill.Attack);
+        int scale = (int)((100 + SkillArea.RadiusPercent(Own, spell: false)) * actor.Effects.AreaScaleFactor);
+        var steps = PerforateSteps(origin, pending.Aim, Math.Max(0, (int)Math.Round(pending.ScaledAttack.Range)),
+            Own(Stat.BloodSpearsBaseNumberOfSpears), sand: false, bloodshed: false, scale,
+            Own(Stat.BloodSpearsAoeModifiersApplyToBloodSpearPlacementRangeAtPctValue), pending.Sequence, comp.EntityId);
+        double damageScale = Math.Max(0, 1 + Own(Stat.BloodSpearsDamagePlusPctFinalInBloodStance) / 100d);
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !actor.Dead
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor)
+            && player.Companion?.EntityId == comp.EntityId;
+
+        for (int index = 0; index < steps.Length; index++)
+        {
+            var step = steps[index];
+            if (step.Radius <= 0 || !MeleeArcSight(player, origin, step.Centre)) continue;
+            session.ScheduleContact(ProjectileRuntime.Time(now + index * .05), Current, () =>
+            {
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack, step.Centre, step.Radius,
+                    ProjectileWorldTime(player), pending.UseOffHand, damageScale: damageScale,
+                    sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+        }
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
