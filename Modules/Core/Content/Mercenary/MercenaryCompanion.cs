@@ -2812,7 +2812,13 @@ public sealed partial class MercenaryModule
         else
         {
             m.Walk.Order(here.X, here.Y, now);
-            if (attack.AreaAtSelf) { aim = here; actionTargetId = null; }
+            if (attack.AreaAtSelf)
+            {
+                actionTargetId = null;
+                if (skill.Effect is not (120 or 4807 or 9569 or 10478 or 10492 or 11074)
+                    && SkillsFor(player).EffectId(skill.Effect) is not ("SunderAltMercenary" or "VolcanicFissureAltMercenary" or "LacerateMercenary"))
+                    aim = here;
+            }
             // A spell or non-melee ranged projectile attack is cast where it stands, at the target's cell: an action
             // naming an object makes the client walk the actor toward it first, so the Mercenary slid while casting.
             else if (attack.Spell || (attack.Projectile is not null && !SkillsFor(player).IsMelee(skill.Effect)))
@@ -2867,6 +2873,12 @@ public sealed partial class MercenaryModule
         {
             var native = GolemData.Skill(SkillsFor(player), effect, comp.Mercenary.Level).Stats;
             CreateCompanionFrostShieldLocked(player, active, comp.ShieldPool, attack.SkillId, effect, native, now);
+            return false;
+        }
+
+        if (SkillsFor(player).EffectId(effect) == "SunderAltMercenary")
+        {
+            ReleaseCompanionSunderLocked(player, comp, pending, now);
             return false;
         }
 
@@ -4224,6 +4236,49 @@ public sealed partial class MercenaryModule
                 ailmentScale: ailmentMore / hitMore);
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
+    }
+
+    static void ReleaseCompanionSunderLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        var area = new Dictionary<uint, int>(stats);
+        foreach (var (key, value) in actor.Effects.Stats)
+            area[key] = ActorScale.Add(key, area.GetValueOrDefault(key), value);
+        if (comp.SupportStatsByEffect.TryGetValue(effect, out var supports))
+            foreach (var (key, value) in supports)
+                area[key] = ActorScale.Add(key, area.GetValueOrDefault(key), value);
+        var session = ProjectilesFor(player);
+        var wave = new SunderWave(player, actor.Walk.Position(now), pending.Aim, stats, area, 1, player.ProjectileEpoch,
+            excluded: 0, onlyTarget: null, once: null, filter: null, mirage: true);
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        void Advance()
+        {
+            var contacts = new List<(uint Id, SpawnedMonster M)>();
+            if (!wave.AppendWaveSegment(contacts, triggerOwnerSpikes: false)) return;
+            double at = ProjectileWorldTime(player);
+            foreach (var (id, target) in contacts)
+            {
+                var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, target, at, pending.UseOffHand);
+                if (CommitCompanionSingleHitLocked(player, comp, id, target, hit, at, false,
+                        pending.Sequence) && !target.Invulnerable)
+                    wave.RecordEmitter(id, target.Walk.Position(at));
+            }
+            contacts.Clear();
+            wave.AppendShockwaves(contacts);
+            foreach (var (id, target) in contacts)
+            {
+                var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, target, at, pending.UseOffHand);
+                hit = hit with { Attack = hit.Attack with { Damage = hit.Attack.Damage.Scale(wave.ShockwaveMore) } };
+                CommitCompanionSingleHitLocked(player, comp, id, target, hit, at, false, pending.Sequence);
+            }
+            session.Enqueue(() => PublishMinionOutcomes(player));
+            if (wave.HasWaveSegments) session.ScheduleContact(ProjectileRuntime.Time(wave.DueAt), Current, Advance);
+        }
+
+        session.ScheduleContact(ProjectileRuntime.Time(now), Current, Advance);
     }
 
 }
