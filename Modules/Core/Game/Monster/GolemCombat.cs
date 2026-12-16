@@ -23,6 +23,7 @@ public static partial class Game
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
     const int SpectreHydraBarrage = 6040;
+    const int SpectreLightningWarp = 1288;
     static readonly RuleTable<GolemState.Golem, TimedLifeRecovery> GolemSaneRegeneration = new();
 
     static void BeginGolemSaneRegeneration(GolemState.Golem golem, double now)
@@ -198,7 +199,7 @@ public static partial class Game
             {
                 g.Pending = null;
                 GolemAbilityContactLocked(player, g, pending, now);
-                if (pending.RepeatsRemaining > 0 && !m.Dead && pending.Generation == m.ActionGeneration)
+                if (g.Pending is null && pending.RepeatsRemaining > 0 && !m.Dead && pending.Generation == m.ActionGeneration)
                     g.Repeat = pending;
             }
             else return;
@@ -550,7 +551,7 @@ public static partial class Game
         if (rate == timing.Clock.Rate) return;
         timing.Clock.SetRate(now, rate);
         m.BusyUntil = timing.Clock.Deadline(timing.Duration);
-        if (g.Pending is { Started: true } pending && now < pending.At)
+        if (g.Pending is { Started: true, WarpArrival: false } pending && now < pending.At)
             pending.At = timing.Clock.Deadline(timing.Duration * (pending.Ability.Effect == EldritchEyeChannel
                 ? 1 : pending.Ability.Contact));
     }
@@ -801,6 +802,11 @@ public static partial class Game
         GolemState.Golem g, GolemState.Action action, double now)
     {
         if (InGracePeriod(player) || !MinionPowered(player, g, now)) return;
+        if (action.Ability.Effect == SpectreLightningWarp)
+        {
+            SpectreWarpLocked(player, g, action, now);
+            return;
+        }
         if (g.Definition.Kind == "Spectre")
         {
             if (ReleaseSpectreRoleLocked(player, g, action, now)) return;
@@ -1080,6 +1086,34 @@ public static partial class Game
         double factor = increasedMultiplier * more;
         return (intrinsicDamagePerSecond * factor,
             intrinsicDamagePerSecond * more, normalIncrease);
+    }
+
+    static void SpectreWarpLocked(Player player, GolemState.Golem g, GolemState.Action action, double now)
+    {
+        var a = action.Ability;
+        var origin = g.Monster.Walk.Position(now);
+        if (!action.WarpArrival)
+        {
+            if (MonsterSkills.Landing(player, g.Monster, origin, action.Aim) is not { } end || end == origin
+                || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(origin, end, sight, 1)
+                || ClientPathfinder.Line(origin, end).Any(player.Barrier.Contains)) return;
+            double speed = g.Monster.Walk.Speed;
+            int walkMs = speed > 0 ? (int)Math.Min(int.MaxValue, 1000 * Dist(origin, end) / speed) : 0;
+            double delay = .1 + SkillDurationModifiers.Seconds(walkMs,
+                key => g.Monster.Effects[key], key => GolemStat(a.Stats, key));
+            g.Pending = action with { Aim = end, At = now + delay, WarpArrival = true };
+            return;
+        }
+        var destination = action.Aim;
+        if (!player.Layout.WalkableFor(destination.X, destination.Y, LivingCollision.Size(g.Monster))
+            || player.Barrier.Contains(destination)) return;
+        g.Monster.Walk.Teleport(destination.X, destination.Y, now);
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, destination.X, destination.Y),
+            null, g.Id, g.Monster, WorldId: g.Id));
+        foreach (var centre in new[] { origin, destination })
+            foreach (var (id, target) in player.Area.MonstersNear(centre, a.Radius + 8).ToArray())
+                if (Dist(target.Walk.Position(now), centre) <= a.Radius + LivingCollision.Size(target))
+                    GolemHitLocked(player, g, a, id, target, now);
     }
 
     static void GolemPulsesLocked(Player player, GolemState.Golem g, double now)
