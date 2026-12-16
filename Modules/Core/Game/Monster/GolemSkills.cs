@@ -705,6 +705,9 @@ public static partial class Game
             bool spell = catalog.IsSpell(effect) && !catalog.IsAttack(effect);
             var projectile = effect == ElementalHitCloneShot ? ElementalHitCloneArrow(catalog, prismatic) : null;
             projectile ??= catalog.MonsterProjectile(effect, includeWeaponAttacks: true) ?? GolemProjectile(effect, catalog, raw);
+            if (effect == SpectreTornadoShot && NamedProjectile(catalog, "Metadata/Projectiles/TornadoShotArrow") is { } tornado)
+                projectile = tornado with { AnimationKey = "Ranged", Count = Math.Max(1, 1 + Raw(Stat.NumberOfAdditionalProjectiles)),
+                    SpreadRadians = Math.PI / 6 };
             if (SpectreFireSpray(effect) && NamedProjectile(catalog, effect == 2358
                 ? "Metadata/Projectiles/FlameBearerFireSpray" : "Metadata/Projectiles/FlameBearerFireSprayGold") is { } spray)
                 projectile = spray with { AnimationKey = "SpellProjectile" };

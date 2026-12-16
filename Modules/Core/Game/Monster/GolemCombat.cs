@@ -1657,6 +1657,11 @@ public static partial class Game
             profile = profile with { ParallelOrigins = new(points, x / unitsPerCell,
                 mods[Stat.AdditionalProjectilesFireParallelYDist] / unitsPerCell) };
         }
+        if (a.Effect == SpectreTornadoShot)
+        {
+            profile = MonsterTornadoShot(profile, distance, GolemStat(a.Stats, Stat.TornadoShotNumOfSecondaryProjectiles));
+            System.Diagnostics.Debug.Assert(profile.Pierce == -1 && profile.EndEmission is not null);
+        }
         bool canReturn = !profile.CannotReturn && (profile.Returns || profile.ReturnChancePercent > 0);
         double returnMore = canReturn ? ProjectileReturn.DamageMore(name => mods[name] + GolemStat(a.Stats, name)) : 1;
         IReadOnlyList<ProjectileVector>? landings = null;
@@ -1766,6 +1771,7 @@ public static partial class Game
             () => Shot(profile));
     }
 
+    const int SpectreTornadoShot = 3998;
     static bool SpectreFireSpray(int effect) => effect is 2358 or 2359;
     static int FireSprayShots(IReadOnlyDictionary<uint, int> stats) =>
         1 + Math.Clamp(GolemStat(stats, Stat.SkillRepeatCount), 0, 63);

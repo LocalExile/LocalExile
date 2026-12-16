@@ -434,7 +434,8 @@ public static partial class Game
         if (secondFormCritical != 0)
             profile = IceSpearForms("IceSpear", profile, SkillStat);
         if (a.Effect is int effect && SkillsFor(player).EffectId(effect) is { } effectId && effectId.Contains("TornadoShot", StringComparison.Ordinal))
-            profile = MonsterTornadoShot(profile, (aim - origin).Length, SkillsFor(player).EffectStats(effect, m.Level));
+            profile = MonsterTornadoShot(profile, (aim - origin).Length,
+                SkillsFor(player).EffectStats(effect, m.Level).FirstOrDefault(s => s.Item1 == Stat.TornadoShotNumOfSecondaryProjectiles).Item2);
         if (nativeEffect == AntalieVaalBurningArrow && NativeMonsterStat(skill, Stat.VaalBurningArrowExplodeOnHit) != 0)
         {
             int Own(uint key) => NativeMonsterStat(skill, key);
@@ -710,10 +711,9 @@ public static partial class Game
     /// tornado_shot_num_of_secondary_projectiles secondary arrows around it, as the player's does
     /// (GatewayProjectileSkillProfiles.TornadoShotChildren). A monster's action draws none of its arrows, so these are
     /// the server's objects: before, its two arrows flew on past the aim and never split.</summary>
-    static ProjectileProfile MonsterTornadoShot(ProjectileProfile arrow, double toAim, IReadOnlyList<(uint, int)> stats)
+    static ProjectileProfile MonsterTornadoShot(ProjectileProfile arrow, double toAim, int secondaryCount)
     {
-        int secondary = Stat.TornadoShotNumOfSecondaryProjectiles is var key
-            && stats.FirstOrDefault(s => s.Item1 == key).Item2 is > 0 and var n ? Math.Min(n, 16) : 3;
+        int secondary = secondaryCount > 0 ? Math.Min(secondaryCount, 16) : 3;
         var child = arrow with
         {
             Id = "Metadata/Projectiles/TornadoShotSecondaryArrow",
