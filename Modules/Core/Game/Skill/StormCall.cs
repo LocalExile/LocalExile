@@ -23,6 +23,7 @@ public static partial class Game
     [
         Stat.SupportAreaConcentrateAreaDamagePlusPctFinal, Stat.SupportControlledDestructionSpellDamagePlusPctFinal,
         Stat.SupportEfficacySpellDamagePlusPctFinal, Stat.SupportEfficacyDamageOverTimePlusPctFinal,
+        Stat.SupportBrutalityPhysicalDamagePlusPctFinal, Stat.SupportReducedDurationDamagePlusPctFinal,
         Stat.SupportRapidDecayDamageOverTimePlusPctFinal, Stat.CrueltyDamageOverTimePlusPctFinal,
         Stat.SupportTrapAndMineDamagePlusPctFinal, Stat.SupportTrapDamagePlusPctFinal,
         Stat.SupportRemoteMine2DamagePlusPctFinal,
