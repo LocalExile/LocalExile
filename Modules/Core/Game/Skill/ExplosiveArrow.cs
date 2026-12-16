@@ -266,8 +266,8 @@ public static partial class Game
             }
         }
 
-        internal void AddSpectreExplosiveFuse(ProjectileEvent value, long duration, int limit,
-            Action<ProjectileUse, ProjectileVector, int> impact)
+        public void AddSpectreExplosiveFuse(ProjectileEvent value, long duration, int limit,
+            Action<ProjectileUse, ProjectileVector, int> impact, bool fixedDeadline = false)
         {
             var use = value.Projectile.Use;
             long expiry = value.At + duration;
@@ -286,7 +286,7 @@ public static partial class Game
                     first = existing is null;
                     group = existing ?? new(this, use, null, value.Position, target, key.Id) { LegacyImpact = impact };
                     immediate = target.Dead || group.Count + 1 >= stackLimit;
-                    group.AddLegacy(immediate ? value.At : expiry);
+                    group.AddLegacy(immediate ? value.At : first || !fixedDeadline ? expiry : group.LegacyExpiry);
                     if (immediate) fuses.Remove(group);
                     else if (first) fuses.Add(group);
                 }
@@ -309,10 +309,10 @@ public static partial class Game
             });
         }
 
-        internal void ImpactSpectreExplosiveFuse(ProjectileUse use, ProjectileVector centre, double radius)
+        public void ImpactSpectreExplosiveFuse(ProjectileUse use, ProjectileVector centre, double radius, string stage = "spectre-explosive-arrow")
         {
             Effect((int)Math.Round(centre.X), (int)Math.Round(centre.Y), ExplosiveArrowExplosion, ProjectileRuntime.Time(1), radius);
-            Runtime.Impact(use, centre, new("spectre-explosive-arrow", radius));
+            Runtime.Impact(use, centre, new(stage, radius));
         }
 
         static bool ClaimExplosiveFuses(ExplosiveFuses group)

@@ -3738,6 +3738,7 @@ public sealed partial class MercenaryModule
         double maxRange = scaledProj.Lobbed ? distance : SystemSettings.Default.ProjectileMaximumRangeCells;
         double splashRadius = Math.Max(scaledProj.AreaRadius, off.Attack.AreaRadius);
 
+        bool explosiveArrow = effect == 1106;
         var baseProfile = new ProjectileProfile(scaledProj.Metadata)
         {
             Count = Math.Max(1, baseProj.Count),
@@ -3751,7 +3752,7 @@ public sealed partial class MercenaryModule
             SkipDeniedReturnContacts = true,
             ExcludeTurnaroundTarget = true,
             ReturnOvershoot = 150,
-            ContactArea = !scaledProj.Lobbed && splashRadius > 0 ? new("mercenary splash", splashRadius) : null,
+            ContactArea = !explosiveArrow && !scaledProj.Lobbed && splashRadius > 0 ? new("mercenary splash", splashRadius) : null,
             EndArea = scaledProj.Lobbed ? new("mercenary mortar", Math.Max(10, splashRadius)) : null,
             EndAreaReasons = scaledProj.Lobbed
                 ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
@@ -3807,6 +3808,7 @@ public sealed partial class MercenaryModule
             presentation = (presentation ?? new ProjectilePresentation()) with { FlightVisual = flightVisual };
 
         bool creepingFrost = catalog.EffectId(effect) == "CreepingFrostTrapMercenary" && skillStats is not null;
+        double fuseAilmentScale = 1;
         var offense = new ObjectProjectileOffense($"mercenary 0x{comp.EntityId:x} {scaledProj.Metadata}", (s, contact) =>
         {
             if (comp.Closed || !CurrentGameWork || m.Dead || player.Closed || player.LeavingArea)
@@ -3822,6 +3824,25 @@ public sealed partial class MercenaryModule
             double scale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0);
             if (Math.Abs(scale - 1.0) > 1e-6)
                 hitOff = hitOff with { Attack = hitOff.Attack with { Damage = hitOff.Attack.Damage.Scale(scale) } };
+            if (contact.Stage == "mercenary-explosive-arrow")
+            {
+                double factor = scale * fuseAilmentScale;
+                MonsterIgnites.Settings Scale(MonsterIgnites.Settings x) => x with
+                {
+                    Min = x.Min * factor, Max = x.Max * factor,
+                    CriticalMin = x.CriticalMin * factor, CriticalMax = x.CriticalMax * factor,
+                };
+                var poison = hitOff.Poison;
+                hitOff = hitOff with
+                {
+                    Ignite = Scale(hitOff.Ignite), Bleed = Scale(hitOff.Bleed),
+                    Poison = poison with
+                    {
+                        Min = poison.Min * factor, Max = poison.Max * factor,
+                        CriticalMin = poison.CriticalMin * factor, CriticalMax = poison.CriticalMax * factor,
+                    },
+                };
+            }
             bool hit = CommitCompanionSingleHitLocked(player, comp, contact.Target.Id, victim, hitOff, hitAt, isProjectile: !contact.IsArea,
                 sequence: sequence);
             if (hit)
@@ -3844,6 +3865,35 @@ public sealed partial class MercenaryModule
                     session.CreepingGroundAtEnd(value, effect, skillStats!, m.Effects.Stats);
             } : null,
         };
+        if (explosiveArrow && skillStats is not null)
+        {
+            double duration = SkillDurationModifiers.Seconds(skillStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                m.Effects.Stats.GetValueOrDefault, key => skillStats.GetValueOrDefault(key)
+                    + (key == Stat.SkillEffectDurationPlusPct ? Get(Stat.ExplosiveArrowDurationPlusPct) : 0));
+            int limit = Math.Clamp(Get(Stat.ExplosiveArrowStackLimit), 1, 256);
+            var explosion = offense;
+            offense = offense with
+            {
+                OnEnd = end => session.AddSpectreExplosiveFuse(end, ProjectileRuntime.Time(duration), limit, (use, at, fuses) =>
+                {
+                    double hitMore = Math.Max(0, 1 + fuses * Get(Stat.ExplosiveArrowHitDamagePlusPctFinalPerStack) / 100d);
+                    double damage = fuses * hitMore * Math.Max(0, 1 + Get(Stat.ExplosiveArrowExplosionBaseDamagePlusPermyriad) / 10000d);
+                    double radius = SkillArea.Radius(15 + Math.Min(Get(Stat.ExplosiveArrowMaximumBonusExplosionRadius),
+                        fuses * Get(Stat.FuseArrowExplosionRadiusPlusPerFuseArrowOrb)), Get, spell: false);
+                    var blast = explosion with
+                    {
+                        Hit = (s, hit) =>
+                        {
+                            fuseAilmentScale = hitMore > 0
+                                ? Math.Max(0, 1 + fuses * Get(Stat.ExplosiveArrowAilmentDamagePlusPctFinalPerStack) / 100d) / hitMore : 0;
+                            return explosion.Hit(s, hit with { Multiplier = hit.Multiplier * damage });
+                        },
+                    };
+                    if (radius > 0 && damage > 0)
+                        session.ImpactSpectreExplosiveFuse(use with { Payload = blast }, at, radius, "mercenary-explosive-arrow");
+                }, fixedDeadline: true),
+            };
+        }
 
         session.Schedule(ProjectileRuntime.Time(now),
             () => !comp.Closed && CurrentGameWork && !player.Closed && !player.LeavingArea && !m.Dead,
