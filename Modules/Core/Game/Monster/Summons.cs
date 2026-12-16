@@ -1067,7 +1067,7 @@ public static partial class Game
                 && GuardianWeaponUsesBothHands(hand, catalog))
                 fighter.Equipment.Remove(PlayerInventories.Offhand1);
             visibleGear = fighter.Equipment;
-            RefreshAnimatedGear(player, fighter, aim, AreaTime(player));
+            RefreshAnimatedGear(player, fighter, aim, AreaTime(player), areaLocked: false);
             if (fighter.Equipment.GetValueOrDefault((byte)2) is { } item) fighter.Weapon = WeaponIn(player, (item, ItemsFor(player).ByHash(item.TypeHash)));
         }
         bool spiritGuards = SpiritGuardsAnimatedWeapon(fighter);

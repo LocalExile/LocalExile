@@ -72,16 +72,18 @@ public static class SupportedAttackDamage
     // These weapon-scoped stats belong to attacks by their source hand; base weapon construction reads the local packet.
     public static IReadOnlyDictionary<uint, int> WeaponSources(Item item, ModCatalog mods)
     {
-        return WithWeaponStats(item, mods, ItemModStats.Local(item, mods)).ToFrozenDictionary();
+        var sources = ItemModStats.Local(item, mods);
+        var other = Game.PlainItemSum(item, mods);
+        for (int i = 0; i < WeaponScopedStats.Length; i++)
+            if (other.TryGetValue(WeaponScopedStats[i], out int value)) sources[WeaponScopedStats[i]] = value;
+        return sources.ToFrozenDictionary();
     }
 
-    public static Dictionary<uint, int> WeaponSources(Item item, ModCatalog mods, StatConditions.Subject subject,
-        Func<string, bool> statExists) =>
-        WithWeaponStats(item, mods, ItemModStats.Local(item, mods, subject, statExists));
-
-    static Dictionary<uint, int> WithWeaponStats(Item item, ModCatalog mods, Dictionary<uint, int> sources)
+    public static Dictionary<uint, int> WeaponSources(Item item, ModCatalog mods,
+        StatConditions.Subject subject, Func<string, bool>? statExists = null)
     {
-        var other = Game.PlainItemSum(item, mods);
+        var sources = ItemModStats.Sum([item], mods, local: true, subject: subject, statExists: statExists);
+        var other = ItemModStats.Sum([item], mods, local: false, subject: subject);
         for (int i = 0; i < WeaponScopedStats.Length; i++)
             if (other.TryGetValue(WeaponScopedStats[i], out int value)) sources[WeaponScopedStats[i]] = value;
         return sources;

@@ -12,10 +12,11 @@ public static partial class Game
     {
         public GearPresence Watched, Applied;
         public double CheckAfter;
+        public GameArea? Area;
     }
 
     // The item set lasts for the fighter's lifetime. Replacing an item creates a new fighter.
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GolemState.Golem, AnimatedGearState> AnimatedGearStates = new();
+    static readonly RuleTable<GolemState.Golem, AnimatedGearState> AnimatedGearStates = new();
 
     static GearPresence AnimatedGearConditions(IEnumerable<Item> items, ModCatalog mods)
     {
@@ -38,6 +39,7 @@ public static partial class Game
     {
         var present = GearPresence.None;
         var area = player.Area;
+        if (watched == present || area.Monsters.Count == 0 || !double.IsFinite(now)) return present;
         var candidates = nearbyRareCandidates ??= [];
         candidates.Clear();
         area.Grid.Near(at, PresenceRadius + GameArea.WalkSlack, candidates);
@@ -53,8 +55,16 @@ public static partial class Game
         return present & watched;
     }
 
+    static GearPresence PresenceOfAnimatedGear(Player player, (int X, int Y) at, double now,
+        GearPresence watched, bool areaLocked)
+    {
+        if (areaLocked) return AnimatedEnemiesInRange(player, at, now, watched);
+        using (ProjectileMutation(player, advance: false))
+            return AnimatedEnemiesInRange(player, at, now, watched);
+    }
+
     // WornItemSum caches by equipment identity. A conditional roll also depends on the wearer's location.
-    static void RefreshAnimatedGear(Player player, GolemState.Golem fighter, (int X, int Y) at, double now)
+    static void RefreshAnimatedGear(Player player, GolemState.Golem fighter, (int X, int Y) at, double now, bool areaLocked)
     {
         AnimatedGearState? state = null;
         GearPresence? nearby = null;
@@ -62,14 +72,17 @@ public static partial class Game
         {
             if (AnimatedGearStates.TryGetValue(fighter, out state))
             {
-                if (state.Watched == GearPresence.None || now < state.CheckAfter) return;
-                state.CheckAfter = now + 0.25;
-                nearby = AnimatedEnemiesInRange(player, at, now, state.Watched);
+                if (state.Watched == GearPresence.None) return;
+                if (ReferenceEquals(state.Area, player.Area) && double.IsFinite(now) && now < state.CheckAfter) return;
+                state.Area = player.Area;
+                state.CheckAfter = double.IsFinite(now) ? now + 0.25 : 0;
+                nearby = PresenceOfAnimatedGear(player, at, now, state.Watched, areaLocked);
                 if (state.Applied == nearby) return;
             }
             else state = AnimatedGearStates.GetOrCreateValue(fighter);
         }
 
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
         var catalog = ItemsFor(player);
         bool inheritGloves = fighter.Definition.Kind == "Clone"
             && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
@@ -85,8 +98,9 @@ public static partial class Game
             fighter.Gear = new(WornItemSum(player, items));
         else
         {
-            state.Applied = nearby ?? AnimatedEnemiesInRange(player, at, now, state.Watched);
-            state.CheckAfter = now + 0.25;
+            state.Area = player.Area;
+            state.Applied = nearby ?? PresenceOfAnimatedGear(player, at, now, state.Watched, areaLocked);
+            state.CheckAfter = double.IsFinite(now) ? now + 0.25 : 0;
             var flags = new Dictionary<string, bool>
             {
                 [StatConditions.UniqueEnemyInPresence] = (state.Applied & GearPresence.Unique) != 0,

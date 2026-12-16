@@ -1219,7 +1219,7 @@ public static partial class Game
     {
         double now = at ?? AreaTime(player);
         if (golem.Definition.Kind is "AnimatedGuardian" or "Clone" && golem.Equipment.Count != 0)
-            RefreshAnimatedGear(player, golem, golem.Monster.Walk.Position(now), now);
+            RefreshAnimatedGear(player, golem, golem.Monster.Walk.Position(now), now, areaLocked: true);
         CopySkeletonWeapon(player, golem, golem.Monster.Variety!);
         SyncInheritedMinionChargesLocked(player, golem, playerStats, now);
         golem.Auras = MinionAuraStats(player, golem);
