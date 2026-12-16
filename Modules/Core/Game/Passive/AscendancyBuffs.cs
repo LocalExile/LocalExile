@@ -767,7 +767,11 @@ public static partial class Game
             if (Dist(here, m.Walk.Position(now)) > FrigidWakeRadius) continue;
             if (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) continue;
             if (!RandomRolls.Chance(chancePct, 100, rng)) continue;
-            if (m.Ailments.Freeze(FrigidWakeFreezeSeconds, now, playerStats.GetValueOrDefault,
+            bool cursed = m.HasCurses && m.Curses.HasActive(now);
+            int AttackerStat(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat)
+                + (cursed && stat == Stat.VirtualFreezeDurationPlusPct
+                    ? playerStats.GetValueOrDefault(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) : 0));
+            if (m.Ailments.Freeze(FrigidWakeFreezeSeconds, now, AttackerStat,
                 name => m.Effects[name], area) is { } effect)
             {
                 InflictedLocked(player, m, effect);
