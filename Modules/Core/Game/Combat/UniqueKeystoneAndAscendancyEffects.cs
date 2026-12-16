@@ -9,7 +9,7 @@ public static partial class Game
         public double DivinityUntil = double.NegativeInfinity;
         public double NextSpiritChargeAt = double.NegativeInfinity;
         public double HerBlessingUntil = double.NegativeInfinity;
-        public double BlessingTakenCarry, BlessingBypassCarry;
+        public SelfFireExposure? BlessingExposure;
         public double BlessingStart;
         public double NextVaalCarnageSoulAt = double.NegativeInfinity;
         public SoulHarvest? Harvest;
@@ -266,11 +266,19 @@ public static partial class Game
         if (st.HerBlessingUntil > from)
         {
             // BuffDefinitions[512] burns for 33% of maximum Life plus ES per second.
-            double seconds = Math.Min(now, st.HerBlessingUntil) - Math.Max(from, st.BlessingStart);
-            if (seconds > 0 && stats.GetValueOrDefault(Stat.GainHerBlessingFor3SecondsOnIgnitePct) > 0)
-                TakeSelfFireDamage(player, now, stats, seconds * .33 * (player.PlayerMaxLife + (double)player.Pools.EnergyShield),
-                    ref st.BlessingTakenCarry, ref st.BlessingBypassCarry);
-            if (now >= st.HerBlessingUntil) player.Area.Buffs.Clear(player.Id, 512, player.Id);
+            double start = Math.Max(from, st.BlessingStart), end = Math.Min(now, st.HerBlessingUntil);
+            if (end > start && stats.GetValueOrDefault(Stat.GainHerBlessingFor3SecondsOnIgnitePct) > 0)
+            {
+                var exposure = st.BlessingExposure ??= new();
+                exposure.Accrue(player, start, end, .33 * (player.PlayerMaxLife + (double)player.Pools.EnergyShield));
+                TakeSelfFireDamage(player, now, stats, exposure);
+            }
+            else st.BlessingExposure?.Clear();
+            if (now >= st.HerBlessingUntil)
+            {
+                st.BlessingExposure?.Clear();
+                player.Area.Buffs.Clear(player.Id, 512, player.Id);
+            }
         }
         if (st.DivinityUntil > from && now >= st.DivinityUntil) player.Area.Buffs.Clear(player.Id, 1292, player.Id);
         if (st.Harvest is not { } harvest) return;

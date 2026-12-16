@@ -1028,21 +1028,15 @@ public static partial class Game
         if (playerHit && !spell && m.Hostile && skill?.GetValueOrDefault(Stat.GainVaalSoulOnHitCooldownMs) is int soulInterval and > 0
             && skill.GetValueOrDefault(Stat.PreventVaalSoulsOnHit) == 0)
             HarvestVaalSoulOnHitLocked(player, soulInterval, now, playerStats);
-        double factor = MonsterDamageTaken(m, spell, now, hit: true) * (critical ? criticalMultiplier / 100.0 : 1);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
         if (owned && critical && m is { Hostile: true, EntranceGrace: false, Invulnerable: false }
             && Player(Stat.GainFrenzyChargeOnCriticalStrikeAtCloseRangePct) is > 0 and var frenzyChance
             && InCloseRange(player, m, now) && RandomRolls.Chance(frenzyChance, 100, random))
             GainFromAttackAilmentLocked(player, true, ChargeType.Frenzy, Stat.GainFrenzyChargeOnCriticalStrikeAtCloseRangePct);
-        // The physical part counts after the monster's armour + physical reduction and its Maim, as the hit's damage does.
-        double physRaw = mitigated[DamageType.Physical].Min;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physRaw,
-            m.Effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
-        var taken = mitigated.Select((type, range) => range.Scale(factor
-            * (type == DamageType.Physical
-                ? Math.Max(0, 1 - physReduction / 100.0)
-                    * (1 + MaimedPhysicalTaken(m, now) / 100.0) : 1)));
+        // Use the hit's typed mitigation, including the target's armour at impact, for ailment thresholds.
+        var taken = MonsterTakenComponents(m, mitigated, spell, now);
+        if (critical) taken = taken.Scale(criticalMultiplier / 100.0);
         bool tinctureWeapon = !spell && !secondaryHit && Player(Stat.TinctureApplied) != 0;
         int frozenShock = spell && m.Ailments.Magnitude(Kind.Freeze, now) > 0
             ? ActorScale.Saturate((long)Player(Stat.SpellChanceToShockFrozenEnemiesPct) +

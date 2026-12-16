@@ -6,6 +6,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
+
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
   and area transitions.
 

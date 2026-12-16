@@ -72,77 +72,8 @@ public static partial class Game
     static double GolemElementalReductionFactor(MonsterModEffects effects) =>
         (100 - Math.Clamp(effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap)) / 100d;
 
-    static DamageModel.ResistanceValue MinionDotResistance(SpawnedMonster m, DamageType type, double now,
-        DamageModel.ResistanceValue resistance)
-    {
-        if (type == DamageType.Physical) return resistance;
-        var effects = m.Effects;
-        if (type == DamageType.Lightning && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0)
-            return resistance with { Value = 0 };
-        if (type == DamageType.Fire && MonsterOnLowLife(m))
-            resistance = resistance with { Value = ActorScale.Add(Stat.FireDamageResistancePctWhenOnLowLife,
-                resistance.Value, effects[Stat.FireDamageResistancePctWhenOnLowLife]) };
-        if (type == DamageType.Chaos && !m.Walk.Moving(now))
-            resistance = resistance with { Value = ActorScale.Saturate((long)resistance.Value + effects[Stat.ChaosDamageResistancePctWhenStationary]) };
-        int maximum = effects[type switch
-        {
-            DamageType.Fire => Stat.BaseMaximumFireDamageResistancePct,
-            DamageType.Cold => Stat.BaseMaximumColdDamageResistancePct,
-            DamageType.Lightning => Stat.BaseMaximumLightningDamageResistancePct,
-            _ => Stat.BaseMaximumChaosDamageResistancePct,
-        }];
-        return resistance with { Maximum = (int)Math.Clamp((long)resistance.Maximum + maximum, 0, 90) };
-    }
-
-    static double MinionDotIncrease(GolemState.Golem minion, DamageType type, double now)
-    {
-        var m = minion.Monster;
-        var effects = m.Effects;
-        double increase = 0;
-        if (MonsterOnFullLife(m)) increase += effects[Stat.DamageTakenPlusPctOnFullLife];
-        if (MonsterOnLowLife(m)) increase += effects[Stat.DamageTakenPlusPctOnLowLife];
-        if (minion.MaximumShield > 0 && minion.ShieldPool.Full) increase += effects[Stat.DamageTakenPlusPctWhileEsFull];
-        // MonsterDamageTaken adds the current shock. Unaffected actors still count as shocked.
-        if (effects[Stat.UnaffectedByShock] != 0
-            || effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(minion, now))
-            increase -= m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
-        if (type == DamageType.Physical)
-        {
-            increase += (long)effects[Stat.BasePhysicalDamageOverTimeTakenPlusPct] + effects[Stat.PhysicalDamageOverTimeTakenPlusPct];
-            if (m.Walk.Moving(now)) increase += effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
-        }
-        else if (type == DamageType.Chaos)
-            increase += effects[Stat.ChaosDamageTakenPlusPct];
-        else if (!m.Walk.Moving(now))
-            increase += effects[Stat.ElementalDamageTakenPlusPctWhileStationary];
-        return increase;
-    }
-
-    internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now)
-    {
-        var m = minion.Monster;
-        double factor = MonsterDotTaken(m, type, now, null, minion);
-        if (type == DamageType.Physical && m.Effects[Stat.NoPhysicalDamageReduction] == 0)
-        {
-            long reduction = (long)m.Effects.PhysicalReduction - CrushReduction(m, now)
-                + (m.Walk.Moving(now) ? m.Effects[Stat.AdditionalPhysicalDamageReductionPctWhileMoving]
-                    : m.Effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving]);
-            factor *= (100 - Math.Clamp(reduction, 0, DamageModel.DamageReductionCap)) / 100d;
-        }
-        double More(uint stat) => Math.Max(0, 1 + m.Effects[stat] / 100d);
-        if (DamageTypes.IsElemental(type))
-            factor *= GolemElementalReductionFactor(m.Effects) * More(Stat.ElementalDamageTakenPlusPctFinal);
-        uint typed = type switch
-        {
-            DamageType.Physical => Stat.PhysicalDamageTakenOverTimePlusPctFinal,
-            DamageType.Fire => Stat.FireDamageTakenOverTimePlusPctFinal,
-            DamageType.Cold => Stat.ColdDamageTakenOverTimePlusPctFinal,
-            DamageType.Lightning => Stat.LightningDamageTakenOverTimePlusPctFinal,
-            _ => Stat.ChaosDamageTakenOverTimePlusPctFinal,
-        };
-        return factor * More(Stat.DamageTakenOverTimePlusPctFinal) * More(typed)
-            * GolemSaneDamageFactor(m.Effects, type) * MinionSoulEaterDamageTaken(minion, now);
-    }
+    internal static double MinionDotTaken(GolemState.Golem minion, DamageType type, double now) =>
+        MonsterDotTaken(minion.Monster, type, now, null, minion) * MinionSoulEaterDamageTaken(minion, now);
 
     public static double MinionGroundDamageTaken(Player player, GolemState.Golem minion, DamageType type, double now)
     {

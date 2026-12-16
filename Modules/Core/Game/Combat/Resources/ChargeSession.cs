@@ -140,6 +140,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             Record(ChargeGains.ToMaximumStat(type));
             Record(Charges.MinimumConversionFlag(type));
         }
+        if (Degeneration.Active)
+            foreach (uint key in PlayerDamageTaken.OverTimeShiftStats) Record(key);
         observedOnce = true;
         foreach (var p in ChargeGains.PeriodicsFor(Owner)) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);

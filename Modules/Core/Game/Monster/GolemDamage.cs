@@ -606,15 +606,7 @@ public static partial class Game
         {
             if (effects.IsImmuneTo(type) || (elementalImmune && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)) continue;
             var resistance = MonsterHitResistance(m, type, default, now);
-            if (type == DamageType.Fire && MonsterOnLowLife(m))
-                resistance = resistance with { Value = ActorScale.Add(Stat.FireDamageResistancePctWhenOnLowLife,
-                    resistance.Value, effects[Stat.FireDamageResistancePctWhenOnLowLife]) };
-            if (type == DamageType.Chaos && !m.Walk.Moving(now))
-                resistance = resistance with { Value = ActorScale.Saturate((long)resistance.Value + effects[Stat.ChaosDamageResistancePctWhenStationary]) };
             if (!reflectedPhysical) resistance = resistance with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
-            if (type != DamageType.Physical)
-                resistance = resistance with { Maximum = Math.Clamp(resistance.Maximum
-                    + effects[Stat.Of($"base_maximum_{type.ToString().ToLowerInvariant()}_damage_resistance_%")], 0, 90) };
             if (ninety && DamageTypes.IsElemental(type)) resistance = resistance with { Value = 90, Maximum = 90 };
             bool ignoreLightningResistance = type == DamageType.Lightning
                 && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0;
@@ -1116,7 +1108,7 @@ public static partial class Game
         if (monster is not null && get(Stat.EvasionRatingIncreasedByOvercappedColdResistance) != 0)
         {
             var cold = MonsterHitResistance(monster, DamageType.Cold, default, now);
-            coldOvercap = DamageModel.Overcap(cold.Value, cold.Maximum + get(Stat.BaseMaximumColdDamageResistancePct));
+            coldOvercap = DamageModel.Overcap(cold.Value, cold.Maximum);
         }
         int lowLife = monster is not null && MonsterOnLowLife(monster) ? get(Stat.EvasionRatingPlusPctWhenOnLowLife) : 0;
         int onslaught = get(Stat.CurrentlyHasOnslaught) != 0 ? get(Stat.EvasionRatingPlusPctWhileOnslaughtIsActive) : 0;
@@ -1188,8 +1180,7 @@ public static partial class Game
         if (effects[Stat.ArmourIncreasedByOvercappedFireResistance] != 0)
         {
             var fire = MonsterHitResistance(minion.Monster, DamageType.Fire, default, now);
-            int uncapped = fire.Value + (MonsterOnLowLife(minion.Monster) ? effects[Stat.FireDamageResistancePctWhenOnLowLife] : 0);
-            fireOvercap = DamageModel.Overcap(uncapped, fire.Maximum + effects[Stat.BaseMaximumFireDamageResistancePct]);
+            fireOvercap = DamageModel.Overcap(fire.Value, fire.Maximum);
         }
         bool moving = minion.Monster.Walk.Moving(now);
         bool recentBlock = blockedRecently ?? MinionBlockRecent(minion.BlockedAt, now);
