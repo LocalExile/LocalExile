@@ -314,7 +314,24 @@ public sealed class IncomingDamagingAilments
         Func<int, double, int>? damageBleed,
         Func<uint, double, double>? sourceFactor,
         Func<uint, double, double, IEnumerable<double>>? sourceBoundaries,
-        Func<uint, double, int>? sourceIncreased = null)
+        Func<uint, double, int>? sourceIncreased = null) =>
+        Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
+            immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
+            physicalDamageTime, dotTakenFactor, damageChaos, inCausticCloud, observeBleed, physicalTakenFactor,
+            damageBleed, sourceFactor, sourceBoundaries, sourceIncreased, null, null);
+
+    public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
+        Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
+        int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
+        Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
+        DamageTakenWindow physicalDamageTime, double dotTakenFactor,
+        Func<int, double, int>? damageChaos, bool inCausticCloud,
+        Action<int, double>? observeBleed, double physicalTakenFactor,
+        Func<int, double, int>? damageBleed,
+        Func<uint, double, double>? sourceFactor,
+        Func<uint, double, double, IEnumerable<double>>? sourceBoundaries,
+        Func<uint, double, int>? sourceIncreased,
+        Func<int, bool, double>? shiftedPhysical, Func<int, bool, double>? shiftedChaos)
     {
         LastBleedTaken = 0;
         Reconcile(get);
@@ -331,7 +348,9 @@ public sealed class IncomingDamagingAilments
 
         bool chaosBleed = get(Stat.BleedingDamageOnSelfConvertedToChaos) != 0;
         int chaosTaken = IncomingResourceDefences.ChaosOverTimeIncreasedPct(get, inCausticCloud);
-        int bleedTaken = chaosBleed ? chaosTaken : get(Stat.PhysicalDamageTakenPlusPct);
+        var shiftedBleed = chaosBleed ? shiftedChaos : shiftedPhysical;
+        int bleedTaken = chaosBleed ? chaosTaken : ActorScale.Saturate((long)get(Stat.PhysicalDamageTakenPlusPct)
+            + get(Stat.BasePhysicalDamageOverTimeTakenPlusPct) + get(Stat.PhysicalDamageOverTimeTakenPlusPct));
         int movingTaken = bleedTaken + (chaosBleed ? 0 : get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving));
         long common = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct)
             + IncomingResourceDefences.IncreasedWhileLeeching(get);
@@ -364,8 +383,8 @@ public sealed class IncomingDamagingAilments
                     if (Active(bleed.From, bleed.Until, start))
                     {
                         double dps = bleed.DamagePerSecond * SourceFactor(bleed.Source, start);
-                        strongest = Math.Max(strongest, dps * Increased(bleed.Source, start, bleedTaken));
-                        strongestMoving = Math.Max(strongestMoving, dps * Increased(bleed.Source, start, movingTaken));
+                        strongest = Math.Max(strongest, dps * Increased(bleed.Source, start, bleedTaken, shiftedBleed, false));
+                        strongestMoving = Math.Max(strongestMoving, dps * Increased(bleed.Source, start, movingTaken, shiftedBleed, true));
                     }
                 if (strongest > 0 || strongestMoving > 0)
                 {
@@ -375,7 +394,7 @@ public sealed class IncomingDamagingAilments
                 }
                 foreach (var p in poisons)
                     if (Active(p.From, p.Until, start))
-                        poisonFraction += p.DamagePerSecond * SourceFactor(p.Source, start) * Increased(p.Source, start, chaosTaken) * seconds;
+                        poisonFraction += p.DamagePerSecond * SourceFactor(p.Source, start) * Increased(p.Source, start, chaosTaken, shiftedChaos, false) * seconds;
             }
         }
         else
@@ -394,12 +413,15 @@ public sealed class IncomingDamagingAilments
         int bleedRes = chaosBleed ? poisonResistance : bleedResistance;
         int bleedMax = chaosBleed ? poisonMaxResistance : bleedMaxResistance;
         double bleedMitigated = unaffectedBleed || bleedImmune ? 0
-            : DamageModel.Mitigate(bleedFraction, bleedRes, bleedMax);
+            : shiftedBleed is not null ? bleedFraction : DamageModel.Mitigate(bleedFraction, bleedRes, bleedMax);
         double poisonMitigated = unaffectedPoison || chaosImmune ? 0
-            : DamageModel.Mitigate(poisonFraction, poisonResistance, poisonMaxResistance);
-        double bleedTakenFactor = dotTakenFactor * (chaosBleed ? 1 : physicalTakenFactor);
+            : shiftedChaos is not null ? poisonFraction : DamageModel.Mitigate(poisonFraction, poisonResistance, poisonMaxResistance);
+        // Shifted portions already include each destination's resistance, increased and final modifiers.
+        double chaosFactor = shiftedChaos is not null ? 1 : Math.Max(0, 1 + get(Stat.ChaosDamageTakenOverTimePlusPctFinal) / 100d);
+        double bleedTakenFactor = dotTakenFactor * (chaosBleed ? chaosFactor : shiftedBleed is not null ? 1
+            : physicalTakenFactor * Math.Max(0, 1 + get(Stat.PhysicalDamageTakenOverTimePlusPctFinal) / 100d));
         bleedMitigated *= bleedTakenFactor;
-        poisonMitigated *= dotTakenFactor;
+        poisonMitigated *= dotTakenFactor * chaosFactor;
         bleedFraction = poisonFraction = 0;
         if (unaffectedBleed || bleedImmune)
         {
@@ -411,23 +433,23 @@ public sealed class IncomingDamagingAilments
         }
 
         int less = IncomingResourceDefences.LessTakenPct(pools, get);
-        int bleedReduction = chaosBleed ? 0 : ChargeEffects.Reduction(get).Physical;
+        int bleedReduction = chaosBleed || shiftedBleed is not null ? 0 : ChargeEffects.Reduction(get).Physical;
         int bleedRaw = IncomingResourceDefences.TakenOverTime(bleedMitigated, get, ref bleedTakenFraction, less,
-            increasedApplied: sourceIncreased is not null, typedIncreasedPct: bleedTaken,
+            increasedApplied: sourceIncreased is not null || shiftedBleed is not null, typedIncreasedPct: bleedTaken,
             reductionPct: bleedReduction,
-            finalTakenPct: get(IncomingResourceDefences.UnhingedSaneDamageFinal));
+            finalTakenPct: shiftedBleed is not null ? 0 : get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         if (movingBleed > 0 && !unaffectedBleed && !bleedImmune)
         {
-            double movingMitigated = DamageModel.Mitigate(movingBleed, bleedRes, bleedMax) * bleedTakenFactor;
+            double movingMitigated = (shiftedBleed is not null ? movingBleed : DamageModel.Mitigate(movingBleed, bleedRes, bleedMax)) * bleedTakenFactor;
             int movingRaw = IncomingResourceDefences.TakenOverTime(movingMitigated, get, ref bleedTakenFraction, less,
-                increasedApplied: sourceIncreased is not null, typedIncreasedPct: movingTaken,
+                increasedApplied: sourceIncreased is not null || shiftedBleed is not null, typedIncreasedPct: movingTaken,
                 reductionPct: bleedReduction,
-                finalTakenPct: get(IncomingResourceDefences.UnhingedSaneDamageFinal));
+                finalTakenPct: shiftedBleed is not null ? 0 : get(IncomingResourceDefences.UnhingedSaneDamageFinal));
             bleedRaw = (int)Math.Min(int.MaxValue, (long)bleedRaw + movingRaw);
         }
         int poisonRaw = IncomingResourceDefences.TakenOverTime(poisonMitigated, get, ref poisonTakenFraction, less,
-            increasedApplied: sourceIncreased is not null, typedIncreasedPct: chaosTaken,
-            finalTakenPct: get(IncomingResourceDefences.UnhingedSaneDamageFinal));
+            increasedApplied: sourceIncreased is not null || shiftedChaos is not null, typedIncreasedPct: chaosTaken,
+            finalTakenPct: shiftedChaos is not null ? 0 : get(IncomingResourceDefences.UnhingedSaneDamageFinal));
 
         Prune(until);
         last = until;
@@ -483,10 +505,11 @@ public sealed class IncomingDamagingAilments
         }
         return (int)Math.Min(int.MaxValue, life);
 
-        double Increased(uint? source, double at, int typed)
+        double Increased(uint? source, double at, int typed, Func<int, bool, double>? shifted, bool moving)
         {
+            int extra = sourceIncreased is not null && source is uint id ? sourceIncreased(id, at) : 0;
+            if (shifted is not null) return shifted(extra, moving);
             if (sourceIncreased is null) return 1;
-            int extra = source is uint id ? sourceIncreased(id, at) : 0;
             return Math.Max(0, 1 + (common + typed + extra) / 100d);
         }
 
