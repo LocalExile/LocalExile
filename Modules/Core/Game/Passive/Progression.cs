@@ -480,6 +480,12 @@ public static partial class Game
     {
         var wornEquipment = equipment is StatEquipment ? null : equipment;
         equipment = EquipmentForStats(player, equipment);
+        uint? lockedRing3 = (equipment as StatEquipment)?.LockedRing3;
+        HashSet<uint> WithLockedRing(HashSet<uint> inactive)
+        {
+            if (lockedRing3 is not uint id) return inactive;
+            return new HashSet<uint>(inactive) { id };
+        }
         // A level change can trim the list while /set_stat builds pools outside the combat lock.
         // Mastery dictionaries are replaced as a whole, so retaining their current reference is safe.
         long probe = ConnectionPerformance.ProbeStart();   // Game_TRACE=lag: [latency-lookup]
@@ -552,8 +558,8 @@ public static partial class Game
         var worn = WornWithJewels();
         var before = InactiveItems.GetValueOrDefault(CharacterName(player));
         var exemptions = GameEvents.ExemptItems(player);
-        if (exemptions.Count > 0)
-            before = new HashSet<uint>((before ?? []).Where(id => !exemptions.Contains(id)));
+        if (exemptions.Count > 0 || lockedRing3 is not null)
+            before = new HashSet<uint>((before ?? []).Where(id => id != lockedRing3 && !exemptions.Contains(id)));
         // Conditional item stats (issue #504) depend on state the connection keeps: the auras running now, the events of
         // the last four seconds, the maximum pools a resource condition compares, and current named amounts such
         // as the player's active non-Vaal minion count. Capture one snapshot for both the cache key and the resolver.
@@ -615,7 +621,7 @@ public static partial class Game
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
-            return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn);
+            return (new(cached.Sources), cached.Attributes, WithLockedRing(new(cached.Inactive)), cached.Worn);
         }
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
@@ -1851,7 +1857,7 @@ public static partial class Game
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
-        return (sources, attributes, inactive, wornItems);
+        return (sources, attributes, WithLockedRing(inactive), wornItems);
     }
 
     /// <summary>Moves a conditional passive stat onto its plain name when its condition holds, exactly as an item mod
