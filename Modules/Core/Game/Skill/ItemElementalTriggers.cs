@@ -14,7 +14,8 @@ public static partial class Game
         bool twice = false;
         critical = CanCritTarget(target, stats, now)
             && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, null), out twice,
-                gem.Stats, attack, criticalRoll, stats);
+                gem.Stats, attack, criticalRoll, stats)
+            && (confirmChance is null || EvasionEntropy.ConfirmsCritical(confirmChance.Value, player.AttackAccuracyRandom));
         var rolled = HitRollModifiers.ApplyStrikeDamage(rolls.RollBeforeDamageMultiplier(packet, random), critical, stats);
         rolled = GameEvents.WithOutgoingDamage(player, stats, target, rolled);
         (damage, _, resisted, var takenRules) = ResolveMonsterHit(target, rolled, critical, attack, now, mods,

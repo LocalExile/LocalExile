@@ -131,7 +131,7 @@ public static partial class Game
             SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0, weaponCritical: null,
                 extraBaseCrit: 0, caster: playerStats),
             SupportedCriticalMultiplier(player, gem, weapon, playerStats, AttackHand.Main),
-            weapon.LocalSources);
+            weapon, SupportedAccuracy(player, source.Id, AttackHand.Main));
 
         // Consume one Void Arrow and restart accrual timer if we were capped.
         var state = VoidArrowStates.GetOrCreateValue(player);
@@ -176,7 +176,7 @@ public static partial class Game
     }
 
     internal sealed record WeaponAreaTriggerSnapshot(IReadOnlyDictionary<uint, int> Stats, SupportedHitInputs Inputs,
-        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult, IReadOnlyDictionary<uint, int>? WeaponLocal);
+        SkillCriticalRoll CriticalRoll, int CritChance, int BaseCritMult, SkillCatalog.Unarmed Weapon, AttackAccuracyProfile Accuracy);
 
     // The hit of an attack an item triggers, from the inputs every supported attack uses: the weapon's damage before any
     // increase and the skill's own share of it and of added damage. Only a random element is rolled for each target.
@@ -216,8 +216,9 @@ public static partial class Game
 
         int radius = SkillRadius(player, baseRadius, gem.Stats, spell: false, gem.Effect, playerStats);
         var rng = AreaRng(player);
-        var resolvedWeapon = snapshot is null ? weapon ?? WeaponFor(player) : null;
-        var local = snapshot is null ? resolvedWeapon!.LocalSources : snapshot.WeaponLocal;
+        var resolvedWeapon = snapshot?.Weapon ?? weapon ?? WeaponFor(player);
+        var local = resolvedWeapon.LocalSources;
+        var accuracy = snapshot?.Accuracy ?? SupportedAccuracy(player, skillId, hand);
         var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
             elementalSkill: IsElementalSkill(player, gem.Effect), area: true).ForWeapon(local);
         var mods = HitResistMods(playerStats, gem.Stats, local);
@@ -244,6 +245,10 @@ public static partial class Game
                     || !MonsterPresent(player, id, monster))
                     continue;
 
+                var contact = AccuracyAgainst(player, id, now, accuracy);
+                int chance = AttackHitChanceAt(player, id, monster, now, contact, playerStats);
+                if (!contact.CannotBeEvaded && !monster.AttackEvasion.Hits(chance, now, player.AttackAccuracyRandom))
+                    continue;
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
                     baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
                     out bool critical, out var resisted, out int multiplier, out var takenRules, leech, canCull: true,
