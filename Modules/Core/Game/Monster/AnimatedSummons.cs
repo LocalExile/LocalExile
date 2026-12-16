@@ -74,12 +74,16 @@ public static partial class Game
         var flags = QualifiedEquipmentItemFlags(presence ?? new(), equipment, catalog);
         var profile = WeaponProfileFrom(row => fighter.Equipment.TryGetValue(row, out var item)
             ? [new InventoryItem(row, 0, 0, item)] : [], static _ => false, catalog, activeSet: true, static () => false);
-        return ItemModStats.Sum(fighter.Equipment.Values, catalog.Mods,
+        var stats = ItemModStats.Sum(fighter.Equipment.Values, catalog.Mods,
             subject: new(DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
                 OneHanded: profile.OneHand, Axe: profile.Axe, Flags: flags,
                 Value: key => counts.TryGetValue(key, out int value) ? value : null,
                 NamedConditions: NamedItemConditionSuffixes, InfluencedEquipment: fighter.Equipment.Values),
             statExists: Stats.Has);
+        if (counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
+            stats.Remove(Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems);
+        ItemStatAliases.Apply(stats);
+        return stats;
     }
 
     // WornItemSum caches by equipment identity. A conditional roll also depends on the wearer's location.
