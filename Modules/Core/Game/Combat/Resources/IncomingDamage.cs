@@ -99,7 +99,7 @@ public static partial class Game
     [ThreadStatic] static int ImmediateSelfHitDepth;
 
     static void ApplyImmediateSelfHitLocked(Player player, DamagePacket hit, double now, string deathReason,
-        bool reflectedPhysical = false)
+        bool reflectedPhysical = false, bool reflectedElemental = false)
     {
         if (player.PlayerLife == 0 || hit.MaxTotal <= 0 || ImmediateSelfHitDepth >= MaxImmediateSelfHitDepth) return;
         using var mutation = ProjectileMutation(player, advance: false);
@@ -108,7 +108,7 @@ public static partial class Game
         try
         {
             uint lifeBefore = player.PlayerLife;
-            ApplySelfHitLocked(player, hit, now, reflectedPhysical: reflectedPhysical);
+            ApplySelfHitLocked(player, hit, now, reflectedPhysical, reflectedElemental);
             if (!CurrentGameWork) return;
             var session = ProjectilesFor(player);
             if (lifeBefore > 0 && player.PlayerLife == 0)
