@@ -183,6 +183,73 @@ public static partial class Game
             : Math.Min(maximum, golem.CombatCharges?.Held(type) ?? 0);
     }
 
+    [Flags]
+    enum GearCondition { None = 0, Bleeding = 1, Poisoned = 2, Ignited = 4, Chilled = 8, Frozen = 16, Shocked = 32, Cursed = 64 }
+
+    readonly record struct GearEffect(GearCondition When, uint Source, uint Target, bool Absent = false);
+    static readonly GearEffect[] ConditionalGearEffects =
+    [
+        new(GearCondition.Bleeding, Stat.AdditionalPhysicalDamageReductionPctWhileBleeding, Stat.BaseAdditionalPhysicalDamageReductionPct),
+        new(GearCondition.Bleeding, Stat.ArmourPlusPctWhileBleeding, Stat.PhysicalDamageReductionRatingPlusPct),
+        new(GearCondition.Poisoned, Stat.AdditionalMaximumAllResistancesPctWhilePoisoned, Stat.AdditionalMaximumAllResistancesPct),
+        new(GearCondition.Ignited, Stat.DamagePlusPctWhileIgnited, Stat.DamagePlusPct),
+        new(GearCondition.Ignited, Stat.AttackSpeedPlusPctWhileIgnited, Stat.AttackSpeedPlusPct),
+        new(GearCondition.Ignited, Stat.CastSpeedPlusPctWhileIgnited, Stat.CastSpeedPlusPct),
+        new(GearCondition.Ignited, Stat.MovementVelocityPlusPctWhileIgnited, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Chilled, Stat.ElementalPenetrationPctWhileChilled, Stat.BasePenetrateElementalResistancesPct),
+        new(GearCondition.Chilled, Stat.MovementVelocityPlusPctWhileChilled, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Chilled, Stat.AttackSpeedPlusPctWhileChilled, Stat.AttackSpeedPlusPct),
+        new(GearCondition.Chilled, Stat.CastSpeedPlusPctWhileChilled, Stat.CastSpeedPlusPct),
+        new(GearCondition.Chilled | GearCondition.Frozen, Stat.PhysicalDamageReductionRatingPlusPctWhileChilledOrFrozen, Stat.PhysicalDamageReductionRatingPlusPct),
+        new(GearCondition.Ignited | GearCondition.Frozen | GearCondition.Shocked, Stat.PhysicalDamageReductionRatingPlusPctWhileNotIgnitedFrozenShocked, Stat.PhysicalDamageReductionRatingPlusPct, Absent: true),
+        new(GearCondition.Shocked, Stat.SpellDamagePlusPctWhileShocked, Stat.SpellDamagePlusPct),
+        new(GearCondition.Shocked, Stat.EnergyShieldRegenerationPctPerMinuteWhileShocked, Stat.BaseEnergyShieldRegenerationRatePerMinutePct),
+        new(GearCondition.Shocked, Stat.DamagePlusPctPerShock, Stat.DamagePlusPct),
+        new(GearCondition.Shocked, Stat.MovementVelocityPlusPctPerShock, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Frozen, Stat.PhysicalDamageReductionRatingWhileFrozen, Stat.BasePhysicalDamageReductionRating),
+        new(GearCondition.Frozen, Stat.PhysicalDamagePlusPctWhileFrozen, Stat.PhysicalDamagePlusPct),
+        new(GearCondition.Cursed, Stat.MovementVelocityPlusPctWhileCursed, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Cursed, Stat.AdditionalSpellBlockPctWhileCursed, Stat.BaseSpellBlockPct),
+    ];
+
+    // Equipment refresh replaces the dictionary. Cache its dependencies, never the wearer's current state.
+    sealed class MinionGearConditions
+    {
+        public readonly GearEffect[] Effects;
+        readonly GearCondition watch;
+
+        public MinionGearConditions(Dictionary<uint, int> gear)
+        {
+            List<GearEffect>? relevant = null;
+            foreach (var effect in ConditionalGearEffects)
+            {
+                if (gear.GetValueOrDefault(effect.Source) == 0) continue;
+                (relevant ??= []).Add(effect);
+                watch |= effect.When;
+            }
+            Effects = relevant?.ToArray() ?? [];
+        }
+
+        public GearCondition Read(SpawnedMonster m, double now)
+        {
+            bool Needs(GearCondition kind) => (watch & kind) != 0;
+            var state = GearCondition.None;
+            if (Needs(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
+            if (Needs(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
+            if (Needs(GearCondition.Ignited) && m.Ignites.IgnitedAt(now)) state |= GearCondition.Ignited;
+            if (Needs(GearCondition.Chilled) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0) state |= GearCondition.Chilled;
+            if (Needs(GearCondition.Frozen) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0) state |= GearCondition.Frozen;
+            if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
+            if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
+            return state;
+        }
+    }
+
+    static readonly RuleTable<Dictionary<uint, int>, MinionGearConditions> MinionGearDependencies = new();
+
+    static MinionGearConditions? GearConditions(GolemState.Golem fighter) =>
+        fighter.Gear.Count == 0 ? null : MinionGearDependencies.GetValue(fighter.Gear, static gear => new(gear));
+
     public static MonsterModSet GolemModifiers(Player player, GolemState.Golem golem,
         IReadOnlyDictionary<uint, int> playerStats, double at = double.NegativeInfinity,
         GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
@@ -298,6 +365,15 @@ public static partial class Game
             foreach (var (key, value) in statBuffs.Combined)
                 values[key] = ActorScale.Saturate((long)values.GetValueOrDefault(key) + value);
         foreach (var (name, value) in golem.Gear) values[name] = values.GetValueOrDefault(name) + value;
+        if (golem.Monster is { } body && GearConditions(golem) is { Effects.Length: > 0 } conditions)
+        {
+            var state = conditions.Read(body, now);
+            foreach (var effect in conditions.Effects)
+            {
+                bool present = (state & effect.When) != 0;
+                if (present != effect.Absent) AddStat(effect.Target, GolemStat(golem.Gear, effect.Source));
+            }
+        }
         MonsterModEffects.FoldArmourAndEvasion(values); // a quiver's "+X to Armour and Evasion Rating" on a clone
         if ((golem.Definition.Kind is "AnimatedGuardian" or "AnimatedWeapon" or "VaalAnimatedWeapon" || golem.SkeletonWeapon is not null)
             && !golem.Equipment.ContainsKey(PlayerInventories.Offhand1)
@@ -1649,6 +1725,8 @@ public static partial class Game
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
+        if (GearConditions(golem) is { Effects.Length: > 0 } conditions)
+            hash.Add(conditions.Read(golem.Monster, now));
         bool scalesFromEvasion = GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
             || GolemStat(golem.Gear, Stat.AttackDamagePlusPctPer450Evasion) != 0
             || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0;
