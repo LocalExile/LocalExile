@@ -78,8 +78,12 @@ public static partial class Game
         // A successful stun may not start a new flinch. Preserve the summon support's
         // callback and roll only the fighter's own equipment on the same confirmation.
         return hit with { OnStun = hit.OnStun + (() =>
+        {
+            if (WatchesItemEvent(fighter, GearCondition.StunnedEnemy))
+                MinionItemEvents.GetOrCreateValue(fighter).Record(StatConditions.StunnedEnemy, now);
             ApplyMinionItemCharges(player, fighter, new ChargeEvent.Stun(hit.Melee),
-                MinionWeaponProfile(player, fighter), now, AreaRng(player))) };
+                MinionWeaponProfile(player, fighter), now, AreaRng(player));
+        }) };
     }
 
     static void ApplyMinionOnKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim,

@@ -209,6 +209,8 @@ public static partial class Game
         if (target.Ignites.TryApply(ignite, critical, now,
             AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player)))
         {
+            if (target.Hostile && WatchesItemEvent(minion, GearCondition.IgnitedEnemy))
+                MinionItemEvents.GetOrCreateValue(minion).Record(StatConditions.IgnitedEnemy, now);
             if (controlledBlaze)
             {
                 var skills = minion.RecentSkillIgnites ??= [];

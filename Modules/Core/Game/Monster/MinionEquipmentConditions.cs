@@ -15,6 +15,8 @@ public static partial class Game
         LowLife = 33554432, FullLife = 67108864,
         Leech = LifeLeech | ShieldLeech,
         Critical8Seconds = 134217728,
+        StunnedEnemy = 1 << 28, FrozeEnemy = 1 << 29, IgnitedEnemy = 1 << 30,
+        Inflicted = StunnedEnemy | FrozeEnemy | IgnitedEnemy,
         Offence = Hit | Critical | Critical8Seconds, Kill = Killed | KilledCursed,
         Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage,
     }
@@ -22,6 +24,10 @@ public static partial class Game
     readonly record struct GearEffect(GearCondition When, uint Source, uint Target, bool Absent = false);
     static readonly GearEffect[] ConditionalGearEffects =
     [
+        new(GearCondition.StunnedEnemy, Stat.ChanceToDealDoubleDamagePctIfHaveStunnedAnEnemyRecently, Stat.ChanceToDealDoubleDamagePct),
+        new(GearCondition.StunnedEnemy, Stat.AreaOfEffectPlusPctIfHaveStunnedAnEnemyRecently, Stat.BaseSkillAreaOfEffectPlusPct),
+        new(GearCondition.FrozeEnemy, Stat.DamagePlusPctIfYouHaveFrozenEnemyRecently, Stat.DamagePlusPct),
+        new(GearCondition.IgnitedEnemy, Stat.BurningDamagePlusPctIfIgnitedAnEnemyRecently, Stat.BurnDamagePlusPct),
         new(GearCondition.LowLife, Stat.MinimumEnduranceChargesWhileOnLowLifePlus, Stat.BaseMinimumEnduranceCharges),
         new(GearCondition.LowLife, Stat.MinimumPowerChargesWhileOnLowLifePlus, Stat.BaseMinimumPowerCharges),
         new(GearCondition.FullLife, Stat.MeleeDamagePlusPctWhenOnFullLife, Stat.MeleeDamagePlusPct),
@@ -222,7 +228,7 @@ public static partial class Game
                 if (Needs(GearCondition.Shocked) && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0) state |= GearCondition.Shocked;
                 if (Needs(GearCondition.Cursed) && m.HasCurses && m.Curses.HasActive(now)) state |= GearCondition.Cursed;
             }
-            if (Needs(GearCondition.Offence | GearCondition.Kill | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain) && MinionItemEvents.TryGetValue(fighter, out var events))
+            if (Needs(GearCondition.Inflicted | GearCondition.Offence | GearCondition.Kill | GearCondition.Defence | GearCondition.PowerGain | GearCondition.FrenzyGain) && MinionItemEvents.TryGetValue(fighter, out var events))
             {
                 void Check(GearCondition kind, string key)
                 {
@@ -230,6 +236,9 @@ public static partial class Game
                 }
                 Check(GearCondition.PowerGain, StatConditions.GainedPowerCharge);
                 Check(GearCondition.FrenzyGain, StatConditions.GainedFrenzyCharge);
+                Check(GearCondition.StunnedEnemy, StatConditions.StunnedEnemy);
+                Check(GearCondition.FrozeEnemy, StatConditions.FrozeEnemy);
+                Check(GearCondition.IgnitedEnemy, StatConditions.IgnitedEnemy);
                 Check(GearCondition.Hit, StatConditions.HitEnemy);
                 Check(GearCondition.Critical, StatConditions.Crit);
                 Check(GearCondition.Critical8Seconds, StatConditions.Crit8Seconds);

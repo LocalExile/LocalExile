@@ -1919,6 +1919,9 @@ public static partial class Game
         var appliedAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
             coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
+        if (target.Hostile && appliedAilments.Count > 0 && WatchesItemEvent(g, GearCondition.FrozeEnemy)
+            && appliedAilments.Any(ailment => ailment.Kind == MonsterElementalAilments.Kind.Freeze))
+            MinionItemEvents.GetOrCreateValue(g).Record(StatConditions.FrozeEnemy, now);
         if (target.Hostile && effects[Stat.DamagePlusPctIfYouHaveShockedRecently] != 0
             && appliedAilments.Any(ailment => ailment.Kind == MonsterElementalAilments.Kind.Shock))
             g.LastShockedEnemyAt = now;
