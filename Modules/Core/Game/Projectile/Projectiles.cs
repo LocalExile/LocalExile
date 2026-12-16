@@ -1764,7 +1764,7 @@ public static partial class Game
             }
             else HitLandedLocked(Player, target, critical, shot.Spell, shot.SkillStats, who, shot.SourceSkill,
                 at: at, damage: mitigated, playerStats: player, monsterId: contact.Target.Id,
-                enemyWasFullLife: target.MaxLife > 0 && lifeBefore >= target.MaxLife);
+                enemyWasFullLife: MonsterLifeIsFull(target, lifeBefore));
             if (!immune && hit.Value.Life > 0 && shot.EssenceDrain is { } drain)
                 EssenceDrainOnHitLocked(contact.Target.Id, target, ShotEssenceDrain(shot, drain), at);
             if (!immune && hit.Value.Life > 0)

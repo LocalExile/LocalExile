@@ -247,7 +247,11 @@ static partial class KitavaActTen
                         g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - damage);
                         if (damage > 0) MinionHeldAtOneLife(p, g, now);
                         if (incoming || healed) p.Minions.OutputQueue.Add(new([], "Kitava ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life));
-                        if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
+                        if (g.Monster.Life == 0)
+                        {
+                            carry.Remove((p, g.Id));
+                            GolemDieLocked(p, g, now);
+                        }
                     }
                 }
         }

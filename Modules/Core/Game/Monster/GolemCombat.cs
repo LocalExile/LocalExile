@@ -91,13 +91,13 @@ public static partial class Game
             (Player(Stat.MinionLifeRegenerationRatePerMinutePct) + Own(Stat.MinionLifeRegenerationRatePerMinutePct)
                 + GolemStat(g.Auras, Stat.LifeRegenerationRatePerMinutePct)
                 + (inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) ?? 0)
-                + (FlaskRecovery.LowLife(m.Life, m.MaxLife)
+                + (MonsterOnLowLife(m)
                     ? inheritedShield?.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) ?? 0 : 0)
                 + (g.Definition.IsGolem ? Player(Stat.GolemLifeRegenerationPerMinutePct) : 0)) / 6000.0;
         int RecoveryStat(uint stat) => m.Effects[stat];
         if (g.Definition.Kind == "AnimatedGuardian")
             regen += (GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePct)
-                + (FlaskRecovery.LowLife(m.Life, m.MaxLife) ? GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) : 0))
+                + (MonsterOnLowLife(m) ? GolemStat(g.Gear, Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife) : 0))
                 / 6000d;
         double flatRegen = elapsed * (Player(Stat.MinionLifeRegenerationRatePerSecond)
             + RecoveryStat(Stat.BaseLifeRegenerationRatePerMinute) / 60.0
@@ -158,6 +158,7 @@ public static partial class Game
         PublishEnergyShieldLocked(player, g);
         if (!MinionPowered(player, g, now))
         {
+            ResetMinionStuck(g);
             if (g.Pending is { Started: true })
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
@@ -176,6 +177,7 @@ public static partial class Game
         double actionRate = MonsterActionFactor(m, now);
         if (actionRate == 0)
         {
+            ResetMinionStuck(g);
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
@@ -201,7 +203,11 @@ public static partial class Game
             }
             else return;
         }
-        if (now < m.BusyUntil || now < m.FlinchUntil) return;
+        if (now < m.BusyUntil || now < m.FlinchUntil)
+        {
+            ResetMinionStuck(g);
+            return;
+        }
         if (RepeatMinionActionLocked(player, g, now)) return;
         if (g.Definition.Kind == LivingLightningFamily && LivingLightningAttackBudgetSpent(g))
         {
@@ -219,6 +225,7 @@ public static partial class Game
         const int recallDistance = 150;
         if (follows && Dist(here, owner) > recallDistance)
         {
+            ResetMinionStuck(g);
             var at = NextToPlayer(player, LivingCollision.Size(m), g.Id);
             m.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walkSpeed, LivingCollision.Size(m), false);
             m.ActionGeneration++; m.LastTarget = null;
@@ -419,6 +426,7 @@ public static partial class Game
                 .Single(a => a.Effect == ElementalHitCloneShot);
             g.LastPrismaticElement = element;
         }
+        ResetMinionStuck(g);
         int generation = ++m.ActionGeneration;
         g.Pending = new(ability, target, victim, aim, now + ability.Attack.Seconds * ability.Contact, generation);
         m.BusyUntil = double.PositiveInfinity;
@@ -624,11 +632,18 @@ public static partial class Game
         return true;
     }
 
+    static void ResetMinionStuck(GolemState.Golem g)
+    {
+        if (!GolemStuck.TryGetValue(g, out var stuck)) return;
+        stuck.StuckSince = double.NaN;
+        stuck.LastCheck = double.NegativeInfinity;
+    }
+
     static void CheckMinionStuckLocked(Player player, GolemState.Golem g, (int X, int Y) here, bool shouldMove, double now)
     {
         var stuck = GolemStuck.GetOrCreateValue(g);
         const double delay = 0.75;
-        bool interrupted = now - stuck.LastCheck > delay;
+        bool interrupted = now < stuck.LastCheck || now - stuck.LastCheck > delay;
         stuck.LastCheck = now;
         var walk = g.Monster.Walk;
         if (!shouldMove || walk.MovementBlocked(now) || interrupted || Dist(here, stuck.LastProgressPos) >= 2)
@@ -664,9 +679,12 @@ public static partial class Game
         }
         else
         {
-            var stuck = GolemStuck.GetOrCreateValue(g);
-            stuck.StuckSince = double.NaN;
-            stuck.LastProgressPos = here;
+            if (GolemStuck.TryGetValue(g, out var stuck))
+            {
+                stuck.StuckSince = double.NaN;
+                stuck.LastProgressPos = here;
+                stuck.LastCheck = now;
+            }
             var wander = GolemWander.GetOrCreateValue(g);
             if (now >= wander.Next && now >= g.NextMove && now >= m.Walk.ArrivesAt)
             {
@@ -1097,7 +1115,7 @@ public static partial class Game
         double ailmentFactor = doedre * MinionTacticsDamage(player, g, id, target, now)
             * MapMinionDamageFactor(player) * deliveryMore;
         bool chilled = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
-        bool fullLife = g.Monster.Life >= g.Monster.MaxLife;
+        bool fullLife = MonsterOnFullLife(g.Monster);
         bool controlledBlaze = supported.Stats.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
             && MinionMelee(player, a);
         int recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(g, a.Effect, now) : 0;
@@ -1117,7 +1135,7 @@ public static partial class Game
             || supported.Stats.ContainsKey(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal))
             factor *= ConditionalSupportMore(supported.Stats, attack: !a.Attack.Spell,
                 chilled: chilled,
-                lowLife: FlaskRecovery.LowLife(target.Life, target.MaxLife),
+                lowLife: MonsterOnLowLife(target),
                 fullLife: fullLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
                 powerCharges: g.CombatCharges?.Held(ChargeType.Power) ?? 0,
                 enduranceCharges: g.CombatCharges?.Held(ChargeType.Endurance) ?? 0);
@@ -1263,7 +1281,7 @@ public static partial class Game
         var to = target.Walk.Position(now);
         var cull = Cull.Of(effects.Stats, a.Stats, critical, a.Attack.Spell).WithWeapon(g.Weapon?.LocalSources);
         bool conditionalWeaponCull = !a.Attack.Spell && !a.Attack.Secondary
-            && (effects[Stat.CullingStrikeOnBurningEnemies] != 0 && BurningTarget(player, target)
+            && (effects[Stat.CullingStrikeOnBurningEnemies] != 0 && BurningTarget(player, target, now)
                 || effects[Stat.CullingStrikeOnFrozenEnemies] != 0
                     && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0);
         cull = cull with
@@ -1284,7 +1302,7 @@ public static partial class Game
         var settings = physicalAttack ? WeaponImpaleRules(effects.Stats, Stats, attack: true, a.Stats, g.Weapon) : default;
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
-        bool targetWasFullLife = target.MaxLife > 0 && target.Life >= target.MaxLife;
+        bool targetWasFullLife = MonsterOnFullLife(target);
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;

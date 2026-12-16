@@ -13,23 +13,9 @@ public static class ArenaHazards
     {
         internal double Last = double.NaN;
         internal readonly double[] Carry = new double[5];
-        internal readonly Dictionary<uint, GroundCarry> MinionCarry = [];
         internal readonly Dictionary<uint, double[]> TypedMinionCarry = [];
         internal ushort Fear;
         internal int FearValue;
-    }
-    internal readonly record struct GroundCarry(double Damage, double Healing)
-    {
-        public GroundCarry Apply(SpawnedMonster monster, double total, double elemental, out int damage, out bool healed)
-        {
-            bool converts = monster.Effects[global::Stat.BaseElementalDamageHeals] != 0;
-            double health = converts ? Math.Max(0, elemental) + Healing : 0;
-            double harm = Math.Max(0, total - (converts ? elemental : 0)) + Damage;
-            long wholeHealing = (long)Math.Min(int.MaxValue, Math.Floor(health));
-            damage = (int)Math.Min(int.MaxValue, Math.Floor(harm));
-            healed = RecoverMinionElementalDamageAsLife(monster, wholeHealing);
-            return new(harm - damage, health - wholeHealing);
-        }
     }
 
     internal static int Stat(Player c, int effect, byte level, uint name)
@@ -174,6 +160,7 @@ public static class ArenaHazards
             {
                 if (g.Monster.Dead || GolemIgnoresDots(g)) continue;
                 var packet = rawAt(g.Monster.Walk.Position(now), true);
+                if (packet.IsZero) continue;
                 if (!e.TypedMinionCarry.TryGetValue(g.Id, out var carry)) e.TypedMinionCarry[g.Id] = carry = new double[5];
                 uint shieldBefore = g.ShieldPool.Current;
                 var (lifeDamage, healed, _) = ApplyMinionGroundPacket(p, g, packet, seconds, now, carry);
@@ -183,7 +170,11 @@ public static class ArenaHazards
                 if (lifeDamage > 0) MinionHeldAtOneLife(p, g, now);
                 if (minionShieldChanged || lifeDamage > 0 || healed) p.Minions.OutputQueue.Add(new([], "arena ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life,
                     DeathKind: DotDeathKind(g.Monster, g.Monster.Life)));
-                if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
+                if (g.Monster.Life == 0)
+                {
+                    e.TypedMinionCarry.Remove(g.Id);
+                    GolemDieLocked(p, g, now);
+                }
             }
             if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
                 && !comp.Monster.Invulnerable && comp.Monster.Effects[global::Stat.BaseCannotBeDamaged] == 0)

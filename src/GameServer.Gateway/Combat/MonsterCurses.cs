@@ -96,6 +96,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool HexTransferResolved { get; set; }
     public int ReceivedCurseEffect { get; private set; }
     Dictionary<(uint Caster, string Effect), Curse>? parallelHexes;
+    static readonly Dictionary<uint, int> EmptyStats = [];
     Dictionary<uint, int> stats = [];
     double allAppliedAt = double.NegativeInfinity, firstExpiry = double.PositiveInfinity;
     bool hasRegenerationReduction, hasHinderRegeneration, hasHinderChaosTaken;
@@ -200,6 +201,7 @@ public sealed class MonsterCurses(Action? changed = null)
     // reselect whole applications only when the requested instant cuts across their lifetimes.
     public IReadOnlyDictionary<uint, int> StatsAt(double now)
     {
+        if (double.IsNaN(now)) return EmptyStats;
         if (now >= allAppliedAt && now < firstExpiry) return stats;
         return Aggregate(ActiveAt(now));
     }
@@ -213,14 +215,14 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool HasMark(double now)
     {
         foreach (var mark in All.Values)
-            if (mark.Mark && mark.IsActiveAt(now)) return true;
+            if (mark.Mark && ActiveCopy(mark, now)) return true;
         return false;
     }
 
     public bool HasMark(uint caster, double now)
     {
         foreach (var mark in All.Values)
-            if (mark.Mark && mark.Caster == caster && mark.IsActiveAt(now)) return true;
+            if (mark.Mark && mark.Caster == caster && ActiveCopy(mark, now)) return true;
         return false;
     }
 

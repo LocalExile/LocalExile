@@ -352,7 +352,7 @@ public static partial class Game
         bool critical = false;
         int baseCrit = attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
             : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
-        int extraRolls = m.Life == m.MaxLife ? effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] : 0;
+        int extraRolls = MonsterOnFullLife(m) ? effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] : 0;
         if (BoneFeederHitUnlucky(source, now)) extraRolls = Math.Min(extraRolls, -1);
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random, extraRolls),
@@ -470,7 +470,7 @@ public static partial class Game
             else if (DamageTypes.IsElemental(type))
                 value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
             long flat = effects[PlayerDamageTaken.TypedFlat(type)];
-            bool physicalAttack = type == DamageType.Physical && !attack.Spell && !attack.Secondary;
+            bool physicalAttack = type == DamageType.Physical && !reflectedPhysical && !attack.Spell && !attack.Secondary;
             if (type == DamageType.Physical && actorSource && !reflectedPhysical && source.Variety is { } beast
                 && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
                 flat += effects[Stat.PhysicalDamageTakenPlusVsBeasts];
