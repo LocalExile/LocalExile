@@ -639,6 +639,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Independent temporary sources, removed by their owner without restoring stale encounter snapshots.</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<uint, int>> TemporaryStats => Volatile.Read(ref temporaryStatsSnapshot);
     readonly Dictionary<string, IReadOnlyDictionary<uint, int>> temporaryStats = new(StringComparer.Ordinal);
+    readonly Dictionary<string, long> temporaryStatVersions = new(StringComparer.Ordinal);
+    long temporaryStatsVersion;
     System.Collections.Immutable.ImmutableDictionary<string, IReadOnlyDictionary<uint, int>> temporaryStatsSnapshot =
         System.Collections.Immutable.ImmutableDictionary<string, IReadOnlyDictionary<uint, int>>.Empty.WithComparers(StringComparer.Ordinal);
     public static IReadOnlyDictionary<uint, int> SnapshotTemporaryStats(IReadOnlyDictionary<uint, int> stats) =>
@@ -663,7 +665,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         return copy.ToImmutable();
     }
 
-    public void SetTemporaryStats(string key, IReadOnlyDictionary<uint, int> stats)
+    public void SetTemporaryStats(string key, IReadOnlyDictionary<uint, int> stats) =>
+        SetTemporaryStatsVersioned(key, stats);
+
+    public long SetTemporaryStatsVersioned(string key, IReadOnlyDictionary<uint, int> stats)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
         ArgumentNullException.ThrowIfNull(stats);
@@ -671,8 +676,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         var graph = Graph;
         lock (graph)
         {
+            long version = ++temporaryStatsVersion;
+            temporaryStatVersions[key] = version;
             if (temporaryStats.TryGetValue(key, out var existing) && ReferenceEquals(existing, stats))
-                return;
+                return version;
             temporaryStats[key] = stats;
             Volatile.Write(ref temporaryStatsSnapshot, temporaryStatsSnapshot.SetItem(key, stats));
             if (temporaryLayer < 0)
@@ -681,6 +688,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
                     foreach (var source in temporaryStats.Values) AddStats(into, source);
                 });
             MarkStats(temporaryLayer);
+            return version;
         }
     }
     public bool RemoveTemporaryStats(string key)
@@ -689,6 +697,25 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         var graph = Graph;
         lock (graph)
         {
+            temporaryStatVersions.Remove(key);
+            bool removed = temporaryStats.Remove(key);
+            if (removed)
+            {
+                Volatile.Write(ref temporaryStatsSnapshot, temporaryStatsSnapshot.Remove(key));
+                MarkStats(temporaryLayer);
+            }
+            return removed;
+        }
+    }
+    public bool RemoveTemporaryStatsIfVersion(string key, long version)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        var graph = Graph;
+        lock (graph)
+        {
+            if (!temporaryStatVersions.TryGetValue(key, out var current) || current != version)
+                return false;
+            temporaryStatVersions.Remove(key);
             bool removed = temporaryStats.Remove(key);
             if (removed)
             {

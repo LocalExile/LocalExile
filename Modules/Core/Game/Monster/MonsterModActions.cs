@@ -9,6 +9,7 @@ public static partial class Game
         public required AreaTimer Timer;
         public required Action<GameArea, uint> OnLeave;
         public Buff? Visual;
+        public long StatsVersion;
 
         public bool Owns(GameArea owner, uint entity) => ReferenceEquals(area, owner) && id == entity;
 
@@ -34,7 +35,10 @@ public static partial class Game
         {
             if (expected is not null && map.GetValueOrDefault(key) != expected) return false;
             if (map.Remove(key, out var entry)) entry.Retire(monster);
-            return monster.RemoveTemporaryStats(key) || entry is not null;
+            bool removed = expected is not null
+                ? monster.RemoveTemporaryStatsIfVersion(key, expected.StatsVersion)
+                : monster.RemoveTemporaryStats(key);
+            return removed || entry is not null;
         }
     }
 
@@ -361,7 +365,7 @@ public static partial class Game
                 map[sourceKey] = entry;
                 monster.LeftArea += entry.OnLeave;
                 old?.Retire(monster);
-                monster.SetTemporaryStats(sourceKey, snapshot);
+                entry.StatsVersion = monster.SetTemporaryStatsVersioned(sourceKey, snapshot);
                 if (entry.Visual is { } visual) targetArea.Buffs.Set(monsterId, visual);
             }
             if (!rules.IsActive || !ReferenceEquals(CombatLifetime, rules))
