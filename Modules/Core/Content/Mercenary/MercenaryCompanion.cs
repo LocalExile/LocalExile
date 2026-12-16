@@ -53,6 +53,8 @@ public sealed partial class MercenaryModule
         public double OfferingUntil;
         public readonly Queue<uint> DesecratedCorpses = new();
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
+        public readonly Dictionary<bool, SpawnedMonster> Skitterbots = [];
+        public bool SkitterbotsSpawning;
         public double DrainRecoveryCarry;
         public LeechRecoveryState? SoulrendLeech;
         public readonly List<CompanionTrap> ActiveTraps = [];
@@ -182,14 +184,17 @@ public sealed partial class MercenaryModule
         public bool StrikesTogether { get; init; }
     }
     sealed record CompanionStrikePulse(string Art, int Exposure, int Recovery, double Seconds);
-    sealed class CompanionTrap(uint id, MonsterAttack payload, int effect, (int X, int Y) at,
+    sealed record CompanionTrap(uint id, MonsterAttack payload, int effect, (int X, int Y) at,
         double armedAt, double expiresAt, double triggerRadius, bool hasVisual, bool expiresToTrigger)
     {
         public readonly uint Id = id;
         public readonly MonsterAttack Payload = payload;
         public readonly int Effect = effect;
         public readonly (int X, int Y) At = at;
-        public readonly double ArmedAt = armedAt;
+        public double ArmedAt { get; init; } = armedAt;
+        public bool Mine { get; init; }
+        public bool CannotRearm { get; init; }
+        public bool SkitterTriggered { get; init; }
         public readonly double ExpiresAt = expiresAt;
         public readonly double TriggerRadius = triggerRadius;
         public readonly bool HasVisual = hasVisual;
@@ -686,6 +691,7 @@ public sealed partial class MercenaryModule
         foreach (var (id, body) in comp.WeaponFighters)
             if (RetireCompanionSentinelLocked(player, id, body)) ids.Add(id);
         comp.WeaponFighters.Clear();
+        comp.Skitterbots.Clear();
         comp.ActiveTraps.Clear();
         comp.RetiringTrapVisuals.Clear();
         foreach (var ground in comp.ActiveGrounds)
@@ -763,8 +769,9 @@ public sealed partial class MercenaryModule
 
             var suppStats = MercenaryTables.SupportStatsOf([rolled]);
 
-            if (skills.EffectId(effect) is "AspectOfTheSpiderMercenary" or "PrideMercenary")
+            if (skills.EffectId(effect) is "AspectOfTheSpiderMercenary" or "PrideMercenary" or "SummonSkitterbotsMercenary")
             {
+                if (effect == 10824) effectToSkillRow[effect] = rolled.SkillRow;
                 supportStatsByEffect[effect] = suppStats;
                 continue;
             }
@@ -2290,6 +2297,8 @@ public sealed partial class MercenaryModule
                 useOffHand: false, useOverrideBase: true);
         }
 
+        StepCompanionSkitterbots(player, comp, now);
+
         // 2. Traps (e.g. Lightning Trap, Ice Trap, Bear Trap, Blade Trap)
         for (int i = comp.ActiveTraps.Count - 1; i >= 0; i--)
         {
@@ -2358,9 +2367,22 @@ public sealed partial class MercenaryModule
                     break;
                 }
             }
-            if (trigger is null && !expired) continue;
+            var skitter = (trigger is null || trap.Mine) && !trap.SkitterTriggered
+                ? comp.Skitterbots.Values.FirstOrDefault(bot => CompanionFiringTotemAlive(player, bot)
+                    && now >= bot.SummonReadyAt && Dist(bot.Walk.Position(now), trap.At) <= 8)
+                : null;
+            if (!expired && (trigger is null && skitter is null)) continue;
+            if (skitter is not null)
+            {
+                skitter.SummonReadyAt = now + 3;
+                if (trigger is null && NearestCompanionTargetLocked(player, trap.At, player.Walk.Position(now), now,
+                    CompanionAggroRange, CompanionOwnerMaxRange) is { } sought)
+                    (triggerId, trigger, triggerAt) = (sought.Id, sought.Monster, sought.At);
+            }
 
-            comp.ActiveTraps.RemoveAt(i);
+            bool rearm = trap.Mine && skitter is not null && !trap.CannotRearm && now + .35 < trap.ExpiresAt;
+            if (rearm) comp.ActiveTraps[i] = trap with { ArmedAt = now + .35, SkitterTriggered = true };
+            else comp.ActiveTraps.RemoveAt(i);
             string? trapEffectId = SkillsFor(player).EffectId(trap.Effect);
             bool sustainedVisual = trapEffectId == "BladeTrapMercenary" || IsLightningSpireTrap(trapEffectId);
             if (trap.HasVisual)
@@ -2368,8 +2390,8 @@ public sealed partial class MercenaryModule
                 (trapDetonations ??= []).Add((trap.Id, InstanceProtocol.ActionStarted(
                     trap.Id, trap.At.X, trap.At.Y, triggerAt.X, triggerAt.Y,
                     0x4000, 0xffff, player.MonsterOrderFlags,
-                    targetObjectId: SkillCatalog.ActionTypeId(trap.Effect) == "TrapBeartrap" ? triggerId : null), !sustainedVisual));
-                if (!sustainedVisual) (removals ??= []).Add(trap.Id);
+                    targetObjectId: SkillCatalog.ActionTypeId(trap.Effect) == "TrapBeartrap" ? triggerId : null), !sustainedVisual && !rearm));
+                if (!sustainedVisual && !rearm) (removals ??= []).Add(trap.Id);
             }
 
             var payload = trap.Payload;
@@ -2412,7 +2434,7 @@ public sealed partial class MercenaryModule
                 ApplyCompanionAreaDamageLocked(player, comp, trap.Effect, payload, trap.At, Math.Max(payload.AreaRadius, radius), now,
                     useOffHand: false, useOverrideBase: true);
             }
-            else if (trigger is not null)
+            else if (trigger is not null && Dist(trap.At, triggerAt) <= trap.TriggerRadius + LivingCollision.Size(trigger))
             {
                 var off = EvaluateForEffectLocked(player, comp, trap.Effect, payload, trigger, now, useOffHand: false, useOverrideBase: true);
                 CommitCompanionSingleHitLocked(player, comp, triggerId, trigger, off, now, isProjectile: false);
@@ -4106,7 +4128,8 @@ public sealed partial class MercenaryModule
             }
         }
         var native = GolemData.TrySkill(catalog, effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : new Dictionary<uint, int>();
-        double lifetime = native.GetValueOrDefault(Stat.BaseTrapDuration) is > 0 and var ms ? ms / 1000.0 : 4.0;
+        bool mine = native.GetValueOrDefault(Stat.IsRemoteMine) != 0 || native.GetValueOrDefault(Stat.BaseSkillIsMined) != 0;
+        double lifetime = native.GetValueOrDefault(mine ? Stat.BaseMineDuration : Stat.BaseTrapDuration) is > 0 and var ms ? ms / 1000.0 : 4.0;
         bool smokeMine = catalog.EffectId(effect) == "SmokeMineMercenary";
         bool expiresToTrigger = !smokeMine && comp.Monster.Effects[Stat.TrapsCannotBeTriggeredByEnemies] != 0;
         if (smokeMine) lifetime = native.GetValueOrDefault(Stat.BaseMineDuration, 8000) / 1000d;
@@ -4121,7 +4144,7 @@ public sealed partial class MercenaryModule
         }
 
         var trapSkill = MonsterTrapSkill(player, comp.EntityId, pending.ScaledAttack, effect, comp.Mercenary.Level, native);
-        uint trapType = InstanceEntities.ObjectTypeHash(PlacedObjectPath(smokeMine, key => native.GetValueOrDefault(key)));
+        uint trapType = InstanceEntities.ObjectTypeHash(PlacedObjectPath(smokeMine || mine, key => native.GetValueOrDefault(key)));
         var rng = AreaRng(player);
         for (int i = 0; i < count; i++)
         {
@@ -4132,7 +4155,7 @@ public sealed partial class MercenaryModule
             if (trapSkill is not null)
             {
                 byte[] create = InstanceEntities.CreateObject(trapId, trapType,
-                    new TrapMineObject(land.X, land.Y, smokeMine, [trapSkill], [], Team: 0).Blob());
+                    new TrapMineObject(land.X, land.Y, smokeMine || mine, [trapSkill], [], Team: 0).Blob());
                 byte[] wake = InstanceProtocol.EnterWakeZone(trapId);
                 (spawns ??= []).Add((trapId, create, wake));
             }
@@ -5420,6 +5443,74 @@ public sealed partial class MercenaryModule
         companions.Remove(player);
         return cleanupIds;
     }
+    static void StepCompanionSkitterbots(Player player, CompanionRuntime comp, double now)
+    {
+        const int effect = 10824;
+        if (!comp.EffectToSkillRow.ContainsKey(effect)
+            || NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is not { } native) return;
+        if (!comp.SkitterbotsSpawning && comp.Skitterbots.Count < 2) QueueCompanionSkitterbots(player, comp);
+
+        comp.SupportStatsByEffect.TryGetValue(effect, out var supports);
+        int Own(uint stat) => native.GetValueOrDefault(stat) + (supports?.GetValueOrDefault(stat) ?? 0);
+        int radius = SkillArea.Radius(30, Own, spell: true);
+        foreach (var (cold, bot) in comp.Skitterbots)
+        {
+            if (!CompanionFiringTotemAlive(player, bot)) continue;
+            var here = bot.Walk.Position(now);
+            var ailment = cold ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock;
+            foreach (var (_, enemy) in player.Area.MonstersNear(here, radius))
+                if (MinionMayTarget(enemy) && Dist(here, enemy.Walk.Position(now)) <= radius)
+                    enemy.Ailments.ApplyAura(ailment, bot.ObjectId, .25, now, Own, stat => enemy.Effects[stat]);
+            var device = now >= bot.SummonReadyAt ? comp.ActiveTraps.Where(trap => !trap.SkitterTriggered
+                    && now >= trap.ArmedAt && now < trap.ExpiresAt
+                    && Dist(trap.At, comp.Monster.Walk.Position(now)) <= 100)
+                .MinBy(trap => Dist(trap.At, here)) : null;
+            var enemyAt = NearestCompanionTargetLocked(player, here, player.Walk.Position(now), now,
+                MonsterNoticeRange(bot), CompanionOwnerMaxRange)?.At;
+            var goal = device?.At ?? enemyAt ?? comp.Monster.Walk.Position(now);
+            if (Dist(here, goal) > (device is not null ? 8 : Math.Max(5, radius / 2))
+                && (bot.LastTarget is not { } last || Dist(last, goal) >= 3 || now >= bot.Walk.ArrivesAt)
+                && GolemMoveAtGate(player, bot.ObjectId, bot, goal) is { } move)
+                player.Minions.OutputQueue.Add(new(move, null, bot.ObjectId, bot, WorldId: bot.ObjectId));
+        }
+    }
+
+    static void QueueCompanionSkitterbots(Player player, CompanionRuntime comp)
+    {
+        comp.SkitterbotsSpawning = true;
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && CurrentGameWork && !comp.Closed && !comp.Monster.Dead
+            && !player.Closed && !player.LeavingArea && player.Companion?.EntityId == comp.EntityId;
+        session.EnqueueLater(async () =>
+        {
+            try
+            {
+                foreach (bool cold in new[] { true, false })
+                {
+                    if (!Current() || comp.Skitterbots.ContainsKey(cold)) continue;
+                    string path = cold ? "Metadata/Monsters/Skitterbot/SkitterbotCold" : "Metadata/Monsters/Skitterbot/SkitterbotLightning";
+                    if (Monsters.Find(path) is not { Supported: true } variety) continue;
+                    var at = comp.Monster.Walk.Position(AreaTime(player));
+                    await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
+                        nonBlocking: true, ownedCurrent: Current,
+                        extraStats: [(Stat.BaseCannotBeDamaged, 1), (Stat.HideMiniLifeBar, 1)],
+                        ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                        owned: (id, bot) =>
+                        {
+                            bot.SummonerId = comp.EntityId;
+                            bot.NoRewards = true;
+                            comp.Skitterbots[cold] = bot;
+                            comp.WeaponFighters[id] = bot;
+                        });
+                }
+            }
+            finally
+            {
+                using (ProjectileMutation(player)) comp.SkitterbotsSpawning = false;
+            }
+        });
+    }
+
     bool StepCompanionSeekingVoid(Player player, CompanionRuntime comp, CompanionSummon summon,
         SpawnedMonster orb, double now)
     {
