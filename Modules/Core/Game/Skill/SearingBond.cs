@@ -58,6 +58,7 @@ public static partial class Game
         if (perMaximum != 0)
             more *= Math.Max(0, 1 + perMaximum * (double)TotemAllowance(player, totem.EffectRow, source.Stats,
                 MergeSkillStats(owner, source.Stats)) / 100d);
+        more *= 1 + player.SupportGems.InspirationCharges * (double)source.Stats.GetValueOrDefault(InspirationElementalMore) / 100d;
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
             more *= PlayerHitDamage.SpellDamageMore(caster.GetValueOrDefault, DamageTypeHistory.Fire);
         if (area) more *= Math.Max(0, 1 + Get(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal) / 100d);
