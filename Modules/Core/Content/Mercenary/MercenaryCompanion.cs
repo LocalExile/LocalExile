@@ -420,6 +420,11 @@ public sealed partial class MercenaryModule
             OnHitEnemy = (p, target) => OnCompanionHitEnemyLocked(p, runtime, target, AreaTime(p)),
         };
 
+        runtime.HitRecovery.Bind(activeHandle, runtime.ShieldPool, () =>
+        {
+            var hands = runtime.Computed.Weapons;
+            return (hands.MainHand?.ItemClass is "Staff" or "Warstaff", hands.HasShield);
+        });
         activeHandle.Ward.SetMaximum(computed.MaxWard);
         if (resume is not null)
         {
@@ -2309,6 +2314,12 @@ public sealed partial class MercenaryModule
             healing += bonus.Life;
             shieldRegen += bonus.EnergyShield;
         }
+        double blocked = comp.HitRecovery.TakeBlockRegen(now);
+        if (PanelStats.ZealotsOath(Get))
+        {
+            if (EnergyShield.ConversionAllowed(Get)) shieldRegen += blocked;
+        }
+        else if (!PanelStats.LifeRegenerationBlocked(Get)) healing += blocked;
         comp.ShieldPool.Advance(now - elapsed, now, Get, alive: true, shieldCap);
         if (shieldRegen > 0) comp.ShieldPool.Gain(shieldRegen, shieldCap);
 

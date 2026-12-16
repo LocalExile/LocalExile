@@ -2,6 +2,9 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    sealed record CompanionDefence(CompanionHitRecovery Recovery, EnergyShield Shield, Func<(bool Staff, bool Shield)> Equipment);
+    static readonly RuleTable<ActiveCompanion, CompanionDefence> CompanionDefences = new();
+
     // Owned by one hired mercenary. Its attacks share limits and timed recovery with its spells.
     public sealed class CompanionHitRecovery
     {
@@ -11,6 +14,16 @@ public static partial class Game
         uint maxLife, maxShield;
         int claws;
         bool low;
+
+        TimedLifeRecovery? blockRegen;
+
+        public void Bind(ActiveCompanion companion, EnergyShield shield, Func<(bool Staff, bool Shield)> equipment) =>
+            CompanionDefences.AddOrUpdate(companion, new(this, shield, equipment));
+
+        internal void StartBlockRegen(double now, double amount, Func<uint, int> get) =>
+            BeginOneSecondRegeneration(blockRegen ??= new(), now, amount, get);
+
+        public double TakeBlockRegen(double now) => blockRegen?.Take(now) ?? 0;
 
         public void Killed(Player player, uint id, SpawnedMonster body, EnergyShield shield, int level,
             SpawnedMonster target, MonsterModEffects effects, IReadOnlyDictionary<uint, int>? skill, Random random, double now)
@@ -40,6 +53,7 @@ public static partial class Game
         public void Clear(double now)
         {
             leech.Clear(now);
+            blockRegen?.Clear();
             configured = null;
             killedAt = double.NegativeInfinity;
         }

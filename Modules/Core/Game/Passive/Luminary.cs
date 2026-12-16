@@ -687,12 +687,17 @@ public static partial class Game
         }
         if (blocked)
         {
+            CompanionDefences.TryGetValue(comp, out var defence);
+            var equipment = defence?.Equipment() ?? default;
+            int evasionAtImpact = Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock) > 0 ? CompanionEvasionAt(comp, now) : 0;
             if (attack.Spell) comp.SpellBlockedAt = now;
             else comp.AttackBlockedAt = now;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(key => effects[key]))
             {
                 long recover = (long)m.MaxLife * Math.Max(0, m.Effects[Stat.RecoverPctOfMaximumLifeOnBlock]) / 100
                     + Math.Max(0, linkDef.ProtectiveRecoverLifeOnBlock) + effects[Stat.RecoverXLifeOnBlock] + effects[Stat.LifeGainedOnBlock];
+                if (equipment.Staff && !spellHit)
+                    recover += (long)m.MaxLife * Math.Max(0, Get(Stat.RecoverPctLifeWhenYouBlockAttackDamageWhileWieldingAStaff)) / 100;
                 if (recover > 0)
                 {
                     m.Life = (uint)Math.Min(MonsterRecoveryCeiling(m, m.Life, m.MaxLife), m.Life + recover);
@@ -702,11 +707,34 @@ public static partial class Game
             if (comp.RecoverEnergyShieldLocked is { } recoverShield && m.Effects[Stat.CannotRecoverEnergyShield] == 0
                 && m.Effects[Stat.NoEnergyShieldRecovery] == 0)
             {
-                int fromArmour = m.Effects[Stat.EnergyShieldPctOfArmourRatingGainedOnBlock];
-                double recovery = m.Effects[Stat.EnergyShieldGainedOnBlock]
-                    + (fromArmour > 0 ? armourAtImpact * fromArmour / 100 : 0);
+                double recovery = Math.Max(0, Get(Stat.EnergyShieldGainedOnBlock))
+                    + Math.Floor(armourAtImpact * Math.Max(0, Get(Stat.EnergyShieldPctOfArmourRatingGainedOnBlock)) / 100)
+                    + (long)evasionAtImpact * Math.Max(0, Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock)) / 100;
+                long maxShield = defence?.Shield.Maximum ?? 0;
+                recovery += maxShield * Math.Max(0, Get(Stat.EnergyShieldPctGainedOnBlock)) / 100;
+                if (spellHit)
+                {
+                    recovery += Math.Max(0, Get(Stat.RecoverXEnergyShieldOnSpellBlock));
+                    if (equipment.Staff)
+                        recovery += maxShield * Math.Max(0, Get(Stat.RecoverPctEnergyShieldWhenYouBlockSpellDamageWhileWieldingAStaff)) / 100;
+                }
                 if (recovery >= 1) recoverShield(player, (uint)Math.Min(recovery, uint.MaxValue));
             }
+            if (defence is not null)
+            {
+                // Glancing Blows can lower a pool immediately after the block filled it.
+                defence.Recovery.PoolsChanged(m, defence.Shield, now);
+                if (Get(Stat.RegeneratePctArmourAsLifeOver1SecondOnBlock) is > 0 and var regen)
+                    defence.Recovery.StartBlockRegen(now, armourAtImpact * regen / 100, Get);
+                if (Get(Stat.KeystoneEternalYouth) == 0 && RandomRolls.Chance(Get(Stat.EnergyShieldRechargesOnBlockPct), 100, random))
+                    defence.Shield.StartRecharge(now, Get);
+            }
+            if (comp.Ward.Broken && RandomRolls.Chance(Get(Stat.RestoreWardOnBlockPct), 100, random))
+                comp.Ward.Restore();
+            if (equipment.Shield && Get(Stat.IntimidateEnemiesFor4SecondsOnBlockWhileHoldingAShield) > 0
+                && source is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
+                ApplyIntimidateLocked(source, now, now + HitDebuffSeconds / source.RecipientDebuffRate,
+                    Get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), Get);
             if (!attack.Spell && source is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
                 && source.Effects[Stat.BaseCannotBeDamaged] == 0 && source.Effects[Stat.ImmuneToReflectedDamage] == 0
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
