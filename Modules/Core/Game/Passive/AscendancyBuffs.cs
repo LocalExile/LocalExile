@@ -756,7 +756,8 @@ public static partial class Game
     /// to freeze each living hostile non-frozen enemy within 60 cells for 0.4s (base, modified by freeze duration).</summary>
     public static int PulseFrigidWakeLocked(Player player, double now, int chancePct, IReadOnlyDictionary<uint, int> playerStats)
     {
-        if (player.PlayerLife == 0 || chancePct <= 0 || InTown(player)) return 0;
+        if (player.PlayerLife == 0 || chancePct <= 0 || InTown(player)
+            || MonsterElementalAilments.CannotInflict("freeze", playerStats.GetValueOrDefault)) return 0;
         var here = player.Walk.Position(now);
         var rng = AreaRng(player);
         double area = AilmentArea(playerStats.GetValueOrDefault, _ => 0, spell: false);
