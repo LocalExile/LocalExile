@@ -546,17 +546,33 @@ public static partial class Game
         // Elemental Overload changes the ailment, not the hit used for critical avoidance.
         if (Source(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (!critical && Source(Stat.KeystoneAilmentCrit) != 0) return;
-        int bleedChance = Math.Max(skillAlwaysBleeds || effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,
-            attack ? effects[Stat.BleedOnHitWithAttacksPct] : 0);
-        if (attack) bleedChance += Player(Stat.ReceiveBleedingChancePctWhenHitByAttack);
-        int poisonChance = Math.Max(Math.Max(effects[Stat.GlobalPoisonOnHit] != 0 ? 100 : 0,
-            effects[Stat.BaseChanceToPoisonOnHitPct]), skillPoisonChance);
-        if (attack) poisonChance = Math.Max(poisonChance,
-            effects[Stat.BaseAttacksPoison] != 0 ? 100 : effects[Stat.ChanceToPoisonOnHitWithAttacksPct]);
-        poisonChance = ActorScale.Saturate((long)poisonChance + Player(Stat.ChanceToBePoisonedPct));
+        bool checkCurse = Source(Stat.ChanceToPoisonPctVsCursedEnemies) != 0
+            || Source(Stat.PoisonCursedEnemiesOnHit) != 0
+            || Source(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) != 0
+            || attack && (Source(Stat.AttacksCauseBleedingVsCursedEnemies) != 0
+                || Source(Stat.AttacksChanceToBleed25PctVsCursedEnemies) != 0);
+        bool cursed = checkCurse && PlayerIsCursed(player, playerStats, now, Player(Stat.CursedByVulnerability) != 0);
+        bool alwaysBleed = skillAlwaysBleeds || Source(Stat.GlobalBleedOnHit) != 0
+            || attack && cursed && Source(Stat.AttacksCauseBleedingVsCursedEnemies) != 0;
+        int bleedChance = Math.Max(alwaysBleed ? 100 : 0, attack ? Source(Stat.BleedOnHitWithAttacksPct) : 0);
+        if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + Player(Stat.ReceiveBleedingChancePctWhenHitByAttack)
+            + (critical ? Source(Stat.BleedOnCritPctWithAttacks) : 0)
+            + (cursed ? 25L * Source(Stat.AttacksChanceToBleed25PctVsCursedEnemies) : 0));
+        long chance = (long)Source(Stat.BaseChanceToPoisonOnHitPct) + skillPoisonChance
+            + (attack ? Source(Stat.ChanceToPoisonOnHitWithAttacksPct) : 0);
+        if (cursed) chance += (long)Source(Stat.ChanceToPoisonPctVsCursedEnemies)
+            + Source(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
+        bool alwaysPoison = Source(Stat.GlobalPoisonOnHit) != 0 || attack && Source(Stat.BaseAttacksPoison) != 0
+            || cursed && Source(Stat.PoisonCursedEnemiesOnHit) != 0;
+        int vsBleeding = Source(Stat.ApplyPoisonOnHitVsBleedingEnemiesPct);
+        int received = Player(Stat.ChanceToBePoisonedPct);
         bool chaosCanTrigger = hit[DamageType.Chaos].Max > 0
             && (Source(Stat.ChaosDamagePoisons) != 0 || Source(Stat.ChaosDamageChanceToPoisonPct) > 0);
-        if (bleedChance <= 0 && poisonChance <= 0 && !chaosCanTrigger) return;
+        if (bleedChance <= 0 && !alwaysPoison && chance + received <= 0 && vsBleeding <= 0 && !chaosCanTrigger) return;
+        // Both ailments see the same state immediately before contact.
+        bool bleeding = player.IncomingAilments.Bleeding(now);
+        int stacks = player.IncomingAilments.PoisonStacks(now);
+        if (bleeding) chance += vsBleeding;
         var victim = DamagingAilmentDefencesAt(player, now, Player);
         double durationMultiplier = MonsterIgnites.DurationMultiplier(Source);
         // The hit already carries the source's generic and hit-type damage.
@@ -565,8 +581,8 @@ public static partial class Game
             + (attack ? Source(Stat.AttackAilmentDamagePlusPct) : 0);
         long multiplier = (long)Source(Stat.DotMultiplierPlus) + Source(Stat.AilmentDotMultiplierPlus)
             + (attack ? Source(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
-        double DotFactor(uint typed, uint ailment, uint crit) =>
-            Math.Max(0, 1 + (multiplier + Source(typed) + Source(ailment)
+        double DotFactor(uint typed, uint ailment, uint crit, int conditional) =>
+            Math.Max(0, 1 + (multiplier + Source(typed) + Source(ailment) + conditional
                 + (critical ? 30L + Source(Stat.CriticalAilmentDotMultiplierPlus) + Source(crit) : 0)) / 100d);
         double More(uint stat) => Math.Max(0, 1 + Source(stat) / 100d);
 
@@ -577,9 +593,10 @@ public static partial class Game
         double chaos = limits.Allows(DamageType.Chaos) ? rolled[DamageType.Chaos].Min : 0;
         if (chaos > 0)
         {
-            poisonChance = ActorScale.Saturate((long)poisonChance + Source(Stat.ChaosDamageChanceToPoisonPct));
-            if (Source(Stat.ChaosDamagePoisons) != 0) poisonChance = Math.Max(100, poisonChance);
+            chance += Source(Stat.ChaosDamageChanceToPoisonPct);
+            alwaysPoison |= Source(Stat.ChaosDamagePoisons) != 0;
         }
+        int poisonChance = ActorScale.Saturate((alwaysPoison ? Math.Max(100, chance) : chance) + received);
         double poisonBase = (limits.Allows(DamageType.Physical) ? physical : 0) + chaos;
         if (!limits.OnlyChaos)
         {
@@ -598,10 +615,14 @@ public static partial class Game
             && GameServer.Core.World.RandomRolls.Chance(bleedChance, 100, player.IncomingHitRandom)
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))
         {
-            double more = Math.Max(0, 1 + (increased + Source(Stat.PhysicalDamageOverTimePlusPct) + Source(Stat.BleedingDamagePlusPct)) / 100)
-                * DotFactor(Stat.PhysicalDotMultiplierPlus, Stat.BleedingDotMultiplierPlus, Stat.CriticalBleedingDotMultiplierPlus)
+            double more = Math.Max(0, 1 + (increased + Source(Stat.PhysicalDamageOverTimePlusPct) + Source(Stat.BleedingDamagePlusPct)
+                    + (stacks > 0 ? Source(Stat.BleedingDamagePlusPctVsPoisonedEnemies) : 0)) / 100)
+                * DotFactor(Stat.PhysicalDotMultiplierPlus, Stat.BleedingDotMultiplierPlus, Stat.CriticalBleedingDotMultiplierPlus,
+                    stacks > 0 ? Source(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) : 0)
                 * More(Stat.ActiveSkillBleedingDamagePlusPctFinal)
                 * More(Stat.PunctureBleedingDamagePlusPctFinal) * More(Stat.VampiricIconBleedingDamagePlusPctFinal);
+            if (GameServer.Core.World.RandomRolls.Chance(Source(Stat.BleedingDamagePlus100PctFinalChance), 100, player.IncomingHitRandom))
+                more *= 2;
             int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
                 + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
             double speed = Math.Max(0, 1 + ((double)Source(Stat.FasterBleedPct)
@@ -615,6 +636,8 @@ public static partial class Game
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
         }
         if (poisonChance > 0 && poisonBase > 0 && !MonsterPoisons.Prohibited(Source)
+            && (stacks == 0 || Source(Stat.CannotPoisonPoisonedEnemies) == 0)
+            && !(Source(Stat.CannotPoisonEnemiesWithXPoisons) is > 0 and var cap && stacks >= cap)
             && Player(Stat.CannotBePoisoned) == 0
             && Player(Stat.ImmuneToPoison) == 0
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
@@ -622,8 +645,11 @@ public static partial class Game
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidPoisonPct) + critAvoid, 100, player.IncomingHitRandom))
         {
             double more = Math.Max(0, 1 + (increased + Source(Stat.ChaosDamageOverTimePlusPct) + Source(Stat.BasePoisonDamagePlusPct)
+                    + (bleeding ? Source(Stat.PoisonDamagePlusPctVsBleedingEnemies) : 0)
+                    + (stacks == 0 ? Source(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0)
                     + (Source(Stat.Dexterity) >= 300 ? Source(Stat.PoisonDamagePlusPctWithOver300Dexterity) : 0)) / 100)
-                * DotFactor(Stat.ChaosDotMultiplierPlus, Stat.PoisonDotMultiplierPlus, Stat.CriticalPoisonDotMultiplierPlus)
+                * DotFactor(Stat.ChaosDotMultiplierPlus, Stat.PoisonDotMultiplierPlus, Stat.CriticalPoisonDotMultiplierPlus,
+                    bleeding && Source(Stat.KeystoneAilmentCrit) == 0 ? Source(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0)
                 * More(Stat.ActiveSkillPoisonDamagePlusPctFinal)
                 * (critical ? More(Stat.PoisonFromCriticalStrikesDamagePlusPctFinal) : 1);
             int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
