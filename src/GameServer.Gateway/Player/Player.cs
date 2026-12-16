@@ -105,6 +105,7 @@ public sealed record MonsterComboControl(
 public sealed record MonsterKitSource(int Effect, MonsterAttack? Primary, DamagePacket Damage, double Swing,
     IReadOnlyDictionary<uint, int>? Native)
 {
+    public bool SeedPrimary { get; init; }
     public IReadOnlyList<MonsterKitSkill>? Extra { get; init; }
 }
 
@@ -644,6 +645,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
         ArgumentNullException.ThrowIfNull(stats);
+        if (stats is not (System.Collections.Immutable.ImmutableDictionary<uint, int> or System.Collections.Frozen.FrozenDictionary<uint, int>))
+            stats = System.Collections.Immutable.ImmutableDictionary.CreateRange(stats);
         var graph = Graph;
         lock (graph)
         {
@@ -651,7 +654,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
                 return;
             temporaryStats[key] = stats;
             Volatile.Write(ref temporaryStatsSnapshot, temporaryStatsSnapshot.SetItem(key, stats));
-            MarkStats(TemporaryLayerLocked(graph, key));
+            if (temporaryLayer < 0)
+                temporaryLayer = graph.AddLayer(into =>
+                {
+                    foreach (var source in temporaryStats.Values) AddStats(into, source);
+                });
+            MarkStats(temporaryLayer);
         }
     }
     public bool HasTemporaryStats(string key)
@@ -670,18 +678,18 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (removed)
             {
                 Volatile.Write(ref temporaryStatsSnapshot, temporaryStatsSnapshot.Remove(key));
-                MarkStats(TemporaryLayerLocked(graph, key));
+                MarkStats(temporaryLayer);
             }
             return removed;
         }
     }
 
     // Its stats (Effects) are a stat graph (StatGraph.cs): a layer per source (the mods, the encounter's stats, its buffs,
-    // the curses, each temporary source, made on its first use), and a change marks only its own. The area's Stats phase
+    // the curses, all temporary sources together), and a change marks only its own. The area's Stats phase
     // steps the graph once a frame (StatsByFrame, set by that phase), adding up again only the stats the marked layers
     // changed; until then reads see the last step. Outside an area's frames (tests, tools) a read after a change steps at once.
     const int ModsLayer = 0, EncounterLayer = 1, BuffLayer = 2, CursesLayer = 3;
-    readonly Dictionary<string, int> temporaryLayers = new(StringComparer.Ordinal);
+    int temporaryLayer = -1;
     readonly object graphInitLock = new();
     StatGraph? statGraph;
     StatGraph Graph
@@ -705,13 +713,6 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     static void AddStats(StatWriter into, IReadOnlyDictionary<uint, int> stats)
     {
         foreach (var (id, value) in stats) if (value != 0) into.Add(id, value);
-    }
-    int TemporaryLayerLocked(StatGraph graph, string key)
-    {
-        if (temporaryLayers.TryGetValue(key, out int layer)) return layer;
-        layer = graph.AddLayer(into => { if (temporaryStats.TryGetValue(key, out var t)) AddStats(into, t); });
-        temporaryLayers[key] = layer;
-        return layer;
     }
     void MarkStats(int layer) { Graph.MarkLayer(layer); StatsDirty = true; StatsMarked?.TryAdd(this, 0); }
     /// <summary>Where its world lists the monsters a change marked (MonsterTable).</summary>
@@ -761,7 +762,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             }
         }
         if (then is not null)
-            foreach (var action in then) action(before, after);
+            foreach (var action in then)
+            {
+                try { action(before, after); }
+                catch (Exception ex) { Console.Error.WriteLine($"[monster] AfterStatsRebuild failed: {ex}"); }
+            }
     }
     // The client's speed roll for this object in percent (MonsterSpeedRoll.cs); Walk's speed already includes it.
     public int SpeedRoll { get; init; }
@@ -817,6 +822,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Tracks <see cref="ActionGeneration"/> for one-shot <c>QueueMonsterAction</c> calls so interrupts reset
     /// their <see cref="BusyUntil"/> deadline just like ordinary swings.</summary>
     public int? QueuedActionGeneration;
+    public double QueuedActionUntil, BusyBeforeQueuedAction;
     // The area owns this generation even if the connection that saw the order first goes away.
     public int? SharedActionGeneration;
     public double SwingOrderedAt;

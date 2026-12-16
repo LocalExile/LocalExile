@@ -28,16 +28,10 @@ public static partial class Game
             }
             fresh = BossKits.Kit(player, variety, m.Level, source.Effect, attack,
                 m.Rarity == MonsterRarity.Unique, mods, 1.0);
-            if (source.Extra is { Count: > 0 } extra)
-            {
-                if (fresh.Count == 0 && current[0].Effect == source.Effect)
-                    fresh = [new(source.Effect, attack with { SkillId = 0x4000 }, 0)];
-                fresh = BossKits.WithExtra(fresh, MonsterKits.ApplyMods(extra, mods, m.Level, 1));
-            }
-            else if (fresh.Count == 0 && (MonsterKitHooks.HasAttackOverride(variety.Id, source.Effect) || MonsterKitHooks.HasKitCustomizers))
-            {
+            if (fresh.Count == 0 && source.SeedPrimary)
                 fresh = [new(source.Effect, attack with { SkillId = 0x4000 }, 0)];
-            }
+            if (source.Extra is { Count: > 0 } extra)
+                fresh = BossKits.WithExtra(fresh, MonsterKits.ApplyMods(extra, mods, m.Level, 1));
         }
         else
             (fresh, _, _) = MonsterKits.ForOrdinary(player, variety, m.Level, source.Effect, mods, applyAuraStats: false);
@@ -90,6 +84,7 @@ public static partial class Game
             skills = [.. updated, .. (previous ?? []).Where(old => !updated.Any(s => s.Id == old.Id))];
         }
         skills = WithTormentGrants(player, m.Mods, skills);
+        if (skills is { Count: > byte.MaxValue }) return previous;
         if (skills is not null)
             m.SkillIds = [.. skills.Select(s => (catalog.EffectsPerLevel((int)s.EffectsPerLevelRow)?.Effect ?? -1, s.Id))
                 .Where(s => s.Item1 >= 0)];

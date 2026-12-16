@@ -122,6 +122,8 @@ static partial class Game
         m.KnockbackPending = (to.X, to.Y);
         m.NativeKnockbackPending = null;
         m.LastTarget = null;
+        if (m.QueuedActionGeneration == m.ActionGeneration && !m.StageRunning && m.BusyUntil == m.QueuedActionUntil)
+            m.BusyUntil = m.BusyBeforeQueuedAction;
         m.ActionGeneration++;
         // The executor/cadence release also clears SwingGeneration; a caller without an area keeps the old direct clear.
         if (area is not null) CancelMonsterAction(area, m);

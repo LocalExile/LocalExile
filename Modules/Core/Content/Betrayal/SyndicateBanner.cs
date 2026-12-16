@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -10,16 +11,16 @@ internal sealed class SyndicateBanner
     const string Aura = "BetrayalBannerAuraMod";
     internal const int Variety = 4873;
 
-    static readonly (int Radius, Dictionary<uint, int> Stats) buff = ReadBuff();
-    static (int, Dictionary<uint, int>) ReadBuff()
+    static readonly (int Radius, FrozenDictionary<uint, int> Stats) buff = ReadBuff();
+    static (int, FrozenDictionary<uint, int>) ReadBuff()
     {
         if (ClientTables.TableOrEmpty("Mods").First("Id", Aura) is not { } mod
             || mod.IntOrNull("BuffTemplate1") is not int row
-            || ClientTables.TableOrEmpty("BuffTemplates").Row(row) is not { } template) return (0, []);
+            || ClientTables.TableOrEmpty("BuffTemplates").Row(row) is not { } template) return (0, FrozenDictionary<uint, int>.Empty);
         var stats = new Dictionary<uint, int>();
         for (int i = 1; i <= 3; i++)
             stats[(uint)mod.Int($"StatsKey{i}") + 1] = mod.Int($"Stat{i}Min");
-        return (template.Int("AuraRadius"), stats);
+        return (template.Int("AuraRadius"), stats.ToFrozenDictionary());
     }
 
     internal static StateMachineData? Initial(MonsterCatalog.Variety variety, StateMachineData? current) =>

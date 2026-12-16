@@ -1,78 +1,31 @@
-using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    static class TemporaryStatState
+    sealed class TemporaryStatEntry
     {
-        internal sealed class Entry
-        {
-            internal int Generation;
-            internal AreaTimer? Timer;
-            internal ushort? VisualBuffRow;
-        }
-
-        internal static readonly ConditionalWeakTable<SpawnedMonster, ConcurrentDictionary<string, Entry>> Entries = [];
+        internal static readonly ConditionalWeakTable<SpawnedMonster, Dictionary<string, TemporaryStatEntry>> Entries = new();
+        public required AreaTimer Timer;
+        public Buff? Visual;
     }
 
-    static int NextTemporaryStatGeneration(SpawnedMonster monster, string sourceKey, ushort? nextVisualBuffRow, out ushort? previousVisualBuffRow)
+    static bool RemoveTemporaryEntry(GameArea? area, uint id, SpawnedMonster monster, string key, TemporaryStatEntry? expected)
     {
-        var map = TemporaryStatState.Entries.GetOrCreateValue(monster);
-        var entry = map.GetOrAdd(sourceKey, static _ => new TemporaryStatState.Entry());
-        AreaTimer? oldTimer;
-        int gen;
-        lock (entry)
+        if (!TemporaryStatEntry.Entries.TryGetValue(monster, out var map))
+            return expected is null && monster.RemoveTemporaryStats(key);
+        lock (map)
         {
-            gen = ++entry.Generation;
-            oldTimer = entry.Timer;
-            entry.Timer = null;
-            previousVisualBuffRow = entry.VisualBuffRow;
-            entry.VisualBuffRow = nextVisualBuffRow;
-        }
-        oldTimer?.Cancel();
-        return gen;
-    }
-
-    static void AttachTemporaryStatTimer(SpawnedMonster monster, string sourceKey, int generation, AreaTimer timer)
-    {
-        if (!TemporaryStatState.Entries.TryGetValue(monster, out var map) || !map.TryGetValue(sourceKey, out var entry))
-        {
-            timer.Cancel();
-            return;
-        }
-        bool attached = false;
-        lock (entry)
-        {
-            if (entry.Generation == generation)
+            if (expected is not null && map.GetValueOrDefault(key) != expected) return false;
+            if (map.Remove(key, out var entry))
             {
-                entry.Timer = timer;
-                attached = true;
+                entry.Timer.Cancel();
+                if (area is not null && entry.Visual is { } visual)
+                    area.Buffs.Clear(id, visual.Row, id, tag: visual.Tag);
             }
+            return monster.RemoveTemporaryStats(key) || entry is not null;
         }
-        if (!attached) timer.Cancel();
-    }
-
-    static bool TryRemoveTemporaryStatIfGeneration(SpawnedMonster monster, string sourceKey, int generation)
-    {
-        if (!TemporaryStatState.Entries.TryGetValue(monster, out var map) || !map.TryGetValue(sourceKey, out var entry))
-            return false;
-        lock (entry)
-        {
-            if (entry.Generation != generation)
-                return false;
-            entry.Generation++;
-            entry.Timer = null;
-            entry.VisualBuffRow = null;
-            return monster.RemoveTemporaryStats(sourceKey);
-        }
-    }
-
-    static bool IsCurrentTemporaryStatGeneration(SpawnedMonster monster, string sourceKey, int generation)
-    {
-        if (!TemporaryStatState.Entries.TryGetValue(monster, out var map) || !map.TryGetValue(sourceKey, out var entry))
-            return false;
-        lock (entry) return entry.Generation == generation;
     }
 
     static Player? ResolveMonsterViewer(GameArea area, Player player, uint monsterId, SpawnedMonster monster)
@@ -237,7 +190,9 @@ public static partial class Game
             var aim = target ?? here;
             ushort seq = monster.NextSequence();
             ushort flags = (ushort)(viewer.MonsterOrderFlags | 0x0001);
-            monster.BusyUntil = Math.Max(monster.BusyUntil, sendNow + scaledDuration + viewer.LockstepActionTail);
+            monster.BusyBeforeQueuedAction = monster.BusyUntil;
+            monster.QueuedActionUntil = sendNow + scaledDuration + viewer.LockstepActionTail;
+            monster.BusyUntil = Math.Max(monster.BusyUntil, monster.QueuedActionUntil);
             byte[] action = InstanceProtocol.ActionStartedNow(monsterId, here.X, here.Y, aim.X, aim.Y, skillId, seq, flags,
                 targetObjectId: targetObjectId);
             return wasMoving
@@ -294,8 +249,8 @@ public static partial class Game
     /// <summary>Applies (or updates) a keyed temporary stat modifier set on a live monster, rebuilds its cached stats,
     /// syncs walk/slow presentation, and optionally publishes a client-visible buff row (such as an enrage aura). When
     /// <paramref name="buffDurationSeconds"/> is specified, both the visual buff and the temporary stat entry expire
-    /// together on the monster's <see cref="GameArea"/> frame clock unless refreshed or cleared earlier. Returns
-    /// <c>false</c> if the monster is no longer present or is dead.</summary>
+    /// together on the monster's <see cref="GameArea"/> frame clock unless refreshed or cleared earlier.
+    /// Off the driven area thread, true means queued. The area checks identity and lifetime before applying.</summary>
     public static bool SetMonsterTemporaryStats(
         Player player,
         uint monsterId,
@@ -322,74 +277,91 @@ public static partial class Game
 
         var initialFrames = player.Frames;
         var rules = CombatLifetime;
-        IReadOnlyDictionary<uint, int> snapshot = stats is System.Collections.Immutable.IImmutableDictionary<uint, int>
-            or System.Collections.Frozen.FrozenDictionary<uint, int>
-            ? stats
-            : new Dictionary<uint, int>(stats);
+        var snapshot = stats is ImmutableDictionary<uint, int> or System.Collections.Frozen.FrozenDictionary<uint, int>
+            ? stats : stats.ToImmutableDictionary();
 
-        void Apply(GameArea targetArea)
+        bool Apply(GameArea targetArea)
         {
             if (!CurrentGameWork || rules is not { IsActive: true } || !ReferenceEquals(CombatLifetime, rules)
                 || !ReferenceEquals(targetArea.Monsters.GetValueOrDefault(monsterId), monster)
                 || monster.Dead || monster.Life == 0)
-                return;
-            int generation = NextTemporaryStatGeneration(monster, sourceKey, visualBuffRow, out ushort? prevVisualBuffRow);
-            int beforeMovementPct = monster.Effects.MovementPct;
-            monster.SetTemporaryStats(sourceKey, snapshot);
-            monster.RebuildStats();
-            SyncMonsterStatEffectsChange(targetArea, initialFrames, monsterId, monster, beforeMovementPct, monster.Effects);
-            if (!IsCurrentTemporaryStatGeneration(monster, sourceKey, generation)) return;
-            if (prevVisualBuffRow is ushort prevRow and > 0 && prevRow != visualBuffRow
-                && targetArea.Buffs.Has(monsterId, prevRow, monsterId))
-                targetArea.Buffs.Clear(monsterId, prevRow, monsterId);
-            if (visualBuffRow is ushort row and > 0)
-                targetArea.Buffs.Set(monsterId, global::BuffRows.Spec(row, monsterId, snapshot, buffDurationSeconds));
+                return false;
 
-            // Indefinite modifiers also need a cancellation callback on module unload.
-            void Expire(bool onAreaThread)
+            int beforeMovementPct = monster.Effects.MovementPct;
+            var map = TemporaryStatEntry.Entries.GetOrCreateValue(monster);
+            long delay = buffDurationSeconds is double duration ? Math.Max(1L, AreaDelayFrames(duration)) : long.MaxValue;
+            TemporaryStatEntry entry = null!;
+            entry = new()
             {
-                if (!IsCurrentTemporaryStatGeneration(monster, sourceKey, generation))
-                    return;
-                if (onAreaThread || !targetArea.Driven || targetArea.Owned)
+                Timer = new AreaTimer
                 {
-                    ClearMonsterTemporaryStatsOnArea(targetArea, null, monsterId, monster, sourceKey, visualBuffRow,
-                        requiredGeneration: generation);
-                    return;
-                }
-                if (CurrentGameWork && rules is { IsActive: true } && ReferenceEquals(CombatLifetime, rules))
-                {
-                    targetArea.Defer(a => ClearMonsterTemporaryStatsOnArea(a, null, monsterId, monster, sourceKey,
-                        visualBuffRow, requiredGeneration: generation));
-                    return;
-                }
-                if (TryRemoveTemporaryStatIfGeneration(monster, sourceKey, generation)
-                    && visualBuffRow is ushort unloadRow and > 0)
-                    targetArea.Buffs.Clear(monsterId, unloadRow, monsterId);
+                    EndFrame = targetArea.Frame > long.MaxValue - delay ? long.MaxValue : targetArea.Frame + delay,
+                    Owner = targetArea.Entities.Exists(new(monsterId)) ? new EntityId(monsterId) : null,
+                    OnEnd = _ => Expire(),
+                    OnCancel = Expire,
+                    Source = rules,
+                },
+            };
+
+            void Expire()
+            {
+                lock (map)
+                    if (map.GetValueOrDefault(sourceKey) != entry) return;
+                if (!targetArea.Driven || targetArea.Owned)
+                    ClearMonsterTemporaryStatsOnArea(targetArea, initialFrames, monsterId, monster, sourceKey, entry);
+                else if (CurrentGameWork && rules.IsActive && ReferenceEquals(CombatLifetime, rules))
+                    targetArea.Defer(a => ClearMonsterTemporaryStatsOnArea(a, initialFrames, monsterId, monster, sourceKey, entry));
+                else
+                    RemoveTemporaryEntry(targetArea, monsterId, monster, sourceKey, entry);
             }
 
-            long delayFrames = buffDurationSeconds is double duration ? Math.Max(1L, AreaDelayFrames(duration)) : long.MaxValue;
-            long endFrame = targetArea.Frame > long.MaxValue - delayFrames ? long.MaxValue : targetArea.Frame + delayFrames;
-            var timer = targetArea.Timers.Add(new AreaTimer
+            lock (map)
             {
-                EndFrame = endFrame,
-                Owner = targetArea.Entities.Exists(new(monsterId)) ? new EntityId(monsterId) : null,
-                OnEnd = _ => Expire(onAreaThread: true),
-                OnCancel = () => Expire(onAreaThread: false),
-                Source = rules,
-            }, targetArea.Frame);
-            AttachTemporaryStatTimer(monster, sourceKey, generation, timer);
-            if (!rules.IsActive || !ReferenceEquals(CombatLifetime, rules)) timer.Cancel();
-            else monster.PresentationChanged?.Invoke();
+                var old = map.GetValueOrDefault(sourceKey);
+                if (visualBuffRow is ushort row and > 0)
+                {
+                    ushort tag = 0;
+                    if (old?.Visual is { } prior && prior.Row == row) tag = prior.Tag;
+                    else
+                    {
+                        // A countdown can disappear before its owner's expiry callback runs.
+                        while (targetArea.Buffs.Has(monsterId, row, monsterId, tag: tag)
+                            || map.Values.Any(e => e.Visual is { } v && v.Row == row && v.Tag == tag))
+                        {
+                            if (tag == ushort.MaxValue) return false;
+                            tag++;
+                        }
+                    }
+                    entry.Visual = global::BuffRows.Spec(row, monsterId, snapshot, buffDurationSeconds, tag);
+                }
+                // The entry itself is the generation, even after a key has been removed and reused.
+                targetArea.Timers.Add(entry.Timer, targetArea.Frame);
+                map[sourceKey] = entry;
+                old?.Timer.Cancel();
+                if (old?.Visual is { } previous)
+                    targetArea.Buffs.Clear(monsterId, previous.Row, monsterId, tag: previous.Tag);
+                monster.SetTemporaryStats(sourceKey, snapshot);
+                if (entry.Visual is { } visual) targetArea.Buffs.Set(monsterId, visual);
+            }
+            if (!rules.IsActive || !ReferenceEquals(CombatLifetime, rules))
+            {
+                entry.Timer.Cancel();
+                return false;
+            }
+            monster.RebuildStats();
+            SyncMonsterStatEffectsChange(targetArea, initialFrames, monsterId, monster, beforeMovementPct, monster.Effects);
+            monster.PresentationChanged?.Invoke();
+            return true;
         }
 
-        if (area.Driven && !area.Owned) area.Defer(Apply);
-        else Apply(area);
+        if (!area.Driven || area.Owned) return Apply(area);
+        area.Defer(a => Apply(a));
         return true;
     }
 
-    /// <summary>Removes a keyed temporary stat modifier set from a monster, rebuilds its cached stats and walk/slow
-    /// presentation when changed, and clears the paired client-visible buff row. Returns <c>true</c> if stats
-    /// or a visual buff were cleared.</summary>
+    /// <summary>Removes the keyed modifier and only its own visual, regardless of the supplied row.
+    /// Off the driven area thread, true means queued pending identity and lifetime checks.
+    /// Otherwise returns true if the source was removed.</summary>
     public static bool ClearMonsterTemporaryStats(
         Player player,
         uint monsterId,
@@ -403,63 +375,33 @@ public static partial class Game
 
         if (monster.ActiveArea is not { } area)
         {
-            NextTemporaryStatGeneration(monster, sourceKey, null, out _);
-            bool detachedRemoved = monster.RemoveTemporaryStats(sourceKey);
-            if (detachedRemoved) monster.RebuildStats();
-            return detachedRemoved;
+            bool removed = RemoveTemporaryEntry(null, monsterId, monster, sourceKey, null);
+            if (removed) monster.RebuildStats();
+            return removed;
         }
 
-        var initialFrames = ReferenceEquals(player.Area, area) ? player.Frames : null;
-        if (area.Driven && !area.Owned)
+        var frames = ReferenceEquals(player.Area, area) ? player.Frames : null;
+        if (!area.Driven || area.Owned)
+            return ClearMonsterTemporaryStatsOnArea(area, frames, monsterId, monster, sourceKey);
+        var rules = CombatLifetime;
+        area.Defer(a =>
         {
-            var rules = CombatLifetime;
-            bool willClear = monster.HasTemporaryStats(sourceKey)
-                || (visualBuffRow is ushort row and > 0 && area.Buffs.Has(monsterId, row, monsterId));
-            area.Defer(a =>
-            {
-                if (!CurrentGameWork || rules is not { IsActive: true } || !ReferenceEquals(CombatLifetime, rules))
-                    return;
-                ClearMonsterTemporaryStatsOnArea(a, initialFrames, monsterId, monster, sourceKey, visualBuffRow);
-            });
-            return willClear;
-        }
-
-        return ClearMonsterTemporaryStatsOnArea(area, initialFrames, monsterId, monster, sourceKey, visualBuffRow);
+            if (CurrentGameWork && rules is { IsActive: true } && ReferenceEquals(CombatLifetime, rules))
+                ClearMonsterTemporaryStatsOnArea(a, frames, monsterId, monster, sourceKey);
+        });
+        return true;
     }
 
-    static bool ClearMonsterTemporaryStatsOnArea(
-        GameArea targetArea,
-        AreaFrames? frames,
-        uint monsterId,
-        SpawnedMonster monster,
-        string sourceKey,
-        ushort? visualBuffRow,
-        int? requiredGeneration = null)
+    static bool ClearMonsterTemporaryStatsOnArea(GameArea area, AreaFrames? frames, uint id,
+        SpawnedMonster monster, string key, TemporaryStatEntry? expected = null)
     {
-        if (requiredGeneration is int req && !IsCurrentTemporaryStatGeneration(monster, sourceKey, req))
-            return false;
-        if (!ReferenceEquals(targetArea.Monsters.GetValueOrDefault(monsterId), monster))
-            return false;
-        if (requiredGeneration is null)
-        {
-            NextTemporaryStatGeneration(monster, sourceKey, null, out var previousRow);
-            if (previousRow is > 0) visualBuffRow = previousRow;
-        }
+        if (!ReferenceEquals(area.Monsters.GetValueOrDefault(id), monster)) return false;
         int beforeMovementPct = monster.Effects.MovementPct;
-        bool removed = monster.RemoveTemporaryStats(sourceKey);
-        bool hadBuff = false;
-        if (visualBuffRow is ushort row and > 0 && targetArea.Buffs.Has(monsterId, row, monsterId))
-        {
-            targetArea.Buffs.Clear(monsterId, row, monsterId);
-            hadBuff = true;
-        }
-        if (removed)
-        {
-            monster.RebuildStats();
-            SyncMonsterStatEffectsChange(targetArea, frames, monsterId, monster, beforeMovementPct, monster.Effects);
-            monster.PresentationChanged?.Invoke();
-        }
-        return removed || hadBuff;
+        if (!RemoveTemporaryEntry(area, id, monster, key, expected)) return false;
+        monster.RebuildStats();
+        SyncMonsterStatEffectsChange(area, frames, id, monster, beforeMovementPct, monster.Effects);
+        monster.PresentationChanged?.Invoke();
+        return true;
     }
 
     static double? ResolveKitDuration(SpawnedMonster monster, int effect)

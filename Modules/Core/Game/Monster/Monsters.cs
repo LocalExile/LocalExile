@@ -1166,7 +1166,9 @@ public static partial class Game
         // An extra-only kit (the essence spells on a monster with no kit of its own) starts with the monster's own attack:
         // BossKits.Choose replaces the attack with a kit entry on every pass, so without that entry the essence rare lost
         // its melee and only ever cast the kit's cooldown spells — or, given an instant summon, swung that at nothing.
-        if (kit.Count == 0 && !scripted && extraKit is { Count: > 0 } && skill is not null)
+        var primaryTemplate = attack;
+        bool seedPrimary = kit.Count == 0 && !scripted && skill is not null;
+        if (seedPrimary && extraKit is { Count: > 0 })
             kit = [new MonsterKitSkill(effect, attack with { SkillId = (ushort)0x4000 }, 0)];
         // A caller's extra specials (a summon's own usable kit, BossKits.SummonKit) append to the built kit.
         bool refreshKit = !friendly && !scripted && !ownKit && scriptedSkills is null && ownedSkills is null
@@ -1299,6 +1301,7 @@ public static partial class Game
         if (shape is not null) monster = shape(monster);
         // A restored Reef or non-campaign Brine King snapshot can still carry the original dormant state.
         monster = BrineKing.EnsureTargetable(player.Layout.Id, variety, monster);
+        if (monster.Skills is { Count: > byte.MaxValue }) return 0;
         // A monster type needs a level: 0x20 registers "<Id>@<level>" (once per connection), the 0x2bb type is its hash.
         if (QuestKillCommitOutput is { } output)
             output.Add(new([], "quest phase monster type", Kind: PlayerMinions.OutputKind.MonsterType,
@@ -1390,7 +1393,7 @@ public static partial class Game
                 // Ordinary kit templates can be shared. Only a private copy may receive a spirit's modifiers.
                 Kit = refreshKit ? kit.ToArray() : kit,
                 KitSource = !refreshKit ? null : fromOrdinaryKit ? new(effect, null, DamagePacket.Empty, 0, null)
-                    : new(effect, attack, baseDamage, swing, nativeStats) { Extra = extraKit },
+                    : new(effect, primaryTemplate, baseDamage, swing, nativeStats) { Extra = extraKit, SeedPrimary = seedPrimary },
                 // A continuation-only entry (played by a script, never chosen) is saved complemented (~effect): see OwnedKit.
                 OwnedSkillEffects = ownKit ? kit.Select(k => k.ContinuationOnly ? ~k.Effect : k.Effect).ToArray() : null,
                 SkillIds = skillIds, Hostile = !friendly, Level = level, Rarity = rarity, Movement = movement,

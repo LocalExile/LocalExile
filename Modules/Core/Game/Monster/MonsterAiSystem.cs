@@ -307,14 +307,14 @@ public static partial class Game
                 after.MovementPct != monster.Mods.Effects.MovementPct,
                 tarSlow: Math.Max(BlockTarSlowPct(area, monster, now), groundTar) + groundOil);
         }
-        if (ResolveAreaView(area, frames) is { } swingView && monster.Attack is not null)
+        if (monster.Attack is not null && ResolveAreaView(area, frames) is { } swingView)
             SendAttackerSlows(swingView, monsterId);
     }
 
     static Player? ResolveAreaView(GameArea area, AreaFrames? frames)
     {
-        if (frames is not null && (frames.Area is null || ReferenceEquals(frames.Area, area)) && frames.View is { } view)
-            return view;
+        if (frames is not null)
+            return ReferenceEquals(frames.Area, area) ? frames.View : null;
         foreach (var (liveArea, liveView) in AreaFrames.LiveAreas())
             if (ReferenceEquals(liveArea, area))
                 return liveView;

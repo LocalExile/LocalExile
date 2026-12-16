@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using GameServer.Core.Protocol.Instance;
 using static GameServer.Modules.Betrayal.BetrayalTables;
 
@@ -86,8 +87,8 @@ public sealed partial class BetrayalEncounter
 
     // TableMonsterSpawners Script1 grants the damage-taken lerp (-90 to 0)
     // for 1.5 s at an assassination portal and 3 s on the other two jobs.
-    static readonly Dictionary<uint, int>[] Protection = Enumerable.Range(0, 91)
-        .Select(i => new Dictionary<uint, int> { [Stat.MonsterDamageTakenPlusPctFinalFromLerp] = i - 90 }).ToArray();
+    static readonly FrozenDictionary<uint, int>[] Protection = Enumerable.Range(0, 91)
+        .Select(i => new Dictionary<uint, int> { [Stat.MonsterDamageTakenPlusPctFinalFromLerp] = i - 90 }.ToFrozenDictionary()).ToArray();
 
     static void Protect(SpawnedMonster monster, double elapsed, bool assassin)
     {

@@ -448,7 +448,7 @@ public static class MonsterKitHooks
     {
         ArgumentNullException.ThrowIfNull(kit);
         if (kit.Count == 0) return Array.Empty<MonsterKitSkill>();
-        const int maxSlots = ushort.MaxValue - 0x4000 + 1;
+        const int maxSlots = byte.MaxValue;
         if (kit.Count > maxSlots)
             throw new ArgumentException($"Monster kit exceeds maximum of {maxSlots} actor skill slots.", nameof(kit));
 
@@ -478,6 +478,8 @@ public static class MonsterKitHooks
     static void ValidateSkillStats(MonsterAttack attack, double cooldownSeconds, int? slot)
     {
         string prefix = slot is int s ? $"Kit entry at slot {s}" : "AttackOverride";
+        if (attack.Damage is null)
+            throw new ArgumentException($"{prefix} Attack.Damage is required.", nameof(attack));
         if (!double.IsFinite(attack.Seconds) || attack.Seconds < 0.001 || attack.Seconds > 3600)
             throw new ArgumentOutOfRangeException(nameof(attack), $"{prefix} Attack.Seconds must be finite and in [0.001, 3600].");
         if (!double.IsFinite(attack.Range) || attack.Range < 0 || attack.Range > 10000)

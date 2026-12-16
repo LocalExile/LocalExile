@@ -222,6 +222,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
+- Mods can customize monster kits, queue actions, stagger monsters and apply timed stats (checked offline).
+
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
