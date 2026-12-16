@@ -1888,8 +1888,18 @@ public static partial class Game
     {
         if (!ability.Attack.Spell && mods.Effects[Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance] != 0)
             return (int)Math.Clamp((long)ability.Crit + additionalBaseChance, 0, 10_000);
-        long increased = (long)mods.Effects[Stat.CriticalStrikeChancePlusPct] + additionalIncrease
-            + (ability.Attack.Spell ? mods.Effects[Stat.SpellCriticalStrikeChancePlusPct] : 0);
+        long increased = additionalIncrease;
+        var hand = MinionHitProfiles.TryGetValue(ability, out var hit) ? hit.Hand : default;
+        if (!ability.Attack.Spell && !ability.Attack.Secondary)
+            increased += AttackBaseCriticalStrike.IncreasedSum(hand, key => mods.Effects[key]);
+        else
+        {
+            increased += mods.Effects[Stat.CriticalStrikeChancePlusPct];
+            if (ability.Attack.Spell && !ability.Attack.Secondary) increased += mods.Effects[Stat.SpellCriticalStrikeChancePlusPct];
+            if (hand.Shield) increased += mods.Effects[Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct];
+            if (hand.Staff) increased += mods.Effects[Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff];
+            if (hand.Bow) increased += mods.Effects[Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow];
+        }
         double baseChance = ability.Crit + (double)mods.Effects[WakenedFuryChance] + mods.Effects[Stat.AdditionalBaseCriticalStrikeChance] + additionalBaseChance;
         double chance = baseChance * Math.Max(0, 100L + increased) / 100.0;
         chance = chance * Math.Max(0L, 100L + mods.Effects[CriticalChanceFinal.ControlledDestruction]) / 100.0;
