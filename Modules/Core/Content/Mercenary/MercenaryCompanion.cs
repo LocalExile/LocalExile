@@ -2982,6 +2982,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 11074)
+        {
+            ReleaseCompanionHolyHammersLocked(player, comp, pending, now);
+            return false;
+        }
+
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
@@ -4710,6 +4716,46 @@ public sealed partial class MercenaryModule
         if (!interrupted)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(comp.EntityId), "Mercenary Cyclone ends",
                 comp.EntityId, actor, WorldId: comp.EntityId));
+    }
+
+    static void ReleaseCompanionHolyHammersLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        int cascades = Math.Max(0, stats.GetValueOrDefault(Stat.HolyHammersMaximumNumberOfHammerslamCascades));
+        double initial = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.HolyHammersDamagePlusPctFinalForInitialHammerInCascade) / 100d);
+        double radius = pending.ScaledAttack.AreaRadius > 0 ? pending.ScaledAttack.AreaRadius : 18;
+        var from = actor.Walk.Position(now);
+        var direction = GroundSlamWave.Direction(from, pending.Aim);
+        if (direction == default) return;
+        var session = ProjectilesFor(player);
+        (int X, int Y) Offset((int X, int Y) at, double distance) =>
+            (at.X + (int)Math.Floor(direction.X * distance), at.Y + (int)Math.Floor(direction.Y * distance));
+        var centre = from;
+        var intended = Offset(from, Math.Max(0, radius - LivingCollision.Size(actor) - 2));
+        foreach (var cell in ClientPathfinder.Line(from, intended))
+        {
+            if (player.Barrier.Contains(cell) || !player.Layout.WalkableFor(cell.X, cell.Y, 0)) break;
+            centre = cell;
+        }
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        void Slam((int X, int Y) at, int left, double multiplier)
+        {
+            double when = ProjectileWorldTime(player);
+            bool hit = ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, at, radius,
+                when, pending.UseOffHand, damageScale: multiplier, sequence: pending.Sequence,
+                lineOfSight: true);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+            if (!hit || left == 0) return;
+            var next = Offset(at, radius * 1.4);
+            if (!player.Layout.WalkableFor(next.X, next.Y, 0) || player.Barrier.Contains(next)
+                || !MeleeArcSight(player, at, next)) return;
+            session.ScheduleContact(ProjectileRuntime.Time(when + HolySweepHammers.FallSeconds), Current,
+                () => Slam(next, left - 1, 1));
+        }
+        Slam(centre, cascades, initial);
     }
 
     static void ReleaseCompanionVaalDoubleStrikeLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
