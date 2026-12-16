@@ -685,7 +685,17 @@ public sealed class PlayerElementalAilments
     public static double SelfDurationFactor(bool ignite, int reduction, Func<uint, int> get)
     {
         bool useIgniteModifiers = ignite || get(Stat.HasIgniteDurationOnSelfAsAllElementalAilmentsOnSelf) != 0;
-        if (useIgniteModifiers && !ignite) reduction += get(Stat.BaseSelfIgniteDurationMinusPct) + get(Stat.SelfIgniteDurationMinusPct);
+        if (useIgniteModifiers && !ignite)
+        {
+            // PanelStats folds BaseSelfIgniteDurationMinusPct and shared elemental/all-ailment duration into
+            // SelfIgniteDurationMinusPct, and Headhunter adds stolen ignite reduction onto it after PanelStats.
+            // Subtract the shared portion when SelfIgniteDurationMinusPct is populated so neither base ignite
+            // nor shared duration is counted twice; fall back to BaseSelfIgniteDurationMinusPct on raw stat maps.
+            int baseIgnite = get(Stat.BaseSelfIgniteDurationMinusPct);
+            int panelIgnite = get(Stat.SelfIgniteDurationMinusPct);
+            int shared = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
+            reduction += panelIgnite != 0 ? panelIgnite - shared : baseIgnite;
+        }
         int abberath = useIgniteModifiers ? get(Stat.PantheonAbberathIgniteDurationOnSelfPlusPctFinal) : 0;
         double factor = Math.Max(0, 1 - reduction / 100.0);
         double code = useIgniteModifiers ? factor * Math.Max(0, 1 + abberath / 100.0) : factor;

@@ -509,15 +509,21 @@ public static partial class Game
         var catalog = ItemsFor(player);
         var socketedJewels = items.Items(PlayerInventories.PassiveJewels);
         bool suppressOrdinaryJewels = SuppressOrdinaryJewels(player, tree, selection);
-        IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : socketedJewels;
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
         // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
         // Adorned scales corrupted magic jewels in those sockets before their mods are summed.
         List<InventoryItem> treeJewels = [];
         List<InventoryItem>? clusterImplicits = null;
         List<InventoryItem>? charms = null;
-        foreach (var jewel in socketedJewels)
+        var uniques = UniquesFor(player);
+        var orderedJewels = socketedJewels.Count <= 1 ? socketedJewels
+            : socketedJewels
+                .OrderBy(i => tree.JewelNodeForSlot(i.X) is not null || tree.CharmNodeForSlot(i.X) is not null ? 0
+                    : tree.ClusterParent(i.X) is int p && tree.JewelNodeForSlot(p) is not null ? 1 : 2)
+                .ThenBy(i => i.X).ToArray();
+        foreach (var jewel in orderedJewels)
         {
+            if (!jewel.Item.Identified) continue;
             if (IsCharm(jewel.Item))
             {
                 if (tree.CharmNodeForSlot(jewel.X) is { } charmNode && allocated.Contains(charmNode))
@@ -530,12 +536,17 @@ public static partial class Game
             if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
             if (normal)
             {
+                if (!inTree && TimelessJewelCatalog.IsTimeless(jewel.Item, catalog)) continue;
+                if (jewel.Item.Rarity == ItemRarity.Unique
+                    && SocketedJewelLimitRefusal(catalog, uniques, treeJewels, jewel.Item) is not null)
+                    continue;
                 if (!suppressOrdinaryJewels || ImpossibleEscapeCatalogue.Read(jewel.Item, catalog.Mods) is not null
                     || RadiusJewelCatalogue.ReadConversion(jewel.Item, catalog.Mods) is { AllocateDisconnected: true })
                     treeJewels.Add(jewel);
             }
             else (clusterImplicits ??= []).Add(jewel);
         }
+        IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : treeJewels;
 
         InventoryItem[] WornWithJewels()
         {
@@ -798,6 +809,7 @@ public static partial class Game
         // applied after the pass; the second pass reads the resulting stats for copying and per-node scaling.
         // The first pass leaves passives conquered by a Timeless Jewel intact.
         var effectPct = new Dictionary<ushort, int>();
+        var independentAdditions = new Dictionary<ushort, IReadOnlyList<(uint Key, int Value)>>();
         var suppressedNotables = new HashSet<ushort>();
         var suppressedAllocatedNotables = new HashSet<ushort>();
         var suppressedSmalls = new HashSet<ushort>();
@@ -881,6 +893,7 @@ public static partial class Game
                             unallocatedStats = BaseUnallocated(node, passive);
                         stats = unallocatedStats;
                     }
+                    var separate = independentAdditions.GetValueOrDefault(node) ?? [];
                     if (conversion.NotableStats is { } notable)
                     {
                         if (passive.IsNotable)
@@ -891,6 +904,7 @@ public static partial class Game
                                 replacedNotables[node] = replacement;
                             }
                             replacement.AddRange(notable);
+                            independentAdditions.Remove(node);
                             tattooEffect.Remove(node);
                         }
                         continue;
@@ -898,21 +912,32 @@ public static partial class Game
                     if (replacedNotables.ContainsKey(node)) continue;
                     if (conversion.AdditionStats is { } additions)
                     {
-                        if (!passive.IsKeystone) StoreNode(node, [.. stats, .. additions]);
+                        if (!passive.IsKeystone)
+                        {
+                            // Keep radius additions separate on tattooed nodes so Warrior's Tale scales only the
+                            // tattoo's own stats while Might of the Meek scales both.
+                            if (tattooEffect.ContainsKey(node)) independentAdditions[node] = [.. separate, .. additions];
+                            else StoreNode(node, [.. stats, .. additions]);
+                        }
                         continue;
                     }
                     if (conversion.Resistance is { } resistance)
                     {
+                        var combined = separate.Count == 0 ? stats : [.. stats, .. separate];
                         var added = new List<(uint Key, int Value)>();
                         void AddResistance(RadiusJewelCatalogue.ResistanceAddition rule)
                         {
-                            int value = rule.Added(stats);
+                            int value = rule.Added(combined);
                             if (value != 0) added.Add((rule.Target, value));
                         }
                         AddResistance(resistance);
                         if (conversion.ExtraResistances is { } extra)
                             foreach (var rule in extra) AddResistance(rule);
-                        if (added.Count > 0) StoreNode(node, [.. stats, .. added]);
+                        if (added.Count > 0)
+                        {
+                            if (tattooEffect.ContainsKey(node)) independentAdditions[node] = [.. separate, .. added];
+                            else StoreNode(node, [.. stats, .. added]);
+                        }
                         continue;
                     }
                     StoreNode(node, RadiusJewelCatalogue.Convert(stats, conversion, BaseOf(node, passive)));
@@ -923,38 +948,52 @@ public static partial class Game
             var stats = replacement.ToArray();
             if (allocated.Contains(node) && nodeStats.ContainsKey(node)) nodeStats[node] = stats;
             else effectiveUnallocated[node] = stats;
+            independentAdditions.Remove(node);
         }
         foreach (ushort node in suppressedNotables)
         {
             if (allocated.Contains(node) && nodeStats.ContainsKey(node)) nodeStats[node] = [];
             if (effectiveUnallocated.ContainsKey(node)) effectiveUnallocated[node] = [];
+            independentAdditions.Remove(node);
         }
         foreach (ushort node in suppressedAllocatedNotables)
-            if (allocated.Contains(node) && nodeStats.ContainsKey(node)) nodeStats[node] = [];
+            if (allocated.Contains(node) && nodeStats.ContainsKey(node))
+            {
+                nodeStats[node] = [];
+                independentAdditions.Remove(node);
+            }
         foreach (ushort node in suppressedSmalls)
-            if (allocated.Contains(node) && nodeStats.ContainsKey(node)) nodeStats[node] = [];
+            if (allocated.Contains(node) && nodeStats.ContainsKey(node))
+            {
+                nodeStats[node] = [];
+                independentAdditions.Remove(node);
+            }
 
         // Path of Building applies PassiveSkillEffect after the first pass and before its per-node scaling pass.
-        // Allocated and unallocated nodes share the same combined effect (Might of the Meek plus Warrior's Tale),
-        // and additions are part of the mod list that gets scaled.
-        foreach (ushort node in effectPct.Keys.Concat(tattooEffect.Keys).Distinct())
+        // Might of the Meek scales both the node's own stats and radius additions; Warrior's Tale scales only the
+        // tattoo's own stats on tattooed nodes (keeping Light of Meaning / Perandus Pact / Nightmare additions at
+        // effectPct only).
+        foreach (ushort node in effectPct.Keys.Concat(tattooEffect.Keys).Concat(independentAdditions.Keys).Distinct())
         {
-            int pct = effectPct.GetValueOrDefault(node) + tattooEffect.GetValueOrDefault(node);
-            if (pct == 0 || tree.Find(node) is not { IsKeystone: false } passive) continue;
+            int effect = effectPct.GetValueOrDefault(node);
+            int tattoo = effect + tattooEffect.GetValueOrDefault(node);
+            var separate = independentAdditions.GetValueOrDefault(node) ?? [];
+            if (effect == 0 && tattoo == 0 && separate.Count == 0) continue;
+            if (tree.Find(node) is not { IsKeystone: false } passive) continue;
             if (allocated.Contains(node) && nodeStats.TryGetValue(node, out var stats))
             {
                 if (!suppressedNotables.Contains(node) && !suppressedAllocatedNotables.Contains(node)
                     && !suppressedSmalls.Contains(node))
-                    nodeStats[node] = ScaleStats(stats, pct);
+                    nodeStats[node] = [.. (tattoo == 0 ? stats : ScaleStats(stats, tattoo)),
+                        .. (effect == 0 ? separate : ScaleStats(separate, effect))];
             }
             else if (!allocated.Contains(node))
             {
+                if (suppressedNotables.Contains(node)) continue;
                 if (!effectiveUnallocated.TryGetValue(node, out var unallocated))
-                {
-                    if (suppressedNotables.Contains(node)) continue;
                     unallocated = BaseUnallocated(node, passive);
-                }
-                if (!suppressedNotables.Contains(node)) effectiveUnallocated[node] = ScaleStats(unallocated, pct);
+                effectiveUnallocated[node] = [.. (tattoo == 0 ? unallocated : ScaleStats(unallocated, tattoo)),
+                    .. (effect == 0 ? separate : ScaleStats(separate, effect))];
             }
         }
 
@@ -1049,7 +1088,8 @@ public static partial class Game
         }
         var passives = new Dictionary<uint, int>();
         var classJewelStats = JewelPathEffects.PureTalentStats(tree, catalog.Mods, family, c.IntegerId, allocated, treeJewels);
-        foreach (var (key, value) in classJewelStats) passives[key] = value;
+        foreach (var (key, value) in classJewelStats)
+            passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
         foreach (ushort node in nodes)
         {
             if (nodeStats.TryGetValue(node, out var stats))

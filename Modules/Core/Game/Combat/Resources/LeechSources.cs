@@ -71,6 +71,34 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         if (pool == "life" && get(Stat.LifeLeechFromAnyDamagePermyriadWithAtLeast5TotalPowerFrenzyEnduranceCharges) is int bonus and not 0
             && (long)get(Stat.CurrentPowerCharges) + get(Stat.CurrentFrenzyCharges) + get(Stat.CurrentEnduranceCharges) >= 5)
             any = ActorScale.Saturate((long)any + bonus);
+        if (pool == "life" && get(Stat.LifeLeechUsesChaosDamage) != 0)
+        {
+            // Hungry Abyss ("Life Leech recovers based on your Chaos Damage instead"): every applicable life-leech
+            // source keeps its delivery scope (Attack/Spell/Secondary) and sums once onto Chaos Damage instead of
+            // multiplying general or elemental modifiers across damage types.
+            double chaosCoefficient = (double)any + elemental;
+            foreach (var type in DamageTypes.ConversionOrder)
+            {
+                chaosCoefficient += get(stats.Typed[(int)type]);
+                int rawFrac = get(FractionalLife[(int)type]);
+                double frac = rawFrac / 10.0;
+                if (Quantities.HasOverrides)
+                    frac = Quantities.OfDouble("leech_fractional_coefficient", frac, FracInputs, [rawFrac]);
+                chaosCoefficient += frac;
+            }
+            if (get(Stat.LifeLeechFromFireDamageWhileIgnitedPermyriad) is > 0 and var ignited
+                && get(Stat.IsIgnited) != 0) chaosCoefficient += ignited;
+            if (attack == false) chaosCoefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
+            if (attack == true)
+                chaosCoefficient += get(Stat.Of($"base_{pool}_leech_from_attack_damage_permyriad"))
+                    + (local?.Invoke(Stat.Of($"local_{pool}_leech_from_any_damage_permyriad")) ?? 0)
+                    + get(Stat.Of($"{pool}_leech_from_physical_attack_damage_permyriad"))
+                    + (local?.Invoke(Stat.Of($"local_{pool}_leech_from_physical_damage_permyriad")) ?? 0)
+                    + get(Stat.LifeAndManaLeechFromPhysicalDamagePermyriad)
+                    + (local?.Invoke(Stat.LocalLifeAndManaLeechFromPhysicalDamagePermyriad) ?? 0);
+            return chaosCoefficient > 0
+                ? DamagePacket.Of(DamageType.Chaos, chaosCoefficient, chaosCoefficient) : DamagePacket.Empty;
+        }
         var result = DamagePacket.Empty;
         foreach (var type in DamageTypes.ConversionOrder)
         {
@@ -220,7 +248,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             if (life && LifeLeechUsesChaosDamage)
             {
                 double chaos = taken[DamageType.Chaos].Min;
-                if (chaos > 0) weightedSum = chaos * (coefficients[DamageType.Chaos].Min + extra);
+                if (chaos > 0) weightedSum = chaos * (coefficients[DamageType.Chaos].Min + extra + extraElemental);
             }
             else
                 foreach (var type in DamageTypes.ConversionOrder)

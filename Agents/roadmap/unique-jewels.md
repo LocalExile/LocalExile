@@ -100,8 +100,8 @@ Full classification, mechanics, radius/ring model and reuse notes:
   Forbidden Flame and Forbidden Flesh roll their notable, including the Uber Eldritch variants (boss drops use the
   Uber pool); a matching pair grants the notable with its skills.
   Unique-jewel limits come from the client's `UniqueJewelLimits` and are enforced on socketing, save normalization and
-  imports; generation uses exact multi-base selection (Grand Spectrum), shared Perandus Pact rolls and two random
-  weapon rows for Might and Influence, Replica Pure Talent and Lord of Steel carry their full SQL mod rows.
+  imports; generation uses exact multi-base selection (Grand Spectrum), shared Perandus Pact rolls, two random
+  weapon rows for Might and Influence, Replica Pure Talent's seven class rows and Lord of Steel's three variants.
 - **Generated specials:** Impossible Escape (`/impossible_escape`, 48 keystone variants) is implemented with the
   keystone-radius allocation bypass; Rational Doctrine's `/unique_jewel` source and its stationary consecrated /
   critical-strike profane ground mechanics are implemented (see [status](../status/progression.md)).

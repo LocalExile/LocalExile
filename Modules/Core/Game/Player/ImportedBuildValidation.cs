@@ -16,6 +16,7 @@ public static partial class Game
         var savedJewels = save.Inventories.GetValueOrDefault(PlayerInventories.PassiveJewels) ?? [];
         var jewels = savedJewels.Select(p => (p.X, Item: CharacterSaves.FromSaved(p.Item, Items))).ToArray();
         var allocated = ordinary.ToHashSet();
+        var descendancyAllocated = (save.DescendancyNodes ?? []).ToHashSet();
         var placedJewels = new List<InventoryItem>();
         foreach (var placement in savedJewels)
         {
@@ -23,11 +24,21 @@ public static partial class Game
             var item = CharacterSaves.FromSaved(placement.Item, Items);
             if (!item.Identified)
                 throw new InvalidDataException($"Imported jewel {placement.Id} is not identified.");
+            if (Passives.CharmNodeForSlot(x) is ushort charmNode)
+            {
+                if (!IsCharm(item))
+                    throw new InvalidDataException($"Imported charm slot item {placement.Id} is not a Wildwood charm.");
+                if (!allocated.Contains(charmNode) && !descendancyAllocated.Contains(charmNode))
+                    throw new InvalidDataException($"Imported charm {placement.Id} is in an unallocated charm socket.");
+                continue;
+            }
             if (Items.ByHash(item.TypeHash) is not { } type || type.Class is not ("Jewel" or "AbyssJewel"))
                 throw new InvalidDataException($"Imported passive jewel {placement.Id} is not a jewel.");
-            if (Passives.ClusterNodeForSlot(x) is null
-                && (Passives.JewelNodeForSlot(x) is not ushort socket || !allocated.Contains(socket)))
+            bool expansion = Passives.ClusterNodeForSlot(x) is not null;
+            if (!expansion && (Passives.JewelNodeForSlot(x) is not ushort socket || !allocated.Contains(socket)))
                 throw new InvalidDataException($"Imported jewel {placement.Id} is in an unallocated or unknown passive jewel socket.");
+            if (expansion && TimelessJewelCatalog.IsTimeless(item, Items))
+                throw new InvalidDataException($"Imported timeless jewel {placement.Id} cannot be socketed in a cluster jewel socket.");
             if (!JewelFitsCell(x, item))
                 throw new InvalidDataException($"Imported jewel {placement.Id} does not fit passive jewel socket {x}.");
             if (SocketedJewelLimitRefusal(Items, Uniques, placedJewels, item) is { } limitRefusal)

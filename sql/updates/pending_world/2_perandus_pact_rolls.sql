@@ -3,7 +3,7 @@ DELETE FROM unique_item_mods
 WHERE name = 'The Perandus Pact' AND base_type = 'Metadata/Items/Jewels/JewelPrismatic'
   AND implicit = 0 AND mod = 'UniqueJewelNodeIncreasedLifeUnique__1';
 
-INSERT INTO unique_item_roll_groups (name, base_type, grp, count)
+INSERT OR IGNORE INTO unique_item_roll_groups (name, base_type, grp, count)
 VALUES ('The Perandus Pact', 'Metadata/Items/Jewels/JewelPrismatic', 0, 1);
 
 WITH options(ord, mod) AS (VALUES
@@ -21,5 +21,5 @@ WITH options(ord, mod) AS (VALUES
     (11, 'UniqueJewelNodeEvasionUnique__1'),
     (12, 'UniqueJewelNodeEnergyShieldUnique__1')
 )
-INSERT INTO unique_item_roll_options (name, base_type, grp, ord, mod)
+INSERT OR IGNORE INTO unique_item_roll_options (name, base_type, grp, ord, mod)
 SELECT 'The Perandus Pact', 'Metadata/Items/Jewels/JewelPrismatic', 0, ord, mod FROM options;

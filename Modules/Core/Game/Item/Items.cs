@@ -1010,12 +1010,23 @@ public static partial class Game
             if (limit > 0 && otherPlaced.Count(i => RadiusJewelCatalogue.IsSameEntry(i.Item, item, jewelMods)) >= limit)
                 return $"only {limit} {limited.Name} can be socketed";
         }
-        if (item.Rarity == ItemRarity.Unique
-            && ItemModStats.Local(item, jewelMods).GetValueOrDefault(Stat.LocalIsSurvivalJewel) != 0
-            && otherPlaced.Any(i => i.Item.Rarity == ItemRarity.Unique
-                && ItemModStats.Local(i.Item, jewelMods).GetValueOrDefault(Stat.LocalIsSurvivalJewel) != 0))
+        if (IsSurvivalJewel(item, jewelMods) && otherPlaced.Any(i => IsSurvivalJewel(i.Item, jewelMods)))
             return "only 1 Survival jewel can be socketed";
         return null;
+    }
+
+    // Stats.dat marks local_is_survival_jewel with IsLocal = 0, so ItemModStats.Local omits it; scan the mods directly.
+    static bool IsSurvivalJewel(Item item, ModCatalog mods)
+    {
+        if (item.Rarity != ItemRarity.Unique) return false;
+        foreach (var mod in item.Mods)
+        {
+            if (mods.ByHash(mod.Hash) is not { } row) continue;
+            for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                if (row.Stats[i].Id == Stat.LocalIsSurvivalJewel && mod.Values[i] != 0)
+                    return true;
+        }
+        return false;
     }
 
     /// <summary>Why a held item cannot go into PassiveJewels1 at (x, y), or null: the slot must be an ordinary large
@@ -1228,22 +1239,32 @@ public static partial class Game
         static int SocketDepth(int cell) =>
             Passives.JewelNodeForSlot(cell) is not null || Passives.CharmNodeForSlot(cell) is not null ? 0
             : Passives.ClusterParent(cell) is int p && Passives.JewelNodeForSlot(p) is not null ? 1 : 2;
+        var catalog = ItemsFor(player);
+        var uniques = UniquesFor(player);
         var pane = items.Items(PlayerInventories.PassiveJewels).ToList();
-        foreach (var item in pane.OrderBy(i => SocketDepth(i.X)).ToArray())
+        int wornHistoric = ActiveHistoricJewelCount(player)
+            - pane.Count(i => TimelessJewelCatalog.IsHistoric(i.Item, catalog));
+        int historicKept = 0;
+        var accepted = new List<InventoryItem>(pane.Count);
+        foreach (var item in pane.OrderBy(i => SocketDepth(i.X)).ThenBy(i => i.X).ToArray())
         {
             bool valid = item.Item.Identified && (Passives.CharmNodeForSlot(item.X) is { } charmNode
                 ? IsCharm(item.Item) && allocated.Contains(charmNode)
                 : Passives.ClusterNodeForSlot(item.X) is not null
                     ? ClusterSlotOpen(player, item.X) && JewelFitsCell(item.X, item.Item)
+                        && !TimelessJewelCatalog.IsTimeless(item.Item, catalog)
                     : Passives.JewelNodeForSlot(item.X) is { } node && allocated.Contains(node) && JewelFitsCell(item.X, item.Item));
-            if (valid && TimelessJewelCatalog.IsHistoric(item.Item, ItemsFor(player))
-                && HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipPassiveCell: item.X), 1) is not null)
+            bool historic = valid && TimelessJewelCatalog.IsHistoric(item.Item, catalog);
+            if (historic && HistoricLimitRefusal(player, wornHistoric + historicKept, 1) is not null)
                 valid = false;
-            if (valid && SocketedJewelLimitRefusal(ItemsFor(player), UniquesFor(player),
-                    pane.Where(other => other.Id != item.Id).ToArray(), item.Item) is not null)
+            if (valid && SocketedJewelLimitRefusal(catalog, uniques, accepted, item.Item) is not null)
                 valid = false;
-            if (valid) continue;
-            pane.Remove(item);
+            if (valid)
+            {
+                accepted.Add(item);
+                if (historic) historicKept++;
+                continue;
+            }
             if (ShapeOf(item.Item) is not { } shape
                 || items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not { } cell)
             {

@@ -451,7 +451,9 @@ public sealed partial class UniqueCatalog
                 && mods.All(m => items.Mods.ByHash(m.Hash)?.Stats.Any(stat =>
                     stat.Id is Stat.LocalJewelEffectBaseRadius or Stat.LocalJewelVariableRingRadiusValue) != true)
                 && radiusRow.Stats.ToList().FindIndex(stat => stat.Id == Stat.LocalJewelEffectBaseRadius) is int radiusAt and >= 0
-                && (radiusEntry.Kind == "radius" || RadiusJewelCatalogue.ReadConversion(candidate, items.Mods) is not null))
+                && radiusRow.Stats[radiusAt].Min == radiusEntry.Radius
+                && radiusRow.Stats[radiusAt].Max == radiusEntry.Radius
+                && RadiusJewelCatalogue.ReadConversion(candidate, items.Mods) is not null)
             {
                 var rolled = radiusRow.Roll(ModSection.Explicit, random);
                 var values = rolled.Values.ToArray();

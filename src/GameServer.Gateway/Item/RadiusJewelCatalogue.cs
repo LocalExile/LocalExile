@@ -852,7 +852,7 @@ public static class RadiusJewelCatalogue
     static Dictionary<string, uint> NameWords = new(StringComparer.OrdinalIgnoreCase);
 
     public static uint? WordHash(string name, string folder) =>
-        folder == "data" ? NameWords.GetValueOrDefault(name) : LoadNameWords(folder).GetValueOrDefault(name);
+        (folder == "data" ? NameWords : LoadNameWords(folder)).TryGetValue(name, out uint hash) ? hash : null;
 
     static Dictionary<string, uint> LoadNameWords(string folder)
     {

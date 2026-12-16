@@ -162,7 +162,7 @@ public static class DamageStats
     public static double StrengthDamageBonus(Func<uint, int> get)
     {
         int disabled = get(Stat.GainNoInherentBonusFromStrength) != 0 ? 1 : 0;
-        long strength = get(Stat.Strength);
+        long strength = (long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels);
         double code = disabled != 0 ? 0 : InherentStrengthDamage(strength,
             get(Stat.StrengthDamageBonusGrantsMeleePhysicalDamagePlus3PctPer10StrengthInstead) != 0);
         return !Quantities.HasOverrides ? code : Quantities.OfDouble("strength_damage_bonus", code, StrengthBonusInputs, [strength, disabled]);

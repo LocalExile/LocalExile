@@ -40,9 +40,9 @@ WHERE name = 'Might and Influence' AND base_type = 'Metadata/Items/Jewels/JewelD
   AND mod = 'DualStrikeThresholdJewelSword_';
 DELETE FROM radius_jewel_mods
 WHERE name = 'Might and Influence' AND base = 'Viridian Jewel' AND mod = 'DualStrikeThresholdJewelAxe';
-INSERT INTO unique_item_roll_groups (name, base_type, grp, count)
+INSERT OR IGNORE INTO unique_item_roll_groups (name, base_type, grp, count)
 VALUES ('Might and Influence', 'Metadata/Items/Jewels/JewelDex', 0, 2);
-INSERT INTO unique_item_roll_options (name, base_type, grp, ord, mod) VALUES
+INSERT OR IGNORE INTO unique_item_roll_options (name, base_type, grp, ord, mod) VALUES
 ('Might and Influence', 'Metadata/Items/Jewels/JewelDex', 0, 0, 'DualStrikeThresholdJewelAxe'),
 ('Might and Influence', 'Metadata/Items/Jewels/JewelDex', 0, 1, 'DualStrikeThresholdJewelClaw'),
 ('Might and Influence', 'Metadata/Items/Jewels/JewelDex', 0, 2, 'DualStrikeThresholdJewelDagger'),
@@ -63,20 +63,20 @@ WHERE NOT EXISTS (
       AND m.base_type = 'Metadata/Items/Jewels/JewelPrismatic'
       AND m.mod = 'MaximumGolemsUnique__2');
 
--- Lord of Steel's missing impale/reflect/Call of Steel lines (consumers already read these stats).
-INSERT INTO unique_item_mods (name, base_type, implicit, ord, mod)
-SELECT 'Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 0, 3, 'ImpalePhysicalReductionPenaltyUnique__1'
-WHERE NOT EXISTS (SELECT 1 FROM unique_item_mods WHERE name = 'Lord of Steel'
-      AND base_type = 'Metadata/Items/Jewels/JewelDex' AND mod = 'ImpalePhysicalReductionPenaltyUnique__1');
-INSERT INTO unique_item_mods (name, base_type, implicit, ord, mod)
-SELECT 'Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 0, 4, 'ChanceToImpaleUnique__1'
-WHERE NOT EXISTS (SELECT 1 FROM unique_item_mods WHERE name = 'Lord of Steel'
-      AND base_type = 'Metadata/Items/Jewels/JewelDex' AND mod = 'ChanceToImpaleUnique__1');
-INSERT INTO unique_item_mods (name, base_type, implicit, ord, mod)
-SELECT 'Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 0, 5, 'CallOfSteelReflectDamageUnique__1'
-WHERE NOT EXISTS (SELECT 1 FROM unique_item_mods WHERE name = 'Lord of Steel'
-      AND base_type = 'Metadata/Items/Jewels/JewelDex' AND mod = 'CallOfSteelReflectDamageUnique__1');
-INSERT INTO unique_item_mods (name, base_type, implicit, ord, mod)
-SELECT 'Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 0, 6, 'GrantsCallOfSteelSkillUnique__2'
-WHERE NOT EXISTS (SELECT 1 FROM unique_item_mods WHERE name = 'Lord of Steel'
-      AND base_type = 'Metadata/Items/Jewels/JewelDex' AND mod = 'GrantsCallOfSteelSkillUnique__2');
+-- Lord of Steel's three retail variants: Impale Chance (AoE + Reflect), Impale Effect (AoE + Use Speed), and
+-- Overwhelm (Use Speed + Reflect). Each rolls one impale mod and two Call of Steel modifiers.
+INSERT OR IGNORE INTO unique_item_variants (name, base_type, variant, variant_base_type, weight) VALUES
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Impale Chance', NULL, 1),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Impale Effect', NULL, 1),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Overwhelm', NULL, 1);
+
+INSERT OR IGNORE INTO unique_item_variant_mods (name, base_type, variant, ord, mod) VALUES
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Impale Chance', 0, 'ChanceToImpaleUnique__1'),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Impale Chance', 1, 'CallOfSteelAreaOfEffectUnique__1'),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Impale Chance', 2, 'CallOfSteelReflectDamageUnique__1'),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Impale Effect', 0, 'ImpaleEffectUnique__2'),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Impale Effect', 1, 'CallOfSteelAreaOfEffectUnique__1'),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Impale Effect', 2, 'CallOfSteelUseSpeedUnique__1'),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Overwhelm', 0, 'ImpalePhysicalReductionPenaltyUnique__1'),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Overwhelm', 1, 'CallOfSteelUseSpeedUnique__1'),
+('Lord of Steel', 'Metadata/Items/Jewels/JewelDex', 'Overwhelm', 2, 'CallOfSteelReflectDamageUnique__1');
