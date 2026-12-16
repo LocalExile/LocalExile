@@ -3172,9 +3172,12 @@ public sealed partial class MercenaryModule
         var struckAt = target.Walk.Position(now);
         for (int h = 0; h < hits && !target.Dead && target.Life > 0; h++)
         {
+            double previousFlinch = target.FlinchUntil;
             if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged,
                 sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert)) continue;
             anyHit = true;
+            if (!target.Dead && target.FlinchUntil > Math.Max(now, previousFlinch))
+                ReleaseCompanionBoneshatterPulse(player, comp, pending, target.FlinchUntil - now, struckAt, now);
             if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now);
         }
 
@@ -4094,6 +4097,24 @@ public sealed partial class MercenaryModule
         if (player.Companion is { } handle && handle.EntityId == comp.EntityId)
             value = handle.PhysicalAegis.Absorb(value, now);
         if (value > 0) ApplyCompanionDamageLocked(player, comp, value, now, fromHit: true);
+    }
+
+    void ReleaseCompanionBoneshatterPulse(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        double stunSeconds, (int X, int Y) at, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var m = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is not { } stats) return;
+        int perStep = stats.GetValueOrDefault(Stat.TraumaStrikeShockwaveAreaOfEffectPlusPctPer100msStunDurationUpTo400Pct);
+        if (perStep <= 0) return;
+        int increased = Math.Min(400, (int)Math.Floor(10 * stunSeconds) * perStep);
+        int radius = SkillArea.Radius(14, key => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + m.Effects[key]
+            + (key == SkillArea.BaseIncreased ? increased : 0)), spell: false);
+        if (radius <= 0) return;
+        var attack = UnscaledBaseAttack(comp, effect, pending.Skill.Attack) with { AreaRadius = radius };
+        ProjectilesFor(player).BoneshatterPulse(at, radius, 0);
+        ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, radius, now, pending.UseOffHand,
+            useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
