@@ -625,6 +625,7 @@ public sealed class BreachFortress
         state.FinalKillsMetAt = 0;
         state.EscaperReachedExit = false;
         state.EscapingInside.Clear();
+        state.LastInside.Clear();
         state.WaveStartedAt = now;
         state.NextSpawnAt = now;
         state.NextHitAt = now + 2.0;
@@ -734,10 +735,16 @@ public sealed class BreachFortress
             if (state.Phase == PhaseDefense)
             {
                 // Death inside the Fortress fails the defence (party members outside on the map do not fail it), and so
-                // does teleporting out of it.
-                if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now))) || TeleportedOut(members, state, now))
+                // does teleporting out of a Mirage's Fortress.
+                if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now))))
                 {
                     await Fail(runner, members, state, "Ailith's defender has fallen. The Hive Fortress is lost.");
+                    Save(instance, state);
+                    return;
+                }
+                if (TeleportedOut(runner, members, state, now))
+                {
+                    await Fail(runner, members, state, "A defender left the Hive Fortress. The Hive Fortress is lost.");
                     Save(instance, state);
                     return;
                 }
@@ -884,7 +891,7 @@ public sealed class BreachFortress
                     await SpawnFortressWave(runner, state, atlas, escape: true);
                 }
                 // Teleporting out is no escape: it fails the Fortress.
-                if (TeleportedOut(members, state, now))
+                if (TeleportedOut(runner, members, state, now))
                 {
                     await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
                         "0x0163 Hive Fortress escape timer cleared");
@@ -969,13 +976,14 @@ public sealed class BreachFortress
     const double ExitGateReach = 40;
 
     /// <summary>
-    /// True when a living defender seen inside the started Fortress is now outside it, last seen far from the exit gate:
-    /// they teleported out, which counts as a failure (a Mirage's Return to Entrance hotkey, poewiki "Mirage", Breach). A
-    /// Fortress whose exit gate did not spawn never fails this way.
+    /// True when, in a Mirage, a living defender seen inside the started Fortress is now outside it, last seen far from
+    /// the exit gate: they teleported out with the Mirage's Return to Entrance hotkey, which counts as a failure (poewiki
+    /// "Mirage", Breach). Only a Mirage has that hotkey, so a Fortress elsewhere never fails this way, nor does one whose
+    /// exit gate did not spawn.
     /// </summary>
-    bool TeleportedOut(List<Player> members, FortressState state, double now)
+    bool TeleportedOut(Player runner, List<Player> members, FortressState state, double now)
     {
-        if (state.WholeArea || !InSubArea(state, (state.ExitX, state.ExitY))) return false;
+        if (!IsRecreatedArea(runner) || state.WholeArea || !InSubArea(state, (state.ExitX, state.ExitY))) return false;
         bool teleported = false;
         foreach (var m in members)
         {
@@ -1102,6 +1110,7 @@ public sealed class BreachFortress
         state.EscapeEndsAt = now + EscapeSeconds;
         state.EscaperReachedExit = false;
         state.EscapingInside.Clear();
+        state.LastInside.Clear();
         foreach (var m in members)
             if (m.PlayerLife > 0 && InSubArea(state, m.Walk.Position(now))) state.EscapingInside.Add(m.Id);
         await SetObjectStates(runner, state.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", 2));
