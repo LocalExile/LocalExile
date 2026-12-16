@@ -484,10 +484,10 @@ public static partial class Game
         pending.At = clock.Deadline(duration * (beamChannel ? 1 : a.Contact));
         g.Monster.BusyUntil = clock.Deadline(duration);
         g.Monster.Walk.Order(from.X, from.Y, now);
-        if (a.Effect is 349 or 2563)
+        if (a.Effect is 349 or 2563 or 2574)
         {
             double speed = GolemWalkSpeed(g, now, rate);
-            if (a.Effect == 2563) speed *= 1 + GolemStat(a.Stats, Stat.CycloneMovementSpeedPlusPctFinal) / 100.0;
+            if (a.Effect is 2563 or 2574) speed *= 1 + GolemStat(a.Stats, Stat.CycloneMovementSpeedPlusPctFinal) / 100.0;
             g.Monster.Walk.SetSpeed(speed, now);
             g.Monster.Walk.Order(pending.Aim.X, pending.Aim.Y, now);
             if (GolemStat(a.Stats, Stat.CyclonePlacesGroundIce) != 0)
@@ -946,11 +946,14 @@ public static partial class Game
             if (a.Effect == 10800) g.CorpseEmpowered = false;
             GolemPulsesLocked(player, g, now); return;
         }
-        if (a.Effect is 2563 or 349)
+        if (a.Effect is 2563 or 2574 or 349)
         {
-            double duration = a.Effect == 2563 ? GolemStat(a.Stats, Stat.BaseSkillEffectDuration) / 1000.0 : Math.Max(.1, g.Monster.BusyUntil - now);
+            bool cyclone = a.Effect is 2563 or 2574;
+            double duration = cyclone ? GolemStat(a.Stats, Stat.BaseSkillEffectDuration) / 1000.0 : Math.Max(.1, g.Monster.BusyUntil - now);
+            int hits = 1 + Math.Max(0, GolemStat(a.Stats, Stat.BaseSkillNumberOfAdditionalHits));
+            double interval = cyclone ? Math.Max(.1, a.Attack.Seconds / hits) : .1;
             g.Monster.BusyUntil = now + duration;
-            g.Pulses.Add(new(a, at, now + duration, a.Effect == 2563 ? Math.Max(.1, a.Attack.Seconds) : .1, Follows: true, Once: a.Effect == 349) { Next = now });
+            g.Pulses.Add(new(a, at, now + duration, interval, Follows: true, Once: !cyclone) { Next = now });
             GolemPulsesLocked(player, g, now); return;
         }
         bool area = GolemStat(a.Stats, Stat.IsAreaDamage) != 0 || a.Effect is 136 or 349 or 2563 or 3347 or 10799 or 10800 or 869 or 4839 or 9927 or 9928;
