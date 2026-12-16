@@ -687,7 +687,9 @@ public static class MercenaryEquipment
 
     public static MonsterModSet Effects(IReadOnlyList<Worn> equipment, int difficulty = 0, IReadOnlyDictionary<uint, int>? area = null)
     {
-        var stats = ItemModStats.Sum(equipment.Select(e => e.Item), Program.Items.Mods);
+        // Wild mercenaries use the same equipped slots as escorts, without the duel's encounter scaling.
+        var stats = new Dictionary<uint, int>();
+        ApplyEquipmentMods(stats, ToInventoryItems(equipment), Presence.None, duel: true);
         stats[Stat.MonsterNoAdditionalPlayerScaling] = 1;
         stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
         stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
