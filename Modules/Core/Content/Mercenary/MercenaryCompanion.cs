@@ -3492,6 +3492,9 @@ public sealed partial class MercenaryModule
                 PlaceSkillChillingGroundLocked(player, pending.From, localRadius, duration, localGround);
                 PlaceSkillChillingGroundLocked(player, frostAt, localRadius, duration, localGround);
             }
+            if (effect is 4969 or 4970 && pending.TravelLanding is { } dashAt && dashAt != pending.From
+                && m.Walk.Position(now) == dashAt)
+                ReleaseCompanionFlameDashLocked(player, comp, pending, dashAt, now);
             return false;
         }
 
@@ -5843,6 +5846,50 @@ public sealed partial class MercenaryModule
         uint maximum = shield.Maximum;
         leech.Configure(now, new(1, maximum * LeechLimits.BaseEnergyShieldRatePercentPerMinute / 6000d, 1));
         leech.Grant(now, damage * (double)fraction / 10_000d, maximum, maximum * LeechLimits.BaseInstancePercent / 100d);
+    }
+
+    void ReleaseCompanionFlameDashLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        (int X, int Y) landing, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        var own = support is null ? native : MergeSkillStats(native, support);
+        var attack = pending.ScaledAttack;
+        var session = ProjectilesFor(player);
+        var previous = pending.From;
+        var current = landing;
+        Lay(previous, current, now);
+        if (own.GetValueOrDefault(Stat.FlameDashRepeatsTargetPreviousLocation) == 0) return;
+        int repeats = Math.Clamp(own.GetValueOrDefault(Stat.BaseSpellRepeatCount), 0, 10);
+        double interval = Math.Max(.15, attack.Seconds);
+        actor.BusyUntil = Math.Max(actor.BusyUntil, now + interval * repeats + .05);
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && actor.ActionGeneration == pending.Generation
+            && player.Companion?.EntityId == comp.EntityId;
+        for (int repeat = 1; repeat <= repeats; repeat++)
+            session.ScheduleContact(ProjectileRuntime.Time(now + interval * repeat), Current, () =>
+            {
+                double when = ProjectileWorldTime(player);
+                if (actor.Walk.Position(when) != current || !player.Layout.WalkableFor(previous.X, previous.Y, Math.Max(0, LivingCollision.Size(actor)))
+                    || ClientPathfinder.Line(current, previous).Any(player.Barrier.Contains)
+                    || player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(current, previous, sight, 1)) return;
+                actor.Walk.Teleport(previous.X, previous.Y, when);
+                session.World(comp.EntityId, InstanceProtocol.Teleport(comp.EntityId, previous.X, previous.Y), "mercenary Flame Dash repeat");
+                Lay(current, previous, when);
+                (previous, current) = (current, previous);
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, current,
+                    attack.AreaRadius > 0 ? attack.AreaRadius : 14, when, pending.UseOffHand, sequence: pending.Sequence);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+
+        void Lay((int X, int Y) from, (int X, int Y) to, double at)
+        {
+            double seconds = PlaceCompanionFlameDashGround(player, from, to, attack.SkillId, effect, own, actor.Effects.Stats, at);
+            if (seconds > 0)
+                session.World(comp.EntityId, FlameDashGroundSegment(player, comp.EntityId, attack.SkillId, effect,
+                    pending.Sequence, from, to, seconds), "mercenary Flame Dash burning ground");
+        }
     }
 
     static bool CompanionFiringTotemAlive(Player player, SpawnedMonster body) =>
