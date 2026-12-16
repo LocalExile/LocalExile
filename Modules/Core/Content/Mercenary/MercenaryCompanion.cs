@@ -3668,8 +3668,11 @@ public sealed partial class MercenaryModule
             if (catalog.EffectId(effect) == "IntimidatingCryMercenary")
                 comp.IntimidatingExerts = Math.Max(0, native?.GetValueOrDefault(Stat.SkillEmpowersNextXMeleeAttacks) ?? 0);
             if (native is not null && native.GetValueOrDefault(Stat.InfernalCryPctMaxLifeAsFireOnDeath) > 0)
-                ApplyInfernalCryDebuffLocked(player, 0, effect, native, here,
-                    SkillArea.Radius(45, native.GetValueOrDefault, spell: false), now, m);
+            {
+                int radius = SkillArea.Radius(45, native.GetValueOrDefault, spell: false);
+                ApplyInfernalCryDebuffLocked(player, 0, effect, native, here, radius, now, m);
+                GrantCompanionInfernalCryLocked(player, m, native, here, radius, now);
+            }
             if (effect == 4836)
                 GrantInspiringCryLocked(player, comp.EntityId, use.Stats, here, 45, now, duration);
             if (catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
