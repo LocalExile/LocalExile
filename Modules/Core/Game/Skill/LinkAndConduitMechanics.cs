@@ -409,14 +409,14 @@ public static partial class Game
     }
 
     /// <summary>Overrides the caster's effective movement velocity modifier to the highest among actively linked party
-    /// members when higher than their own (<c>movement_speed_is_equal_to_highest_linked_party_member</c>).</summary>
+    /// members (<c>movement_speed_is_equal_to_highest_linked_party_member</c>).</summary>
     public static int LinkedPartyMovementVelocityPct(Player player, IReadOnlyDictionary<uint, int> sources, int currentMovementPct)
     {
         if (player.Links.Count == 0 || player.PlayerLife == 0
             || sources.GetValueOrDefault(Stat.MovementSpeedIsEqualToHighestLinkedPartyMember) == 0)
             return currentMovementPct;
         int highestPeer = HighestLinkedPeerMovementVelocityPct(player, AreaTime(player));
-        return highestPeer > currentMovementPct ? highestPeer : currentMovementPct;
+        return highestPeer == int.MinValue ? currentMovementPct : highestPeer;
     }
 
     /// <summary>Runs per-tick Link mastery mechanics for <paramref name="player"/>: target exposure, linked charge
