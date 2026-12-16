@@ -1058,7 +1058,19 @@ public static partial class Game
             damage = spell ? modified : Volatility.Apply(modified, name => mods[name] + Raw(name));
             string id = catalog.EffectId(effect) ?? "";
             double range = spell ? Math.Max(20, 70 * (1 + Raw(Stat.SpellMaximumActionDistancePlusPct) / 100.0)) : variety.AttackRange;
-            if (!spell && golem.Weapon is { } weapon) range = weapon.Melee ? weapon.Range : 70;
+            if (!spell && golem.Weapon is { } weapon)
+            {
+                range = weapon.Melee ? weapon.Range : 70;
+                if (weapon.Melee && types.Contains(19))
+                {
+                    int bonus = MeleeWeaponRangeBonus(weapon, key => mods[key] + Raw(key));
+                    int withShield = mods[Stat.MeleeRangePlusWhileWieldingShield] + Raw(Stat.MeleeRangePlusWhileWieldingShield);
+                    if (withShield != 0 && golem.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } offhand
+                        && ItemsFor(player).ByHash(offhand.TypeHash)?.Class == "Shield")
+                        bonus += withShield;
+                    range = Math.Max(1, range + bonus);
+                }
+            }
             if (!spell && golem.Weapon is null)
             {
                 if (Raw(Stat.MainHandBaseMaximumAttackDistance) is > 0 and var baseDist) range = baseDist;
