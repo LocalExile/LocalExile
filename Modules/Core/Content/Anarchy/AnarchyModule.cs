@@ -57,8 +57,7 @@ public sealed class AnarchyModule : IModule
         var ids = new List<uint>();
         for (int i = 0; i < Math.Clamp(count, 0, MostExiles); i++)
         {
-            bool paired = stats.GetValueOrDefault(Stat.MapRogueExilesAreDoubled) > 0
-                || rng.Next(100) < stats.GetValueOrDefault(Stat.MapRogueExilesAreDoubledChancePct);
+            bool paired = stats.GetValueOrDefault(Stat.MapRogueExilesAreDoubled) > 0;
             for (int n = 0; n < (paired ? 2 : 1); n++)
             {
                 if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return ids;
