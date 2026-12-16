@@ -538,19 +538,23 @@ public sealed class PlayerElementalAilments
             long commonEffect = (long)Source(Stat.NonDamagingAilmentEffectPlusPct)
                 + (critical ? Source(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0);
             double effectFinal = SourceFactor(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal);
-            long chillSelfPct = commonEffect + EffectOnSelfPct(Kind.Chill, get) + Source(Stat.ColdAilmentEffectPlusPct)
+            // Increased effect on the source and effect on the recipient scale independently.
+            long chillSourcePct = commonEffect + Source(Stat.ColdAilmentEffectPlusPct)
                 + (long)(settings.SourceStats?.Invoke(Stat.ChillEffectPlusPct) ?? 0)
                 + settings.ChillEffectPlusPct
                 + (Magnitude(Kind.Shock, now) > 0 ? Source(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies) : 0);
             int chillEffectFinalPct = WithMonster(settings.ChillEffectFinalPct, Stat.ActiveSkillChillEffectPlusPctFinal);
-            double chillMod = effectFinal * Math.Max(0, 1 + chillSelfPct / 100.0)
+            int chillSelfPct = EffectOnSelfPct(Kind.Chill, get);
+            double chillMod = Math.Max(0, 1 + chillSelfPct / 100d)
                 * Math.Max(0, 1 + chillEffectFinalPct / 100.0);
             if (hasOverrides)
                 chillMod = Quantities.OfDouble("player_ailment_chill_mod", chillMod, s_playerAilmentChillModInputs,
                     [chillSelfPct, chillEffectFinalPct]);
+            chillMod *= effectFinal * Math.Max(0, 1 + chillSourcePct / 100d);
             int minimumChill = Math.Max(settings.MinimumChill, Math.Max(Source(Stat.ChillMinimumSlowPctFromMastery),
                 Math.Max(Source(Stat.ChillMinimumSlowPct), Source(Stat.ChillMinimumSlowPctFromSkill))));
-            double chill = MonsterElementalAilments.Effectiveness(chilling * AsThough(MonsterElementalAilments.Kind.Chill), 1, chillMod, 30, minimumChill);
+            double chill = MonsterElementalAilments.Effectiveness(chilling * AsThough(MonsterElementalAilments.Kind.Chill), 1, chillMod,
+                MonsterElementalAilments.ChillCap(Source), minimumChill);
             if (!settings.NeverChill && chill >= 5) Add(Kind.Chill, chill, MonsterElementalAilments.ChillBaseSeconds
                 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal)
                 * Duration(Stat.ChillDurationPlusPct, settings.ChillDurationPlusPct));
@@ -562,16 +566,19 @@ public sealed class PlayerElementalAilments
                 || RandomRolls.Chance(freezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
                     * Duration(Stat.FreezeDurationPlusPct, settings.FreezeDurationPlusPct));
-            long shockSelfPct = commonEffect + EffectOnSelfPct(Kind.Shock, get) + Source(Stat.LightningAilmentEffectPlusPct)
+            long shockSourcePct = commonEffect + Source(Stat.LightningAilmentEffectPlusPct)
                 + (long)(settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0)
                 + settings.ShockEffectPlusPct
                 + (wasChilled ? Source(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies) : 0);
             int shockSkillFinalPct = Source(Stat.ActiveSkillShockEffectPlusPctFinal);
-            double shockMod = effectFinal * Math.Max(0, 1 + shockSelfPct / 100.0) * Math.Max(0, 1 + shockSkillFinalPct / 100d);
+            int shockSelfPct = EffectOnSelfPct(Kind.Shock, get);
+            double shockMod = Math.Max(0, 1 + shockSelfPct / 100d) * Math.Max(0, 1 + shockSkillFinalPct / 100d);
             if (hasOverrides)
                 shockMod = Quantities.OfDouble("player_ailment_shock_mod", shockMod, s_playerAilmentShockModInputs,
                     [shockSelfPct, shockSkillFinalPct]);
-            double shock = MonsterElementalAilments.Effectiveness(lightning * AsThough(MonsterElementalAilments.Kind.Shock), 1, shockMod, ShockCap(get),
+            shockMod *= effectFinal * Math.Max(0, 1 + shockSourcePct / 100d);
+            double shock = MonsterElementalAilments.Effectiveness(lightning * AsThough(MonsterElementalAilments.Kind.Shock), 1, shockMod,
+                ShockCap(get, MonsterElementalAilments.ShockCap(Source)),
                 Math.Max(settings.MinimumShock, Source(Stat.ShockMinimumDamageTakenIncreasePct)));
             int shockChance = wasChilled ? ActorScale.Saturate((long)settings.ShockChance + Source(Stat.ChanceToShockChilledEnemiesPct))
                 : settings.ShockChance;
@@ -835,6 +842,6 @@ public sealed class PlayerElementalAilments
         }
     }
 
-    static int ShockCap(Func<uint, int> get) =>
-        Program.GameLogicOrNull?.AilmentLimit(Kind.Shock, 50, get) ?? 50;
+    static int ShockCap(Func<uint, int> get, int limit = 50) =>
+        Program.GameLogicOrNull?.AilmentLimit(Kind.Shock, limit, get) ?? limit;
 }
