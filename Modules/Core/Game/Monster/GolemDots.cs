@@ -247,7 +247,9 @@ public static partial class Game
             : MinionDotTaken(golem, DamageType.Physical, to) * m.Ruptures.More(to) * supportReduction * linkDamageTaken
                 * sanePhysical * (m.Effects[Stat.NoExtraBleedDamageWhileMoving] == 0
                     && m.Bleeds.StackLimitAt(to) == 1 && BleedCountsAsMoving(m, to) ? MovingBleedMultiplier : 1);
-        double aggravation = ignoresDots ? 0 : AggravatedExtra(m, to) * linkDamageTaken * sanePhysical;
+        // Advance ranks aggravated bleeds before multiplying by the mitigated
+        // factor. Applying resistance or a link to the extra would count it twice.
+        double aggravation = ignoresDots ? 0 : AggravatedExtra(m, to);
         double bleedTakenAsFire = Math.Clamp(m.Effects[Stat.PhysicalHitAndDotDamagePctTakenAsFire], 0, 100) / 100d;
         if (bleedTakenAsFire > 0)
         {
@@ -256,7 +258,6 @@ public static partial class Game
             double shiftedFire = fireFactor * supportReduction * m.Ruptures.More(to);
             bleedFactor = bleedFactor * (1 - bleedTakenAsFire)
                 + bleedTakenAsFire * shiftedFire * (moving ? MovingBleedMultiplier : 1);
-            aggravation = aggravation * (1 - bleedTakenAsFire) + bleedTakenAsFire * shiftedFire * AggravatedExtra(m, to);
         }
         if (noBleed) bleedFactor = aggravation = 0;
         int bleed = 0;
