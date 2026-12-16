@@ -1134,6 +1134,7 @@ public static partial class Game
                 centre = end;
             }
         }
+        List<(uint Id, (int X, int Y) At)>? sunderHits = a.Effect == 5634 && g.Definition.Kind == "Spectre" ? [] : null;
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0) continue;
@@ -1148,6 +1149,7 @@ public static partial class Game
                 if (landed) ReleaseSpectreWildStrike(player, g, a, id, m, at, now, element);
             }
             else landed = GolemHitLocked(player, g, a, id, m, now);
+            if (landed) sunderHits?.Add((id, m.Walk.Position(now)));
             if (landed && a.Effect == CannibalMoltenStrike && g.Definition.Kind == "Spectre"
                 && NamedProjectile(SkillsFor(player), CannibalMoltenChunk, lobbed: true) is { } magma)
             {
@@ -1157,6 +1159,18 @@ public static partial class Game
             }
             if (landed && !area)
                 GolemMeleeSplashLocked(player, g, a, id, m, now);
+        }
+        if (sunderHits is { Count: > 0 })
+        {
+            var stats = MergeSkillStats(g.Monster.Effects.Stats, a.Stats);
+            int radius = SkillArea.Radius(12, stats.GetValueOrDefault, spell: false);
+            int damagePct = GolemStat(a.Stats, Stat.ShockwaveSlamExplosionDamagePlusPctFinal);
+            System.Diagnostics.Debug.Assert(damagePct == -85);
+            double more = Math.Max(0, 1 + damagePct / 100d);
+            foreach (var (emitter, origin) in sunderHits)
+                foreach (var (id, enemy) in player.Area.MonstersNear(origin, radius + 8).ToArray())
+                    if (id != emitter && Dist(enemy.Walk.Position(now), origin) <= radius + LivingCollision.Size(enemy))
+                        ResolveGolemHitLocked(player, g, a, id, enemy, now, more, projectile: false);
         }
         if (a.Effect == 5268)
         {
