@@ -55,7 +55,7 @@ public static class MutatedUniqueCatalog
         if (slots.Count == 0) return null;
         var nextMods = uniqueItem.Mods.ToList();
         foreach (var (index, options) in slots.OrderBy(_ => random.Next()).Take(count))
-            nextMods[index] = options[random.Next(options.Length)].Roll(ModSection.Explicit, random);
+            nextMods[index] = UniqueCatalog.RollOwn(options[random.Next(options.Length)], ModSection.Explicit, random, null);
         return uniqueItem with { Mods = nextMods, Foulborn = true };
     }
 }
