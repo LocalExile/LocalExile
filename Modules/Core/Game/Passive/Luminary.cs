@@ -769,6 +769,8 @@ public static partial class Game
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * SigilEnemyDamageFactor(player, source, now));
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
+        if (source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
+            rolled = rolled.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, conversion));
         double suppressionFactor = 1;
         bool suppressed = false;
         int sharedFortification = MinionAllyFortificationLocked(player, null, m.Walk.Position(now), now).ChampionFortification;
