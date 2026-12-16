@@ -634,7 +634,7 @@ public static class BlightTowers
         double atlasTowerMore = ComputeBlightTowerMoreMult(atlasMorePct);
         double sturdyTakeMore = ComputeBlightTowerMoreMult(areaStats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage));
         int distinctArchetypes = finished.Select(x => x.Tower.Archetype).Where(a => a >= 0).Distinct().Count();
-        int perTypeIncPct = distinctArchetypes * ringStats.GetValueOrDefault(Stat.BlightTowerDamagePerTowerTypePlusPct);
+        var builderStats = members.ToDictionary(CharacterName, member => CollectRingAnointStats([member]), StringComparer.OrdinalIgnoreCase);
 
         // 5. Active towers (minion summoning, control pulses, and all 17 damage towers).
         foreach (var (spot, tower) in finished)
@@ -642,7 +642,9 @@ public static class BlightTowers
             if (EmpoweringTierOf(tower.Id) > 0 || tower.Id is "BuffPlayersTower" or "WeakenEnemiesTower" or "TemporalTower")
                 continue;
 
-            int empower = EmpowerTierAt(finished, spot.X, spot.Y, spot.Id, ringStats);
+            var towerRingStats = spot.Builder is { } builder ? builderStats.GetValueOrDefault(builder) ?? EmptyRingStats : ringStats;
+            int perTypeIncPct = distinctArchetypes * towerRingStats.GetValueOrDefault(Stat.BlightTowerDamagePerTowerTypePlusPct);
+            int empower = EmpowerTierAt(finished, spot.X, spot.Y, spot.Id, towerRingStats);
 
             // Minion towers: summon a full squad only when every previously summoned minion is dead.
             if (TryGetMinionSpec(tower.Id, out string minionVarietyId, out int baseMinionCount))
@@ -657,9 +659,9 @@ public static class BlightTowers
             if (!ready) continue;
 
             var family = FamilyOf(tower.Id);
-            double effectiveRadius = EffectiveRadius(tower, empower, ringStats);
-            double interval = BaseInterval(tower.Id, empower, ringStats);
-            bool bypasses = (spot.CounterOverride ?? BypassesImmunity(tower.Id, ringStats))
+            double effectiveRadius = EffectiveRadius(tower, empower, towerRingStats);
+            double interval = BaseInterval(tower.Id, empower, towerRingStats);
+            bool bypasses = (spot.CounterOverride ?? BypassesImmunity(tower.Id, towerRingStats))
                 || BypassesImmunity(tower.Id, areaStats);
             bool isPureControl = tower.Id is "IcePrisonTower" or "PetrificationTower";
 
@@ -689,8 +691,8 @@ public static class BlightTowers
             // Pure control towers (no damage): Glacial Cage & Stone Gaze.
             if (tower.Id == "IcePrisonTower")
             {
-                double dur = 3.0 * Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerDurationPlusPct) / 100.0);
-                int takenPct = ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerEnemyDamageTakenPlusPct);
+                double dur = 3.0 * Math.Max(0.25, 1.0 + towerRingStats.GetValueOrDefault(Stat.BlightGlacialcageTowerDurationPlusPct) / 100.0);
+                int takenPct = towerRingStats.GetValueOrDefault(Stat.BlightGlacialcageTowerEnemyDamageTakenPlusPct);
                 var cageStats = takenPct > 0
                     ? new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 100, [Stat.BaseDamageTakenPlusPct] = takenPct }
                     : ImmobilizedStats;
@@ -708,10 +710,10 @@ public static class BlightTowers
                 // GrantedEffectStatSets[10799–10802]: 2 seconds of slowing, then 5 seconds of petrification.
                 int delayPct = ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifyTickSpeedPlusPct);
                 double startsAt = now + 2.0 * Math.Max(0.0, 1.0 + delayPct / 100.0);
-                double dur = 5.0 * Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerDurationPlusPct) / 100.0);
+                double dur = 5.0 * Math.Max(0.25, 1.0 + towerRingStats.GetValueOrDefault(Stat.BlightStonegazeTowerDurationPlusPct) / 100.0);
                 int maxTargets = 10 + empower * 2;
                 int hitsToBreak = 7 + empower;
-                int takenPct = ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifiedEnemiesTakeDamagePlusPct);
+                int takenPct = towerRingStats.GetValueOrDefault(Stat.BlightStonegazeTowerPetrifiedEnemiesTakeDamagePlusPct);
                 var petrifyStats = takenPct > 0
                     ? new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 100, [Stat.BaseDamageTakenPlusPct] = takenPct }
                     : ImmobilizedStats;
@@ -750,7 +752,7 @@ public static class BlightTowers
                 if (attack <= 0) continue;
                 baseDmg = attack * TowerSkillEffectiveness(tower.Id);
             }
-            double incPct = EmpoweringDamagePct(empower, ringStats) + TowerDamageBonusPct(tower.Id, ringStats) + perTypeIncPct;
+            double incPct = EmpoweringDamagePct(empower, towerRingStats) + TowerDamageBonusPct(tower.Id, towerRingStats) + perTypeIncPct;
             double damageScale = Math.Max(0.1, 1.0 + incPct / 100.0) * mapTowerMore * atlasTowerMore * sturdyTakeMore;
             double scaled = baseDmg * damageScale;
             // Double damage applies to hits only, never damage over time (Chilling Beams, Meteor Burning Ground).

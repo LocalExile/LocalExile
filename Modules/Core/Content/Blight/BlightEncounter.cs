@@ -12,6 +12,7 @@ public sealed class Spot(uint id, int x, int y)
 {
     public uint Id = id;
     public int X = x, Y = y, Row;
+    public string? Builder;
     /// <summary>The next of <see cref="BlightEncounter.RaiseSteps"/> to send; 0 when the tower stands.</summary>
     public int Raising;
     public bool Upgrade;
@@ -162,6 +163,7 @@ public sealed class SavedSpot
 {
     public uint Id;
     public int X, Y, Row, Raising;
+    public string? Builder;
     public ushort[] SkillIds = [];
     public ushort EmptyActionSkillId;
     public ushort[] TriggeredSkillIds = [];
@@ -624,7 +626,7 @@ public sealed class BlightEncounter
             {
                 var spot = new Spot(p.Id, p.X, p.Y)
                 {
-                    Row = p.Row, Raising = p.Raising, Upgrade = p.Upgrade, NextFire = p.NextFire,
+                    Row = p.Row, Raising = p.Raising, Builder = p.Builder, Upgrade = p.Upgrade, NextFire = p.NextFire,
                     CounterOverride = p.CounterOverride,
                     SkillIds = p.SkillIds ?? [], EmptyActionSkillId = p.EmptyActionSkillId, TriggeredSkillIds = p.TriggeredSkillIds ?? [],
                 };
@@ -683,7 +685,7 @@ public sealed class BlightEncounter
                         KilledCount = d.KilledCount, ExtraBossChests = d.ExtraBossChests, PumpStates = [.. d.PumpStates],
                         Spots = [.. d.Spots.Values.Select(s => new SavedSpot
                         {
-                            Id = s.Id, X = s.X, Y = s.Y, Row = s.Row, Raising = s.Raising,
+                            Id = s.Id, X = s.X, Y = s.Y, Row = s.Row, Raising = s.Raising, Builder = s.Builder,
                             SkillIds = [.. s.SkillIds], EmptyActionSkillId = s.EmptyActionSkillId, TriggeredSkillIds = [.. s.TriggeredSkillIds],
                             Upgrade = s.Upgrade, NextFire = s.NextFire, Minions = [.. s.Minions],
                             CounterOverride = s.CounterOverride,
@@ -1700,6 +1702,7 @@ public sealed class BlightEncounter
             d.Spots.Remove(oldId);
             spot.Upgrade = spot.Row > 0;
             spot.Row = (int)row;
+            spot.Builder = CharacterName(player);
             spot.Seismic = null;
             spot.CounterOverride = counterOverride;
             spot.Raising = spot.Upgrade ? RaiseSteps : 1;
