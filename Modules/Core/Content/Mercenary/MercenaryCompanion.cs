@@ -2982,6 +2982,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 120)
+        {
+            ReleaseCompanionHolySweepLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (effect == 11074)
         {
             ReleaseCompanionHolyHammersLocked(player, comp, pending, now);
@@ -4758,6 +4764,34 @@ public sealed partial class MercenaryModule
                 () => Slam(next, left - 1, 1));
         }
         Slam(centre, cascades, initial);
+    }
+
+    static void ReleaseCompanionHolySweepLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        const int effect = 120;
+        var actor = comp.Monster;
+        var at = actor.Walk.Position(now);
+        var attack = pending.ScaledAttack;
+        List<(int X, int Y)> struck = [];
+        ApplyCompanionAreaDamageLocked(player, comp, effect, attack, at, attack.AreaRadius > 0 ? attack.AreaRadius : 18,
+            now, pending.UseOffHand, sequence: pending.Sequence, lineOfSight: true, struck: struck);
+        if (struck.Count == 0 || NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats
+            || HolySweepHammers.For(stats.GetValueOrDefault) is not { } hammer) return;
+        double radius = SkillArea.Radius(hammer.BaseRadius, key => ActorScale.Add(key, actor.Effects[key], stats.GetValueOrDefault(key)),
+            spell: false);
+        var session = ProjectilesFor(player);
+        var places = HolySweepHammers.Pick(struck, hammer.Count, pending.Sequence, comp.EntityId,
+            cell => HolySweepHammers.SweepAngle(at, pending.Aim, cell));
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        session.ScheduleContact(ProjectileRuntime.Time(now + HolySweepHammers.FallSeconds), Current, () =>
+        {
+            double when = ProjectileWorldTime(player);
+            foreach (var cell in places)
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack, cell, radius, when, pending.UseOffHand,
+                    damageScale: hammer.More, sequence: pending.Sequence, lineOfSight: true, unavoidable: hammer.CannotBeEvaded);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
     }
 
     static void ReleaseCompanionVaalDoubleStrikeLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
