@@ -311,7 +311,11 @@ public static partial class Game
         if (source.IsAlliedCompanion && attack.Effect == 12226
             && source.BuffStats?.GetValueOrDefault(Stat.VaalCleaveExecutionerDamageAgainstEnemiesOnLowLifePlusPct) is > 0)
             cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
+        // Equipment and supports are already in hit effects. Native skill stats are separate.
+        int Raw(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0));
         bool fullLifeBeforeHit = MonsterLifeIsFull(target, target.Life);
+        var conditions = MinionAilmentConditions(player, target, now, !attack.Spell && !attack.Secondary,
+            attack.Spell && !attack.Secondary, critical, fullLifeBeforeHit, chaosDamage, Raw, weaponLocal);
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: source.Walk.Position(now), cull: cull, cullPlayer: null, chaosDamage: chaosDamage,
             impale: impale) is not { } hit) return false;
@@ -348,8 +352,8 @@ public static partial class Game
         }
         if (damage > 0 && hit.Life > 0)
         {
-            int Contact(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0)
-                + (weaponLocal?.GetValueOrDefault(key) ?? 0));
+            int Contact(uint key) => conditions.Adjust(key,
+                ActorScale.Saturate((long)Raw(key) + (weaponLocal?.GetValueOrDefault(key) ?? 0)));
             ExposureOnHitLocked(target, Contact, mitigated, now, random, null, recordPlayerEvent: false);
             AllyHitDebuffsLocked(player, targetId, target, attack, critical, fullLifeBeforeHit, now, Contact, random, sourceId);
         }
@@ -419,14 +423,7 @@ public static partial class Game
             }
             bool mayNotify = onNewChill is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
             var ailmentDamage = ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale);
-            int Raw(uint key) => ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0));
-            // Hit effects include equipment and supports. The native skill contributes separately.
-            int frozenShockChance = attack.Spell && !attack.Secondary
-                && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
-                ? Raw(Stat.SpellChanceToShockFrozenEnemiesPct) : 0;
-            int AilmentStat(uint key) => key == Stat.ChanceToShockPct
-                ? ActorScale.Saturate((long)PanelStats.Of(key, Raw) + frozenShockChance)
-                : PanelStats.Of(key, Raw);
+            int AilmentStat(uint key) => conditions.Adjust(key, PanelStats.Of(key, Raw));
             var elementalAilments = target.Ailments.Inflict(ailmentDamage, critical, AilmentThresholdOf(target), now,
                 AilmentStat, name => target.Effects[name], random);
             AlternateAilmentsOnHitLocked(target, ailmentDamage, critical, now, AilmentStat, random,

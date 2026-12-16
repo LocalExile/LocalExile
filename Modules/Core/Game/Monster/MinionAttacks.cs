@@ -468,7 +468,11 @@ public static partial class Game
         var ailmentHit = supported is not null && beast is not null
             ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell, critical, targetWasFullLife, chaosDamage,
                 key => ActorScale.Saturate((long)effects[key] + GolemStat(supported.Stats, key)))
-            : default;
+            : m.TemporarilyAllied
+                ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell && !a.Secondary,
+                    critical, targetWasFullLife, chaosDamage, key => ActorScale.Saturate((long)effects[key]
+                        + (a.Ailments.SourceStats?.Invoke(key) ?? 0)))
+                : default;
         var curseStats = beast is not null && !a.Spell && !a.Secondary && damage > 0 && t.HasCurses
             ? t.Curses.StatsAt(now) : null;
         bool canRecover = beast is not null && supported is not null && damage > 0 && m.Life < m.MaxLife;
@@ -609,7 +613,7 @@ public static partial class Game
             // Conversion changes allegiance, but the ally still uses its own skill and monster modifiers.
             var settings = MergeMonsterModAilments(a.Ailments, m);
             Func<uint, int> sourceStat = settings.SourceStat;
-            int Get(uint key) => key switch
+            int Get(uint key) => ailmentHit.Adjust(key, key switch
             {
                 Stat.ChanceToFreezePct => settings.FreezeChance,
                 Stat.ChanceToShockPct => settings.ShockChance,
@@ -621,7 +625,7 @@ public static partial class Game
                 Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
                 Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
                 _ => PanelStats.Of(key, sourceStat),
-            };
+            });
             int ContactStat(uint key)
             {
                 int native = key switch
@@ -632,8 +636,8 @@ public static partial class Game
                     _ => 0,
                 };
                 // Some monster kits store the same skill chance on both the action and its stat reader.
-                return native != 0 && (settings.SourceStats?.Invoke(key) ?? 0) == 0
-                    ? ActorScale.Saturate((long)sourceStat(key) + native) : sourceStat(key);
+                return ailmentHit.Adjust(key, native != 0 && (settings.SourceStats?.Invoke(key) ?? 0) == 0
+                    ? ActorScale.Saturate((long)sourceStat(key) + native) : sourceStat(key));
             }
             ExposureOnHitLocked(t, ContactStat, mitigated, now, random, null, recordPlayerEvent: false);
             AllyHitDebuffsLocked(player, targetId, t, a, critical, targetWasFullLife, now, ContactStat, random, id);
