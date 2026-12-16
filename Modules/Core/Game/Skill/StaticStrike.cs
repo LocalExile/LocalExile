@@ -212,8 +212,23 @@ static partial class Game
         var targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now);
         if (targets.Count == 0) return Task.CompletedTask;
         double more = Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.StaticStrikeBeamDamagePlusPctFinal) / 100.0);
+        var sphere = attack is null ? session.ReadyHydrosphere() : null;
+        var targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now,
+            sphere is { } ready ? (ready.Id, ready.At) : null);
+        uint sphereId = 0;
+        if (sphere is { } selected && targets.Any(t => t.Id == selected.Id))
+        {
+            var hand = AttackHandFor(player, gem.Id, sequence);
+            if (session.HydrosphereSkillHit(selected.Id, gem.Id, source, spell: false,
+                    criticalRoll: critical, area: null, weapon: HandWeapon(player, hand),
+                    weaponCritical: hand == AttackHand.Off ? HandWeaponCritical(player, hand) : null, more: more))
+                sphereId = selected.Id;
+            else
+                targets = StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now, sphere: null);
+        }
         foreach (var target in targets)
         {
+            if (target.Id == sphereId) continue;
             int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
             var task = AreaSkillHitForUse(state.Ruthless, player, state.SkillId, state.Gem,
                 from, target.Position, immediate: true, sequence: state.Sequence, melee: false, criticalRoll: null,
@@ -226,14 +241,20 @@ static partial class Game
     }
 
     public static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
-        (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now)
+        (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now) =>
+        StaticStrikeTargets(player, from, radius, chainRadius, count, chains, now, sphere: null);
+
+    static IReadOnlyList<(uint Id, (int X, int Y) Position)> StaticStrikeTargets(Player player,
+        (int X, int Y) from, int radius, int chainRadius, int count, int chains, double now,
+        (uint Id, (int X, int Y) Position)? sphere)
     {
         var primary = player.Area.MonstersNear(from, radius)
             .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && p.Value.OwnerId is null)
-            .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)))
-            .Where(p => Dist(from, p.Position) <= radius)
-            .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id)
-            .ToList();
+            .Select(p => (Id: p.Key, Position: p.Value.Walk.Position(now)));
+        if (sphere is { } ready && MeleeArcSight(player, from, ready.Position))
+            primary = primary.Append(ready);
+        primary = primary.Where(p => Dist(from, p.Position) <= radius)
+            .OrderBy(p => Dist(from, p.Position)).ThenBy(p => p.Id);
         var result = new List<(uint Id, (int X, int Y) Position)>();
         var used = new HashSet<uint>();
         foreach (var first in primary.Take(count))
