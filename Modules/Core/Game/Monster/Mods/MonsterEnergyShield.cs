@@ -108,6 +108,7 @@ public static partial class Game
         {
             state.Current = Math.Min(state.Current, newMax);
         }
+        if (state.Current >= newMax) state.RechargeCarry = state.RegenerationCarry = 0;
         area.Stats.Set(id, Stat.MaximumEnergyShield, (int)newMax);
         area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
     }
@@ -173,6 +174,30 @@ public static partial class Game
         return lifeDamage;
     }
 
+    // Split a long frame at curse boundaries. Overlapping blockers and Enervation only cost time once.
+    static double MonsterRechargeSeconds(SpawnedMonster monster, double from, double until)
+    {
+        if (!monster.HasCurses) return until - from - EnervationOverlap(monster, from, until);
+        double elapsed = 0;
+        while (from < until)
+        {
+            double next = until, blockedUntil = from;
+            foreach (var curse in monster.Curses.Applications)
+            {
+                if (!curse.PreventsEnergyShieldRecharge || curse.Until <= from) continue;
+                if (curse.Applied <= from) blockedUntil = Math.Max(blockedUntil, curse.Until);
+                else next = Math.Min(next, curse.Applied);
+            }
+            if (blockedUntil > from) from = blockedUntil;
+            else
+            {
+                elapsed += next - from - EnervationOverlap(monster, from, next);
+                from = next;
+            }
+        }
+        return elapsed;
+    }
+
     /// <summary>Advances a living monster's Energy Shield recharge and converted life regeneration.
     /// Recharge starts after its post-hit delay. Converted regeneration runs during that delay.</summary>
     public static void StepMonsterEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, double seconds, double now)
@@ -192,13 +217,9 @@ public static partial class Game
         int Get(uint key) => key is Stat.MapPlayersNoRegenerationIncludingEs or Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal
             or Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap or Stat.LifeRecoverySpeedPlusPctFinalFromMap ? 0 : effects[key];
         double rechargeStart = EnergyShield.NotDelayed(Get) ? from : Math.Max(from, state.LastHitAt + delay);
-        if (m.HasCurses)
-            foreach (var curse in m.Curses.All.Values)
-                if (curse.PreventsEnergyShieldRecharge && curse.Applied < now && curse.Until > rechargeStart)
-                    rechargeStart = Math.Min(curse.Until, now);
         // ElderNoEnergyShieldRecharge (including the Omnitect) leaves deliberate refills and regeneration intact.
         double rechargeSeconds = rechargeStart < now && effects[Stat.CannotRechargeEnergyShield] == 0
-            ? now - rechargeStart - EnervationOverlap(m, rechargeStart, now) : 0;
+            ? MonsterRechargeSeconds(m, rechargeStart, now) : 0;
         double rechargeRate = rechargeSeconds > 0 && effects[Stat.CannotRecoverEnergyShield] == 0
             && effects[Stat.NoEnergyShieldRecovery] == 0 ? EnergyShield.RechargePerMinute(state.Max, Get) / 60d : 0;
         double recharge = state.RechargeCarry + rechargeRate * rechargeSeconds;
