@@ -3148,7 +3148,7 @@ public static partial class Game
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
         if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
             useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected, paidCraft: paidCraft, onSpent: spent,
-            freshTargetId: RepeatsOnTarget(type.Id, targetSpot))
+            freshTargetId: RepeatsOnTarget(player, type.Id, targetSpot, result))
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
@@ -3393,10 +3393,26 @@ public static partial class Game
     // cursor: the client sends the use again each time the item in that cell comes back with a new id (its repeat for
     // currency used on an item), so the changed item gets a fresh id. At maximum quality the use is refused and the repeat
     // stops. Worn items keep their id (skills and the flask bar refer to it).
-    static bool RepeatsOnTarget(string currency, ItemMoves.Spot target) =>
-        currency is CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.GlassblowersBauble
-            or CurrencyEffects.GemcuttersPrism or CurrencyEffects.CartographersChisel
-        && (target.Tab is not null || target.Row is PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory);
+    static bool RepeatsOnTarget(Player player, string currency, ItemMoves.Spot target, Item result)
+    {
+        if (target.Tab is null && target.Row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory))
+            return false;
+        if (currency is CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.GlassblowersBauble
+            or CurrencyEffects.GemcuttersPrism or CurrencyEffects.CartographersChisel)
+            return true;
+        if (currency is not (CurrencyEffects.JewellersOrb or CurrencyEffects.OrbOfFusing)
+            || ItemsFor(player).ByHash(result.TypeHash) is not { } type)
+            return false;
+        int max = CurrencyEffects.MaximumSockets(result, type);
+        // Jeweller's Orb: the held repeat stops once the item has as many sockets as it can roll.
+        if (currency == CurrencyEffects.JewellersOrb) return result.Sockets.Count < max;
+        // Orb of Fusing: it stops only at a full five- or six-link on a body armour or weapon; anything
+        // else is relinked for as long as the button is held (the user's rule, 2026-12-16). Keeping the item id
+        // ends the client's repeat without refusing a single use.
+        int abyss = result.Sockets.Count(s => s.Colour == SocketColour.Abyss);
+        bool fullyLinked = (result.Links?.Count ?? result.Sockets.Count) - abyss < 2;
+        return !(fullyLinked && result.Sockets.Count >= 5 && (type.Class == "Body Armour" || type.Tags.Contains("weapon")));
+    }
 
     // A currency use (C→S 0x71 / Shift 0x72) committed for any inventory and stash combination (ItemMoves.Use): one 0xbf per
     // place changed, one for both when the currency and the target share it, removing and adding the same ids as the client
