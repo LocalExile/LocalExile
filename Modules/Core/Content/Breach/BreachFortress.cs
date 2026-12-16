@@ -410,7 +410,7 @@ public sealed class BreachFortress
         }
 
         // Ailith encounter skill objects around the fortress core
-        int skillCount = Math.Clamp((int)Math.Round(4 * Math.Max(0.5, 1.0 + atlas.HiveNumberOfSkillsPct / 100.0)), 3, 10);
+        const int skillCount = 4;
         var skillPool = EncounterSkills.Count > 0 ? EncounterSkills.Select(s => s.Row).ToList() : [.. Enumerable.Range(0, 10)];
         for (int i = 0; i < skillCount; i++)
         {
