@@ -221,8 +221,9 @@ public static partial class Game
 
     static double MonsterCriticalDamageFactor(MonsterModEffects effects, int reduction, int additionalMultiplier = 0)
     {
-        double extra = Math.Max(0L, MonsterModEffects.CriticalMultiplier - 100L
-            + effects[Stat.BaseCriticalStrikeMultiplierPlus] + additionalMultiplier);
+        double extra = effects[Stat.CriticalStrikeMultiplierIs300] != 0 ? 200
+            : Math.Max(0L, MonsterModEffects.CriticalMultiplier - 100L
+                + effects[Stat.BaseCriticalStrikeMultiplierPlus] + additionalMultiplier);
         return 1 + extra * (100d - Math.Min(reduction, 100)) / 10_000d;
     }
 
@@ -257,7 +258,7 @@ public static partial class Game
             _ => 0,
         }) != 0;
 
-    static int ScaleMonsterResistance(MonsterModEffects effects, DamageType type, int total)
+    static int ScaleMonsterResistance(MonsterModEffects effects, DamageType type, int total, int eye = 0)
     {
         int resistancePct = type switch
         {
@@ -270,6 +271,7 @@ public static partial class Game
             DamageType.Chaos => effects[Stat.AllDamageResistancePlusPct],
             _ => 0,
         };
+        resistancePct = ActorScale.Saturate((long)resistancePct + eye);
         if (resistancePct != 0)
             total = (int)Math.Clamp((decimal)total * Math.Max(0L, 100L + resistancePct) / 100m, int.MinValue, int.MaxValue);
         return total;
@@ -323,7 +325,16 @@ public static partial class Game
             + ScorchedResistance(m, type, now)
             + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
             + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)));
-        total = ScaleMonsterResistance(m.Effects, type, total);
+        int eye = 0;
+        if (type is DamageType.Fire or DamageType.Cold)
+        {
+            if (m.Effects[EyeOfMaliceMarker] != 0)
+                foreach (var grant in m.TemporaryStats.Values)
+                    eye = Math.Max(eye, grant.GetValueOrDefault(EyeOfMaliceMarker));
+            if (m.HasSourceValues)
+                foreach (var (_, percent) in m.SourceValues(EyeOfMaliceResistance)) eye = Math.Max(eye, percent);
+        }
+        total = ScaleMonsterResistance(m.Effects, type, total, eye);
         return resistance with { Value = total,
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
@@ -871,6 +882,7 @@ public static partial class Game
             DamageType.Fire => (double)m.Effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
             DamageType.Cold => ElementalHitTakenPercent(m.Effects, m, DamageType.Cold, now) + m.Ailments.ColdDamageTakenFromChillPct(now),
             DamageType.Lightning => ElementalHitTakenPercent(m.Effects, m, DamageType.Lightning, now),
+            DamageType.Chaos => m.Effects[Stat.ChaosDamageTakenOverTimePlusPct],
             _ => 0,
         };
         increasedTaken += FleshrendDamageTaken(m, now);
@@ -1168,7 +1180,9 @@ public static partial class Game
             if (windows.Count == 0) EnemyRegenWindows.Remove(m);
         }
         if (effects[Stat.CannotRecoverLife] != 0) { m.Regen = 0; return; }
-        if (effects[Stat.NoLifeRegeneration] != 0) recovery = periodicRecovery = 0;
+        if (effects[Stat.NoLifeRegeneration] != 0
+            || (m.IsAlliedCompanion && effects[Stat.LifeRecoveryFromRegenerationIsNotApplied] != 0))
+            recovery = periodicRecovery = 0;
         if (effects[Stat.KeystoneVaalPact] != 0) recovery = periodicRecovery = spreadRecovery = 0;
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
         uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);

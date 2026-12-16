@@ -605,7 +605,8 @@ public static partial class Game
             ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
             if (!triggered && Own(Stat.Of("consecrated_cry_consecrated_ground_duration_ms")) is int blessedMs and > 0)
             {
-                double blessedDuration = SkillDurationModifiers.Seconds(blessedMs, Player, Own, DurationKinds(player, effect));
+                double blessedDuration = SkillDurationModifiers.Seconds(blessedMs, Player, Own, DurationKinds(player, effect))
+                    * SkillDurationModifiers.CallToArmsMore(Player);
                 if (blessedDuration > 0)
                 {
                     player.FlaskGrounds.Add(CreateOwnConsecratedGroundLocked(player, here, 10, now + blessedDuration, playerStats));

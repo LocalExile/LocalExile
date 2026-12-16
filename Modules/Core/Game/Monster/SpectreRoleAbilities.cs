@@ -42,7 +42,7 @@ public static partial class Game
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire
         or EldritchEyeChannel or ZarokhNova or ThunderbirdScreechCast or ThunderbirdDashCast
-        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains or SpectreBlight or SpectreMoltenShell;
+        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains or SpectreBlight or SpectreMoltenShell or SpectreTarMortar;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
         fighter.Monster.Variety?.Id.StartsWith(family, StringComparison.Ordinal) == true;
@@ -163,6 +163,11 @@ public static partial class Game
         return true;
     }
 
+    const int SpectreTarMortar = 5211;
+
+    const int SpectrePhaseRun = 1099;
+    static readonly object SpectrePhaseRunSource = new();
+
     internal static bool ReleaseSpectreRoleLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
     {
         if (SpectreVarietyStartsWith(fighter, SerpentWarrior) && (action.Ability.Effect == SerpentSword || SpectreShoulderMortar(action.Ability.Effect)))
@@ -173,6 +178,15 @@ public static partial class Game
         }
         if (action.Ability.Effect == EldritchEyeChannel) return true;
         if (!TryPaySpectreLifeLocked(player, fighter, action.Ability, now)) return true;
+        if (action.Ability.Effect == SpectrePhaseRun)
+        {
+            int Own(uint key) => GolemStat(action.Ability.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+                key => fighter.Monster.Effects[key], Own);
+            AddMinionStatBuff(player, fighter, SpectrePhaseRunSource, PhaseRunBuffRow, fighter.Id,
+                new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = Own(Stat.BaseMovementVelocityPlusPct) }, seconds);
+            return true;
+        }
         if (action.Ability.Effect == MonsterSkills.ProximityShieldEffect)
         {
             double duration = SkillDurationModifiers.Seconds(GolemStat(action.Ability.Stats, Stat.BaseSkillEffectDuration),

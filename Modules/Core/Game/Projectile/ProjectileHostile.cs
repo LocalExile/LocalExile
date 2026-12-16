@@ -291,7 +291,10 @@ public static partial class Game
             profile = profile with
             {
                 Chain = Math.Clamp(EffectStat(Stat.NumberOfChains) + SkillStat(Stat.NumberOfChains), 0, 256),
-                TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
+                CannotChainFromEnemies = SkillStat(Stat.SkillCannotChainFromEnemies) != 0
+                    || EffectStat(Stat.SkillCannotChainFromEnemies) != 0,
+                TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct)
+                    + SkillStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
                 Pierce = pierce,
                 Fork = fork,
             };
@@ -1058,12 +1061,15 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public int ProjectileDamagePct { get; init; }
     public bool PointBlank { get; init; }
     public int SecondFormCriticalIncreasePct { get; init; }
+    internal static double CloseRangeFactor(int penaltyPct, double distance) =>
+        1 - penaltyPct / 100d * Math.Clamp((35 - distance) / 25, 0, 1);
+
     public double ContactMultiplier(ProjectileDamage contact)
     {
         double factor = contact.Multiplier;
         if (ProjectileDamagePct != 0) factor *= Math.Max(0, 1 + ProjectileDamagePct / 100d);
         if (CloseRangePenaltyPct != 0)
-            factor *= 1 - CloseRangePenaltyPct / 100d * Math.Clamp((35 - contact.Projectile.Distance) / 25, 0, 1);
+            factor *= CloseRangeFactor(CloseRangePenaltyPct, contact.Projectile.Distance);
         if (PointBlank) factor *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
         return factor;
     }

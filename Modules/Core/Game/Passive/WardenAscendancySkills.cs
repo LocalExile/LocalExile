@@ -538,13 +538,15 @@ public static partial class Game
     public static DamagePacket UnboundAvatarOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SpawnedMonster _, DamagePacket rolled)
     {
-        if (!UnboundAvatarStates.TryGetValue(player, out var state) || !state.UnboundActive)
-            return rolled;
-        if (AreaTime(player) >= state.UnboundUntil) return rolled;
-        int more = playerStats.GetValueOrDefault(Stat.AilmentBearerElementalDamagePlusPctFinal);
-        if (more == 0) return rolled;
-        double factor = Math.Max(0, 1.0 + more / 100.0);
-        return rolled.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(factor) : range);
+        double factor = UnboundAvatarElementalMore(player, playerStats);
+        return factor == 1 ? rolled : rolled.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(factor) : range);
+    }
+
+    static double UnboundAvatarElementalMore(Player player, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        if (!UnboundAvatarStates.TryGetValue(player, out var state) || !state.UnboundActive
+            || AreaTime(player) >= state.UnboundUntil) return 1;
+        return Math.Max(0, 1 + playerStats.GetValueOrDefault(Stat.AilmentBearerElementalDamagePlusPctFinal) / 100d);
     }
 
     static bool TickUnboundAvatarLocked(Player player, double now)
