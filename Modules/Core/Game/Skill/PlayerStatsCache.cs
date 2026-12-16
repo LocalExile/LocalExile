@@ -426,7 +426,7 @@ public static partial class Game
         long skillHooksRev = GameHooks.SkillHooksRevision;
         bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
         frame.SkillHooksRevision = skillHooksRev;
-        int bowArrows = PendingBowArrows(player);
+        int bowArrows = NextBowArrows(player, graph.Values);
         bool bowArrowsChanged = frame.BowArrows != bowArrows;
         frame.BowArrows = bowArrows;
         // A moving or newly spawned enemy can cross the radius while the player stands still.

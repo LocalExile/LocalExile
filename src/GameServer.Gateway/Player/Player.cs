@@ -1935,6 +1935,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 VaalPreventionUntil = 0; VaalUseState = null;
                 MoltenStrikeAttackCounts.Clear(); MoltenStrikeFifthBuffs.Clear();
                 Rage.Clear(); Rampage.Clear(); RetireOwnedCombat(); RetireResourceEffects();
+                LastStoppedTakingFireAt = NoBurningDamageUntil = TakingHazardFireUntil = double.NegativeInfinity;
+                TakingFireLastTick = false;
             }
             PreviousLife = playerLife;
             bool changed = playerLife != value;
@@ -1957,6 +1959,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double LastStunnedOrBlockedStunAt = double.NegativeInfinity;
     public double LastStoppedTakingDotAt = double.NegativeInfinity;
     public bool TakingDotLastTick;
+    // Kaom's Binding: when the player last stopped taking Burning Damage, and until when they take none of it for that.
+    public double LastStoppedTakingFireAt = double.NegativeInfinity;
+    public double NoBurningDamageUntil = double.NegativeInfinity;
+    public bool TakingFireLastTick;
+    // A boss's burning ground deals its own damage (ArenaHazards.Ground): until when its last step counts.
+    public double TakingHazardFireUntil = double.NegativeInfinity;
     public double LastCritTakenAt = double.NegativeInfinity;
     public double StationarySince = double.NegativeInfinity;
     public bool OnBurningGround;

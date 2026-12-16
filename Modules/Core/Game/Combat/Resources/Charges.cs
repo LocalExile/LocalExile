@@ -26,7 +26,7 @@ public static partial class Game
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
             Owner = player,
-            DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
+            DegenerationDamageTime = type => GuardDamageOverTime(player, type),
             ShareCharges = (type, count, at) => SharePlayerChargesOnGainLocked(player, type, count, at),
             OnslaughtFromFrenzy = (at, seconds) =>
             {
@@ -684,16 +684,24 @@ public static partial class Game
         PendingBowArrows(player) is var arrows and not 0 && WeaponProfileFor(player, activeSet: true).Bow
             && SkillsFor(player).IsAttack(effect) ? arrows : 0;
 
-    /// <summary>The same arrows, for the bow attack the player releases now: the attack after it has none.</summary>
+    /// <summary>The additional arrows of the player's next bow attack, whatever its skill: the skill records count them.</summary>
+    static int NextBowArrows(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        PendingBowArrows(player) + MinionArrows(player, stats);
+
+    /// <summary>The same arrows, for the bow attack the player releases now: the attack after it has none. With them those of a
+    /// sacrificed minion (<see cref="TakeMinionArrows"/>).</summary>
     static int TakeBowArrows(Player player, int effect) =>
-        BowArrowsFor(player, effect) == 0 ? 0 : ChargesOf(player).TakeBowArrows();
+        (BowArrowsFor(player, effect) == 0 ? 0 : ChargesOf(player).TakeBowArrows())
+            + TakeMinionArrows(player, MinionArrowsFor(player, effect));
 
     /// <summary>The arrows a Barrage counted when it started, after <paramref name="gains"/> gains. Arrows gained since then wait for
-    /// the next attack.</summary>
-    static int TakeBarrageArrows(Player player, int counted, int gains)
+    /// the next attack. <paramref name="minionArrows"/> of them are for a sacrificed minion: the volley's length is settled, so it
+    /// fires them also when that minion has died since.</summary>
+    static int TakeBarrageArrows(Player player, int counted, int gains, int minionArrows)
     {
-        if (counted == 0 || ChargesOf(player).BowArrowsGains != gains) return counted;
-        return ChargesOf(player).TakeBowArrows();
+        TakeMinionArrows(player, minionArrows);
+        if (counted == minionArrows || ChargesOf(player).BowArrowsGains != gains) return counted;
+        return ChargesOf(player).TakeBowArrows() + minionArrows;
     }
 
     static readonly RuleTable<PlayerUpdatesState, object> ChargeTickers = new();

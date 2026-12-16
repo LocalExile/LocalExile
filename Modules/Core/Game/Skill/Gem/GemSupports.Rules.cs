@@ -1382,7 +1382,7 @@ public static partial class Game
         int barrageTime = Get(Stat.SupportBarrageAttackTimePlusPctPerProjectileFired);
         if (barrageTime > 0)
         {
-            int extraArrows = !proxy && usedYourself ? BowArrowsFor(player, gem.Effect) : 0;
+            int extraArrows = !proxy && usedYourself ? BowArrowsFor(player, gem.Effect) + MinionArrowsFor(player, gem.Effect) : 0;
             Func<uint, int> barrageGet = extraArrows == 0 ? Get
                 : k => k == Stat.NumberOfAdditionalArrows ? ActorScale.Saturate((long)Get(k) + extraArrows) : Get(k);
             // The native final-speed consumer divides by 1 + the per-projectile time penalty before rounding.

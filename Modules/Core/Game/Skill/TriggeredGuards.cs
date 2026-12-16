@@ -615,8 +615,19 @@ public static partial class Game
             && TriggeredGuardCurrent(player, guard)
             ? type == DamageType.Physical ? guard.PhysicalDamageWindow : guard.ElementalDamageWindow
             : default;
-        return window.WithAdditional(LunarisRebuffDamageWindow(player, type));
+        window = window.WithAdditional(LunarisRebuffDamageWindow(player, type));
+        return type == DamageType.Fire ? window.Without(player.LastStoppedTakingFireAt, player.NoBurningDamageUntil) : window;
     }
+
+    // Burning Damage is Fire Damage over time, from whatever gives it. Righteous Fire's own burn: StartResourceRecovery.
+    static bool TakesFireOverTime(Player player, double now, Func<uint, int> get) =>
+        player.Degens.Fire > 0 || now < player.TakingHazardFireUntil
+        || get(Stat.UnaffectedByIgnite) == 0 && get(Stat.VirtualUnaffectedByIgnite) == 0
+            && get(Stat.UnaffectedByDamagingAilments) == 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
+        || HerEmbraces.TryGetValue(player, out var embrace) && embrace.PerSecond > 0 && now < embrace.Until
+        || FlameTouchedOf(player)?.Source is not null
+        || ChargeFireDegenerationActive(player, now);
 
     static (int Physical, int Other, int Chaos) AbsorbTriggeredGuardHit(Player player,
         int physical, int other, int chaos, double at)
