@@ -35,3 +35,5 @@ DELETE FROM loot_constants WHERE key = 'legion.fragment.weight.mavenkeyfragment'
 
 UPDATE loot_constants SET value = 6 WHERE key = 'maven.crescent_splinters.void5';
 UPDATE loot_constants SET value = 3 WHERE key = 'maven.crescent_splinters.void_other';
+
+UPDATE drop_reward_pools SET enabled = 0 WHERE pool_id = 'blight_chest_categories' AND entry_id = 'Fossils';

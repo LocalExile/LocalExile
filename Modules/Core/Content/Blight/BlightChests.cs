@@ -58,7 +58,6 @@ public static class BlightChests
         ("Essences", 6),
         ("Fragments", 5),
         ("Scarabs", 5),
-        ("Fossils", 5),
         ("Harbinger", 4),
         ("Breach", 4),
     ];
@@ -660,7 +659,6 @@ public static class BlightChests
             }
             case "Essences":
             case "Essences2":
-            case "Fossils":
             case "Gems":
             case "Breach":
             case "Harbinger":
@@ -742,7 +740,6 @@ public static class BlightChests
         "Essences" or "Essences2" => t.Id.Contains("/Currency/CurrencyEssence", StringComparison.Ordinal)
             && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)
             && !NonDropEssences.Any(e => t.Id.EndsWith(e, StringComparison.Ordinal)),
-        "Fossils" => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }
             && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
         "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
