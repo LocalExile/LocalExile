@@ -1627,6 +1627,8 @@ public static partial class Game
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         bool targetWasFullLife = MonsterOnFullLife(target);
+        var ailmentHit = MinionAilmentConditions(player, target, now, !a.Attack.Spell && !a.Attack.Secondary,
+            chaosDamage, key => ActorScale.Saturate((long)effects[key] + GolemStat(a.Stats, key)), weaponLocal);
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
@@ -1712,7 +1714,7 @@ public static partial class Game
             + (key == Stat.ShockEffectPlusPct ? leechingShockEffect : 0)
             + (key == Stat.LocalMaimOnHitPct ? localMaim : 0));
         Func<uint, int> golemRaw = GolemRaw;
-        int Golem(uint name) => PanelStats.Of(name, golemRaw);
+        int Golem(uint name) => ailmentHit.Adjust(name, PanelStats.Of(name, golemRaw));
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
             ? SkillArea.Modifier(golemRaw, a.Attack.Spell) : 1;
         var appliedAilments = target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
@@ -1760,7 +1762,7 @@ public static partial class Game
             if (!coldOnly)
             {
                 MinionAilmentsLocked(player, g, a, supported.Stats, id, target, critical, now, ailmentFactor,
-                    controlledBlaze, recentIgnites, against, profile is { CheckContact: true } ? contact : null);
+                    controlledBlaze, recentIgnites, ailmentHit, against, profile is { CheckContact: true } ? contact : null);
                 ApplyMinionDecayLocked(player, g, a, id, target, now);
             }
             if (damage > 0 && a.Attack.CorruptedBlood is { } blood && CanInflictAreaCorruptedBlood(target)

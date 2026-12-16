@@ -369,6 +369,10 @@ public static partial class Game
             && t.Effects[Stat.CannotHaveLifeLeechedFrom] == 0 && t.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0;
         uint lifeBefore = t.Life;
         bool targetWasFullLife = MonsterLifeIsFull(t, lifeBefore);
+        var ailmentHit = supported is not null && beast is not null
+            ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, chaosDamage,
+                key => ActorScale.Saturate((long)effects[key] + GolemStat(supported.Stats, key)))
+            : default;
         uint shieldBefore = feedingFrenzy || leeches ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
@@ -417,7 +421,7 @@ public static partial class Game
                     knockedBack = KnockbackOnHitLocked(player, t, effects.Stats, supported.Stats, now, random,
                         origin: at, attackerSize: LivingCollision.Size(m), extraChance: attackKnockback);
                 int Raw(uint stat) => effects[stat] + GolemStat(supported.Stats, stat);
-                int Get(uint stat) => PanelStats.Of(stat, Raw);
+                int Get(uint stat) => ailmentHit.Adjust(stat, PanelStats.Of(stat, Raw));
                 if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
                 double ailmentArea = Raw(Stat.ElementalStatusEffectAuraRadius) > 0
                     ? SkillArea.Modifier(Raw, a.Spell) : 1;
@@ -429,7 +433,7 @@ public static partial class Game
                 if (!coldOnly)
                 {
                     MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
-                        controlledBlaze, recentIgnites);
+                        controlledBlaze, recentIgnites, ailmentHit);
                     ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
                 }
                 if (damage > 0)

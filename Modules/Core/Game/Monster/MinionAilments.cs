@@ -67,9 +67,43 @@ public static partial class Game
         return ignites.Count;
     }
 
+    // Read conditions before the same hit can curse, taunt or ignite the target.
+    readonly record struct MinionAilmentHit(int ElementalChance, int FreezeDuration,
+        int BleedChance, int PoisonChance, bool AlwaysPoison)
+    {
+        public int Adjust(uint stat, int value) => stat switch
+        {
+            Stat.ChanceToShockPct or Stat.ChanceToFreezePct => ActorScale.Saturate((long)value + ElementalChance),
+            Stat.VirtualFreezeDurationPlusPct => ActorScale.Saturate((long)value + FreezeDuration),
+            _ => value,
+        };
+    }
+
+    static MinionAilmentHit MinionAilmentConditions(Player player, SpawnedMonster target, double now, bool attack,
+        int chaosDamage, Func<uint, int> get, IReadOnlyDictionary<uint, int>? local = null)
+    {
+        bool cursed = target.HasCurses && target.Curses.HasActive(now);
+        int chance = cursed ? get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) : 0;
+        int freeze = cursed ? get(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) : 0;
+        long bleed = 0;
+        if (attack)
+        {
+            if (cursed) bleed = get(Stat.AttacksCauseBleedingVsCursedEnemies) != 0
+                ? 100 : 25L * get(Stat.AttacksChanceToBleed25PctVsCursedEnemies);
+            int taunted = get(Stat.AttacksChanceToBleedOnHitPctVsTauntedEnemies);
+            if (taunted != 0 && TauntedForHit(player, target, now)) bleed += taunted;
+            bleed += IgnitedBleedChance(target, now, local);
+        }
+        long poison = chance;
+        if (cursed) poison += get(Stat.ChanceToPoisonPctVsCursedEnemies);
+        if (chaosDamage > 0) poison += get(Stat.ChaosDamageChanceToPoisonPct);
+        return new(chance, freeze, ActorScale.Saturate(bleed), ActorScale.Saturate(poison),
+            cursed && get(Stat.PoisonCursedEnemiesOnHit) != 0 || chaosDamage > 0 && get(Stat.ChaosDamagePoisons) != 0);
+    }
+
     static void MinionAilmentsLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
         IReadOnlyDictionary<uint, int> own, uint id, SpawnedMonster target, bool critical, double now, double factor,
-        bool controlledBlaze, int recentIgnites, TargetStateEffects against = default, AllyContact? contact = null)
+        bool controlledBlaze, int recentIgnites, MinionAilmentHit conditions, TargetStateEffects against = default, AllyContact? contact = null)
     {
         if (!MinionHitProfiles.TryGetValue(ability, out var profile)) return;
         if (contact is { } ally) factor *= ally.AilmentMore;
@@ -83,14 +117,15 @@ public static partial class Game
             if (MinionDamageScalings.TryGetValue(ability, out var scaling)) factor *= scaling.AilmentMore;
         }
         ApplyMinionAilmentsLocked(player, minion, ability.Effect, own, id, target, critical, now, profile, factor,
-            controlledBlaze, recentIgnites, attackHit: !ability.Attack.Spell && !ability.Attack.Secondary);
+            controlledBlaze, recentIgnites, attackHit: !ability.Attack.Spell && !ability.Attack.Secondary, conditions: conditions);
     }
 
     static void ApplyMinionAilmentsLocked(Player player, GolemState.Golem minion, int effect,
         IReadOnlyDictionary<uint, int> own, uint id, SpawnedMonster target, bool critical, double now,
         MinionHitProfile profile, double factor = 1, bool controlledBlaze = false, int recentIgnites = 0,
-        bool attackHit = false)
+        bool attackHit = false, MinionAilmentHit? conditions = null)
     {
+        var bonuses = conditions.GetValueOrDefault();
         // Snapshot the target before this hit can bleed it.
         var poison = profile.Poison;
         if (poison.TargetConditions is not null)
@@ -113,7 +148,7 @@ public static partial class Game
         {
             Loot = loot,
             Chance = alwaysIgnites && minion.Monster.Effects[Stat.NeverIgnite] == 0
-                ? 100 : ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
+                ? 100 : ActorScale.Saturate((long)profile.Ignite.Chance + bonuses.ElementalChance + target.Effects[Stat.ChanceToBeIgnitedPct]),
             CriticalNeedsIgniteChance = profile.Ignite.CriticalNeedsIgniteChance
                 || target.Effects[Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments] != 0,
             Seconds = profile.Ignite.Seconds * MonsterIgnites.SelfDuration(n => target.Effects[n]),
@@ -139,16 +174,27 @@ public static partial class Game
             ApplyIgniteFirePenaltyLocked(target, ignite, now);
             ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         }
-        if (BleedOnHitLocked(player, id, target, profile.Bleed with { Loot = loot }, critical, now,
+        var bleed = profile.Bleed with
+        {
+            Loot = loot,
+            Chance = ActorScale.Saturate((long)profile.Bleed.Chance + bonuses.BleedChance),
+            CriticalChance = ActorScale.Saturate((long)profile.Bleed.CriticalChance + bonuses.BleedChance),
+        };
+        if (BleedOnHitLocked(player, id, target, bleed, critical, now,
             reflect: false, playerOwned: false, attackHit: attackHit)
             is { } bleeding) packets.AddRange(bleeding);
         var source = minion.Monster.Effects;
         bool poisonCrit = critical && !poison.NeverFromCrit;
-        long poisonChance = profile.PoisonChance;
+        long poisonChance = (long)profile.PoisonChance + bonuses.PoisonChance;
         if (attackHit && poisonCrit) poisonChance += poison.WeaponCriticalChance;
-        if (target.HasCurses && target.Curses.HasActive(now))
+        if (attackHit && profile.TargetContext.Melee)
+        {
+            poisonChance += (long)source[Stat.ChanceToPoisonOnMeleeHitPct] + GolemStat(own, Stat.ChanceToPoisonOnMeleeHitPct);
+            if (poisonCrit) poisonChance += (long)source[Stat.PoisonOnMeleeCriticalStrikePct] + GolemStat(own, Stat.PoisonOnMeleeCriticalStrikePct);
+        }
+        if (conditions is null && target.HasCurses && target.Curses.HasActive(now))
             poisonChance += source[Stat.ChanceToPoisonPctVsCursedEnemies];
-        if (source[Stat.GlobalPoisonOnHit] != 0 || attackHit && source[Stat.BaseAttacksPoison] != 0)
+        if (bonuses.AlwaysPoison || source[Stat.GlobalPoisonOnHit] != 0 || attackHit && source[Stat.BaseAttacksPoison] != 0)
             poisonChance = Math.Max(100, poisonChance);
         int limit = source[Stat.CannotPoisonEnemiesWithXPoisons];
         if (poison.Seconds > 0 && (!poison.OnlyFromCrit || poisonCrit)
