@@ -3418,7 +3418,7 @@ public sealed partial class MercenaryModule
         {
             var shot = attack.Projectile ?? (effect == 12024
                 ? BossKits.ArtShot(SkillsFor(player), effect, m.Level)
-                : new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/Arrow", 1000, false, 1));
+                : new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/DefaultArrow", 1000, false, 1));
             return shot is not null && LaunchCompanionProjectileLocked(player, comp, effect, attack, shot,
                 m.Walk.Position(now), pending.Aim, now, pending.UseOffHand, sequence: pending.Sequence);
         }
@@ -5482,6 +5482,7 @@ public sealed partial class MercenaryModule
                 CanEmit = Current,
                 Profile = profile with { Range = Math.Max(1, attack.Range) },
             }, "StormRain", attack.SkillId, effect, ownStats, m.Effects.Stats, now);
+        else if (effect is 9503 or 9781 or 11062 or 12014) return false;
         else session.Schedule(ProjectileRuntime.Time(now), Current, () => use);
         return true;
     }
