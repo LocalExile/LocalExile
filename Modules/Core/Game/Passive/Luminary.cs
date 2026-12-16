@@ -592,6 +592,7 @@ public static partial class Game
         if (attackHit && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
         {
             int evasion = CompanionEvasionAt(comp, now);
+            if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Variety, source.Level) ?? 0);
             accuracy = MonsterBlindRating(player, attacker, source, accuracy, now);
             if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(evasion, accuracy))) return false;
@@ -783,7 +784,8 @@ public static partial class Game
             + (double)Get(Stat.DamageTakenPlusPctFromHits)
             + (actorSource ? DamageTakenFromMonster(source, effects.Stats) : 0);
         if (spellHit || attackHit) increased += HitDebuffTaken(m, spellHit, now);
-        if (MonsterOnFullLife(m)) increased += Get(Stat.DamageTakenPlusPctOnFullLife);
+        bool targetWasFullLife = MonsterOnFullLife(m);
+        if (targetWasFullLife) increased += Get(Stat.DamageTakenPlusPctOnFullLife);
         if (fullShield) increased += Get(Stat.DamageTakenPlusPctWhileEsFull);
         bool lowLifeBefore = MonsterOnLowLife(m);
         if (lowLifeBefore) increased += Get(Stat.DamageTakenPlusPctOnLowLife);
@@ -950,9 +952,15 @@ public static partial class Game
         RecordIncoming(finalDamage > 0, suppressed, lifeDamage);
         // One charge event per accepted hit, even when the shield and life take separate portions.
         CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, critical, random, now, suppressed);
-        if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0
-            && !AllyBlocksElementalAilments(source, effects, suppressed, now))
-            AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
+        if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)
+        {
+            bool blocksAilments = AllyBlocksElementalAilments(source, effects, suppressed, now);
+            if (!blocksAilments)
+                AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
+            if (!attack.Secondary)
+                AllyContactDebuffsLocked(player, comp.EntityId, m, source, MergeMonsterModAilments(attack.Ailments, source),
+                    mitigated, spellHit, critical, now, targetWasFullLife, blocksAilments, suppressedRecently);
+        }
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.

@@ -326,6 +326,32 @@ public static partial class Game
         guardian.Hazards.Add(new(effect, at, now + seconds, radius, dps, DamageType.Chaos) { LastAt = now, Object = objectId });
     }
 
+    static void AllyContactDebuffsLocked(Player player, uint id, SpawnedMonster m, SpawnedMonster source,
+        PlayerElementalAilments.HitSettings settings, DamagePacket mitigated, bool spellHit, bool critical, double now,
+        bool targetWasFullLife, bool blocksAilments, bool suppressedRecently)
+    {
+        var effects = m.Effects;
+        var random = player.IncomingHitRandom;
+        int Source(uint key) => settings.SourceStat(key);
+        if (!GolemBlindImmune(m) && BlindRoll(Source, spellHit, critical, random)
+            && !RandomRolls.Chance(effects[Stat.AvoidBlindPct], 100, random))
+        {
+            double seconds = BlindSeconds(Source);
+            if (GolemBlind.GetOrCreateValue(m).Inflict(now, seconds, Source(Stat.BlindEffectPlusPct), immune: false))
+                player.Area.Buffs.Set(id, new(179, id, U68: Buff.Seconds(seconds)));
+        }
+        // Native skill modifiers and the monster's permanent stats both contribute.
+        ApplyContactDebuffsLocked(m, Source, spellHit, critical, now, random,
+            targetWasFullLife: targetWasFullLife, hostileSource: source.Hostile);
+        if (blocksAilments || m.EntranceGrace || Source(Stat.NeverAnyAilment) != 0) return;
+        int Defender(uint key) => key == Stat.AvoidAllElementalStatusPct
+            ? ActorScale.Saturate((long)effects[key] + MinionShockAvoidance(effects)
+                + MinionSuppressionAvoidance(effects, suppressedRecently))
+            : effects[key];
+        AlternateAilmentsOnHit(m.RuleAilments, mitigated, critical, AilmentThresholdOf(m), now,
+            stat => PanelStats.Of(stat, Source), Defender, random, attack: !spellHit);
+    }
+
     static bool AllyBlocksElementalAilments(SpawnedMonster source, MonsterModEffects target, bool suppressed, double now) =>
         !CanInflictAilmentFromSpellHit(suppressed, target.Stats)
         || BlockedByCursedEnemyAilmentImmunity(source, target.Stats, now)
@@ -893,24 +919,8 @@ public static partial class Game
                     settings, (100 - prevented) / 100d, multiplier, spellHit, attack, meleeThornsContact && !projectileContact,
                     suppressedRecently);
                 if (!attack.Secondary && mitigated.MinTotal > 0)
-                {
-                    int Source(uint name) => settings.SourceStat(name);
-                    if (!GolemBlindImmune(m) && RandomRolls.Chance(Source(Stat.GlobalChanceToBlindOnHitPct), 100, random)
-                        && !RandomRolls.Chance(effects[Stat.AvoidBlindPct], 100, random))
-                    {
-                        double seconds = 4 * DamageFactor(Source(Stat.BlindDurationPlusPct));
-                        var receivedBlind = GolemBlind.GetOrCreateValue(m);
-                        if (receivedBlind.Inflict(now, seconds, Source(Stat.BlindEffectPlusPct), immune: false))
-                            player.Area.Buffs.Set(g.Id, new(179, g.Id, U68: Buff.Seconds(seconds)));
-                    }
-                    // Native skills carry their on-hit modifiers separately from the
-                    // monster's permanent effects. Test full Life before this hit's loss.
-                    ApplyContactDebuffsLocked(m, settings.SourceStat, spellHit, critical, now, random,
-                        targetWasFullLife: targetWasFullLife, hostileSource: source.Hostile);
-                    if (Source(Stat.NeverAnyAilment) == 0)
-                        AlternateAilmentsOnHitLocked(m, mitigated, critical, now,
-                            stat => PanelStats.Of(stat, settings.SourceStat), random, attack: !attack.Spell && !attack.Secondary);
-                }
+                    AllyContactDebuffsLocked(player, g.Id, m, source, settings, mitigated, spellHit, critical, now,
+                        targetWasFullLife, blocksAilments || elementalImmune, suppressedRecently);
             }
         }
         var from = source.Walk.Position(now);
