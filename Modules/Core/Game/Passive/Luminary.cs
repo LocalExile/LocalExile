@@ -937,7 +937,13 @@ public static partial class Game
                 Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
                 _ => settings.SourceStat(stat),
             };
-            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
+            var applied = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
+            if (applied.Count > 0 && CompanionEvents.TryGetValue(m, out var events))
+                foreach (var ailment in applied)
+                {
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Freeze) events.Record(StatConditions.BeenFrozen, now);
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Shock) events.Record(StatConditions.BeenShocked, now);
+                }
         }
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.

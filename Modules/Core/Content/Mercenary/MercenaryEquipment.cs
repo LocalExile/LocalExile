@@ -53,6 +53,8 @@ public static class MercenaryEquipment
         StatConditions.Blocked, StatConditions.BlockedAttack, StatConditions.BlockedSpell, StatConditions.SuppressedSpell,
         StatConditions.TakenDamage, StatConditions.TakenSpellDamage, StatConditions.TakenSavageHit,
         StatConditions.GainedPowerCharge, StatConditions.GainedFrenzyCharge,
+        StatConditions.BeenFrozen, StatConditions.BeenShocked, StatConditions.FrozeEnemy,
+        StatConditions.ShockedEnemy, StatConditions.IgnitedEnemy, StatConditions.StunnedEnemy,
     ];
     static readonly IReadOnlySet<string> NoEvents = new HashSet<string>();
 

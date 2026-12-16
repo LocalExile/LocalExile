@@ -322,6 +322,7 @@ public static partial class Game
                 int gain = stun.LifeGainedOnStun;
                 stun = stun with { OnStun = () =>
                 {
+                    if (CompanionEvents.TryGetValue(source, out var recent)) recent.Record(StatConditions.StunnedEnemy, now);
                     CompanionCharges.Stunned(player, sourceId, source, effects, skillStats, melee && !projectile, random, now);
                     if (gain > 0) RecoverCompanionOnStun(player, sourceId, source, gain, now);
                 } };
@@ -399,8 +400,11 @@ public static partial class Game
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
                 && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false) is not null
                 && player.Companion?.EntityId == sourceId)
+            {
+                if (CompanionEvents.TryGetValue(source, out var recent)) recent.Record(StatConditions.IgnitedEnemy, now);
                 ApplyPolaricAshOnIgniteLocked(target, now,
                     effects[Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy]);
+            }
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
                 BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);
@@ -429,6 +433,12 @@ public static partial class Game
                     ? ActorScale.Saturate((long)MonsterHitAilmentStat(effects, name) + frozenShockChance)
                     : MonsterHitAilmentStat(effects, name),
                 name => target.Effects[name], random);
+            if (elementalAilments.Count > 0 && CompanionEvents.TryGetValue(source, out var events))
+                foreach (var ailment in elementalAilments)
+                {
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Freeze) events.Record(StatConditions.FrozeEnemy, now);
+                    if (ailment.Kind == MonsterElementalAilments.Kind.Shock) events.Record(StatConditions.ShockedEnemy, now);
+                }
             if (mayNotify && elementalAilments.Any(effect => effect.Kind == MonsterElementalAilments.Kind.Chill)) onNewChill!();
             if (effects[Stat.EnemiesShockedByYourHitsAreDebilitated] != 0)
                 foreach (var ailment in elementalAilments)
