@@ -52,6 +52,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Fortification extensions:** other conditional sources, permanent grants and monster ailment thresholds.
   See [Fortification](../docs/game/fortification.md).
 - **Aura caster art:** confirm the received buff's top-left icon live; radius-scaled aura rings need their radius.
+- Compare Hydra side arrows with the original encounter near walls and on uneven ground.
 - **Raise Spectre:** compare which corpse the client selects when two itemised bodies of different sizes overlap.
 - **Fallen spectres:** verify the original orb placement and cosmetic variants while several spectres await recovery.
 - **Spark start cell:** the server flies each spark on the client's wander but from the server's walk position, so a
