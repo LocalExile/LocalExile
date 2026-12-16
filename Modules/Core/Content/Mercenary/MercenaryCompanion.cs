@@ -1247,6 +1247,9 @@ public sealed partial class MercenaryModule
                 damage = damage.Add(added);
             }
 
+            if (target is not null)
+                damage = damage.Add(DamageType.Physical, PoachersAddedPhysical(target, now).Scale(dmgEff));
+
             // Battlemage: spells gain % of main-hand weapon damage as added spell damage
             if (isSpell && !baseAttack.Secondary && weapons.MainHand is { } bmWeapon)
             {
