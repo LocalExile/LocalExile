@@ -129,6 +129,15 @@ public static partial class Game
         int criticalChance = SupportedCriticalChanceFor(player, source.Id, release: true, weaponCritical: weaponCritical);
         var criticalRoll = CaptureSkillCriticalRoll(player, source.Id);
         var leech = HitLeechSources(playerStats, attack: true, gem.Stats, matchingWeapon.LocalSources);
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        string ailmentHand = matchingHand == AttackHand.Off ? "off_hand" : "main_hand";
+        var ailmentContext = new AilmentPanelStats.Context(ailmentHand, Spell: false)
+            { WeaponStats = matchingWeapon.LocalSources };
+        var conversion = DamageStats.Conversion(stats, Stats, attack: true);
+        var ignite = WithIgniteSpread(IgniteWithTargetCondition(
+                AilmentPanelStats.Ignite(ailmentContext, basePacket, conversion, Get, additionalIncreased: 0),
+                ailmentContext, basePacket, conversion, Get, Get, 0, player: player),
+            playerStats, gem.Stats, spell: false, ailmentHand);
         int fired = 0;
         for (int i = 0; i < count; i++)
         {
@@ -155,6 +164,7 @@ public static partial class Game
                         CriticalRoll = criticalRoll,
                         SkillStats = gem.Stats,
                         Leech = leech,
+                        Ignite = ignite,
                     },
                 });
             fired++;
