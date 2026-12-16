@@ -2899,7 +2899,7 @@ public sealed partial class MercenaryModule
         else
         {
             m.Walk.Order(here.X, here.Y, now);
-            if (attack.AreaAtSelf) { aim = here; actionTargetId = null; }
+            if (attack.AreaAtSelf && skill.Effect is not (3306 or 6273 or 12018)) { aim = here; actionTargetId = null; }
             // A spell or non-melee ranged projectile attack is cast where it stands, at the target's cell: an action
             // naming an object makes the client walk the actor toward it first, so the Mercenary slid while casting.
             else if (attack.Spell || (attack.Projectile is not null && !SkillsFor(player).IsMelee(skill.Effect)))
@@ -2954,6 +2954,29 @@ public sealed partial class MercenaryModule
         {
             var native = GolemData.Skill(SkillsFor(player), effect, comp.Mercenary.Level).Stats;
             CreateCompanionFrostShieldLocked(player, active, comp.ShieldPool, attack.SkillId, effect, native, now);
+            return false;
+        }
+
+        if (effect == 12018)
+        {
+            var origin = m.Walk.Position(now);
+            var crush = EvaluateForEffectLocked(player, comp, effect, attack, null, now, pending.UseOffHand);
+            var waves = ShieldCrushWaves.At(origin, pending.Aim, _ => 0, crush.AreaScaleFactor);
+            int reach = Math.Max(waves.CentreRadius, waves.SideRadius) + 8;
+            foreach (var (id, enemy) in player.Area.MonstersNear(waves.Origin, reach).ToArray())
+            {
+                if (!MinionMayTarget(enemy)) continue;
+                var at = enemy.Walk.Position(now);
+                if (!MeleeArcSight(player, origin, at)) continue;
+                int overlaps = 0;
+                for (int wave = 0; wave < 3; wave++)
+                    if (waves.Covers(wave, false, at, LivingCollision.Size(enemy))) overlaps++;
+                if (overlaps == 0) continue;
+                var hit = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, pending.UseOffHand);
+                for (int i = 0; i < Math.Min(2, overlaps) && MinionMayTarget(enemy); i++)
+                    CommitCompanionSingleHitLocked(player, comp, id, enemy, hit, now, isProjectile: false,
+                        sequence: pending.Sequence);
+            }
             return false;
         }
 
