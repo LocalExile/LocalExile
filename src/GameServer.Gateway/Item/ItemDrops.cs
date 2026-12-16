@@ -1481,15 +1481,21 @@ public sealed class ItemDrops
 
     public Drop? CurrencyDrop(int level, Random rng, DropWeights? weights, DropContext? context, Func<ItemCatalog.BaseType, bool>? accepts = null)
     {
+        return CurrencyDropWithWeight(level, rng, weights, context, accepts)?.Drop;
+    }
+
+    public (Drop Drop, double Weight)? CurrencyDropWithWeight(int level, Random rng, DropWeights? weights = null,
+        DropContext? context = null, Func<ItemCatalog.BaseType, bool>? accepts = null)
+    {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill);
-        return PickCurrency(state, level, rng, weights, in ctx, accepts) is { } picked
-            ? new Drop(ItemCatalog.Create(picked.Type) with
-            {
-                StackSize = ClampStack(picked.Type, picked.StackSize),
-                ItemLevel = (byte)Math.Clamp(level, 1, 100),
-            }, picked.Type)
-            : null;
+        if (PickCurrency(state, level, rng, weights, in ctx, accepts) is not { } picked) return null;
+        var item = ItemCatalog.Create(picked.Type) with
+        {
+            StackSize = ClampStack(picked.Type, picked.StackSize),
+            ItemLevel = (byte)Math.Clamp(level, 1, 100),
+        };
+        return (new Drop(item, picked.Type), picked.Weight);
     }
 
     /// <summary>A DropDataProvider-backed currency roll with optional scroll exclusion (for currency reward chests/league
@@ -3223,7 +3229,7 @@ public sealed class ItemDrops
     const string PortalScrollId = "Metadata/Items/Currency/CurrencyPortal";
 
     // Allocation-free fast path: a kill's currency rolls run here. A mod's factors (DropWeights.Item) multiply each type's weight.
-    (ItemCatalog.BaseType Type, ushort StackSize)? PickCurrency(PoolState state, int level, Random rng,
+    (ItemCatalog.BaseType Type, ushort StackSize, double Weight)? PickCurrency(PoolState state, int level, Random rng,
         DropWeights? factors, in DropContext context, Func<ItemCatalog.BaseType, bool>? accepts = null,
         bool excludeScrolls = false)
     {
@@ -3252,7 +3258,7 @@ public sealed class ItemDrops
         }
         if (total <= 0) return null;
         double pick = rng.NextDouble() * total;
-        (ItemCatalog.BaseType Type, ushort StackSize)? last = null;
+        (ItemCatalog.BaseType Type, ushort StackSize, double Weight)? last = null;
         for (int i = 0; i < pool.Count; i++)
         {
             var entry = pool[i];
@@ -3261,7 +3267,7 @@ public sealed class ItemDrops
             if (accepts is not null && !accepts(entry.Type)) continue;
             double weight = Weight(entry);
             if (weight <= 0) continue;
-            last = (entry.Type, (ushort)1);
+            last = (entry.Type, (ushort)1, weight);
             if (pick < weight) return last;
             pick -= weight;
         }
@@ -3274,7 +3280,7 @@ public sealed class ItemDrops
             if (!ov.Entry.Matches(level, context, areaTags)) continue;
             double weight = factors is null ? ov.Entry.Weight : ov.Entry.Weight * factors.Item(bt.Id);
             if (weight <= 0) continue;
-            last = (bt, ov.Entry.StackSize);
+            last = (bt, ov.Entry.StackSize, weight);
             if (pick < weight) return last;
             pick -= weight;
         }

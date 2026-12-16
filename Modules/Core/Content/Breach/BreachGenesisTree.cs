@@ -1285,10 +1285,12 @@ public static partial class BreachGenesisTree
             double bestWeight = double.MaxValue;
             for (int r = 0; r <= luckyRolls; r++)
             {
-                var candidate = drops.CurrencyDrop(ilvl, rng);
-                if (candidate is null) continue;
-                double w = weightById.GetValueOrDefault(candidate.Type.Id, 50.0);
-                if (best is null || w < bestWeight) { best = candidate; bestWeight = w; }
+                if (drops.CurrencyDropWithWeight(ilvl, rng) is not { } candidate) continue;
+                if (best is null || candidate.Weight < bestWeight)
+                {
+                    best = candidate.Drop;
+                    bestWeight = candidate.Weight;
+                }
             }
             if (best is null) continue;
 
