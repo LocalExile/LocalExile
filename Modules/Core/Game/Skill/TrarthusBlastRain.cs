@@ -29,7 +29,7 @@ public static partial class Game
         Stat.SupportRainProjectileDamagePlusPctFinal,
     ];
 
-    static DamageOverTime BowRainBurnDamage(ProjectileOffense shot, IReadOnlyDictionary<uint, int> own,
+    public static DamageOverTime BowRainBurnDamage(ProjectileOffense? shot, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> caster, double seconds, bool trap, bool mine, bool recentMine, double damageFactor)
     {
         var merged = MergeSkillStats(caster, own);
@@ -37,7 +37,7 @@ public static partial class Game
         // The debuff uses projectile damage modifiers. Its application area only determines which targets receive it.
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
-            + Get(Stat.ProjectileDamagePlusPct) + (shot.FromTotem ? Get(Stat.TotemDamagePlusPct) : 0)
+            + Get(Stat.ProjectileDamagePlusPct) + (shot?.FromTotem == true ? Get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + Get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
@@ -47,13 +47,13 @@ public static partial class Game
             more *= Math.Max(0, 1 + Get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
             foreach (uint stat in PlacedChaosGroundMoreStats) more *= Math.Max(0, 1 + Get(stat) / 100d);
         }
-        if (shot.FromTotem)
+        if (shot?.FromTotem == true)
             more *= DamageFactor(own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal))
                 * DamageFactor(own.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal));
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
             + Get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
-            * more * dotMultiplier * (shot.Mirage ? MirageDamageFactor(own) : 1) * damageFactor
+            * more * dotMultiplier * (shot?.Mirage == true ? MirageDamageFactor(own) : 1) * damageFactor
             * Game.SupportedDotMore(DamageType.Fire, Get);
         if (DamageStats.Prohibited(DamageType.Fire, Get)) dps = 0;
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));

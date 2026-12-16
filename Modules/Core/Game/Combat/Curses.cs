@@ -47,7 +47,7 @@ public static partial class Game
         return HitCurseStat(target, stat, now);
     }
 
-    static DamageRange PoachersAddedPhysical(SpawnedMonster target, double now)
+    public static DamageRange PoachersAddedPhysical(SpawnedMonster target, double now)
     {
         if (target.ExistingCurses is not { } curses || double.IsNaN(now)
             || curses[Stat.MaximumAddedPhysicalDamageTaken] <= 0) return default;

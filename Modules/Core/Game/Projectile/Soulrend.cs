@@ -6,8 +6,8 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const ushort SoulrendBuffRow = 1266;
-    const string SoulrendPulseStage = "soulrend-debuff";
-    const int SoulrendRadius = 10; // Legion balance notes, shared by the normal and spiral projectile.
+    public const string SoulrendPulseStage = "soulrend-debuff";
+    public const int SoulrendRadius = 10; // Legion balance notes, shared by the normal and spiral projectile.
     const int SoulrendSeekRadius = 30;
     const ushort SoulrendAction = 4702;
     const byte SoulrendCoordinatorDetach = 255;
@@ -77,7 +77,7 @@ public static partial class Game
         };
     }
 
-    static ProjectileSteeringRecipe SoulrendSteering(ProjectileSession session)
+    public static ProjectileSteeringRecipe SoulrendSteering(ProjectileSession session)
     {
         var acquired = new HashSet<long>();
         return new(SoulrendTargetInterval, SoulrendTurnInterval, Math.PI / 9, (flight, at) =>
@@ -146,7 +146,7 @@ public static partial class Game
         }
     }
 
-    static ProjectileHitResult ApplySoulrendDamage(Player player, uint id, SpawnedMonster target,
+    public static ProjectileHitResult ApplySoulrendDamage(Player player, uint id, SpawnedMonster target,
         MonsterContagion.Cast cast, double now)
     {
         if (!target.Hostile || target.OwnerId is not null || target.Invulnerable || target.Effects[Stat.BaseCannotBeDamaged] != 0

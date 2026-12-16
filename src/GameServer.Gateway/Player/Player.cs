@@ -1209,8 +1209,10 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public double WarcryOnslaughtUntil { get; set; } = double.NegativeInfinity;
     public double AttackBlockedAt { get; set; } = double.NegativeInfinity;
     public double SpellBlockedAt { get; set; } = double.NegativeInfinity;
-
     public Action<double>? OnBlockLocked { get; init; }
+    public Action<uint, SpawnedMonster, double>? OnBlockedHitLocked { get; init; }
+    public Func<int>? ExtraSpellBlock { get; init; }
+    public Action<SpawnedMonster, (int X, int Y), double>? OnEnemyTravelLocked { get; init; }
 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }

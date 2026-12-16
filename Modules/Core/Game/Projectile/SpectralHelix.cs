@@ -6,7 +6,7 @@ public static partial class Game
 
     internal static bool IsSpectralHelix(string? effect) => effect is SpectralHelixEffect or SpectralHelixTrapEffect;
 
-    internal static ProjectileProfile SpectralHelixProfile(ProjectileProfile profile, Func<uint, int> get)
+    public static ProjectileProfile SpectralHelixProfile(ProjectileProfile profile, Func<uint, int> get)
     {
         int bounces = Math.Max(0, get(Stat.SpectralSpiralWeaponBaseNumberOfBounces) + profile.Count - 1);
         return profile with
@@ -18,11 +18,14 @@ public static partial class Game
         };
     }
 
-    static ProjectileUse ReleaseSpectralHelix(ProjectileReleaseContext context, ProjectileUse use)
+    static ProjectileUse ReleaseSpectralHelix(ProjectileReleaseContext context, ProjectileUse use) =>
+        ReleaseSpectralHelix(use, context.Own(Stat.SpectralHelixRotationsPct),
+            use.Payload is ProjectileOffense { OffHandWeapon: true });
+
+    public static ProjectileUse ReleaseSpectralHelix(ProjectileUse use, int rotations, bool offHand)
     {
         int bounces = use.Profile.TerrainBounces;
-        int rotations = context.Own(Stat.SpectralHelixRotationsPct);
-        int winding = use.Payload is ProjectileOffense { OffHandWeapon: true } ? 1 : -1;
+        int winding = offHand ? 1 : -1;
         double speed = use.Profile.Speed;
         return use with
         {

@@ -26,31 +26,34 @@ public static partial class Game
         return (int)Math.Clamp(Math.Truncate(get(Stat.PrismaticRainBeamBaseFrequencyMs) / frequency), 1, int.MaxValue);
     }
 
-    static void ReleaseStormRain(ProjectileSession session, ProjectileUse use, string effect, ushort skill, int effectRow,
+    public static void ReleaseStormRain(ProjectileSession session, ProjectileUse use, string effect, ushort skill, int effectRow,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> playerStats, double? actionStart)
     {
         var player = session.Player;
-        var shot = (ProjectileOffense)use.Payload!;
+        var shot = use.Payload as ProjectileOffense;
+        bool companion = use.Payload is ObjectProjectileOffense;
         int Get(uint stat) => own.GetValueOrDefault(stat) + playerStats.GetValueOrDefault(stat);
-        int count = StormRainArrowCount(Get, use.Profile.Count, shot.Mirage);
+        int count = StormRainArrowCount(Get, use.Profile.Count, shot?.Mirage == true);
         int limit = Math.Clamp(Get(Stat.NumberOfAllowedStormArrows), 1, 100);
         int pulses = Math.Clamp(Get(Stat.StormRainPulseCount), 1, 100);
         long period = ProjectileRuntime.Time(StormRainBeamInterval(Get) / 1000d);
-        var area = SkillAreaStats(player, own, effectRow, playerStats);
+        var area = companion
+            ? NonPlayerSkillAreaStats(player, own, effectRow, playerStats)
+            : SkillAreaStats(player, own, effectRow, playerStats);
         int Radius(int basis) => SkillArea.Radius(basis, area.GetValueOrDefault, spell: false);
         int radius = Radius(10);
         int halfWidth = Radius(6);
-        int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem,
+        int speed = companion ? Get(Stat.AttackSpeedPlusPct) + (Get(Stat.ProjectileSpeedPlusPct) + Get(Stat.BaseArrowSpeedPlusPct)) / 2 : RainOfArrowsFallSpeed(player, skill, playerStats, own, shot!.FromTotem,
             selfUsed: !shot.Mirage && !shot.FromTotem && !shot.FromTrapOrMine);
         double fallTime = 100d / (100 + Math.Max(-99, speed));
         long now = session.Runtime.Now;
         // 3.29.3c PrismaticRain uses a .30 s delay before the first arrow falls, a .25 s fall
         // animation, and a .07 s placement interval. Fall speed scales the delay and interval.
         double start = actionStart ?? now / (double)ProjectileRuntime.QuantaPerSecond;
-        var source = shot.FromTotem || shot.Mirage || shot.FromTrapOrMine
+        var source = companion || shot is { FromTotem: true } or { Mirage: true } or { FromTrapOrMine: true }
             ? use.Origin : ProjectileSession.Vector(player.Walk.Position(start));
         var offset = use.Aim - source;
-        double reach = Math.Max(0, WeaponFor(player).Range + Get(Stat.AttackMaximumActionDistancePlus));
+        double reach = companion ? use.Profile.Range : Math.Max(0, WeaponFor(player).Range + Get(Stat.AttackMaximumActionDistancePlus));
         var requested = offset.Length > reach ? source + offset.Unit * reach : use.Aim;
         var aim = ((int)Math.Round(requested.X), (int)Math.Round(requested.Y));
         var origin = ((int)source.X, (int)source.Y);
@@ -77,7 +80,7 @@ public static partial class Game
         long landAt = Math.Max(now, ProjectileRuntime.Time(start + .25 + .3 * Math.Min(2.4, fallTime)));
         long spacing = ProjectileRuntime.Time(.07 * Math.Clamp(fallTime, .5, 2));
         double facing = Math.Atan2(use.Aim.X - source.X, source.Y - use.Aim.Y);
-        var plan = new StormRainPlan(effect, limit, pulses, period, halfWidth, shot.FromTotem ? use.Emitter : use.Owner);
+        var plan = new StormRainPlan(effect, limit, pulses, period, halfWidth, shot?.FromTotem == true ? use.Emitter : use.Owner);
         int spread = Radius(7);
         var shift = new AnimationVariantSelector.NativeRandom([use.Sequence, 0, use.Emitter.Id, use.RepeatsLeft, 0, 0, 0, 0]);
         foreach (var (point, step) in StormRainLandings(use, count, spread, Clear))
@@ -87,9 +90,14 @@ public static partial class Game
             var queued = session.PrepareLanding(use, landing, radius, step, due);
             session.Runtime.Schedule(due, () =>
             {
+                if (!session.Active || player.PlayerLife == 0 || use.CanEmit?.Invoke() == false)
+                {
+                    queued?.Dispose();
+                    return;
+                }
                 session.Land(use, landing, new("Storm Rain landing", radius), queued);
-                if (!session.Active || player.PlayerLife == 0) return;
-                if (shot.Mirage || shot.FromTrapOrMine || shot.FromTotem)
+                if (!session.Active || player.PlayerLife == 0 || use.CanEmit?.Invoke() == false) return;
+                if (companion || shot is { Mirage: true } or { FromTrapOrMine: true } or { FromTotem: true })
                     session.RainArt(landing, Art.Animated("storm_rain_impact", 0), .75, radius);
                 session.PlantStormRain(landing, (float)facing, use, plan);
                 if (ServerTrace.Projectiles)
@@ -143,7 +151,7 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        readonly Dictionary<string, LinkedList<StormRainArrow>> stormRainArrows = [];
+        readonly Dictionary<(string Effect, ProjectileActorKey? Companion), LinkedList<StormRainArrow>> stormRainArrows = [];
         readonly HashSet<uint> stormRainObjects = [];
 
         sealed class StormRainArrow(ProjectileVector at, uint id, int pulses)
@@ -174,8 +182,9 @@ public static partial class Game
 
         internal void PlantStormRain(ProjectileVector at, float facing, ProjectileUse use, StormRainPlan plan)
         {
-            if (!stormRainArrows.TryGetValue(plan.Effect, out var arrows))
-                stormRainArrows.Add(plan.Effect, arrows = new());
+            var key = (plan.Effect, use.Payload is ObjectProjectileOffense ? (ProjectileActorKey?)plan.Caster : null);
+            if (!stormRainArrows.TryGetValue(key, out var arrows))
+                stormRainArrows.Add(key, arrows = new());
             while (arrows.Count >= plan.Limit) Remove(arrows.First!);
             uint id = Player.TakeObjectId();
             var arrow = arrows.AddLast(new StormRainArrow(at, id, plan.Pulses));
@@ -201,7 +210,7 @@ public static partial class Game
             void Pulse()
             {
                 if (arrow.List is null) return;
-                if (!Active || Player.PlayerLife == 0)
+                if (!Active || Player.PlayerLife == 0 || use.CanEmit?.Invoke() == false)
                 {
                     Remove(arrow);
                     return;
