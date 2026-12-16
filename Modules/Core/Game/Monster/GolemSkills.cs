@@ -473,6 +473,10 @@ public static partial class Game
             AddStat(Stat.BaseMovementVelocityPlusPct, Math.Min(75,
                 GolemEvasion(golem.Monster?.Level ?? spawnLevel, golem.Monster is { } body && MonsterOnLowLife(body),
                     values.GetValueOrDefault) / evasionStep));
+        if (values.GetValueOrDefault(Stat.AttackDamagePlusPctPer450Evasion) is > 0 and var attackPer450)
+            AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate((long)(GolemEvasion(
+                golem.Monster?.Level ?? spawnLevel, golem.Monster is { } evasionBody && MonsterOnLowLife(evasionBody),
+                values.GetValueOrDefault) / 450) * attackPer450));
         if (values.GetValueOrDefault(Stat.MinionsHaveNoArmourOrEnergyShield) != 0)
             values.Remove(Stat.BasePhysicalDamageReductionRating);
         if (!golem.Definition.IsGolem)
@@ -1190,6 +1194,7 @@ public static partial class Game
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlus1PctPerXEvasionRating) != 0
+            || golem.InheritedMods.Effects[Stat.AttackDamagePlusPctPer450Evasion] != 0
             || GolemStat(playerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) != 0)
             hash.Add(golem.Monster is { } lowLifeSelf && MonsterOnLowLife(lowLifeSelf));
         if (MinionAliveBonus(golem, playerStats, now) is var alive && alive != (0, 0)) hash.Add(alive);
