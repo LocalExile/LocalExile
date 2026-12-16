@@ -1165,7 +1165,8 @@ public static partial class Game
                     state.VigilGranted = true;
                     FortifyVigilAlliesLocked(player, vigil, at);
                 }
-                bool fortifiedThisHit = !state.FortificationGranted && (state.FortificationGranted = FortificationOnHitLocked(player, m,
+                bool fortifiedThisHit = !(IsSmite(gem.Effect) && overlay.SingleStrikeTarget is null)
+                    && !state.FortificationGranted && (state.FortificationGranted = FortificationOnHitLocked(player, m,
                     fortificationDamage, snap.IsMeleeSkill, playerStats, snap.FortifySkill, random: null,
                     movement: snap.IsMovementSkill, retaliation: state.Retaliation,
                     extraFortifyMs: Math.Max(vigil * 1000,
