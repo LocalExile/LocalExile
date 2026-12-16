@@ -115,6 +115,7 @@ public static partial class Game
         if (playerStats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsWhenYouCreateConsecratedGroundWhileAffectedByZealotry) != 0)
             GainArcaneSurgeLocked(player, AreaTime(player));
         int enemyTaken = ActorScale.Saturate((long)ConsecratedEnemyDamageTakenNow(player) + skillEnemyDamageTakenPct
+            + playerStats.GetValueOrDefault(Stat.ConsecratedGroundEnemyDamageTakenPlusPct)
             + playerStats.GetValueOrDefault(Stat.ConsecratedGroundEnemyDamageTakenPlusPctWhileAffectedByZealotry));
         // A flask may have waited for payment since capturing its use stats. Resolve the jewel at ground creation.
         int lingerMs = AffectingAuras(player).Any(aura => aura.EffectId == "Zealotry")
