@@ -4495,8 +4495,8 @@ public sealed partial class MercenaryModule
         if (use.RallyCharge is ChargeType rally && use.RallyCount > 0)
         {
             GrantMonsterChargeLocked(player.Area, comp.EntityId, m, rally, now, use.RallyCount, allowFriendly: true);
-            GrantNearbyChargesLocked(player, m.Walk.Position(now), now, 45,
-                new(rally, use.RallyCount, catalog.EffectId(effect) ?? "mercenary rally"), includeOwner: true);
+            GrantNearbyChargesLocked(player, m.Walk.Position(now), now, effect == 1603 ? use.Radius : 45,
+                new(rally, use.RallyCount, catalog.EffectId(effect) ?? "mercenary rally"), includeOwner: true, exceptFighter: comp.EntityId);
         }
     }
 
