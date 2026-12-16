@@ -581,8 +581,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Area monsters: pack counts (except The Blood Aqueduct's, scaled 3.2x to an official capture's ~605 monsters),
-  magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod counts are our own numbers;
+- Area monsters: pack counts (except The Blood Aqueduct's, scaled 3.2x to an official capture's ~605 monsters; map
+  density calibrated to official Dunes runs) and rare mod counts are our own numbers; magic/rare pack chances are
+  calibrated from official map monster counts (maps: 12% magic, 10% rare before Atlas increases);
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;
