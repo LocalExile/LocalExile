@@ -3258,6 +3258,32 @@ public sealed partial class MercenaryModule
                 m.Walk.Position(now), pending.Aim, now, pending.UseOffHand, sequence: pending.Sequence);
         }
 
+        if (effect == 5385 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } orb)
+        {
+            var session = ProjectilesFor(player);
+            var area = player.Area;
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            var own = support is null ? orb : MergeSkillStats(orb, support);
+            bool Current() => session.Active && !comp.Closed && !m.Dead && !player.Closed && !player.LeavingArea
+                && ReferenceEquals(player.Area, area) && player.PlayerLife > 0;
+            session.ReleaseStormOrb(comp.EntityId, effect, attack.SkillId, own, pending.Aim, Current, (_, _, ids, struck) =>
+            {
+                double when = ProjectileWorldTime(player);
+                bool hit = false;
+                foreach (uint id in ids)
+                {
+                    if (area.Monsters.GetValueOrDefault(id) is not { } enemy || !MinionMayTarget(enemy)) continue;
+                    var offence = EvaluateForEffectLocked(player, comp, effect, attack, enemy, when, pending.UseOffHand);
+                    if (!CommitCompanionSingleHitLocked(player, comp, id, enemy, offence, when, false, pending.Sequence)) continue;
+                    struck(id);
+                    hit = true;
+                }
+                if (hit) session.Enqueue(() => PublishMinionOutcomes(player));
+            }, companion: m);
+            return false;
+        }
+        if (attack.Spell) ProjectilesFor(player).CompanionStormOrbOnLightningUse(comp.EntityId, m, effect, now);
+
         if (effect == SteelskinAllyEffect && attack.Use is { } guard)
         {
             if (pending.GuardRecipient is { } recipient
