@@ -3713,7 +3713,7 @@ public sealed partial class MercenaryModule
             return false;
         }
 
-        if (effect == 10478)
+        if (effect is 10478 or 10479)
         {
             ReleaseCompanionConvictionLocked(player, comp, pending, now);
             return false;
