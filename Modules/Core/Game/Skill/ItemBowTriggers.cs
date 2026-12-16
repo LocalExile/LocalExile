@@ -66,7 +66,8 @@ public static partial class Game
             }
 
             var critical = CaptureSkillCriticalRoll(player, source.Id);
-            ReleaseArrowRain(session, source.Id, skill, aim, critical, 0);
+            ReleaseArrowRain(session, source.Id, skill, aim, critical, 0,
+                additionalArrows: TakeMinionArrows(player, MinionArrowsFor(player, gem.Effect)));
 
             var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
                 sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,

@@ -34,6 +34,8 @@ public sealed class PlayerDegens
     public double Total => Physical + Elemental + Other + RawChaos;
     public double Physical { get; private set; }
     public double Elemental { get; private set; }
+    /// <summary>The part of <see cref="Elemental"/> known to be Fire.</summary>
+    public double Fire { get; private set; }
     public double Other { get; private set; }
     public double RawChaos { get; private set; }
 
@@ -138,7 +140,7 @@ public sealed class PlayerDegens
             removed.NextFree = free;
             free = index;
         }
-        double physical = 0, elemental = 0, other = 0, rawChaos = 0;
+        double physical = 0, elemental = 0, other = 0, rawChaos = 0, burning = 0;
         for (int i = 0; i < used; i++)
         {
             ref readonly var entry = ref entries[i].Rate;
@@ -146,11 +148,18 @@ public sealed class PlayerDegens
             elemental += entry.Elemental;
             other += entry.Other;
             rawChaos += entry.RawChaos;
+            burning += entries[i].Element switch
+            {
+                Element.Fire => entry.Elemental,
+                Element.Mixed => ((Mixed)entries[i].Source!).Fire,
+                _ => 0,
+            };
         }
         Physical = physical;
         Elemental = elemental;
         Other = other;
         RawChaos = rawChaos;
+        Fire = burning;
     }
 
     /// <summary>Copies the known rates by damage type. Legacy elemental and other shares have no specified type.</summary>

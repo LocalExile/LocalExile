@@ -26,9 +26,9 @@ public sealed class ChargeDegeneration
     }
 
     public void Advance(double now, ChargeSession session, Func<double, double, double> moving) =>
-        Advance(now, session, moving, default);
+        Advance(now, session, moving, null);
 
-    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving, DamageTakenWindow damageTime)
+    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving, Func<DamageType, DamageTakenWindow>? taken)
     {
         if (double.IsNaN(At)) { At = now; return; }
         if (now <= At) return;
@@ -38,6 +38,7 @@ public sealed class ChargeDegeneration
             if (PerMinute[i] <= 0 || session.Converted(type)) continue;
             var limits = session.Limits(type);
             int minimum = limits.Minimum, count = session.Effective(type);
+            var damageTime = taken?.Invoke(Types[i]) ?? default;
             double end = Math.Min(now, i == 0 ? HitUntil : i == 2 ? CritUntil : double.PositiveInfinity);
             double Seconds(double until) => i == 1 ? damageTime.MovingSeconds(At, until, moving) : damageTime.Seconds(At, until);
             double seconds = minimum * Seconds(end)
@@ -79,10 +80,17 @@ public static partial class Game
         if (state.Active) ResourceEffectsOf(player);
     }
 
+    static bool ChargeFireDegenerationActive(Player player, double now)
+    {
+        var session = ChargesOf(player); var state = session.Degeneration;
+        return state.Active && state.PerMinute[0] > 0 && now < state.HitUntil && !session.Converted(ChargeType.Endurance)
+            && session.Effective(ChargeType.Endurance) > 0;
+    }
+
     public static bool ChargeDegenerationActive(Player player)
     {
         var session = ChargesOf(player); var state = session.Degeneration; double now = ResourceEffectsTime(player);
-        return state.Active && (state.PerMinute[0] > 0 && now < state.HitUntil && !session.Converted(ChargeType.Endurance) && session.Effective(ChargeType.Endurance) > 0
+        return state.Active && (ChargeFireDegenerationActive(player, now)
             || state.PerMinute[1] > 0 && player.Walk.Moving(now) && !session.Converted(ChargeType.Frenzy) && session.Effective(ChargeType.Frenzy) > 0
             || state.PerMinute[2] > 0 && now < state.CritUntil && !session.Converted(ChargeType.Power) && session.Effective(ChargeType.Power) > 0);
     }
