@@ -384,8 +384,11 @@ public sealed class AreaBuffs(GameArea area)
                 {
                     uint entity = key.Entity;
                     bool had = written.TryGetValue(key, out var was);
-                    if (buff is null || (buff.Row != 0 && BuffRows.Of(buff.Row) is null))
+                    bool rejected = buff is not null && buff.Row != 0 && BuffRows.Of(buff.Row) is null;
+                    if (buff is null || rejected)
                     {
+                        if (rejected && rowObservers?.TryGetValue(entity, out var changes) == true)
+                            Interlocked.Increment(ref changes.Revision);
                         if (!had) continue;
                         RemoveWrittenLocked(key);
                         area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));

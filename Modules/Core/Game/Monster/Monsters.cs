@@ -4704,6 +4704,11 @@ public static partial class Game
         return outcome is not null;
     }
 
+    static Task ApplyMonsterDebuff(Player player, uint caster, MonsterDebuffSpec spec) =>
+        spec.Row == 0 || BuffRows.Of(spec.Row) is not null
+            ? AddPlayerDebuff(player, spec.Row, caster, spec.Stats, spec.Seconds)
+            : Task.CompletedTask;
+
     /// <summary>A skill that deals no damage (Wither): the player standing in its area at its contact gets its debuffs,
     /// with no hit.</summary>
     static async Task MonsterAreaDebuffs(Player player, uint id, MonsterAttack a, (int X, int Y) aim, double radius)
@@ -4713,8 +4718,7 @@ public static partial class Game
         inside = !InGracePeriod(player) && player.PlayerLife > 0 && Dist(player.Walk.Position(AreaTime(player)), aim) <= radius;
         if (!inside) return;
         foreach (var spec in a.Debuffs)
-            if (spec.Row == 0 || BuffRows.Of(spec.Row) is not null)
-                await AddPlayerDebuff(player, spec.Row, id, spec.Stats, spec.Seconds);
+            await ApplyMonsterDebuff(player, id, spec);
     }
 
     // At the send gate: every golem and the player within radius of aim take the hit; the player's outcome, or null.
@@ -6003,8 +6007,7 @@ public static partial class Game
             await GainFlaskChargesWhenHit(player, hit.Critical);
             if (hit.Debuffs is { } debuffs)
                 foreach (var spec in debuffs.Specs)
-                    if (spec.Row == 0 || BuffRows.Of(spec.Row) is not null)
-                        await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
+                    await ApplyMonsterDebuff(player, debuffs.Caster, spec);
         }
 
         if (hit.GlaceNovaSource is { Variety: { } variety } glace && MonsterPresent(player, id, glace))

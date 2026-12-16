@@ -216,6 +216,6 @@ public static partial class Game
         await GainFlaskChargesWhenHit(player, hitCount, critCount);
         for (int i = 0; i < outcomes.Count; i++)
             if (outcomes[i].Hit.Debuffs is { } debuffs)
-                foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
+                foreach (var spec in debuffs.Specs) await ApplyMonsterDebuff(player, debuffs.Caster, spec);
     }
 }
