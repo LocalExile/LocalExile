@@ -874,7 +874,9 @@ public static partial class Game
         }
         if (a.Projectile is not null)
         { GolemLaunch(player, g, a, action.Aim, now, nova: a.Effect == 5026); return; }
-        if (a.Effect is 3347 or 10799 or 10800)
+        if (a.Effect is 3347 or 10799 or 10800
+            || g.Definition.Kind == "Spectre" && SkillCatalog.ActionTypeId(a.Effect) == "Upheaval"
+                && GolemStat(a.Stats, Stat.UpheavalNumberOfSpikes) > 0)
         {
             double dx = action.Aim.X - at.X, dy = action.Aim.Y - at.Y, length = Math.Max(1, Dist(at, action.Aim));
             int spikes = Math.Clamp(GolemStat(a.Stats, Stat.UpheavalNumberOfSpikes), 1, 12);
