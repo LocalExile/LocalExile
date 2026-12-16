@@ -414,6 +414,7 @@ public static partial class Game
 
     static long MinionSuppressionChance(MonsterModEffects effects, bool suppressedRecently) =>
         (long)effects[Stat.BaseSpellSuppressionChancePct]
+        + (long)effects[Stat.BaseSpellSuppressionChance150PctOfValue] * 3 / 2
         + (suppressedRecently ? effects[Stat.SpellSuppressionChancePctIfSuppressedSpellRecently] : 0);
 
     static long MinionSuppressionAvoidance(MonsterModEffects effects, bool suppressedRecently) =>

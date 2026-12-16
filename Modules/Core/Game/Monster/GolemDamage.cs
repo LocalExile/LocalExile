@@ -367,9 +367,11 @@ public static partial class Game
         long suppressionChance = spellHit ? MinionSuppressionChance(effects, suppressedRecently) : 0;
         if (spellHit && Player(Stat.MinionsGainYourSpellSuppressionChance) != 0)
             suppressionChance += SpellDefences(player, currentPlayer, now).Suppression;
-        if (spellHit && acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed
-            && RandomRolls.Chance((int)Math.Clamp(suppressionChance / 2, 0, DamageModel.SpellDodgeChanceCap), 100, random))
-            return false;
+        if (spellHit && !attack.CannotBeBlockedDodgedOrSuppressed)
+        {
+            long dodge = effects[Stat.ChanceToDodgeSpellsPct] + (acrobatics ? Math.Max(0, suppressionChance) / 2 : 0);
+            if (RandomRolls.Chance((int)Math.Clamp(dodge, 0, DamageModel.SpellDodgeChanceCap), 100, random)) return false;
+        }
         if (projectileContact && MonsterAvoidsProjectile(m, random)) return false;
         var link = ActiveMinionLink(player, g, now);
         bool protective = link?.EffectId == "ProtectiveLink";
