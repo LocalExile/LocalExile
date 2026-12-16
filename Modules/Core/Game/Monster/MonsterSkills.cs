@@ -798,6 +798,7 @@ public static partial class MonsterSkills
             else if (use.Shape == MonsterSkillShape.Self && (use.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0
                 || a.Effect is int effect && SkillCatalog.ActionTypeId(effect) is "FireShield" or "RalakeshBlessing"))
                 targetObject = id;
+            if (use.Shape == MonsterSkillShape.Travel) NotifyEnemyTravelLocked(player, m, from, startedAt);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
                 targetObjectId: targetObject);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s")) return;
@@ -1206,6 +1207,7 @@ public static partial class MonsterSkills
             m.Walk.ChargesThrough = true;
             arrives = Math.Max(m.Walk.ArrivesAt, runsFrom);
             m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
+            NotifyEnemyTravelLocked(player, m, from, runsFrom);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) charges with skill 0x{a.SkillId:x4} at {ownPct + bonusPct:+0;-0}% movement speed");
         if (!sent) return;
@@ -1259,6 +1261,14 @@ public static partial class MonsterSkills
 
     const int CycloneMaxDistance = 35, CycloneMinDistance = 8, CycloneOvershoot = 6;
 
+    static void NotifyEnemyTravelLocked(Player player, SpawnedMonster enemy, (int X, int Y) from, double now)
+    {
+        if (!enemy.Hostile) return;
+        foreach (var peer in (player.Instance?.PlayersExcept(player.Id) ?? []).Prepend(player))
+            if (ReferenceEquals(peer.Area, player.Area) && CompanionAliveInArea(peer, peer.Companion))
+                peer.Companion?.OnEnemyTravelLocked?.Invoke(enemy, from, now);
+    }
+
     /// <summary>Classic non-channelled monster Cyclone (<c>ActionType Cyclone</c>, 0x00c8): the client pathfinds and
     /// spins along a straight walk to the aim cell (3.29.3c <c>0x141d46760</c> / <c>0x1414b5b90</c>), so the server
     /// drives the monster's walk at its cyclone speed and applies melee area hits along the path.</summary>
@@ -1291,6 +1301,7 @@ public static partial class MonsterSkills
             m.Walk.ChargesThrough = true;
             arrives = Math.Max(m.Walk.ArrivesAt, startedAt + 0.45);
             m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
+            NotifyEnemyTravelLocked(player, m, from, startedAt);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) cyclones with skill 0x{a.SkillId:x4}");
         if (!sent) return;

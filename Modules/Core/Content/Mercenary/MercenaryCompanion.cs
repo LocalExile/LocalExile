@@ -33,6 +33,8 @@ public sealed partial class MercenaryModule
         public bool HolyRelicSpawning;
         public double NextRelicNova;
         public readonly List<(long Expires, ProjectileUse Use)> VenomBlades = [];
+        public readonly List<SpawnedMonster> BindingRelics = [];
+        public bool BindingRelicsSpawning;
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
@@ -424,6 +426,7 @@ public sealed partial class MercenaryModule
             EquippedUniqueCount = computed.EquippedUniqueCount,
             OnBlockLocked = (attacker, source, now) => TriggerCompanionTempestShieldLocked(player, runtime, attacker, source, now),
             ExtraSpellBlock = () => CompanionTempestShieldStats(player, runtime)?.GetValueOrDefault(Stat.ShieldSpellBlockPct) ?? 0,
+            OnEnemyTravelLocked = (enemy, from, now) => TriggerCompanionBindingRelicLocked(player, runtime, enemy, from, now),
             CurrentEnergyShield = () => runtime.ShieldPool.Current,
             EnergyShieldFull = () => runtime.ShieldPool.Full,
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
@@ -657,6 +660,9 @@ public sealed partial class MercenaryModule
         comp.FormationBallistas.Clear();
         if (comp.HolyRelic is { } relic && RetireCompanionSentinelLocked(player, relic.ObjectId, relic)) ids.Add(relic.ObjectId);
         comp.HolyRelic = null;
+        foreach (var binding in comp.BindingRelics)
+            if (RetireCompanionSentinelLocked(player, binding.ObjectId, binding)) ids.Add(binding.ObjectId);
+        comp.BindingRelics.Clear();
         foreach (var (id, fighter) in comp.WeaponFighters)
             if (RetireCompanionSentinelLocked(player, id, fighter)) ids.Add(id);
         comp.WeaponFighters.Clear();
@@ -2761,6 +2767,7 @@ public sealed partial class MercenaryModule
         foreach (var skill in comp.Kit)
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Summon is not { } sum) continue;
+            if (skill.Effect == 11829 && (comp.BindingRelicsSpawning || comp.BindingRelics.Any(relic => BindingRelicAlive(player, relic)))) continue;
             // Summons can also hit the selected enemy directly (Absolution, Holy Strike).
             if (!sightClear || !IsReady(skill) || distance > Math.Max(45, skill.Attack.Range) + targetSize) continue;
             comp.SupportStatsByEffect.TryGetValue(skill.Effect, out var supp);
@@ -3746,6 +3753,12 @@ public sealed partial class MercenaryModule
         // Place totem/summon slightly beside target/companion
         var here = comp.Monster.Walk.Position(now);
         var placeAt = ((here.X + at.X) / 2, (here.Y + at.Y) / 2);
+
+        if (effect == 11829)
+        {
+            QueueCompanionBindingRelicsLocked(player, comp, summon, here);
+            return;
+        }
 
         if (effect == 5160)
         {
@@ -5195,6 +5208,63 @@ public sealed partial class MercenaryModule
             session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(.2 * progress),
                 () => session.Active && !comp.Closed && !comp.Monster.Dead, () => session.ReleaseNow(use));
         }
+    }
+
+    static bool BindingRelicAlive(Player player, SpawnedMonster relic) => !relic.Dead && relic.Life > 0
+        && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(relic.ObjectId), relic);
+
+    static void QueueCompanionBindingRelicsLocked(Player player, CompanionRuntime comp,
+        SkillCatalog.MonsterSummonInfo summon, (int X, int Y) origin)
+    {
+        if (comp.BindingRelicsSpawning || Monsters.Find(summon.Variety.ToString()) is not { Supported: true } variety) return;
+        comp.BindingRelicsSpawning = true;
+        comp.BindingRelics.RemoveAll(relic => !BindingRelicAlive(player, relic));
+        var area = player.Area;
+        bool Current() => CurrentGameWork && !comp.Closed && !comp.Monster.Dead && !player.LeavingArea
+            && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == comp.EntityId;
+        ProjectilesFor(player).EnqueueLater(async () =>
+        {
+            try
+            {
+                int count = Math.Clamp(summon.Count, 1, 8);
+                for (int i = 0; i < count && Current(); i++)
+                {
+                    var (sin, cos) = Math.SinCos(i * Math.Tau / count);
+                    var at = player.Layout.Near((origin.X + (int)Math.Round(7 * cos), origin.Y + (int)Math.Round(7 * sin)));
+                    await SpawnMonster(player, variety, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y,
+                        friendly: true, instanceOwned: true, nonBlocking: true, ownedCurrent: Current, owned: (_, relic) =>
+                        {
+                            relic.NoRewards = true;
+                            relic.SummonerId = comp.EntityId;
+                            relic.ExpiresAt = AreaTime(player) + summon.Lifetime;
+                            comp.BindingRelics.Add(relic);
+                        });
+                }
+            }
+            finally { comp.BindingRelicsSpawning = false; }
+        });
+    }
+
+    static void TriggerCompanionBindingRelicLocked(Player player, CompanionRuntime comp, SpawnedMonster enemy,
+        (int X, int Y) from, double now)
+    {
+        if (comp.Closed || !MinionMayTarget(enemy)
+            || NativeMonsterSkillStats(SkillsFor(player), 11829, comp.Monster.Level) is not { } native) return;
+        // shortcut: the native relic row supplies no aura radius or damage percentage; replace these values when extracted.
+        int radius = SkillArea.Radius(30, key => ActorScale.Add(key, comp.Monster.Effects[key], native.GetValueOrDefault(key)), spell: true);
+        var relic = comp.BindingRelics.FirstOrDefault(body => BindingRelicAlive(player, body)
+            && Dist(body.Walk.Position(now), from) <= radius);
+        if (relic is null) return;
+        var session = ProjectilesFor(player);
+        session.ScheduleContact(ProjectileRuntime.Time(now), () => session.Active && !comp.Closed && BindingRelicAlive(player, relic), () =>
+        {
+            double when = ProjectileWorldTime(player);
+            double raw = (enemy.MaxLifeWithoutParty ?? enemy.MaxLife) * .05;
+            var attack = new MonsterAttack(0x4000, .1, radius, DamagePacket.Of(DamageType.Physical, raw, raw)) { Secondary = true };
+            ScriptedAllyHitLocked(player, relic.ObjectId, relic, enemy.ObjectId, enemy, attack, when, AreaRng(player),
+                false, 0, default, out _, cannotCrit: true, ignoreEvasion: true, cannotInflictAilments: true);
+            session.Enqueue(() => PublishMinionOutcomes(player));
+        });
     }
 
     const int CompanionTempestShield = 1571;
