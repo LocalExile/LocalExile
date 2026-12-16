@@ -2525,14 +2525,18 @@ public static partial class Game
         int auraCommanderRes = auras.Where(a => a.AffectsSelf && AuraCatalog.CommanderEligible(a, SkillsFor(player)))
             .Select(a => a.CommanderElementalResistancePct).DefaultIfEmpty(0).Max();
         int extraCommanderRes = Math.Max(0, ownCommanderRes - auraCommanderRes);
-        int sentinelChaos = 0;
+        int sentinelChaos = 0, sentinelCritMultiplier = 0;
         foreach (var sentinel in minionAuras)
         {
             if (sentinel.PoolBonus is { } poolBonus)
                 aura = AuraCatalog.CombineAuraPoolBonuses(aura, poolBonus);
-            if (sentinel.PoolBonus is not { ChaosResistance: not 0 })
-                foreach (var (key, value) in sentinel.Stats)
-                    if (key == Stat.BaseChaosDamageResistancePct) sentinelChaos += value;
+            bool hasChaosPool = sentinel.PoolBonus is { ChaosResistance: not 0 };
+            foreach (var (key, value) in sentinel.Stats)
+            {
+                if (!hasChaosPool && key == Stat.BaseChaosDamageResistancePct) sentinelChaos += value;
+                else if (key == Stat.BaseCriticalStrikeMultiplierPlus)
+                    sentinelCritMultiplier = ActorScale.Saturate((long)sentinelCritMultiplier + value);
+            }
         }
         int CatInput(uint key) => sources.GetValueOrDefault(key);
         var cat = CatAspectPhaseStatsLocked(player, bonus.AuraEffectPct, CatInput);
@@ -2612,6 +2616,8 @@ public static partial class Game
             ExtraDefenceMorePct = EvaluateFortificationLocked(player, AreaTime(player), sources).Above20DefenceMorePct,
             CriticalStrikeChancePct = attackIncrease,
             SpellCriticalStrikeChancePct = spellIncrease,
+            CriticalStrikeMultiplier = ActorScale.Saturate((long)bonus.CriticalStrikeMultiplier + sentinelCritMultiplier),
+            SpellCriticalStrikeMultiplier = ActorScale.Saturate((long)bonus.SpellCriticalStrikeMultiplier + sentinelCritMultiplier),
             AttackSpeedPct = bonus.AttackSpeedPct + aura.AttackSpeedPct + cat.AttackSpeedPct,
             BlockChance = bonus.BlockChance + ActiveHandStat(Stat.AdditionalBlockChancePctWhenInOffHand, ActiveOffHand),
             SpellBlockChance = bonus.SpellBlockChance + ActiveHandStat(Stat.UniqueSpellBlockPctWhenInOffHand, ActiveOffHand) + (activeWeapon.Shield

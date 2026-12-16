@@ -239,6 +239,9 @@ public sealed class SkillCatalog
         if (IsNova(effectRow)) Put(Stat.SkillIsNovaSkill, 1);
         // ActiveSkillType Brand's FlagStat is skill_is_brand_skill. It belongs to this selected skill, not the actor.
         Put(Stat.SkillIsBrandSkill, IsBrand(effectRow) ? 1 : 0);
+        // ActiveSkillType Minion's FlagStat is skill_is_minion_skill (0x18c3). The client's corpse predicate
+        // (0x141e72bb0) requires it when targeting an itemised corpse carrying is_spectre_corpse (0x51f1).
+        if (_skillTypes.Minion.Contains(effectRow)) Put(Stat.SkillIsMinionSkill, 1);
         if (gepl >= 0 && t.Cooldowns[gepl] is { Ms: > 0, Uses: > 0 } cooldown)
         {
             Put(Stat.BaseCooldownCount, cooldown.Uses);
@@ -881,7 +884,7 @@ public sealed class SkillCatalog
             }
             Instant = Of("Instant"); Movement = Of("Movement"); Attack = Of("Attack"); Melee = Of("Melee");
             Spell = Of("Spell"); Projectile = Of("Projectile"); Warcry = Of("Warcry"); Aura = Of("Aura");
-            Curse = Of("AppliesCurse"); AddedAura = Of("Aura", added: true); Brand = Of("Brand");
+            Curse = Of("AppliesCurse"); AddedAura = Of("Aura", added: true); Brand = Of("Brand"); Minion = Of("Minion");
             Travel = Of("Travel"); Guard = Of("Guard"); Channel = Of("Channel");
             Strike = Of("MeleeSingleTarget"); Vaal = Of("Vaal"); Nova = Of("Nova"); RequiresShield = Of("RequiresShield");
             SelfTargeted = EffectsOfTargetType(folder, 4, 10);
@@ -899,6 +902,7 @@ public sealed class SkillCatalog
         public HashSet<int> Curse { get; }
         public HashSet<int> AddedAura { get; }
         public HashSet<int> Brand { get; }
+        public HashSet<int> Minion { get; }
         public HashSet<int> Travel { get; }
         public HashSet<int> Channel { get; }
         public HashSet<int> Guard { get; }

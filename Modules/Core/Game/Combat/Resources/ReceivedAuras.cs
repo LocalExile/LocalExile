@@ -161,6 +161,7 @@ public static partial class Game
             player.Pools = BuildPoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
             player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
+            ReconcilePlayerMinionAuraBuffs(player, AreaTime(player));
         }
         return [.. packets];
     }

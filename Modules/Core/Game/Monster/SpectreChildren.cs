@@ -14,6 +14,7 @@ public static partial class Game
         foreach (var (name, family) in new[]
         {
             ("AzmeriGoddessSummonSkeletonGhostflame", "SpectreSkeleton"),
+            ("SSMFaridunWarlockBloodLocust", "SpectreIchorousPest"),
             ("SSMAzmeriRobotArgusItsRainingMannequins", "SpectreConstruct"),
             ("AzmeriSpiderLeaderMortar", "SpectreWidowHatchling"),
             ("AzmeriWanderingEnfeebleGeofriHexproof", "SpectreEnfeebleGround"),
