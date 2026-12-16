@@ -178,6 +178,8 @@ public sealed class SanctumRun
         {
             // Crystal Chalice: "You cannot receive any more Minor Afflictions".
             if (info.Category == SanctumTables.CategoryMinorAffliction && HasEffect("BoonPreventMinorAfflictions")) return false;
+            // Relics: "% chance to Avoid gaining an Affliction". An avoided one is not converted either.
+            if (Relics.AvoidAfflictionChancePct > 0 && Random.Shared.Next(100) < Relics.AvoidAfflictionChancePct) return false;
             // Crystal Shard: "The next Affliction you gain is converted into a random Minor Boon".
             if (ConsumeEffect("BoonNextAfflictionConvertedToMinorBoon"))
             {
@@ -199,8 +201,8 @@ public sealed class SanctumRun
             case "BoonDuplicateARandomDeferredReward": DuplicateOffers(1); break;
             case "BoonDuplicate3RandomDeferrals": DuplicateOffers(3); break;
         }
-        if (info.IsAffliction && HasEffect("BoonShieldOnGainAffliction"))
-            SanctumCombat.GainInspiration(this, 30);
+        if (info.IsAffliction)
+            SanctumCombat.GainInspiration(this, Math.Max(0, Relics.InspirationOnAffliction) + (HasEffect("BoonShieldOnGainAffliction") ? 30 : 0));
         // Accursed Prism: not for its own gain, nor for the Affliction it adds.
         if (info.IsAffliction && info.Id != "AfflictionAfflictionOnGainAffliction" && !_prismGain
             && HasEffect("AfflictionAfflictionOnGainAffliction"))
@@ -230,6 +232,7 @@ public sealed class SanctumRun
     /// of the Sanctum.</summary>
     void DuplicateOffers(int count)
     {
+        if (count <= 0) return;
         var held = DeferredEndOfFloor.Select(o => (List: DeferredEndOfFloor, Offer: o))
             .Concat(DeferredEndOfSanctum.Select(o => (List: DeferredEndOfSanctum, Offer: o)))
             .OrderBy(_ => Random.Shared.Next()).Take(count).ToList();
@@ -240,6 +243,10 @@ public sealed class SanctumRun
                 StackCount = offer.StackCount, DeferredRewardRow = offer.DeferredRewardRow,
             });
     }
+
+    /// <summary>The Herald of the Scourge is defeated: the Unique Relic's "Duplicates up to # random Offer Rewards".</summary>
+    public void OnHeraldDefeated() =>
+        DuplicateOffers(SanctumRelics.UniqueRelicStat(ActiveUniqueRelic, Stat.MapLycia2DuplicateUpToXDeferredRewards));
 
     /// <summary>Steps a countdown effect (<c>{prefix}N</c> to <c>{prefix}N-1</c>, gone after 1) without the on-gain
     /// rules; false when none is held.</summary>
@@ -275,19 +282,36 @@ public sealed class SanctumRun
         StartingInspiration = Scale(AltarBonuses.StartingInspiration),
         StartingAureus = Scale(AltarBonuses.StartingAureus),
         ResolveOnBossKill = Scale(AltarBonuses.ResolveOnBossKill),
+        ResolveOnFountainUse = Scale(AltarBonuses.ResolveOnFountainUse),
+        ResolveOnRoomCompletion = Scale(AltarBonuses.ResolveOnRoomCompletion),
+        IncreasedResolveRecoveryPct = Scale(AltarBonuses.IncreasedResolveRecoveryPct),
+        InspirationAtStartOfFloor = Scale(AltarBonuses.InspirationAtStartOfFloor),
         InspirationOnAffliction = Scale(AltarBonuses.InspirationOnAffliction),
+        AvoidAfflictionChancePct = Scale(AltarBonuses.AvoidAfflictionChancePct),
+        AureusOnRoomCompletion = Scale(AltarBonuses.AureusOnRoomCompletion),
+        MonsterDoubleAureusChancePct = Scale(AltarBonuses.MonsterDoubleAureusChancePct),
+        ChestDoubleAureusChancePct = Scale(AltarBonuses.ChestDoubleAureusChancePct),
         AdditionalRoomsRevealed = Scale(AltarBonuses.AdditionalRoomsRevealed),
         AdditionalMerchantChoices = Scale(AltarBonuses.AdditionalMerchantChoices),
         ReducedMerchantPricesPct = Scale(AltarBonuses.ReducedMerchantPricesPct),
-        IncreasedAureusPct = Scale(AltarBonuses.IncreasedAureusPct),
-        DuplicateDeferredRewardChancePct = Scale(AltarBonuses.DuplicateDeferredRewardChancePct),
         IncreasedRelicQuantityPct = Scale(AltarBonuses.IncreasedRelicQuantityPct),
-        ResolveMitigationBonusPct = Scale(AltarBonuses.ResolveMitigationBonusPct),
         ProjectileResolveAvoidancePct = Scale(AltarBonuses.ProjectileResolveAvoidancePct),
+        MeleeResolveAvoidancePct = Scale(AltarBonuses.MeleeResolveAvoidancePct),
+        RecentlyHitResolveAvoidancePct = Scale(AltarBonuses.RecentlyHitResolveAvoidancePct),
+        MitigationArmourPct = Scale(AltarBonuses.MitigationArmourPct),
+        DoubleMitigationChancePct = Scale(AltarBonuses.DoubleMitigationChancePct),
+        IncreasedResolveAegisPct = Scale(AltarBonuses.IncreasedResolveAegisPct),
+        AegisRecoveryRatePct = Scale(AltarBonuses.AegisRecoveryRatePct),
+        MonsterDamageTakenPct = Scale(AltarBonuses.MonsterDamageTakenPct),
+        GuardDamageTakenPct = Scale(AltarBonuses.GuardDamageTakenPct),
+        BossDamageTakenPct = Scale(AltarBonuses.BossDamageTakenPct),
+        MonsterResolveDamagePct = Scale(AltarBonuses.MonsterResolveDamagePct),
+        GuardResolveDamagePct = Scale(AltarBonuses.GuardResolveDamagePct),
+        BossResolveDamagePct = Scale(AltarBonuses.BossResolveDamagePct),
         EquippedRelicCount = AltarBonuses.EquippedRelicCount,
     };
 
-    int Scale(int value) => (int)Math.Floor(value * RelicEffect);
+    int Scale(int value) => (int)Math.Truncate(value * RelicEffect);
 
     /// <summary>The Relics' Maximum Resolve follows <see cref="RelicEffect"/> when it changes.</summary>
     void AdjustRelicMaxResolve(double before)
@@ -371,7 +395,7 @@ public sealed class SanctumRun
             : Math.Clamp(altarBonuses.StartingMaximum(1), 1, HardCapResolve);
         int startingInspiration = noInspiration
             ? 0
-            : Math.Clamp(altarBonuses.StartingInspiration, 0, HardCapInspiration);
+            : Math.Clamp(altarBonuses.StartingInspiration + altarBonuses.InspirationAtStartOfFloor, 0, HardCapInspiration);
 
         var run = new SanctumRun
         {
@@ -579,11 +603,15 @@ public sealed class SanctumRun
         try
         {
             var run = JsonSerializer.Deserialize<SanctumRun>(json);
-            if (run is not null && run.SchemaVersion < CurrentSchemaVersion)
+            if (run is not null)
             {
-                // Legacy v1 runs already added room drops into Aureus; clear RoomAureus so room clear does not double-credit them.
-                run.RoomAureus = 0;
-                run.SchemaVersion = CurrentSchemaVersion;
+                run.AltarBonuses ??= new();
+                if (run.SchemaVersion < CurrentSchemaVersion)
+                {
+                    // Legacy v1 runs already added room drops into Aureus; clear RoomAureus so room clear does not double-credit them.
+                    run.RoomAureus = 0;
+                    run.SchemaVersion = CurrentSchemaVersion;
+                }
             }
             return run;
         }
@@ -679,22 +707,40 @@ public sealed class SanctumRun
 
         public int StartingMaximum(double effect)
         {
-            int flat = (int)Math.Floor(MaxResolve * effect);
-            int percent = (int)Math.Floor(StartingMaxResolvePct * effect);
-            return (BaseMaxResolve + flat) * (100 + percent) / 100;
+            int flat = (int)Math.Truncate(MaxResolve * effect);
+            int percent = (int)Math.Truncate(StartingMaxResolvePct * effect);
+            long total = Math.Max(0L, (long)BaseMaxResolve + flat) * Math.Max(0L, 100L + percent) / 100L;
+            return (int)Math.Clamp(total, 1L, int.MaxValue);
         }
         public int StartingInspiration { get; set; }
         public int StartingAureus { get; set; }
         public int ResolveOnBossKill { get; set; }
+        public int ResolveOnFountainUse { get; set; }
+        public int ResolveOnRoomCompletion { get; set; }
+        public int IncreasedResolveRecoveryPct { get; set; }
+        public int InspirationAtStartOfFloor { get; set; }
         public int InspirationOnAffliction { get; set; }
+        public int AvoidAfflictionChancePct { get; set; }
+        public int AureusOnRoomCompletion { get; set; }
+        public int MonsterDoubleAureusChancePct { get; set; }
+        public int ChestDoubleAureusChancePct { get; set; }
         public int AdditionalRoomsRevealed { get; set; }
         public int AdditionalMerchantChoices { get; set; }
         public int ReducedMerchantPricesPct { get; set; }
-        public int IncreasedAureusPct { get; set; }
-        public int DuplicateDeferredRewardChancePct { get; set; }
         public int IncreasedRelicQuantityPct { get; set; }
-        public int ResolveMitigationBonusPct { get; set; }
         public int ProjectileResolveAvoidancePct { get; set; }
+        public int MeleeResolveAvoidancePct { get; set; }
+        public int RecentlyHitResolveAvoidancePct { get; set; }
+        public int MitigationArmourPct { get; set; }
+        public int DoubleMitigationChancePct { get; set; }
+        public int IncreasedResolveAegisPct { get; set; }
+        public int AegisRecoveryRatePct { get; set; }
+        public int MonsterDamageTakenPct { get; set; }
+        public int GuardDamageTakenPct { get; set; }
+        public int BossDamageTakenPct { get; set; }
+        public int MonsterResolveDamagePct { get; set; }
+        public int GuardResolveDamagePct { get; set; }
+        public int BossResolveDamagePct { get; set; }
         public int EquippedRelicCount { get; set; }
     }
 }
