@@ -399,7 +399,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Presence (radius 30 debuff) caps every Life and Energy Shield recovery, instant flasks included (not checked live).
   The client's Life rate goes out as 0 at the cap.
 
-- Summoned followers stop pathless walk orders and retry when a route becomes available.
+- Followers return after repeated blocked steps unless rooted. Server checks cover hit timing and damage shifts.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
 - Summon totems select eligible corpses and blades, and offerings can target an eligible living zombie.
 - Spell Totem Support applies its final damage penalty canonically across area spell totems, Earthbreaker Support

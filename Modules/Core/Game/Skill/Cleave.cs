@@ -164,7 +164,7 @@ public static partial class Game
     internal static double VaalCleaveExecutionerLowLifeMore(Player player, SpawnedMonster target, double now) =>
         VaalCleaveExecutionerBuffs.TryGetValue(player, out var state)
         && ReferenceEquals(state.Area, player.Area) && state.Until > now && state.LowLifeMorePct > 0
-        && FlaskRecovery.LowLife(target.Life, target.MaxLife)
+        && MonsterOnLowLife(target)
             ? 1 + state.LowLifeMorePct / 100d : 1;
 
     static void ExpireVaalCleaveExecutioner(Player player, VaalCleaveExecutionerState state)

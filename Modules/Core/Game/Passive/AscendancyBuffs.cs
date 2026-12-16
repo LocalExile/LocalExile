@@ -290,7 +290,7 @@ public static partial class Game
     static DamagePacket ObserveFullLifeHitForIntimidate(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SpawnedMonster monster, DamagePacket rolled)
     {
-        if (monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife)
+        if (monster.Hostile && MonsterOnFullLife(monster))
         {
             if (EffectRules.Listens(player, EffectRules.What.Hit)
                 || playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
@@ -304,7 +304,7 @@ public static partial class Game
     }
 
     internal static bool WasFullLifeAtHitLocked(SpawnedMonster monster, double now) =>
-        (monster.MaxLife > 0 && monster.Life >= monster.MaxLife)
+        MonsterOnFullLife(monster)
         || (FullLifeHitMarks.TryGetValue(monster, out var mark) && double.IsFinite(mark.MarkedAt) && Math.Abs(now - mark.MarkedAt) <= 0.5);
 
     internal static bool ConsumeFullLifeHitMark(SpawnedMonster monster, double now)

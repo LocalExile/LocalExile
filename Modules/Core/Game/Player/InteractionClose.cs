@@ -52,12 +52,7 @@ public static partial class Game
                     {
                         closeNpc = true;
                         hadSale = player.Sale is not null;
-                        player.TalkingTo = 0;
-                        player.InNpcTalk = false;
-                        player.NpcFinishFlag = null;
-                        player.NpcFinishLeagueFlag = null;
-                        player.NpcTalkScript = null;
-                        player.NpcRewardOffer = null;
+                        ClearNpcDialogueState(player);
                         player.Shop = null;
                     }
                 }

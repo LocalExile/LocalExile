@@ -40,7 +40,8 @@ public static partial class Game
         int Radius(int basis) => SkillArea.Radius(basis, area.GetValueOrDefault, spell: false);
         int radius = Radius(10);
         int halfWidth = Radius(6);
-        int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem);
+        int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem,
+            selfUsed: !shot.Mirage && !shot.FromTotem && !shot.FromTrapOrMine);
         double fallTime = 100d / (100 + Math.Max(-99, speed));
         long now = session.Runtime.Now;
         // 3.29.3c PrismaticRain uses a .30 s delay before the first arrow falls, a .25 s fall

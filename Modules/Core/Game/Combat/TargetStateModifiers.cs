@@ -83,7 +83,7 @@ public readonly record struct TargetStateSnapshot(
         int curseCount = CountActiveCurses(target, now);
         bool cursed = curseCount > 0;
         bool isMarked = marked || (target.HasCurses
-            && (playerId != 0 ? target.Curses.HasMark(playerId, now) : HasAnyMark(target.Curses, now)));
+            && (playerId != 0 ? target.Curses.HasMark(playerId, now) : target.Curses.HasMark(now)));
         bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
             || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now))
@@ -94,8 +94,8 @@ public readonly record struct TargetStateSnapshot(
         bool withered = HasActiveWither(target, now);
         bool lightningExposure = Game.MonsterExposure(target, DamageType.Lightning, now) < 0;
         bool hasEs = Game.MonsterEnergyShieldOf(target).Current > 0;
-        bool lowLife = target.MaxLife > 0 && target.Life * 2 <= target.MaxLife;
-        bool fullLife = target.MaxLife > 0 && target.Life >= target.MaxLife;
+        bool lowLife = Game.MonsterOnLowLife(target);
+        bool fullLife = Game.MonsterOnFullLife(target);
         int baseEvasion = Game.Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0;
         bool noEvasion = Game.AfterCorrosion(target, target.Effects.Evasion(baseEvasion), 1000) <= 0;
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
@@ -147,13 +147,6 @@ public readonly record struct TargetStateSnapshot(
 
     internal static int CountActiveCurses(SpawnedMonster target, double now) =>
         target.HasCurses ? target.Curses.CountActive(now) : 0;
-
-    static bool HasAnyMark(MonsterCurses curses, double now)
-    {
-        foreach (var curse in curses.All.Values)
-            if (curse.Mark && curse.Until > now) return true;
-        return false;
-    }
 
     static bool HasActiveWitherHinder(List<(double Until, int Pct)> hinders, double now)
     {
@@ -682,14 +675,7 @@ public static class TargetStateModifiers
         bool hasStat = (playerStats?.GetValueOrDefault(Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) ?? 0) != 0
             || (skillStats?.GetValueOrDefault(Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) ?? 0) != 0;
         if (!hasStat) return false;
-        return playerId != 0 ? target.Curses.HasMark(playerId, now) : HasAnyActiveMark(target.Curses, now);
-    }
-
-    static bool HasAnyActiveMark(MonsterCurses curses, double now)
-    {
-        foreach (var curse in curses.All.Values)
-            if (curse.Mark && curse.Until > now) return true;
-        return false;
+        return playerId != 0 ? target.Curses.HasMark(playerId, now) : target.Curses.HasMark(now);
     }
 
     public static bool HasHitsCannotBeEvadedVsBlinded(IReadOnlyDictionary<uint, int>? playerStats,
