@@ -4887,6 +4887,15 @@ public sealed partial class MercenaryModule
             ScheduleCompanionRainImpacts(session, use, points, radius, .35, .04, "Artillery Ballista",
                 "Metadata/Effects/Spells/mortar_totem/arrow_down.ao", "Metadata/Effects/Spells/mortar_totem/impact.ao", Current);
         }
+        else if (effect == 5271 && skillStats is not null)
+        {
+            int arrows = Math.Clamp(Get(Stat.BaseNumberOfArrows) + Get(Stat.NumberOfAdditionalProjectiles), 0, 256);
+            int radius = SkillArea.Radius(Math.Max(10, Get(Stat.ActiveSkillBaseAreaOfEffectRadius)), Get, spell: false);
+            double interval = Math.Max(0, Get(Stat.BlastRainArrowDelayMs)) / 1000d;
+            ScheduleCompanionRainImpacts(session, use, Enumerable.Repeat(toVec, arrows).ToArray(), radius, .35, interval,
+                "Icicle Rain", "Metadata/Effects/Spells/blast_rain/arrow_drop.ao",
+                "Metadata/Effects/Spells/blast_rain/blastrainexplosion_aoe.ao", Current);
+        }
         else if (effect == 5269 && skillStats is not null)
         {
             var caster = m.Effects.Stats;
