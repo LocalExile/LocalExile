@@ -14,7 +14,8 @@ namespace GameServer.Modules.Ritual;
 public static class RitualFavours
 {
     public const string DeferredDataKey = "ritual.deferred";
-    const int GridWidth = 12, GridHeight = 10;
+    static int GridWidth => RitualWire.ShopSlot.Width;
+    static int GridHeight => RitualWire.ShopSlot.Height;
     static readonly JsonSerializerOptions Json = CharacterSaves.Opts;
 
     public sealed record DeferredEntry(
