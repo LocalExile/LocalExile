@@ -30,8 +30,8 @@ with the same domain, class and tags share their pools.
 The catalog additionally emits every modifier reachable from a 3.29 crafting system (Essence, Beastcrafting, Incursion
 Temple, Veiled, Delve, Synthesis, elevated influence, Recombinator, enchantments, map fragments, and the other client
 tables that name mod rows), tagged with the source(s) that reference it. Zero-weight prefix/suffix rows no system
-references are emitted with `legacy: true` and source `legacy`; tools hide them unless asked. Everything is still applied
-through the same `mods` list of `/item_give`.
+references are emitted with `legacy: true` and source `legacy`; tools hide them unless asked. Everything is still
+applied through the same `mods` list of `/item_give`.
 
 ### Cluster jewels
 
