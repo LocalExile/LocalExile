@@ -1796,8 +1796,8 @@ public static partial class Game
     static (int Minions, int Permanent, double EarliestExpiry) ActiveMinionCounts(Player player, double now,
         Dictionary<string, int>? byFamily = null)
     {
-        // The living minions the client's minion roster draws from (SentinelOwnershipPresentation), each source once: a
-        // summon, a golem, a beast, a reservation minion, an elemental relic. A permanent one has no duration.
+        // Include minions registered outside the summon and golem rosters exactly once.
+        // A permanent minion has no duration.
         int minions = 0, permanent = 0;
         double earliestExpiry = double.PositiveInfinity;
         foreach (var (id, fighter) in player.Summons.Fighters)
@@ -1833,15 +1833,21 @@ public static partial class Game
             }
         foreach (var golem in player.Golems.All.Values)
             if (!golem.Monster.Dead && golem.Monster.Life > 0) { minions++; permanent++; }
-        foreach (var relic in player.Minions.All)
-            if (ElementalRelicNativeType(relic.Kind) is not null && !relic.Monster.Dead && relic.Monster.Life > 0 && now < relic.Until
-                && !player.Summons.Fighters.ContainsKey(relic.Id) && !player.Golems.All.ContainsKey(relic.Id)
-                && !player.Reservations.Fighters.ContainsKey(relic.Id))
-            {
-                minions++;
-                if (double.IsPositiveInfinity(relic.Until)) permanent++;
-                else earliestExpiry = Math.Min(earliestExpiry, relic.Until);
-            }
+        foreach (var owned in player.Minions.All)
+        {
+            if ((!owned.RuleSummoned && !owned.SpiritChieftain && ElementalRelicNativeType(owned.Kind) is null)
+                || owned.Monster.Dead || owned.Monster.Life == 0
+                || player.Summons.Fighters.ContainsKey(owned.Id) || player.Golems.All.ContainsKey(owned.Id)
+                || player.Reservations.Fighters.ContainsKey(owned.Id)
+                || !player.Area.Monsters.TryGetValue(owned.Id, out var held) || !ReferenceEquals(held, owned.Monster)) continue;
+            double until = owned.SpiritChieftain
+                ? Math.Min(owned.Until, player.SpiritChieftains.Active(now)?.Until ?? now)
+                : owned.Until;
+            if (now >= until) continue;
+            minions++;
+            if (double.IsPositiveInfinity(until)) permanent++;
+            else earliestExpiry = Math.Min(earliestExpiry, until);
+        }
         if (player.Beasts.Active is { } beast && BeastBodyCurrent(player, beast))
         {
             minions++;
