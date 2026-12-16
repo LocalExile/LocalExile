@@ -1244,7 +1244,7 @@ public sealed partial class MercenaryModule
             if (target is not null && TargetStateModifiers.HasAnyHitModifier(key => conversionStats.GetValueOrDefault(key), local))
             {
                 var state = AllyTargetSnapshot(player, companion, target, now, isProjectile);
-                if (companion is not null && MonsterChargesOf(companion).Power is > 0 and var charges)
+                if (companion is not null && MonsterEffectiveCharges(companion, ChargeType.Power) is > 0 and var charges)
                     conversionStats[Stat.CurrentPowerCharges] = charges;
                 var hitContext = new TargetStateContext(Spell: isSpell, Secondary: baseAttack.Secondary,
                     Melee: attackHit && isMelee, Projectile: isProjectile, Bow: isBow, HasWeapon: attackHit && hand is not null,
@@ -1341,8 +1341,11 @@ public sealed partial class MercenaryModule
             // The shared hit resolver owns generic, attack/spell, aura and damage-type modifiers.
             long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
             extraInc += against.HitIncreased + contact.HitIncrease;
-            if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
-                extraInc += Get(Stat.DamageWhileNoFrenzyChargesPlusPct);
+            if (Get(Stat.DamageWhileNoFrenzyChargesPlusPct) is not 0 and var noFrenzyDamage
+                && (companion is null
+                    ? MonsterEffectiveCharges(computed.StatValues, default, ChargeType.Frenzy) == 0
+                    : MonsterEffectiveCharges(companion, ChargeType.Frenzy) == 0))
+                extraInc += noFrenzyDamage;
             Func<uint, int> hitStat = AddedStat;
             HitIncreases weaponIncreases = default;
             if (attackHit)
@@ -1758,6 +1761,7 @@ public sealed partial class MercenaryModule
             {
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)
+                    || comp.Computed.ChargeSnapshot is { } charges && charges != MonsterChargesOf(m)
                     || comp.Computed.Watched != MercenaryEquipment.Presence.None
                         && PresenceAtLocked(player, m.Walk.Position(now), now, comp.Computed.Watched) != comp.Computed.Applied)
                     auraRefreshKey = comp.Mercenary.Key;

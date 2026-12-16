@@ -243,7 +243,7 @@ public static partial class Game
     static bool BurningAt(SpawnedMonster m, double now, Player? player)
     {
         if (m.Ignites.IgnitedAt(now) || m.HeraldBurns.IgnitedAt(now) || TrarthusBurning(m, now)
-            || ConflagrationBurning(m, now) || BloodSpellBurning(m, now))
+            || ConflagrationBurning(m, now) || BloodSpellBurning(m, now) || RunningCinderflame(m, now) > 0)
             return true;
         if (player is null) return false;
         if (ProjectileSession.OnBurningDamageGround(player.Area, m, now)

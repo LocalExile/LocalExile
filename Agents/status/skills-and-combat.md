@@ -231,6 +231,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Server checks cover minion attack range, conversion and ailment bonuses against changing targets.
+  They also cover companion hits and guardian recovery from shield thresholds and overlapping ignites.
+
 - Hired mercenaries use their own position for unique and pinnacle enemy conditions and their own final attributes
   for equipment bonuses. Server tests cover range boundaries and attribute thresholds.
 - Server checks cover hired mercenary hit damage from attributes, weapon families and converted damage types.
@@ -238,6 +241,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Flask recovery, tincture burn and critical-hit rewards now use the event clock and current charge limits.
   Server checks cover delayed frames, mixed recovery and overlapping effects.
   Client timing and party play still need coverage.
+
+- Server checks cover charge thresholds on guardians and hired mercenaries, including bonuses from
+  a shield passed to a minion through Necromantic Aegis. They also cover weapon speed, damage conversion,
+  critical hits and damaging ailments on minion attacks. Charge expiry during party play still needs live coverage.
 
 - Server checks cover guardian equipment and inherited gloves as enemies enter and leave range. They also cover
   hireling ring reflections, item aliases, weapon hands and level bonuses. Party transfers still need live coverage.

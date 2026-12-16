@@ -63,6 +63,29 @@ public static partial class Game
             return AnimatedEnemiesInRange(player, at, now, watched);
     }
 
+    static IReadOnlyDictionary<uint, int> GuardianItemStats(GolemState.Golem fighter, ItemCatalog catalog,
+        Dictionary<string, bool>? presence)
+    {
+        // Count only the guardian's own items. GolemSkills handles the empty off hand separately,
+        // including weapons that occupy both slots.
+        var equipment = fighter.Equipment.Select(pair =>
+            (Row: pair.Key, Item: new InventoryItem(pair.Key, 0, 0, pair.Value))).ToArray();
+        var counts = EquipmentConditionValues(equipment, catalog);
+        var flags = QualifiedEquipmentItemFlags(presence ?? new(), equipment, catalog);
+        var profile = WeaponProfileFrom(row => fighter.Equipment.TryGetValue(row, out var item)
+            ? [new InventoryItem(row, 0, 0, item)] : [], static _ => false, catalog, activeSet: true, static () => false);
+        var stats = ItemModStats.Sum(fighter.Equipment.Values, catalog.Mods,
+            subject: new(DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
+                OneHanded: profile.OneHand, Axe: profile.Axe, Flags: flags,
+                Value: key => counts.TryGetValue(key, out int value) ? value : null,
+                NamedConditions: NamedItemConditionSuffixes, InfluencedEquipment: fighter.Equipment.Values),
+            statExists: Stats.Has);
+        if (counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
+            stats.Remove(Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems);
+        ItemStatAliases.Apply(stats);
+        return stats;
+    }
+
     // WornItemSum caches by equipment identity. A conditional roll also depends on the wearer's location.
     static void RefreshAnimatedGear(Player player, GolemState.Golem fighter, (int X, int Y) at, double now, bool areaLocked)
     {
@@ -94,20 +117,50 @@ public static partial class Game
             : fighter.Equipment.Values;
         if (state is not null && state.Watched == GearPresence.None)
             state.Watched = AnimatedGearConditions(items, catalog.Mods);
-        if (state is null || state.Watched == GearPresence.None)
-            fighter.Gear = new(WornItemSum(player, items));
-        else
+        Dictionary<string, bool>? flags = null;
+        if (state is not null && state.Watched != GearPresence.None)
         {
             state.Area = player.Area;
             state.Applied = nearby ?? PresenceOfAnimatedGear(player, at, now, state.Watched, areaLocked);
             state.CheckAfter = double.IsFinite(now) ? now + 0.25 : 0;
-            var flags = new Dictionary<string, bool>
+            flags = new Dictionary<string, bool>
             {
                 [StatConditions.UniqueEnemyInPresence] = (state.Applied & GearPresence.Unique) != 0,
                 [StatConditions.CelestialBossInPresence] = (state.Applied & GearPresence.Pinnacle) != 0,
             };
-            fighter.Gear = new(ItemModStats.Sum(items, catalog.Mods, subject: new(Flags: flags)));
         }
+        if (fighter.Definition.Kind == "AnimatedGuardian")
+            fighter.Gear = new(GuardianItemStats(fighter, catalog, flags));
+        else if (flags is not null)
+            fighter.Gear = new(ItemModStats.Sum(items, catalog.Mods, subject: new(Flags: flags)));
+        else
+            fighter.Gear = new(WornItemSum(player, items));
+        var equipped = items as IReadOnlyList<Item> ?? items.ToArray();
+        if (inheritGloves)
+        {
+            // Count only the clone's bow, quiver and inherited gloves.
+            int elder = equipped.Count(item => (item.Influences & ItemInfluence.Elder) != 0);
+            void PerElder(uint stat, uint target)
+            {
+                if (elder > 0 && fighter.Gear.TryGetValue(stat, out int value) && value != 0)
+                    fighter.Gear[target] = ActorScale.Saturate((long)fighter.Gear.GetValueOrDefault(target) + (long)value * elder);
+            }
+            PerElder(Stat.MaximumLifePerEquippedElderItem, Stat.BaseMaximumLife);
+            PerElder(Stat.NonDamagingAilmentEffectPlusPctPerEquippedElderItem, Stat.NonDamagingAilmentEffectPlusPct);
+            PerElder(Stat.AilmentDamagePlusPctPerEquippedElderItem, Stat.BaseAilmentDamagePlusPct);
+            PerElder(Stat.AilmentDotMultiplierPlusPerEquippedElderItem, Stat.AilmentDotMultiplierPlus);
+        }
+        // The guardian's local helmet aura is already shared through SyncGuardianItemAuras.
+        EmptySocketPools.ApplyItemSocketScaling(equipped, catalog.Mods, fighter.Gear, includeLocal: false);
+        // Saemus' Gift stores a local coefficient. Read the already scaled quiver, not the owner's attributes.
+        if (fighter.Definition.Kind == "Clone")
+            foreach (var item in equipped)
+                if (catalog.ByHash(item.TypeHash)?.Class == "Quiver")
+                {
+                    const uint key = Stat.LightningDamagePlusPctPer10Intelligence;
+                    int value = ItemModStats.LocalValue(item, catalog.Mods, key);
+                    if (value != 0) fighter.Gear[key] = ActorScale.Add(key, fighter.Gear.GetValueOrDefault(key), value);
+                }
         if (fighter.Definition.Kind == "AnimatedGuardian" || inheritGloves)
         {
             foreach (var (slot, defenceItem) in fighter.Equipment)
@@ -123,6 +176,16 @@ public static partial class Game
                 AddDefence(Stat.BasePhysicalDamageReductionRating, armour);
                 AddDefence(Stat.BaseEvasionRating, evasion);
                 AddDefence(Stat.BaseMaximumEnergyShield, shield);
+                if (slot == PlayerInventories.Offhand1 && type.Class == "Shield")
+                {
+                    // Cerberus Limb reads only the shield's local defences, before global scaling.
+                    int Coefficient(uint key) => fighter.Gear.GetValueOrDefault(key);
+                    var bonus = DynamicScalingStats.ShieldConversionBonuses(armour, shield, Coefficient);
+                    AddDefence(Stat.BasePhysicalDamageReductionRating, ActorScale.Saturate(
+                        (long)(evasion / 5) * Coefficient(Stat.PhysicalDamageReductionRatingPer5EvasionOnShield)));
+                    AddDefence(Stat.BaseEvasionRating, ActorScale.Saturate(bonus.Evasion));
+                    AddDefence(Stat.BaseMaximumEnergyShield, ActorScale.Saturate(bonus.EnergyShield));
+                }
             }
             void AddDefence(uint stat, int value)
             {
@@ -130,6 +193,8 @@ public static partial class Game
                     fighter.Gear[stat] = ActorScale.Saturate((long)fighter.Gear.GetValueOrDefault(stat) + value);
             }
         }
+        if (fighter.Definition.Kind is "Clone" or "AnimatedWeapon" or "VaalAnimatedWeapon")
+            ItemStatAliases.Apply(fighter.Gear);
     }
 
     static (byte Slot, byte X, byte Y)[] AnimatedGuardianPanelSlots = [];

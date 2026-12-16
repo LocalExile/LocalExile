@@ -2350,6 +2350,7 @@ public static partial class Game
             LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, critical, monsterId, takenRules);
 
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
+        if (playerHit) cull = StunCullsLocked(ref stun, cull, m, playerStats, gem.Stats, now, AreaRng(player));
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
         uint lifeBefore = m.Life;
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: totem?.At ?? placement?.Device.At,

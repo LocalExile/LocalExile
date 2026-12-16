@@ -382,13 +382,8 @@ public static partial class Game
             extra => SkillArea.RadiusPercent(key => key == SkillArea.BaseIncreased ? Get(key) + extra : Get(key), spell: false))));
     }
 
-    // Effective melee swing reach in cells: weapon/unarmed base range plus character and skill melee strike range bonuses.
-    public static int MeleeSkillReach(Player player, SkillCatalog.Unarmed weapon, int effect,
-        IReadOnlyDictionary<uint, int>? skillStats = null)
+    static int MeleeWeaponRangeBonus(SkillCatalog.Unarmed weapon, Func<uint, int> Val)
     {
-        if (!weapon.Melee) return weapon.Range;
-        var ps = CharacterPlayerStats(player);
-        int Val(uint k) => ps.GetValueOrDefault(k) + (skillStats?.GetValueOrDefault(k) ?? 0);
         int bonus = Val(Stat.MeleeRangePlus) + Val(Stat.MeleeWeaponRangePlus);
         string cls = weapon.ItemClass ?? "";
         if (cls is "Staff" or "Warstaff") bonus += Val(Stat.MeleeRangePlusWithStaff);
@@ -401,6 +396,17 @@ public static partial class Game
             bonus += Val(Stat.MeleeRangePlusWithTwoHanded);
         else if (!string.IsNullOrEmpty(cls))
             bonus += Val(Stat.MeleeRangePlusWithOneHanded);
+        return bonus;
+    }
+
+    // Effective melee swing reach in cells: weapon/unarmed base range plus character and skill melee strike range bonuses.
+    public static int MeleeSkillReach(Player player, SkillCatalog.Unarmed weapon, int effect,
+        IReadOnlyDictionary<uint, int>? skillStats = null)
+    {
+        if (!weapon.Melee) return weapon.Range;
+        var ps = CharacterPlayerStats(player);
+        int Val(uint k) => ps.GetValueOrDefault(k) + (skillStats?.GetValueOrDefault(k) ?? 0);
+        int bonus = MeleeWeaponRangeBonus(weapon, Val);
         if (OffhandWeaponFor(player) is not null) bonus += Val(Stat.MeleeRangePlusWhileDualWielding);
         else if (ActiveOffHand(player)?.Type?.Class == "Shield") bonus += Val(Stat.MeleeRangePlusWhileWieldingShield);
         if (Val(Stat.MeleeRangePlusWhileAtLeast5EnemiesNearby) is int nearbyBonus and not 0

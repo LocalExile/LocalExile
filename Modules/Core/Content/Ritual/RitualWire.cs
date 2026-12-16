@@ -23,8 +23,8 @@ static class RitualWire
     /// <summary>Manager-1 inventory id used for the instance's Ritual favour rewards shop (distinct from NPC shop 0x600+).</summary>
     public const uint ShopInventoryId = 0x620;
 
-    /// <summary>Manager-1 inventory slot for the Ritual favour window (12×7, flags 0x60 passed to AddInventory).</summary>
-    public static readonly InstanceInventories.Slot ShopSlot = new(0, 0x00, 12, 7);
+    /// <summary>Manager-1 inventory slot for the Ritual favour window (12×10, flags 0x60 passed to AddInventory).</summary>
+    public static readonly InstanceInventories.Slot ShopSlot = new(0, 0x00, 12, 10);
 
     /// <summary>Manager-0 Inventories.dat row 57 (RitualSavedRewards1, invId 58): client checks 50 - count for defer cap.</summary>
     public const byte SavedRewardsRow = 57;

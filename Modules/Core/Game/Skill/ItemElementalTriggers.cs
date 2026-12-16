@@ -61,6 +61,7 @@ public static partial class Game
 
     const ushort CinderflameBuffRow = 239;
     const int CinderflameLimit = 10;
+    const int CinderflameForExposure = 5;
     const ushort WeepingBlackBuffRow = 240;
     const int WeepingBlackLimit = 5;
 
@@ -84,6 +85,21 @@ public static partial class Game
         ItemBowDots.TryGetValue(monster, out var state)
             ? state.Fire.Count(stack => stack.Until > now) + state.Physical.Count(stack => stack.Until > now)
             : 0;
+
+    /// <summary>The Flame of Hope: "Inflict Fire Exposure on Hit against Enemies with 5 Cinderflame, applying -25% to Fire
+    /// Resistance": <paramref name="magnitude"/> against a monster that has them, else 0. The stat is named after the
+    /// maximum, but Cinders stacks to ten and the line says 5.</summary>
+    static int CinderflameExposure(SpawnedMonster monster, int magnitude, double now) =>
+        magnitude < 0 && RunningCinderflame(monster, now) >= CinderflameForExposure ? magnitude : 0;
+
+    static int RunningCinderflame(SpawnedMonster monster, double now)
+    {
+        if (!ItemBowDots.TryGetValue(monster, out var state)) return 0;
+        int running = 0;
+        foreach (var stack in state.Fire)
+            if (stack.Until > now) running++;
+        return running;
+    }
 
     sealed class ItemShockedGroundPatch
     {
@@ -420,8 +436,9 @@ public static partial class Game
                 .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
                 .Select(s => (s.Key, s.Value)).ToList();
             var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
-            var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage);
+            var packet = new SkillDamageContext(spellDamage ? SkillHitKind.Spell : SkillHitKind.Secondary, playerStats).Hit(
+                PlayerHitDamage.Resolve(basePacket, Get, conversion,
+                    spell: spellDamage, area: true, projectile: false, supportModifiers: modifiers, skillTypes: types, secondary: !spellDamage));
             if (!packet.IsZero)
             {
                 var rng = AreaRng(player);
@@ -538,20 +555,10 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
-        var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
-        double mult = coefficients.Base > 0 ? coefficients.Base / 10000d : 1d;
-        var basePacket = WeaponFor(player).HitDamage(playerStats).Scale(mult);
-
-        if (!basePacket.IsZero)
+        if (SupportedHitInputsFor(player, skillId, area: false, projectile: true, capturedGem: gem) is { } inputs)
         {
-            var conversion = DamageStats.Conversion(combined, Stats, attack: true);
-            var modifiers = gem.Supports.SelectMany(s => s.Stats)
-                .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
-                .Select(s => (s.Key, s.Value)).ToList();
-            var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
-            var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: false, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);
-            if (!packet.IsZero)
+            var attack = TriggeredAttackHit.Of(inputs with { Projectile = true });
+            if (!attack.Hit.IsZero)
             {
                 int baseCount = effectId == TriggeredStarfallEffect
                     ? Math.Max(1, gem.Stats.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) : 1;
@@ -559,14 +566,16 @@ public static partial class Game
                 const double range = 55;
                 const double rayWidth = 6;
                 var rng = AreaRng(player);
+                var weapon = WeaponFor(player);
+                var local = weapon.LocalSources;
                 var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
-                    elementalSkill: IsElementalSkill(player, gem.Effect));
-                var mods = HitResistMods(playerStats, gem.Stats);
-                var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
+                    elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
+                var mods = HitResistMods(playerStats, gem.Stats, local);
+                var penetration = Penetration.Of(playerStats, Stats, attack: true, gem.Stats, local);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = SupportedCriticalChanceFor(player, gem, release: false, extraIncrease: 0,
                     weaponCritical: null, extraBaseCrit: 0, caster: playerStats);
-                int baseCritMult = SupportedCriticalMultiplier(player, gem, WeaponFor(player), playerStats);
+                int baseCritMult = SupportedCriticalMultiplier(player, gem, weapon, playerStats);
 
                 var nearby = player.Area.MonstersNear(centre, (int)range).ToArray();
                 var pierce = GatewayProjectileModifiers.Resolve(new(effectId), Get, attack: true);
@@ -604,7 +613,7 @@ public static partial class Game
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
-                            baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                            baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
                             continue;
                         if (accepted.StageStarts)
                         {
@@ -790,17 +799,37 @@ public static partial class Game
             ? gem.Stats.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute, 20000)
             : gem.Stats.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute, 37500);
         double dps = perMin / 60d;
+        var type = isFire ? DamageType.Fire : DamageType.Physical;
+        int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
+        int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
+        if (DamageStats.Prohibited(type, Get)) return false;
+        // Both are Spells in the client's ActiveSkills.
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
+        double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.DamageOverTimeMultiplierPlusWithSpells);
+        double more = Math.Max(0, 1 + Own(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Own(Stat.CrueltyDamageOverTimePlusPctFinal) / 100d);
         if (isFire)
         {
-            int Get(uint stat) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(stat) + gem.Stats.GetValueOrDefault(stat));
-            double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
-                + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
+            increased += (double)Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
                 + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct);
-            double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus);
-            dps *= Math.Max(0, 1 + increased / 100d) * Math.Max(0, 1 + multiplier / 100d)
-                * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-                * DamageStats.SkillDotMore(DamageType.Fire, Get);
+            multiplier += Get(Stat.FireDotMultiplierPlus);
+            more *= DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
+                * Math.Max(0, 1 + Own(Stat.SupportBurningDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportGemElementalDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Own(Stat.SupportChanceToIgniteFireDamagePlusPctFinal) / 100d);
         }
+        else
+        {
+            increased += (double)Get(Stat.PhysicalDamagePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
+            multiplier += Get(Stat.PhysicalDotMultiplierPlus);
+            more *= Math.Max(0, 1 + Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal) / 100d)
+                * Math.Max(0, 1 + Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
+        }
+        dps *= Math.Max(0, 1 + increased / 100d) * Math.Max(0, 1 + multiplier / 100d)
+            * more * SupportedDotMore(type, Get);
+        dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(type, dps, duration)).DamagePerSecond;
         if (dps <= 0) return false;
         var dotState = ItemBowDots.GetOrCreateValue(target);
         double endsAt = now + duration;
@@ -824,7 +853,6 @@ public static partial class Game
         stacks.Add(stack);
         ShowBowDot(player.Area, target.ObjectId, buff, stacks, now);
 
-        var type = isFire ? DamageType.Fire : DamageType.Physical;
         uint targetId = target.ObjectId;
         int epoch = player.ProjectileEpoch;
         var area = player.Area;

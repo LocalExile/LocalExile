@@ -6,10 +6,11 @@ namespace GameServer.Modules.Atlas;
 
 /// <summary>
 /// Memory Strands on drops in a Memory Influenced (Originator) map, one with <c>map_zana_influence</c>: non-unique,
-/// uncorrupted equipment may drop with strands, more often by <c>map_zana_influence_equipment_item_chance_+%</c>, the
+/// uncorrupted equipment may drop with strands, more often by <c>map_zana_influence_equipment_item_chance_+%</c> and the
+/// player's Rose Petals (<see cref="OriginatorPetals"/>), less often on a repeated memory (<c>..._chance_+%_final</c>), the
 /// count rolled twice with the best kept at <c>map_zana_influence_equipment_item_lucky_chance_%</c>. Then every found
 /// item with strands, these or <see cref="VoidstoneRewards"/>' ones, gets <c>map_item_zana_influence_+</c> more (the
-/// Orb of Intention's enchant). Petals are not implemented.
+/// Orb of Intention's enchant).
 /// ESTIMATED: retail publishes neither the chance nor the count; poewiki only says Originator maps stay the best
 /// source, above the 2% of every map after the Incarnation of Dread.
 /// </summary>
@@ -19,8 +20,10 @@ internal static class OriginatorStrandDrops
     const int MaxRolledStrands = 50;
 
     // The Atlas bonus applies to equipment dropped in all maps, including the ordinary post-Dread roll.
-    internal static double ChancePct(int basePct, MapMods mods) =>
-        basePct * Math.Max(0, 100L + mods.Get(Stat.MapZanaInfluenceEquipmentItemChancePlusPct)) / 100.0;
+    internal static double ChancePct(int basePct, MapMods mods, Player player) =>
+        basePct * Math.Max(0, 100L + mods.Get(Stat.MapZanaInfluenceEquipmentItemChancePlusPct)) / 100.0
+        * Math.Max(0, 100L + mods.Get(Stat.MapZanaInfluenceEquipmentItemChancePlusPctFinal)) / 100.0
+        * OriginatorPetals.MoreChance(player);
 
     internal static bool Eligible(ItemDrops.Drop drop) =>
         drop.Item.Rarity != ItemRarity.Unique && !drop.Item.Corrupted
@@ -31,7 +34,7 @@ internal static class OriginatorStrandDrops
     {
         var player = roll.Player;
         if (global::Game.MapModsOf(player) is not { } mods || mods.Get(Stat.MapZanaInfluence) <= 0) return;
-        double chancePct = ChancePct(BaseChancePct, mods);
+        double chancePct = ChancePct(BaseChancePct, mods, player);
         int luckyPct = mods.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);
         int extra = mods.Get(Stat.MapItemZanaInfluencePlus);
         roll.Changes.Add((drop, random) =>
