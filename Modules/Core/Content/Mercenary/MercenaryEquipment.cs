@@ -806,6 +806,13 @@ public static class MercenaryEquipment
         int baseLife = Math.Max(1, ActorScale.Saturate((long)varietyBaseLife + stats.GetValueOrDefault(Stat.BaseMaximumLife)));
         // "+X to Armour and Evasion Rating" adds X to each rating, for the panel and for combat alike.
         MonsterModEffects.FoldArmourAndEvasion(stats);
+        int allPoolsPct = stats.GetValueOrDefault(Stat.MaximumLifeManaAndEnergyShieldPlusPct);
+        if (allPoolsPct != 0)
+        {
+            stats[Stat.MaximumLifePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + allPoolsPct);
+            stats[Stat.MaximumManaPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.MaximumManaPlusPct) + allPoolsPct);
+            stats[Stat.MaximumEnergyShieldPlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct) + allPoolsPct);
+        }
         var modEffects = new MonsterModEffects(stats);
         uint maxLife;
         if (stats.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0)
