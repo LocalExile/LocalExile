@@ -231,6 +231,7 @@ public static partial class Game
         {
             ApplyBeastChargeEvent(player, beast, effects, CompanionCharges.ChargeKill(target, ability.Stats, now), random, now);
             AllyGrantsNearbyChargesLocked(player, beast.Id, effects, at, now, random, kill: true);
+            BeastKillBuffs(player, beast, effects, random, now);
         }
     }
 

@@ -289,9 +289,14 @@ public static partial class Game
             { SkillStats = new Dictionary<uint, int>(gem.Stats) };
     }
 
-    static void SetBeastCombatCharges(Player player, BeastCompanions.ActiveBeast active, GolemState.Golem combat,
+    static void SetBeastCombatState(Player player, BeastCompanions.ActiveBeast active, GolemState.Golem combat,
         IReadOnlyDictionary<uint, int> ownerStats, double now)
     {
+        if (BeastSnapshots.TryGetValue(active, out var snapshot))
+        {
+            combat.OnslaughtUntil = snapshot.OnslaughtUntil;
+            combat.UnholyMightUntil = snapshot.UnholyMightUntil;
+        }
         if (GolemStat(ownerStats, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0)
         {
             combat.ChargesFollowOwner = true;
@@ -315,9 +320,24 @@ public static partial class Game
         public int? OwnerInputs;
         public readonly MinionChargeClock Clock = new();
         public double LastChargeStep;
+        public double OnslaughtUntil, UnholyMightUntil;
+        public (bool Onslaught, bool UnholyMight) AppliedBuffs;
     }
 
     static readonly RuleTable<BeastCompanions.ActiveBeast, BeastModifiers> BeastSnapshots = new();
+
+    static void BeastKillBuffs(Player player, BeastCompanions.ActiveBeast active,
+        MonsterModEffects effects, Random random, double now)
+    {
+        if (!BeastBodyCurrent(player, active)) return;
+        int chance = effects[Stat.ChanceToGainOnslaughtOnKillFor4SecondsPct];
+        bool onslaught = chance > 0 && GameServer.Core.World.RandomRolls.Chance(chance, 100, random);
+        double might = MinionKillUnholyMightSeconds(effects, random);
+        if (!onslaught && might <= 0) return;
+        var snapshot = BeastSnapshots.GetValue(active, static b => new(b.Monster.Mods.Effects));
+        if (onslaught) snapshot.OnslaughtUntil = Math.Max(snapshot.OnslaughtUntil, now + 4);
+        if (might > 0) snapshot.UnholyMightUntil = Math.Max(snapshot.UnholyMightUntil, now + might);
+    }
 
     static int BeastOwnerInputs(IReadOnlyDictionary<uint, int> stats, bool recent)
     {
@@ -370,15 +390,17 @@ public static partial class Game
         int? inputs = tick ? BeastOwnerInputs(stats, recent) : snapshot.OwnerInputs;
         bool changed = snapshot.OwnerInputs is int previous && inputs != previous;
         snapshot.OwnerInputs = inputs;
-        if (!changed && snapshot.Charges == counts && active.HeraldMovementBonus == herald
+        var buffs = (now < snapshot.OnslaughtUntil, now < snapshot.UnholyMightUntil);
+        if (!changed && snapshot.AppliedBuffs == buffs && snapshot.Charges == counts && active.HeraldMovementBonus == herald
             && (!active.RecentMovementPending || recent)) return;
+        snapshot.AppliedBuffs = buffs;
         snapshot.Charges = counts;
         if (!recent) active.RecentMovementPending = false;
         active.HeraldMovementBonus = herald;
         var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, active.Id, body);
         combat.SummonedAt = active.SummonedAt;
-        SetBeastCombatCharges(player, active, combat, stats, now);
+        SetBeastCombatState(player, active, combat, stats, now);
         body.Mods = GolemModifiers(player, combat, stats, now) with { Mods = body.Mods.Mods };
         // Frame-owned monsters keep their previous Effects until the stats phase.
         body.AfterStatsRebuild((_, _) =>
@@ -540,7 +562,7 @@ public static partial class Game
         combat.Player = new(ownerStats);
         // A supported attack is rebuilt for each contact. Give it the live charge counts before
         // expanding per-charge stats, conversion gains and the inherent frenzy multiplier.
-        SetBeastCombatCharges(player, active, combat, ownerStats, now);
+        SetBeastCombatState(player, active, combat, ownerStats, now);
         combat.RecentSkillIgnites = active.RecentSkillIgnites;
         combat.Utility = MinionOfferingStats(player, now);
         combat.SummonedAt = active.SummonedAt;
