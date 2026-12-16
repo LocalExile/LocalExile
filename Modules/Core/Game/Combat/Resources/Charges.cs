@@ -174,11 +174,8 @@ public static partial class Game
     internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour, bool NoEvasion) ChargeHitFacts(
         Player player, SpawnedMonster m, double now)
     {
-        bool marked = false;
-        // "your Marked Enemy": a Mark this player cast, not another player's on the same monster.
-        foreach (var curse in m.Curses.All.Values)
-            if (curse.Mark && curse.Caster == player.Id) { marked = true; break; }
-        return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.Burning, marked,
+        bool marked = m.HasCurses && m.Curses.HasMark(player.Id, now);
+        return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.BurningAt(now), marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
             AfterCorrosion(m, m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0), 5000) == 0,
             AfterCorrosion(m, m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0), 1000) <= 0);
