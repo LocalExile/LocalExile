@@ -1181,6 +1181,7 @@ public sealed partial class AbyssEncounter
                 await AbyssScarabs.ShowCrystal(player, state.Crystal, state.PitCell);
             }
             state.Stage = Stage.Over;
+            await AbyssMirage.AtPit(player, state.PitCell, state.Level);
             return;
         }
         if (OpensDepths(player, state))
@@ -1196,6 +1197,7 @@ public sealed partial class AbyssEncounter
         state.PitState = AbyssTables.PitDoneState;
         await Transition(player, state.Pit, AbyssTables.PitType, AbyssTables.PitDoneState, "0x02bc Abyss pit done");
         await PitIcon(player, state);
+        await AbyssMirage.AtPit(player, state.PitCell, state.Level);
         if (state.Plan.Chest is null) return;
         state.Chest = player.TakeObjectId();
         await CreateChest(player, state);
