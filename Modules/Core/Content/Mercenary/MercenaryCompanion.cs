@@ -56,6 +56,7 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<bool, SpawnedMonster> Skitterbots = [];
         public bool SkitterbotsSpawning;
         public (int X, int Y)? ArcticTrailAt;
+        public (double Until, int Hits, int TakenPercent) VaalIceShell;
         public double DrainRecoveryCarry;
         public LeechRecoveryState? SoulrendLeech;
         public readonly List<CompanionTrap> ActiveTraps = [];
@@ -442,6 +443,7 @@ public sealed partial class MercenaryModule
             EnergyShieldFull = () => runtime.ShieldPool.Full,
             ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
+            ModifyTakenHitLocked = (amount, now) => ConsumeCompanionIceShell(player, runtime, amount, now),
             ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
             ApplyHitTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
@@ -737,6 +739,7 @@ public sealed partial class MercenaryModule
         comp.BladefallSource = null;
         comp.IntimidatingExerts = 0;
         comp.ArcticTrailAt = null;
+        ClearCompanionIceShell(player, comp);
         comp.VaalVitalityAura = null;
         comp.VaalVitalityEnds = 0;
         comp.ActiveSelfBuffs.Clear();
@@ -2023,6 +2026,11 @@ public sealed partial class MercenaryModule
                 else goto FlushAsync;
             }
 
+            if (comp.VaalIceShell.Hits > 0)
+            {
+                if (now < comp.VaalIceShell.Until) goto FlushAsync;
+                ClearCompanionIceShell(player, comp);
+            }
             if (now < m.BusyUntil || now < m.FlinchUntil) goto FlushAsync;
             double actionRate = MonsterActionFactor(m, now);
             if (actionRate <= 0) goto FlushAsync;
@@ -3322,7 +3330,11 @@ public sealed partial class MercenaryModule
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
-            if (SkillsFor(player).EffectId(effect) == "TemporalAnomalyMercenary"
+            if (effect == 12340)
+            {
+                StartCompanionIceShell(player, comp, now);
+            }
+            else if (SkillsFor(player).EffectId(effect) == "TemporalAnomalyMercenary"
                 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } anomaly)
             {
                 int Get(uint k) => ActorScale.Saturate((long)anomaly.GetValueOrDefault(k) + m.Effects[k]);
@@ -5773,6 +5785,51 @@ public sealed partial class MercenaryModule
             centre.X, centre.Y, attack.SkillId, body.NextSequence(), player.MonsterOrderFlags),
             null, body.ObjectId, body, WorldId: body.ObjectId));
         ApplyWitherPulseLocked(player, body.ObjectId, centre, radius, wither, hinder, slow, Get, now);
+    }
+
+    const ushort CompanionIceShellRow = 2175;
+
+    static void StartCompanionIceShell(Player player, CompanionRuntime comp, double now)
+    {
+        var m = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), 12340, m.Level) is not { } own) return;
+        int hits = own.GetValueOrDefault(Stat.VaalArcticArmourNumberOfHitsAbsorbed);
+        double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            stat => m.Effects[stat], own.GetValueOrDefault);
+        if (hits <= 0 || seconds <= 0) return;
+        int percent = Math.Max(0, 100 + own.GetValueOrDefault(Stat.VaalArcticArmourDamageTakenPlusPctFinalFromHits));
+        comp.VaalIceShell = (now + seconds, hits, percent);
+        var here = m.Walk.Position(now);
+        m.Walk.Order(here.X, here.Y, now);
+        m.LastTarget = null;
+        player.Area.Buffs.Set(comp.EntityId, new(CompanionIceShellRow, comp.EntityId,
+            U68: Buff.Seconds(seconds), Stacks: (ushort)hits));
+    }
+
+    static int ConsumeCompanionIceShell(Player player, CompanionRuntime comp, int damage, double now)
+    {
+        var shell = comp.VaalIceShell;
+        if (shell.Hits <= 0) return damage;
+        if (now >= shell.Until)
+        {
+            ClearCompanionIceShell(player, comp);
+            return damage;
+        }
+        if (--shell.Hits == 0) ClearCompanionIceShell(player, comp);
+        else
+        {
+            comp.VaalIceShell = shell;
+            player.Area.Buffs.Set(comp.EntityId, new(CompanionIceShellRow, comp.EntityId,
+                U68: Buff.Seconds(shell.Until - now), Stacks: (ushort)shell.Hits));
+        }
+        return ActorScale.Saturate((long)damage * shell.TakenPercent / 100);
+    }
+
+    static void ClearCompanionIceShell(Player player, CompanionRuntime comp)
+    {
+        if (comp.VaalIceShell.Hits == 0) return;
+        comp.VaalIceShell = default;
+        player.Area.Buffs.Clear(comp.EntityId, CompanionIceShellRow, comp.EntityId);
     }
 
     static void StepCompanionArcticTrail(Player player, CompanionRuntime comp, (int X, int Y) at, double now)
