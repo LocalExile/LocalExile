@@ -295,9 +295,12 @@ public static partial class Game
                 || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                 || !MonsterPresent(player, id, monster))
                 continue;
+            uint lifeBefore = monster.Life;
             if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, isAttack, critChance,
-                baseCritMult, criticalRoll, hitRolls, attack?.Against(rng) ?? packet, mods, penetration, rng, out int damage) is not { } accepted)
+                baseCritMult, criticalRoll, hitRolls, attack?.Against(rng) ?? packet, mods, penetration, rng, out int damage, out bool critical, out var resisted) is not { } accepted)
                 continue;
+            var stun = OwnerStun(player, gem.Effect, monster, damage, resisted, melee: false,
+                spell: !isAttack, critical, playerStats, gem.Stats, lifeBefore, localStunReduction: 0, weaponClass: "");
             if (accepted.StageStarts)
             {
                 CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
@@ -305,7 +308,7 @@ public static partial class Game
             }
             if (accepted.Life > 0)
                 WitherOnHitLocked(monster, Get, now, rng, player.Id);
-            CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
+            CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats, stun: stun);
         }
     }
 }
