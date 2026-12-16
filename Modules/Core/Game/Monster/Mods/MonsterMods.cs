@@ -176,6 +176,22 @@ public static partial class Game
         MonsterModHitAgainstTarget(m, rolled, playerLife, playerMaxLife, random, out critical, selfCriticalReduction, now,
             cannotCrit, additionalCritical, extraCriticalMultiplier, baseCritPermyriad, increasedCriticalAgainstTarget: 0, damageSuppressed: MonsterDamageSuppressed(m, now));
 
+    static DamagePacket MonsterHitAgainstAlly(Player player, SpawnedMonster source, MonsterAttack attack,
+        SpawnedMonster target, DamagePacket rolled, Random random, double now, Func<int> criticalReduction, out bool critical)
+    {
+        var effects = target.Effects;
+        long increased = (long)effects[Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf]
+            + 20L * effects[Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue]
+            + attack.ProjectileFormCriticalIncreasePct;
+        if (attack.Spell && !attack.Secondary) increased += source.Effects[Stat.SpellCriticalStrikeChancePlusPct];
+        int added = ActorScale.Saturate((long)BrittleCriticalChance(target, now)
+            + (attack.Secondary ? 0 : effects[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]));
+        return MonsterModHitAgainstTarget(source, rolled, target.Life, target.MaxLife, random, out critical,
+            criticalReduction, now, effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
+            added, null, MonsterAttackCriticalBase(player, source, attack), ActorScale.Saturate(increased),
+            MonsterDamageSuppressed(source, now), forceCritical: !attack.Secondary && effects[Stat.AlwaysTakeCriticalStrikes] != 0);
+    }
+
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
         Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false,

@@ -755,15 +755,12 @@ public static partial class Game
                 return false;
             }
         }
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random,
+        var rolled = MonsterHitAgainstAlly(player, source, attack, m, MonsterTemporaryHit(source, attack, random).Roll(random,
                 extraRolls: 0, extraRollType: DamageType.Lightning,
                 typeExtraRolls: m.Effects[Stat.EnemiesExtraDamageRollsWithLightningDamage]),
-            m.Life, m.MaxLife, random, out bool critical, now: now,
-            selfCriticalReduction: () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
+            random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
                 ? MonsterEffectiveCharges(m, ChargeType.Power)
-                : m.Effects[stat]),
-            cannotCrit: effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now),
-            baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack))
+                : m.Effects[stat]), out bool critical)
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         double suppressionFactor = 1;

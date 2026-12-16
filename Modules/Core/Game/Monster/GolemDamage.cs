@@ -497,16 +497,11 @@ public static partial class Game
                 - (effects[Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct] is not 0 and var noPowerCrit
                     && MinionEffectiveCharges(g, g.Player, effects.Stats, ChargeType.Power) == 0 ? noPowerCrit : 0));
         bool critical = false;
-        int baseCrit = attack.Secondary ? 0 : !attack.Spell ? MonsterBaseCritChancePermyriad
-            : attack.Effect is int effect ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0 : 0;
         int extraRolls = MonsterOnFullLife(m) ? effects[Stat.EnemyExtraDamageRollsWhenOnFullLife] : 0;
         if (BoneFeederHitUnlucky(source, now)) extraRolls = Math.Min(extraRolls, -1);
         var rolled = reflectedPhysical ? attack.Damage
-            : MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random, extraRolls),
-            m.Life, m.MaxLife, random, out critical,
-            selfCriticalReduction: CriticalReduction,
-            now: now, cannotCrit: effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
-            additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit)
+            : MonsterHitAgainstAlly(player, source, attack, m,
+                MonsterTemporaryHit(source, attack, random).Roll(random, extraRolls), random, now, CriticalReduction, out critical)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
