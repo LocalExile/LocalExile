@@ -1400,14 +1400,13 @@ public static partial class Game
             && gem.Stats.GetValueOrDefault(perFrenzy) is int skillPerFrenzy and not 0
             && Stat.MainHandAttackSpeedPlusPct is var frenzyBucket)
         {
-            int frenzy;
-            frenzy = ChargesOf(player).Effective(ChargeType.Frenzy);
+            int frenzy = StandardChargeCount(player, ChargeType.Frenzy);
             stats[frenzyBucket] = stats.GetValueOrDefault(frenzyBucket) + skillPerFrenzy * frenzy;
         }
         // The Frenzy gem's own "5% more Attack Speed per Frenzy Charge" (a more multiplier of value x charges).
         if (Get(Stat.FrenzySkillAttackSpeedPlusPctFinalPerFrenzyCharge) is int frenzyMore and not 0)
         {
-            int frenzy = ChargesOf(player).Effective(ChargeType.Frenzy);
+            int frenzy = StandardChargeCount(player, ChargeType.Frenzy);
             more *= Math.Max(.01, 1 + (double)frenzyMore * frenzy / 100);
         }
         // The bloodstorm buff supplies the condition. The attack speed multiplier belongs to the skill.
