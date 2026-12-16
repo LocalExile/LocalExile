@@ -1189,6 +1189,20 @@ public sealed partial class MercenaryModule
             Include(supportStats);
             Include(selfBuffStats);
             var conversion = DamageStats.Conversion(conversionStats, Stats, baseAttack.Secondary ? null : isAttack);
+            var local = attackHit ? hand?.LocalStats : null;
+            TargetStateEffects against = default;
+            if (target is not null && TargetStateModifiers.HasAnyHitModifier(key => conversionStats.GetValueOrDefault(key), local))
+            {
+                var state = AllyTargetSnapshot(player, companion, target, now, isProjectile);
+                if (companion is not null && MonsterChargesOf(companion).Power is > 0 and var charges)
+                    conversionStats[Stat.CurrentPowerCharges] = charges;
+                var hitContext = new TargetStateContext(Spell: isSpell, Secondary: baseAttack.Secondary,
+                    Melee: attackHit && isMelee, Projectile: isProjectile, Bow: isBow, HasWeapon: attackHit && hand is not null,
+                    EffectId: catalog.EffectId(effect)) { UsesShield = isShieldAttack };
+                against = TargetStateModifiers.Evaluate(in state, hitContext, conversionStats, weaponLocal: local);
+                damage = against.AddBaseTo(damage, dmgEff);
+                conversion = against.ApplyConversionGain(conversion);
+            }
             if (unholyMight) conversion.AddGlobal(DamageType.Physical, DamageType.Chaos, 100);
             if (strikeElement is { } element)
                 conversion.AddSkill(DamageType.Physical, element, Get(Stat.ElementalStrikePhysicalDamagePctToConvert));
@@ -1230,8 +1244,13 @@ public sealed partial class MercenaryModule
                     : "main_hand";
                 var context = new AilmentPanelStats.Context(ailmentHand, isSpell && !baseAttack.Secondary, isMelee)
                     { WeaponStats = attackHit ? hand?.LocalStats : null };
-                int AilmentStat(uint key) => key == Stat.CriticalAilmentDotMultiplierPlus
-                    ? ActorScale.Saturate((long)AddedStat(key) + 50) : AddedStat(key);
+                int AilmentStat(uint key) => key switch
+                {
+                    Stat.CriticalAilmentDotMultiplierPlus => ActorScale.Saturate((long)AddedStat(key) + 50),
+                    Stat.DamagePlusPct => ActorScale.Saturate(AddedStat(key) + against.AilmentIncreased),
+                    Stat.ElementalDamagePlusPct => ActorScale.Saturate((long)AddedStat(key) + against.ElementalIncreased),
+                    _ => AddedStat(key),
+                };
                 var rows = AilmentPanelStats.Compute(context, damage, conversion, AilmentStat);
                 if (Get(Stat.DealNoElementalDamage) == 0 && Get(Stat.ApplyScorchInsteadOfIgnite) == 0)
                     ignite = MonsterIgnites.Settings.From(rows, ailmentHand, AilmentStat);
@@ -1248,9 +1267,13 @@ public sealed partial class MercenaryModule
                     };
                 }
             }
+            // Hit-only additions must stay out of the ailment bases above.
+            damage = against.AddHitOnlyTo(damage, dmgEff);
+
             // 4. Resolve each conversion path before merging equal destination types.
             // The shared hit resolver owns generic, attack/spell, aura and damage-type modifiers.
             long extraInc = Get(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? Get(Stat.MinionDamagePlusPct) : 0;
+            extraInc += against.HitIncreased;
             if (companion is null || MonsterChargesOf(companion).Frenzy == 0)
                 extraInc += Get(Stat.DamageWhileNoFrenzyChargesPlusPct);
             Func<uint, int> hitStat = AddedStat;
@@ -1290,7 +1313,7 @@ public sealed partial class MercenaryModule
                 extraInc += (long)Get(isTrap ? Stat.TrapDamagePlusPct : Stat.MineDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
 
             // Common More multipliers (Luminary + skill/support *_final)
-            double commonMore = 1.0;
+            double commonMore = against.GeneralMoreFactor;
             if (merc.IsPermanent)
                 commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(computed.EquippedUniqueCount);
 
@@ -1327,13 +1350,11 @@ public sealed partial class MercenaryModule
             if (target is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
                 commonMore = MulMore(commonMore, Get(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal));
 
-            int perAilment = Get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment);
-            int vsAilments = target is null || perAilment == 0 ? 0
-                : ActorScale.Saturate((long)perAilment * TargetStateSnapshot.From(target, now).ElementalAilmentCount);
+            weaponIncreases = against.CombineIncreases(weaponIncreases);
             int blindFire = Get(Stat.FireDamagePlusPctToBlindedEnemies);
             var extra = weaponIncreases with
             {
-                Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental + vsAilments
+                Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental
                     + (attackHit && hand is not null ? Get(Stat.WeaponElementalDamagePlusPct) : 0)),
                 Fire = ActorScale.Saturate((long)weaponIncreases.Fire
                     + (target is not null && blindFire != 0 && Blinded(player, target.ObjectId, now) ? blindFire : 0)),

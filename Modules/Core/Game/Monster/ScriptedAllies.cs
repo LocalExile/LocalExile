@@ -3,6 +3,18 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    public static TargetStateSnapshot AllyTargetSnapshot(Player player, SpawnedMonster? source,
+        SpawnedMonster target, double now, bool projectile) =>
+        TargetStateSnapshot.From(target, now, source?.ObjectId ?? 0,
+            blinded: Blinded(player, target.ObjectId, now), burning: BurningTarget(player, target, now),
+            nearby: projectile && source is not null
+                && Dist(source.Walk.Position(now), target.Walk.Position(now)) <= TargetStateModifiers.NearbyProjectileCells) with
+        {
+            League = LeagueFor(player),
+            AttackerHasLowerLifePercentage = source is { Life: > 0, MaxLife: > 0 } && target.MaxLife > 0
+                && (ulong)source.Life * target.MaxLife < (ulong)target.Life * source.MaxLife,
+        };
+
     /// <summary>A scripted ally's own hit, without owner skill, item, or minion scaling and on-hit triggers.</summary>
     public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
         SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile = false) =>
