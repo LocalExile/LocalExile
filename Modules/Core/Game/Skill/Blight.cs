@@ -280,7 +280,9 @@ public static partial class Game
                 recipient = BlightOn(area, targetId, target, now);
                 recipient.Accrue(target, now);
             }
-            recipient.Add(layer, target);
+            double until = RecipientEffectTime.RetimedDeadline(layer.Until, now,
+                source.RecipientDebuffRate, target.RecipientDebuffRate);
+            recipient.Add(layer with { Until = until }, target);
         }
         if (recipient is not null) PresentBlight(area, targetId, recipient);
     }
