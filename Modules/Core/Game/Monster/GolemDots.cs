@@ -513,11 +513,16 @@ public static partial class Game
         if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + victim[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
         int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
             + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
-        double bleedDamage = physical * .70
+        int Get(uint stat) => effects[stat];
+        double durationMultiplier = MonsterIgnites.DurationMultiplier(Get);
+        double bleedSpeed = Math.Max(0, 1 + ((double)Get(Stat.FasterBleedPct) + Get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100);
+        double bleedDamage = physical * .70 * bleedSpeed
             * Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0)
             * Math.Max(0, 1 + bleedFinal / 100.0);
-        double bleedSeconds = Ailments.BleedDurationSeconds
-            * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0)
+        double bleedDuration = (double)Get(Stat.BaseBleedDurationPlusPct) + Get(Stat.BleedDurationPlusPct)
+            + Get(Stat.BaseAllAilmentDurationPlusPct);
+        double bleedSeconds = bleedSpeed <= 0 ? 0 : Ailments.BleedDurationSeconds
+            * Math.Max(0, 1 + bleedDuration / 100) * durationMultiplier / bleedSpeed
             * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: true);
         if (bleedChance > 0 && bleedDamage > 0 && effects[Stat.CannotCauseBleeding] == 0
             && effects[Stat.NeverDamagingAilments] == 0)
@@ -538,7 +543,6 @@ public static partial class Game
             }
         }
 
-        int Get(uint stat) => effects[stat];
         if (MonsterPoisons.Prohibited(Get)) return;
         var limits = MonsterPoisons.SourceLimits.Read(Get);
         double chaos = limits.ChaosBlocked ? 0 : baseHit[DamageType.Chaos].Min;
@@ -556,11 +560,13 @@ public static partial class Game
             poisonBase += baseHit.Components.Where(c => DamageTypes.IsElemental(c.Type)).Sum(c => c.Range.Min);
         int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
             + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
-        double poisonDamage = poisonBase * .30
+        double poisonSpeed = MonsterPoisons.Faster(Get);
+        if (poisonSpeed <= 0) return;
+        double poisonDamage = poisonBase * .30 * poisonSpeed
             * Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0)
             * Math.Max(0, 1 + poisonFinal / 100.0);
-        double poisonSeconds = Ailments.PoisonDurationSeconds
-            * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0)
+        double poisonSeconds = MonsterPoisons.BaseSeconds(Get) * durationMultiplier / poisonSpeed
+            * Math.Max(0, 1 + Get(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100d)
             * MonsterPoisons.SelfDuration(name => victim[name]);
         if (poisonDamage > 0)
         {
