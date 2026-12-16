@@ -91,12 +91,14 @@ public sealed class MonsterCurses(Action? changed = null)
     public int ReceivedCurseEffect { get; private set; }
     Dictionary<(uint Caster, string Effect), Curse>? parallelHexes;
     Dictionary<uint, int> stats = [];
+    double allAppliedAt = double.NegativeInfinity, firstExpiry = double.PositiveInfinity;
     bool hasRegenerationReduction;
     double nextSoulAt = double.PositiveInfinity;
     bool hasHinder, hasUnnerve, hasCursedDamageTaken, hasCriticalPrevention, hasDelayedBuff, hasMalediction;
     List<Curse>? endedTriggers;
     List<uint>? soulRecipients;
     List<(double From, double Until, int Percent)>? endedRegeneration;
+    List<(double From, double Until)>? endedRechargeBlocks;
     List<(uint Caster, double From, double Until)>? endedMarks;
 
     public IEnumerable<Curse> Applications => parallelHexes is { Count: > 0 } concurrent
@@ -186,6 +188,20 @@ public sealed class MonsterCurses(Action? changed = null)
     }
     public int this[uint stat] => stats.GetValueOrDefault(stat);
     public IReadOnlyDictionary<uint, int> Stats => stats;
+
+    // Hits can precede the expiry sweep. Keep the cached aggregate on the common path and
+    // reselect whole applications only when the requested instant cuts across their lifetimes.
+    public IReadOnlyDictionary<uint, int> StatsAt(double now)
+    {
+        if (now >= allAppliedAt && now < firstExpiry) return stats;
+        return Aggregate(ActiveAt(now));
+    }
+
+    IEnumerable<Curse> ActiveAt(double now)
+    {
+        foreach (var curse in Applications)
+            if (curse.Applied <= now && now < curse.Until) yield return curse;
+    }
 
     public bool HasMark(uint caster, double now)
     {
@@ -287,13 +303,35 @@ public sealed class MonsterCurses(Action? changed = null)
         return result;
     }
 
-    public void ForgetRegenerationThrough(double now) => endedRegeneration?.RemoveAll(period => period.Until <= now);
+    public void ForgetRegenerationThrough(double now)
+    {
+        endedRegeneration?.RemoveAll(period => period.Until <= now);
+        endedRechargeBlocks?.RemoveAll(period => period.Until <= now);
+    }
+
+    public void ForgetRechargeBlocksThrough(double now) => endedRechargeBlocks?.RemoveAll(period => period.Until <= now);
+
+    public IEnumerable<(double From, double Until)> RechargeBlockedPeriods()
+    {
+        if (endedRechargeBlocks is not null)
+            foreach (var period in endedRechargeBlocks) yield return period;
+        foreach (var curse in Applications)
+            if (curse.PreventsEnergyShieldRecharge && curse.Until > curse.Applied)
+                yield return (curse.Applied, curse.Until);
+    }
 
     void EndRegeneration(Curse curse, double now)
     {
         double until = Math.Min(curse.Until, now);
         if ((curse.PreventsLifeRegeneration || curse.LifeRegenerationPct < 0) && until > curse.Applied)
             (endedRegeneration ??= []).Add((curse.Applied, until, curse.PreventsLifeRegeneration ? int.MinValue : curse.LifeRegenerationPct));
+    }
+
+    void EndRechargeBlock(Curse curse, double now)
+    {
+        double until = Math.Min(curse.Until, now);
+        if (curse.PreventsEnergyShieldRecharge && until > curse.Applied)
+            (endedRechargeBlocks ??= []).Add((curse.Applied, until));
     }
 
     void EndMark(Curse curse, double now)
@@ -330,6 +368,7 @@ public sealed class MonsterCurses(Action? changed = null)
         if (previous is not null)
         {
             EndRegeneration(previous, curse.Applied);
+            EndRechargeBlock(previous, curse.Applied);
             EndMark(previous, curse.Applied);
             if (previous.TriggerOnEnd is not null && previous.Until <= curse.Applied)
                 (endedTriggers ??= []).Add(previous);
@@ -494,6 +533,7 @@ public sealed class MonsterCurses(Action? changed = null)
             if (now is double at)
             {
                 EndRegeneration(curse, at);
+                EndRechargeBlock(curse, at);
                 EndMark(curse, at);
             }
             if (curse.TriggerOnEnd is not null) (endedTriggers ??= []).Add(curse);
@@ -513,6 +553,7 @@ public sealed class MonsterCurses(Action? changed = null)
         endedTriggers = null;
         soulRecipients = null;
         endedRegeneration = null;
+        endedRechargeBlocks = null;
         endedMarks = null;
         HexTransferResolved = false;
         if (All.Count > 0) { All.Clear(); parallelHexes?.Clear(); Rebuild(); }
@@ -609,17 +650,21 @@ public sealed class MonsterCurses(Action? changed = null)
                 SoulAt = RecipientEffectTime.RetimedDeadline(curse.SoulAt, now, curse.Rate, rate),
             });
         }
+        firstExpiry = Applications.Min(c => c.Until);
         if (double.IsFinite(nextSoulAt)) nextSoulAt = Applications.Min(c => c.SoulAt);
     }
 
     void Rebuild()
     {
-        stats = [];
+        allAppliedAt = double.NegativeInfinity;
+        firstExpiry = double.PositiveInfinity;
         hasHinder = hasUnnerve = hasCursedDamageTaken = hasCriticalPrevention = hasDelayedBuff = hasMalediction = false;
         hasRegenerationReduction = false;
         nextSoulAt = double.PositiveInfinity;
         foreach (var curse in Applications)
         {
+            allAppliedAt = Math.Max(allAppliedAt, curse.Applied);
+            firstExpiry = Math.Min(firstExpiry, curse.Until);
             nextSoulAt = Math.Min(nextSoulAt, curse.SoulAt);
             hasRegenerationReduction |= curse.PreventsLifeRegeneration || curse.LifeRegenerationPct != 0;
             hasHinder |= curse.HinderPct > 0 || curse.LateHinderPct > 0;
@@ -629,12 +674,19 @@ public sealed class MonsterCurses(Action? changed = null)
             hasDelayedBuff |= curse.Delayed is not null;
             hasMalediction |= double.IsFinite(curse.MaledictionAt);
         }
-        // The same curse from several casters never stacks; take the strongest application as a whole.
-        foreach (var family in Applications.GroupBy(c => c.Effect))
-            foreach (var (key, value) in family.MaxBy(Strength)!.Stats)
-                stats[key] = stats.GetValueOrDefault(key) + value;
+        stats = Aggregate(Applications);
         Version++;
         changed?.Invoke();
+    }
+
+    static Dictionary<uint, int> Aggregate(IEnumerable<Curse> applications)
+    {
+        Dictionary<uint, int> result = [];
+        // The same curse from several casters never stacks; take the strongest application as a whole.
+        foreach (var family in applications.GroupBy(c => c.Effect))
+            foreach (var (key, value) in family.MaxBy(Strength)!.Stats)
+                result[key] = result.GetValueOrDefault(key) + value;
+        return result;
     }
 }
 

@@ -27,10 +27,12 @@ public sealed class GolemState
         public double UnholyMightUntil;
         public double Regeneration;
         public double RagingSpiritSelfDamageCarry;
+        public double DeathsOathFrom, DeathsOathUntil, DeathsOathDps, DeathsOathCarry;
         public Flasks.Effects? RecoveryFlasks;
         public UtilityFlasks.Effects? UtilityFlasks;
         public StolenMods? LinkedModifiers;
         public Dictionary<int, Queue<double>>? RecentSkillIgnites;
+        public Queue<double>? RecentShockedKills;
         public readonly EnergyShield ShieldPool = new();
         public uint Shield => ShieldPool.Current;
         public uint MaximumShield => ShieldPool.Maximum;
@@ -46,6 +48,8 @@ public sealed class GolemState
         public Dictionary<uint, int> Auras = [], Utility = [];
         public readonly Dictionary<ushort, ushort> UtilityBuffs = [];
         public ushort SpectreBuff;
+        public double ItemShockedGroundReadyAt;
+        public double LastShockedEnemyAt = double.NegativeInfinity;
         public double RecallUntil, RecallRate, BlockedAt = double.NegativeInfinity;
         public double LastNonCriticalHitAt = double.NegativeInfinity;
         public Dictionary<byte, Item> Equipment = [];

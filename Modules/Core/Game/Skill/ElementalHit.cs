@@ -92,6 +92,9 @@ static partial class Game
         Fire = Ignite | Scorch, Cold = Chill | Freeze | Brittle, Lightning = Shock | Sap,
     }
 
+    internal static bool HasElementalHitAilment(SpawnedMonster monster, double now) =>
+        ElementalHitAilmentsOn(monster, now) != ElementalHitAilments.None;
+
     static ElementalHitAilments ElementalHitAilmentsOn(SpawnedMonster monster, double now)
     {
         var result = ElementalHitAilments.None;

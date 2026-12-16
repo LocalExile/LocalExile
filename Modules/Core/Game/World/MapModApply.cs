@@ -220,6 +220,9 @@ public static partial class Game
         Gain(Stat.MapMonstersCriticalStrikeMultiplierPlus, Stat.BaseCriticalStrikeMultiplierPlus);
         Gain(Stat.MapMonstersBaseSelfCriticalStrikeMultiplierMinusPct, Stat.BaseSelfCriticalStrikeMultiplierMinusPct);
         Gain(Stat.MapMonstersCannotBeLeechedFrom, Stat.MapMonstersCannotBeLeechedFrom);
+        Gain(Stat.MapMonstersLifeLeechResistancePct, Stat.ResistLifeLeechPct);
+        Gain(Stat.MapMonstersManaLeechResistancePct, Stat.ResistManaLeechPct);
+        Gain(Stat.MapMonstersEnergyShieldLeechResistancePct, Stat.ResistEnergyShieldLeechPct);
         Gain(Stat.MapMonstersPenetrateElementalResistancesPct, Stat.ReduceEnemyElementalResistancePct);
         Gain(Stat.MapMonstersBaseBleedDurationPlusPct, Stat.BaseBleedDurationPlusPct);
         // The extracted map rows use the real monster stats rather than a synthetic "global" flag:

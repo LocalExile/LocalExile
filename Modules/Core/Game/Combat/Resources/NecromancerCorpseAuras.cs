@@ -299,10 +299,10 @@ public static partial class Game
         state.Current.Clear();
     }
 
-    static void AddMinionNecromancerCorpseAuras(Player owner, GolemState.Golem minion,
+    static void AddMinionNecromancerCorpseAuras(Player owner, SpawnedMonster ally,
         Dictionary<uint, int> received, double now)
     {
-        var position = minion.Monster.Walk.Position(now);
+        var position = ally.Walk.Position(now);
         int damage = 0, energyShield = 0, mana = 0;
         Apply(owner);
         if (owner.Instance is { } instance)

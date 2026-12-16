@@ -5,6 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
+
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
 - Retail combat/buff/stat parity: `0x01b4` zero-clear stat deltas, `0x01b1` change reasons and basis-point reservation,
@@ -50,6 +52,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   caster's level and diverts enemy hits between both Life pools while tethered.
 - Black Mass and The Selfish Shepherd grant Affliction. Eligible owned minions take increasing physical damage
   over time, feed the owner's Life regeneration, and burst at one fifth Life. Foul Pact grants them Onslaught.
+- Hit and kill recovery use target state. Leech respects resource caps, retention and Life-to-ES routing.
 - Recovery Mastery corpse pulses, guard-skill Mana recovery and Excess Sustenance use live recovery handlers.
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
 - Replica Stampede's socketed travel damage modifier applies to hits, ailments and Flame Dash burning ground.

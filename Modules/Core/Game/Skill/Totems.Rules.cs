@@ -374,14 +374,15 @@ public static partial class Game
             return;
         var (extraLife, _, extraEs) = sources.TargetBonuses(target, now);
         if (sources.Attack && target.HasCurses)
-            extraLife += Math.Max(0, target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
-        var amounts = sources.Amounts(taken, directDamage, extraLife, 0, extraEs);
+            extraLife += Math.Max(0, target.Curses.StatsAt(now).GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad));
+        var amounts = sources.TargetAmounts(target, now, taken, directDamage, extraLife + sources.TotemLifeLeech, 0, extraEs);
         if (critical && taken.MinTotal > 0)
             amounts.Life += directDamage * (((long)sources.LifeLeechOnAttackCritical + sources.LifeLeechOnCritical) / 10000d);
         amounts.Life += sources.OverkillLife(directDamage, targetLifeBefore);
         if (critical && sources.NoLifeLeechOnCritical || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0)
             amounts.Life = 0;
         if (target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0) amounts.EnergyShield = 0;
+        ScaleTargetLeech(target.Effects, false, ref amounts.Life, ref amounts.EnergyShield);
         if (amounts.Life <= 0 && amounts.EnergyShield <= 0) return;
 
         var vitality = TotemVitality.GetOrCreateValue(totem);
@@ -1027,6 +1028,41 @@ public static partial class Game
     public static byte[]? TotemPresentation(Player player) => TotemRecords(player, new(player, null)) is { } batch
         ? [.. batch.Records.SelectMany(r => r.CopyBytes())] : null;
 
+    static readonly RuleTable<TotemState.Totem, MonsterPoisons> BallistaReflectedPoisons = new();
+
+    static void ReflectBallistaPoisonLocked(Player player, TotemState.Totem totem, double now,
+        double dps, double duration, int count)
+    {
+        if (count <= 0 || !totem.Alive(now) || PlayerStat(player, Stat.TotemChaosImmunity) != 0) return;
+        var poisons = BallistaReflectedPoisons.GetOrCreateValue(totem);
+        int remaining = Math.Min(count, 100 - poisons.Stacks(now));
+        for (int i = 0; i < remaining; i++) poisons.Add(now, dps, duration);
+        if (remaining > 0)
+            ShowDot(player, totem.Id, ref poisons.Buff, ref poisons.BuffSource, new(PoisonBuffRow, totem.Id,
+                Stacks: (ushort)poisons.Stacks(now), U68: Buff.Seconds(poisons.Until - now)));
+    }
+
+    static bool TickBallistaPoisonLocked(Player player, TotemState.Totem totem, double now)
+    {
+        if (!BallistaReflectedPoisons.TryGetValue(totem, out var poisons)) return false;
+        bool wasAlive = totem.Alive(now);
+        if (wasAlive)
+        {
+            int baseChaos = Monsters.Find(totem.VarietyId) is { } variety
+                ? Monsters.BaseResistance(variety, totem.Level, DamageType.Chaos) ?? 0 : 0;
+            int resistance = DamageModel.Capped(baseChaos + PlayerStat(player, Stat.TotemChaosResistancePct), 75);
+            double factor = PlayerStat(player, Stat.TotemChaosImmunity) == 0 ? 1 - resistance / 100d : 0;
+            totem.Life -= (uint)poisons.Advance(now, factor, totem.Life);
+            if (totem.Life == 0) totem.DiedAt = now;
+        }
+        if (totem.DiedAt is not null || poisons.Idle)
+        {
+            EndDot(player, totem.Id, ref poisons.Buff, poisons.BuffSource);
+            BallistaReflectedPoisons.Remove(totem);
+        }
+        return wasAlive && totem.Life == 0;
+    }
+
     static OutputBatch? TotemRecords(Player player, WorldRecordBuilder bytes)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
@@ -1040,8 +1076,10 @@ public static partial class Game
             TotemsDiedLocked(player, now, CharacterPlayerStats(player), expired.Count);
         }
         TickTotemRegenLocked(player, now);
+        int poisonDeaths = 0;
         foreach (var t in totems.All)
         {
+            if (TickBallistaPoisonLocked(player, t, now)) poisonDeaths++;
             if (t.DiedAt is not null)
             {
                 player.RemoveBlocker(t.Id);
@@ -1068,6 +1106,13 @@ public static partial class Game
                 player.Area.Life.Set(t.Id, AreaLife.EnergyShieldPool, t.DiedAt is null ? tv.Shield.Current : 0);
                 tv.ShieldPublished = t.DiedAt is null && tv.Shield.Maximum > 0;
             }
+        }
+        if (poisonDeaths > 0)
+        {
+            MarkPlayerStats(player, PlayerStatStep.TotemAura);
+            PresentNearby(player);
+            SyncRejuvenationAllyZones(player, now);
+            TotemsDiedLocked(player, now, CharacterPlayerStats(player), poisonDeaths);
         }
         foreach (var t in totems.Remove(now))
         {

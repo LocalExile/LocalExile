@@ -55,7 +55,10 @@ public static partial class Game
         definitions[VaalCausticArrowEffect] = SkillProjectileDefinition(VaalCausticArrowEffect, causticArrow,
             SkillProjectileParameters(VaalCausticArrowEffect, causticArrow));
         const string galvanicArrow = "Metadata/Projectiles/ShrapnelShot";
-        foreach (string effect in new[] { "GalvanicArrow", "GalvanicArrowAltX", "GalvanicArrowAltY" })
+        const string normalGalvanicArrow = "Metadata/Projectiles/ShrapnelShotSpecificRange";
+        definitions["GalvanicArrow"] = SkillProjectileDefinition("GalvanicArrow", normalGalvanicArrow,
+            SkillProjectileParameters("GalvanicArrow", normalGalvanicArrow));
+        foreach (string effect in new[] { "GalvanicArrowAltX", "GalvanicArrowAltY" })
             definitions[effect] = SkillProjectileDefinition(effect, galvanicArrow, SkillProjectileParameters(effect, galvanicArrow));
         const string ember = "Metadata/Projectiles/Ember";
         const string moltenChunk = "Metadata/Projectiles/MoltenStrikeChunk";
@@ -163,6 +166,9 @@ public static partial class Game
             .Where(at => (at - caster).Length <= use.Profile.Range && (at - caster).X * aim.X + (at - caster).Y * aim.Y >= 0)
             .OrderBy(at => (at - caster).Length).Take(most).Select(at => at - use.Origin).ToArray();
         if (targets.Length == 0) return use with { Profile = use.Profile with { Count = 0, NativeVolley = null } };
+        if (context.Get(Stat.RandomProjectileDirection) != 0)
+            return use with { Profile = NativeVolley(use.Profile with { Count = targets.Length },
+                context.Get, use.Sequence, use.Aim - use.Origin, use.Emitter.Id, use.RepeatsLeft) };
         double along = Math.Atan2(use.Aim.Y - use.Origin.Y, use.Aim.X - use.Origin.X);
         return use with { Profile = use.Profile with { Count = targets.Length,
             NativeVolley = new() { Angles = [.. targets.Select(to => Math.Atan2(to.Y, to.X) - along)] } } };
@@ -280,7 +286,11 @@ public static partial class Game
                     double duration = SkillDurationModifiers.Seconds(context.Own(Stat.BaseSkillEffectDuration),
                         context.PlayerStat, context.Own);
                     if (every > 0 && duration > 0)
-                        return use with { Payload = shot with { GroundBlade = new(every, maximum, ProjectileRuntime.Time(duration)) } };
+                        return use with
+                        {
+                            Profile = use.Profile with { ReturnOvershoot = 0 },
+                            Payload = shot with { GroundBlade = new(every, maximum, ProjectileRuntime.Time(duration)) },
+                        };
                 }
                 if (!GatewayProjectileSkillProfiles.IsFireball(metadata)) return use;
                 string ao = Art.AnimatedInPlaceOf(DefaultProjectileImpactAo, context.Variation);
