@@ -3348,6 +3348,49 @@ public sealed partial class MercenaryModule
         player.Minions.OutputQueue.Add(new(action, null, comp.EntityId, m, WorldId: comp.EntityId));
     }
 
+    static void ReleaseCompanionVaalGroundSlamLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        const int effect = 9580;
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } native) return;
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Get(uint key) => ActorScale.Add(key, native.GetValueOrDefault(key), actor.Effects[key], support?.GetValueOrDefault(key) ?? 0);
+        int radius = SkillArea.Radius(GroundSlamWave.VaalBaseRadius, Get, spell: false);
+        if (radius <= 0) return;
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId;
+        HashSet<uint> seen = [];
+        double reached = -1;
+        const double tick = (double)ProjectileRuntime.TickQuanta / ProjectileRuntime.QuantaPerSecond;
+        const double duration = GroundSlamWave.VaalTravelSeconds;
+        for (double frame = 0; frame < duration + tick; frame += tick)
+        {
+            double elapsed = Math.Min(frame, duration);
+            session.ScheduleContact(ProjectileRuntime.Time(now + elapsed), Current, () =>
+            {
+                double when = ProjectileWorldTime(player);
+                double front = radius * elapsed / duration;
+                foreach (var (id, enemy) in player.Area.MonstersNear(pending.From, front + 8))
+                {
+                    if (seen.Contains(id) || !MinionMayTarget(enemy)) continue;
+                    var at = enemy.Walk.Position(when);
+                    double distance = Dist(pending.From, at);
+                    double contact = Math.Max(0, distance - Math.Max(0, LivingCollision.Size(enemy)));
+                    if (contact <= reached || contact > front || !MeleeArcSight(player, pending.From, at)) continue;
+                    seen.Add(id);
+                    double more = GroundSlamWave.CloseHitMultiplier(distance, radius,
+                        Get(Stat.GroundslamDamageToCloseTargetsPlusPctFinal));
+                    var hit = EvaluateForEffectLocked(player, comp, effect, pending.ScaledAttack, enemy, when, pending.UseOffHand);
+                    hit = hit with { Attack = hit.Attack with { Damage = hit.Attack.Damage.Scale(more) } };
+                    CommitCompanionSingleHitLocked(player, comp, id, enemy, hit, when, isProjectile: false,
+                        sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
+                }
+                reached = front;
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+        }
+    }
+
     static void ReleaseCompanionTectonicSlamLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
     {
         int effect = pending.Skill.Effect;
@@ -3541,6 +3584,12 @@ public sealed partial class MercenaryModule
         if (effect == 11977)
         {
             ReleaseCompanionVoltaxicBurstLocked(player, comp, pending, now);
+            return false;
+        }
+
+        if (effect == 9580)
+        {
+            ReleaseCompanionVaalGroundSlamLocked(player, comp, pending, now);
             return false;
         }
 
