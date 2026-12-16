@@ -5,7 +5,7 @@ public static partial class Game
     const int AstralProjectileCast = 12736, AstralProjectileImpact = 12737,
         AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744,
         DruidicFlaskCast = 3872, DruidicFlaskImpact = 7498;
-    const int SpectreDelayedBlast = 2731;
+    const int SpectreDelayedBlast = 2731, SpectreFrostBomb = 5362;
     const int AstralMineMax = 3;
     const double AstralMineArm = .35, AstralMineChainDelay = .18, PustuleGrowth = .8, MarkerLifetime = 4;
     const string MineMarker = "Metadata/Effects/Spells/barrage_mine/targetzone.ao";
@@ -32,6 +32,11 @@ public static partial class Game
             if (spectre.Abilities.FirstOrDefault(a => a.Effect == impactEffect) is { } impact
                 && action.Ability.Projectile is { } flight)
                 GolemLaunch(player, spectre, MinionEchoImpact(spectre, action, impact with { Projectile = flight }), action.Aim, now);
+            return true;
+        }
+        if (effect == SpectreFrostBomb)
+        {
+            ProjectilesFor(player).ReleaseSpectreFrostBomb(spectre, action.Ability, action.Aim);
             return true;
         }
         if (effect is not (AstralMineCast or PustuleCast or SpectreDelayedBlast)) return false;
