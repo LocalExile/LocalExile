@@ -787,11 +787,11 @@ public static partial class Game
                     ? settings.SourceStat(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
                 int Raw(uint stat) => stat switch
                 {
-                    Stat.FreezeDurationPlusPct => settings.FreezeDurationPlusPct,
-                    Stat.ChillDurationPlusPct => settings.ChillDurationPlusPct,
-                    Stat.ShockDurationPlusPct => settings.ShockDurationPlusPct,
-                    Stat.ChillEffectPlusPct => settings.ChillEffectPlusPct,
-                    Stat.ShockEffectPlusPct => settings.ShockEffectPlusPct,
+                    Stat.FreezeDurationPlusPct => ActorScale.Saturate((long)settings.FreezeDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+                    Stat.ChillDurationPlusPct => ActorScale.Saturate((long)settings.ChillDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+                    Stat.ShockDurationPlusPct => ActorScale.Saturate((long)settings.ShockDurationPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+                    Stat.ChillEffectPlusPct => ActorScale.Saturate((long)settings.ChillEffectPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
+                    Stat.ShockEffectPlusPct => ActorScale.Saturate((long)settings.ShockEffectPlusPct + (settings.SourceStats?.Invoke(stat) ?? 0)),
                     _ => settings.SourceStat(stat),
                 };
                 int Attacker(uint stat) => stat switch
