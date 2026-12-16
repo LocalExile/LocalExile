@@ -393,7 +393,8 @@ public static partial class Game
         }
 
         internal void SchedulePlacedStormCall(
-            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, PlacedAreaHit placement, Func<bool> current)
+            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, PlacedAreaHit placement,
+            (int X, int Y) aim, Func<bool> current)
         {
             if (!Active || !current()) return;
             var stats = placement.Device.Own;
@@ -404,9 +405,9 @@ public static partial class Game
             long due = Runtime.Now + ProjectileRuntime.Time(duration);
             var (loop, impact, _) = StormCallArt(Player, gem.Gem);
             var use = new PlacedStormCallUse(placement, current, loop, impact);
-            var aim = placement.Device.At;
+            var origin = placement.Device.At;
             var markers = Player.StormCall;
-            foreach (var at in new[] { aim }.Concat(SpellCascadeAreas(Player, gem.Effect, stats, aim, aim)))
+            foreach (var at in new[] { aim }.Concat(SpellCascadeAreas(Player, gem.Effect, stats, origin, aim)))
             {
                 var marker = new StormCallMarkers.Marker(Player.TakeObjectId(), gem.Id, at,
                     due / (double)ProjectileRuntime.QuantaPerSecond, 0, Player.ProjectileEpoch, 0, use);
