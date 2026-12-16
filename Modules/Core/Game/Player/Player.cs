@@ -1886,7 +1886,7 @@ public static partial class Game
                 bool trackManaWaiver = player.BladefallTrarthus is { Ended: false, PaysLife: false };
                 var manaRestrictions = player.UtilityFlaskEffects;
                 (life, mana, ended) = AdvanceFlaskRecovery(player, last, now, trackManaWaiver, out double waivedManaSeconds,
-                    RecoveryStat, manaRestrictions.TracksManaRecoveryRestrictions ? manaRestrictions : null,
+                    out double flaskRecovered, RecoveryStat, manaRestrictions.TracksManaRecoveryRestrictions ? manaRestrictions : null,
                     RecoveryStat(Stat.ChaosDamagePerMinuteWhileAffectedByFlask));
                 last = now;
                 lifeBefore = player.PlayerLife; lifeMarkedBefore = player.Frames.Area?.Life.LifeChanged(player) ?? true;
@@ -2187,7 +2187,7 @@ public static partial class Game
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
                     bool continuousLife = !suppressLifeRegen;
                     if (continuousLife) nonFlaskLife += siphon.Life;
-                    if (life > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(life, esCeiling);
+                    if (flaskRecovered > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(flaskRecovered, esCeiling);
                     if (RecoveryStat(Stat.CannotRecoverLife) != 0) { nonFlaskLife = 0; life = 0; }
                     else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
                     nonFlaskLife += zerphiLife;
