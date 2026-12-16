@@ -611,7 +611,18 @@ public static class MercenaryEquipment
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
         if (sources.Length > equipped.Length)
+        {
             AbyssJewels.Count(sources, Program.Items, Stats, stats);
+            ApplyAbyssJewelBonuses(stats);
+            int count = stats.GetValueOrDefault(Stat.NumberOfAbyssJewels);
+            void AddPool(uint target, uint perJewel)
+            {
+                if (stats.GetValueOrDefault(perJewel) is int bonus and not 0)
+                    stats[target] = ActorScale.Saturate(stats.GetValueOrDefault(target) + (long)bonus * count);
+            }
+            AddPool(Stat.MaximumLifePlusPct, Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou);
+            AddPool(Stat.MaximumManaPlusPct, Stat.MaximumManaPlusPctPerAbyssalJewelAffectingYou);
+        }
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
         EmptySocketPools.Apply(equipped, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
