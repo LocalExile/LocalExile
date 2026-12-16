@@ -138,7 +138,7 @@ public static partial class Game
     {
         if (source.Kind is not ("Spectre" or "AnimatedGuardian" or "Lightning")
             || OwnedFighter(player, source.Id) is not { } fighter) return;
-        if (source.Kind == "AnimatedGuardian") SyncGuardianItemAuras(player, fighter);
+        if (source.Kind == "AnimatedGuardian") SyncGuardianItemAuras(player, fighter, now);
         if (source.Kind == "Spectre") SyncSpectreEnemyAuras(player, fighter, now);
         NativeMinionAuraStates.TryGetValue(fighter, out var state);
         var auras = state?.Auras ?? [];
@@ -151,7 +151,7 @@ public static partial class Game
             SyncGuardianCurseAura(emitter, state.EnemyCurseEffect, now);
     }
 
-    static void SyncGuardianItemAuras(Player player, GolemState.Golem guardian)
+    static void SyncGuardianItemAuras(Player player, GolemState.Golem guardian, double now)
     {
         var state = NativeMinionAuraStates.GetOrCreateValue(guardian);
         if (ReferenceEquals(state.GuardianItems, guardian.Equipment)) return;
@@ -160,11 +160,44 @@ public static partial class Game
         int leer = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPct);
         int dyingBreath = GolemStat(local, Stat.LocalDisplayAuraDamagePlusPctAlliesOnly);
         state.EnemyCurseEffect = GolemStat(local, Stat.LocalDisplayAuraCurseEffectOnSelfPlusPct);
-        var auras = new List<PlayerMinions.Aura>(2);
+        var auras = new List<PlayerMinions.Aura>(3);
+        int resistances = 0;
+        if (guardian.Equipment.GetValueOrDefault(PlayerInventories.Helmet) is { } helmet)
+        {
+            var damage = new Dictionary<uint, int>();
+            var mods = ItemsFor(player).Mods;
+            EmptySocketPools.ApplyItemSocketScaling([helmet], mods, damage);
+            resistances = ItemModStats.ModifierStatValue(helmet, mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct);
+            if (damage.Count > 0)
+                auras.Add(new(AuraCatalog.TyrantCrownAlly, 0, UniqueHelmetAuraRadius,
+                    [.. damage.Select(stat => (stat.Key, stat.Value))]) { SharesWithAllies = true, RadiusIncludesSourceArea = true });
+        }
         if (leer > 0) auras.Add(NativeMinionAura("LeerCast", 221, GuardianItemAuraRadii.LeerCast, [(Stat.DamagePlusPct, leer)]));
         if (dyingBreath > 0)
             auras.Add(NativeMinionAura("DyingBreath", 292, GuardianItemAuraRadii.DyingBreath, [(Stat.DamagePlusPct, dyingBreath)]) with { AffectsSource = false });
         state.Auras = [.. auras];
+        SyncGuardianTyrantResistance(player, guardian, resistances, now);
+    }
+
+    static void SyncGuardianTyrantResistance(Player player, GolemState.Golem guardian, int resistance, double now)
+    {
+        const ushort buff = 1202;
+        const ZoneKind kind = ZoneKind.GuardianTyrantCrown;
+        if (guardian.Definition.Kind != "AnimatedGuardian") return;
+        void Refresh(EntityId id)
+        {
+            if (player.Area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
+            int value = InZone(player, guardian.Id, kind, buff, id.Value) ? resistance : 0;
+            target.SetSourceValue(guardian.Id, TyrantCrownResistance, value);
+            if (value < 0) player.Area.Buffs.Set(id.Value, new(buff, guardian.Id, Values: [unchecked((uint)value)]));
+            else player.Area.Buffs.Clear(id.Value, buff, guardian.Id);
+        }
+        // Recreate on an equipment change so subsequent movement events use that item's value.
+        if (resistance < 0)
+            SyncZones(player, guardian.Id, kind, [], new(ReachesHostileMonsters(player, body: false), new(guardian.Id), Refresh));
+        SyncZones(player, guardian.Id, kind,
+            resistance < 0 ? [(buff, UniqueHelmetAuraRadius, guardian.Monster.Walk.Position(now))] : [],
+            new(ReachesHostileMonsters(player, body: false), new(guardian.Id), Refresh));
     }
 
     static void SyncGuardianCurseAura(MinionAuraEmitter emitter, int effect, double now)

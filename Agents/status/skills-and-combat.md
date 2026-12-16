@@ -5,6 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
+
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
 - Retail combat/buff/stat parity: `0x01b4` zero-clear stat deltas, `0x01b1` change reasons and basis-point reservation,
@@ -50,6 +52,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   caster's level and diverts enemy hits between both Life pools while tethered.
 - Black Mass and The Selfish Shepherd grant Affliction. Eligible owned minions take increasing physical damage
   over time, feed the owner's Life regeneration, and burst at one fifth Life. Foul Pact grants them Onslaught.
+- Hit and kill recovery use target state. Leech respects resource caps, retention and Life-to-ES routing.
 - Recovery Mastery corpse pulses, guard-skill Mana recovery and Excess Sustenance use live recovery handlers.
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
 - Replica Stampede's socketed travel damage modifier applies to hits, ailments and Flame Dash burning ground.
@@ -227,6 +230,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Flask recovery, tincture burn and critical-hit rewards now use the event clock and current charge limits.
+  Server checks cover delayed frames, mixed recovery and overlapping effects.
+  Client timing and party play still need coverage.
+
 - Server checks cover Fortification expiry and transfer, map Rampage duration, skill-specific modifiers,
   monster replacement and private object replay. Live checks cover a subset of combat.
 
@@ -375,6 +382,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
 - Weapon-conditioned attack damage, bow bleeding, attack ignite and spell poison read their qualifying stats.
   Trap and mine damage, Battlemage, Perseverance, physical reduction bypass and elemental ailment swaps apply offline.
+- Offline checks cover incoming ailment restrictions, accrued damage at cleanse, minion poison and replacement timers.
 - Acrobatics, The Agnostic, Solipsism, Runebinder, Ghost Dance, Divine Shield, Imbalanced Guard, Wicked Ward,
   Corrupted Soul and Transcendence resolve their defences and drawbacks (not checked live).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.
@@ -691,7 +699,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Straight minion projectiles need a clear shot. The Wretched Defiler spectre fires its timed spiral and supports Spell Echo and Returning Projectiles.
 - Spectre roars grant native charges ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Blood Demon Pride ramps per enemy. Spectre proximity, low-life and construct buffs apply to eligible recipients.
-- Itemised spectres cast their ally auras. Animate Guardian shows its gear in the read-only equipment panel.
+- Itemised corpses can be raised as spectres; shared minion auras deduplicate buff icons and apply ally bonuses
+  (including crit multiplier and lucky lightning). Conjuror of Rot, Forest Tiger, Warlord, and Primal Thunderbird use
+  their spectre-specific abilities. Animate Guardian shows its gear in the read-only equipment panel.
 - Chains of Command weapons can strike up to recall distance. Roster links wait for the minion's create.
 - Fallen permanent spectres keep their slot and show a Dead Spectre buff and orb until they recover at full life
   in a new area.
@@ -1024,8 +1034,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Player and hostile monster skill hits share the Frenzy and Power charge rules.
   The separate Power-on-hit roll is player-only.
   Ice Bite uses the same frozen-kill rule for a player and a supported minion; the killer gains the Frenzy Charge.
-  The unified effect-rules engine adds general triggers, actions, standing grants, `fx_reads_as`, `effect_skills`,
-  `effect_buffs`, and league-scoped `ModFxData` (`fx_rules.json`) data-only mod overlays.
+  The unified effect-rules engine adds general triggers, actions (`summon`, `projectile`, mercenary-safe `item`,
+  `area`, and data-driven `curse` `"effect"` for `curse_flammability_on_block`), `item_self`/`item_target`/`area`
+  grants, `fx_reads_as`, `effect_skills`, `effect_buffs`, `587` audited `fx_quantities` formulas, and league-scoped
+  `ModFxData` (`fx_rules.json`) overlays (verified by unit tests; not checked live).
 - Skill casts and AoE sweeps run through the decomposed `SkillCastContext` pipeline reusing scoped gem/player stats.
   Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.

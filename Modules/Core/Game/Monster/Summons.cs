@@ -1063,9 +1063,9 @@ public static partial class Game
                 && fighter.Equipment.GetValueOrDefault(PlayerInventories.Offhand1) is { } quiver
                 && catalog.ByHash(quiver.TypeHash)?.Class == "Quiver"
                 && PlainItemSum(quiver, catalog.Mods).GetValueOrDefault(Stat.BlinkAndMirrorArrowClonesInheritGloves) != 0;
-            var items = definition.Family == "Clone"
-                ? fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
-                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)
+            IEnumerable<Item> items = definition.Family == "Clone"
+                ? WithQuiverModifierEffect([.. fighter.Equipment.Where(p => p.Key is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+                    || inheritGloves && p.Key == PlayerInventories.Gloves).Select(p => p.Value)], catalog, new Dictionary<uint, int>())
                 : fighter.Equipment.Values;
             fighter.Gear = new(WornItemSum(player, items));
             if (definition.Family == "AnimatedGuardian" || inheritGloves)
@@ -1076,8 +1076,10 @@ public static partial class Game
                     if (inheritGloves && slot != PlayerInventories.Gloves) continue;
                     if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
                         or PlayerInventories.Boots or PlayerInventories.Offhand1)
-                        || catalog.ByHash(defenceItem.TypeHash) is not { } type
-                        || catalog.Defences(type) is not { } defences) continue;
+                        || catalog.ByHash(defenceItem.TypeHash) is not { } type) continue;
+                    if (slot == PlayerInventories.Offhand1 && type.Class == "Shield")
+                        AddDefence(Stat.MonsterBaseBlockPct, ItemModStats.ShieldBlock(catalog, defenceItem, type));
+                    if (catalog.Defences(type) is not { } defences) continue;
                     var (armour, evasion, shield) = ItemDefences.Calculate(defenceItem, defences, catalog.Mods);
                     AddDefence(Stat.BasePhysicalDamageReductionRating, armour);
                     AddDefence(Stat.BaseEvasionRating, evasion);

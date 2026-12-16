@@ -198,6 +198,8 @@ public static partial class Game
         int chillingAreaEffect = Get(Stat.ChillingAreasAlsoGrantCurseEffectPlusPct);
         if (chillingAreaEffect != 0 && !InOwnedChillingArea(player, monster, now)) chillingAreaEffect = 0;
         int casterIncreased = CasterCurseEffect(effect, definition.Mark, playerStats, curseStats) + addedEffect + chillingAreaEffect;
+        if (definition.Mark && ElusiveFactor(player) > 0)
+            casterIncreased += Get(Stat.MarkSkillsCurseEffectPlusPctWhileAffectedByElusive);
         int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct]
             + (effect == "TemporalChains" ? recipientEffects[Stat.TemporalChainsEffecivenessPlusPct] : 0);
         // Doedre's Skin supplies this modifier globally or through its legacy socketed Hex support.

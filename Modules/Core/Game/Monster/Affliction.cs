@@ -143,7 +143,19 @@ public static partial class Game
     static bool MinionHasOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats, double now) =>
         now < minion.OnslaughtUntil || GolemStat(minion.Auras, Stat.CurrentlyHasOnslaught) != 0
         || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
-            && AfflictedMinions.TryGetValue(minion, out _);
+            && AfflictedMinions.TryGetValue(minion, out _)
+        || MinionAtMaximumEnduranceOnslaught(minion, ownerStats);
+
+    static bool MinionAtMaximumEnduranceOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats)
+    {
+        if (minion.Monster is not { } monster) return false;
+        var effects = monster.Effects;
+        if (effects[Stat.GainOnslaughtWhileAtMaximumEnduranceCharges] == 0) return false;
+        int count = minion.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+        int? maximum = GolemStat(ownerStats, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+            ? ChargeMaxima.Of(ChargeType.Endurance, ownerStats.GetValueOrDefault) : null;
+        return count == Charges.LimitsOf(ChargeType.Endurance, key => effects[key], count, maximum).Maximum;
+    }
 
     static void ExplodeAfflictionLocked(Player player, GolemState.Golem minion, int percent, (int X, int Y) at, double now)
     {

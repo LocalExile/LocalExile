@@ -79,12 +79,11 @@ public static class FlaskCharges
     /// <summary>The character's charges for dealing a critical strike: <paramref name="Chance"/>, "#% chance to gain a
     /// Flask Charge when you deal a Critical Strike" (gain_flask_chance_on_crit_%), and <paramref name="Sure"/>, "Gain #
     /// Flask Charges when you deal a Critical Strike" (recharge_flasks_on_crit, and
-    /// recharge_flasks_on_crit_while_affected_by_precision while Precision runs). Not these: gain_flask_charge_when_crit_%
-    /// / _amount are for taking a critical strike (monsters do not deal critical strikes here), and
-    /// gain_flask_charge_on_crit_chance_%_while_at_maximum_frenzy_charges needs frenzy charges, which do not exist here.</summary>
+    /// recharge_flasks_on_crit_while_affected_by_precision while Precision runs). Charge gains for taking a critical strike
+    /// are resolved by the incoming hit handler.</summary>
     public static (int Chance, int Sure) CritSources(Func<uint, int> character, bool precision) =>
         (character(Stat.GainFlaskChanceOnCritPct),
-         character(Stat.RechargeFlasksOnCrit) + (precision ? character(Stat.RechargeFlasksOnCritWhileAffectedByPrecision) : 0));
+         ActorScale.Saturate((long)character(Stat.RechargeFlasksOnCrit) + (precision ? character(Stat.RechargeFlasksOnCritWhileAffectedByPrecision) : 0)));
 
     /// <summary>What a critical strike the player deals gives the flasks (<paramref name="flasks"/>: each flask's id, its
     /// own "#% chance to gain a Flask Charge when you deal a Critical Strike" and whether it is full): one charge to each
@@ -105,14 +104,15 @@ public static class FlaskCharges
         Carry carry, double now, Func<int, int> roll)
     {
         var gains = new Dictionary<uint, double>();
-        if (character.Chance <= 0 && character.Sure <= 0 && !flasks.Any(f => f.Chance > 0 || f.Sure > 0)) return gains;
+        if (!flasks.Any(f => !f.Full && (character.Chance > 0 || character.Sure > 0 || f.Chance > 0 || f.Sure > 0))) return gains;
         if (!carry.TryCrit(now)) return gains;
         foreach (var f in flasks)
         {
+            if (f.Full) continue;
             if (f.Chance > 0 && roll(100) < f.Chance) gains[f.Id] = gains.GetValueOrDefault(f.Id) + 1;
             if (f.Sure > 0) gains[f.Id] = gains.GetValueOrDefault(f.Id) + f.Sure;
         }
-        int charges = (character.Chance > 0 && roll(100) < character.Chance ? 1 : 0) + Math.Max(0, character.Sure);
+        long charges = (character.Chance > 0 && roll(100) < character.Chance ? 1L : 0) + Math.Max(0, character.Sure);
         if (charges > 0 && flasks.Where(f => !f.Full).Select(f => (uint?)f.Id).FirstOrDefault() is uint id)
             gains[id] = gains.GetValueOrDefault(id) + charges;
         return gains;
@@ -122,10 +122,10 @@ public static class FlaskCharges
     /// flask), utility_flask_charges_recovered_per_3_seconds, life_flask_charges_recovered_per_3_seconds (and
     /// life_flask_charges_recovered_per_3_seconds_on_low_life on low life), mana_flasks_gain_X_charges_every_3_seconds.</summary>
     public static int PerThreeSeconds(Func<uint, int> character, bool life, bool mana, bool utility, bool lowLife) =>
-        character(Stat.FlaskChargesRecoveredPer3Seconds)
+        ActorScale.Saturate((long)character(Stat.FlaskChargesRecoveredPer3Seconds)
         + (utility ? character(Stat.UtilityFlaskChargesRecoveredPer3Seconds) : 0)
-        + (life ? character(Stat.LifeFlaskChargesRecoveredPer3Seconds) + (lowLife ? character(Stat.LifeFlaskChargesRecoveredPer3SecondsOnLowLife) : 0) : 0)
-        + (mana ? character(Stat.ManaFlasksGainXChargesEvery3Seconds) : 0);
+        + (life ? (long)character(Stat.LifeFlaskChargesRecoveredPer3Seconds) + (lowLife ? character(Stat.LifeFlaskChargesRecoveredPer3SecondsOnLowLife) : 0) : 0)
+        + (mana ? character(Stat.ManaFlasksGainXChargesEvery3Seconds) : 0));
 
     /// <summary>The partial charges of one connection's flasks (poewiki: "tracked with at least two decimals") and when a
     /// crit last gave a charge.</summary>
@@ -146,6 +146,11 @@ public static class FlaskCharges
                 _partial[flask] = Math.Round(total - whole, 2);
                 return (int)Math.Min(whole, int.MaxValue);
             }
+        }
+
+        public void ClearPartial(uint flask)
+        {
+            lock (_lock) _partial.Remove(flask);
         }
 
         /// <summary>The partial charges a flask holds.</summary>
@@ -185,7 +190,7 @@ public static class FlaskCharges
     {
         bool hasOverrides = Quantities.HasOverrides;
         int localExtra = local.GetValueOrDefault(Stat.LocalExtraMaxCharges);
-        int maxCharges = Math.Max(1, type.MaxCharges + localExtra);
+        int maxCharges = Math.Max(1, ActorScale.Saturate((long)type.MaxCharges + localExtra));
         if (hasOverrides)
             maxCharges = (int)Math.Clamp(Quantities.OfDouble("flask_max_charges", maxCharges, s_flaskMaxChargesInputs,
                 [type.MaxCharges, localExtra]), 1, int.MaxValue);
@@ -196,8 +201,8 @@ public static class FlaskCharges
         {
             int localUsed = local.GetValueOrDefault(Stat.LocalChargesUsedPlusPct);
             int charUsed = character?.Invoke(Stat.FlaskChargesUsedPlusPct) ?? 0;
-            perUse = (int)Math.Floor(type.ChargesPerUse * (100 + localUsed) / 100.0);
-            perUse = Math.Max(0, (int)Math.Floor(perUse * (100 + charUsed) / 100.0));
+            double localCost = Math.Floor(type.ChargesPerUse * Math.Max(0, 100d + localUsed) / 100);
+            perUse = (int)Math.Clamp(Math.Floor(localCost * Math.Max(0, 100d + charUsed) / 100), 0, int.MaxValue);
             if (hasOverrides)
                 perUse = (int)Math.Clamp(Quantities.OfDouble("flask_charges_per_use", perUse, s_flaskChargesPerUseInputs,
                     [type.ChargesPerUse, localUsed, charUsed]), 0, int.MaxValue);

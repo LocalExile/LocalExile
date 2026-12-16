@@ -312,7 +312,7 @@ public static partial class Game
             var supports = mark.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value));
             var damage = new WarcryCorpseDamage(StatValue, conversion, supports, reusePhysicalOrigin: false);
             var basis = damage.Raw(DamageType.Lightning, new DamageRange(raw, raw));
-            DamagePacket Resolve(DamagePacket rawPacket) => damage.Resolve(rawPacket).Scale(mark.DamageMore);
+            DamagePacket Resolve(DamagePacket rawPacket) => ApplyRoilingTempest(damage.Resolve(rawPacket), StatValue).Scale(mark.DamageMore);
             ReleaseSkillCorpseExplosion(this, death.Entity, corpse, death.At, now, mark.Radius,
                 basis, Resolve, stats,
                 Penetration.Of(stats, Stats, attack: false, skill: mark.Stats),

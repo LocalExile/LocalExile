@@ -150,7 +150,7 @@ public static partial class Game
     static double PlayerLifeFlaskOverTimeTakenFactor(Player player, Func<uint, int> stat)
     {
         int pct = stat(Stat.DamageTakenOverTimePlusPctFinalDuringLifeFlaskEffect);
-        return pct != 0 && player.FlaskEffects.AnyLife ? LifeFlaskOverTimeTakenFactor(pct) : 1;
+        return pct != 0 && player.FlaskEffects.CategoriesAt(AreaTime(player)).Life ? LifeFlaskOverTimeTakenFactor(pct) : 1;
     }
 
     internal static double PlayerFinalOverTimeTakenFactor(Player player, Func<uint, int> stat, bool lifeFlaskActive) =>

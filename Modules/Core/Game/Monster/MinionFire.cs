@@ -37,6 +37,7 @@ public static partial class Game
         long typedIncrease = type switch
         {
             DamageType.Fire => (long)effects[Stat.FireDamagePlusPct] + effects[Stat.ElementalDamagePlusPct],
+            DamageType.Lightning => (long)effects[Stat.LightningDamagePlusPct] + effects[Stat.ElementalDamagePlusPct],
             DamageType.Physical => effects[Stat.PhysicalDamagePlusPct],
             _ => effects[Stat.ChaosDamagePlusPct],
         };

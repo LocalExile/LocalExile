@@ -74,7 +74,11 @@ public static partial class Game
         if (increased != 0) hit = hit.Scale(Math.Max(0, 1 + increased / 100d));
         if (target.Rarity == MonsterRarity.Unique && gear.TryGetValue(Stat.MasterDamagePlusPctFinalVsUniqueMonsters, out int final))
             hit = hit.Scale(Math.Max(0, 1 + final / 100d));
-        return MonsterModHit(source, hit.Roll(random), target.Life, target.MaxLife, random, out critical,
+        int lightningExtraRolls = source.Effects[Stat.ExtraDamageRollsWithLightningDamage];
+        var rolled = lightningExtraRolls != 0
+            ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(hit, random)
+            : hit.Roll(random);
+        return MonsterModHit(source, rolled, target.Life, target.MaxLife, random, out critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
             now, cannotCrit: target.Effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
             baseCritPermyriad: MonsterAttackCriticalBase(player, source, attack));
@@ -196,7 +200,7 @@ public static partial class Game
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
         MonsterAttack? attack = null, int? accuracy = null, GolemState.Ability? beastAttack = null,
-        double damageMore = 1, DamageRange addedFire = default, RuthlessUse? ruthless = null)
+        double damageMore = 1, DamageRange addedFire = default, RuthlessUse? ruthless = null, bool projectileContact = false)
     {
         var t = targetMonster;
         if (!CurrentGameWork || (attack ?? m.Attack) is not { } a || m.Dead || !player.Minions.Fights(id) && !m.FightsForPlayers || !player.Area.Monsters.TryGetValue(id, out var self)
@@ -255,6 +259,9 @@ public static partial class Game
         var effects = m.Effects;
         if (supported is not null && beast is not null)
         {
+            int bloodlust = GolemStat(beast.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
+            if (!a.Spell && !a.Secondary && !a.Ranged && bloodlust != 0 && t.Bleeds.IgnitedAt(now))
+                offense = offense.ScalePhysicalOrigin(Math.Max(0, 1 + bloodlust / 100d));
             ailmentFactor = MinionTacticsDamage(player, beast, id, t, now);
             controlledBlaze = beast.Own.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
                 && !a.Spell && !a.Secondary && MinionMelee(player, supported);
@@ -289,9 +296,12 @@ public static partial class Game
             if (t.Effects[Stat.IsBlightChaosMonster] > 0) towerMore *= 0.01;
             if (towerMore != 1) offense = offense.Scale(towerMore);
         }
+        int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
         var rolled = m.AlliedFighter && m.TemporaryStats.TryGetValue(AllyEquipment, out var gear)
             ? EquippedAllyHit(player, m, a, gear, offense, t, now, random, out critical)
-            : offense.Roll(random);
+            : lightningExtraRolls != 0
+                ? new HitRollModifiers { LightningExtraRolls = lightningExtraRolls }.RollBeforeDamageMultiplier(offense, random)
+                : offense.Roll(random);
         int doubleDamage = beast is null ? 0 : ActorScale.Saturate((long)effects[Stat.ChanceToDealDoubleDamagePct]
             + (m.Life >= m.MaxLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0));
         rolled = new HitRollModifiers(DoubleDamageChance: doubleDamage).Against(t, now).ApplyDamageMultiplier(rolled, random);
@@ -306,7 +316,8 @@ public static partial class Game
         var mitigated = MitigateMonsterHit(t, rolled, now, penetration,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances], random: random);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, now, random, supported?.Stats, ownerStats);
-        int damage = MonsterTakesMitigated(t, mitigated, spell: a.Spell, now: now, ignorePhysicalReduction: ignorePhysical);
+        int ensnaredTaken = projectileContact && !a.Spell && !a.Secondary ? EnsnaredProjectileAttackTaken(t, now) : 0;
+        int damage = MonsterTakesMitigatedCore(t, mitigated, a.Spell, now, ensnaredTaken, ignorePhysical, random: null);
         bool melee = !a.Spell && !a.Ranged && !a.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
@@ -330,7 +341,7 @@ public static partial class Game
             CannotKill = cull.CannotKill || player.Minions.Owns(id, m)
                 && MinionIgniteKillRule(PlayerStatValues(player), t, now).CannotKill,
         };
-        int chaosDamage = MonsterHitChaosDamage(t, mitigated, spell: a.Spell, now, damage, ignorePhysicalReduction: ignorePhysical);
+        int chaosDamage = MonsterHitChaosDamage(t, mitigated, a.Spell, now, damage, ensnaredTaken, ignorePhysical);
         int blockedPct = blocked ? MonsterBlockedDamagePct(t) : 0;
         if (blockedPct > 0)
         {
@@ -358,7 +369,7 @@ public static partial class Game
         {
             long dealt = Math.Max(0, (long)lifeBefore - t.Life)
                 + Math.Max(0, (long)shieldBefore - MonsterEnergyShieldOf(t).Current);
-            LeechFromMonsterHit(m, now, Math.Min(damage, dealt));
+            LeechFromMonsterHit(m, now, Math.Min(damage, dealt), resistance: t.Effects[Stat.ResistLifeLeechPct]);
         }
         if (!t.Dead && t.Life > 0 && effects[Stat.MaledictionOnHit] > 0)
         {
@@ -371,6 +382,10 @@ public static partial class Game
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {
+            if (critical && !t.Invulnerable && player.Beasts.Active is { } powerBeast
+                && powerBeast.Id == id && ReferenceEquals(powerBeast.Monster, m)
+                && RandomRolls.Chance(GolemStat(beast.Own, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
+                GrantBeastChargeLocked(player, powerBeast, ChargeType.Power, 1, now);
             if (melee && player.Beasts.Active is { } active && active.Id == id && ReferenceEquals(active.Monster, m))
             {
                 // The support is linked to the summon, not the monster's native attack.
@@ -389,13 +404,16 @@ public static partial class Game
                 FeedingFrenzyOnHitLocked(player, beast, now);
             if (!t.Dead)
             {
-                if (damage > 0 && (long)effects[KnockbackChanceStat] + GolemStat(supported.Stats, KnockbackChanceStat) > 0)
+                int attackKnockback = a.Spell || a.Secondary ? 0 : GolemStat(beast.Player, Stat.MinionAttackHitsKnockbackChancePct);
+                if (damage > 0 && (long)effects[KnockbackChanceStat] + GolemStat(supported.Stats, KnockbackChanceStat) + attackKnockback > 0)
                     knockedBack = KnockbackOnHitLocked(player, t, effects.Stats, supported.Stats, now, random,
-                        origin: at, attackerSize: LivingCollision.Size(m));
+                        origin: at, attackerSize: LivingCollision.Size(m), extraChance: attackKnockback);
                 int Raw(uint stat) => effects[stat] + GolemStat(supported.Stats, stat);
                 int Get(uint stat) => PanelStats.Of(stat, Raw);
                 if (damage > 0) MinionExposureOnHitLocked(beast.Own, t, mitigated, now, random);
-                t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random);
+                double ailmentArea = Raw(Stat.ElementalStatusEffectAuraRadius) > 0
+                    ? SkillArea.Modifier(Raw, a.Spell) : 1;
+                t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random, ailmentArea);
                 HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random,
                     targetWasFullLife: false, minionAttack: !a.Spell && !a.Secondary);
                 WitherOnHitLocked(t, Get, now, random);

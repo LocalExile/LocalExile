@@ -598,6 +598,7 @@ public static partial class Game
         long extraModsRev = GameEvents.ItemExtraMods.Revision;
         long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
         long reqAttrRev = GameEvents.RequirementAttribute.Revision + GameEvents.EquipmentHandRules.Revision;
+        long passiveHooksRev = PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision + ClusterJewelStats.AlsoGrantHookRevision;
         var standingAttrs = StandingAttributeInputs(player);
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
@@ -607,6 +608,7 @@ public static partial class Game
             StatConditionsRevision: StatConditions.TableRevision) { QuantityRevision = Quantities.Version, ChargeEffectsRevision = ChargeEffects.TableRevision, HandIds = handIds, WeaponsDisabled = DancingDervishManifested(player) };
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
+            && cached.PassiveHooksRevision == passiveHooksRev
             && cached.Key.Matches(sourcesKey)
             && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketedJewels))
             && StandingAttributesMatch(cached.StandingAttributes, standingAttrs))
@@ -618,7 +620,7 @@ public static partial class Game
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
-                || previous.RequirementAttributeRevision != reqAttrRev ? "mod hooks"
+                || previous.RequirementAttributeRevision != reqAttrRev || previous.PassiveHooksRevision != passiveHooksRev ? "mod hooks"
             : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketedJewels) ? "Ngamahu jewels"
             : !StandingAttributesMatch(previous.StandingAttributes, standingAttrs) ? "standing attributes"
             : previous.Key.Difference(sourcesKey);
@@ -1841,6 +1843,7 @@ public static partial class Game
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
+            PassiveHooksRevision = passiveHooksRev,
             ThresholdBonuses = thresholdBonuses,
             HasConditionalPassives = hasConditionalPassives,
             NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
@@ -1968,9 +1971,11 @@ public static partial class Game
     public static int AttributeRequirementsPct(Player player)
     {
         if (!(AttributeRequirementsStat is var key)) return 0;
-                    var tree = PassivesFor(player);
+        var tree = PassivesFor(player);
+        long passiveHooksRev = PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision;
         if (AttributeRequirementSources.TryGetValue(player, out var last)
             && ReferenceEquals(tree, last.Tree)
+            && last.PassiveHooksRevision == passiveHooksRev
             && player.Character.Passives.SequenceEqual(last.Ordinary) && player.Character.MainAscendancy.Allocated.SequenceEqual(last.Ascendancy)
             && player.Character.MasteryEffects.Count == last.Masteries.Count
             && player.Character.MasteryEffects.All(kv => last.Masteries.TryGetValue(kv.Key, out ushort value) && value == kv.Value))
@@ -1978,11 +1983,11 @@ public static partial class Game
         ushort[] ordinary = [.. player.Character.Passives], ascendancy = [.. player.Character.MainAscendancy.Allocated];
         var masteries = new Dictionary<ushort, ushort>(player.Character.MasteryEffects);
         int value = tree.Stats([.. ordinary, .. ascendancy], masteries).GetValueOrDefault(key);
-        AttributeRequirementSources.AddOrUpdate(player, new(tree, ordinary, ascendancy, masteries, value));
+        AttributeRequirementSources.AddOrUpdate(player, new(tree, passiveHooksRev, ordinary, ascendancy, masteries, value));
         return value;
     }
 
-    sealed record AttributeRequirementSource(PassiveTree Tree, ushort[] Ordinary, ushort[] Ascendancy,
+    sealed record AttributeRequirementSource(PassiveTree Tree, long PassiveHooksRevision, ushort[] Ordinary, ushort[] Ascendancy,
         Dictionary<ushort, ushort> Masteries, int Value);
     static readonly Store<Player, AttributeRequirementSource> AttributeRequirementSources = new();
 
@@ -2246,6 +2251,7 @@ public static partial class Game
         HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0,
         long RequirementAttributeRevision = 0)
     {
+        internal long PassiveHooksRevision { get; init; }
         internal IReadOnlyDictionary<uint, int>? ThresholdBonuses { get; init; }
         public bool HasConditionalPassives { get; init; }
         // A cluster jewel with no implicit mods is absent from Worn but still gives Ngamahu its radius.
@@ -2519,14 +2525,18 @@ public static partial class Game
         int auraCommanderRes = auras.Where(a => a.AffectsSelf && AuraCatalog.CommanderEligible(a, SkillsFor(player)))
             .Select(a => a.CommanderElementalResistancePct).DefaultIfEmpty(0).Max();
         int extraCommanderRes = Math.Max(0, ownCommanderRes - auraCommanderRes);
-        int sentinelChaos = 0;
+        int sentinelChaos = 0, sentinelCritMultiplier = 0;
         foreach (var sentinel in minionAuras)
         {
             if (sentinel.PoolBonus is { } poolBonus)
                 aura = AuraCatalog.CombineAuraPoolBonuses(aura, poolBonus);
-            if (sentinel.PoolBonus is not { ChaosResistance: not 0 })
-                foreach (var (key, value) in sentinel.Stats)
-                    if (key == Stat.BaseChaosDamageResistancePct) sentinelChaos += value;
+            bool hasChaosPool = sentinel.PoolBonus is { ChaosResistance: not 0 };
+            foreach (var (key, value) in sentinel.Stats)
+            {
+                if (!hasChaosPool && key == Stat.BaseChaosDamageResistancePct) sentinelChaos += value;
+                else if (key == Stat.BaseCriticalStrikeMultiplierPlus)
+                    sentinelCritMultiplier = ActorScale.Saturate((long)sentinelCritMultiplier + value);
+            }
         }
         int CatInput(uint key) => sources.GetValueOrDefault(key);
         var cat = CatAspectPhaseStatsLocked(player, bonus.AuraEffectPct, CatInput);
@@ -2606,6 +2616,8 @@ public static partial class Game
             ExtraDefenceMorePct = EvaluateFortificationLocked(player, AreaTime(player), sources).Above20DefenceMorePct,
             CriticalStrikeChancePct = attackIncrease,
             SpellCriticalStrikeChancePct = spellIncrease,
+            CriticalStrikeMultiplier = ActorScale.Saturate((long)bonus.CriticalStrikeMultiplier + sentinelCritMultiplier),
+            SpellCriticalStrikeMultiplier = ActorScale.Saturate((long)bonus.SpellCriticalStrikeMultiplier + sentinelCritMultiplier),
             AttackSpeedPct = bonus.AttackSpeedPct + aura.AttackSpeedPct + cat.AttackSpeedPct,
             BlockChance = bonus.BlockChance + ActiveHandStat(Stat.AdditionalBlockChancePctWhenInOffHand, ActiveOffHand),
             SpellBlockChance = bonus.SpellBlockChance + ActiveHandStat(Stat.UniqueSpellBlockPctWhenInOffHand, ActiveOffHand) + (activeWeapon.Shield
@@ -2625,6 +2637,7 @@ public static partial class Game
         player.Phasing = UtilityFlasks.Phasing(utilityStats);
         bool fixedCriticalMultiplier = EquipmentInput(Stat.CriticalStrikeMultiplierIs300) != 0;
         bool noExtraCriticalDamage = EquipmentInput(Stat.NoCriticalStrikeMultiplier) != 0
+            || EquipmentInput(Stat.CriticalStrikeMultiplierIs100) != 0 || EquipmentInput(Stat.VirtualCriticalStrikesDealNoExtraDamage) != 0
             || utilityStats.Any(row => row.Stat == Stat.NoCriticalStrikeMultiplier && row.Value != 0);
         if (player.God)
             bonus = bonus with { Strength = bonus.Strength + 1000, Dexterity = bonus.Dexterity + 1000, Intelligence = bonus.Intelligence + 1000,

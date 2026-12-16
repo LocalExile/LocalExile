@@ -204,7 +204,7 @@ public static partial class Game
         if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines && !(cursed && Get(Stat.PoisonCursedEnemiesOnHit) != 0)
             && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
         if (CannotBePoisoned(target.Effects)) return false;
-        int avoid = AvoidPoisonPct(target.Effects);
+        int avoid = AvoidPoisonPct(target.Effects, critical);
         if (avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
 
         var ranges = poisonAgainstVines && settings.AllDamageAgainstVines is { } vines
@@ -258,8 +258,8 @@ public static partial class Game
         e[Stat.CannotBePoisoned] != 0 || e[Stat.VirtualCannotBePoisoned] != 0
         || e[Stat.ImmuneToPoison] != 0 || e[Stat.VirtualImmuneToPoison] != 0;
 
-    static int AvoidPoisonPct(MonsterModEffects e) =>
-        ActorScale.Saturate((long)e[Stat.AvoidPoisonPct] + e[Stat.BaseAvoidPoisonPct]);
+    static int AvoidPoisonPct(MonsterModEffects e, bool critical = false) =>
+        ActorScale.Saturate(CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidPoisonPct] + e[Stat.BaseAvoidPoisonPct]);
 
     static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, Func<uint, int> get,
         IReadOnlyDictionary<uint, int> playerStats, bool recoverOnNewChill)

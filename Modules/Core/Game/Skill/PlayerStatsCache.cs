@@ -410,7 +410,9 @@ public static partial class Game
         long sourcesRev = statsRev + GameEvents.PlayerStatSources.Revision + GameEvents.PoolSources.Revision
             + GameEvents.ItemStatSources.Revision + GameEvents.ItemExtraMods.Revision + GameEvents.GrantedPassives.Revision
             + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
-            + GameEvents.EquipmentHandRules.Revision;
+            + GameEvents.EquipmentHandRules.Revision
+            + PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision
+            + ClusterJewelStats.AlsoGrantHookRevision + StatCaps.HookRevision;
         if (frame.SourceHooksRevision != sourcesRev)
         {
             if (frame.SourceHooksRevision >= 0)

@@ -737,7 +737,7 @@ public static partial class Game
     /// monster's existing increased/reduced movement bucket; it never overwrites the speed roll or another modifier.</summary>
     public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now) => MaimedMovementFactor(m, now, 0);
 
-    static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder, int tarSlow = 0)
+    static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now, int groundHinder, int tarSlow = 0, int extraMovementPct = 0)
     {
         int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
         // A granted Hinder is part of its stats: only the strongest Hinder counts, so it is compared with the others below.
@@ -751,10 +751,10 @@ public static partial class Game
             Math.Max(granted.Strongest, Math.Max(WitherHinder(m, now), BlightHinder(m, now).Slow)));
         int lowLife = MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] : 0;
         int shockMove = m.Ailments.ShockSpeedModifiers(now).Movement;
-        int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lowLife + shockMove;
+        int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lowLife + shockMove + extraMovementPct;
         bool debilitated = now < m.DebilitatedUntil;
         if (debilitated) totalPct = ActorScale.Saturate((100L + totalPct) * (100 + DebilitateMovementPct) / 100 - 100);
-        if ((maimPct != 0 || hinderPct != 0 || tarSlow != 0 || lowLife != 0 || shockMove != 0 || debilitated)
+        if ((maimPct != 0 || hinderPct != 0 || tarSlow != 0 || lowLife != 0 || shockMove != 0 || extraMovementPct != 0 || debilitated)
             && m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0)
             totalPct = Math.Max(0, totalPct);
         double Movement(double pct) => m.Variety is { } variety
@@ -825,7 +825,7 @@ public static partial class Game
         bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default,
         bool meleeStrike = false, bool fleeFromHitOrigin = false, bool defaultWeaponAttack = false,
         bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null,
-        bool secondaryHit = false)
+        bool secondaryHit = false, TotemState.Totem? sourceTotem = null)
     {
         bool owned = ownHit ?? playerHit;
         if (owned && !spell && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
@@ -1276,7 +1276,7 @@ public static partial class Game
         ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
         if (playerAilmentOwned && m.Hostile && !m.Invulnerable
             && Player(Stat.GraspingVinesOnHitWhileLifeFlaskActiveUpToX) is > 0 and var vineLimit
-            && player.FlaskEffects.AnyLife)
+            && player.FlaskEffects.CategoriesAt(now).Life)
             AddMonsterVineLocked(MonsterVines, m, now, vineLimit);
         long chanceToTaunt = (long)Player(Stat.ChanceToTauntOnHitPct) + Skill(Stat.ChanceToTauntOnHitPct);
         if (projectileDamage)
@@ -1422,6 +1422,8 @@ public static partial class Game
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
             if (m.Poisons.Stacks(now) > poisonStacksBefore || m.Poisons.Until > poisonUntilBefore)
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
+            if (sourceTotem is { Ballista: true } && Player(Stat.PoisonReflectedToSelf) != 0)
+                ReflectBallistaPoisonLocked(player, sourceTotem, now, poisonDps, poisonSeconds, m.Poisons.Stacks(now) - poisonStacksBefore);
             int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
                 : (ownHit ?? playerHit) && sourceEffect >= 0
                     && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
@@ -1457,7 +1459,9 @@ public static partial class Game
         }
         else
         {
-            if (!FilterReflectedElementalAilments(added, playerStats, ownHit ?? playerHit)) return froze;
+            if (owned && alternate.Count > 0)
+                ReflectAlternateAilmentsLocked(player, alternate, now, Player, random, individualOnly: true);
+            if (!FilterReflectedElementalAilments(added, playerStats, owned)) return froze;
         }
         if (added.Count == 0) return froze;
         if (reflected is not null) reflected.AddRange(added);
@@ -1669,11 +1673,11 @@ public static partial class Game
     }
 
     static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, int actionSpeedPct, double vines,
-        double trap, double snare, int groundHinder = 0, double grasping = 1, int tarSlow = 0)
+        double trap, double snare, int groundHinder = 0, double grasping = 1, int tarSlow = 0, int extraMovementPct = 0)
     {
         // Maim changes movement only. Bear Trap's movement multiplier also enters the client's movement_velocity stat.
         bool speedFloored = m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0;
-        var movement = MaimedMovementFactor(m, now, groundHinder, tarSlow);
+        var movement = MaimedMovementFactor(m, now, groundHinder, tarSlow, extraMovementPct);
         int finalPct = movement.Pct;
         double lessMove = trap * snare * grasping * (now < m.CoveredInAshUntil ? .8 : 1) * (Enervated(m, now) ? .8 : 1);
         if (lessMove != 1 && !(speedFloored && lessMove < 1))

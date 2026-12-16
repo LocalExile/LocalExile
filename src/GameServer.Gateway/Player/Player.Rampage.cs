@@ -21,7 +21,8 @@ public sealed partial class Player
     public int ElusiveEffectPercent = -1;
     public bool IsElusive => ElusiveUntil > Clock.Elapsed.TotalSeconds;
     public bool SourcePhasing;
-    public bool IsPhasing => SourcePhasing || Phasing || (TimedPhasingUntil > 0 && TimedPhasingUntil > Clock.Elapsed.TotalSeconds) || Reservations.CatPhasing;
+    public bool IsPhasing => IsPhasingAt(Clock.Elapsed.TotalSeconds);
+    public bool IsPhasingAt(double now) => SourcePhasing || Phasing || (TimedPhasingUntil > 0 && TimedPhasingUntil > now) || Reservations.CatPhasing;
     public ITransientCombatState? OwnedCombatState;
     public ConnectionWorker OwnedCombatWorker { get; } = new("owned-combat");
     public HashSet<uint> RetiredCombatObjects { get; } = [];

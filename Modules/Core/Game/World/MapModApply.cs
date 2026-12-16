@@ -220,6 +220,9 @@ public static partial class Game
         Gain(Stat.MapMonstersCriticalStrikeMultiplierPlus, Stat.BaseCriticalStrikeMultiplierPlus);
         Gain(Stat.MapMonstersBaseSelfCriticalStrikeMultiplierMinusPct, Stat.BaseSelfCriticalStrikeMultiplierMinusPct);
         Gain(Stat.MapMonstersCannotBeLeechedFrom, Stat.MapMonstersCannotBeLeechedFrom);
+        Gain(Stat.MapMonstersLifeLeechResistancePct, Stat.ResistLifeLeechPct);
+        Gain(Stat.MapMonstersManaLeechResistancePct, Stat.ResistManaLeechPct);
+        Gain(Stat.MapMonstersEnergyShieldLeechResistancePct, Stat.ResistEnergyShieldLeechPct);
         Gain(Stat.MapMonstersPenetrateElementalResistancesPct, Stat.ReduceEnemyElementalResistancePct);
         Gain(Stat.MapMonstersBaseBleedDurationPlusPct, Stat.BaseBleedDurationPlusPct);
         // The extracted map rows use the real monster stats rather than a synthetic "global" flag:
@@ -470,7 +473,7 @@ public static partial class Game
         // Ruthless maps drop far less often; how much is unpublished, so 0.35 is an estimate.
         if (league.HardMode) chanceFactor *= 0.35;
         var instanceLoot = LootStateIfAny(player.Instance);
-        var (areaIiq, effectiveAreaIir) = AreaQuantityRarityPct(mods, player.Instance);
+        var (areaIiq, effectiveAreaIir) = AreaQuantityRarityPct(player, mods, player.Instance);
         double effectiveAreaIiqFactor = Math.Max(0, 100 + areaIiq) / 100.0;
         if (mods is not null)
         {

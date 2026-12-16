@@ -210,13 +210,42 @@ public static class ClusterJewelStats
         if (Program.Items.ByHash(jewel.TypeHash) is { } type && ClusterJewels.ThemeOf(type, jewel) is { } theme
             && Program.Passives.FindById(theme.Passive) is { } passive)
             foreach (var (key, value) in passive.Stats)
-                yield return (key, (int)Math.Floor(value * smalls * effect / 100.0));
+                yield return (key, (int)Math.Clamp(Math.Floor((double)value * smalls * effect / 100.0), int.MinValue, int.MaxValue));
+        var alsoGrant = Volatile.Read(ref _alsoGrantHook);
         foreach (var (stat, value) in entries)
         {
             if (!ThemeStats.TryGetValue(stat, out uint key)) continue;
-            yield return (key, (int)Math.Floor(value * smalls * effect / 100.0));
+            int granted = value;
+            if (alsoGrant is not null)
+            {
+                try { granted = alsoGrant(key, value); }
+                catch (Exception ex) { Console.WriteLine($"[events] ClusterJewelStats.AlsoGrantHook failed for stat {key}: {ex.Message}"); }
+            }
+            yield return (key, (int)Math.Clamp(Math.Floor((double)granted * smalls * effect / 100.0), int.MinValue, int.MaxValue));
         }
     }
+
+    // ---- Mod hook: a mod sets it when it loads and puts null back when it unloads ----
+
+    static Func<uint, int, int>? _alsoGrantHook;
+    static long _alsoGrantHookRevision;
+
+    /// <summary>What one small passive's "Added Small Passive Skills also grant" mod gives, before the jewel's small-passive
+    /// effect: the character stat it feeds and the mod's value. A mod returns the value to use. (The theme's own stats and
+    /// the notables come from their <c>PassiveSkills</c> rows, which <see cref="PassiveTree.StatsHook"/> already reaches.)
+    /// </summary>
+    public static Func<uint, int, int>? AlsoGrantHook
+    {
+        get => Volatile.Read(ref _alsoGrantHook);
+        set
+        {
+            if (!ReferenceEquals(Interlocked.Exchange(ref _alsoGrantHook, value), value))
+                Interlocked.Increment(ref _alsoGrantHookRevision);
+        }
+    }
+
+    /// <summary>Changes whenever <see cref="AlsoGrantHook"/> is set, replaced, or cleared, for caches that retain derived stats.</summary>
+    public static long AlsoGrantHookRevision => Volatile.Read(ref _alsoGrantHookRevision);
 
     /// <summary>The jewel's notables in the client's placement order: ascending Stats.dat row of their notable stat
     /// (Path of Building's notableSortOrder). The layout's notable positions take them in this order.</summary>

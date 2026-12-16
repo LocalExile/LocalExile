@@ -24,3 +24,15 @@ public static class LowLife
         return (long)currentLife * 100 <= (long)maximumLife * Math.Clamp(thresholdPct, 0, 100);
     }
 }
+
+public static class FullLife
+{
+    public static bool Is(uint life, uint maximum, Func<uint, int> get)
+    {
+        // The Life Mastery's "You count as on Full Life while at 90% of maximum Life or above".
+        int threshold = get(Stat.FullLifeThresholdPctOverride) is int value and > 0 and < 100 ? value : 100;
+        return life > 0 && maximum > 0 && ((long)life * 100 >= (long)maximum * threshold
+            || get(Stat.YouCountAsFullLifeWhileAffectedByVulnerability) != 0
+                && (get(Stat.CursedByVulnerability) != 0 || get(Stat.YouAreCursedWithVulnerability) != 0));
+    }
+}

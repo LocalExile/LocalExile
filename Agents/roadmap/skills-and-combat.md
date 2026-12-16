@@ -6,11 +6,16 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
+  and area transitions.
+
 - **Aura round trips:** validate the own-aura restriction's native grey-icon prediction and broader
   town/combat/character-switch round trips.
   The suspend/restore lifecycle is LocalExile policy ([11](../docs/protocol/11-skills.md) §10c and §13).
 
 ## 3. Gameplay
+
+- Compare guardian gear effects across area changes and simultaneous kills by different minions.
 
 - Check Rampage and Fortification across party area transfers. Compare each player's private quest objects
   when another party member disconnects and rejoins during a timed buff.
@@ -119,8 +124,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,
-    skill-specific recovery speeds and the speed/defence/ailment/DoT leech-state consumers; other Life-retention
-    sources. Do not add overlapping displayed scopes, substitute regeneration for leech, broaden the attack-only item
+    skill-specific recovery speeds and the speed/defence/ailment/DoT leech-state consumers.
+    Check full-Life ES transfers during gear swaps and minion kill recovery in party play. Do not add overlapping displayed scopes, substitute regeneration for leech, broaden the attack-only item
     scope, infer Vaal Pact from legacy raw flag names, or multiply one boolean doubling per item copy.
   - Damage: endpoint-only modifiers and official rounding (14 Harvest alt-quality weapon/armour stats are wired).
     Hits still multiply a target's physical damage taken and Maim separately; DoT adds them ([20](../docs/protocol/20-damage.md)).
@@ -199,6 +204,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 
 ### Elemental ailment extensions
 
+- Compare damage ticks across flask cleanses and summon replacement in a party, including overlapping shocks.
 - Check minion ailment durations in the client as overlapping timed grants expire or their owners leave the area.
 
 - Check the sent `virtual_action_speed_+%` and the frozen pose with the real client.

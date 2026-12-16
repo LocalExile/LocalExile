@@ -23,6 +23,16 @@ static partial class Game
         var fromVec = ProjectileSession.Vector(from);
         var delta = origin - fromVec;
         var forward = (delta.Length >= 1e-6 ? delta : ProjectileSession.Vector(aim) - fromVec).Unit;
+        int randomDirection = CharacterPlayerStats(player).GetValueOrDefault(Stat.RandomProjectileDirection)
+            + stats.GetValueOrDefault(Stat.RandomProjectileDirection);
+        if (randomDirection != 0)
+            return use with
+            {
+                Origin = origin, Aim = origin + forward,
+                Profile = NativeVolley(use.Profile, key => key == Stat.RandomProjectileDirection ? randomDirection : 0,
+                    use.Sequence, forward, use.Emitter.Id, use.RepeatsLeft),
+                Payload = shot.ScaleDamage(more) with { ExcludedTarget = contact.Excluded },
+            };
         double heading = Math.Atan2(forward.Y, forward.X);
         double half = Math.Clamp(stats.GetValueOrDefault(Stat.TotalProjectileSpreadAngleOverride), 0, 360) * Math.PI / 360;
         double Offset(ProjectileVector point)

@@ -396,12 +396,17 @@ public sealed partial class UniqueCatalog
                 candidates.RemoveAt(pick);
                 int family = mod.Families.Count > 0 ? mod.Families[0] : mod.Row;
                 if (!families.Add(family)) { i--; continue; }
-                var values = mod.Stats.Select((_, stat) =>
+                if (Volatile.Read(ref _valueRollHook) is not null)
+                    mods.Add(RollOwn(mod, ModSection.Explicit, random, null));
+                else
                 {
-                    var (min, max) = mod.RangeAt(stat);
-                    return min == max ? min : random.Next(min, max + 1);
-                }).ToArray();
-                mods.Add(new ItemMod(ModSection.Explicit, mod.Hash, values));
+                    var values = mod.Stats.Select((_, stat) =>
+                    {
+                        var (min, max) = mod.RangeAt(stat);
+                        return min == max ? min : random.Next(min, max + 1);
+                    }).ToArray();
+                    mods.Add(new ItemMod(ModSection.Explicit, mod.Hash, values));
+                }
             }
             return item with { Mods = mods };
         }
@@ -523,7 +528,44 @@ public sealed partial class UniqueCatalog
     {
         foreach (string id in ids)
             if (items.Mods.ById(id) is { } mod)
-                yield return mod.Roll(section, random, stat => RollOf(definition, mod, section, stat));
+                yield return RollOwn(mod, section, random, stat => RollOf(definition, mod, section, stat));
+    }
+
+    static Func<ModCatalog.Mod, ModSection, int, (int Min, int Max), Random, int>? _valueRollHook;
+
+    /// <summary>For mods: picks the value of one stat of a unique item's mod in its range instead of the even roll, when
+    /// a unique is made and when currency rerolls a unique's values (Divine Orb, Blessed Orb). Receives the mod, its
+    /// section, the stat's index, the range (Min at most Max) and the random; the result is kept within the range. A
+    /// stat with a single value is not asked. Null: the game's own roll.</summary>
+    public static Func<ModCatalog.Mod, ModSection, int, (int Min, int Max), Random, int>? ValueRollHook
+    {
+        get => Volatile.Read(ref _valueRollHook);
+        set => Volatile.Write(ref _valueRollHook, value);
+    }
+
+    /// <summary>A unique's mod with its values rolled in <paramref name="range"/> (the unique's own, else the mod's),
+    /// through <see cref="ValueRollHook"/> when a mod set one.</summary>
+    internal static ItemMod RollOwn(ModCatalog.Mod mod, ModSection section, Random random, Func<int, (int Min, int Max)?>? range)
+    {
+        if (Volatile.Read(ref _valueRollHook) is not { } hook) return mod.Roll(section, random, range);
+        var values = new int[mod.Stats.Count];
+        for (int i = 0; i < values.Length; i++)
+        {
+            var (a, b) = range?.Invoke(i) ?? mod.RangeAt(i);
+            int min = Math.Min(a, b), max = Math.Max(a, b);
+            if (min == max)
+            {
+                values[i] = min;
+                continue;
+            }
+            try { values[i] = Math.Clamp(hook(mod, section, i, (min, max), random), min, max); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[events] UniqueCatalog.ValueRollHook failed for {mod.Id}[{i}]: {ex.Message}");
+                values[i] = random.Next(min, max + 1);
+            }
+        }
+        return new(section, mod.Hash, values);
     }
 
     /// <summary>The definition's roll of one stat. A range for the mod in world.db's mod_stat_overrides comes first.</summary>

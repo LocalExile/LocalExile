@@ -19,11 +19,11 @@ public static partial class Game
     sealed class FlaskUniqueResourceState
     {
         public GameArea? Area;
-        public readonly List<(double Until, double RatePerSecond)> ZerphiInstances = [];
-        public readonly List<(double Until, double RatePerSecond)> CoruscatingInstances = [];
+        public readonly List<(double Through, double Until, double RatePerSecond)> ZerphiInstances = [];
+        public readonly List<(double Through, double Until, double RatePerSecond)> CoruscatingInstances = [];
         public double VaalSoulCarry;
         public double VaalSoulThrough = double.NegativeInfinity;
-        public int DegradingElapsed = -1;
+        public int DegradingSpeed = -1;
         public bool PendingVaalSoulsPublish;
 
         public void Reset(GameArea? area)
@@ -33,7 +33,7 @@ public static partial class Game
             CoruscatingInstances.Clear();
             VaalSoulCarry = 0;
             VaalSoulThrough = double.NegativeInfinity;
-            DegradingElapsed = -1;
+            DegradingSpeed = -1;
             PendingVaalSoulsPublish = false;
         }
     }
@@ -112,7 +112,7 @@ public static partial class Game
             int ms = local.GetValueOrDefault(Stat.LocalUniqueRegenEsFromRemovedLifeDurationMs);
             double duration = Math.Max(0.1, ms > 0 ? ms / 1000.0 : 2.0);
             var res = UniqueFlaskResourcesFor(player);
-            res.CoruscatingInstances.Add((now + duration, removed / duration));
+            res.CoruscatingInstances.Add((now, now + duration, removed / duration));
             statChanged = true;
         }
 
@@ -159,7 +159,7 @@ public static partial class Game
         double until = now;
         foreach (var effect in player.UtilityFlaskEffects.All())
         {
-            if (effect.Ends <= now || effect.LocalStats?.GetValueOrDefault(Stat.LocalUniqueFlaskShockedDuringFlaskEffect) is not > 0)
+            if (effect.Started > now || effect.Ends <= now || effect.LocalStats?.GetValueOrDefault(Stat.LocalUniqueFlaskShockedDuringFlaskEffect) is not > 0)
                 continue;
             // The panel already includes base Shock avoidance and avoidance of all elemental ailments.
             effect.SelfShockAvoided ??= RandomRolls.Chance(get(Stat.AvoidShockPct), 100, AreaRng(player));
@@ -290,23 +290,31 @@ public static partial class Game
         PlayerAilmentsChangedLocked(player, previousAction, now);
     }
 
-    internal static IEnumerable<UtilityFlasks.Source> DynamicUniqueFlaskSources(Player player, double now)
+    // Two copies can tick on different second boundaries. Rebuild on changes to the winning value.
+    static int DegradingFlaskSpeed(Player player, double now)
     {
+        int best = -1;
         foreach (var effect in player.UtilityFlaskEffects.All())
         {
-            if (effect.Ends <= now || effect.LocalStats is not { } local) continue;
+            if (effect.Started > now || effect.Ends <= now || effect.LocalStats is not { } local) continue;
             int baseSpeed = local.GetValueOrDefault(Stat.LocalAttackCastMovementSpeedPlusPctDuringFlaskEffect);
             int perSec = local.GetValueOrDefault(Stat.LocalAttackCastMovementSpeedPlusPctPerSecondDuringFlaskEffect);
             if (baseSpeed == 0 && perSec == 0) continue;
-            int elapsed = Math.Max(0, (int)Math.Floor(Math.Min(now, Math.BitDecrement(effect.Ends)) - effect.Started));
-            int raw = Math.Max(0, baseSpeed + elapsed * perSec);
-            int scaled = UtilityFlasks.Scale(raw, effect.EffectPower);
-            if (scaled == 0) continue;
-            string group = $"mod degrading_speed_{effect.ItemId}";
-            yield return new(group, Stat.AttackSpeedPlusPct, scaled);
-            yield return new(group, Stat.BaseCastSpeedPlusPct, scaled);
-            yield return new(group, Stat.BaseMovementVelocityPlusPct, scaled);
+            int elapsed = (int)Math.Min(int.MaxValue, Math.Floor(now - effect.Started));
+            int raw = ActorScale.Saturate(Math.Max(0L, baseSpeed + (long)elapsed * perSec));
+            best = Math.Max(best, UtilityFlasks.Scale(raw, effect.EffectPower));
         }
+        return best;
+    }
+
+    internal static IEnumerable<UtilityFlasks.Source> DynamicUniqueFlaskSources(Player player, double now)
+    {
+        int speed = DegradingFlaskSpeed(player, now);
+        if (speed <= 0) yield break;
+        const string group = "mod degrading_speed";
+        yield return new(group, Stat.AttackSpeedPlusPct, speed);
+        yield return new(group, Stat.BaseCastSpeedPlusPct, speed);
+        yield return new(group, Stat.BaseMovementVelocityPlusPct, speed);
     }
 
     static void AccrueVaalSoulIntervalLocked(Player player, FlaskUniqueResourceState res, double now,
@@ -318,7 +326,7 @@ public static partial class Game
         if (through > from && !player.VaalSoulsRetired && player.VaalPreventionUntil <= VaalResourceTime(player)
             && !VaalImmortalCallActive(player, now) && !SoulGainPreventedByStats(CharacterPlayerStats(player)))
         {
-            res.VaalSoulCarry += perMin * (through - from) / 60.0;
+            res.VaalSoulCarry += VaalSoulsPerSecond(perMin, LeagueFor(player)) * (through - from);
             int whole = (int)Math.Floor(res.VaalSoulCarry + 1e-9);
             if (whole > 0)
             {
@@ -338,7 +346,7 @@ public static partial class Game
         if (InTown(player)) return;
         if (FlaskUniqueResources.TryGetValue(player, out var existingRes) && !ReferenceEquals(existingRes.Area, player.Area))
         {
-            if (existingRes.DegradingElapsed >= 0) recompute = true;
+            if (existingRes.DegradingSpeed >= 0) recompute = true;
             existingRes.Reset(player.Area);
         }
         if (!player.UtilityFlaskEffects.Any)
@@ -350,40 +358,47 @@ public static partial class Game
             }
             return;
         }
-        // Credit Vaal-soul flasks ending on this tick over [VaalSoulThrough, effect.Ends] before EndDue removes them.
-        double endedRate = 0, endedStart = double.PositiveInfinity, endedEnd = 0;
-        double activeRate = 0, activeStart = double.PositiveInfinity, activeEnd = 0;
+        // Settle before EndDue removes expired uses. The strongest rate can change at each start and end.
+        List<(double Start, double End, int Rate)>? intervals = null;
+        bool running = false;
+        double first = now;
         foreach (var effect in player.UtilityFlaskEffects.All())
         {
-            if (gone(effect) || effect.LocalStats is not { } local) continue;
+            if (effect.Started > now || gone(effect) || effect.LocalStats is not { } local) continue;
             int perMin = local.GetValueOrDefault(Stat.LocalFlaskVaalSoulsGainedPerMinuteDuringEffect);
-            if (perMin <= 0) continue;
-            if (effect.Ends <= now)
-            {
-                endedRate = Math.Max(endedRate, perMin);
-                endedStart = Math.Min(endedStart, effect.Started);
-                endedEnd = Math.Max(endedEnd, effect.Ends);
-            }
-            else
-            {
-                activeRate = Math.Max(activeRate, perMin);
-                activeStart = Math.Min(activeStart, effect.Started);
-                activeEnd = Math.Max(activeEnd, effect.Ends);
-            }
+            if (perMin <= 0 || effect.Ends <= effect.Started) continue;
+            first = Math.Min(first, effect.Started);
+            running |= effect.Ends > now;
+            (intervals ??= []).Add((effect.Started, effect.Ends, perMin));
         }
-        if (endedRate > 0)
+        if (intervals is not null)
         {
             var res = UniqueFlaskResourcesFor(player);
-            double combinedRate = activeRate > 0 ? Math.Max(endedRate, activeRate) : endedRate;
-            double combinedStart = activeRate > 0 ? Math.Min(endedStart, activeStart) : endedStart;
-            AccrueVaalSoulIntervalLocked(player, res, now, combinedRate, combinedStart, endedEnd);
+            double from = Math.Max(first, res.VaalSoulThrough);
+            while (from < now)
+            {
+                double next = now;
+                int rate = 0;
+                foreach (var use in intervals)
+                {
+                    if (use.End <= from) continue;
+                    if (use.Start > from) next = Math.Min(next, use.Start);
+                    else
+                    {
+                        rate = Math.Max(rate, use.Rate);
+                        next = Math.Min(next, use.End);
+                    }
+                }
+                if (rate > 0) AccrueVaalSoulIntervalLocked(player, res, now, rate, from, next);
+                else
+                {
+                    res.VaalSoulCarry = 0;
+                    if (next > res.VaalSoulThrough) res.VaalSoulThrough = next;
+                }
+                from = next;
+            }
         }
-        if (activeRate > 0)
-        {
-            var res = UniqueFlaskResourcesFor(player);
-            AccrueVaalSoulIntervalLocked(player, res, now, activeRate, activeStart, activeEnd);
-        }
-        else if (FlaskUniqueResources.TryGetValue(player, out var doneRes))
+        if (!running && FlaskUniqueResources.TryGetValue(player, out var doneRes))
         {
             doneRes.VaalSoulCarry = 0;
             doneRes.VaalSoulThrough = double.NegativeInfinity;
@@ -412,7 +427,7 @@ public static partial class Game
         if (FlaskUniqueResources.TryGetValue(player, out var existingRes)
             && (staleArea || !ReferenceEquals(existingRes.Area, player.Area)))
         {
-            if (existingRes.DegradingElapsed >= 0) recompute = true;
+            if (existingRes.DegradingSpeed >= 0) recompute = true;
             existingRes.Reset(staleArea ? null : player.Area);
         }
 
@@ -424,42 +439,20 @@ public static partial class Game
                 res.CoruscatingInstances.Clear();
                 res.VaalSoulCarry = 0;
                 res.VaalSoulThrough = double.NegativeInfinity;
-                res.DegradingElapsed = -1;
+                res.DegradingSpeed = -1;
             }
             return;
         }
 
-        if (player.UtilityFlaskEffects.Any)
+        int speed = player.UtilityFlaskEffects.Any ? DegradingFlaskSpeed(player, now) : -1;
+        if (speed >= 0 || FlaskUniqueResources.TryGetValue(player, out _))
         {
-            int maxElapsed = -1;
-            foreach (var effect in player.UtilityFlaskEffects.All())
+            var res = UniqueFlaskResourcesFor(player);
+            if (res.DegradingSpeed != speed)
             {
-                if (effect.Ends <= now || effect.LocalStats is not { } local) continue;
-                if (local.GetValueOrDefault(Stat.LocalAttackCastMovementSpeedPlusPctPerSecondDuringFlaskEffect) != 0)
-                {
-                    int elapsed = Math.Max(0, (int)Math.Floor(Math.Min(now, Math.BitDecrement(effect.Ends)) - effect.Started));
-                    if (elapsed > maxElapsed) maxElapsed = elapsed;
-                }
-            }
-            if (maxElapsed >= 0)
-            {
-                var res = UniqueFlaskResourcesFor(player);
-                if (res.DegradingElapsed != maxElapsed)
-                {
-                    res.DegradingElapsed = maxElapsed;
-                    recompute = true;
-                }
-            }
-            else if (FlaskUniqueResources.TryGetValue(player, out var res) && res.DegradingElapsed >= 0)
-            {
-                res.DegradingElapsed = -1;
+                res.DegradingSpeed = speed;
                 recompute = true;
             }
-        }
-        else if (FlaskUniqueResources.TryGetValue(player, out var res) && res.DegradingElapsed >= 0)
-        {
-            res.DegradingElapsed = -1;
-            recompute = true;
         }
     }
 
@@ -510,14 +503,14 @@ public static partial class Game
         {
             foreach (var effect in player.UtilityFlaskEffects.All())
             {
-                if (effect.Ends <= now || effect.LocalStats is not { } local) continue;
+                if (effect.Started > now || effect.Ends <= now || effect.LocalStats is not { } local) continue;
                 int raw = local.GetValueOrDefault(Stat.LocalFlaskLifeGainOnSkillUsePctManaCost);
                 if (raw > 0) bestPct = Math.Max(bestPct, UtilityFlasks.Scale(raw, effect.EffectPower));
             }
         }
         if (bestPct <= 0) return;
         var res = UniqueFlaskResourcesFor(player);
-        res.ZerphiInstances.Add((now + 4.0, manaSpent * (double)bestPct / 100.0 / 4.0));
+        res.ZerphiInstances.Add((now, now + 4.0, manaSpent * (double)bestPct / 100.0 / 4.0));
     }
 
     internal static (double Life, double EnergyShield) AdvanceUniqueFlaskOverTimeRecovery(Player player, double from, double to,
@@ -538,9 +531,10 @@ public static partial class Game
             for (int i = res.ZerphiInstances.Count - 1; i >= 0; i--)
             {
                 var inst = res.ZerphiInstances[i];
-                double dt = Math.Min(to, inst.Until) - from;
+                double dt = Math.Min(to, inst.Until) - Math.Max(from, inst.Through);
                 if (dt > 0 && mult > 0) life += inst.RatePerSecond * dt * mult;
                 if (inst.Until <= to) res.ZerphiInstances.RemoveAt(i);
+                else if (to > inst.Through) res.ZerphiInstances[i] = (to, inst.Until, inst.RatePerSecond);
             }
         }
         if (res.CoruscatingInstances.Count > 0)
@@ -549,9 +543,10 @@ public static partial class Game
             for (int i = res.CoruscatingInstances.Count - 1; i >= 0; i--)
             {
                 var inst = res.CoruscatingInstances[i];
-                double dt = Math.Min(to, inst.Until) - from;
+                double dt = Math.Min(to, inst.Until) - Math.Max(from, inst.Through);
                 if (dt > 0 && mult > 0) es += inst.RatePerSecond * dt * mult;
                 if (inst.Until <= to) res.CoruscatingInstances.RemoveAt(i);
+                else if (to > inst.Through) res.CoruscatingInstances[i] = (to, inst.Until, inst.RatePerSecond);
             }
         }
         return (life, es);
@@ -570,7 +565,7 @@ public static partial class Game
         int despair = 0, vulnerability = 0;
         foreach (var effect in player.UtilityFlaskEffects.All())
         {
-            if (effect.Ends <= now || effect.LocalStats is not { } local) continue;
+            if (effect.Started > now || effect.Ends <= now || effect.LocalStats is not { } local) continue;
             despair = Math.Max(despair, local.GetValueOrDefault(Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXDespairDuringFlaskEffect));
             vulnerability = Math.Max(vulnerability, local.GetValueOrDefault(Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXVulnerabilityDuringFlaskEffect));
         }
