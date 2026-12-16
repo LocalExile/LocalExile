@@ -76,7 +76,7 @@ public static partial class Game
         double preventedPhysical = shifted[DamageType.Physical].Min - taken[DamageType.Physical].Min;
         PreventedDamageOf(player).Add(now, preventedPhysical);
         RecordDivineShieldPreventedLocked(player, now, preventedPhysical, stats);
-        ConsumeGhostShroudOnHitLocked(player, now, stats);
+        if (!reflected) ConsumeGhostShroudOnHitLocked(player, now, stats);
         long lifeBefore = player.PlayerLife;
         int toLife = DamagePlayerHitTyped(player, (int)taken[DamageType.Physical].Min,
             ActorScale.Saturate((long)(taken.MaxTotal - taken[DamageType.Physical].Min - taken[DamageType.Chaos].Min)),
