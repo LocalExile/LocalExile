@@ -19,14 +19,32 @@ internal static class OriginatorPetals
 {
     const string SavedKey = "atlas.rosePetals";
     const int PetalsPerPercent = 5;
+    const int DefaultLimit = 10_000;
 
-    sealed class Held { public int Count, Saved; }
+    sealed class Held
+    {
+        public int Count;
+        public int Saved;
+        public volatile bool Left;
+    }
+
     static readonly ConditionalWeakTable<Player, Held> Holders = new();
 
     static ushort BuffRow => BuffRows.Find("zana_rose_petal_buff");
-    internal static int Limit => BuffRows.Of(BuffRow)?.Limit is > 0 and var limit ? limit : ushort.MaxValue;
+    internal static int Limit => BuffRows.Of(BuffRow)?.Limit is > 0 and var limit
+        ? Math.Min(limit, short.MaxValue) : DefaultLimit;
 
-    internal static int Of(Player player) => Holders.TryGetValue(player, out var held) ? Volatile.Read(ref held.Count) : 0;
+    static Held HeldFor(Player player) => Holders.GetValue(player, LoadHeld);
+
+    static Held LoadHeld(Player player)
+    {
+        if (!int.TryParse(WorldOf(PlayerOf(player)).CharacterData.Get(SavedKey),
+                NumberStyles.None, CultureInfo.InvariantCulture, out int saved) || saved <= 0)
+            return new();
+        return new() { Saved = saved, Count = Math.Min(Limit, saved) };
+    }
+
+    internal static int Of(Player player) => Volatile.Read(ref HeldFor(player).Count);
 
     /// <summary>The factor the player's petals put on a chance of Memory Strands.</summary>
     internal static double MoreChance(Player player) => 1 + Of(player) / (100.0 * PetalsPerPercent);
@@ -40,19 +58,22 @@ internal static class OriginatorPetals
     internal static void OnKill(KillContext kill)
     {
         var player = kill.Player;
-        if (!kill.Monster.Hostile || global::Game.MonsterGivesNoRewards(kill.Monster) || player.PlayerLife == 0
+        if (!kill.Monster.Hostile || global::Game.MonsterGivesNoRewards(kill.Monster)
+            || player.PlayerLife == 0 || player.Closed || player.LeavingArea
             || global::Game.MapModsOf(player) is not { } mods) return;
         double expected = Expected(mods, kill.Monster.Rarity);
         if (expected <= 0) return;
-        int gained = (int)expected;
-        if (global::Game.AreaRng(player).NextDouble() < expected - gained) gained++;
+        int limit = Limit;
+        int gained = expected >= limit ? limit : (int)expected;
+        if (gained < limit && global::Game.AreaRng(player).NextDouble() < expected - gained) gained++;
         if (gained <= 0) return;
-        var held = Holders.GetValue(player, _ => new());
+        var held = HeldFor(player);
+        if (held.Left) return;
         int before, after;
         do
         {
             before = Volatile.Read(ref held.Count);
-            after = Math.Min(Limit, before + gained);
+            after = (int)Math.Min(limit, (long)before + gained);
         }
         while (Interlocked.CompareExchange(ref held.Count, after, before) != before);
         if (after != before) Show(player, held);
@@ -60,19 +81,17 @@ internal static class OriginatorPetals
 
     static void Show(Player player, Held held)
     {
+        ushort row = BuffRow;
+        if (row == 0) return;
         int count = Volatile.Read(ref held.Count);
-        if (count > 0) player.Area.Buffs.Set(player.Id, new(BuffRow, player.Id, Stacks: (ushort)count));
-        else player.Area.Buffs.Clear(player.Id, BuffRow, player.Id);
+        if (count > 0) player.Area.Buffs.Set(player.Id, new(row, player.Id, Stacks: (ushort)count));
+        else player.Area.Buffs.Clear(player.Id, row, player.Id);
     }
 
     internal static Task OnEntered(Player player)
     {
-        if (!int.TryParse(WorldOf(PlayerOf(player)).CharacterData.Get(SavedKey), NumberStyles.None, CultureInfo.InvariantCulture, out int saved)
-            || saved <= 0) return Task.CompletedTask;
-        var held = Holders.GetValue(player, _ => new());
-        held.Saved = saved;
-        Volatile.Write(ref held.Count, Math.Min(Limit, saved));
-        Show(player, held);
+        var held = HeldFor(player);
+        if (Volatile.Read(ref held.Count) > 0) Show(player, held);
         return Task.CompletedTask;
     }
 
@@ -80,13 +99,17 @@ internal static class OriginatorPetals
     // cannot undo what the next area has saved.
     internal static Task OnLeaving(Player player, string why)
     {
-        if (Holders.TryGetValue(player, out var held)) Save(player, held);
+        if (Holders.TryGetValue(player, out var held))
+        {
+            held.Left = true;
+            Save(player, held);
+        }
         return Task.CompletedTask;
     }
 
     internal static Task OnDeath(PlayerDiedContext death)
     {
-        if (!Holders.TryGetValue(death.Player, out var held)) return Task.CompletedTask;
+        var held = HeldFor(death.Player);
         Volatile.Write(ref held.Count, 0);
         Show(death.Player, held);
         Save(death.Player, held);
@@ -95,11 +118,14 @@ internal static class OriginatorPetals
 
     static void Save(Player player, Held held)
     {
-        int count = Volatile.Read(ref held.Count);
-        if (held.Saved == count) return;
-        var data = WorldOf(PlayerOf(player)).CharacterData;
-        if (count > 0) data.Change(SavedKey, _ => count.ToString(CultureInfo.InvariantCulture));
-        else data.Remove(SavedKey);
-        held.Saved = count;
+        lock (held)
+        {
+            int count = Volatile.Read(ref held.Count);
+            if (held.Saved == count) return;
+            var data = WorldOf(PlayerOf(player)).CharacterData;
+            if (count > 0) data.Change(SavedKey, _ => count.ToString(CultureInfo.InvariantCulture));
+            else data.Remove(SavedKey);
+            held.Saved = count;
+        }
     }
 }

@@ -176,7 +176,7 @@ public static partial class AtlasAnomalies
     }
 
     static Task<bool> UseItemOnVentorsBox(Player player, byte[] message) =>
-        message.Length != InstanceItems.UseItemOnObjectLength
+        message.Length < InstanceItems.UseItemOnObjectLength
             ? Task.FromResult(false)
             : UseCurrencyOnVentorsBox(player, new(InstanceItems.ReadUseItemOnObject(message)));
 
@@ -193,11 +193,13 @@ public static partial class AtlasAnomalies
         var state = VentorEncounter(player, instance);
         if (state.InteractiveObjectId == 0 || state.InteractiveObjectId != use.TargetId) return false;
         if (player.Closed || player.LeavingArea) return true;
-        if (state.Cleared || player.PlayerLife == 0)
+        if (state.Cleared || instance.HasState(BoxSpent) || player.PlayerLife == 0)
             return await use.Refuse(player, "You cannot use this strongbox right now.");
         if (await LiveAnomalyOwner(player, state) is not { } owner) return true;
+        if (player.Closed || player.LeavingArea) return true;
         // Neither the box of an earlier discovery nor one whose last open is paid gives another reward, so they take no orb.
-        var box = LoadBox(PersonalStashOf(owner));
+        var ownerStash = PersonalStashOf(owner);
+        var box = LoadBox(ownerStash);
         if (!CurrentBox(player, box) || box.Opens >= BoxMaxOpens)
             return await use.Refuse(player, "You cannot use this strongbox right now.");
         if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.ObjX, state.ObjY), 20))
@@ -206,15 +208,45 @@ public static partial class AtlasAnomalies
             return await use.Refuse(player, "The item is unavailable. Carry the currency in your inventory.");
         if (ItemsFor(player).ByHash(stack.Used.Item.TypeHash)?.Id != CurrencyEffects.VaalOrb)
             return await use.Refuse(player, "This currency does nothing to the strongbox.");
-        // Claimed before the payment, so two party members cannot both spend an orb on it.
-        if (!instance.SetState(BoxCorrupted)) return await use.Refuse(player, "Target is corrupted.");
-        if (use.Pay(player, stack, $"Vaal Orb used on Ventor's Strongbox 0x{use.TargetId:x}") is not { } notify)
+        // Validate box liveness, spend the orb, and mark BoxCorrupted together with CommitBoxOpen under Saves.Atomically
+        // so concurrent opens/lockpicks or duplicate party clicks cannot waste a Vaal Orb or drop uncorrupted rewards.
+        Func<Task>? notify = null;
+        string? refusal = null;
+        Saves.Atomically(() =>
         {
-            instance.ClearState(BoxCorrupted);
-            return await use.Refuse(player, "The item is no longer available.");
-        }
+            if (player.Closed || player.LeavingArea) return;
+            if (state.Cleared || instance.HasState(BoxSpent) || player.PlayerLife == 0
+                || !Instances.TryGetValue(instance, out var current) || current != state
+                || RunOwner(player) != owner || !ownerStash.LeagueQuestFlags.Contains(state.AnomalyLqf))
+            {
+                refusal = "You cannot use this strongbox right now.";
+                return;
+            }
+            var liveBox = LoadBox(ownerStash);
+            if (!CurrentBox(player, liveBox) || liveBox.Opens >= BoxMaxOpens)
+            {
+                refusal = "You cannot use this strongbox right now.";
+                return;
+            }
+            if (instance.HasState(BoxCorrupted))
+            {
+                refusal = "Target is corrupted.";
+                return;
+            }
+            if (use.Pay(player, stack, $"Vaal Orb used on Ventor's Strongbox 0x{use.TargetId:x}") is not { } paid)
+            {
+                refusal = "The item is no longer available.";
+                return;
+            }
+            instance.SetState(BoxCorrupted);
+            notify = paid;
+        });
+        if (notify is null)
+            return refusal is null || await use.Refuse(player, refusal);
         await notify();
-        await UpdateVentorAppearance(player, state, LoadBox(PersonalStashOf(owner)));
+        var shown = LoadBox(ownerStash);
+        if (!state.Cleared && !instance.HasState(BoxSpent) && CurrentBox(player, shown) && shown.Opens < BoxMaxOpens)
+            await UpdateVentorAppearance(player, state, shown);
         return true;
     }
 
@@ -230,7 +262,7 @@ public static partial class AtlasAnomalies
         if (box.Opens >= BoxMaxOpens)
         {
             // Recover a fifth payment saved by an older server before the box was closed.
-            if (CommitBoxOpen(player, owner, state, box, payment: null, next: null))
+            if (CommitBoxOpen(player, owner, state, box, payment: null, next: null, out _))
                 await FinishVentorsBox(player, state, dropping: false);
             return;
         }
@@ -256,8 +288,7 @@ public static partial class AtlasAnomalies
         }
         int opens = box.Opens + 1;
         var next = opens < BoxMaxOpens ? box with { Opens = opens, NextCost = NextBoxCost(cost, rng) } : null;
-        if (!CommitBoxOpen(player, owner, state, box, stash, next)) return;
-        bool corrupted = player.Instance.HasState(BoxCorrupted);
+        if (!CommitBoxOpen(player, owner, state, box, stash, next, out bool corrupted)) return;
         if (next is null) await FinishVentorsBox(player, state, dropping: true);
         else await UpdateVentorAppearance(player, state, next);
         await Send(player, InstanceEntities.Gold(stash.Gold), "0x026e Ventor's Strongbox gold balance");
@@ -292,8 +323,7 @@ public static partial class AtlasAnomalies
         bool success = Random.Shared.Next(2) == 0;
         var reward = success ? RollBoxReward(player, Random.Shared) : null;
         if (success && reward is null) return true;
-        if (!CommitBoxOpen(player, owner, state, box, payment: null, next: null)) return true;
-        bool corrupted = player.Instance.HasState(BoxCorrupted);
+        if (!CommitBoxOpen(player, owner, state, box, payment: null, next: null, out bool corrupted)) return true;
         await FinishVentorsBox(player, state, success);
         if (reward is not null) await DropBoxReward(player, state, reward, corrupted);
         await PlayerOf(player).Tell(success ? "You pick the lock. The box is spent." : "The lock breaks. The box is spent.");
@@ -303,21 +333,29 @@ public static partial class AtlasAnomalies
     // Lockpick snapshots progress before walking. A competing payment invalidates that attempt.
     // Both terminal actions clear the flag and progress together, including any final Gold charge.
     static bool CommitBoxOpen(Player player, Player owner, EncounterState state, BoxProgress expected,
-        AccountStash? payment, BoxProgress? next)
+        AccountStash? payment, BoxProgress? next, out bool corrupted)
     {
         var stash = PersonalStashOf(owner);
+        bool wasCorrupted = false;
         bool committed = Saves.Atomically(() =>
         {
-            if (state.Cleared || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            if (state.Cleared || player.Instance.HasState(BoxSpent) || player.Closed || player.LeavingArea || player.PlayerLife == 0
                 || !Instances.TryGetValue(player.Instance, out var current) || current != state
                 || RunOwner(player) != owner || !stash.LeagueQuestFlags.Contains(state.AnomalyLqf)
                 || LoadBox(stash) != expected) return false;
             if (payment is not null && payment.TrySpendGold(expected.Cost) is null) return false;
+            wasCorrupted = player.Instance.HasState(BoxCorrupted);
             stash.ChangeModuleData(BoxKey, _ => next is null ? "" : JsonSerializer.Serialize(next));
-            if (next is null) stash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
+            if (next is null)
+            {
+                stash.ChangeLeagueQuestFlags([state.AnomalyLqf], false);
+                state.Cleared = true;
+                player.Instance.SetState(BoxSpent);
+            }
             return true;
         });
         if (committed) state.ConfirmedCosts.Clear();
+        corrupted = wasCorrupted;
         return committed;
     }
 
