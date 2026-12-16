@@ -1594,6 +1594,9 @@ public static partial class Game
         GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false)
     {
         if (a.Projectile is not { } p) return;
+        bool nativeNova = nova;
+        nova |= !p.Lobbed && (GolemStat(a.Stats, Stat.ProjectilesNova) != 0
+            || GolemStat(g.Own, Stat.ProjectilesNova) != 0);
         var session = ProjectilesFor(player); var from = ProjectileSession.Vector(g.Monster.Walk.Position(now));
         var to = nova ? from + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
         double distance = Math.Max(1, (to - from).Length);
@@ -1611,8 +1614,8 @@ public static partial class Game
             Radius = p.CollisionRadius,
             Range = maxRange,
             Lobbed = p.Lobbed,
-            Count = nova ? 14 : Math.Max(1, p.Count),
-            SpreadRadians = nova ? Math.PI * 2 : p.SpreadRadians,
+            Count = nativeNova ? 14 : Math.Max(1, p.Count),
+            SpreadRadians = nova ? Math.Tau : p.SpreadRadians,
             DirectDamage = !p.Lobbed,
             Pierce = a.Effect == 2378 || GolemStat(a.Stats, Stat.AlwaysPierce) != 0 ? -1 : 0,
             ContactArea = a.Effect == ElementalHitCloneShot ? ElementalHitBurst(a.Radius) : null,
