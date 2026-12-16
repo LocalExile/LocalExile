@@ -86,6 +86,34 @@ public static partial class Game
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;
+        bool melee = !attack.Spell && !attack.Ranged && !attack.Secondary;
+        int increasedCrit = 0, extraMultiplier = 0;
+        double moreCrit = 1;
+        bool forceCritical = false;
+        if (hitEffects is not null && !cannotCrit && !target.Effects.CannotBeCrit)
+        {
+            var stats = effects.Stats;
+            forceCritical = AlwaysCritShockedTarget(target, stats, null, now);
+            // MonsterModHitAgainstTarget applies the ordinary full-life increase once.
+            if (TargetStateModifiers.HasAnyCriticalModifier(stats, null, attack.Spell, melee, includeFullLifeIncrease: false)
+                || effects[Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies] != 0
+                || effects[Stat.CriticalStrikeMultiplierPlusVsBurningEnemies] != 0
+                || effects[Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife] != 0
+                || effects[Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife] != 0
+                || MaimCriticalChanceMore(target, now) != 0)
+            {
+                var state = TargetStateSnapshot.From(target, now, sourceId,
+                    burning: effects[Stat.CriticalStrikeMultiplierPlusVsBurningEnemies] != 0 && BurningTarget(player, target, now),
+                    onConsecratedGround: EnemyOnConsecratedGround(player, targetId)) with { League = LeagueFor(player) };
+                var bonus = TargetStateModifiers.Evaluate(in state,
+                    new TargetStateContext(Spell: attack.Spell, Secondary: attack.Secondary, Melee: melee),
+                    stats, includeFullLifeCritIncrease: false);
+                crit = ActorScale.Saturate(Math.Max(0, crit + bonus.BaseCritPermyriad));
+                increasedCrit = ActorScale.Saturate(bonus.CritChanceIncreased);
+                extraMultiplier = bonus.CritMultiplierPlus;
+                moreCrit = bonus.CritChanceMoreFactor;
+            }
+        }
         var baseHit = FriendlyHitAgainst(source, attack, target, now);
         int lightningExtraRolls = effects[Stat.ExtraDamageRollsWithLightningDamage];
         var rolledBase = lightningExtraRolls != 0
@@ -97,15 +125,15 @@ public static partial class Game
                 || effects[Stat.VirtualCriticalStrikesDealNoExtraDamage] != 0
                 || target.Effects.NoExtraCriticalDamage
                 ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
-            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, additionalCritical: 0, extraCriticalMultiplier: null,
-            baseCritPermyriad: crit, increasedCriticalAgainstTarget: 0, damageSuppressed: MonsterDamageSuppressed(source, now),
-            hitEffects: effects);
+            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, additionalCritical: 0,
+            extraCriticalMultiplier: extraMultiplier == 0 ? null : () => extraMultiplier,
+            baseCritPermyriad: crit, increasedCriticalAgainstTarget: increasedCrit, damageSuppressed: MonsterDamageSuppressed(source, now),
+            forceCritical: forceCritical, hitEffects: effects, criticalMore: moreCrit);
         rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(effects));
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
         hitCode = HitCode(mitigated);
         int damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
-        bool melee = !attack.Spell && !attack.Ranged && !attack.Secondary;
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);

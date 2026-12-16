@@ -179,7 +179,7 @@ public static partial class Game
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
         Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed, bool forceCritical = false,
-        MonsterModEffects? hitEffects = null)
+        MonsterModEffects? hitEffects = null, double criticalMore = 1)
     {
         var e = hitEffects ?? m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
@@ -188,6 +188,8 @@ public static partial class Game
             ? e[Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct] : 0;
         int baseCrit = e.CriticalChanceWith(basePermyriad,
             ActorScale.Saturate((long)increasedCriticalAgainstTarget + fullLifeCrit));
+        if (criticalMore != 1 && e[Stat.AlwaysCrit] <= 0)
+            baseCrit = (int)Math.Clamp(Math.Round(baseCrit * criticalMore), 0, 10_000);
         int chance = ActorScale.Saturate((long)baseCrit + additionalCritical);
         if (m.CoveredInFrostUntil > now)
             chance = ActorScale.Saturate(chance * (100L + CoveredInFrostCriticalPct) / 100);
