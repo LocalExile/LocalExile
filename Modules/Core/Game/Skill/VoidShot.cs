@@ -256,6 +256,10 @@ public static partial class Game
                     out bool critical, out var resisted, out int multiplier, out var takenRules, leech, canCull: true,
                     confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale, criticalImpale: criticalImpale) is not { } accepted)
                     continue;
+                if (damage > 0 && !accepted.StageStarts)
+                    AilmentsOnHitLocked(player, id, monster, resisted, spell: false, critical, multiplier, playerStats,
+                        gem.Stats, now, rng, sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind,
+                        hitOrigin: centre);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
