@@ -70,6 +70,8 @@ public abstract record ChargeEvent : CombatEvent
         public bool WasNotChilledBefore { get; init; }
     }
 
+    internal sealed record TotemCritical : ChargeEvent;
+
     /// <summary>The player's hit stunned a monster (<see cref="HitReaction"/>): <paramref name="Melee"/> a melee hit,
     /// <paramref name="Skill"/> the stunning skill's own stats (its supports' included).</summary>
     public sealed record Stun(bool Melee = false, Func<uint, int>? Skill = null) : ChargeEvent

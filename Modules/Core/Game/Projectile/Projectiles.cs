@@ -1818,6 +1818,8 @@ public static partial class Game
             if (ownHit)
                 ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
                     primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
+            else if (shot.FromTotem && critical && !immune && target.Hostile)
+                ChargesOf(Player).Enqueue(new ChargeEvent.TotemCritical());
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");
