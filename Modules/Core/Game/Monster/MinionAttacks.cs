@@ -203,6 +203,33 @@ public static partial class Game
             ? rolled : DamagePacket.Of(DamageType.Cold, cold);
     }
 
+    // Melee splash shares a supported ability. Piercing and split shots share a launch snapshot.
+    static readonly RuleTable<object, SkillCriticalRoll> BeastChargeUses = new();
+
+    static void BeastChargesOnContact(Player player, BeastCompanions.ActiveBeast beast, SpawnedMonster target,
+        MonsterModEffects effects, GolemState.Ability ability, object action, bool melee, bool critical,
+        Random random, double now)
+    {
+        bool primary = !BeastChargeUses.TryGetValue(action, out var use);
+        if (primary) BeastChargeUses.Add(action, use = new(0));
+        var hit = CompanionCharges.ChargeHit(beast.Id, beast.Monster, target, ability.Stats,
+            ability.Attack.Spell, melee, critical, primary, use, now);
+        Apply(hit);
+        if (target.Life == 0) Apply(CompanionCharges.ChargeKill(target, ability.Stats, now));
+
+        void Apply(ChargeEvent trigger)
+        {
+            foreach (var gain in ChargeGains.Roll(player, trigger, key => effects[key], default, random))
+            {
+                if (gain.Count < 0)
+                    LoseBeastChargesLocked(player, beast, gain.Type,
+                        gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count, now);
+                else
+                    GrantBeastChargeLocked(player, beast, gain.Type, gain.ToMaximum ? int.MaxValue : gain.Count, now);
+            }
+        }
+    }
+
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
         MonsterAttack? attack = null, int? accuracy = null, GolemState.Ability? beastAttack = null,
@@ -469,10 +496,10 @@ public static partial class Game
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {
-            if (critical && !t.Invulnerable && player.Beasts.Active is { } powerBeast
-                && powerBeast.Id == id && ReferenceEquals(powerBeast.Monster, m)
-                && RandomRolls.Chance(GolemStat(beast.Own, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
-                GrantBeastChargeLocked(player, powerBeast, ChargeType.Power, 1, now);
+            if (!t.Invulnerable && player.Beasts.Active is { } sourceBeast
+                && sourceBeast.Id == id && ReferenceEquals(sourceBeast.Monster, m))
+                BeastChargesOnContact(player, sourceBeast, t, effects, supported,
+                    projectileContact ? a : beastAttack ?? supported, melee, critical, random, now);
             if (melee && player.Beasts.Active is { } active && active.Id == id && ReferenceEquals(active.Monster, m))
             {
                 // The support is linked to the summon, not the monster's native attack.

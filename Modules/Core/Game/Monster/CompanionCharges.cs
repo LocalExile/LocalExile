@@ -27,8 +27,23 @@ public static partial class Game
                 }
             }
 
+            var hit = ChargeHit(id, body, target, skill, spell, melee, critical, primary, use, now);
+            Apply(player, id, body, effects, weapon, hit, random, now);
+        }
+
+        public void Killed(Player player, uint id, SpawnedMonster body, SpawnedMonster target, MonsterModEffects effects,
+            IReadOnlyDictionary<uint, int>? skill, WeaponProfile weapon, Random random, double now)
+        {
+            var kill = ChargeKill(target, skill, now);
+            Apply(player, id, body, effects, weapon, kill, random, now);
+        }
+
+        internal static ChargeEvent.Hit ChargeHit(uint id, SpawnedMonster body, SpawnedMonster target,
+            IReadOnlyDictionary<uint, int>? skill, bool spell, bool melee, bool critical, bool primary,
+            SkillCriticalRoll? use, double now)
+        {
             bool marked = target.MarkCastersAtDeath?.Contains(id) ?? (target.HasCurses && target.Curses.HasMark(id, now));
-            var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: target.Life == 0,
+            return new(critical, spell, melee, target.Rarity, Killed: target.Life == 0,
                 Skill: skill is null ? null : skill.GetValueOrDefault, Primary: primary,
                 Frozen: target.FrozenAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
                 Bleeding: target.Bleeds.BurningAt(now), Marked: marked,
@@ -44,13 +59,11 @@ public static partial class Game
                 WitherStacks = target.Life == 0 ? target.WitherStacksAtDeath : ReadWithered(target, now).Count,
                 Taunted = target.TauntedAtDeath || target.TauntedUntil > now,
             };
-            Apply(player, id, body, effects, weapon, hit, random, now);
         }
 
-        public void Killed(Player player, uint id, SpawnedMonster body, SpawnedMonster target, MonsterModEffects effects,
-            IReadOnlyDictionary<uint, int>? skill, WeaponProfile weapon, Random random, double now)
+        internal static ChargeEvent.Kill ChargeKill(SpawnedMonster target, IReadOnlyDictionary<uint, int>? skill, double now)
         {
-            var kill = new ChargeEvent.Kill(target.Rarity, target.FrozenAtDeath ?? target.Ailments.FrozenAtDeath(now),
+            return new(target.Rarity, target.FrozenAtDeath ?? target.Ailments.FrozenAtDeath(now),
                 target.Poisons.StacksAtDeath(now), skill is null ? null : skill.GetValueOrDefault)
             {
                 Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
@@ -60,7 +73,6 @@ public static partial class Game
                 WitherStacks = target.WitherStacksAtDeath,
                 Taunted = target.TauntedAtDeath || target.TauntedUntil > now,
             };
-            Apply(player, id, body, effects, weapon, kill, random, now);
         }
 
         internal static void WhenHit(Player player, ActiveCompanion companion, MonsterModEffects effects,
