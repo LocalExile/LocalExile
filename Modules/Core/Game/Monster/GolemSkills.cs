@@ -960,7 +960,7 @@ public static partial class Game
                     + Own(Stat.HolyRelicCooldownRecoveryPlusPct);
             double cd = catalog.CooldownMs(effect, skillLevel) / 1000.0 / Math.Max(.01, 1 + cooldownRecovery / 100.0);
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
-                Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit)
+                Math.Clamp(effect == NavalGeyserCast ? 2.85633 / 4.67 : contactFraction ?? .5, .05, 1), projectile, crit)
             { RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null };
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
@@ -1139,6 +1139,7 @@ public static partial class Game
     {
         bool dominanceSunder = AscendedDominanceSunder(effect);
         double radius = raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        if (effect == NavalGeyserImpact) radius += 10;
         if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
             : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
         if (dominanceSunder)
