@@ -98,7 +98,7 @@ public static partial class Game
 
     // Saturation lands a pair at a time. From the second pair onward one arrow can choose an unused enemy
     // inside the current annulus; the other samples the ground. Later pairs expand the annulus by less.
-    static IEnumerable<(ProjectileVector At, int Step)> RainSaturationRings(ProjectileVector aim, int count,
+    public static IEnumerable<(ProjectileVector At, int Step)> RainSaturationRings(ProjectileVector aim, int count,
         double areaScale, IReadOnlyList<ProjectileVector> enemies, Func<ProjectileVector, bool> clear, Random random)
     {
         yield return (aim, 0);
@@ -482,13 +482,13 @@ public static partial class Game
         return more;
     }
 
-    static double ToxicPodDps(Func<uint, int> get, Func<uint, int> own, bool totem = false,
+    public static double ToxicPodDps(Func<uint, int> get, Func<uint, int> own, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false) =>
         ChaosGroundDps(get, own, Stat.ToxicRainDamagePlusPct, totem, trap, mine, recentMine);
 
     // A projectile attack's chaos damage over time in an area: Toxic Rain's pods and Caustic Arrow's ground.
     // skillIncrease: the skill's own increased damage stat, if it has one.
-    static double ChaosGroundDps(Func<uint, int> get, Func<uint, int> own, uint? skillIncrease, bool totem = false,
+    public static double ChaosGroundDps(Func<uint, int> get, Func<uint, int> own, uint? skillIncrease, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false)
     {
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;

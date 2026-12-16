@@ -3906,6 +3906,34 @@ public sealed partial class MercenaryModule
                 ProjectileTargets = landing?.Targets,
                 ProjectileSpeeds = landing?.Speeds,
             });
+        else if (effect == 9503 && skillStats is not null)
+        {
+            var area = SkillAreaStats(player, skillStats, effect, m.Effects.Stats);
+            double radiusScale = (100d + SkillArea.RadiusPercent(area.GetValueOrDefault, spell: false)) / 100;
+            int radius = (int)(10 * radiusScale);
+            int arrows = Math.Clamp(GatewayProjectileDefaults.Resolve("Metadata/Projectiles/DefaultArrow", Get, 1000, true, true).Count, 1, 256);
+            var enemies = player.Area.MonstersNear(aim, Math.Max(50, 4 * arrows * radiusScale))
+                .Where(entry => MinionMayTarget(entry.Value)).Select(entry => ProjectileSession.Vector(entry.Value.Walk.Position(now))).ToArray();
+            int fallSpeed = Get(Stat.AttackSpeedPlusPct) + (Get(Stat.ProjectileSpeedPlusPct)
+                + Get(Stat.BaseArrowSpeedPlusPct) + Get(Stat.BaseProjectileSpeedPlusPct)) / 2;
+            double fallTime = 100d / (100 + Math.Max(-99, fallSpeed));
+            bool Clear(ProjectileVector point)
+            {
+                var cell = ((int)point.X, (int)point.Y);
+                return player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) && MeleeArcSight(player, from, cell);
+            }
+            if (radius > 0 && Clear(toVec))
+                foreach (var (at, ring) in RainSaturationRings(toVec, arrows, radiusScale, enemies, Clear, AreaRng(player)))
+                {
+                    long land = session.Runtime.Now + ProjectileRuntime.Time(.5 * Math.Min(2.4, fallTime)
+                        + ring * .21 * Math.Clamp(fallTime, .5, 2));
+                    session.ScheduleContact(land, Current, () =>
+                    {
+                        session.RainImpact(use, at, new("Rain of Arrows of Saturation", radius));
+                        session.RainArt(at, Art.Animated("expanding_rain_of_arrows_explosion", 0), 1, radius);
+                    });
+                }
+        }
         else if (effect == 11062 && skillStats is not null)
         {
             var caster = m.Effects.Stats;
