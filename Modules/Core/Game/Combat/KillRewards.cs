@@ -19,6 +19,11 @@ public static partial class Game
             _ => null,
         };
         if (pact is null) return;
+        // shortcut: PoE Wiki samples Beyond drops; tune the Lycia chances when equivalent samples are available.
+        double gemChance = pact == "Lycia" ? 0.02 : 0.043;
+        if (rng.NextDouble() < gemChance
+            && ItemsFor(player).Find("Metadata/Items/Gems/SkillGemPactOf" + pact) is { Supported: true } type)
+            drops.Add(new(ItemCatalog.Create(type) with { ItemLevel = 1 }, type));
 
         if (rng.NextDouble() < 0.002
             && ModDrop(player, "Unholy Accomplice", level + ItemDrops.ItemLevelBonus(MonsterRarity.Unique)) is { } belt)
