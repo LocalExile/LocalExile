@@ -1914,7 +1914,7 @@ public sealed class ItemDrops
             // Rolled at the drop's item level (its level-dependent mods and implicits) with natural drop sockets, as
             // the unique pools roll theirs.
             if (uniques?.Find(row.ItemId) is not { } definition) return null;
-            if (isUber && ForbiddenJewels.Is(definition.Name))
+            if ((isUber || row.UberOnly) && ForbiddenJewels.Is(definition.Name))
                 definition = definition with { CreationVariant = "Uber" };
             if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } item
                 || catalog.ByHash(item.TypeHash) is not { } type) return null;

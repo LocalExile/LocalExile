@@ -2183,7 +2183,8 @@ public static partial class Game
             if (skills.RequiresShield(gem.Effect) && skills.AttackCritChance(gem.Effect, gem.Level) is int shieldCritical)
             {
                 basis = shieldCritical;
-                int per10 = Own(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield);
+                int per10 = Own(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield)
+                    + Player(Stat.OffHandCriticalStrikeChancePlusPer10EsOnShield);
                 if (per10 != 0 && ActiveShieldDefences(player) is { EnergyShield: > 0 } shield)
                     basis = ActorScale.Saturate((long)basis + (shield.EnergyShield / 10) * (long)per10);
             }
