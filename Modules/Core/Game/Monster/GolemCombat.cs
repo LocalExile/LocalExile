@@ -1584,7 +1584,9 @@ public static partial class Game
             && (effects[Stat.UniqueChinSolCloseRangeKnockback] != 0
                 || weaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
             && TargetAccuracy.InCloseRange(Dist(from, to))) attackKnockback += 100;
-        if (damage > 0 && (long)effects[KnockbackChanceStat] + GolemStat(a.Stats, KnockbackChanceStat) + attackKnockback > 0
+        if (damage > 0
+            && ((long)effects[KnockbackChanceStat] + GolemStat(a.Stats, KnockbackChanceStat) + attackKnockback > 0
+                || (long)effects[Stat.GlobalKnockback] + GolemStat(a.Stats, Stat.GlobalKnockback) != 0)
             && KnockbackOnHitLocked(player, target, effects.Stats, a.Stats, now, random,
                 origin: from, attackerSize: LivingCollision.Size(g.Monster), extraChance: attackKnockback))
         {
