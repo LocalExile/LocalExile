@@ -1335,13 +1335,14 @@ public static partial class Game
             player.Area.Buffs.Clear(player.Id, PhantasmalMightBuff, fighter.Id);
         if (fighter.Definition.Kind == MistyReflectionEffect)
             player.Area.Buffs.Clear(fighter.Id, MirageWarriorDisplayBuffRow);
+        if (fighter.Definition.Kind is "Spectre" or "AnimatedGuardian")
+            ClearMinionSoulEaterLocked(player, fighter);
         if (fighter.Definition.Kind == "Spectre")
         {
             RemoveFallenSpectreVisualLocked(player, fighter.Id);
             ClearTurtleBoonLocked(player, fighter);
             ClearSpectreSpecialAuras(player, fighter);
             ClearSpectreTimedPayloadsLocked(player, fighter);
-            ClearMinionSoulEaterLocked(player, fighter);
             foreach (var child in player.Summons.Fighters.Values.Where(child => child.Monster.SummonerId == fighter.Id).ToArray())
                 RemoveSummonLocked(player, child, now, reconcileBlessing: false, dies);
         }

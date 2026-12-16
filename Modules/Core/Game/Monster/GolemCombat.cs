@@ -1293,7 +1293,11 @@ public static partial class Game
                 currentPlayer.GetValueOrDefault(Stat.MinionsChanceToGainUnholyMightOnSpellHit4SecondsPct), now);
         var curseStats = attackHit && damage > 0 && target.HasCurses ? target.Curses.StatsAt(now) : null;
         if (attackHit && damage > 0)
+        {
             MinionGainsLifeOnHitLocked(player, g, a, curseStats?.GetValueOrDefault(Stat.LifeGrantedWhenHitByAttacks) ?? 0);
+            if (hit.Life == 0 && g.Definition.Kind == "AnimatedGuardian")
+                GuardianWeaponSoulEaterOnKillLocked(player, g, target, now);
+        }
         if (damage > 0)
         {
             int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
