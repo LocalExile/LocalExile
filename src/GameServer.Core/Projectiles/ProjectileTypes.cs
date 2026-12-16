@@ -386,6 +386,9 @@ public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey
     /// <summary>The current recipient grants a pierce without using a point of the projectile's own pierce budget.</summary>
     public Func<ProjectileActorKey, bool>? TargetPierce { get; init; }
     public bool IgnoreForceWall { get; init; }
+    /// <summary>The distance in cells a projectile must have travelled in all, parents included, before it can contact an
+    /// enemy. Terrain, interactions and area hits are not affected.</summary>
+    public double EnemyContactsFrom { get; init; }
     public object? Payload { get; init; }
     /// <summary>Optional initial-projectile snapshots; continuation children inherit their parent's selected payload.</summary>
     public IReadOnlyList<object?>? ProjectilePayloads { get; init; }
