@@ -300,9 +300,9 @@ public static partial class Game
         if (!state.Spell)
         {
             long exertedAcc = !state.Attack ? 0 : ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats);
-            accuracy = overlay.RetainedAttack is not null
-                ? overlay.RetainedAttack.Accuracy
-                : SupportedAccuracy(player, skillId, state.Hand, exertedAcc);
+            accuracy = overlay.RetainedAttack is { } retained && (!state.Bladestorm || state.MirageProxy)
+                ? retained.Accuracy
+                : SupportedAccuracy(player, skillId, splitDualStrike ? AttackHand.Main : state.Hand, exertedAcc);
             if (state.Hand == AttackHand.Both && overlay.RetainedAttack is null)
                 offHandAccuracy = SupportedAccuracy(player, skillId, AttackHand.Off, exertedAcc);
         }
