@@ -748,11 +748,15 @@ public sealed class PlayerElementalAilments
         lock (effects)
         {
             Reconcile(get);
+            double Scale(Kind ailment, double value, int cap) =>
+                Math.Min(cap, Math.Floor(value * Math.Max(0, 1 + EffectOnSelfPct(ailment, get) / 100.0)));
             if (kind is Kind.Chill or Kind.Shock)
-                magnitude = Math.Min(kind == Kind.Chill ? 30 : ShockCap(get),
-                    Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
-            if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5)
-                AddLocked(kind, magnitude, seconds, now, get, random, source: source, canInflict: canInflict);
+            {
+                int cap = kind == Kind.Chill ? 30 : ShockCap(get);
+                magnitude = Scale(kind, magnitude, reflected ? Math.Max(cap, (int)magnitude) : cap);
+                if (magnitude < 5) return;
+            }
+            bool applied = AddLocked(kind, magnitude, seconds, now, get, random, source: source, canInflict: canInflict,
                 reflected: reflected, chillColdTaken: chillColdTaken, chillLessDealt: chillLessDealt, shockSpread: shockSpread);
             if (applied && kind == Kind.Shock && chillOnShock is { } chill)
         }
