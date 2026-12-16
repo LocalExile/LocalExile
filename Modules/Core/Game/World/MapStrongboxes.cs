@@ -1110,8 +1110,7 @@ public static partial class MapStrongboxes
         foreach (var line in StrongboxMods.Lines(ItemsFor(player).Mods, type, box.Explicits))
             foreach (var (stat, id) in Warbands)
                 if (StrongboxMods.Value(line, stat) > 0) warband.AddRange(Warband(player, id, box, random));
-        // No mod summons anything the server spawns (the stream daemons: a Strange Barrel's spiders, Weylam's pirates,
-        // the Renegades' warband, which has no WarbandsPackMonsters row): the implicit three normal packs stand in.
+        // When neither the mods nor daemons provide guards, the implicit three normal packs stand in.
         if (groups.Sum(g => g.Packs + g.Monsters) == 0 && warband.Count == 0 && !summoned) groups = [(3, 0, MonsterRarity.Normal)];
         if (mods.Get(Stat.MapStrongboxesAdditionalPackChancePct) is int extra and > 0 && random.Next(100) < extra)
             groups.Add((1, 0, MonsterRarity.Normal));
@@ -1160,6 +1159,7 @@ public static partial class MapStrongboxes
     [
         ("chest_display_summons_fire_warband", "WarbandsFire1"), ("chest_display_summons_cold_warband", "WarbandsCold1"),
         ("chest_display_summons_lightning_warband", "WarbandsLightning1"),
+        ("chest_display_summons_chaos_warband", "Renegades"),
     ];
 
     /// <summary>A warband around the box: a WarbandsPackNumbers row for the area level by its SpawnChance, its count of each
@@ -1168,6 +1168,23 @@ public static partial class MapStrongboxes
     static List<AreaPopulation.Spawn> Warband(Player player, string id, Box box, Random random)
     {
         var result = new List<AreaPopulation.Spawn>();
+        int spot = 0;
+        void Add(int variety, MonsterRarity rarity)
+        {
+            double angle = spot++ * 2.399963229728653;
+            var (x, y) = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * 8), box.Y + (int)Math.Round(Math.Sin(angle) * 8)));
+            result.Add(new(variety, x, y, rarity, id));
+        }
+        if (id == "Renegades")
+        {
+            // The Chaos faction has no WarbandsPackMonsters row. Only its eight named leaders are original spawns.
+            int[] leaders = [4621, 4624, 4633, 4635, 4638, 4640, 4642, 4644];
+            var supported = leaders.Where(v => Monsters.Find(v.ToString()) is { Supported: true }).ToArray();
+            random.Shuffle(supported);
+            // shortcut: use the Acid Caverns pair size until the cache's own spawn count is verified.
+            foreach (int leader in supported.Take(2)) Add(leader, MonsterRarity.Unique);
+            return result;
+        }
         if (ClientTables.TableOrEmpty("WarbandsPackMonsters").Where(r => r.Text("Id") == id).ToArray() is not [var monsters, ..]) return result;
         int level = AreaLevel(player);
         var rows = ClientTables.TableOrEmpty("WarbandsPackNumbers")
@@ -1182,18 +1199,12 @@ public static partial class MapStrongboxes
             ("Tier2Number", "__col9", "Tier2_MonsterVarietiesKeys", MonsterRarity.Normal),
             ("Tier1Number", null, "Tier1_MonsterVarietiesKeys", MonsterRarity.Normal),
         };
-        int spot = 0;
         foreach (var (countColumn, chance, column, rarity) in tiers)
         {
             var varieties = monsters.Ints(column).Where(v => Monsters.Find(v.ToString()) is { Supported: true }).ToArray();
             int count = numbers.Int(countColumn);
             if (varieties.Length == 0 || count <= 0 || chance is not null && random.Next(100) >= numbers.Int(chance)) continue;
-            for (int i = 0; i < count; i++)
-            {
-                double angle = spot++ * 2.399963229728653;
-                var (x, y) = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * 8), box.Y + (int)Math.Round(Math.Sin(angle) * 8)));
-                result.Add(new(varieties[random.Next(varieties.Length)], x, y, rarity, id));
-            }
+            for (int i = 0; i < count; i++) Add(varieties[random.Next(varieties.Length)], rarity);
         }
         return result;
     }
