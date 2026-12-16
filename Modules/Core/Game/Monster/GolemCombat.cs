@@ -1422,6 +1422,16 @@ public static partial class Game
         if (!a.Attack.Spell && !a.Attack.Secondary && projectileDistance is double distance
             && (effects[Stat.KeystonePointBlank] != 0 || GolemStat(a.Stats, Stat.KeystonePointBlank) != 0))
             factor *= WardBreakEffects.PointBlank(distance);
+        if (projectile && projectileDistance is double travel && !a.Attack.Spell && !a.Attack.Secondary
+            && g.Weapon is { Bow: true })
+        {
+            // The original bow uses arrow travel. Its Foulborn variant measures from the attacker at contact.
+            int close = effects[Stat.UniqueChinSolCloseRangeBowDamagePlusPctFinal];
+            int far = effects[Stat.UniqueFoulbornChinSolNotCloseRangeBowDamagePlusPctFinal];
+            if (close != 0 && TargetAccuracy.InCloseRange(travel)) factor *= DamageFactor(close);
+            if (far != 0 && !TargetAccuracy.InCloseRange(Dist(g.Monster.Walk.Position(now), target.Walk.Position(now))))
+                factor *= DamageFactor(far);
+        }
         if (supported.Stats.ContainsKey(Stat.SupportDamageWhileOnFullLifePlusPctFinal)
             || supported.Stats.ContainsKey(Stat.SupportDebilitateHitDamagePlusPctFinalPerPoisonStack)
             || supported.Stats.ContainsKey(Stat.SupportPowerChargeOnCritDamagePlusPctFinalPerPowerCharge)

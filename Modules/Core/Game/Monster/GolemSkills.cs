@@ -775,7 +775,11 @@ public static partial class Game
                     * Math.Max(.01, 1 + Own(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100d);
             if (!spell && projectileSkill)
                 speed *= Math.Max(.01, 1 + Own(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100d);
-            if (!spell) speed *= Math.Max(.01, 1 + catalog.AttackSpeedMultiplier(effect, skillLevel) / 100.0);
+            if (!spell)
+            {
+                speed *= Math.Max(.01, 1 + catalog.AttackSpeedMultiplier(effect, skillLevel) / 100.0);
+                speed *= Math.Max(.01, 1 + mods[Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare] / 100d);
+            }
             if (golem.Definition.Kind == LivingLightningFamily && effect == LivingLightningZapEffect)
                 seconds = Own(Stat.LivingLightningBeamAttackTimeMs) / 1000d;
             seconds = Math.Max(.1, seconds / Math.Max(.1, speed));
@@ -903,6 +907,7 @@ public static partial class Game
                 // minion_damage_+%_final is not a Stats row, so the factor was always 1; the chain already carries
                 // the active-skill, support, necromancer and non-Reaper finals.
                 * (1 + GolemStat(golem.Auras, RadiantDamage) / 100d)
+                * DamageStats.QuillRainMore(key => mods[key])
                 * MindlessAggressionDamage(playerStats)
                 * MinionNecromancerCorpseDamage(mods)
                 * Math.Max(0, 1 + Raw(Stat.ActiveSkillDamagePlusPctFinal) / 100.0)
