@@ -1270,7 +1270,7 @@ public static partial class Game
                     m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct + rarity);
                 if (canGainShatterSoul) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
                 m.RuleAilments.Clear();
-                player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
+                if (ownHit ?? playerHit) player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
                 if (newlyShattered && owned && m.Hostile
                     && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
                     CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
