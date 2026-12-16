@@ -2280,6 +2280,7 @@ public static partial class Game
         if (unlocked) await SendUsedCurrencies(player);
         if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
+        if (type.Id == Regret) await SendRespecLine(player, RegretLine);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return Result(true, inventoryId, taken.Left?.Id);
     }
@@ -2310,6 +2311,7 @@ public static partial class Game
             $"0x00bf inventory {inventoryId}: {type.Name} used");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
+        await SendRespecLine(player, UnmakingLine);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}): {respec} Atlas respec point(s)");
         return (true, taken.Left?.Id);
     }
@@ -2348,6 +2350,7 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         if (unlocked) await SendUsedCurrencies(player);
         await SendPassives(player);
+        await SendRespecLine(player, RegretLine);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Points} refund point(s)");
         return (true, consumed.Left?.Id);
     }
@@ -2381,9 +2384,16 @@ public static partial class Game
             consumed.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied" : $"0x00bf stash tab {tab}: {type.Name} now {consumed.Left.Item.StackSize}");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         await SendAtlasSlots(player, "Orb of Unmaking");
+        await SendRespecLine(player, UnmakingLine);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: {consumed.Respec} Atlas respec point(s)");
         return (true, consumed.Left?.Id);
     }
+
+    // One plain chat line (no sender, so the client prints it alone in white) for every Orb of Regret or Unmaking used,
+    // single or held repeat (the user's request, 2026-12-16).
+    const string RegretLine = "You have received a Passive Respec point";
+    const string UnmakingLine = "You have received an Atlas Passive Respec point";
+    static Task SendRespecLine(Player player, string text) => Send(player, InstanceChat.ChatLine(text), $"0x0017 {text}");
 
     public const string StackedDeck = "Metadata/Items/DivinationCards/DivinationCardDeck";
     // Veiled Scarab (CurrencyItems action create_random_scarab, "Right Click to reveal a random Scarab"): opened like a
