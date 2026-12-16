@@ -179,7 +179,7 @@ public sealed class SanctumRun
             // Crystal Chalice: "You cannot receive any more Minor Afflictions".
             if (info.Category == SanctumTables.CategoryMinorAffliction && HasEffect("BoonPreventMinorAfflictions")) return false;
             // Relics: "% chance to Avoid gaining an Affliction". An avoided one is not converted either.
-            if (Random.Shared.Next(100) < Relics.AvoidAfflictionChancePct) return false;
+            if (Relics.AvoidAfflictionChancePct > 0 && Random.Shared.Next(100) < Relics.AvoidAfflictionChancePct) return false;
             // Crystal Shard: "The next Affliction you gain is converted into a random Minor Boon".
             if (ConsumeEffect("BoonNextAfflictionConvertedToMinorBoon"))
             {
@@ -202,7 +202,7 @@ public sealed class SanctumRun
             case "BoonDuplicate3RandomDeferrals": DuplicateOffers(3); break;
         }
         if (info.IsAffliction)
-            SanctumCombat.GainInspiration(this, Relics.InspirationOnAffliction + (HasEffect("BoonShieldOnGainAffliction") ? 30 : 0));
+            SanctumCombat.GainInspiration(this, Math.Max(0, Relics.InspirationOnAffliction) + (HasEffect("BoonShieldOnGainAffliction") ? 30 : 0));
         // Accursed Prism: not for its own gain, nor for the Affliction it adds.
         if (info.IsAffliction && info.Id != "AfflictionAfflictionOnGainAffliction" && !_prismGain
             && HasEffect("AfflictionAfflictionOnGainAffliction"))
@@ -232,6 +232,7 @@ public sealed class SanctumRun
     /// of the Sanctum.</summary>
     void DuplicateOffers(int count)
     {
+        if (count <= 0) return;
         var held = DeferredEndOfFloor.Select(o => (List: DeferredEndOfFloor, Offer: o))
             .Concat(DeferredEndOfSanctum.Select(o => (List: DeferredEndOfSanctum, Offer: o)))
             .OrderBy(_ => Random.Shared.Next()).Take(count).ToList();
@@ -602,11 +603,15 @@ public sealed class SanctumRun
         try
         {
             var run = JsonSerializer.Deserialize<SanctumRun>(json);
-            if (run is not null && run.SchemaVersion < CurrentSchemaVersion)
+            if (run is not null)
             {
-                // Legacy v1 runs already added room drops into Aureus; clear RoomAureus so room clear does not double-credit them.
-                run.RoomAureus = 0;
-                run.SchemaVersion = CurrentSchemaVersion;
+                run.AltarBonuses ??= new();
+                if (run.SchemaVersion < CurrentSchemaVersion)
+                {
+                    // Legacy v1 runs already added room drops into Aureus; clear RoomAureus so room clear does not double-credit them.
+                    run.RoomAureus = 0;
+                    run.SchemaVersion = CurrentSchemaVersion;
+                }
             }
             return run;
         }
@@ -702,9 +707,10 @@ public sealed class SanctumRun
 
         public int StartingMaximum(double effect)
         {
-            int flat = (int)Math.Floor(MaxResolve * effect);
-            int percent = (int)Math.Floor(StartingMaxResolvePct * effect);
-            return (BaseMaxResolve + flat) * (100 + percent) / 100;
+            int flat = (int)Math.Truncate(MaxResolve * effect);
+            int percent = (int)Math.Truncate(StartingMaxResolvePct * effect);
+            long total = Math.Max(0L, (long)BaseMaxResolve + flat) * Math.Max(0L, 100L + percent) / 100L;
+            return (int)Math.Clamp(total, 1L, int.MaxValue);
         }
         public int StartingInspiration { get; set; }
         public int StartingAureus { get; set; }

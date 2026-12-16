@@ -311,12 +311,15 @@ public static class SanctumTables
         "Metadata/Monsters/LeagueSanctum/Boss/LithomancerBoss",   // Colossal Lithomancer
     ];
 
-    /// <summary>A floor's boss, a miniboss or Lycia's second form.</summary>
-    public static bool IsBoss(string varietyId) => varietyId.Equals(LyciaTrueFormBossId, StringComparison.OrdinalIgnoreCase)
-        || MinibossIds.Contains(varietyId, StringComparer.OrdinalIgnoreCase)
-        || FloorBossIds.Any(floor => floor.Contains(varietyId, StringComparer.OrdinalIgnoreCase));
+    static readonly HashSet<string> BossIdSet = new(
+        FloorBossIds.SelectMany(static floor => floor).Concat(MinibossIds).Append(LyciaTrueFormBossId),
+        StringComparer.OrdinalIgnoreCase);
 
-    public static bool IsGuard(string varietyId) => varietyId.StartsWith("Metadata/Monsters/LeagueSanctum/Guards/", StringComparison.OrdinalIgnoreCase);
+    /// <summary>A floor's boss, a miniboss or Lycia's second form.</summary>
+    public static bool IsBoss(string? varietyId) => !string.IsNullOrEmpty(varietyId) && BossIdSet.Contains(varietyId);
+
+    public static bool IsGuard(string? varietyId) => !string.IsNullOrEmpty(varietyId)
+        && varietyId.StartsWith("Metadata/Monsters/LeagueSanctum/Guards/", StringComparison.OrdinalIgnoreCase);
 
     // Sanctum Guards (3.29 exact MonsterVarieties).
     public static readonly string[] GuardIds =

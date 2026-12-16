@@ -109,13 +109,14 @@ public static class SanctumRelics
         InventoryItem? uniqueEntry = null;
 
         // Only relics placed in the altar count (retail): a carried relic is neither used nor consumed.
+        var items = ItemsFor(player);
         var inv = ItemsOf(player);
         var relicEntries = new List<InventoryItem>();
         foreach (byte invId in new[] { RelicAltarInventoryId, SpecialRelicInventoryId })
         {
             foreach (var entry in inv.Items(invId))
             {
-                var bt = Items.ByHash(entry.Item.TypeHash);
+                var bt = items.ByHash(entry.Item.TypeHash);
                 if (bt is null || !bt.Id.StartsWith("Metadata/Items/Relics/SanctumRelic", StringComparison.OrdinalIgnoreCase))
                     continue;
 
@@ -123,7 +124,7 @@ public static class SanctumRelics
                 {
                     if (uniqueName is null)
                     {
-                        uniqueName = ResolveUniqueName(entry.Item);
+                        uniqueName = ResolveUniqueName(entry.Item, items);
                         uniqueEntry = entry;
                     }
                     continue;
@@ -137,30 +138,30 @@ public static class SanctumRelics
 
         bonuses.EquippedRelicCount = relicEntries.Count;
         foreach (var entry in relicEntries)
-            ApplyRelicMods(entry.Item, bonuses);
+            ApplyRelicMods(entry.Item, items.Mods, bonuses);
 
         return (bonuses, uniqueName, uniqueEntry);
     }
 
-    static string? ResolveUniqueName(Item item)
+    static string? ResolveUniqueName(Item item, ItemCatalog items)
     {
         if (!string.IsNullOrWhiteSpace(item.CustomName)) return item.CustomName;
         var modIds = item.Mods
-            .Select(m => Items.Mods.ByHash(m.Hash)?.Id)
+            .Select(m => items.Mods.ByHash(m.Hash)?.Id)
             .Where(id => !string.IsNullOrEmpty(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (modIds.Contains("SanctumUniqueRelicOriginalSin")) return SanctumTables.OriginalScriptureName;
-        var def = Uniques.All.FirstOrDefault(d => Items.Find(d.BaseTypeId) is { } bt && bt.Hash == item.TypeHash
+        var def = Uniques.All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } bt && bt.Hash == item.TypeHash
             && d.Mods.Length > 0 && d.Mods.Any(modIds.Contains));
         return def?.Name;
     }
 
     /// <summary>Adds a Relic's modifiers to <paramref name="b"/>, each by its own stat.</summary>
-    static void ApplyRelicMods(Item relic, SanctumRun.RelicBonuses b)
+    static void ApplyRelicMods(Item relic, ModCatalog mods, SanctumRun.RelicBonuses b)
     {
         foreach (var mod in relic.Mods)
         {
-            if (Items.Mods.ByHash(mod.Hash) is not { } def) continue;
+            if (mods.ByHash(mod.Hash) is not { } def) continue;
             for (int i = 0; i < def.Stats.Count && i < mod.Values.Count; i++)
             {
                 int value = mod.Values[i];
