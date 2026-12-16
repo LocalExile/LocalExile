@@ -47,9 +47,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   in chat, Ctrl + Shift + right-click (flag 3) or Shift + right-click (flag 2) drops one on the ground and names it in
   chat (C→S 0x57 flags 1 / 2 / 3, from inventory or stash; retail uses Ctrl + Shift for the ground drop). Two seconds
   after the first right-click of a hold (the client repeats the request while the button is held; the repeats keep the
-  same timer and do not open cards, send flashes, or start a second drain), while the modifier keys (Ctrl for flag 1, Shift for flag 2, both for flag 3) and right-click are still
+  same timer and do not open cards, send flashes, or start a second drain), while the modifier keys (Ctrl for flag 1,
+  Shift for flag 2, both for flag 3) and right-click are still
   held on the local Windows client (`GetAsyncKeyState`; other clients use the timer alone), the rest of that stack
-  drains on the same path (flag 1 into the inventory, flags 2/3 onto the ground), one card per 200 ms, until the stack is
+  drains on the same path (flag 1 into the inventory, flags 2/3 onto the ground), one card per 200 ms,
+  until the stack is
   empty, a key is released, or the player leaves, dies, enters town, or closes the stash. Each drained card sends the
   same `0x0174` item-slot flash as a clicked use. The card is drawn from the character's league drops (`DropsFor`), as
   monster drops are.
