@@ -218,8 +218,9 @@ public static partial class Game
 
     static double MonsterCriticalDamageFactor(MonsterModEffects effects, int reduction, int additionalMultiplier = 0)
     {
-        double extra = Math.Max(0L, MonsterModEffects.CriticalMultiplier - 100L
-            + effects[Stat.BaseCriticalStrikeMultiplierPlus] + additionalMultiplier);
+        double extra = effects[Stat.CriticalStrikeMultiplierIs300] != 0 ? 200
+            : Math.Max(0L, MonsterModEffects.CriticalMultiplier - 100L
+                + effects[Stat.BaseCriticalStrikeMultiplierPlus] + additionalMultiplier);
         return 1 + extra * (100d - Math.Min(reduction, 100)) / 10_000d;
     }
 
