@@ -217,21 +217,57 @@ public static partial class BreachGenesisTree
         (1, 0, 1, 0), // BrequelFruitQuests#7 (30,000 Hiveblood)
     ];
 
+    const int MaxHookSubTreeCap = 10_000;
+
     /// <summary>Maximum allocatable point cap per sub-tree (<c>[16, 7, 13, 3]</c>), as <see cref="PointsHook"/> changes it.</summary>
-    public static IReadOnlyList<int> SubTreeCaps =>
-        PointsHook is { } hook ? [.. Enumerable.Range(0, SubTreeCount).Select(sub => Math.Max(0, hook(sub, 0, SubTreeMaxPoints[sub]).Cap))] : SubTreeMaxPoints;
+    public static IReadOnlyList<int> SubTreeCaps
+    {
+        get
+        {
+            if (Volatile.Read(ref _pointsHook) is not { } hook) return SubTreeMaxPoints;
+            var caps = new int[SubTreeCount];
+            for (int sub = 0; sub < SubTreeCount; sub++)
+            {
+                int cap = SubTreeMaxPoints[sub];
+                try { cap = Math.Clamp(hook(sub, 0, cap).Cap, 0, MaxHookSubTreeCap); }
+                catch (Exception ex) { Console.WriteLine($"[events] BreachGenesisTree.PointsHook failed for sub-tree {sub}: {ex.Message}"); }
+                caps[sub] = cap;
+            }
+            return caps;
+        }
+    }
 
     // ---- Mod hooks: a mod sets them when it loads and puts null back when it unloads ----
 
+    static Func<TreeNode, IReadOnlyList<(uint StatKey, int Value)>?>? _nodeStatsHook;
+    static Func<int, int, int, (int Earned, int Cap)>? _pointsHook;
+
     /// <summary>The stats an allocated node gives when a Wombgift grows (its <c>PassiveSkills</c> stats by default):
     /// a mod returns other stats, or null for the node's own. The client still shows its own node text.</summary>
-    public static Func<TreeNode, IReadOnlyList<(uint StatKey, int Value)>?>? NodeStatsHook { get; set; }
+    public static Func<TreeNode, IReadOnlyList<(uint StatKey, int Value)>?>? NodeStatsHook
+    {
+        get => Volatile.Read(ref _nodeStatsHook);
+        set => Volatile.Write(ref _nodeStatsHook, value);
+    }
 
     /// <summary>A sub-tree's points: the sub-tree, the points its quests and gifts have earned (before the cap) and its
     /// cap (<c>[16, 7, 13, 3]</c>). A mod returns the points earned and the cap; the earned points are clamped to it.</summary>
-    public static Func<int, int, int, (int Earned, int Cap)>? PointsHook { get; set; }
+    public static Func<int, int, int, (int Earned, int Cap)>? PointsHook
+    {
+        get => Volatile.Read(ref _pointsHook);
+        set => Volatile.Write(ref _pointsHook, value);
+    }
 
-    static IReadOnlyList<(uint StatKey, int Value)> StatsOf(TreeNode node) => NodeStatsHook?.Invoke(node) ?? node.Stats;
+    static IReadOnlyList<(uint StatKey, int Value)> StatsOf(TreeNode node)
+    {
+        if (Volatile.Read(ref _nodeStatsHook) is not { } hook) return node.Stats;
+        try { return hook(node) ?? node.Stats; }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] BreachGenesisTree.NodeStatsHook failed for {node.Id}: {ex.Message}");
+            return node.Stats;
+        }
+    }
 
     /// <summary>Loads all Genesis Tree tables (<c>BrequelPassiveSubTrees</c>, <c>BrequelTreeSlots</c>,
     /// <c>BrequelFruitTypes</c>, <c>BrequelTreePassiveUnlocks</c>, <c>PassiveSkills</c>, and
@@ -610,11 +646,16 @@ public static partial class BreachGenesisTree
             if (leagueQuestFlags.Contains(BreachHub.LqfTreeJuicedTurnedInFirst + i))
                 Add(points, FruitQuestPoints[i]);
 
-        var hook = PointsHook;
+        var hook = Volatile.Read(ref _pointsHook);
         for (int sub = 0; sub < SubTreeCount; sub++)
         {
-            var (earned, cap) = hook is null ? (points[sub], SubTreeMaxPoints[sub]) : hook(sub, points[sub], SubTreeMaxPoints[sub]);
-            points[sub] = Math.Clamp(earned, 0, Math.Max(0, cap));
+            int earned = points[sub], cap = SubTreeMaxPoints[sub];
+            if (hook is not null)
+            {
+                try { (earned, cap) = hook(sub, earned, cap); }
+                catch (Exception ex) { Console.WriteLine($"[events] BreachGenesisTree.PointsHook failed for sub-tree {sub}: {ex.Message}"); }
+            }
+            points[sub] = Math.Clamp(earned, 0, Math.Clamp(cap, 0, MaxHookSubTreeCap));
         }
         return points;
     }
@@ -791,7 +832,7 @@ public static partial class BreachGenesisTree
         {
             if (!NodesByGraphId.TryGetValue(gid, out var node) || node.SubTree != subTree) continue;
             foreach (var (key, value) in StatsOf(node))
-                stats[key] = stats.GetValueOrDefault(key) + value;
+                stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
         }
         return stats;
     }

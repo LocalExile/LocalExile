@@ -111,8 +111,18 @@ public sealed partial class AccountStash
         if (!GameEvents.StashTabGrid.Any) return grid;
         long revision = GameEvents.StashTabGrid.Revision;
         var cache = Volatile.Read(ref _grids);
-        if (cache.Revision != revision) Volatile.Write(ref _grids, cache = new(revision, new()));
-        return cache.Sizes.GetOrAdd(type, static (type, grid) => GameEvents.WithStashTabGrid(type, grid), grid);
+        while (cache.Revision < revision)
+        {
+            var next = new GridCache(revision, new());
+            var prior = Interlocked.CompareExchange(ref _grids, next, cache);
+            if (ReferenceEquals(prior, cache)) { cache = next; break; }
+            cache = prior;
+        }
+        if (cache.Revision == revision && cache.Sizes.TryGetValue(type, out var cached)) return cached;
+        var resolved = GameEvents.WithStashTabGrid(type, grid);
+        if (cache.Revision == revision && GameEvents.StashTabGrid.Revision == revision)
+            cache.Sizes.TryAdd(type, resolved);
+        return resolved;
     }
 
     sealed record GridCache(long Revision, ConcurrentDictionary<byte, (byte Width, byte Height)> Sizes);

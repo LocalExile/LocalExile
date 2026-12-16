@@ -1651,14 +1651,21 @@ public static class GameEvents
     /// <summary>A slotted stash tab's stack limit after <see cref="StashStackLimit"/>'s subscribers, at least 1.</summary>
     public static ushort WithStashStackLimit(byte tabType, uint itemType, ushort limit)
     {
-        foreach (var subscriber in StashStackLimit.Snapshot) limit = subscriber.Run(tabType, itemType, limit);
+        foreach (var subscriber in StashStackLimit.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(StashStackLimit), () =>
+                limit = Math.Max((ushort)1, subscriber.Run(tabType, itemType, limit)));
         return Math.Max((ushort)1, limit);
     }
 
     /// <summary>A stash tab type's grid after <see cref="StashTabGrid"/>'s subscribers, at least 1 × 1.</summary>
     public static (byte Width, byte Height) WithStashTabGrid(byte tabType, (byte Width, byte Height) grid)
     {
-        foreach (var subscriber in StashTabGrid.Snapshot) grid = subscriber.Run(tabType, grid);
+        foreach (var subscriber in StashTabGrid.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(StashTabGrid), () =>
+            {
+                var next = subscriber.Run(tabType, grid);
+                grid = (Math.Max((byte)1, next.Width), Math.Max((byte)1, next.Height));
+            });
         return (Math.Max((byte)1, grid.Width), Math.Max((byte)1, grid.Height));
     }
 
@@ -1768,9 +1775,13 @@ public static class GameEvents
         return false;
     }
 
-    public static async Task RunGemLevelUpClicked(Player player, InstanceItems.SocketGem gem)
+    public static Task RunGemLevelUpClicked(Player player, InstanceItems.SocketGem gem) =>
+        !GemLevelUpClicked.Any || player.Closed || player.LeavingArea
+            ? Task.CompletedTask
+            : RunGemLevelUpClickedCore(player, gem);
+
+    static async Task RunGemLevelUpClickedCore(Player player, InstanceItems.SocketGem gem)
     {
-        if (!GemLevelUpClicked.Any) return;
         foreach (var (owner, run) in GemLevelUpClicked.Subscribers(player))
             await GameEventOwners.Guard(owner, nameof(GemLevelUpClicked), () => run(player, gem));
     }
@@ -2416,6 +2427,7 @@ public static class GameEvents
     /// <summary>The tabs <see cref="StashDepositTabs"/>'s subscribers put first for this deposit, in order.</summary>
     public static IReadOnlyList<(int Tab, byte Affinity)> DepositTabsFor(Player player, AccountStash stash, Item item)
     {
+        if (!StashDepositTabs.Any) return [];
         List<(int Tab, byte Affinity)>? tabs = null;
         foreach (var (owner, run) in StashDepositTabs.Subscribers(player))
         {

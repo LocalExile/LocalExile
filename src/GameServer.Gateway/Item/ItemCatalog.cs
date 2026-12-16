@@ -1174,15 +1174,27 @@ public sealed class ItemCatalog
         return result;
     }
 
+    static Func<Random, int>? _defenceRollHook;
+
     /// <summary>For mods: a new base defence roll, 0 to <see cref="Item.MaximumDefenceBaseRoll"/> (where in the base's
     /// armour, evasion and energy shield ranges the item is), instead of the even roll: for every new armour item and a
     /// Sacred Orb's reroll. The result is kept within 0..31. Null: the game's own roll.</summary>
-    public static Func<Random, int>? DefenceRollHook { get; set; }
+    public static Func<Random, int>? DefenceRollHook
+    {
+        get => Volatile.Read(ref _defenceRollHook);
+        set => Volatile.Write(ref _defenceRollHook, value);
+    }
 
     /// <summary>A new base defence roll, through <see cref="DefenceRollHook"/> when a mod set one.</summary>
-    public static byte RollDefence(Random random) => DefenceRollHook is { } hook
-        ? (byte)Math.Clamp(hook(random), 0, Item.MaximumDefenceBaseRoll)
-        : (byte)random.Next(Item.MaximumDefenceBaseRoll + 1);
+    public static byte RollDefence(Random random)
+    {
+        if (Volatile.Read(ref _defenceRollHook) is { } hook)
+        {
+            try { return (byte)Math.Clamp(hook(random), 0, Item.MaximumDefenceBaseRoll); }
+            catch (Exception ex) { Console.WriteLine($"[events] ItemCatalog.DefenceRollHook failed: {ex.Message}"); }
+        }
+        return (byte)random.Next(Item.MaximumDefenceBaseRoll + 1);
+    }
 
     /// <summary>A new item: item level 1, normal, flasks full, implicits and an ordinary armour base roll. A cluster jewel
     /// gets the enchantments it is nothing without: a theme, a passive count and its jewel sockets (ClusterJewels).

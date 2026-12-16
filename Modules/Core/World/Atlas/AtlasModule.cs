@@ -41,7 +41,7 @@ public sealed class AtlasModule : IModule
     internal static int ApplyBonusPoints(Player player, ISavedData data)
     {
         int before = player.Character.AtlasPassivePoints;
-        int total = ExpectedAtlasPassivePoints(player, data);
+        int total = Math.Min(ushort.MaxValue, ExpectedAtlasPassivePoints(player, data));
         if (total <= before) return 0;
         player.Character.AtlasPassivePoints = (ushort)total;
         global::Game.SaveAccountAtlasPassives(player, player.Character.AtlasPassives, player.Character.AtlasPassivePoints);
@@ -960,7 +960,7 @@ public static class AtlasFeature
             SetAtlasRespecPoints(player, nextRespec);
             int before = player.Character.AtlasPassivePoints;
             // The book's points as the sources count them (AtlasPointRules): what the total gains with it consumed.
-            int gained = AtlasQuestPassivePoints(player, book) - AtlasQuestPassivePoints(player);
+            int gained = Math.Max(0, AtlasQuestPassivePoints(player, book) - AtlasQuestPassivePoints(player));
             int withBook = Math.Max(before + gained, AtlasModule.ExpectedAtlasPassivePoints(player, data, book));
             nextPoints = (ushort)Math.Min(ushort.MaxValue, withBook);
             earned = Math.Max(0, nextPoints - before);

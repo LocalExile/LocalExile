@@ -174,9 +174,12 @@ public static class GameHooks
 
     static double ResolveGoldAutoLootRadiusCore(Player player, double radius)
     {
-        double start = radius;
         foreach (var (owner, run) in GoldAutoLootRadius.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(GoldAutoLootRadius), () => radius = run(player, radius));
-        return double.IsFinite(radius) ? Math.Clamp(radius, 0, MaxGoldAutoLootRadius) : start;
+            GameEventOwners.Guard(owner, nameof(GoldAutoLootRadius), () =>
+            {
+                double next = run(player, radius);
+                if (double.IsFinite(next)) radius = Math.Clamp(next, 0, MaxGoldAutoLootRadius);
+            });
+        return Math.Clamp(radius, 0, MaxGoldAutoLootRadius);
     }
 }

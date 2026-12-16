@@ -21,10 +21,24 @@ public static class AtlasPointRules
         MemoryBooks,
     }
 
+    static Func<Source, int, int>? _pointsHook;
+
     /// <summary>A mod's say: the points a source gives, from the points the game gives for it. Null: the game's.</summary>
-    public static Func<Source, int, int>? PointsHook { get; set; }
+    public static Func<Source, int, int>? PointsHook
+    {
+        get => Volatile.Read(ref _pointsHook);
+        set => Volatile.Write(ref _pointsHook, value);
+    }
 
     /// <summary>The points <paramref name="source"/> gives for what the game counts as <paramref name="points"/>.</summary>
-    public static int Points(Source source, int points) =>
-        points <= 0 || PointsHook is not { } hook ? points : Math.Clamp(hook(source, points), 0, 10_000);
+    public static int Points(Source source, int points)
+    {
+        if (points <= 0 || Volatile.Read(ref _pointsHook) is not { } hook) return points;
+        try { return Math.Clamp(hook(source, points), 0, 10_000); }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] AtlasPointRules.PointsHook failed for {source}: {ex.Message}");
+            return points;
+        }
+    }
 }

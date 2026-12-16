@@ -39,17 +39,46 @@ public sealed class AtlasPassives
 
     /// <summary>An Atlas node's stats everywhere the server reads them (the tree's composed stats, every map's area stats):
     /// a mod returns other stats, or null for the node's own. The result is kept per node until the hook changes.</summary>
-    public static Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?>? StatsHook { get; set; }
+    public static Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?>? StatsHook
+    {
+        get => Volatile.Read(ref _statsHook)?.Hook;
+        set
+        {
+            var next = value is null ? null : new StatsHookState(value);
+            var prev = Interlocked.Exchange(ref _statsHook, next);
+            if (!ReferenceEquals(prev?.Hook, value))
+                Interlocked.Increment(ref _statsHookRevision);
+        }
+    }
 
-    sealed record HookedEntry(object Hook, IReadOnlyList<(uint Key, int Value)> Stats);
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, HookedEntry> _hooked = new();
+    /// <summary>Changes whenever <see cref="StatsHook"/> is set, replaced, or cleared.</summary>
+    public static long StatsHookRevision => Volatile.Read(ref _statsHookRevision);
+
+    sealed class StatsHookState(Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?> hook)
+    {
+        public readonly Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?> Hook = hook;
+        public readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, IReadOnlyList<(uint Key, int Value)>> Cache = new();
+    }
+
+    static StatsHookState? _statsHook;
+    static long _statsHookRevision;
+    [ThreadStatic] static bool _inStatsHook;
 
     static IReadOnlyList<(uint Key, int Value)> HookedStats(Node node, IReadOnlyList<(uint Key, int Value)> stats)
     {
-        if (StatsHook is not { } hook) return stats;
-        if (_hooked.TryGetValue(node, out var entry) && ReferenceEquals(entry.Hook, hook)) return entry.Stats;
-        var result = hook(node, stats) ?? stats;
-        _hooked.AddOrUpdate(node, new HookedEntry(hook, result));
+        if (Volatile.Read(ref _statsHook) is not { } state) return stats;
+        if (state.Cache.TryGetValue(node, out var cached)) return cached;
+        if (_inStatsHook) return stats;
+        IReadOnlyList<(uint Key, int Value)> result;
+        _inStatsHook = true;
+        try { result = state.Hook(node, stats) ?? stats; }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] AtlasPassives.StatsHook failed for {node.Id}: {ex.Message}");
+            result = stats;
+        }
+        finally { _inStatsHook = false; }
+        state.Cache.AddOrUpdate(node, result);
         return result;
     }
 

@@ -714,8 +714,11 @@ public static partial class Game
         foreach (uint id in ids)
         {
             // A mod's tabs for the item (GameEvents.StashDepositTabs) come before the ones the client named.
-            var tabs = ItemOf(items, id) is { } depositing && GameEvents.DepositTabsFor(player, stash, depositing) is { Count: > 0 } first
-                ? [.. first.Select(t => ((ushort)t.Tab, t.Affinity)), .. move.Tabs] : move.Tabs;
+            var tabs = GameEvents.StashDepositTabs.Any && ItemOf(items, id) is { } depositing
+                && GameEvents.DepositTabsFor(player, stash, depositing) is { Count: > 0 } first
+                ? [.. first.Where(t => t.Tab >= 0 && (t.Tab == InstanceStash.LockerTabIndex || stash.IsShownTab(t.Tab)))
+                    .Select(t => ((ushort)t.Tab, t.Affinity)), .. move.Tabs]
+                : move.Tabs;
             foreach (var (tab, affinity) in tabs)
             {
                 if (tab == InstanceStash.LockerTabIndex)
@@ -774,10 +777,11 @@ public static partial class Game
     // A Ctrl + click into the tab shown (0xe0): a mod's tabs for the item (GameEvents.StashDepositTabs) come first.
     static async Task<ItemMoves.Transfer?> TryShownTabDeposit(Player player, AccountStash stash, int tab, uint itemId, string why)
     {
-        if (ItemOf(ItemsOf(player), itemId) is { } depositing)
+        if (GameEvents.StashDepositTabs.Any && ItemOf(ItemsOf(player), itemId) is { } depositing)
             foreach (var (first, _) in GameEvents.DepositTabsFor(player, stash, depositing))
-                if (first != tab && await TryCtrlClickToStash(player, stash, first, itemId, $"{why} (a mod's tab for it, not {tab})",
-                    allowCraftingSlot: true) is { } rerouted)
+                if (first >= 0 && first != tab && stash.IsShownTab(first)
+                    && await TryCtrlClickToStash(player, stash, first, itemId, $"{why} (a mod's tab for it, not {tab})",
+                        allowCraftingSlot: false) is { } rerouted)
                     return rerouted;
         return await TryCtrlClickToStash(player, stash, tab, itemId, why, allowCraftingSlot: true);
     }

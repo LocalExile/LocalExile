@@ -529,7 +529,8 @@ public static partial class Game
             && AugyreCriticalWindowActive(player);
         bool sameAugyreCriticalWindow = state.AppliedAugyreCriticalWindow == augyreActive;
         var elusive = ElusivePanelState(player);
-        long itemStatRevision = GameEvents.ItemStatSources.Revision;
+        long itemStatRevision = GameEvents.ItemStatSources.Revision
+            + PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision + ClusterJewelStats.AlsoGrantHookRevision;
         bool providersChanged = state.ItemStatRevision != itemStatRevision;
         // Fast path: when equipment, passives, level, god mode, and StatSourcesCache are unchanged, and no worn item
         // or allocated passive carries a conditional pool modifier or beast companion, skip rebuilding EquipmentStatSources on every incoming hit.

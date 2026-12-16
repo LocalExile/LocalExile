@@ -58,8 +58,12 @@ public static partial class Game
     {
         int perCorpse = stats.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently);
         if (perCorpse <= 0) return 0;
-        long cap = StatCaps.Of(StatCaps.CorpsePactSpeed, 200);
-        return (int)Math.Min(cap, Math.Min(player.RecentEvents.Amount(StatConditions.ConsumedCorpse, now), 200L) * perCorpse);
+        long cap = Math.Max(0, StatCaps.Of(StatCaps.CorpsePactSpeed, 200));
+        if (cap == 0) return 0;
+        long corpses = Math.Max(0L, player.RecentEvents.Amount(StatConditions.ConsumedCorpse, now));
+        if (corpses == 0) return 0;
+        if (corpses >= (cap + perCorpse - 1) / perCorpse) return (int)cap;
+        return (int)(corpses * perCorpse);
     }
 
     /// <summary>What a step hands on that is not a stat: the recovery baseline (the Recovery step's).</summary>

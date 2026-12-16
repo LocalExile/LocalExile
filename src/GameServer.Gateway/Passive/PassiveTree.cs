@@ -58,17 +58,46 @@ public sealed class PassiveTree
 
     /// <summary>A node's stats everywhere the server reads them (the node and its base stats): a mod returns other stats,
     /// or null for the node's own. The result is kept per node until the hook changes.</summary>
-    public static Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?>? StatsHook { get; set; }
+    public static Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?>? StatsHook
+    {
+        get => Volatile.Read(ref _statsHook)?.Hook;
+        set
+        {
+            var next = value is null ? null : new StatsHookState(value);
+            var prev = Interlocked.Exchange(ref _statsHook, next);
+            if (!ReferenceEquals(prev?.Hook, value))
+                Interlocked.Increment(ref _statsHookRevision);
+        }
+    }
 
-    sealed record HookedEntry(object Hook, IReadOnlyList<(uint Key, int Value)> Stats);
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, HookedEntry> _hooked = new();
+    /// <summary>Changes whenever <see cref="StatsHook"/> is set, replaced, or cleared, for caches that retain derived stats.</summary>
+    public static long StatsHookRevision => Volatile.Read(ref _statsHookRevision);
+
+    sealed class StatsHookState(Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?> hook)
+    {
+        public readonly Func<Node, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?> Hook = hook;
+        public readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node, IReadOnlyList<(uint Key, int Value)>> Cache = new();
+    }
+
+    static StatsHookState? _statsHook;
+    static long _statsHookRevision;
+    [ThreadStatic] static bool _inStatsHook;
 
     static IReadOnlyList<(uint Key, int Value)> HookedStats(Node node, IReadOnlyList<(uint Key, int Value)> stats)
     {
-        if (StatsHook is not { } hook) return stats;
-        if (_hooked.TryGetValue(node, out var entry) && ReferenceEquals(entry.Hook, hook)) return entry.Stats;
-        var result = hook(node, stats) ?? stats;
-        _hooked.AddOrUpdate(node, new HookedEntry(hook, result));
+        if (Volatile.Read(ref _statsHook) is not { } state) return stats;
+        if (state.Cache.TryGetValue(node, out var cached)) return cached;
+        if (_inStatsHook) return stats;
+        IReadOnlyList<(uint Key, int Value)> result;
+        _inStatsHook = true;
+        try { result = state.Hook(node, stats) ?? stats; }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] PassiveTree.StatsHook failed for {node.Id}: {ex.Message}");
+            result = stats;
+        }
+        finally { _inStatsHook = false; }
+        state.Cache.AddOrUpdate(node, result);
         return result;
     }
 
@@ -89,16 +118,46 @@ public sealed class PassiveTree
 
     /// <summary>A mastery effect's stats everywhere the server reads them: a mod returns other stats, or null for the
     /// effect's own. The result is kept per effect until the hook changes.</summary>
-    public static Func<MasteryEffect, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?>? MasteryStatsHook { get; set; }
+    public static Func<MasteryEffect, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?>? MasteryStatsHook
+    {
+        get => Volatile.Read(ref _masteryStatsHook)?.Hook;
+        set
+        {
+            var next = value is null ? null : new MasteryHookState(value);
+            var prev = Interlocked.Exchange(ref _masteryStatsHook, next);
+            if (!ReferenceEquals(prev?.Hook, value))
+                Interlocked.Increment(ref _masteryStatsHookRevision);
+        }
+    }
 
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MasteryEffect, HookedEntry> _hookedMasteries = new();
+    /// <summary>Changes whenever <see cref="MasteryStatsHook"/> is set, replaced, or cleared, for caches that retain derived stats.</summary>
+    public static long MasteryStatsHookRevision => Volatile.Read(ref _masteryStatsHookRevision);
+
+    sealed class MasteryHookState(Func<MasteryEffect, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?> hook)
+    {
+        public readonly Func<MasteryEffect, IReadOnlyList<(uint Key, int Value)>, IReadOnlyList<(uint Key, int Value)>?> Hook = hook;
+        public readonly System.Runtime.CompilerServices.ConditionalWeakTable<MasteryEffect, IReadOnlyList<(uint Key, int Value)>> Cache = new();
+    }
+
+    static MasteryHookState? _masteryStatsHook;
+    static long _masteryStatsHookRevision;
+    [ThreadStatic] static bool _inMasteryStatsHook;
 
     static IReadOnlyList<(uint Key, int Value)> HookedMasteryStats(MasteryEffect effect, IReadOnlyList<(uint Key, int Value)> stats)
     {
-        if (MasteryStatsHook is not { } hook) return stats;
-        if (_hookedMasteries.TryGetValue(effect, out var entry) && ReferenceEquals(entry.Hook, hook)) return entry.Stats;
-        var result = hook(effect, stats) ?? stats;
-        _hookedMasteries.AddOrUpdate(effect, new HookedEntry(hook, result));
+        if (Volatile.Read(ref _masteryStatsHook) is not { } state) return stats;
+        if (state.Cache.TryGetValue(effect, out var cached)) return cached;
+        if (_inMasteryStatsHook) return stats;
+        IReadOnlyList<(uint Key, int Value)> result;
+        _inMasteryStatsHook = true;
+        try { result = state.Hook(effect, stats) ?? stats; }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[events] PassiveTree.MasteryStatsHook failed for {effect.Id}: {ex.Message}");
+            result = stats;
+        }
+        finally { _inMasteryStatsHook = false; }
+        state.Cache.AddOrUpdate(effect, result);
         return result;
     }
 
