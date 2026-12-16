@@ -18,6 +18,11 @@ abstract class MemoryBossFight(uint id, SpawnedMonster boss, Player player) : At
     /// <summary>A few frames between the boss's return (its create) and the order for its clip.</summary>
     protected const double CreateGap = 0.3;
 
+    // The bar first shows with the reveal (StartFight, or a fight that skips its memory). After that, a viewer who comes
+    // back while the boss sleeps is owed it like any Atlas boss's.
+    bool barRevealed;
+    protected override bool BarWaitsForReveal => !barRevealed;
+
     /// <summary>A line heard from its speaker's object (S→C 0x1c7 at that object; 0 plays it globally).</summary>
     protected async Task Speak(uint objectId, ushort line, ushort speaker)
     {
@@ -64,6 +69,13 @@ abstract class MemoryBossFight(uint id, SpawnedMonster boss, Player player) : At
     {
         player.Area.Buffs.Clear(id, ImmunityRow, id);
         SetStats(player, id, [(Stat.HideMiniLifeBar, 0), (Stat.VirtualIsHiddenMonster, 0)]);
+        await ShowRevealedBar();
+    }
+
+    /// <summary>The bar's first showing, once the boss is revealed.</summary>
+    protected async Task ShowRevealedBar()
+    {
+        barRevealed = true;
         await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
     }
 

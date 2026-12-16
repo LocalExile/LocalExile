@@ -25,6 +25,8 @@ abstract class AtlasBossFight
     protected readonly List<(uint Id, double Ends)> effects = [];
     protected double busyUntil;
     bool stopped, cleaned, shielding;
+    // Viewers bound while the boss slept: Bind's bar went nowhere for them, so it waits for the wake.
+    readonly HashSet<Player> barOwed = [];
     protected bool Running => !stopped && !cleaned && CurrentGameWork;
     ushort shieldBuff;
     uint shieldEffect;
@@ -75,13 +77,10 @@ abstract class AtlasBossFight
         {
             // ShowBossLifeBar sends only a bar that is meant to show. Sirus's throne/arena fight shows and hides his own (Sirus.cs).
             if (!AtlasBosses.IsSirus(boss.Variety) || player.Layout.Id != Sirus.Area) boss.BossBarShown = true;
-            // The bar is one record about this boss, so in an area frame it would normally be published to every viewer.
-            // Bind is called once per viewer, and a late joiner must get the bar without replaying it to the others:
-            // send it as this viewer's view record (AreaDelta.Only) instead of a shared one.
-            var previousView = Program.ViewOf.Value;
-            Program.ViewOf.Value = player;
-            try { await ShowBossLifeBar(id, boss, player); }
-            finally { Program.ViewOf.Value = previousView; }
+            // A boss asleep to this viewer builds no record (BossLifeBarRecord): the bar waits for the wake.
+            if (boss.BossBarShown && !BarWaitsForReveal && MonsterAsleep(player, id))
+                lock (players) if (bound.Contains(player)) barOwed.Add(player);
+            await SendBar(player);
         }
         await OnBound(player);
     }
@@ -92,6 +91,7 @@ abstract class AtlasBossFight
         lock (players)
         {
             bound.Remove(player);
+            barOwed.Remove(player);
             players.Remove(player);
             OnUnbound(player);
         }
@@ -132,6 +132,7 @@ abstract class AtlasBossFight
         lock (players)
             if (!players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0 && Awake(p))) return;
         if (await HoldIntro(player, now)) return;
+        await ShowBarAfterWake();
         if (Phases is { } gate)
         {
             if (!gate.Active && gate.Begin(boss.Life, boss.MaxLife)) { await Intermission(player, now); return; }
@@ -154,6 +155,9 @@ abstract class AtlasBossFight
     protected virtual void OnUnbound(Player player) { }
     protected virtual bool PauseOnWipe => false;
     protected virtual bool ShowBarOnBind => true;
+    /// <summary>The bar comes with the fight's own reveal (a memory boss shows it as its fight starts), not with the
+    /// boss's wake.</summary>
+    protected virtual bool BarWaitsForReveal => false;
     protected virtual bool SuspendActions(double now) => false;
 
     /// <summary>The rotation outside an intermission (the boss is free to act: <see cref="busyUntil"/> has passed).</summary>
@@ -380,6 +384,34 @@ abstract class AtlasBossFight
                 still: () => !stopped && !player.Closed && !player.LeavingArea && (!monster || Awake(player))));
     }
 
+    // The bar is one record about this boss, so in an area frame it would normally be published to every viewer. Bind is
+    // called once per viewer, and a late joiner must get the bar without replaying it to the others: send it as this
+    // viewer's view record (AreaDelta.Only) instead of a shared one.
+    async Task SendBar(Player viewer)
+    {
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = viewer;
+        try { await ShowBossLifeBar(id, boss, viewer); }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
+    // A boss created asleep (far from every player: the Incarnation of Neglect at the far end of the Moment of
+    // Loneliness, the Shaper in the middle of his realm), or asleep again when a viewer comes back after a death, is
+    // bound while it sleeps: Bind's bar goes nowhere, and nothing sent it again, so the fight ran without one (live
+    // 2026-12-16). Each viewer it is owed to gets it once the boss is awake to them and past its intro.
+    async Task ShowBarAfterWake()
+    {
+        if (boss.Asleep || !boss.BossBarShown || !ShowBarOnBind) return;
+        Player[] due;
+        lock (players)
+        {
+            if (barOwed.Count == 0) return;
+            due = [.. barOwed.Where(p => Awake(p) && MonsterPresent(p, id, boss))];
+            foreach (var p in due) barOwed.Remove(p);
+        }
+        foreach (var viewer in due) await SendBar(viewer);
+    }
+
     protected bool Awake(Player player)
     {
         return MonsterShown(player, id) && !MonsterAsleep(player, id);
@@ -430,6 +462,7 @@ abstract class AtlasBossFight
             actor = players.FirstOrDefault();
             players.Clear();
             bound.Clear();
+            barOwed.Clear();
         }
         // The creation area owns the executor slot, even if the player has changed area since the fight began.
         ExecutorFor(area).CancelOwned(boss);
