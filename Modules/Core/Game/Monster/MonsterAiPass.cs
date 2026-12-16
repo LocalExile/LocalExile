@@ -21,8 +21,7 @@ public static partial class Game
             // In an instance the area presents them, to every player (MonsterAilmentSystem.cs).
             if (!player.Paused && runner && !AreaRunsGame(player))
             {
-                var ailments = AreaAilmentChangesReadOnlyLocked(player, now);
-                if (ailments.Count > 0) plan.Ailments.AddRange(ailments);
+                if (CollectAreaAilmentChangesLocked(player, now, plan) is { } ailments) plan.Ailments.AddRange(ailments);
             }
             bool active = player.AiEnabled && !player.Paused && player.PlayerLife > 0;
             if (clocked)
@@ -173,7 +172,8 @@ public static partial class Game
 
                 void CheckCandidate(uint otherId, SpawnedMonster other)
                 {
-                    if (other.WorldHidden || !MinionMayTarget(other) || traitor == MapScarabPacks.IsTraitor(other.Variety)) return;
+                    if (other.WorldHidden || !MinionMayTarget(other) || !MonsterAttackCanReach(other, attack)
+                        || traitor == MapScarabPacks.IsTraitor(other.Variety)) return;
                     var cell = other.Walk.Position(atNow);
                     double reach = Dist(at, cell);
                     if (reach >= best || sight is not null && !GameServer.Core.World.ClientPathfinder.LineBelow(at, cell, sight, 1)) return;

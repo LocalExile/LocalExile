@@ -49,9 +49,14 @@ public static partial class Game
         ChangeFlightAsync(player, id, monster, airborne, stance, !airborne || worldZ.HasValue, worldZ,
             meleeUntargetable, actionKey, log);
 
-    static byte[] MonsterPositionCorrection(uint id, SpawnedMonster monster, (int X, int Y) at, uint orderKey = 0, float groundZ = InstanceProtocol.FollowTerrainZ)
+    public static bool MonsterAttackCanReach(SpawnedMonster target, MonsterAttack attack) =>
+        MonsterFlight.IsMeleeReachable(target) || attack.Spell || attack.Secondary || attack.Ranged || attack.Projectile is not null;
+
+    public static byte[] MonsterPositionCorrection(uint id, SpawnedMonster monster, (int X, int Y) at, uint orderKey = 0, float groundZ = InstanceProtocol.FollowTerrainZ)
     {
-        var height = MonsterFlight.ToFixedHeight(monster.FixedElevationZ);
+        float? elevation;
+        lock (monster.FlightGate) elevation = monster.FixedElevationZ;
+        var height = MonsterFlight.ToFixedHeight(elevation);
         return InstanceProtocol.Teleport(id, at.X, at.Y, height is { } h ? (uint)h.I : InstanceProtocol.FollowTerrain,
             height?.F ?? groundZ, orderKey, 0);
     }

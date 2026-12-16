@@ -297,7 +297,7 @@ public static partial class Game
         bool taunted = false;
         double distance = bestOtherDistance;
         AllyTarget? target = null;
-        if (current != null && CompanionAliveInArea(player, current)
+        if (current != null && CompanionAliveInArea(player, current) && MonsterAttackCanReach(current.Monster, attack)
             && !current.Monster.Invulnerable && current.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
         {
             double d = Dist(here, current.Monster.Walk.Position(now));
@@ -414,7 +414,7 @@ public static partial class Game
                 continue;
             if (hit.Target.Companion is { } companion)
                 CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, hit.Attack, now);
-            else if (hit.Target.Observer!.TryGetTarget(out var ally))
+            else if (MonsterAttackCanReach(hit.Target.Monster, hit.Attack) && hit.Target.Observer!.TryGetTarget(out var ally))
                 ally.Hit(hit.Enemy, now);
         }
     }
@@ -566,6 +566,7 @@ public static partial class Game
         bool projectileContact = false)
     {
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
+            || !projectileContact && !MonsterAttackCanReach(comp.Monster, attack)
             || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
             || BastionProtectionStat(player.Area, comp.Monster, BastionInvulnerabilityBuffRow, now) != 0
             || FriendlyCastShieldBlocksLocked(player, source, comp.Monster.Walk.Position(now), now))

@@ -166,7 +166,7 @@ public static partial class Game
         InitialAlliedFighterTargets.TryGetValue(m, out var initial);
         foreach (var (targetId, t) in player.Area.Monsters)
         {
-            if (targetId == id || !MinionMayTarget(t)) continue;
+            if (targetId == id || !MinionMayTarget(t) || !MonsterAttackCanReach(t, a)) continue;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
             bool prey = ReferenceEquals(initial, t) && d <= range
@@ -714,7 +714,7 @@ public static partial class Game
             || !player.Minions.Owns(previous.Id, previous.Monster) || previous.Monster.Dead
             || !BeastSourceGenerationCurrentLocked(player, beast.Source)) return;
         var next = player.Area.MonstersNear(at, attack.Range)
-            .Where(entry => !entry.Value.WorldHidden && MinionMayTarget(entry.Value)
+            .Where(entry => !entry.Value.WorldHidden && MinionMayTarget(entry.Value) && MonsterFlight.IsMeleeReachable(entry.Value)
                 && Dist(at, entry.Value.Walk.Position(now)) <= MinionReach(attack, entry.Value) + 2)
             .OrderBy(entry => entry.Key == previous.TargetId ? 0 : 1)
             .ThenBy(entry => Dist(at, entry.Value.Walk.Position(now))).FirstOrDefault();
@@ -827,7 +827,8 @@ public static partial class Game
                         {
                             foreach (var (otherId, other) in player.Area.MonstersNear(to, splash.Radius).ToArray())
                             {
-                                if (otherId == target.Id || other.WorldHidden || !MinionMayTarget(other)) continue;
+                                if (otherId == target.Id || other.WorldHidden || !MinionMayTarget(other)
+                                    || !MonsterFlight.IsMeleeReachable(other)) continue;
                                 var otherAt = other.Walk.Position(now);
                                 if (Dist(otherAt, to) > splash.Radius + LivingCollision.Size(other)) continue;
                                 if (MinionHitTargetLocked(player, id, m, otherId, other, now, random,

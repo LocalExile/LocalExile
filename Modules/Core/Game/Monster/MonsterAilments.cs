@@ -1698,7 +1698,7 @@ public static partial class Game
     internal static IReadOnlyList<(byte[] Packet, string Log)> AreaAilmentChangesReadOnlyLocked(Player player, double now) =>
         CollectAreaAilmentChangesLocked(player, now) is { } list ? list : [];
 
-    static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now)
+    static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now, MonsterAiPlan? plan = null)
     {
         ProliferateLocked(player, now);
         List<(byte[] Packet, string Log)>? changes = null;
@@ -1713,7 +1713,7 @@ public static partial class Game
             {
                 var (id, m) = living[i];
                 if (m.Dead || m.Life <= 0 || m.Asleep) continue;
-                ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
+                ProcessMonsterAilmentLocked(player, id, m, now, ref changes, plan);
             }
             return changes;
         }
@@ -1726,13 +1726,13 @@ public static partial class Game
                         && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _)
                         && !ExtinguishedMonsters.TryGetValue(m, out _))))
                 continue;
-            ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
+            ProcessMonsterAilmentLocked(player, id, m, now, ref changes, plan);
         }
         return changes;
     }
 
     static void ProcessMonsterAilmentLocked(Player player, uint id, SpawnedMonster m, double now,
-        ref List<(byte[] Packet, string Log)>? packets)
+        ref List<(byte[] Packet, string Log)>? packets, MonsterAiPlan? plan)
     {
         if (m.TemporaryAllyUntil > 0 && (now >= m.TemporaryAllyUntil || m.Dead || m.Life == 0))
             EndConversionTrap(player, id, m, now, packets ??= []);
@@ -1742,8 +1742,9 @@ public static partial class Game
         if (m.KnockbackPending is (int kx, int ky))
         {
             m.KnockbackPending = null;
-            (packets ??= []).Add((InstanceProtocol.Teleport(id, kx, ky, worldZ: InstanceProtocol.FollowTerrainZ),
-                $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})"));
+            string log = $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})";
+            if (plan is null) (packets ??= []).Add((MonsterPositionCorrection(id, m, (kx, ky)), log));
+            else (plan.Knockbacks ??= []).Add((id, m, (kx, ky), log));
         }
         var a = m.Ailments;
         const ushort HoarfrostBuffRow = 2513;

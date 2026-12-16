@@ -242,6 +242,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Server tests cover monster stance, fixed elevation, melee reach and breakable parts. Flight animations and severed props still need live-client verification.
 - Server tests cover monster stance, elevation retries and attack stops, melee reach at contact, and breakable parts with frame-based stats and co-op replay. Flight animations and severed props still need live-client verification.
 - Server tests cover monster stance, elevation retries, attack stops and minion recalls, melee reach for players and mirages, and breakable parts with bounded stat layers and co-op replay. Flight animations and severed props still need live-client verification.
+- Server tests cover monster stance, elevation retries, attack stops and elevation changes during queued minion recalls, melee reach for players, mirages and scripted allies, and breakable parts with bounded stat layers and co-op replay. Flight animations and severed props still need live-client verification.
 
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.

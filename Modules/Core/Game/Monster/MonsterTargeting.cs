@@ -39,6 +39,7 @@ public static partial class Game
             double best = minion.G is null ? playerDistance : Math.Min(playerDistance, minion.Distance);
             bool taunted = minion.G is not null && minion.G.Taunts.GetValueOrDefault(id) > now;
             if (owner.Companion is { } comp && CompanionAliveInArea(owner, comp)
+                && MonsterAttackCanReach(comp.Monster, m.Attack)
                 && !comp.Monster.Invulnerable && comp.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
             {
                 double compDist = Dist(at, comp.Monster.Walk.Position(now));

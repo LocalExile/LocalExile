@@ -275,6 +275,7 @@ public static partial class Game
         var at = fighter.Monster.Walk.Position(now);
         var target = player.Area.MonstersNear(at, a.Attack.Range).Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0
                 && !p.Value.Invulnerable && !p.Value.Asleep && !MonsterAsleep(player, p.Key)
+                && MinionAbilityCanReach(player, p.Value, a)
                 && Dist(at, p.Value.Walk.Position(now)) <= a.Attack.Range + LivingCollision.Size(p.Value))
             .OrderBy(p => p.Key == repeat.Target ? 0 : 1).ThenBy(p => Dist(at, p.Value.Walk.Position(now))).FirstOrDefault();
         if (target.Value is null && !a.Attack.Spell) return false;
