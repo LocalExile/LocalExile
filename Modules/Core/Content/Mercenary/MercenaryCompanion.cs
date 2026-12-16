@@ -3003,6 +3003,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (SkillsFor(player).EffectId(effect) == "BladeVortexAltMercenary")
+        {
+            ReleaseCompanionBladeVortexLocked(player, comp, effect, attack);
+            return false;
+        }
+
         // 1. Self-Buffs, Ally Target Buffs (Prismplate, Impenetrable Bastion, etc.), Warcries & Guards
         if (attack.Use is { Shape: MonsterSkillShape.Self } selfUse)
         {
@@ -4139,6 +4145,27 @@ public sealed partial class MercenaryModule
         uint before = m.Life;
         m.Life = (uint)Math.Min((long)m.MaxLife * CompanionRecoveryCeilingPct(m) / 100, m.Life + (long)count * stats.GetValueOrDefault(Stat.FeastOfFleshGainXLifePerCorpseConsumed));
         return m.Life != before;
+    }
+
+    void ReleaseCompanionBladeVortexLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack)
+    {
+        var catalog = SkillsFor(player);
+        var (level, native, _, _) = GolemData.Skill(catalog, effect, comp.Monster.Level);
+        var session = ProjectilesFor(player);
+        var actor = comp.Monster;
+        var area = player.Area;
+        var source = new SupportedGem(effect, level, 0, [], native);
+        bool Current() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area)
+            && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        session.ReleaseBladeVortex(comp.EntityId, attack.SkillId, catalog.ArtVariation(effect), source,
+            actor.Effects.Stats, Current, (radius, damageMore, _, _) =>
+            {
+                double now = ProjectileWorldTime(player);
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack, actor.Walk.Position(now), radius, now,
+                    useOffHand: false, damageScale: damageMore);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            }, actorEffect: effect);
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
