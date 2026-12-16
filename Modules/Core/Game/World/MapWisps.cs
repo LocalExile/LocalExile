@@ -3,14 +3,17 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 using static Game;
 
-/// <summary>Scarab empowerment is rolled once per pack, including monsters created after map entry.</summary>
+/// <summary>Scarab and Viridian Wildwood wisp empowerment, rolled once per pack (including monsters created after map entry).</summary>
 public static class MapWisps
 {
     public const string Content = "WildwoodWisps";
+    public const string WildwoodSource = "ViridianWildwood";
     public const uint CountStat = Stat.MapMonstersCanBeEmpoweredByXWildwoodWisps;
-    public const int RollSize = 2000, ReplicaChancePct = 25;
+    public const int RollSize = 2000, ReplicaChancePct = 25, MaxDispersedPerColor = 10000;
     public sealed record Kind(string Id, ushort Hash, ushort Row, ushort Visual, uint Amount, uint[] Keys);
     public static IReadOnlyList<Kind> Kinds { get; private set; } = [];
+    // Per-instance Wildwood dispersed wisp budgets in Kinds order: [0=Vivid/Warden, 1=Wild/Voodoo, 2=Primal/Primalist].
+    static readonly Store<InstanceState, int[]> InstanceDispersed = new();
 
     public static void LoadGameData()
     {
@@ -49,9 +52,98 @@ public static class MapWisps
         return amounts;
     }
 
+    public static int[]? DispersedFor(InstanceState? instance) =>
+        instance is not null && InstanceDispersed.TryGetValue(instance, out var budget) ? budget : null;
+
+    /// <summary>Registers dispersed Viridian Wildwood wisps for <paramref name="instance"/> in <see cref="Kinds"/> order
+    /// <c>[0=Vivid/Warden, 1=Wild/Voodoo, 2=Primal/Primalist]</c>. Subsequent calls accumulate additively.</summary>
+    public static int[] RegisterInstanceWisps(InstanceState instance, ReadOnlySpan<int> mapWispAmounts)
+    {
+        var budget = InstanceDispersed.GetValue(instance, _ => new int[3]);
+        lock (budget)
+        {
+            for (int i = 0; i < 3 && i < mapWispAmounts.Length; i++)
+                budget[i] = Math.Clamp(budget[i] + Math.Max(0, mapWispAmounts[i]), 0, MaxDispersedPerColor);
+            return [budget[0], budget[1], budget[2]];
+        }
+    }
+
+    /// <summary>Rolls per-color wisp empowerment from a dispersed Wildwood budget (guaranteed at least one non-zero color
+    /// on Rare/Unique monsters so high-value targets always feel the Wildwood exit dispersal).</summary>
+    public static int[] RollFromBudget(ReadOnlySpan<int> budget, Random random, bool guaranteedAtLeastOne = false)
+    {
+        var amounts = new int[3];
+        int activeColors = 0;
+        for (int c = 0; c < 3 && c < budget.Length; c++)
+        {
+            if (budget[c] <= 0) continue;
+            activeColors++;
+            int chance = Math.Clamp(40 + budget[c] / 120, 40, 85);
+            if (random.Next(100) < chance)
+                amounts[c] = Math.Clamp(budget[c], 0, MaxDispersedPerColor);
+        }
+        if (guaranteedAtLeastOne && activeColors > 0 && amounts[0] == 0 && amounts[1] == 0 && amounts[2] == 0)
+        {
+            int pick = random.Next(activeColors);
+            for (int c = 0; c < 3 && c < budget.Length; c++)
+            {
+                if (budget[c] <= 0) continue;
+                if (pick-- == 0) { amounts[c] = Math.Clamp(budget[c], 0, MaxDispersedPerColor); break; }
+            }
+        }
+        return amounts;
+    }
+
+    /// <summary>Empowers already-living parent-map monsters immediately when wisps disperse from the Viridian Wildwood,
+    /// stacking cleanly with any existing Scarab wisps and publishing their visual buffs.</summary>
+    public static int EmpowerLivingMonsters(Player player, ReadOnlySpan<int> budget, Func<int, int, bool>? skipCell = null)
+    {
+        if (Kinds.Count != 3 || budget.Length < 3 || (budget[0] <= 0 && budget[1] <= 0 && budget[2] <= 0))
+            return 0;
+        double now = AreaTime(player);
+        int empowered = 0;
+        foreach (var (id, monster) in player.Area.Monsters)
+        {
+            if (monster.Dead || monster.Life == 0 || monster.NoRewards || monster.Variety is not { } variety) continue;
+            if (monster.Mods.Effects[Stat.CannotHaveAzmeriDust] > 0) continue;
+            if (variety.Id.StartsWith("Metadata/Monsters/Daemon/", StringComparison.Ordinal)) continue;
+            var pos = monster.Walk.Position(now);
+            if (skipCell is not null && skipCell(pos.X, pos.Y)) continue;
+
+            var rng = new Random(unchecked((int)player.Seed ^ (int)id * 397 ^ 0x415a4d52));
+            bool highValue = monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
+            var added = RollFromBudget(budget, rng, guaranteedAtLeastOne: highValue);
+            if (added[0] == 0 && added[1] == 0 && added[2] == 0) continue;
+
+            var combined = new int[3];
+            for (int i = 0; i < 3; i++)
+                combined[i] = Math.Clamp(monster.Mods.Effects[Kinds[i].Amount] + added[i], 0, MaxDispersedPerColor);
+
+            MonsterModSet baseMods = monster.Mods;
+            if (baseMods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
+            {
+                var stripped = AffixesForRevival(baseMods);
+                var cleanedSources = baseMods.AppliedSources
+                    .Where(s => !string.Equals(s, Content, StringComparison.Ordinal) && !string.Equals(s, WildwoodSource, StringComparison.Ordinal))
+                    .ToArray();
+                baseMods = MonsterModRolls.Create(stripped, baseMods.NameWords, monster.Rarity, (byte)Math.Clamp((int)monster.Level, 1, 100)) with
+                {
+                    AppliedSources = cleanedSources,
+                };
+            }
+
+            monster.Mods = ApplyAmounts(baseMods, combined, WildwoodSource);
+            Show(player, id, monster);
+            empowered++;
+        }
+        return empowered;
+    }
+
     // Revival rebuilds rarity and species effects first. Reapply the saved colours once at the usual spawn stage.
     internal static IReadOnlyList<ItemMod> AffixesForRevival(MonsterModSet original) =>
-        original.Effects[Stat.NumberOfWispTypesOnMonster] > 0 || original.AppliedSources.Contains(Content, StringComparer.Ordinal)
+        original.Effects[Stat.NumberOfWispTypesOnMonster] > 0
+            || original.AppliedSources.Contains(Content, StringComparer.Ordinal)
+            || original.AppliedSources.Contains(WildwoodSource, StringComparer.Ordinal)
             ? original.Mods.Where(mod => !Kinds.Any(kind => kind.Hash == mod.Hash)).ToArray() : original.Mods;
 
     public static MonsterModSet Apply(Player player, MonsterCatalog.Variety variety, MonsterModSet mods, int pack, int x, int y,
@@ -61,15 +153,34 @@ public static class MapWisps
         int pack, int x, int y, MonsterModSet? revivedFrom, int? cellWisps)
     {
         int wisps = cellWisps ?? MapModsOf(player)?.Get(CountStat) ?? 0;
-        bool restore = revivedFrom?.AppliedSources.Contains(Content, StringComparer.Ordinal) == true;
-        if ((!restore && wisps <= 0) || Kinds.Count != 3 || mods.AppliedSources.Contains(Content, StringComparer.Ordinal)
+        int[]? dispersed = DispersedFor(player.Instance);
+        bool hasDispersed = dispersed is { Length: >= 3 } && (dispersed[0] > 0 || dispersed[1] > 0 || dispersed[2] > 0);
+        bool restore = revivedFrom?.AppliedSources.Contains(Content, StringComparer.Ordinal) == true
+            || revivedFrom?.AppliedSources.Contains(WildwoodSource, StringComparer.Ordinal) == true;
+        if ((!restore && wisps <= 0 && !hasDispersed) || Kinds.Count != 3
+            || mods.AppliedSources.Contains(Content, StringComparer.Ordinal)
+            || mods.AppliedSources.Contains(WildwoodSource, StringComparer.Ordinal)
             || mods.Effects[Stat.CannotHaveAzmeriDust] > 0 || mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0
             || variety.Id.StartsWith("Metadata/Monsters/Daemon/", StringComparison.Ordinal)) return mods;
         int identity = pack > 0 ? pack * 397 : unchecked(x * 397 ^ y * 31 ^ variety.Row);
-        var amounts = restore
-            ? Kinds.Select(kind => revivedFrom!.Effects[kind.Amount]).ToArray()
-            : Amounts(wisps, new Random(unchecked((int)player.Seed ^ identity ^ 0x57495350)));
-        return ApplyAmounts(mods, amounts, Content);
+        var rng = new Random(unchecked((int)player.Seed ^ identity ^ 0x57495350));
+        int[] amounts;
+        if (restore)
+        {
+            amounts = Kinds.Select(kind => revivedFrom!.Effects[kind.Amount]).ToArray();
+        }
+        else
+        {
+            amounts = wisps > 0 ? Amounts(wisps, rng) : new int[3];
+            if (hasDispersed)
+            {
+                var wildwood = RollFromBudget(dispersed!, rng);
+                for (int i = 0; i < 3; i++)
+                    amounts[i] = Math.Clamp(amounts[i] + wildwood[i], 0, MaxDispersedPerColor);
+            }
+        }
+        if (amounts[0] == 0 && amounts[1] == 0 && amounts[2] == 0) return mods;
+        return ApplyAmounts(mods, amounts, hasDispersed && wisps <= 0 ? WildwoodSource : Content);
     }
 
     public static MonsterModSet ApplyAmounts(MonsterModSet mods, ReadOnlySpan<int> amounts, string source = Content)
