@@ -69,6 +69,8 @@ public sealed partial class MercenaryModule
         public readonly HashSet<SpawnedMonster> PrideTargets = [];
         public PlayerMinions.Aura? VaalVitalityAura;
         public double VaalVitalityEnds;
+        public PendingCompanionAttack? BladefallSource;
+        public double NextBladefallVolley;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -757,7 +759,7 @@ public sealed partial class MercenaryModule
                 [.. combatEffects, MercenaryTables.MeleeFallbackEffect], modifiers: null, keepUnshaped: true);
             if (fallback.Count > 0) baseKit = [.. fallback];
         }
-        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "TemporalAnomalyMercenary" or "VaalVitalityMercenary"))
+        foreach (int effect in combatEffects.Where(e => skills.EffectId(e) is "EnrageMercenary" or "TemporalAnomalyMercenary" or "BladefallAltMercenary" or "VaalVitalityMercenary"))
         {
             var (_, native, _, _) = GolemData.Skill(skills, effect, merc.Level);
             int index = baseKit.FindIndex(k => k.Effect == effect);
@@ -2127,6 +2129,7 @@ public sealed partial class MercenaryModule
             comp.RetiringTrapVisuals.RemoveAt(i);
         }
 
+        StepCompanionBladefallLocked(player, comp, now);
         // 1. Delayed Strikes (e.g. Storm Call / Frost Bomb)
         HashSet<int>? strikingTogether = null;
         foreach (var strike in comp.ActiveStrikes)
@@ -2669,7 +2672,7 @@ public sealed partial class MercenaryModule
                 if (ownerDist > allyReach || distance > Math.Max(65, skill.Attack.Range)) continue;
                 return (skill, null);
             }
-            if (HasActiveSelfBuff(comp, skill.Effect, now)) continue;
+            if (HasActiveSelfBuff(comp, skill.Effect, now) || comp.BladefallSource?.Skill.Effect == skill.Effect) continue;
             if (distance > Math.Max(45, skill.Attack.Range)) continue;
             return (skill, null);
         }
@@ -2966,6 +2969,11 @@ public sealed partial class MercenaryModule
                     anomaly.GetValueOrDefault(Stat.ActionSpeedMinusPct), duration, now, comp.EntityId);
                 if (GroundKindOf("TemporalAnomaly", anomaly.GetValueOrDefault(Stat.GroundTemporalAnomalyArtVariation)) is { } art)
                     ProjectilesFor(player).RainArt(ProjectileSession.Vector(pending.Aim), art.Art, duration, radius);
+            }
+            else if (SkillsFor(player).EffectId(effect) == "BladefallAltMercenary")
+            {
+                comp.BladefallSource = pending;
+                comp.NextBladefallVolley = now;
             }
             else ExecuteCompanionSelfSkillLocked(player, comp, effect, selfUse, now, ref allyStatRefresh);
             return false;
@@ -3882,6 +3890,68 @@ public sealed partial class MercenaryModule
                 comp.PrideTargets.Add(enemy);
                 SetCompanionPrideLocked(player, comp.EntityId, comp.Monster, enemy, radius, minimum, maximum, now);
             }
+    }
+
+    void StepCompanionBladefallLocked(Player player, CompanionRuntime comp, double now)
+    {
+        if (comp.BladefallSource is not { } pending || now < comp.NextBladefallVolley) return;
+        int effect = pending.Skill.Effect;
+        if (comp.BaseKit.All(k => k.Effect != effect)
+            || NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is not { } native)
+        {
+            comp.BladefallSource = null;
+            return;
+        }
+        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+        int Own(uint k) => native.GetValueOrDefault(k) + (support?.GetValueOrDefault(k) ?? 0);
+        int Get(uint k) => ActorScale.Saturate((long)Own(k) + comp.Monster.Effects[k]);
+        int interval = BladefallVolleys.FrequencyMs(Own(Stat.BladefallBaseVolleyFrequencyMs),
+            Own(Stat.BladefallVolleyFrequencyPlusPctPer100MaximumMana), Math.Max(0, Get(Stat.MaximumMana)));
+        comp.NextBladefallVolley = now + Math.Max(1d / 120, interval / 1000d);
+        int count = Own(Stat.BladefallCreateXLingeringBladesPerVolley);
+        int radius = SkillArea.Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: true);
+        int bladeRadius = SkillArea.Radius(Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: true);
+        var centre = comp.Monster.Walk.Position(now);
+        bool CanLand((int X, int Y) cell) => player.Layout.WalkableFor(cell.X, cell.Y, 0) && !player.Barrier.Contains(cell);
+        var points = player.Area.MonstersNear(centre, radius).Where(p => MinionMayTarget(p.Value))
+            .Select(p => (p.Key, At: p.Value.Walk.Position(now)))
+            .Where(p => Dist(centre, p.At) <= radius && CanLand(p.At))
+            .OrderBy(p => Dist(centre, p.At)).ThenBy(p => p.Key).Take(count).Select(p => p.At).ToList();
+        var random = AreaRng(player);
+        while (points.Count < count)
+        {
+            var point = centre;
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                double angle = random.NextDouble() * Math.Tau, range = Math.Sqrt(random.NextDouble()) * radius;
+                var cell = (X: centre.X + (int)Math.Round(Math.Cos(angle) * range), Y: centre.Y + (int)Math.Round(Math.Sin(angle) * range));
+                if (Dist(cell, centre) <= radius && CanLand(cell)) { point = cell; break; }
+            }
+            points.Add(point);
+        }
+        var session = ProjectilesFor(player);
+        var area = player.Area;
+        var damage = DamagePacket.Of(DamageType.Physical, Own(Stat.SpellMinimumBasePhysicalDamage), Own(Stat.SpellMaximumBasePhysicalDamage));
+        var attack = pending.ScaledAttack with { Use = null, Damage = damage, AreaRadius = bladeRadius };
+        bool Current() => session.Active && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && !comp.Monster.Dead && ReferenceEquals(player.Area, area) && ReferenceEquals(comp.BladefallSource, pending)
+            && player.Companion?.EntityId == comp.EntityId;
+        session.ScheduleContact(ProjectileRuntime.Time(now + BladefallTrarthusImpactSeconds), Current, () =>
+        {
+            double at = ProjectileWorldTime(player);
+            var struck = new HashSet<uint>();
+            foreach (var point in points)
+            {
+                session.RainArt(ProjectileSession.Vector(point), BladefallTrarthusImpactArt, 1);
+                foreach (var (id, enemy) in area.MonstersNear(point, bladeRadius))
+                {
+                    if (!MinionMayTarget(enemy) || Dist(point, enemy.Walk.Position(at)) > bladeRadius || !struck.Add(id)) continue;
+                    var offence = EvaluateForEffectLocked(player, comp, effect, attack, enemy, at, false, useOverrideBase: true);
+                    CommitCompanionSingleHitLocked(player, comp, id, enemy, offence, at, isProjectile: false);
+                }
+            }
+            if (struck.Count > 0) session.Enqueue(() => PublishMinionOutcomes(player));
+        });
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
