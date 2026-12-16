@@ -943,6 +943,7 @@ public static partial class Game
             m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
         }
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+        if (!blocked && !attack.Secondary) ApplyPunishmentOnHitLocked(player, source, now);
         // Effect-only hazards (e.g. flask meteors) have no client Actor to receive ActionHit.
         // Damage, ailments and the mercenary's life update above still apply.
         if (!actorSource) return true;
