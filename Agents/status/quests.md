@@ -163,7 +163,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/quest_preset E3StartOfAct7`, the runner unattended per act, no `/goto`; on the modules checked by the oracle and
   the offline exit audit; the Reverie device and Arakaali entry checked in the client): a7q5, a7q2
   (Maligaro's Map, the Reverie Device's native inventory and six consumable portals into one Sanctum instance with
-  return to the same device; Black Death's venom), a7q3 (Silk's Obsidian Key, the Sins barrier, the passage into
+  return to the same device; Maligaro's venom), a7q3 (Silk's Obsidian Key, the Sins barrier, the passage into
   The Den), a7q1 (Greust), a7q8, a7q9, a7q7 (seven scattered Fireflies, unopened chests remain targetable; native
   pickup checked; Yeena burns the webs), a7q6, a7q4 (Arakaali's entrance lands inside the arena, the bridge into
   Act 8); a8q1, a8q5, a8q4, a8q6, a8q7 (the legion's multi-kill), a8q3 and a8q2 (both orbs at the fight starter,
