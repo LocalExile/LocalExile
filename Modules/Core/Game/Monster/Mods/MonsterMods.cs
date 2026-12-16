@@ -976,13 +976,20 @@ public static partial class Game
     }
 
     // The aura limits recovery to half of the pool, but it cannot take away resources already above that limit.
-    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum) =>
-        MonsterExecutionerLimits.TryGetValue(monster, out _) ? Math.Max(current, maximum / 2) : maximum;
+    static uint MonsterRecoveryCeiling(SpawnedMonster monster, uint current, uint maximum)
+    {
+        int pct = MonsterExecutionerLimits.TryGetValue(monster, out _) ? 50 : 100;
+        var effects = monster.Effects;
+        if (effects[Stat.CannotRecoverLifeOrEnergyShieldAbovePct] is > 0 and var cap) pct = Math.Min(pct, cap);
+        if (effects[Stat.IsInRitual] != 0 && effects[Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual] is > 0 and var ritual)
+            pct = Math.Min(pct, ritual);
+        return Math.Max(current, (uint)((long)maximum * pct / 100));
+    }
 
     static readonly string[] s_monsterLeechAmountInputs = ["damage", "any_pm", "phys_atk", "phys_atk_pm", "phys", "phys_pm", "ele", "ele_pm"];
 
     static void LeechFromMonsterHit(SpawnedMonster monster, double now, long damage, long physicalAttackDamage = 0,
-        double physical = 0, double elemental = 0, double additional = 0)
+        double physical = 0, double elemental = 0, double additional = 0, int resistance = 0)
     {
         if (damage <= 0 || Enervated(monster, now) || monster.Dead || monster.Life == 0 || monster.Life >= monster.MaxLife) return;
         var effects = monster.Effects;
@@ -997,21 +1004,25 @@ public static partial class Game
         if (Quantities.HasOverrides)
             amount = Quantities.OfDouble("monster_leech_amount", amount, s_monsterLeechAmountInputs,
                 [damage, anyPm, physicalAttackDamage, physAtkPm, physical, physPm, elemental, elePm]);
-        amount += additional;
+        amount = (amount + additional) * LeechFactor(resistance);
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
     static void GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount)
     {
         var effects = monster.Effects;
-        if (effects[Stat.CannotLeechLife] != 0 || effects[Stat.BaseCannotLeechLife] != 0
-            || effects[Stat.BaseCannotLeech] != 0 || effects[Stat.CannotRecoverLife] != 0) return;
+        var rules = MonsterLeechFor(monster);
+        if (rules.Life.CannotLeech || effects[Stat.CannotRecoverLife] != 0) return;
         var leech = MonsterLifeLeeches.GetOrCreateValue(monster);
-        double speed = Math.Max(0, 1 + effects[Stat.LifeLeechSpeedPlusPct] / 100d);
-        double rate = monster.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d;
-        double recovery = Math.Max(0, 1 + effects[Stat.LifeRecoveryRatePlusPct] / 100d);
-        leech.Configure(now, new(speed, rate, recovery));
-        leech.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
+        ConfigureMonsterLifeLeech(leech, rules, now);
+        leech.Grant(now, amount, monster.MaxLife, rules.Life.MaximumPerInstance);
+    }
+
+    static void ConfigureMonsterLifeLeech(LeechRecoveryState leech, MonsterLeechRules rules, double now)
+    {
+        double recovery = rules.Effects[Stat.KeystoneStrengthOfBlood] != 0 ? 0
+            : Math.Max(0, 1 + rules.Effects[Stat.LifeRecoveryRatePlusPct] / 100d);
+        leech.Configure(now, new(rules.LifeSpeed, rules.Life.MaximumPerSecond, recovery));
     }
 
     static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct,
@@ -1048,7 +1059,10 @@ public static partial class Game
             }
             else leechRecovery = leech.TakeRecovery(now);
             if (effects[Stat.CannotRecoverLife] != 0) leechRecovery = 0;
-            if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
+            var rules = MonsterLeechFor(m);
+            if (rules.Life.CannotLeech) { leechRecovery = 0; MonsterLifeLeeches.Remove(m); }
+            else if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
+            else ConfigureMonsterLifeLeech(leech, rules, now);
         }
         long perMinute = 0;
         long flatPerMinute = 0;
@@ -1057,7 +1071,9 @@ public static partial class Game
         {
             perMinute = (long)effects[Stat.LifeRegenerationRatePerMinutePct]
                 + (MonsterOnLowLife(m) ? effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] : 0);
-            flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute];
+            flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute]
+                + (long)effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance]
+                    * Math.Max(0, effects[Stat.UncappedFireDamageResistancePct]);
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)
@@ -1128,12 +1144,17 @@ public static partial class Game
             windows.RemoveAll(window => window.Until <= now);
             if (windows.Count == 0) EnemyRegenWindows.Remove(m);
         }
+        if (effects[Stat.CannotRecoverLife] != 0) { m.Regen = 0; return; }
+        if (effects[Stat.NoLifeRegeneration] != 0) recovery = periodicRecovery = 0;
+        if (effects[Stat.KeystoneVaalPact] != 0) recovery = periodicRecovery = spreadRecovery = 0;
         if (recovery <= 0 && spreadRecovery <= 0 && periodicRecovery <= 0 && leechRecovery <= 0) return;
         uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
         if (m.Life >= ceiling) { m.Regen = 0; return; }
-        double total = m.Regen + recovery + periodicRecovery + spreadRecovery + leechRecovery;
-        uint whole = (uint)Math.Truncate(total);
-        m.Regen = total - whole;
+        // Spread poison regeneration and leech already apply LifeRecoveryRatePlusPct when settling.
+        double rateMultiplier = Math.Max(0, 1 + effects[Stat.LifeRecoveryRatePlusPct] / 100d);
+        double total = m.Regen + (recovery + periodicRecovery) * rateMultiplier + spreadRecovery + leechRecovery;
+        uint whole = (uint)Math.Min(ceiling - m.Life, Math.Floor(total + 1e-9));
+        m.Regen = Math.Max(0, total - whole);
         if (whole == 0) return;
         m.Life = (uint)Math.Min(ceiling, (long)m.Life + whole);
         if (m.Life == ceiling) m.Regen = 0;

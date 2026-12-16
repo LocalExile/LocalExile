@@ -374,14 +374,15 @@ public static partial class Game
             return;
         var (extraLife, _, extraEs) = sources.TargetBonuses(target, now);
         if (sources.Attack && target.HasCurses)
-            extraLife += Math.Max(0, target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad]);
-        var amounts = sources.Amounts(taken, directDamage, extraLife, 0, extraEs);
+            extraLife += Math.Max(0, target.Curses.StatsAt(now).GetValueOrDefault(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad));
+        var amounts = sources.TargetAmounts(target, now, taken, directDamage, extraLife + sources.TotemLifeLeech, 0, extraEs);
         if (critical && taken.MinTotal > 0)
             amounts.Life += directDamage * (((long)sources.LifeLeechOnAttackCritical + sources.LifeLeechOnCritical) / 10000d);
         amounts.Life += sources.OverkillLife(directDamage, targetLifeBefore);
         if (critical && sources.NoLifeLeechOnCritical || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0)
             amounts.Life = 0;
         if (target.Effects[Stat.CannotHaveEnergyShieldLeechedFrom] != 0) amounts.EnergyShield = 0;
+        ScaleTargetLeech(target.Effects, false, ref amounts.Life, ref amounts.EnergyShield);
         if (amounts.Life <= 0 && amounts.EnergyShield <= 0) return;
 
         var vitality = TotemVitality.GetOrCreateValue(totem);
