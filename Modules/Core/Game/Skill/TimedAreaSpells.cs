@@ -97,8 +97,9 @@ public static partial class Game
                 if (CremationEffect(effect))
                 {
                     using var scope = intensity is null ? null : new IntensityScope(intensity);
+                    var criticalTemplate = critical ?? CaptureSkillCriticalRoll(Player, gem.Id);
                     ReleaseCremation(gem.Id, aim, target, effect == "CremationAltY", now, Current,
-                        (at, radius, time) => Hit(at, radius, time), more * beidatMore);
+                        (at, radius, time) => Hit(at, radius, time, hitCritical: criticalTemplate.Independent()), more * beidatMore);
                     return;
                 }
                 if (FrostBombEffect(effect))
@@ -184,11 +185,11 @@ public static partial class Game
 
             void Hit((int X, int Y) at, int radius, double atTime, double stageMore = 1, int extraCriticalIncrease = 0,
                 Func<uint, (int X, int Y), bool>? targetFilter = null, SupportedGem? spellSource = null,
-                double hitMore = 1, double ailmentMore = 1)
+                double hitMore = 1, double ailmentMore = 1, SkillCriticalRoll? hitCritical = null)
             {
                 using var scope = intensity is null ? null : new IntensityScope(intensity);
                 var task = AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, sequence: sequence,
-                    radiusOverride: radius, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current,
+                    radiusOverride: radius, criticalRoll: hitCritical ?? critical, sacrifice: sacrifice, triggeredCurrent: Current,
                     scheduledSession: this, repeat: repeat, damageMore: more * stageMore,
                     extraCriticalIncrease: extraCriticalIncrease, hitAndAilmentMore: beidatMore,
                     targetFilter: targetFilter, triggeredSpellSource: spellSource, hitMore: hitMore, ailmentMore: ailmentMore,
