@@ -106,6 +106,7 @@ public sealed class GolemState
     public sealed record Pulse(Ability Ability, (int X, int Y) At, double Until, double Interval, bool Follows = false, bool Once = false)
     {
         public double Next;
+        public double DamageMultiplier { get; init; } = 1;
         public readonly HashSet<uint> Hit = [];
     }
 

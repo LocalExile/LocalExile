@@ -1172,6 +1172,21 @@ public static partial class Game
                     if (id != emitter && Dist(enemy.Walk.Position(now), origin) <= radius + LivingCollision.Size(enemy))
                         ResolveGolemHitLocked(player, g, a, id, enemy, now, more, projectile: false);
         }
+        if (a.Effect == 5493 && g.Definition.Kind == "Spectre" && !g.Pulses.Any(pulse => pulse.Ability.Effect == a.Effect))
+        {
+            int Own(uint key) => GolemStat(a.Stats, key);
+            var stats = MergeSkillStats(g.Monster.Effects.Stats, a.Stats);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => g.Monster.Effects[key], Own);
+            int more = Own(Stat.QuakeSlamFullyChargedExplosionDamagePlusPctFinal);
+            int radius = SkillArea.Radius(28, stats.GetValueOrDefault, spell: false);
+            System.Diagnostics.Debug.Assert(Own(Stat.BaseSkillEffectDuration) == 1800 && more == 25);
+            double due = now + seconds;
+            g.Pulses.Add(new(a with { Radius = radius }, centre, due, 1, Once: true)
+            {
+                Next = due,
+                DamageMultiplier = Math.Max(0, 1 + more / 100d),
+            });
+        }
         if (a.Effect == 5268)
         {
             var (dps, unitDps, normalIncrease) = GolemHazardDamage(player, g, now,
@@ -1289,7 +1304,8 @@ public static partial class Game
                 {
                     if (!m.Hostile || m.Dead || pulse.Once && pulse.Hit.Contains(id)
                         || Dist(m.Walk.Position(contact), centre) > pulse.Ability.Radius + LivingCollision.Size(m)) continue;
-                    if (GolemHitLocked(player, g, pulse.Ability, id, m, now)) pulse.Hit.Add(id);
+                    if (ResolveGolemHitLocked(player, g, pulse.Ability, id, m, now, pulse.DamageMultiplier, projectile: false))
+                        pulse.Hit.Add(id);
                 }
                 pulse.Next += pulse.Interval;
             }
