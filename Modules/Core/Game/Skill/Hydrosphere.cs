@@ -306,7 +306,8 @@ public static partial class Game
         }
 
         void ApplyHydroHit(WaterSphere sphere, DamagePacket damage, bool critical,
-            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random, int extraShockChance = 0)
+            IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> skill, long at, Random random, int extraShockChance = 0,
+            bool ownHit = true, int freezeDamageMore = 0)
         {
             sphere.HitAgain = at + sphere.HitCooldown;
             damage = HitRollModifiers.ApplyStrikeDamage(damage, critical, caster);
@@ -325,6 +326,8 @@ public static partial class Game
                 else if (ailment.Kind == MonsterElementalAilments.Kind.Shock)
                     sphere.ShockedUntil = Math.Max(sphere.ShockedUntil, ProjectileRuntime.Time(ailment.Until));
             }
+            if (FilterReflectedElementalAilments(standard, caster, ownHit))
+                ReflectAilmentsLocked(Player, standard, now, caster, random);
             int Target(uint key) => key is Stat.BrittleAilmentThresholdPlusPctFinal or Stat.SapAilmentThresholdPlusPctFinal ? 1400 : 0;
             foreach (var (ailment, instance) in AlternateAilmentsOnHit(new RuleAilments(), damage, critical, baseThreshold, now, Get, Target, random))
             {
