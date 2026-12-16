@@ -630,17 +630,18 @@ public static partial class Game
                 {
                     int reduction = DamageModel.ArmourReduction((int)Math.Min(int.MaxValue, armour), value);
                     value = DamageModel.Reduce(value, (int)Math.Clamp(
-                        (long)reduction + effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap));
+                        (long)reduction + CompanionElementalReduction(m, now), 0, DamageModel.DamageReductionCap));
                 }
             }
             else if (DamageTypes.IsElemental(type))
-                value = (int)Math.Round(value * GolemElementalReductionFactor(effects));
+                value = (int)Math.Round(value * ((100 - Math.Clamp(CompanionElementalReduction(m, now), 0, DamageModel.DamageReductionCap)) / 100d));
             long flat = effects[PlayerDamageTaken.TypedFlat(type)];
             bool physicalAttack = type == DamageType.Physical && !reflectedPhysical && !attack.Spell && !attack.Secondary;
             if (type == DamageType.Physical && actorSource && !reflectedPhysical && source.Variety is { } beast
                 && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
                 flat += effects[Stat.PhysicalDamageTakenPlusVsBeasts];
             if (physicalAttack) flat += effects[Stat.PhysicalAttackDamageTakenPlus];
+            if (spellHit) flat += (long)effects[Stat.SpellDamageTakenPlusPerBarkskinStack] * Math.Max(0, effects[Stat.CurrentBarkskinStacks]);
             value = (int)Math.Clamp(value + flat, 0, int.MaxValue);
             if (physicalAttack)
                 value = WardBreakEffects.RangedPhysical(value, projectileContact, key => effects[key]);

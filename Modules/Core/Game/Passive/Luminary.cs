@@ -768,7 +768,11 @@ public static partial class Game
         bool melee = !attack.Spell && !attack.Secondary && !attack.Ranged && attack.Projectile is null && !projectileContact;
         double increased = (effects[Stat.UnaffectedByShock] == 0
             ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
-            + m.Ailments.ChillDamageTakenPct(now);
+            + m.Ailments.ChillDamageTakenPct(now) + m.Ailments.FrozenDamageTakenPct(now)
+            + (double)Get(Stat.DamageTakenPlusPctFromHits)
+            + (actorSource ? DamageTakenFromMonster(source, effects.Stats) : 0);
+        if (spellHit || attackHit) increased += HitDebuffTaken(m, spellHit, now);
+        if (MonsterOnFullLife(m)) increased += Get(Stat.DamageTakenPlusPctOnFullLife);
         if (fullShield) increased += Get(Stat.DamageTakenPlusPctWhileEsFull);
         if (MonsterOnLowLife(m)) increased += Get(Stat.DamageTakenPlusPctOnLowLife);
         if (area) increased += Get(Stat.AreaDamageTakenFromHitsPlusPct);
@@ -786,8 +790,15 @@ public static partial class Game
         var mitigated = DamagePacket.Empty;
         var shifted = PlayerDamageTaken.Avoid(PlayerDamageTaken.Shift(rolled, Get), Get, random, out _);
         double finalFactor = spellHit ? DamageFactor(Get(Stat.RareMonsterModSpellDamageTakenPlusPctFinal)) : 1;
+        if (Get(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) is int first and not 0
+            && !(CompanionDefences.TryGetValue(comp, out var history)
+                && history.Recovery.Recent.Happened(StatConditions.BeenHit, now)))
+            finalFactor *= DamageFactor(first);
         if (area && RandomRolls.Chance(Get(Stat.TakeHalfAreaDamageFromHitPctChance), 100, random)) finalFactor *= .5;
         if (area && RandomRolls.Chance(Get(Stat.VirtualTake20PctLessAreaDamageFromHitsPctChance), 100, random)) finalFactor *= .8;
+        int ninetyChance = Get(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct);
+        bool ninety = ninetyChance > 0 && shifted.Components.Any(component => DamageTypes.IsElemental(component.Type))
+            && RandomRolls.Chance(ninetyChance, 100, random);
         int elementalReduction = CompanionElementalReduction(m, now);
         int physReduction = Get(Stat.NoPhysicalDamageReduction) != 0 ? 0
             : effects.PhysicalReduction
@@ -797,6 +808,7 @@ public static partial class Game
         {
             if (m.Effects.IsImmuneTo(type)) continue;
             var resistance = CompanionHitResistance(m, type, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
+            if (ninety && DamageTypes.IsElemental(type)) resistance = resistance with { Value = 90, Maximum = 90 };
             bool ignoreResistance = type == DamageType.Lightning && Get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0;
             int value = (int)Math.Clamp(Math.Round(ignoreResistance ? range.Min
                 : DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min), 0, int.MaxValue);
@@ -807,6 +819,9 @@ public static partial class Game
                 elementalReduction, (int)Math.Min(int.MaxValue, armourAtImpact), share, Get(Stat.KeystoneSacredBastion) != 0,
                 source.Effects[Stat.EnemyPhysReductionPctPenaltyVsHit]);
             long flat = PlayerDamageTaken.Flat(type, attackHit, Get);
+            if (type == DamageType.Physical && actorSource && Get(Stat.PhysicalDamageTakenPlusVsBeasts) is int beastFlat and not 0
+                && source.Variety is { } beast && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
+                flat += beastFlat;
             if (spellHit) flat += (long)Get(Stat.SpellDamageTakenPlusPerBarkskinStack) * Math.Max(0, Get(Stat.CurrentBarkskinStacks));
             value = (int)Math.Clamp(value + flat, 0, int.MaxValue);
             if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attackHit && !melee, Get);
