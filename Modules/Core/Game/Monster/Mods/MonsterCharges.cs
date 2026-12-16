@@ -293,7 +293,7 @@ public static partial class Game
     }
 
     static void StealMonsterChargesOnHitLocked(Player player, SpawnedMonster monster, double now, int chance, Random random,
-        GolemState.Golem? minion = null)
+        GolemState.Golem? minion = null, SpawnedMonster? ally = null)
     {
         if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
             || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
@@ -312,7 +312,8 @@ public static partial class Game
         void Steal(ChargeType type, ref int held)
         {
             held--;
-            if (minion is null) ChargesOf(player).Enqueue(new ChargeEvent.Grant(type, 1, "stolen from a monster"));
+            if (ally is not null) GrantMonsterChargeLocked(player.Area, ally.ObjectId, ally, type, now, count: 1, allowFriendly: true);
+            else if (minion is null) ChargesOf(player).Enqueue(new ChargeEvent.Grant(type, 1, "stolen from a monster"));
             else GrantMinionChargeLocked(player, minion, type, 1, now);
         }
     }

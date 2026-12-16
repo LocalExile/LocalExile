@@ -108,6 +108,9 @@ public static partial class Game
             impale: impale) is not { } hit) return false;
         if (player.Companion?.EntityId == sourceId)
         {
+            if (!attack.Spell && !attack.Secondary)
+                StealMonsterChargesOnHitLocked(player, target, now,
+                    source.Effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
             var at = source.Walk.Position(now);
             if (RandomRolls.Chance(source.Effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct], 100, random))
                 GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
