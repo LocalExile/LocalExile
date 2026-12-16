@@ -39,6 +39,7 @@ public static class BlightSpores
     // Per-player cached active spore/fungal aura contribution (empty outside active spores/fungal ground -> O(1) PlayerStatSources).
     sealed record PlayerSporeState(IReadOnlyDictionary<uint, int> Stats, bool OnFungalGround);
     static readonly ConcurrentDictionary<Player, PlayerSporeState> PlayerSporeStates = new();
+    static readonly object SporeRegeneration = new();
     // Per-player equipment scan cache: 0 allocations & 0 PlayerStatValues calls on kills for players without Breathstealer.
     sealed record EquipSporeCache(IReadOnlyList<(byte Row, InventoryItem Item)> Snapshot, bool HasBreathstealer);
     static readonly Store<Player, EquipSporeCache> EquipCaches = new();
@@ -296,7 +297,7 @@ public static class BlightSpores
         bool hasPeerFungalCandidate = HasAnyInstanceFungalCandidate(player, instance);
         if (!hasSpores && !hasFungal && !hasPeerFungalCandidate)
         {
-            if (!PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _))
+            if (!PlayerSporeStates.IsEmpty && RemoveSporeStats(player))
                 await RefreshPlayerSporeStats(player);
             if (IsMonsterRunner(player))
                 ClearTrackedMonsterDebuffs(player);
@@ -331,7 +332,7 @@ public static class BlightSpores
 
         if (liveSpores is null && (fungalZones is null || fungalZones.Count == 0))
         {
-            if (!PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _))
+            if (!PlayerSporeStates.IsEmpty && RemoveSporeStats(player))
                 await RefreshPlayerSporeStats(player);
             if (IsMonsterRunner(player))
                 ClearTrackedMonsterDebuffs(player);
@@ -340,7 +341,7 @@ public static class BlightSpores
 
         if (player.PlayerLife == 0)
         {
-            if (!PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _))
+            if (!PlayerSporeStates.IsEmpty && RemoveSporeStats(player))
                 await RefreshPlayerSporeStats(player);
         }
         else
@@ -385,11 +386,21 @@ public static class BlightSpores
                 statsChanged = !PlayerSporeStates.TryGetValue(player, out var prev)
                     || prev.OnFungalGround != onFungal
                     || !StatsEqual(prev.Stats, merged);
-                if (statsChanged) PlayerSporeStates[player] = new PlayerSporeState(merged, onFungal);
+                if (statsChanged)
+                {
+                    const uint regen = Stat.LifeRegenerationRatePerMinutePct;
+                    int value = merged.GetValueOrDefault(regen);
+                    if (value != (prev?.Stats.GetValueOrDefault(regen) ?? 0))
+                    {
+                        if (value == 0) player.Area.RemoveStatBuff(new(player.Id), SporeRegeneration);
+                        else player.Area.SetStatBuff(new(player.Id), SporeRegeneration, new Dictionary<uint, int> { [regen] = value });
+                    }
+                    PlayerSporeStates[player] = new PlayerSporeState(merged, onFungal);
+                }
             }
             else
             {
-                statsChanged = !PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _);
+                statsChanged = !PlayerSporeStates.IsEmpty && RemoveSporeStats(player);
             }
             if (statsChanged) await RefreshPlayerSporeStats(player);
         }
@@ -524,12 +535,20 @@ public static class BlightSpores
     {
         if (PlayerSporeStates.IsEmpty || !PlayerSporeStates.TryGetValue(player, out var state)) return;
         foreach (var (k, v) in state.Stats)
-            stats[k] = stats.GetValueOrDefault(k) + v;
+            if (k != Stat.LifeRegenerationRatePerMinutePct)
+                stats[k] = stats.GetValueOrDefault(k) + v;
     }
 
+    static bool RemoveSporeStats(Player player)
+    {
+        if (!PlayerSporeStates.TryRemove(player, out var prior)) return false;
+        if (prior.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) != 0)
+            player.Area.RemoveStatBuff(new(player.Id), SporeRegeneration);
+        return true;
+    }
     public static async Task ClearPlayer(Player player)
     {
-        if (PlayerSporeStates.TryRemove(player, out _))
+        if (RemoveSporeStats(player))
             await RefreshPlayerSporeStats(player);
     }
 
@@ -538,7 +557,7 @@ public static class BlightSpores
         Dictionary<GameArea, List<Player>>? playersByArea = null;
         foreach (var (player, _) in PlayerSporeStates)
         {
-            if (!PlayerSporeStates.TryRemove(player, out _) || player.Closed || player.LeavingArea) continue;
+            if (!RemoveSporeStats(player) || player.Closed || player.LeavingArea) continue;
             if (player.Area is { } area)
                 ((playersByArea ??= []).TryGetValue(area, out var list) ? list : playersByArea[area] = []).Add(player);
             else
