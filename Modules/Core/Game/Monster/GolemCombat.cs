@@ -79,6 +79,11 @@ public static partial class Game
             if (AfflictedSpecialMinionSurvives(player, g, now)) EffigyHexesTickLocked(player, g, now);
             return;
         }
+        if (g.Definition.Kind == SpectreRayTotem)
+        {
+            if (AfflictedSpecialMinionSurvives(player, g, now)) TickSpectreRayTotem(player, g, now);
+            return;
+        }
         if (SpectreGroundHex(g.Definition.Kind) is { } hex)
         {
             SpectreCurseGroundTickLocked(player, g, hex, now);
