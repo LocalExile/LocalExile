@@ -65,6 +65,7 @@ public sealed partial class MercenaryModule
         public readonly HashSet<uint> WitheringStepTargets = [];
         public (double Until, int Radius, int Stacks, double WitherSeconds) WitheringStep;
         public int IntimidatingExerts;
+        public double NextSpiderPulse;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -675,6 +676,11 @@ public sealed partial class MercenaryModule
 
             var suppStats = MercenaryTables.SupportStatsOf([rolled]);
 
+            if (skills.EffectId(effect) == "AspectOfTheSpiderMercenary")
+            {
+                supportStatsByEffect[effect] = suppStats;
+                continue;
+            }
             if (MercenaryTables.FriendlyAuraFamily(skills, effect) is { } family)
             {
                 ushort buffRow = AuraCatalog.BuffRow(family);
@@ -1785,6 +1791,10 @@ public sealed partial class MercenaryModule
                     auraRefreshKey = comp.Mercenary.Key;
             }
             bool grace = InGracePeriod(player);
+            if (!grace && player.PlayerLife > 0)
+            {
+                PulseCompanionSpiderAspectLocked(player, comp, now);
+            }
             if (!grace && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.2)
             {
                 comp.LastBlasphemySync = now;
@@ -3751,6 +3761,38 @@ public sealed partial class MercenaryModule
             && (supports?.GetValueOrDefault(Stat.SkillCannotBeExerted) ?? 0) == 0
             && (supports?.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) ?? 0) == 0
             && (!catalog.IsTravel(effect) || monster.Effects[Stat.TravelSkillsCannotBeExerted] == 0);
+    }
+
+    static void PulseCompanionSpiderAspectLocked(Player player, CompanionRuntime comp, double now)
+    {
+        const int spiderAspect = 9401;
+        if (now < comp.NextSpiderPulse || !comp.SupportStatsByEffect.TryGetValue(spiderAspect, out var support)
+            || NativeMonsterSkillStats(SkillsFor(player), spiderAspect, comp.Monster.Level) is not { } native) return;
+        int Own(uint key) => native.GetValueOrDefault(key) + support.GetValueOrDefault(key);
+        int Caster(uint key) => comp.Monster.Effects[key];
+        int Get(uint key) => ActorScale.Saturate((long)Own(key) + Caster(key));
+        int interval = Get(Stat.SpiderAspectWebIntervalMsOverride);
+        if (interval <= 0) interval = Own(Stat.SpiderAspectWebIntervalMs);
+        if (interval <= 0) return;
+        bool first = comp.NextSpiderPulse == 0;
+        comp.NextSpiderPulse = now + interval / 1000d;
+        if (first) return;
+        int maximum = Own(Stat.SpiderAspectMaxWebCount) + Get(Stat.AspectOfTheSpiderWebCountPlus);
+        double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+            k => Caster(k) + (k == Stat.SkillEffectDurationPlusPct ? Get(Stat.SpiderAspectDebuffDurationPlusPct) : 0), Own);
+        if (maximum <= 0 || seconds <= 0) return;
+        double radius = SkillArea.Radius(SpiderSimulationRadius,
+            k => k == Stat.BaseSkillAreaOfEffectPlusPct ? Get(k) + Get(Stat.SpiderAspectSkillAreaOfEffectPlusPct) : Get(k), spell: true);
+        int taken = (int)Math.Round(Own(Stat.BaseDamageTakenPlusPct) * Math.Max(0, 1 + Get(Stat.AspectOfTheSpiderDebuffEffectPlusPct) / 100d));
+        var here = comp.Monster.Walk.Position(now);
+        foreach (var (_, enemy) in player.Area.MonstersNear(here, radius))
+        {
+            if (!MinionMayTarget(enemy) || ArenaHazards.Untargetable(player, enemy)
+                || Dist(here, enemy.Walk.Position(now)) > radius) continue;
+            player.Area.HasSpiderWebs = true;
+            enemy.SpiderWebs.Apply(comp.EntityId, now, seconds, maximum, taken,
+                Get(Stat.ResistAllPctForEnemiesYouInflictSpidersWebUpon), Get(Stat.DamagePlusPctForEnemiesYouInflictSpidersWebUpon));
+        }
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
