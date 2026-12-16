@@ -1242,7 +1242,10 @@ public static partial class BreachGenesisTree
             count += 10;
 
         int luckyRolls = Math.Clamp(StatVal(stats, Stat.BrequelCurrencyFruitXLuckyRolls), 0, 5);
-        bool canMutated = StatVal(stats, Stat.BrequelCurrencyFruitCanCreateMutatedCurrency) > 0;
+        var foulborn = ilvl >= 68 && StatVal(stats, Stat.BrequelCurrencyFruitCanCreateMutatedCurrency) > 0
+            ? FoulbornCurrencyIds.Select(catalog.ById).OfType<ItemCatalog.BaseType>()
+                .Where(type => type.Supported && type.DropLevel <= ilvl).ToArray()
+            : [];
         int mutatedPct = StatVal(stats, Stat.BrequelCurrencyFruitMutatedCurrencyChancePlusPct);
         bool canGraft = StatVal(stats, Stat.BrequelCurrencyFruitCanCreateGraftCurrency) > 0;
         int graftPct = StatVal(stats, Stat.BrequelCurrencyFruitGraftCurrencyChancePlusPct);
@@ -1264,15 +1267,12 @@ public static partial class BreachGenesisTree
         for (int i = 0; i < count; i++)
         {
             // Chance to roll Foulborn currency (Flawed Seeds / Mutation Cultivation).
-            if (canMutated && rng.NextDouble() < Math.Clamp(0.08 * (100 + mutatedPct) / 100.0, 0.01, 0.65))
+            if (foulborn.Length > 0 && rng.NextDouble() < Math.Clamp(0.08 * (100 + mutatedPct) / 100.0, 0.01, 0.65))
             {
-                string fid = FoulbornCurrencyIds[rng.Next(FoulbornCurrencyIds.Length)];
-                if (catalog.ById(fid) is { Supported: true } ft)
-                {
-                    ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? ft.MaxStack : (ushort)1;
-                    rawDrops.Add(new(ItemCatalog.Create(ft) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, ft));
-                    continue;
-                }
+                var ft = foulborn[rng.Next(foulborn.Length)];
+                ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? ft.MaxStack : (ushort)1;
+                rawDrops.Add(new(ItemCatalog.Create(ft) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, ft));
+                continue;
             }
 
             // Chance to roll Breach / Graft currency (Grasping Flesh).
