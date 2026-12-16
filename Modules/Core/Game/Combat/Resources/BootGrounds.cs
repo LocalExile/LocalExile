@@ -167,7 +167,7 @@ public static partial class Game
             var ailment = kind is AlternateKind alternate ? AlternateAilmentOf(alternate) : null;
             if (ailment is { } source ? CannotInflictAlternate(source, Read)
                 : MonsterElementalAilments.CannotInflict("shock", Read)) continue;
-            double effect = ailment is null ? 1 : Math.Max(0, 1 + Read(ailment.VirtualEffect) / 100d);
+            double effect = ailment is null ? 1 : AlternateEffectModifier(ailment, Read, static _ => 0);
             AddBootGroundLocked(player, player.Id, at, now, name, ms, ailment, effect, stats);
         }
     }
@@ -206,7 +206,7 @@ public static partial class Game
             var ailment = kind is AlternateKind alternate ? AlternateAilmentOf(alternate) : null;
             if (ailment is { } source ? CannotInflictAlternate(source, Read)
                 : MonsterElementalAilments.CannotInflict("shock", Read)) continue;
-            double effect = ailment is null ? 1 : Math.Max(0, 1 + Read(ailment.VirtualEffect) / 100d);
+            double effect = ailment is null ? 1 : AlternateEffectModifier(ailment, Read, static _ => 0);
             AddBootGroundLocked(player, companion.EntityId, at, now, name, ms, ailment, effect, stats);
         }
     }
