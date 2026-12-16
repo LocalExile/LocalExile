@@ -320,7 +320,7 @@ public static partial class Game
                 PlacedAreaDamageLocked(Player, placed, centre, radius, now, totalMore, currentSkill: true,
                     spellDamage: true, spatialSpell: true,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, placed.Skill, placed.Effect, placed.Own, supports, now, radius,
-                        playerOwned: false),
+                        damageMore: placement.DamageMore, playerOwned: false),
                     ailmentDamageMore: totalMore);
             });
         }
