@@ -3125,6 +3125,13 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect is 5269 or 5271)
+        {
+            var shot = attack.Projectile ?? new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/Arrow", 1000, false, 1);
+            return LaunchCompanionProjectileLocked(player, comp, effect, attack, shot,
+                m.Walk.Position(now), pending.Aim, now, pending.UseOffHand, sequence: pending.Sequence);
+        }
+
         if (effect == SteelskinAllyEffect && attack.Use is { } guard)
         {
             if (pending.GuardRecipient is { } recipient
@@ -4865,6 +4872,20 @@ public sealed partial class MercenaryModule
                 EnemyContactsFrom = Get(Stat.CloseRangeEnemiesAvoidYourProjectiles) != 0
                     ? TargetAccuracy.CloseRangeCells : 0,
             Payload = offense,
+        else if (effect == 5269 && skillStats is not null)
+        {
+            var caster = m.Effects.Stats;
+            var own = new Dictionary<uint, int>(skillStats);
+            if (supp is not null)
+                foreach (var (key, value) in supp) own[key] = ActorScale.Add(key, own.GetValueOrDefault(key), value);
+            double seconds = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+                caster.GetValueOrDefault, own.GetValueOrDefault);
+            var burn = BowRainBurnDamage(null, own, caster, seconds, false, false, false, 1);
+            int radius = SkillArea.Radius(Get(Stat.ActiveSkillBaseAreaOfEffectRadius), Get, spell: false);
+            int wave = SkillArea.Radius(Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius), Get, spell: false);
+            int localSpeed = Math.Max(-90, Get(Stat.AttackSpeedPlusPct) + Get(Stat.ProjectileSpeedPlusPct) / 2);
+            ScheduleTrarthusBlastRain(session, use with { CanEmit = Current }, radius, wave, localSpeed, burn, now, Current);
+        }
         return true;
     }
 

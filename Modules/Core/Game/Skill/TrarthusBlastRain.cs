@@ -29,7 +29,7 @@ public static partial class Game
         Stat.SupportRainProjectileDamagePlusPctFinal,
     ];
 
-    static DamageOverTime BowRainBurnDamage(ProjectileOffense shot, IReadOnlyDictionary<uint, int> own,
+    public static DamageOverTime BowRainBurnDamage(ProjectileOffense? shot, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> caster, double seconds, bool trap, bool mine, bool recentMine, double damageFactor)
     {
         var merged = MergeSkillStats(caster, own);
@@ -37,7 +37,7 @@ public static partial class Game
         // The debuff uses projectile damage modifiers. Its application area only determines which targets receive it.
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
-            + Get(Stat.ProjectileDamagePlusPct) + (shot.FromTotem ? Get(Stat.TotemDamagePlusPct) : 0)
+            + Get(Stat.ProjectileDamagePlusPct) + (shot?.FromTotem == true ? Get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + Get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
@@ -47,13 +47,13 @@ public static partial class Game
             more *= Math.Max(0, 1 + Get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
             foreach (uint stat in PlacedChaosGroundMoreStats) more *= Math.Max(0, 1 + Get(stat) / 100d);
         }
-        if (shot.FromTotem)
+        if (shot?.FromTotem == true)
             more *= DamageFactor(own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal))
                 * DamageFactor(own.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal));
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
             + Get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
-            * more * dotMultiplier * (shot.Mirage ? MirageDamageFactor(own) : 1) * damageFactor
+            * more * dotMultiplier * (shot?.Mirage == true ? MirageDamageFactor(own) : 1) * damageFactor
             * Game.SupportedDotMore(DamageType.Fire, Get);
         if (DamageStats.Prohibited(DamageType.Fire, Get)) dps = 0;
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));
@@ -92,13 +92,23 @@ public static partial class Game
             caster.GetValueOrDefault, own.GetValueOrDefault);
         var burn = BowRainBurnDamage(shot, own, caster, seconds, trap, mine,
             mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
-        var at = use.Aim;
-        var direction = (at - use.Origin).Unit;
-        float facing = (float)Math.Atan2(direction.X, -direction.Y);
         int radius = SkillRadius(player, own, spell: false, effect);
         int waveRadius = SkillSecondaryRadius(player, own, spell: false, effect);
         int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem,
             selfUsed: !shot.Mirage && !shot.FromTotem && !shot.FromTrapOrMine);
+        if (burn.DamagePerSecond > 0 && burn.RemainingSeconds > 0)
+            use = use with { Payload = shot with { TrarthusBurn = burn } };
+        ScheduleTrarthusBlastRain(session, use, radius, waveRadius, speed, burn, actionStart,
+            () => session.Active && player.PlayerLife != 0);
+    }
+
+    public static void ScheduleTrarthusBlastRain(ProjectileSession session, ProjectileUse use, int radius, int waveRadius,
+        int speed, DamageOverTime burn, double? actionStart, Func<bool> current)
+    {
+        var player = session.Player;
+        var at = use.Aim;
+        var direction = (at - use.Origin).Unit;
+        float facing = (float)Math.Atan2(direction.X, -direction.Y);
         // Native 3.29.3c chooses a single aimed impact with a .33 s fall animation after the release delay.
         double preFall = .325 * Math.Min(2.4, 100d / (100 + speed));
         long now = session.Runtime.Now;
@@ -106,16 +116,14 @@ public static partial class Game
             + ProjectileRuntime.Time(preFall));
         long landAt = fallAt + ProjectileRuntime.Time(.33);
         bool burning = burn.DamagePerSecond > 0 && burn.RemainingSeconds > 0;
-        if (burning) use = use with { Payload = shot with { TrarthusBurn = burn } };
-
         session.Runtime.Schedule(fallAt, () =>
         {
-            if (session.Active && player.PlayerLife != 0)
+            if (current())
                 session.RainArt(at, "Metadata/Effects/Spells/blast_rain/arrow_drop.ao", 1, rotation: facing, clip: 0);
         });
         session.Runtime.Schedule(landAt, () =>
         {
-            if (!session.Active || player.PlayerLife == 0) return;
+            if (!current()) return;
             session.RainImpact(use, at, new(TrarthusBlastRain, radius));
             session.RainArt(at, "Metadata/Effects/Spells/blast_rain/blastrainexplosion_aoe.ao", 1, radius);
             if (waveRadius <= 0) return;
@@ -140,7 +148,7 @@ public static partial class Game
 
             void TouchWave(int reach)
             {
-                if (!session.Active || player.PlayerLife == 0) return;
+                if (!current()) return;
                 double time = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 foreach (var (id, monster) in player.Area.MonstersNear((at.X, at.Y), reach))
                 {
