@@ -2012,6 +2012,7 @@ public static class BossKits
     internal static ActionClasses.GroundSpec? ActionGround(string? effectId, ActionClasses.ActionClass? kind) => effectId switch
     {
         "AtlasFrostboltVortex" => new("Maelstorm", Stat.GroundMaelstromArtVariation, ActionClasses.GroundAt.ProjectileEnd),
+        "MinerThrowFireSpectre" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChimeralFlameBreath" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "ChromeArcticBreath" => new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "CastGroundEffectGoldenTar" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.Landing),

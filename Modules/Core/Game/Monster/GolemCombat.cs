@@ -1597,6 +1597,30 @@ public static partial class Game
         !GolemCannotCrit(ability, mods) && (mods.Effects[Stat.AlwaysCrit] != 0
             || roll < GolemCriticalChanceCore(ability, mods, additionalIncrease, additionalBaseChance) + additionalChance);
 
+    static void PlaceSpectreFireGround(Player player, GolemState.Golem fighter, GolemState.Ability ability,
+        MonsterGroundSpec ground, ProjectileEvent end)
+    {
+        var effects = fighter.Monster.Effects;
+        int Effect(uint key) => effects[key];
+        if (DamageStats.Prohibited(DamageType.Fire, Effect)) return;
+        int Own(uint key) => GolemStat(ability.Stats, key);
+        double now = end.At / (double)ProjectileRuntime.QuantaPerSecond;
+        double seconds = SkillDurationModifiers.Seconds((int)Math.Round(ground.Seconds * 1000), Effect, Own);
+        var (_, unitDps, increase) = MinionHazardDamage(player, fighter, now,
+            Own(Stat.BaseFireDamageToDealPerMinute) / 60d, area: true);
+        double damageIncrease = (double)increase + Effect(Stat.DamageOverTimePlusPct) + Effect(Stat.FireDamagePlusPct)
+            + Effect(Stat.BurnDamagePlusPct) + Effect(Stat.FireDamageOverTimePlusPct);
+        double dps = unitDps * Math.Max(0, 1 + damageIncrease / 100d)
+            * Math.Max(0, 1 + (Effect(Stat.DotMultiplierPlus) + Effect(Stat.FireDotMultiplierPlus)) / 100d)
+            * Math.Max(0, 1 + Effect(Stat.SupportBurningDamagePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Effect(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Effect(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)
+            * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
+        System.Diagnostics.Debug.Assert(Own(Stat.BaseFireDamageToDealPerMinute) > 0);
+        ProjectilesFor(player).PlaceDamageGround(end.Position, ground.Radius, seconds, DamageType.Fire, dps,
+            end.At, ground.ArtVariation, loot: KillLootSupport.Read(SupportedSkill(player, fighter.Source).Stats));
+    }
+
     static void GolemLaunch(Player player, GolemState.Golem g,
         GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, (int X, int Y)? originOverride = null)
     {
@@ -1708,7 +1732,7 @@ public static partial class Game
             Quiet = true, Presentation = presentation,
             OnLanding = summonsOnLanding ? at => QueueSpectreChildrenLocked(player, g, a.Effect, at) : null,
         };
-        if (a.Effect is SpectreSlaveNet)
+        if (a.Effect is 4375 or 4377 or SpectreSlaveNet)
         {
             var kind = ActionClasses.OfEffect(a.Effect);
             int Own(uint key) => GolemStat(a.Stats, key);
@@ -1723,6 +1747,8 @@ public static partial class Game
                     offense = offense with { OnEnd = end => session.PlaceDamageGround(end.Position, ground.Radius, seconds,
                         DamageType.Physical, 0, end.At, ground.ArtVariation, tarSlow: slow) };
                 }
+                else
+                    offense = offense with { OnEnd = end => PlaceSpectreFireGround(player, g, a, ground, end) };
             }
         }
         if (spiral)
