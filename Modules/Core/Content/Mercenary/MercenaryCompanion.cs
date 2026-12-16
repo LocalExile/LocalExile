@@ -3527,6 +3527,9 @@ public sealed partial class MercenaryModule
                     TryApplyCompanionTauntLocked(player, ac, enemy, now, extraChancePct: 100);
                 }
             }
+            if (effect == 4827 && comp.Computed.Weapons.MainHand is { } weapon
+                && NativeMonsterSkillStats(catalog, effect, m.Level) is { } native)
+                GrantCompanionRallyingCryLocked(player, comp.EntityId, m, weapon.LocalDamage, native, here, now);
             if (effect == 4836)
                 GrantInspiringCryLocked(player, comp.EntityId, use.Stats, here, 45, now, duration);
             if (catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
