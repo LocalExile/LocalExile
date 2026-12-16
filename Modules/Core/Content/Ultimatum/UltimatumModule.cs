@@ -992,8 +992,8 @@ public sealed partial class UltimatumModule : IModule
         int atlasGrowth = S(p, "map_ultimatum_encounter_radius_+%_per_round");
         int code = Math.Clamp(radius + atlasGrowth * live.Run.Completed * radius / 100, 20, 150);
         return !Quantities.HasOverrides ? code
-            : Math.Clamp((int)Math.Truncate(Quantities.OfDouble("wave13_ultimatum_round_radius", code,
-                UltimatumRoundRadiusInputs, [radius, atlasGrowth, live.Run.Completed], Program.LeagueFor(p))), 20, 150);
+            : (int)Math.Truncate(Math.Clamp(Quantities.OfDouble("wave13_ultimatum_round_radius", code,
+                UltimatumRoundRadiusInputs, [radius, atlasGrowth, live.Run.Completed], Program.LeagueFor(p)), 20, 150));
     }
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));

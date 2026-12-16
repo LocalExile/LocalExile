@@ -410,8 +410,12 @@ public static partial class Game
     }
 
     /// <summary>Active stats granted to <paramref name="item"/> by <c>item_self</c> or <c>item_target</c> rules.</summary>
-    public static Dictionary<uint, int> ItemRuleStats(Item item, double now = 0)
+    public static Dictionary<uint, int> ItemRuleStats(Item item, double now = 0) =>
+        ItemRuleStats(item, now, out _);
+
+    internal static Dictionary<uint, int> ItemRuleStats(Item item, double now, out double nextExpiry)
     {
+        nextExpiry = double.PositiveInfinity;
         var result = new Dictionary<uint, int>();
         if (!ItemRuleGrants.TryGetValue(item, out var store)) return result;
         lock (store)
@@ -424,6 +428,7 @@ public static partial class Game
                     (stale ??= []).Add(key);
                     continue;
                 }
+                if (double.IsFinite(until) && until < nextExpiry) nextExpiry = until;
                 foreach (var (stat, value) in stats)
                     result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);
             }
@@ -431,6 +436,42 @@ public static partial class Game
                 foreach (string key in stale) store.Layers.Remove(key);
         }
         return result;
+    }
+
+    internal static void ClearItemRuleGrantsByPrefix(string prefix)
+    {
+        if (!HasActiveItemRuleGrants) return;
+        foreach (var (_, store) in ItemRuleGrants.ToArray())
+            lock (store)
+                foreach (string key in store.Layers.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                    store.Layers.Remove(key);
+    }
+
+    internal static void MigrateItemRuleGrants(Item from, Item to)
+    {
+        if (ReferenceEquals(from, to) || !HasActiveItemRuleGrants || !ItemRuleGrants.TryGetValue(from, out var oldStore)) return;
+        KeyValuePair<string, (IReadOnlyDictionary<uint, int> Stats, Func<bool>? On, double Until)>[] snapshot;
+        lock (oldStore)
+        {
+            if (oldStore.Layers.Count == 0) return;
+            snapshot = [.. oldStore.Layers];
+        }
+        var nextStore = ItemRuleGrants.GetOrCreateValue(to);
+        lock (nextStore)
+            foreach (var (key, layer) in snapshot)
+                nextStore.Layers[key] = layer;
+    }
+
+    internal static void ResetRuleTargetGrantsOnUnload()
+    {
+        Volatile.Write(ref _hasItemRuleGrants, 0);
+        Volatile.Write(ref _hasAreaRuleGrants, 0);
+        foreach (var (_, store) in ItemRuleGrants.ToArray())
+            lock (store) store.Layers.Clear();
+        ItemRuleGrants.Clear();
+        foreach (var (_, store) in AreaRuleGrants.ToArray())
+            lock (store) store.Layers.Clear();
+        AreaRuleGrants.Clear();
     }
 
     // ---- Area-level rule stat layers (target: area) ------------------------------------------------------------------

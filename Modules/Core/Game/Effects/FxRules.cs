@@ -62,7 +62,7 @@ public static class FxRules
         && row.When.Count == 1 && row.When[0].Trigger == "active"
         && row.If.Count == 0
         && row.Do.Count == 1 && IsGrantAction(row.Do[0].Action)
-        && row.Do[0].Target is "enemies_area" or "players_area";
+        && row.Do[0].Target is "enemies_area" or "players_area" or "area";
 
     internal static bool IsBundleOnlyRuleRow(GameDataStore.FxRuleRow row) =>
         row.Sources.Count > 0 && row.Sources.All(s => s.Kind is "unique" or "mod");
@@ -362,8 +362,8 @@ public static class FxRules
                 if (row.If.Count > 0) throw new FormatException("an area's rule has no conditions yet");
                 if (row.Do.Count != 1 || !IsGrantAction(row.Do[0].Action)) throw new FormatException("an area's rule does one \"grant\" so far");
                 var (doAction, text, target, _, _, _) = row.Do[0];
-                if (target is not ("enemies_area" or "players_area"))
-                    throw new FormatException($"an area gives to \"enemies_area\" or \"players_area\", not to \"{target}\"");
+                if (target is not ("enemies_area" or "players_area" or "area"))
+                    throw new FormatException($"an area gives to \"enemies_area\", \"players_area\", or \"area\", not to \"{target}\"");
                 var with = Object(text);
                 var bundleNode = ExtractBundleNode(doAction, with);
                 var bundle = Game.BundleOf(JsonDocument.Parse(bundleNode.ToJsonString()).RootElement);
@@ -1268,6 +1268,7 @@ public static class FxRules
                 case "projectile":
                     if (target is not ("self" or "enemy" or "enemies_near" or "ground"))
                         throw new FormatException($"the action \"projectile\" cannot target \"{target}\"");
+                    if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args for \"projectile\"");
                     effect["kind"] = "projectile";
                     if (with.ContainsKey("which")) effect["which"] = with["which"]!.DeepClone();
                     if (with.ContainsKey("pattern")) effect["pattern"] = with["pattern"]!.DeepClone();
@@ -1282,6 +1283,8 @@ public static class FxRules
                 case "item":
                     if (target is not ("item_self" or "item_target"))
                         throw new FormatException($"the action \"item\" targets item_self or item_target, not \"{target}\"");
+                    if (target == "item_target" && when == "worn")
+                        throw new FormatException("an \"item\" action on \"item_target\" is for an event: an active rule has no target item");
                     if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
                     effect["kind"] = "item";
                     effect["to"] = target;
@@ -1344,6 +1347,7 @@ public static class FxRules
                 case "quantity":
                     if (target is not ("self" or "item_self" or "area") || !with.ContainsKey("stats"))
                         throw new FormatException("the action \"quantity\" gives \"self\", \"item_self\", or \"area\" \"stats\"");
+                    if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
                     effect["kind"] = "stats";
                     effect["to"] = target;
                     effect["stats"] = with["stats"]!.DeepClone();

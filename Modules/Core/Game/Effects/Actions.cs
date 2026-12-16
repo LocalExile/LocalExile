@@ -115,14 +115,22 @@ public static partial class Game
 
     // ---- 2. Summon minions (action: summon) --------------------------------------------------------------------------
 
+    const int MaxRuleSummonsPerFire = 32;
+    const int MaxRuleAreaActionsPerFire = 32;
+    const int MaxRuleItemMods = 64;
+
     /// <summary>Summons <paramref name="count"/> friendly minion(s) of <paramref name="which"/> at the resolved
     /// <paramref name="points"/>, enforcing <paramref name="limit"/> (0 = unlimited) by retiring oldest matching minions.</summary>
     public static List<PlayerMinions.Minion> SummonByRuleLocked(Player player, string which, (int X, int Y)[] points,
         int count, int limit, double seconds, double now)
     {
         var created = new List<PlayerMinions.Minion>();
-        if (string.IsNullOrWhiteSpace(which) || count <= 0 || points.Length == 0 || player.Closed || player.LeavingArea)
+        if (string.IsNullOrWhiteSpace(which) || count <= 0 || points.Length == 0
+            || player.Closed || player.LeavingArea || player.Area is null || InTown(player))
             return created;
+        count = Math.Min(count, MaxRuleSummonsPerFire);
+        int toSpawn = limit > 0 ? Math.Min(count, limit) : count;
+        if (!double.IsFinite(seconds)) seconds = 0;
 
         var variety = Monsters.Find(which);
         string kind = variety?.Name ?? which;
@@ -131,16 +139,24 @@ public static partial class Game
             ? (uint)Math.Max(100, vLife)
             : (uint)Math.Max(100, player.Pools.Life / 2);
 
+        bool statsDirty = false;
         if (limit > 0)
         {
             var existing = player.Minions.All
-                .Where(m => !m.Monster.Dead && m.Monster.Life > 0 && m.Skill.Equals(which, StringComparison.OrdinalIgnoreCase))
+                .Where(m => m.RuleSummoned && !m.Monster.Dead && m.Monster.Life > 0 && m.Skill.Equals(which, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(m => m.Until)
                 .ToList();
-            int overflow = existing.Count + count - limit;
+            int overflow = existing.Count + toSpawn - limit;
+            List<byte>? linkBytes = null;
+            bool linksEnded = false;
             for (int i = 0; i < overflow && i < existing.Count; i++)
             {
                 var retire = existing[i];
+                if (player.PlayerLife > 0 && player.Links.On(retire.Id) is { } link)
+                {
+                    EndLinkLocked(player, link, linkBytes ??= []);
+                    linksEnded = true;
+                }
                 retire.Monster.Aggro = false;
                 retire.Monster.Dead = true;
                 retire.Monster.Life = 0;
@@ -150,11 +166,14 @@ public static partial class Game
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(retire.Id),
                     "rule summon limit retired", retire.Id, retire.Monster, PlayerMinions.OutputKind.Remove,
                     WorldId: retire.Id, RemovesObject: true));
-                MarkPlayerStats(player, PlayerStatStep.Golems);
+                statsDirty = true;
             }
+            if (linksEnded) LinksChangedLocked(player);
+            if (linkBytes is { Count: > 0 })
+                player.Minions.OutputQueue.Add(new([.. linkBytes], "links to retired rule minions end"));
         }
 
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < toSpawn; i++)
         {
             var spot = WalkableRuleCell(player, points[i % points.Length]);
             uint id = player.TakeObjectId();
@@ -175,8 +194,14 @@ public static partial class Game
             };
             player.Minions.Add(minion);
             QueueRuleMonsterSpawnLocked(player, id, variety, level, spot, baseLife, kind, minion: true, "rule summon");
-            MarkPlayerStats(player, PlayerStatStep.Golems);
+            statsDirty = true;
             created.Add(minion);
+        }
+        if (statsDirty)
+        {
+            player.Minions.StatRevision++;
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            MarkPlayerStats(player, PlayerStatStep.Golems);
         }
         return created;
     }
@@ -255,7 +280,8 @@ public static partial class Game
         double damage, double now)
     {
         var fired = new List<FiredRuleProjectile>();
-        if (count <= 0 || player.Closed || player.LeavingArea) return fired;
+        if (count <= 0 || player.Closed || player.LeavingArea || player.Area is null || InTown(player)) return fired;
+        count = Math.Min(count, MaxRuleProjectilesPerPlayer);
         var from = player.Walk.Position(now);
         double baseAngle = 0;
         if (e.Monster is { } monster)
@@ -266,9 +292,10 @@ public static partial class Game
         else if (e is ChargeEvent.SkillUse { At: { } aim })
             baseAngle = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
 
-        double spreadRad = (spreadDegrees > 0 ? spreadDegrees : 45) * Math.PI / 180.0;
-        double effectiveSpeed = speed > 0 ? speed : 80;
-        double effectiveRange = range > 0 ? range : 60;
+        double spreadRad = (double.IsFinite(spreadDegrees) && spreadDegrees > 0 ? Math.Min(spreadDegrees, 360) : 45) * Math.PI / 180.0;
+        double effectiveSpeed = double.IsFinite(speed) && speed > 0 ? speed : 80;
+        double effectiveRange = double.IsFinite(range) && range > 0 ? Math.Min(range, 300) : 60;
+        double effectiveDamage = double.IsFinite(damage) && damage > 0 ? damage : 0;
         var dmgType = Enum.TryParse<DamageType>(damageTypeName, true, out var parsed) ? parsed : DamageType.Physical;
 
         var store = RuleProjectiles.GetOrCreateValue(player);
@@ -281,27 +308,37 @@ public static partial class Game
                 _ => count == 1 ? baseAngle : baseAngle + (-0.5 + (double)i / (count - 1)) * (spreadRad * 0.25),
             };
             int hits = 0;
-            if (damage > 0)
+            if (effectiveDamage > 0)
             {
                 double dx = Math.Cos(angle), dy = Math.Sin(angle);
+                uint bestId = 0;
+                SpawnedMonster? bestMonster = null;
+                double bestProj = double.PositiveInfinity;
                 foreach (var (mid, m) in player.Area.Monsters)
                 {
                     if (m.Dead || m.Life == 0 || !m.Hostile || m.Invulnerable
-                        || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)) continue;
+                        || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)
+                        || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
+                        continue;
                     var pos = m.Walk.Position(now);
                     double rx = pos.X - from.X, ry = pos.Y - from.Y;
                     double proj = rx * dx + ry * dy;
-                    if (proj < 0 || proj > effectiveRange) continue;
+                    if (proj < 0 || proj > effectiveRange || proj >= bestProj) continue;
                     double perp = Math.Abs(rx * dy - ry * dx);
                     if (perp <= 4.0)
                     {
-                        DamageAttackerLocked(player, mid, m, DamagePacket.Of(dmgType, damage, damage), now);
-                        hits++;
-                        break;
+                        bestProj = proj;
+                        bestId = mid;
+                        bestMonster = m;
                     }
                 }
+                if (bestMonster is not null)
+                {
+                    DamageAttackerLocked(player, bestId, bestMonster, DamagePacket.Of(dmgType, effectiveDamage, effectiveDamage), now);
+                    hits++;
+                }
             }
-            var record = new FiredRuleProjectile(player.TakeObjectId(), which, from, angle, effectiveSpeed, effectiveRange, dmgType, damage, now, hits);
+            var record = new FiredRuleProjectile(player.TakeObjectId(), which, from, angle, effectiveSpeed, effectiveRange, dmgType, effectiveDamage, now, hits);
             fired.Add(record);
             lock (store)
             {
@@ -331,108 +368,158 @@ public static partial class Game
     public static Item? ModifyItemByRuleLocked(Player player, EffectRules.Source? source, CombatEvent? e,
         string to, string what, string param, double value)
     {
-        if (ResolveItem(source, e, to) is not { } target) return null;
+        if (player.Closed || ResolveItem(source, e, to) is not { } target) return null;
         var current = target.Item;
-        if (current.MercenaryLocked) return current;
-        var items = ItemsOf(player);
-        byte? invRow = target.ItemId != 0 ? items.RowOf(target.ItemId) : null;
-        if (target.ItemId != 0 && (items.IsOffered(target.ItemId)
+        PlayerInventories? items = target.ItemId != 0 ? ItemsOf(player) : null;
+        byte? invRow = items is not null ? items.RowOf(target.ItemId) : null;
+        if (items is not null && (items.IsOffered(target.ItemId)
             || items.Items(PlayerInventories.Cursor).Any(i => i.Id == target.ItemId)
             || (invRow is byte lockedRow && PlayerInventories.IsMercenaryRow(lockedRow))))
             return current;
+        if (items is not null && invRow is byte liveRow)
+        {
+            if (items.Items(liveRow).FirstOrDefault(i => i.Id == target.ItemId) is not { } live)
+                return current;
+            current = live.Item;
+        }
+        if (current.MercenaryLocked || current.Reservation is not null || current.Stolen) return current;
         if (current.Corrupted && what != "use_up") return current;
         var rng = AreaRng(player);
-        var mods = ItemsFor(player).Mods;
+        var catalog = ItemsFor(player);
+        var mods = catalog.Mods;
         Item updated = current;
 
         switch (what)
         {
             case "set_sockets":
             {
-                int count = Math.Clamp((int)Math.Round(value), 0, 6);
-                if (count == 0) updated = current with { Sockets = [] };
+                int count = Math.Clamp(double.IsFinite(value) ? (int)Math.Round(value) : 0, 0, 6);
+                if (catalog.ByHash(current.TypeHash) is { } baseType)
+                    count = Math.Min(count, CurrencyEffects.LocalSocketCapacity(current, baseType, mods));
+                if (count == current.Sockets.Count) break;
+                if (current.Sockets.Skip(count).Any(s => s.Gem is not null)) break;
+                if (count == 0) updated = current with { Sockets = [], Links = null };
                 else
                 {
                     var list = new ItemSocket[count];
                     for (int i = 0; i < count; i++)
                         list[i] = i < current.Sockets.Count ? current.Sockets[i] : new(SocketColour.White, null);
-                    updated = current with { Sockets = list };
+                    IReadOnlyList<byte>? links = null;
+                    if (current.Links is { Count: > 0 } existingLinks)
+                    {
+                        var nextLinks = new List<byte>();
+                        int left = Math.Min(count, current.Sockets.Count);
+                        foreach (byte group in existingLinks)
+                        {
+                            if (left == 0) break;
+                            byte take = (byte)Math.Min(group, left);
+                            nextLinks.Add(take);
+                            left -= take;
+                        }
+                        int covered = 0;
+                        foreach (byte g in nextLinks) covered += g;
+                        while (covered++ < count) nextLinks.Add(1);
+                        links = nextLinks;
+                    }
+                    updated = current with { Sockets = list, Links = links };
                 }
                 break;
             }
             case "set_quality":
-                updated = current with { Quality = (byte)Math.Clamp((int)Math.Round(value), 0, 100) };
+            {
+                byte nextQuality = (byte)Math.Clamp(double.IsFinite(value) ? (int)Math.Round(value) : 0, 0, 100);
+                if (nextQuality != current.Quality) updated = current with { Quality = nextQuality };
                 break;
+            }
             case "add_quality":
             {
+                int delta = double.IsFinite(value) ? (int)Math.Round(value) : 0;
                 int cap = Math.Max(20, (int)current.Quality);
-                updated = current with { Quality = (byte)Math.Clamp(current.Quality + (int)Math.Round(value), 0, cap) };
+                byte nextQuality = (byte)Math.Clamp(current.Quality + delta, 0, cap);
+                if (nextQuality != current.Quality) updated = current with { Quality = nextQuality };
                 break;
             }
             case "corrupt":
-                updated = current with { Corrupted = true };
+                if (!current.Corrupted) updated = current with { Corrupted = true };
                 break;
             case "set_rarity":
-                if (Enum.TryParse<ItemRarity>(param, true, out var rarity))
+                if (Enum.TryParse<ItemRarity>(param, true, out var rarity) && rarity != current.Rarity)
                     updated = current with { Rarity = rarity };
                 break;
             case "add_mod":
-                if (mods.ById(param) is { } modDef)
+                if (current.Mods.Count < MaxRuleItemMods && mods.ById(param) is { } modDef)
                 {
                     var rolled = new int[modDef.Stats.Count];
                     for (int i = 0; i < modDef.Stats.Count; i++)
                     {
                         var (min, max) = modDef.RangeAt(i);
                         int lo = Math.Min(min, max), hi = Math.Max(min, max);
-                        rolled[i] = lo == hi ? lo : rng.Next(lo, hi + 1);
+                        rolled[i] = lo == hi ? lo : (int)rng.NextInt64(lo, (long)hi + 1);
                     }
                     updated = current with { Mods = [.. current.Mods, new ItemMod(ModSection.Explicit, modDef.Hash, rolled)] };
                 }
                 break;
             case "remove_mod":
             {
-                var list = current.Mods.ToList();
-                if (!string.IsNullOrEmpty(param) && mods.ById(param) is { } named)
-                    list.RemoveAll(m => m.Hash == named.Hash);
+                if (!string.IsNullOrEmpty(param))
+                {
+                    if (mods.ById(param) is { } named)
+                    {
+                        var list = current.Mods.ToList();
+                        if (list.RemoveAll(m => m.Hash == named.Hash) > 0)
+                            updated = current with { Mods = list };
+                    }
+                }
                 else
                 {
+                    var list = current.Mods.ToList();
                     var explicitIdx = list.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit).Select(p => p.i).ToList();
-                    if (explicitIdx.Count > 0) list.RemoveAt(explicitIdx[rng.Next(explicitIdx.Count)]);
+                    if (explicitIdx.Count > 0)
+                    {
+                        list.RemoveAt(explicitIdx[rng.Next(explicitIdx.Count)]);
+                        updated = current with { Mods = list };
+                    }
                 }
-                updated = current with { Mods = list };
                 break;
             }
             case "clear_mods":
-                updated = current with { Mods = [.. current.Mods.Where(m => m.Section != ModSection.Explicit)] };
+                if (current.Mods.Any(m => m.Section == ModSection.Explicit))
+                    updated = current with { Mods = [.. current.Mods.Where(m => m.Section != ModSection.Explicit)] };
                 break;
             case "reroll_mods":
             {
                 var list = new List<ItemMod>(current.Mods.Count);
+                bool anyChanged = false;
                 foreach (var m in current.Mods)
                 {
                     if (m.Section != ModSection.Explicit || mods.ByHash(m.Hash) is not { } def) { list.Add(m); continue; }
                     var vals = new int[m.Values.Count];
+                    bool modChanged = false;
                     for (int i = 0; i < vals.Length; i++)
                     {
                         if (i >= def.Stats.Count || ModScaling.Unscalable(def, i)) { vals[i] = m.Values[i]; continue; }
                         var (min, max) = def.RangeAt(i);
                         int lo = Math.Min(min, max), hi = Math.Max(min, max);
-                        vals[i] = lo == hi ? lo : rng.Next(lo, hi + 1);
+                        vals[i] = lo == hi ? lo : (int)rng.NextInt64(lo, (long)hi + 1);
+                        if (vals[i] != m.Values[i]) modChanged = true;
                     }
-                    list.Add(m with { Values = vals });
+                    list.Add(modChanged ? m with { Values = vals } : m);
+                    anyChanged |= modChanged;
                 }
-                updated = current with { Mods = list };
+                if (anyChanged) updated = current with { Mods = list };
                 break;
             }
             case "use_up":
             {
-                int spend = Math.Max(1, (int)Math.Round(value <= 0 ? 1 : value));
-                updated = current with { StackSize = (ushort)Math.Max(0, current.StackSize - spend) };
+                int spend = Math.Max(1, double.IsFinite(value) && value > 0 ? (int)Math.Round(value) : 1);
+                ushort nextStack = (ushort)Math.Max(0, current.StackSize - spend);
+                if (nextStack == 0 && current.Sockets.Any(s => s.Gem is not null)) break;
+                if (nextStack != current.StackSize) updated = current with { StackSize = nextStack };
                 break;
             }
         }
         if (ReferenceEquals(updated, current)) return current;
-        if (invRow is byte row)
+        if (items is not null && invRow is byte row)
         {
             if (what == "use_up" && updated.StackSize == 0)
             {
@@ -443,6 +530,7 @@ public static partial class Game
             if (ItemModStats.EquipmentRows.Contains(row) || row == PlayerInventories.Flask)
                 MarkPlayerStats(player, PlayerStatStep.Sources);
         }
+        MigrateItemRuleGrants(current, updated);
         Item original = source?.Thing is Item srcItem && to == "item_self" ? srcItem
             : e?.TargetItem is { } evItem && to == "item_target" ? evItem
             : current;
@@ -474,23 +562,26 @@ public static partial class Game
                     "pack_size" => Stat.MapPackSizePlusPct,
                     _ => Program.Stats.Key(param),
                 };
-                if (statKey is not uint key) return;
-                int amount = (int)Math.Round(value);
+                if (statKey is not uint key || !double.IsFinite(value)) return;
+                int amount = (int)Math.Clamp(Math.Round(value), int.MinValue, int.MaxValue);
                 if (amount == 0) return;
                 var set = GrantSets.GetOrCreateValue(player);
-                string grantKey;
-                lock (set) grantKey = $"fx:{player.Id}:{++set.Serial}:area:{key}";
                 var stats = new Dictionary<uint, int> { [key] = amount };
                 if (standingOn is not null)
                 {
+                    string grantKey;
+                    lock (set) grantKey = $"fx:{player.Id}:{++set.Serial}:area:{key}";
                     SetAreaRuleGrant(player.Area, grantKey, stats, () => standingOn() && !player.Closed && !player.LeavingArea);
-                    lock (set) set.TimedArea[grantKey] = double.PositiveInfinity;
                 }
                 else
                 {
-                    double until = seconds > 0 ? now + seconds : double.PositiveInfinity;
+                    bool timed = double.IsFinite(seconds) && seconds > 0;
+                    string grantKey;
+                    if (timed) grantKey = $"fx:{player.Id}:area_timed:{key}";
+                    else lock (set) grantKey = $"fx:{player.Id}:{++set.Serial}:area:{key}";
+                    double until = timed ? now + seconds : double.PositiveInfinity;
                     SetAreaRuleGrant(player.Area, grantKey, stats, null, until);
-                    if (seconds > 0)
+                    if (timed)
                     {
                         lock (set) set.TimedArea[grantKey] = until;
                         StartGrantSteps(player, set);
@@ -500,9 +591,10 @@ public static partial class Game
             }
             case "add_patches":
             {
-                int count = Math.Max(1, (int)Math.Round(value <= 0 ? 1 : value));
-                double spread = radius > 0 ? radius : 40;
-                double dur = seconds > 0 ? seconds : 8;
+                if (InTown(player)) return;
+                int count = Math.Clamp(double.IsFinite(value) && value > 0 ? (int)Math.Round(value) : 1, 1, MaxRuleAreaActionsPerFire);
+                double spread = double.IsFinite(radius) && radius > 0 ? Math.Min(radius, 200) : 40;
+                double dur = double.IsFinite(seconds) && seconds > 0 ? seconds : 8;
                 var points = GroundPointsLocked(player, DummyAreaEvent, "random", "self", count, spread, now);
                 string kind = string.IsNullOrEmpty(param) ? "consecrated_ground" : param;
                 foreach (var pt in points) PlaceRuleGroundLocked(player, kind, WalkableRuleCell(player, pt), 12, dur, now);
@@ -510,9 +602,11 @@ public static partial class Game
             }
             case "add_packs":
             {
-                int count = Math.Max(1, (int)Math.Round(value <= 0 ? 1 : value));
-                double spread = radius > 0 ? radius : 40;
+                if (InTown(player)) return;
+                int count = Math.Clamp(double.IsFinite(value) && value > 0 ? (int)Math.Round(value) : 1, 1, MaxRuleAreaActionsPerFire);
+                double spread = double.IsFinite(radius) && radius > 0 ? Math.Min(radius, 200) : 40;
                 var points = GroundPointsLocked(player, DummyAreaEvent, "random", "self", count, spread, now);
+                if (points.Length == 0) return;
                 var variety = string.IsNullOrEmpty(param) ? null : Monsters.Find(param);
                 byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
                 uint life = variety is not null && Monsters.BaseLife(variety, level) is int aLife and > 0 ? (uint)Math.Max(100, aLife) : 500u;
@@ -545,6 +639,7 @@ public static partial class Game
                 lock (list) list.Clear();
             RuleProjectiles.Clear();
             ModifiedItems.Clear();
+            ResetRuleTargetGrantsOnUnload();
         }
     }
 

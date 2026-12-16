@@ -317,7 +317,7 @@ public static partial class Game
         int altarIir = instanceLoot?.AltarIirPct ?? 0;
         bool appraiser = (mods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
         int modsIiq = mods?.Quantity ?? 0, modsIir = mods?.Rarity ?? 0;
-        if (player is not null && HasActiveAreaRuleGrants)
+        if (player is not null && (HasActiveAreaRuleGrants || (mods is not null && EffectRules.HasAreaTargetGrantsFor(player))))
         {
             var areaStats = AreaRuleStats(player);
             if (areaStats.TryGetValue(Stat.MapItemDropQuantityPlusPct, out int extraIiq))

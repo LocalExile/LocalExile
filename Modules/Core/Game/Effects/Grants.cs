@@ -276,9 +276,7 @@ public static partial class Game
         if (to is "item_self" or "item_target")
         {
             if (ResolveItem(fire.Source, fire.Event, to) is not { } itemTarget) return;
-            var set = GrantSets.GetOrCreateValue(player);
-            string key;
-            lock (set) key = $"fx:{player.Id}:{++set.Serial}:item:{bundle.Name}";
+            string key = $"fx:{player.Id}:hit:item:{bundle.Name}";
             double until = seconds > 0 ? now + seconds : double.PositiveInfinity;
             SetItemRuleGrant(itemTarget.Item, key, stats, null, until);
             MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -289,8 +287,7 @@ public static partial class Game
         {
             if (player.Area is null) return;
             var set = GrantSets.GetOrCreateValue(player);
-            string key;
-            lock (set) key = $"fx:{player.Id}:{++set.Serial}:area:{bundle.Name}";
+            string key = $"fx:{player.Id}:hit:area:{bundle.Name}";
             double until = now + seconds;
             SetAreaRuleGrant(player.Area, key, stats, null, until);
             lock (set) set.TimedArea[key] = until;
@@ -570,6 +567,7 @@ public static partial class Game
                     }
             }
         }
+        List<string>? expiredArea = null;
         lock (set)
         {
             if (set.Timed.Count > 0)
@@ -588,10 +586,12 @@ public static partial class Game
                 {
                     if (now < until) continue;
                     set.TimedArea.Remove(areaKey);
-                    if (player.Area is not null) SetAreaRuleGrant(player.Area, areaKey, null);
+                    (expiredArea ??= []).Add(areaKey);
                 }
             }
         }
+        if (expiredArea is not null && player.Area is not null)
+            foreach (string areaKey in expiredArea) SetAreaRuleGrant(player.Area, areaKey, null);
         StepRuleTimersLocked(player, timerNow ?? now);
     }
 
@@ -714,6 +714,7 @@ public static partial class Game
                     ChangeGrantLocked(player, id, m, key, null, ShowsOf(key), tell: !player.Closed && !player.LeavingArea, followLife: followLife);
             }
         }
+        ClearItemRuleGrantsByPrefix(prefix);
         if (player.Area is { } area)
         {
             ClearAreaRuleGrantsByPrefix(area, prefix);

@@ -13,7 +13,7 @@ INSERT OR IGNORE INTO fx_quantities (id, unit, formula, takes, built, origin, no
     ('wave13_permillage_chance', 'chance', 'code', 'code; permillage', 1, 'AtlasKeystoneMechanics.cs', 'Convert permillage (1/1000) Atlas drop stat to expected probability.', 'max(0, permillage) / 1000'),
     ('wave13_permyriad_chance', 'chance', 'code', 'code; permyriad', 1, 'AtlasKeystoneMechanics.cs', 'Convert permyriad (1/10000) Atlas drop stat to expected probability.', 'max(0, permyriad) / 10000'),
     ('wave13_scarab_drop_weight', 'weight', 'code', 'code; base_weight, more_likely_pct', 1, 'AtlasKeystoneMechanics.cs', 'Scarab drop weight adjusted by Atlas bonus or rarity boost percentage.', 'max(0, base_weight) * max(0, 100 + more_likely_pct) / 100'),
-    ('wave13_ultimatum_round_radius', 'units', 'code', 'code; base_radius, per_round_pct, round_index', 1, 'UltimatumModule.cs', 'Ultimatum arena radius scaling per round.', 'clamp(trunc(base_radius + per_round_pct * round_index * base_radius / 100), 20, 150)'),
+    ('wave13_ultimatum_round_radius', 'units', 'code', 'code; base_radius, per_round_pct, round_index', 1, 'UltimatumModule.cs', 'Ultimatum arena radius scaling per round.', 'clamp(base_radius + trunc(per_round_pct * round_index * base_radius / 100), 20, 150)'),
     ('wave13_ultimatum_ruin_damage', 'damage', 'code', 'code; damage, more_pct', 1, 'UltimatumHazards.cs', 'Ultimatum monster and hazard damage multiplier from Atlas scaling.', 'max(0, damage) * max(0, 100 + more_pct) / 100'),
     ('wave13_vaal_souls_per_sec', 'souls/s', 'code', 'code; per_minute', 1, 'VaalSouls.cs', 'Passive Vaal souls gained per second from per-minute stat.', 'max(0, per_minute) / 60');
 

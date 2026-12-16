@@ -158,7 +158,7 @@ existing combat handlers. The draft's wider stat catalog, always-on modifiers, a
 ## Opt-in quantity formulas (`Formula` and `fx_quantities`)
 
 Shipped `fx_quantities` world updates (including pending `05_fx_actions_quantities_and_parity.sql` adding 14 audited
-rows, bringing `fx_quantities` to 588 live-wired definitions) keep `formula = 'code'` by default so retail combat hot
+rows, bringing `fx_quantities` to 587 live-wired definitions) keep `formula = 'code'` by default so retail combat hot
 paths pay only the lock-free `Quantities.HasOverrides` / `CoreQuantities.HasOverrides` branch unless overridden across
 Core damage/progression/accuracy/resistances, character pools/panel stats, item drops/mods/defences/weapons/sockets,
 combat hits/mitigation/ailments/auras/curses/leech/recoup/mana/charges/ward/slayer/overcap/rage/dissolution,

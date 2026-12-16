@@ -350,7 +350,8 @@ public sealed partial class AbyssEncounter
         int packSize = S(Stat.MapPackSizePlusPct), per2Pack = S(Stat.MapAbyssChancePctPerPlus2PctPackSize);
         long packBonus = Math.Max(0, packSize) / 2 * (long)per2Pack;
         if (per2Pack != 0 && Quantities.HasOverrides)
-            packBonus = (long)Quantities.Of("wave13_abyss_chance_from_pack_size", packBonus, AbyssPackChanceInputs, [packSize, per2Pack]);
+            packBonus = (long)Math.Clamp(decimal.Truncate(Quantities.Of("wave13_abyss_chance_from_pack_size", packBonus,
+                AbyssPackChanceInputs, [packSize, per2Pack])), int.MinValue, int.MaxValue);
         long chance = ComputeAbyssSpawnChance(baseChance, S(Stat.MapLeagueBaseChancePlusPctFinal), added,
             S(Stat.MapAbyssChancePct) + packBonus);
         chance = chance * Math.Clamp(100L + S(Stat.MapAbyssEncounterChancePlusPct), 0, 10000) / 100;

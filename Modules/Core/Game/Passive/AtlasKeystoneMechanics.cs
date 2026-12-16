@@ -427,7 +427,7 @@ public static class AtlasKeystoneMechanics
     {
         if (player.Area is null || player.Instance is null || MapRunOf(player) is null) return;
         int threshold = MapModsOf(player)?.Get(Stat.MapBossesHaveAzmeriDustIfFewerThanXMonstersRemain) ?? 0;
-        if (!AzmeriBossDustThresholdMet(remaining, threshold, LeagueFor(player))) return;
+        if (threshold <= 0 || !AzmeriBossDustThresholdMet(remaining, threshold, LeagueFor(player))) return;
 
         foreach (var m in player.Area.Monsters.Values)
             if (m.Hostile && !m.Dead && m.Life > 0 && IsMapBoss(player, m) && !IsDustedBoss(player.Instance, m.ObjectId))
