@@ -1677,7 +1677,7 @@ public static partial class Game
             double energyAilmentMore = Math.Max(0, 1 + extraEnergy * perEnergyAilment / 100.0);
 
             if (brand.Totem is not null) playerStats = TotemCasterStats(playerStats);
-            int radius = BrandEffectiveRadius(player, brand, playerStats, extraBaseRadius: brand.Energy / 2);
+            int radius = PenanceRadius(player, brand, playerStats, null, brand.Energy);
             bool atMax = brand.Energy >= PenanceMaxEnergy;
             SpawnTempEffectLocked(player, state, at, atMax ? PenanceExplosionBigAo : PenanceExplosionSmallAo,
                 now + 0.45, bytes, (float)Math.Clamp(radius / 22.0, 0.5, 3.0));
