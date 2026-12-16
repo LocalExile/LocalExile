@@ -709,7 +709,7 @@ and out, three `BossObjectiveMarker` in an alcove (the mechanic's places) and, i
   176, `lift_raise_bow` 175, both 10.7 s, which the server plays) rise one at a time, the first with Izaro (live; 10 s
   apart is ours), hold their weapons (Weapon1 and Weapon2 in the Inventories, as his) and use their rows' skills on
   GrantedEffectsPerLevel's cooldowns: Ice Crash and `bull_thorns` (no values in the data, shown only), Burning Hammer
-  and Storm Call (`monster_cast_spell_%_on_attack_hit`; ours casts it as a skill), Rain of Arrows (the act plays
+  and Storm Call (`monster_cast_spell_%_on_attack_hit`: cast by its attacks that hit), Rain of Arrows (the act plays
   `lightningarrows.ao`) and Split Arrow. `IzaroAllLieutenantsDead` when the last one dies (live).
 - What is left when a trial ends (a statue on or not risen, a gargoyle alive, a portal not destroyed, a lieutenant
   alive, an idol glowing: over a quarter of its life, ours) comes back in later trials whose room

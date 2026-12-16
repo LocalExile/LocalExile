@@ -77,7 +77,7 @@ public static class MonsterKits
         if (variety.Row == 8552 && effect == 955) return true;
         if (effect == MonsterSkills.BramblebackEnrage) return variety.Row != MonsterSkills.Brambleback;
         if (comboParent && MonsterCandidateCues.IsDirectCombo(variety, effect)) return false;
-        if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
+        if (Game.IsAttackHitSpell(catalog, effect) || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0 || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;

@@ -4932,7 +4932,8 @@ public static partial class Game
     {
         /// <summary>The caster and the debuffs its unblocked hit puts on the player (MonsterAttack.Debuffs).</summary>
         public (uint Caster, IReadOnlyList<MonsterDebuffSpec> Specs)? Debuffs { get; init; }
-        internal SpawnedMonster? GlaceNovaSource { get; init; }
+        /// <summary>The spells this attack hit casts (monster_cast_spell_%_on_attack_hit) and the cell it struck.</summary>
+        internal (SpawnedMonster Caster, IReadOnlyList<int> Effects, (int X, int Y) At)? AttackHitSpells { get; init; }
     }
 
     static bool TauntedForHit(Player player, SpawnedMonster target, double now) =>
@@ -5645,7 +5646,7 @@ public static partial class Game
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {
             Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null,
-            GlaceNovaSource = !blocked && !a.Spell && m.Variety?.Row == 2467 ? m : null,
+            AttackHitSpells = !blocked && attackHit && RollAttackHitSpellsLocked(player, m, now) is { } spells ? (m, spells, here) : null,
         };
     }
 
@@ -5953,24 +5954,8 @@ public static partial class Game
                 foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
         }
 
-        if (hit.GlaceNovaSource is { Variety: { } variety } glace && MonsterPresent(player, id, glace))
-        {
-            const int effect = BossKits.GlaceIceNovaEffect;
-            const string art = "Metadata/Effects/Spells/icenova_02/ice_nova.ao";
-            var catalog = SkillsFor(player);
-            var nova = BossKits.AttackFor(player, variety, glace.Level, effect, 0x4000);
-            if (BossKits.Shaped(player, variety, glace.Level, effect, nova) is { AreaRadius: > 0 } shaped)
-            {
-                nova = shaped with
-                {
-                    Effect = effect,
-                    Damage = glace.Effects.Hit(shaped.Damage, glace.Level, shaped.SkillPhysicalToCold),
-                    AreaRadius = shaped.AreaRadius * glace.Effects.AreaScaleFactor,
-                };
-                await PlaceMonsterMarker(player, id, glace, nova, new(0, null, art, 1, false),
-                    glace.Walk.Position(AreaTime(player)));
-            }
-        }
+        if (hit.AttackHitSpells is { Caster: { Variety: { } variety } caster } cast)
+            await CastAttackHitSpells(player, id, caster, variety, cast.Effects, cast.At);
 
         if (hit.Life == 0)
         {
