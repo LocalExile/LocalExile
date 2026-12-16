@@ -28,7 +28,8 @@ Packs whose `Id` is `<area>-<name>` have weight 0: the layout places them, throu
 
 **Not recovered:** how many packs an area gets, and how often a pack is magic or has a rare: the official server
 decides those. Ours (`AreaPopulation`): one scattered pack per 9 000 walkable cells outside maps (`CellsPerPack`;
-The Coast: 44 packs) and one per 5 000 in maps (`MapCellsPerPack`). An area whose count an official capture measured gets a factor on that budget
+The Coast: 44 packs) and one per 5 000 in maps (`MapCellsPerPack`). An area whose count an official capture measured
+gets a factor on that budget
 (`GameHooks.AreaPackDensity`, subscribed by the Game module's `CapturedPackDensity`): The Blood Aqueduct (2_9_1) 3.2,
 since one official run had ~605 monsters against our ~191 (184/193/195 on three seeds); the room-point packs (~6 there)
 stay outside the factor. The same capture's Desecrated Chambers (2_10_4) had ~788 against our ~535, so one global
@@ -272,7 +273,8 @@ shortened, and insufficient candidate/placement space can produce fewer monsters
 population. Other areas, rarity rolls, life and damage retain their existing behavior; official allocation and
 placement algorithms remain unknown.
 
-- Pack density is a guess outside maps (except The Blood Aqueduct's captured factor); the map density and magic/rare chances are calibrated from map monster counts, and mod counts remain guesses (§1, §5).
+- Pack density is a guess outside maps (except The Blood Aqueduct's captured factor); the map density and magic/rare
+  chances are calibrated from map monster counts, and mod counts remain guesses (§1, §5).
 - Unique map bosses get `MonsterMapBossDifficulty` plus `MonsterMapDifficulty` life and damage percentages
   (`MonsterCatalog.MapBossScaling`; level 83 is ×20.73 life and ×1.15 damage). The area level is the map level here; a
   future map-affix system may add more.

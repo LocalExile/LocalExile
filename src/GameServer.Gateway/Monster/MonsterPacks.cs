@@ -80,8 +80,9 @@ public sealed class PackCatalog
         /// pack whose Id prefix is a sibling area never spawns that sibling's boss as a roaming mini-boss).</summary>
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
 
-        /// <summary>Which magic/rare chances the packs roll with: true the map's, false the campaign's, null by the area
-        /// (<see cref="ServerLevels.IsMapArea"/>). A league can set it with campaign packs (<see cref="GameEvents.InstancePacks"/>).</summary>
+        /// <summary>Which map population rules the packs use (density and magic/rare chances): true the map's, false the
+        /// campaign's, null by the area (<see cref="ServerLevels.IsMapArea"/>). A league can set it with campaign packs
+        /// (<see cref="GameEvents.InstancePacks"/>).</summary>
         public bool? MapRarity { get; init; }
 
         /// <summary>The instance's scattered packs with a positive range, by their full Id: a room point may name one
@@ -1041,12 +1042,15 @@ public static class AreaPopulation
         if (packs.Count == 0 || !ordinaryPacks) return spawns;
         double size = scale.Size > 0 ? scale.Size : 1;
         int cellsPerPack = mapArea ? MapCellsPerPack : CellsPerPack;
-        int wanted = (int)Math.Round(packCells / (double)cellsPerPack
-            * SystemSettings.Default.MonsterPackDensityMultiplier * area.Density);
+        double density = double.IsFinite(area.Density) && area.Density > 0 ? area.Density : 0;
+        double rawWanted = packCells / (double)cellsPerPack
+            * SystemSettings.Default.MonsterPackDensityMultiplier * density;
+        long baseWanted = double.IsFinite(rawWanted) ? (long)Math.Min(int.MaxValue, Math.Round(rawWanted)) : int.MaxValue;
         // Room packs consume only the ordinary budget. Explicit additional packs still stand even when the rooms
         // already exceed that budget.
-        wanted = Math.Max(0, wanted - roomPlaced)
-            + Math.Max(0, scale.ExtraNormal) + Math.Max(0, scale.ExtraMagic) + Math.Max(0, scale.ExtraRare);
+        long totalWanted = Math.Max(0L, baseWanted - roomPlaced)
+            + Math.Max(0L, scale.ExtraNormal) + Math.Max(0L, scale.ExtraMagic) + Math.Max(0L, scale.ExtraRare);
+        int wanted = (int)Math.Min(int.MaxValue, totalWanted);
         if (wanted <= 0)
         {
             notes.Add($"{roomPlaced} room pack point(s) place the area's packs");
