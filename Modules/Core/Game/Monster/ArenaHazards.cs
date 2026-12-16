@@ -175,20 +175,8 @@ public static class ArenaHazards
                 if (g.Monster.Dead || GolemIgnoresDots(g)) continue;
                 var packet = rawAt(g.Monster.Walk.Position(now), true);
                 if (!e.TypedMinionCarry.TryGetValue(g.Id, out var carry)) e.TypedMinionCarry[g.Id] = carry = new double[5];
-                long lifeDamage = 0;
-                bool healed = false;
                 uint shieldBefore = g.ShieldPool.Current;
-                bool chaosBypasses = g.Monster.Effects[global::Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-                    && g.Monster.Effects[global::Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
-                foreach (var type in DamageTypes.ConversionOrder)
-                {
-                    int slot = (int)type;
-                    double amount = packet[type].Min * MinionGroundDamageTaken(p, g, type, now) * seconds + carry[slot];
-                    int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount)); carry[slot] = amount - damage;
-                    if (DamageTypes.IsElemental(type) && g.Monster.Effects[global::Stat.BaseElementalDamageHeals] != 0)
-                    { healed |= RecoverMinionElementalDamageAsLife(g.Monster, damage); continue; }
-                    lifeDamage += g.ShieldPool.Damage(damage, type == DamageType.Chaos && chaosBypasses, now);
-                }
+                var (lifeDamage, healed, _) = ApplyMinionGroundPacket(p, g, packet, seconds, now, carry);
                 bool minionShieldChanged = shieldBefore != g.ShieldPool.Current;
                 if (minionShieldChanged) PublishEnergyShieldLocked(p, g);
                 g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - lifeDamage);
@@ -200,7 +188,7 @@ public static class ArenaHazards
             if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
                 && !comp.Monster.Invulnerable && comp.Monster.Effects[global::Stat.BaseCannotBeDamaged] == 0)
             {
-                var packet = rawAt(comp.Monster.Walk.Position(now), true);
+                var packet = PlayerDamageTaken.ShiftMonsterDot(comp.Monster.Effects, rawAt(comp.Monster.Walk.Position(now), true));
                 if (!packet.IsZero)
                 {
                     if (!e.TypedMinionCarry.TryGetValue(comp.EntityId, out var carry))

@@ -120,16 +120,15 @@ static partial class Sirus
                 {
                     if (g.Monster.Dead || GolemIgnoresDots(g)
                         || g.Monster.Effects[global::Stat.BaseCannotBeDamaged] != 0) continue;
-                    var hit = Ground(p, g.Monster.Walk.Position(now), true, now);
+                    var hit = PlayerDamageTaken.ShiftMonsterDot(g.Monster.Effects, Ground(p, g.Monster.Walk.Position(now), true, now));
                     bool elementalImmune = GolemElementalImmune(g);
                     double damageSeconds = seconds * GolemSupportDamageTaken(p, g, now)
                         * MinionLinkDamageTaken(p, g, Math.BitDecrement(now));
                     double shielded = 0, elemental = 0, bypassingChaos = 0;
-                    bool chaosBypasses = g.Monster.Effects[global::Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
-                        && g.Monster.Effects[global::Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
+                    bool chaosBypasses = GolemChaosBypassesEnergyShield(g);
                     foreach (var type in DamageTypes.ConversionOrder)
                     {
-                        if (elementalImmune && DamageTypes.IsElemental(type)) continue;
+                        if (g.Monster.Effects.IsImmuneTo(type) || elementalImmune && DamageTypes.IsElemental(type)) continue;
                         double taken = hit[type].Min * damageSeconds;
                         if (type == DamageType.Physical)
                             taken *= (100 - g.Monster.Effects.PhysicalReduction) / 100d;

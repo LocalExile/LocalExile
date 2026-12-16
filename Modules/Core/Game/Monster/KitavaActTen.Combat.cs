@@ -97,7 +97,7 @@ static partial class KitavaActTen
         readonly List<Visual> visuals = [];
         readonly List<Orb> orbs = [];
         readonly HashSet<(int, Player, uint)> struck = [];
-        readonly Dictionary<(Player, uint), ArenaHazards.GroundCarry> carry = [];
+        readonly Dictionary<(Player, uint), double[]> carry = [];
         int rotation, group;
         double lastGround;
         readonly Dictionary<int, double> cooldowns = [];
@@ -233,26 +233,20 @@ static partial class KitavaActTen
                     foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
                     {
                         if (!GolemCurrent(p, g) || g.Monster.Dead || g.Monster.Invulnerable || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning") continue;
-                        double rate = 0, elementalRate = 0;
+                        var raw = DamagePacket.Empty;
                         foreach (var group in patches.Where(h => Active(g.Monster.Walk.Position(now), h)).GroupBy(h => h.Type))
                         {
-                            double taken = group.Max(patch =>
-                            {
-                                var res = MonsterHitResistance(g.Monster, patch.Type, default);
-                                return Dps(patch) * (patch.Type == DamageType.Fire ? Math.Max(0, 1 - Math.Min(res.Value, res.Maximum) / 100d) : 1)
-                                    * Math.Max(0, 1 + Stat(c, patch.Effect, body.Level, global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
-                            });
-                            rate += taken;
-                            if (DamageTypes.IsElemental(group.Key)) elementalRate += taken;
+                            double rate = group.Max(patch => Dps(patch) * Math.Max(0, 1 + Stat(c, patch.Effect, body.Level,
+                                global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d));
+                            raw = raw.Add(group.Key, new(rate, rate));
                         }
-                        carry[(p, g.Id)] = carry.GetValueOrDefault((p, g.Id))
-                            .Apply(g.Monster, rate * seconds, elementalRate * seconds, out int damage, out bool healed);
-                        int incoming = damage;
-                        damage = g.ShieldPool.Damage(damage, bypass: false, now);
+                        if (raw.IsZero) continue;
+                        if (!carry.TryGetValue((p, g.Id), out var slots)) carry[(p, g.Id)] = slots = new double[5];
+                        var (damage, healed, incoming) = ApplyMinionGroundPacket(p, g, raw, seconds, now, slots);
                         PublishEnergyShieldLocked(p, g);
                         g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - damage);
                         if (damage > 0) MinionHeldAtOneLife(p, g, now);
-                        if (incoming > 0 || healed) p.Minions.OutputQueue.Add(new([], "Kitava ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life));
+                        if (incoming || healed) p.Minions.OutputQueue.Add(new([], "Kitava ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life));
                         if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
                     }
                 }
