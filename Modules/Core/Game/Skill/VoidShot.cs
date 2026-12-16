@@ -245,7 +245,9 @@ public static partial class Game
                     continue;
 
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
-                    baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
+                    baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
+                    out bool critical, out var resisted, out int multiplier, out var takenRules, leech, canCull: true,
+                    confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale, criticalImpale: criticalImpale) is not { } accepted)
                     continue;
                 if (accepted.StageStarts)
                 {
