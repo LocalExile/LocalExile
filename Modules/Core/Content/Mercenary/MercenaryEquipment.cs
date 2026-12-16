@@ -55,6 +55,7 @@ public static class MercenaryEquipment
         public bool HasActionSpeedFloorAura { get; init; }
         public uint MaxWard { get; init; }
         public int MaxMana { get; init; }
+        public WornGrantedSkills.Grant? Consecrate { get; init; }
     }
 
     static readonly HashSet<string> TwoHandClasses = new(
@@ -979,6 +980,8 @@ public static class MercenaryEquipment
         return new ComputedStats(new([], [], modEffects) { ShrineBuffRows = shrine.ShrineBuffRows }, stats, maxLife, maxEs, uniqueCount, orderedClientStats)
         {
             Weapons = weapons,
+            Consecrate = WornGrantedSkillOwner(player).For(items.Select(item => ((byte)item.X, item)).ToArray())
+                .Where(IsConsecrateGrant).Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
             MaxWard = maxWard,
             MaxMana = maxMana,
             HasActionSpeedFloorAura = hasActionSpeedFloorAura,

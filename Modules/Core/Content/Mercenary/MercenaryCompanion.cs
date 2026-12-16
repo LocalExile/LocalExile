@@ -3701,6 +3701,7 @@ public sealed partial class MercenaryModule
                 },
                 onNewChill: m.Effects[Stat.RecoverPctLifeWhenYouChillANonChilledEnemy] > 0 ? RecoverFromChill : null,
                 criticalMultiplierBonus: offence.CriticalMultiplierBonus,
+                onCriticalHit: comp.Computed.Consecrate is not null ? TriggerConsecrate : null,
                 powerChargeOnRareHit: powerChargeOnRareHit,
                 onKill: () =>
                 {
@@ -3733,6 +3734,15 @@ public sealed partial class MercenaryModule
             m.Life = (uint)Math.Min(cap, m.Life + (long)m.MaxLife * pct / 100);
             if (m.Life == m.MaxLife) comp.LifeLeech.Clear(now);
             player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+        }
+
+        void TriggerConsecrate()
+        {
+            if (comp.Computed.Consecrate is not { } grant || now < comp.Cooldowns.GetValueOrDefault(grant.Effect)) return;
+            int cooldown = SkillsFor(player).CooldownMs(grant.Effect, grant.Level);
+            System.Diagnostics.Debug.Assert(cooldown > 0);
+            if (cooldown > 0 && PlaceCompanionConsecrateLocked(player, m, grant, now))
+                comp.Cooldowns[grant.Effect] = now + cooldown / 1000d;
         }
 
         if (hit)
