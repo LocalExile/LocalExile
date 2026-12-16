@@ -286,22 +286,29 @@ public static partial class Game
         {
             if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
                 return Task.CompletedTask;
-            session.Schedule(ProjectileRuntime.Time(acceptedAt + delay), () => Valid() && VaalAdmissionCurrent(player, paid), () =>
+            int sparkRepeats = SpellRepeats(player, skillId, gem.Effect);
+            for (int index = 0; index <= sparkRepeats; index++)
             {
-                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
-                    sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
-                var own = SupportedSkill(player, skillId).Stats;
-                // The default profile substitutes one shot for a missing base count. Vaal Spark
-                // already supplies that base as its hundred-shot stream; quality adds to the stream.
-                int extra = use.Profile.Count - (GolemStat(own, Stat.BaseNumberOfProjectiles) > 0 ? 0 : 1);
-                int count = Math.Clamp(GolemStat(own, Stat.BaseNumberOfProjectilesInSpiralNova) + extra, 1, 256);
-                long interval = ProjectileRuntime.Time(GolemStat(own, Stat.ProjectileSpiralNovaTimeMs) / (1000d * count));
-                var profile = use.Profile with { Count = count, SequentialDelay = interval, ShareSequentialHits = true };
-                use = ClientDrawnVolley(player, session, skillId, gem, use with { Profile = profile }, sequence, 0);
-                var angles = RandomVolleyAngles(sequence, count, use.Emitter.Id, use.Aim - use.Origin);
-                return use with { CanEmit = () => session.Active && player.PlayerLife > 0 && player.ProjectileActive(epoch),
-                    Profile = use.Profile with { NativeVolley = new() { Angles = angles } } };
-            });
+                int ordinal = index;
+                uint left = (uint)(sparkRepeats - index);
+                double releaseAt = acceptedAt + delay + ordinal * cast.Value / 1000d;
+                session.Schedule(ProjectileRuntime.Time(releaseAt), () => Valid() && VaalAdmissionCurrent(player, paid), () =>
+                {
+                    var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
+                        repeatsLeft: left, repeat: ordinal, sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                    var own = SupportedSkill(player, skillId).Stats;
+                    // The default profile substitutes one shot for a missing base count. Vaal Spark
+                    // already supplies that base as its hundred-shot stream; quality adds to the stream.
+                    int extra = use.Profile.Count - (GolemStat(own, Stat.BaseNumberOfProjectiles) > 0 ? 0 : 1);
+                    int count = Math.Clamp(GolemStat(own, Stat.BaseNumberOfProjectilesInSpiralNova) + extra, 1, 256);
+                    long interval = ProjectileRuntime.Time(GolemStat(own, Stat.ProjectileSpiralNovaTimeMs) / (1000d * count));
+                    var profile = use.Profile with { Count = count, SequentialDelay = interval, ShareSequentialHits = true };
+                    use = ClientDrawnVolley(player, session, skillId, gem, use with { Profile = profile }, sequence, left);
+                    var angles = RandomVolleyAngles(sequence, count, use.Emitter.Id, use.Aim - use.Origin, left);
+                    return use with { CanEmit = () => session.Active && player.PlayerLife > 0 && player.ProjectileActive(epoch),
+                        Profile = use.Profile with { NativeVolley = new() { Angles = angles } } };
+                });
+            }
             return Task.CompletedTask;
         }
         if (SkillsFor(player).EffectId(gem.Effect) == "VaalFireball")
