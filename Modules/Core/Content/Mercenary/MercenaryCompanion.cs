@@ -50,6 +50,7 @@ public sealed partial class MercenaryModule
         /// <summary>When its last combat voice Function was called (<see cref="CompanionSkillVoiceLocked"/>).</summary>
         public double LastCombatVoice = double.NegativeInfinity;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
+        public double OfferingUntil;
         public readonly Queue<uint> DesecratedCorpses = new();
         public readonly Dictionary<uint, SpawnedMonster> WeaponFighters = [];
         public double DrainRecoveryCarry;
@@ -862,6 +863,15 @@ public sealed partial class MercenaryModule
         }
         // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
         baseKit = [.. MercenaryActorSkills.RemapKit(baseKit, merc.Skills, encounter: false)];
+
+        // These skills are driven by dedicated companion handlers even when they have no generic hit or self-buff.
+        foreach (int effect in combatEffects.Where(e => e is 3290 or 3300 or 3255 or 4343 or 5542 or 5852 or 10471))
+        {
+            if (baseKit.Any(k => k.Effect == effect)) continue;
+            var native = BossKits.AttackFor(player, variety, merc.Level, effect, (ushort)(0x4000 + baseKit.Count));
+            double cooldown = skills.CooldownMs(effect, skills.MaxLevelAt(effect, merc.Level)) / 1000d;
+            baseKit.Add(new(effect, native with { Effect = effect, Spell = true, Range = Math.Max(30, native.Range) }, cooldown));
+        }
 
         for (int i = 0; i < baseKit.Count; i++)
         {
@@ -2800,7 +2810,8 @@ public sealed partial class MercenaryModule
     {
         var catalog = SkillsFor(player);
         int targetSize = Math.Max(0, LivingCollision.Size(target));
-        bool IsReady(MonsterKitSkill s) => !comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt;
+        bool IsReady(MonsterKitSkill s) => (s.Effect is not (1993 or 3290 or 3300) || (s.Effect == 1993 ? now >= comp.VaalVitalityEnds : now >= comp.OfferingUntil && FindCompanionOfferingCorpse(player, here, now, 35) is not null))
+            && (!comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt);
         // A skill aimed at the target needs a clear line to it: in reach behind a wall, a projectile hit the wall and a
         // strike swung at it. Without one it closes in instead (the tick's approach), or the blocked-target backoff moves
         // it on to an enemy it can see.
@@ -3002,7 +3013,7 @@ public sealed partial class MercenaryModule
             comp.Cooldowns[skill.Effect] = now + skill.CooldownSeconds;
 
         double travelDelay = 0;
-        var aim = targetAt;
+        var aim = skill.Effect is 3290 or 3300 ? here : targetAt;
         uint? actionTargetId = targetId;
         if (attack.Use is { Shape: MonsterSkillShape.Self })
         {
@@ -3095,6 +3106,12 @@ public sealed partial class MercenaryModule
         if (m.Dead || m.Life == 0) return false;
         var attack = pending.ScaledAttack;
         int effect = pending.Skill.Effect;
+
+        if (effect is 3290 or 3300)
+        {
+            ReleaseCompanionOfferingLocked(player, comp, effect, now);
+            return false;
+        }
 
         if (effect == 3255)
         {
@@ -3889,6 +3906,43 @@ public sealed partial class MercenaryModule
                 + (support?.GetValueOrDefault(Stat.BaseNumberOfTotemsAllowed) ?? 0));
             ProjectilesFor(player).Enqueue(() => CreateMercenaryDecoyTotem(player, comp.EntityId, comp.Monster,
                 effect, summon.Variety, placeAt, decoyLimit, support));
+            return;
+        }
+
+        // A timed offering needs the summoned minion's own defensive and action stats.
+        if (effect == 1289 && Monsters.Find(summon.Variety.ToString()) is { Supported: true } minion)
+        {
+            var session = ProjectilesFor(player);
+            bool Current() => session.Active && !comp.Closed && !comp.Monster.Dead && player.Companion?.EntityId == comp.EntityId;
+            session.EnqueueLater(async () =>
+            {
+                for (int n = 0; n < Math.Max(1, summon.Count) && Current(); n++)
+                {
+                    var at = player.Layout.Near(placeAt);
+                    await SpawnMonster(player, minion, comp.Monster.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
+                        nonBlocking: true, ownedCurrent: Current,
+                        ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                        owned: (id, body) =>
+                        {
+                            foreach (var (key, previous) in comp.WeaponFighters)
+                                if (!CompanionFiringTotemAlive(player, previous)) comp.WeaponFighters.Remove(key);
+                            var existing = comp.WeaponFighters.Where(pair => pair.Value.Variety == minion
+                                && CompanionFiringTotemAlive(player, pair.Value)).ToArray();
+                            foreach (var (key, old) in existing.Take(existing.Length + 1 - Math.Max(1, summon.Limit)))
+                            {
+                                comp.WeaponFighters.Remove(key);
+                                if (RetireCompanionSentinelLocked(player, key, old))
+                                    player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(key), null,
+                                        WorldId: key, RemovesObject: true));
+                            }
+                            body.SummonerId = comp.EntityId;
+                            body.NoRewards = true;
+                            body.ExpiresAt = AreaTime(player) + summon.Lifetime;
+                            comp.WeaponFighters[id] = body;
+                        });
+                }
+                await PublishMinionOutcomes(player);
+            });
             return;
         }
 
@@ -5326,6 +5380,73 @@ public sealed partial class MercenaryModule
                 });
             await PublishMinionOutcomes(player);
         });
+    }
+
+    static bool CompanionOfferingCorpse(SpawnedMonster corpse) => corpse.Hostile && corpse.Dead && corpse.Life == 0
+        && !corpse.CorpseConsumed && !corpse.Ailments.Shattered && CorpseTypeAllowsUse(corpse, minionSkill: true);
+
+    static SpawnedMonster? FindCompanionOfferingCorpse(Player player, (int X, int Y) from, double now, int radius) =>
+        player.Area.Monsters.Values.Where(CompanionOfferingCorpse)
+            .Where(corpse => Dist(from, corpse.Walk.Position(now)) <= radius)
+            .MinBy(corpse => Dist(from, corpse.Walk.Position(now)));
+
+    static void ReleaseCompanionOfferingLocked(Player player, CompanionRuntime comp, int effect, double now)
+    {
+        var actor = comp.Monster;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        var first = FindCompanionOfferingCorpse(player, actor.Walk.Position(now), now, 35);
+        if (first is null) return;
+        int Get(uint key) => ActorScale.Add(key, actor.Effects[key], stats.GetValueOrDefault(key));
+        int radius = SkillArea.Radius(15, Get, spell: true);
+        var centre = first.Walk.Position(now);
+        var corpses = player.Area.Monsters
+            .Where(entry => CompanionOfferingCorpse(entry.Value) && Dist(centre, entry.Value.Walk.Position(now)) <= radius)
+            .OrderBy(entry => ReferenceEquals(entry.Value, first) ? 0 : 1)
+            .ThenBy(entry => Dist(centre, entry.Value.Walk.Position(now))).ThenBy(entry => entry.Key).Take(5).ToArray();
+        if (corpses.Length == 0) return;
+        foreach (var (id, corpse) in corpses)
+        {
+            corpse.CorpseConsumed = true;
+            player.Area.Monsters.Remove(id);
+            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), null, WorldId: id, RemovesObject: true));
+        }
+
+        double seconds = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration)
+            + (corpses.Length - 1) * stats.GetValueOrDefault(Stat.OfferingSkillEffectDurationPerCorpse),
+            key => actor.Effects[key], stats.GetValueOrDefault);
+        if (seconds <= 0) return;
+        comp.OfferingUntil = now + seconds;
+        bool flesh = effect == 3290;
+        ushort row = flesh ? (ushort)295 : (ushort)296;
+        IReadOnlyDictionary<uint, int> buff = flesh ? new Dictionary<uint, int>
+        {
+            [Stat.AttackSpeedPlusPct] = stats.GetValueOrDefault(Stat.AttackSpeedPlusPctGrantedFromSkill),
+            [Stat.BaseCastSpeedPlusPct] = stats.GetValueOrDefault(Stat.CastSpeedPlusPctGrantedFromSkill),
+            [Stat.BaseMovementVelocityPlusPct] = stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct),
+        } : new Dictionary<uint, int>
+        {
+            [Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct),
+            [Stat.BaseSpellBlockPct] = stats.GetValueOrDefault(Stat.BaseSpellBlockPct),
+            [Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently] = stats.GetValueOrDefault(Stat.MinionLifeRegenerationRatePerMinutePctIfBlockedRecently),
+        };
+        var session = ProjectilesFor(player);
+        foreach (var ally in comp.WeaponFighters.Values.Where(ally => ally.SummonerId == comp.EntityId
+            && !ally.Dead && ally.Life > 0 && !comp.ActiveSummons.Any(s => ReferenceEquals(s.FiringTotem, ally))))
+        {
+            const string source = "mercenary offering";
+            ally.SetTemporaryStats(source, buff);
+            player.Area.Buffs.Set(ally.ObjectId, BuffRows.Spec(row, comp.EntityId, buff, seconds));
+            session.ScheduleContact(ProjectileRuntime.Time(comp.OfferingUntil),
+                () => session.Active && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(ally.ObjectId), ally), () =>
+                {
+                    if (ally.TemporaryStats.TryGetValue(source, out var current) && ReferenceEquals(current, buff))
+                    {
+                        ally.RemoveTemporaryStats(source);
+                        player.Area.Buffs.Clear(ally.ObjectId, row, comp.EntityId);
+                    }
+                });
+        }
     }
 
     static void QueueCompanionDesecrateLocked(Player player, CompanionRuntime comp, (int X, int Y) aim)
