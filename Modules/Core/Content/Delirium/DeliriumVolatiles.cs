@@ -423,8 +423,10 @@ public static class DeliriumVolatiles
                 var at = player.Layout.Near((center.X + (int)Math.Round(Math.Cos(pa) * pr),
                     center.Y + (int)Math.Round(Math.Sin(pa) * pr)));
                 if (!state.IsCellInFog(at.X, at.Y)) continue;
+                // Reserved before the spawn so the next check sees it; a spawn that fails gives the room back.
                 if (extra) lock (state) state.Volatiles.FaridunPods++;
-                await SpawnPodAt(player, state, extra ? PickFaridunPodPath(rng) : PickPodPath(rng), at.X, at.Y, level, now);
+                uint pod = await SpawnPodAt(player, state, extra ? PickFaridunPodPath(rng) : PickPodPath(rng), at.X, at.Y, level, now);
+                if (extra && pod == 0) lock (state) state.Volatiles.FaridunPods--;
             }
 
             for (int a = 0; a < ambientPerCluster; a++)
