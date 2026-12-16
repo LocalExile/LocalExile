@@ -549,9 +549,11 @@ public static partial class Game
         if (attack) poisonChance = Math.Max(poisonChance,
             effects[Stat.BaseAttacksPoison] != 0 ? 100 : effects[Stat.ChanceToPoisonOnHitWithAttacksPct]);
         poisonChance = ActorScale.Saturate((long)poisonChance + Player(Stat.ChanceToBePoisonedPct));
-        if (bleedChance <= 0 && poisonChance <= 0) return;
-        var victim = DamagingAilmentDefencesAt(player, now, Player);
         int Source(uint stat) => effects[stat];
+        bool chaosCanTrigger = hit[DamageType.Chaos].Max > 0
+            && (Source(Stat.ChaosDamagePoisons) != 0 || Source(Stat.ChaosDamageChanceToPoisonPct) > 0);
+        if (bleedChance <= 0 && poisonChance <= 0 && !chaosCanTrigger) return;
+        var victim = DamagingAilmentDefencesAt(player, now, Player);
         double durationMultiplier = MonsterIgnites.DurationMultiplier(Source);
         // The hit already carries the source's generic and hit-type damage.
         // Add only ailment modifiers, with critical bonuses in the DoT multiplier.
@@ -567,11 +569,21 @@ public static partial class Game
         // Damaging ailments roll their base independently of the hit's roll, before victim mitigation.
         var rolled = hit.Roll(player.IncomingHitRandom);
         double physical = rolled[DamageType.Physical].Min;
-        double chaos = rolled[DamageType.Chaos].Min;
-        bool poisonable = effects[Stat.AllDamageCanPoison] != 0
-            ? rolled.Components.Any(c => c.Range.Min > 0)
-            : physical + chaos > 0;
-        double poisonBase = effects[Stat.AllDamageCanPoison] != 0 ? rolled.MinTotal : physical + chaos;
+        var limits = MonsterPoisons.SourceLimits.Read(Source);
+        double chaos = limits.Allows(DamageType.Chaos) ? rolled[DamageType.Chaos].Min : 0;
+        if (chaos > 0)
+        {
+            poisonChance = ActorScale.Saturate((long)poisonChance + Source(Stat.ChaosDamageChanceToPoisonPct));
+            if (Source(Stat.ChaosDamagePoisons) != 0) poisonChance = Math.Max(100, poisonChance);
+        }
+        double poisonBase = (limits.Allows(DamageType.Physical) ? physical : 0) + chaos;
+        if (!limits.OnlyChaos)
+        {
+            bool all = Source(Stat.AllDamageCanPoison) != 0;
+            if (all || Source(Stat.BaseFireDamageCanPoison) != 0) poisonBase += rolled[DamageType.Fire].Min;
+            if (all || Source(Stat.BaseColdDamageCanPoison) != 0) poisonBase += rolled[DamageType.Cold].Min;
+            if (all || Source(Stat.BaseLightningDamageCanPoison) != 0) poisonBase += rolled[DamageType.Lightning].Min;
+        }
         if (bleedChance > 0 && physical > 0 && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
@@ -596,7 +608,7 @@ public static partial class Game
                 * Math.Max(0, 1 + bleedFinal / 100.0), seconds, source,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
         }
-        if (poisonChance > 0 && poisonable && Player(Stat.CannotBePoisoned) == 0
+        if (poisonChance > 0 && poisonBase > 0 && Player(Stat.CannotBePoisoned) == 0
             && Player(Stat.ImmuneToPoison) == 0
             && MasteryMechanics.AllowsPlayerDamagingAilment(player, Player, now)
             && GameServer.Core.World.RandomRolls.Chance(poisonChance, 100, player.IncomingHitRandom)
