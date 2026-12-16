@@ -504,7 +504,13 @@ public static class MercenaryEquipment
         const int DuelBaseChaosResPct = 15;
 
         var stats = MercenaryTables.EvaluateExtraStats(build, level, areaLevel);
-        var modStats = ItemModStats.Sum(equipment.Select(e => e.Item), Program.Items.Mods);
+        // A duel starts without the owner's fortification or presence flags.
+        var conditions = new Dictionary<string, bool>
+        {
+            ["_while_fortified"] = false,
+            ["_while_you_have_fortify"] = false,
+        };
+        var modStats = ItemModStats.Sum(equipment.Select(e => e.Item), Program.Items.Mods, subject: new(Flags: conditions));
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
 
@@ -528,23 +534,7 @@ public static class MercenaryEquipment
                 (long)stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + (long)gearEs * (100 + DuelEncounterLifeMorePct) / 100);
         if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
 
-        int allAttr = stats.GetValueOrDefault(Stat.AdditionalAllAttributes);
-        int str = Math.Max(0, stats.GetValueOrDefault(Stat.Strength) + stats.GetValueOrDefault(Stat.BaseStrength)
-            + stats.GetValueOrDefault(Stat.AdditionalStrength) + stats.GetValueOrDefault(Stat.AdditionalStrengthAndDexterity)
-            + stats.GetValueOrDefault(Stat.AdditionalStrengthAndIntelligence) + stats.GetValueOrDefault(Stat.BaseStrengthAndDexterity)
-            + stats.GetValueOrDefault(Stat.BaseStrengthAndIntelligence) + allAttr);
-        int dex = Math.Max(0, stats.GetValueOrDefault(Stat.Dexterity) + stats.GetValueOrDefault(Stat.BaseDexterity)
-            + stats.GetValueOrDefault(Stat.AdditionalDexterity) + stats.GetValueOrDefault(Stat.AdditionalStrengthAndDexterity)
-            + stats.GetValueOrDefault(Stat.AdditionalDexterityAndIntelligence) + stats.GetValueOrDefault(Stat.BaseStrengthAndDexterity)
-            + stats.GetValueOrDefault(Stat.BaseDexterityAndIntelligence) + allAttr);
-        int intel = Math.Max(0, stats.GetValueOrDefault(Stat.Intelligence) + stats.GetValueOrDefault(Stat.BaseIntelligence)
-            + stats.GetValueOrDefault(Stat.AdditionalIntelligence) + stats.GetValueOrDefault(Stat.AdditionalStrengthAndIntelligence)
-            + stats.GetValueOrDefault(Stat.AdditionalDexterityAndIntelligence) + stats.GetValueOrDefault(Stat.BaseStrengthAndIntelligence)
-            + stats.GetValueOrDefault(Stat.BaseDexterityAndIntelligence) + allAttr);
-        stats[Stat.BaseMaximumLife] = stats.GetValueOrDefault(Stat.BaseMaximumLife) + str / 2;
-        stats[Stat.AccuracyRating] = stats.GetValueOrDefault(Stat.AccuracyRating) + dex * 2;
-        stats[Stat.EvasionRatingPlusPct] = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct) + dex / 5;
-        stats[Stat.MaximumEnergyShieldPlusPct] = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct) + intel / 5;
+        ApplyEquippedAttributes(stats, level, conditions);
 
         // Metadata/Monsters/Mercenaries/Mercenary.ot innate modifiers cancelling MonsterUnique5 (+70%) and MonsterUnique8 (+33%/-33%),
         // plus monster_no_additional_player_scaling = 1 so party member count does not inflate mercenary life.
