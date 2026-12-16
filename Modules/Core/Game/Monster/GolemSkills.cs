@@ -757,17 +757,19 @@ public static partial class Game
                 projectile = projectile with { Count = Math.Max(projectile.Count, spiralCount + Raw(Stat.NumberOfAdditionalProjectiles)) };
             if (effect is not (9511 or NeedleHorrorRainOfSpines) && !spell && (variety.RangedWeapon || golem.Weapon is { Melee: false }))
                 projectile ??= new(golem.Weapon is { WieldingWand: true } ? OrdinaryRangedAttack.Wand : OrdinaryRangedAttack.Arrow, 750, false, 2);
-            bool projectileSkill = effect != CannibalMoltenStrike
+            // The default attack (406) lists both types. Use its actual delivery for support and damage checks.
+            bool rangedDefault = effect == 406 && projectile is not null;
+            bool projectileSkill = effect == 406 ? rangedDefault : effect != CannibalMoltenStrike
                 && (projectile is not null || Raw(Stat.BaseIsProjectile) != 0 || catalog.IsProjectile(effect));
             double seconds = (spell || Raw(Stat.CastTimeOverridesAttackDuration) != 0) && catalog.CastTimeMs(effect) > 0
                 ? catalog.CastTimeMs(effect) / 1000.0 : attackMs / 1000.0;
             double speed = (1 + mods[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d) * (1 + (spell ? mods[Stat.CastSpeedPlusPct] + mods[Stat.BaseCastSpeedPlusPct] + mods[Stat.AttackAndCastSpeedPlusPct] : mods[Stat.AttackSpeedPlusPct] + Raw(Stat.AttackSpeedPlusPct)) / 100.0);
             speed *= Math.Max(.01, 1 + Raw(spell ? Stat.ActiveSkillCastSpeedPlusPctFinal : Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100.0);
             speed *= Math.Max(.01, 1 + Own(spell ? Stat.Of("active_skill_minion_cast_speed_+%_final") : Stat.ActiveSkillMinionAttackSpeedPlusPctFinal) / 100d);
-            bool multistrike = MinionMultistrikeMatches(player, golem, effect);
+            bool multistrike = !rangedDefault && MinionMultistrikeMatches(player, golem, effect);
             bool spellEcho = spell && MinionSpellEchoRepeats(player, effect, Own) > 0;
             if (spellEcho) speed *= Math.Max(.01, 1 + Own(Stat.SupportMulticastCastSpeedPlusPctFinal) / 100d);
-            if (!spell && catalog.IsMelee(effect))
+            if (!spell && !rangedDefault && catalog.IsMelee(effect))
                 speed *= (multistrike ? Math.Max(.01, 1 + Own(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100d) : 1)
                     * Math.Max(.01, 1 + Own(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100d)
                     * Math.Max(.01, 1 + Own(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100d);
