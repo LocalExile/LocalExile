@@ -11,7 +11,7 @@ public static partial class Game
 
     static readonly string[] SkillChainCountFinalInputs = ["chains", "more_pct"];
 
-    static int FinalChainCount(long chains, int more)
+    public static int FinalChainCount(long chains, int more)
     {
         int code = (int)Math.Clamp(Math.Max(0, chains) * (100m + more) / 100m, 0, int.MaxValue);
         return !Quantities.HasOverrides ? code

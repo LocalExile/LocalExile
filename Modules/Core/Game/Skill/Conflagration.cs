@@ -24,7 +24,7 @@ public static partial class Game
             (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Conflagration", DamageType.Fire)
         : Task.CompletedTask;
 
-    static void ApplyConflagrationBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)
+    public static void ApplyConflagrationBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)
     {
         var burns = ConflagrationBurns.GetOrCreateValue(monster);
         burns.SetExpiryRate(now, monster.RecipientDebuffRate);
@@ -41,45 +41,51 @@ public static partial class Game
                 + (mirage && get(Stat.ModifiersToProjectileCountDoNotApply) == 0
                     ? get(Stat.MirageArcherNumberOfAdditionalProjectiles) : 0), 1, 256);
 
-    static void ReleaseConflagration(ProjectileSession session, ProjectileUse use, ushort skill, int effect,
+    public static void ReleaseConflagration(ProjectileSession session, ProjectileUse use, ushort skill, int effect,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> playerStats, double damageFactor,
-        bool trap, bool mine, double? actionStart)
+        bool trap, bool mine, double? actionStart, ObjectProjectileOffense? companionBlast = null)
     {
         var player = session.Player;
-        var shot = (ProjectileOffense)use.Payload!;
-        var caster = shot.ActualCaster ?? playerStats;
+        var shot = use.Payload as ProjectileOffense;
+        var caster = shot?.ActualCaster ?? playerStats;
         int Own(uint id) => own.GetValueOrDefault(id);
         int Get(uint id) => Own(id) + caster.GetValueOrDefault(id);
-        var area = SkillAreaStats(player, own, effect, caster);
+        var area = companionBlast is not null
+            ? NonPlayerSkillAreaStats(player, own, effect, caster)
+            : SkillAreaStats(player, own, effect, caster);
         int Radius(uint stat) => SkillArea.Radius(Own(stat), area.GetValueOrDefault, spell: false);
         var kinds = DurationKinds(player, effect);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own, kinds);
-        double burnDuration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
-            caster.GetValueOrDefault, Own, kinds | SkillDurationModifiers.Kinds.Secondary);
-        var burn = BowRainBurnDamage(shot, own, caster, burnDuration, trap, mine,
-            mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
-        double explosionMore = Math.Max(0, 1 + Get(Stat.NapalmArrowDetonationHitDamagePlusPctFinal) / 100d);
-        var explosion = shot.ScaleHitAndAilmentDamage(explosionMore) with
+        object? explosion = companionBlast;
+        if (shot is not null)
         {
-            ConflagrationBurn = burn.DamagePerSecond > 0 && burn.RemainingSeconds > 0 ? burn : null,
-            MirageSource = null,
-            ActionSequence = null,
-        };
+            double burnDuration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
+                caster.GetValueOrDefault, Own, kinds | SkillDurationModifiers.Kinds.Secondary);
+            var burn = BowRainBurnDamage(shot, own, caster, burnDuration, trap, mine,
+                mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)), damageFactor);
+            double explosionMore = Math.Max(0, 1 + Get(Stat.NapalmArrowDetonationHitDamagePlusPctFinal) / 100d);
+            explosion = shot.ScaleHitAndAilmentDamage(explosionMore) with
+            {
+                ConflagrationBurn = burn.DamagePerSecond > 0 && burn.RemainingSeconds > 0 ? burn : null,
+                MirageSource = null,
+                ActionSequence = null,
+            };
+        }
         int radius = Radius(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius);
         int explosionRadius = Radius(Stat.ActiveSkillBaseTertiaryAreaOfEffectRadius);
         int spread = Radius(Stat.ActiveSkillBaseAreaOfEffectRadius);
         int limit = Math.Clamp(Get(Stat.NapalmArrowMaximumNumberOfUnprimedArrowsAllowed), 0, 20);
-        int count = ConflagrationArrowCount(Get, shot.Mirage);
+        int count = ConflagrationArrowCount(Get, shot?.Mirage == true);
         long now = session.Runtime.Now;
         double start = actionStart ?? now / (double)ProjectileRuntime.QuantaPerSecond;
-        int speed = RainOfArrowsFallSpeed(player, skill, playerStats, own, shot.FromTotem,
+        int speed = companionBlast is not null ? Get(Stat.AttackSpeedPlusPct) + (Get(Stat.ProjectileSpeedPlusPct) + Get(Stat.BaseArrowSpeedPlusPct)) / 2 : RainOfArrowsFallSpeed(player, skill, playerStats, own, shot!.FromTotem,
             selfUsed: !shot.Mirage && !shot.FromTotem && !shot.FromTrapOrMine);
         // NapalmArrows (3.29.3c): shared pre-fall speed calculation with a .325 s base, .33 s fall,
         // then the gem's BlastRainArrowDelayMs for each additional arrow.
         double preFall = .325 * Math.Min(2.4, 100d / (100 + Math.Max(-99, speed)));
         long first = Math.Max(now, ProjectileRuntime.Time(start + preFall + .33));
         long interval = ProjectileRuntime.Time(Math.Max(1, Get(Stat.BlastRainArrowDelayMs)) / 1000d);
-        var source = shot.FromTotem || shot.Mirage || shot.FromTrapOrMine
+        var source = companionBlast is not null || shot is { FromTotem: true } or { Mirage: true } or { FromTrapOrMine: true }
             ? use.Origin : ProjectileSession.Vector(player.Walk.Position(start));
         var origin = ((int)Math.Round(source.X), (int)Math.Round(source.Y));
         var target = ((int)use.Aim.X, (int)use.Aim.Y);
@@ -105,8 +111,8 @@ public static partial class Game
         // The planner runs on the first detached action, whose detail byte is one.
         var random = new AnimationVariantSelector.NativeRandom([use.Sequence, 1, use.Emitter.Id, use.RepeatsLeft, 0, 0, 0, 0]);
         var detonation = use with { Payload = explosion };
-        bool proxy = shot.Mirage || shot.FromTrapOrMine || shot.FromTotem;
-        var trigger = shot.FromTotem ? use.Emitter : use.Owner;
+        bool proxy = companionBlast is not null || shot is { Mirage: true } or { FromTrapOrMine: true } or { FromTotem: true };
+        var trigger = shot?.FromTotem == true ? use.Emitter : use.Owner;
         for (int i = 0; i < count; i++)
         {
             // The native planner uses a uniform radial distance and consumes both draws even for the aimed first arrow.
@@ -117,10 +123,10 @@ public static partial class Game
             var at = ProjectileSession.Vector(cell);
             session.Runtime.Schedule(first + interval * i, () =>
             {
-                if (!session.Active || player.PlayerLife == 0) return;
+                if (!session.Active || player.PlayerLife == 0 || use.CanEmit?.Invoke() == false) return;
                 session.RainImpact(use, at, new("Conflagration landing", radius));
                 if (proxy) session.RainArt(at, Art.Animated("NapalmArrowsLandingScaled", 0), .75, radius);
-                if (duration > 0 && limit != 0)
+                if (duration > 0 && limit != 0 && explosion is not null)
                     session.PlantConflagration(at, detonation, trigger, explosionRadius, ProjectileRuntime.Time(duration), limit);
                 if (ServerTrace.Projectiles)
                     Console.WriteLine($"[conflagration] landing seq={use.Sequence} at={at} t={session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond:F6}");
@@ -148,7 +154,8 @@ public static partial class Game
         internal void PlantConflagration(ProjectileVector at, ProjectileUse use, ProjectileActorKey trigger,
             int radius, long duration, int limit)
         {
-            while (conflagrationArrows.Count >= limit) RemoveConflagrationArrow(0);
+            while (conflagrationArrows.Count(arrow => SameConflagrationGroup(use, trigger, arrow)) >= limit)
+                RemoveConflagrationArrow(conflagrationArrows.FindIndex(arrow => SameConflagrationGroup(use, trigger, arrow)));
             uint id = Player.TakeObjectId();
             conflagrationArrows.Add(new(id, at, use, trigger, radius, Runtime.Now + duration));
             conflagrationObjects.Add(id);
@@ -173,7 +180,7 @@ public static partial class Game
         {
             long now = Runtime.Now;
             for (int i = conflagrationArrows.Count - 1; i >= 0; i--)
-                if (conflagrationArrows[i].ExpiresAt <= now || Player.PlayerLife == 0)
+                if (conflagrationArrows[i].ExpiresAt <= now || Player.PlayerLife == 0 || conflagrationArrows[i].Use.CanEmit?.Invoke() == false)
                     RemoveConflagrationArrow(i);
 
             for (int i = 0; i < conflagrationArrows.Count;)
@@ -205,7 +212,8 @@ public static partial class Game
                     Console.WriteLine($"[conflagration] detonate {arrow.Id} at={arrow.At} t={Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond:F6}");
                 for (int i = 0; i < conflagrationArrows.Count;)
                 {
-                    if (InRange(arrow.At, conflagrationArrows[i].At, arrow.Radius)) Consume(i);
+                    if (SameConflagrationGroup(arrow.Use, arrow.Trigger, conflagrationArrows[i])
+                        && InRange(arrow.At, conflagrationArrows[i].At, arrow.Radius)) Consume(i);
                     else i++;
                 }
             }
@@ -219,6 +227,11 @@ public static partial class Game
                 chain.Enqueue(arrow);
             }
         }
+
+        static bool SameConflagrationGroup(ProjectileUse use, ProjectileActorKey trigger, ConflagrationArrow arrow) =>
+            use.Payload is ObjectProjectileOffense
+                ? arrow.Use.Payload is ObjectProjectileOffense && arrow.Trigger == trigger
+                : arrow.Use.Payload is not ObjectProjectileOffense;
 
         void RemoveConflagrationArrow(int i)
         {

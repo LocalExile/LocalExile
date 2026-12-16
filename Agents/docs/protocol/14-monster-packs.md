@@ -27,13 +27,16 @@ The Coast (`1_1_2`, WorldAreas row 6, level 2):
 Packs whose `Id` is `<area>-<name>` have weight 0: the layout places them, through **room points** (§3).
 
 **Not recovered:** how many packs an area gets, and how often a pack is magic or has a rare: the official server
-decides those. Ours (`AreaPopulation`): one scattered pack per 9 000 walkable cells (`CellsPerPack`; The Coast: 44
-packs). An area whose count an official capture measured gets a factor on that budget
+decides those. Ours (`AreaPopulation`): one scattered pack per 9 000 walkable cells outside maps (`CellsPerPack`;
+The Coast: 44 packs) and one per 5 000 in maps (`MapCellsPerPack`). An area whose count an official capture measured
+gets a factor on that budget
 (`GameHooks.AreaPackDensity`, subscribed by the Game module's `CapturedPackDensity`): The Blood Aqueduct (2_9_1) 3.2,
 since one official run had ~605 monsters against our ~191 (184/193/195 on three seeds); the room-point packs (~6 there)
 stay outside the factor. The same capture's Desecrated Chambers (2_10_4) had ~788 against our ~535, so one global
-constant can't fit both; that area stays at 1 until a second capture. Rarity: 12% magic packs (every member magic), 6%
-packs with one rare member, at least 2 rare packs per area. Pack
+constant can't fit both; that area stays at 1 until a second capture. Rarity: `campaign_pack_magic_chance_pct` (12)
+and `campaign_pack_rare_chance_pct` (6) outside maps, `map_pack_magic_chance_pct` (12) and
+`map_pack_rare_chance_pct` (10) in maps, before map mods and the Atlas tree; magic packs are magic throughout, a rare
+pack has one rare member, and an area with scattered packs has at least 2 rare packs. Pack
 centres keep 60 cells from the arrival point, 25 from area transitions, 28 from other packs and need 5 walkable cells
 around them; members stand within 9 cells. Population uses a stable MurmurHash2 over invariant ASCII
 `population:<area HASH16, 4 hex digits>:<area seed, 8 hex digits>`.
@@ -270,7 +273,8 @@ shortened, and insufficient candidate/placement space can produce fewer monsters
 population. Other areas, rarity rolls, life and damage retain their existing behavior; official allocation and
 placement algorithms remain unknown.
 
-- Pack density (except The Blood Aqueduct's captured factor) and magic/rare chances are guesses (§1); so are the mod counts (§5).
+- Pack density is a guess outside maps (except The Blood Aqueduct's captured factor); the map density and magic/rare
+  chances are calibrated from map monster counts, and mod counts remain guesses (§1, §5).
 - Unique map bosses get `MonsterMapBossDifficulty` plus `MonsterMapDifficulty` life and damage percentages
   (`MonsterCatalog.MapBossScaling`; level 83 is ×20.73 life and ×1.15 damage). The area level is the map level here; a
   future map-affix system may add more.

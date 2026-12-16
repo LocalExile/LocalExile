@@ -18,27 +18,22 @@ A save keeps the family's name; with the module away the choice is kept and the 
 Each choice is identified by family, stable table Id and revision; two families can share a class number and start node.
 Only one main ascendancy is selected at a time, and it must belong to the character's base class.
 
-**Phrecia play is explicitly gated by default.**
-Gambler has an explicit read-only installed-graph opt-in; see [its checklist and scope](gambler.md).
-Aristocrat has the same check behind `Game_VERIFIED_ARISTOCRAT=1`; see [its checklist](aristocrat.md).
-Ancestral Commander has it behind `Game_VERIFIED_ANCESTRAL_COMMANDER=1`; see [its checklist](ancestral-commander.md).
-Paladin has it behind `Game_VERIFIED_PALADIN=1`; [its checklist](paladin.md) lists what the engine does not apply yet.
-Polytheist has it behind `Game_VERIFIED_POLYTHEIST=1`; see [its checklist](polytheist.md).
-Surfcaster has it behind `Game_VERIFIED_SURFCASTER=1`; see [its checklist](surfcaster.md).
-The other nine have it behind their own opt-ins; see [their notes](phrecia-remaining-classes.md).
-Each opt-in is limited to its identity and the exact pinned graph bytes.
-The shipped alternate graph contains older ordinary-tree topology.
-A separately agreed client-compatible graph is required before Phrecia can be enabled in an actual game connection.
-Antiquarian has an explicit `Game_VERIFIED_ANTIQUARIAN=1` opt-in which verifies exact installed archive bytes read-only.
-Its [whole-class audit](antiquarian.md) records the hashes, all node consumers, legal builds and native acceptance.
-Behemoth is supplied by the phreciaascendancies mod behind `Game_VERIFIED_BEHEMOTH=1` and the same graph check.
-Its shared Rampage/Vaal engines and pending modular acceptance are described in [Behemoth](behemoth.md).
-Other Phrecia choices are refused before saving, and their existing saves refuse admission before inventory loading
-or passive normalization, retaining their data.
-There is no automatic graph installation, recovery, archive rewrite, or memory-hook workaround in this slice.
-Ordinary startup and unascended/ordinary characters do not require an alternate-graph match.
-The integration tests use isolated Phrecia lifecycle fixtures; that is not a claim of play on a pristine client.
-The earlier ordinary-client checks below cover the command selection lifecycle; Antiquarian has separate evidence.
+**Optional families and the native selector.**
+A league that lists an optional family's `IAscendancyFamilyPolicy` (the `phreciaascendancies` mod lists the Phrecia
+family) makes that family the native class selector's choice for every character in the league: its `AreaStats` (world
+stat 21146) are sent in S→C 0x1d for unascended characters and for saved selections of the family, so the client shows
+its `LeagueName` names and alternate passive graph. An unascended character receives the selector after Izaro is beaten;
+C→S 0x39 resolves the Ascendancy.dat row within `SelectorFamily` (the selected family, else the single live family the
+league lists, else Normal) and saves the optional family's identity. At the Altar a character changes to another class of
+the same family once its main ascendancy nodes are refunded; `/ascendancy normal <name>` and `/ascendancy phrecia <name>`
+remain available through `gm-commands`.
+Each policy verifies its supported class and graph via `RequirePlayable` on selection/admission. The Phrecia mod's
+classes are enabled by default in its leagues; its server half verifies the installed passive-graph bytes read-only and
+its LECE client half supplies the combined graph through a read-only file overlay (no archive rewrite or memory hook).
+A saved optional choice with its mod away is refused before inventory loading or passive normalization, retaining data.
+The integration tests use isolated lifecycle fixtures; ordinary startup and unascended/ordinary characters do not require
+an alternate-graph match. Class checklist and engine limits are in the per-class docs and
+[Phrecia modules](phrecia-modules.md).
 
 ## Try ordinary selection
 

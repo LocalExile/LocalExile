@@ -729,7 +729,17 @@ public static partial class Game
         if (Own(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
             || Has(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) || Has(Stat.KeystoneEldritchBattery))
             fromEs = Math.Min(cost, player.EnergyShield.Current - es);
-        return player.PlayerMana >= cost - fromEs && !(life > 0 && player.PlayerLife <= (uint)life);
+        uint manaDue = cost - fromEs;
+        bool ignoresInsufficientMana = (Read(Stat.MeleeAttacksUsableWithoutManaCost) != 0
+                && skills.IsAttack(effect) && skills.IsMelee(effect))
+            || Read(Stat.SkillUsableWithInsufficientMana) != 0;
+        if (ignoresInsufficientMana && manaDue > player.PlayerMana)
+        {
+            // Insufficient Mana doesn't prevent the use: pay the Mana that is there instead of refusing it.
+            cost = fromEs + player.PlayerMana;
+            manaDue = player.PlayerMana;
+        }
+        return player.PlayerMana >= manaDue && !(life > 0 && player.PlayerLife <= (uint)life);
     }
 
     // Whether the player can pay a use of the skill now: checked before a use's admission spends a cooldown use or a
