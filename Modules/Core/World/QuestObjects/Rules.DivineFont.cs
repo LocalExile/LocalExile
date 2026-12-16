@@ -110,6 +110,8 @@ static partial class QuestobjectsRules
         // The Labyrinth of Potential (Dedication to the Goddess): the corrupted gem crafts too.
         if (DivineFontOffersCorrupted(player))
             picked.AddRange(all.Where(o => IsCorruptedGemCraft(o) && !picked.Contains(o)));
+        if (tier >= 4 && all.FirstOrDefault(o => o.Script == "exchange_gem_for_exceptional_gem") is { } exceptional)
+            picked.Add(exceptional);
         return picked;
     }
 
@@ -294,11 +296,13 @@ static partial class QuestobjectsRules
 
         if (option.Script == "exchange_gem_for_exceptional_gem")
         {
-            var pool = catalog.ExceptionalShopGems();
-            if (!gemType.IsSupport || pool.Count == 0) return;
-            var chosen = pool[AreaRng(player).Next(pool.Count)];
-            var created = ItemCatalog.Create(chosen.Type) with { GemVariant = chosen.Variant.Index, Quality = slotItem.Item.Quality };
-            await CommitDivineFontGem(player, session, slotItem, created, $"Divine Font exceptional gem ({chosen.Variant.Name})");
+            if (!gemType.IsSupport) return;
+            var pool = catalog.All.Where(t => t.Supported && t.Name is ("Empower Support" or "Enlighten Support" or "Enhance Support")
+                && catalog.Gem(t) is { IsSupport: true, IsAwakened: false }).ToArray();
+            if (pool.Length == 0) return;
+            var chosen = pool[AreaRng(player).Next(pool.Length)];
+            var created = ItemCatalog.Create(chosen) with { Quality = slotItem.Item.Quality };
+            await CommitDivineFontGem(player, session, slotItem, created, $"Divine Font exceptional gem ({chosen.Name})");
             return;
         }
 
