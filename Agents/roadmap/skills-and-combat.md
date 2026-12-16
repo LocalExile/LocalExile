@@ -124,6 +124,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     duration/application and stacking. Left/right ring operators are slot-local: do not sum them globally.
   - Defences: official fractional/group arithmetic, the remaining prohibitions and conversions, all-source immediate
     Life publication, other Shaper's Touch effects, Ward and the conditional/more pool operators.
+  - Check mercenary hit mitigation and regeneration through shield swaps, linked defences and area changes.
   - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
   - Remaining on-kill and flask parity checks include recovery prohibitions, block-animation timing, conditional flask
     sources and queued timer/predictor presentation.
