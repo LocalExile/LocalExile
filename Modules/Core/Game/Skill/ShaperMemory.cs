@@ -268,11 +268,11 @@ public static partial class Game
             var centre = ((from.X + aim.X) / 2d, (from.Y + aim.Y) / 2d);
             double reach = Dist(from, aim) / 2 + radius;
             var packet = DamagePacket.Empty;
-            foreach (var (type, term) in new[]
+            foreach (var (type, term, increased) in new[]
             {
-                (DamageType.Fire, Stat.BaseFireDamageToDealPerMinute),
-                (DamageType.Cold, Stat.BaseColdDamageToDealPerMinute),
-                (DamageType.Lightning, Stat.BaseLightningDamageToDealPerMinute),
+                (DamageType.Fire, Stat.BaseFireDamageToDealPerMinute, Stat.FireDamagePlusPct),
+                (DamageType.Cold, Stat.BaseColdDamageToDealPerMinute, Stat.ColdDamagePlusPct),
+                (DamageType.Lightning, Stat.BaseLightningDamageToDealPerMinute, Stat.LightningDamagePlusPct),
             })
             {
                 if (DamageStats.Prohibited(type, Get)) continue;
@@ -284,7 +284,8 @@ public static partial class Game
                     more *= Math.Max(0, 1 + BrandStat(own, stat) / 100d);
                 }
                 double amount = GolemStat(own, term) / 600d * Math.Max(0, 1 + (DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get)
-                    + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)) / 100d)
+                    + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+                    + Get(increased)) / 100d)
                     * Math.Max(0, 1 + Get(Stat.DotMultiplierPlus) / 100d) * more
                     * Game.SupportedDotMore(type, Get);
                 packet = packet.Add(type, new(amount, amount));
