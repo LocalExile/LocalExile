@@ -527,6 +527,17 @@ public static partial class Game
         if (g.MaximumShield > 0 && g.ShieldPool.Full) increasedTaken += effects[Stat.DamageTakenPlusPctWhileEsFull];
         double taken = MinionFortificationHitFactor(player, g, now)
             * CompanionshipDamageTaken(player, g, now) * HallowedMonarchDamageTaken(link, currentPlayer) * MinionSoulEaterDamageTaken(g, now);
+        if (area)
+        {
+            increasedTaken += effects[Stat.AreaDamageTakenFromHitsPlusPct];
+            // A mixed hit shares both rolls across all of its damage types.
+            if (RandomRolls.Chance(effects[Stat.TakeHalfAreaDamageFromHitPctChance], 100, random)) taken *= .5;
+            if (RandomRolls.Chance(effects[Stat.VirtualTake20PctLessAreaDamageFromHitsPctChance], 100, random)) taken *= .8;
+        }
+        if (MonsterOnFullLife(m)) increasedTaken += effects[Stat.DamageTakenPlusPctOnFullLife];
+        if (effects[Stat.DamageTakenPlusPctIfNotHitRecentlyFinal] is int first and not 0
+            && !(MinionItemEvents.TryGetValue(g, out var recent) && recent.Happened(StatConditions.BeenHit, now)))
+            taken *= Math.Max(0, 1 + first / 100d);
         if (spellHit) increasedTaken += effects[Stat.BaseSpellDamageTakenPlusPct];
         if (meleeThornsContact && !projectileContact) increasedTaken += effects[Stat.MeleeDamageTakenPlusPct];
         if (projectileContact) increasedTaken += effects[Stat.ProjectileDamageTakenPlusPct];
@@ -587,7 +598,7 @@ public static partial class Game
                 && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0;
             int value = (int)Math.Round(ignoreLightningResistance ? range.Min
                 : DamageModel.Mitigate(DamagePacket.Of(type, range.Min, range.Min), _ => resistance)[type].Min);
-            if (type == DamageType.Physical)
+            if (type == DamageType.Physical && effects[Stat.NoPhysicalDamageReduction] == 0)
             {
                 double armour = GolemArmour(g, now);
                 double flatReduction = (effects.PhysicalReduction - CrushReduction(m, now) + (moving ? movingPhysical : 0)
@@ -629,8 +640,7 @@ public static partial class Game
                 * GolemMeatShieldDamageFactor(g)
                 * GolemSaneDamageFactor(effects, type)
                 * soulDamageTaken
-                * Math.Max(0, 1 + GolemStat(g.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal) / 100d)
-                * (area ? Math.Max(0, 1 + effects[Stat.AreaDamageTakenFromHitsPlusPct] / 100.0) : 1));
+                * Math.Max(0, 1 + GolemStat(g.Own, Stat.VaalUpgradeMinionDamageTakenPlusPctFinal) / 100d));
             if (prevented != 0) value = DamageModel.Suppress(value, prevented);
             if (blocked && partialBlock && value > 0) unblockedMitigated = unblockedMitigated.Add(type, new(value, value));
             if (blocked && partialBlock) value = ActorScale.Saturate((long)value * PlayerDamageTaken.BlockedPct(type, key => effects[key]) / 100);

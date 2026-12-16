@@ -181,6 +181,8 @@ public static partial class Game
                 (relevant ??= []).Add(effect);
                 watch |= effect.When;
             }
+            if (gear.GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0)
+                watch |= GearCondition.BeenHit;
             Effects = relevant?.ToArray() ?? [];
         }
 
