@@ -629,14 +629,8 @@ public static partial class Game
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
                             coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
-                        if (applied is { } effect)
-                        {
-                            if (ground.Chilled.Add(monster) && !ground.Proxy && ground.Siphoning is null)
-                                RecoverLifeOnNewChillLocked(ground.Source.Player, monster, effect);
-                            ground.Source.Player.RecentEvents.Record(StatConditions.ChilledEnemy, at);
-                            RecordGlacialCageAuraChill(monster, owner, ground.ChillSource, at, effect.Until,
-                                chill.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
-                        }
+                        if (applied is not null)
+                            ground.Chilled.Add(monster);
                         else
                         {
                             ground.Chilled.Remove(monster);
