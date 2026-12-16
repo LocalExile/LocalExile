@@ -953,7 +953,7 @@ public static partial class Game
         ExposureOnHitLocked(m, get, mitigated, now, random, null);
 
     static void ExposureOnHitLocked(SpawnedMonster m, Func<uint, int> get, DamagePacket mitigated, double now, Random random,
-        int? dominantElement, (int Fire, int Cold, int Lightning) skill = default)
+        int? dominantElement, (int Fire, int Cold, int Lightning) skill = default, bool recordPlayerEvent = true)
     {
         if (m.Effects[Stat.ImmuneToExposure] > 0) return;
         for (int i = 0; i < ExposureTypes.Length; i++)
@@ -961,7 +961,7 @@ public static partial class Game
             var type = ExposureTypes[i];
             int chance = type switch { DamageType.Fire => skill.Fire, DamageType.Cold => skill.Cold, _ => skill.Lightning };
             if (ExposureRoll(get, type, mitigated[type].Max > 0, random, chance) is < 0 and var magnitude)
-                Expose(m, i, magnitude, now);
+                Expose(m, i, magnitude, now, recordPlayerEvent: recordPlayerEvent);
         }
         int strongestExposure = get(Stat.PurgeExposeResistPctMatchingHighestElementDamage);
         if (strongestExposure < 0)
@@ -972,7 +972,7 @@ public static partial class Game
                 int basis = get(Stat.BaseSecondarySkillEffectDuration);
                 double seconds = basis > 0 ? SkillDurationModifiers.Seconds(basis, get, _ => 0, SkillDurationModifiers.Kinds.Secondary)
                     : ExposureSeconds;
-                if (seconds > 0) Expose(m, index, magnitude, now, seconds);
+                if (seconds > 0) Expose(m, index, magnitude, now, seconds, recordPlayerEvent: recordPlayerEvent);
             }
         }
         if (get(Stat.KeystoneElementalEquilibrium) == 0 || !ExposureTypes.Any(t => mitigated[t].Max > 0)) return;
@@ -986,7 +986,7 @@ public static partial class Game
                 m.ExposureUntil[i] = double.NegativeInfinity;
             }
             else if (InflictedExposure(get, type, (int)(ElementalEquilibriumExposure * effect)) is < 0 and var magnitude)
-                Expose(m, i, magnitude, now);
+                Expose(m, i, magnitude, now, recordPlayerEvent: recordPlayerEvent);
         }
     }
 

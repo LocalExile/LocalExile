@@ -368,12 +368,25 @@ public static partial class Game
     }
 
     static void AllyContactDebuffsLocked(Player player, uint id, SpawnedMonster m, SpawnedMonster source,
-        PlayerElementalAilments.HitSettings settings, DamagePacket mitigated, bool spellHit, bool critical, double now,
+        MonsterAttack attack, PlayerElementalAilments.HitSettings settings, DamagePacket mitigated, bool spellHit, bool critical, double now,
         bool targetWasFullLife, bool blocksAilments, bool suppressedRecently)
     {
         var effects = m.Effects;
         var random = player.IncomingHitRandom;
-        int Source(uint key) => settings.SourceStat(key);
+        // Some native attacks carry the same chance on the action and its skill stat reader.
+        int Source(uint key)
+        {
+            int value = settings.SourceStat(key);
+            int native = key switch
+            {
+                Stat.GlobalChanceToBlindOnHitPct => attack.BlindChance,
+                Stat.MaimOnHitPct => attack.MaimChance,
+                Stat.BaseInflictFireExposureOnHitPctChance => attack.FireExposureChance,
+                _ => 0,
+            };
+            return native != 0 && (settings.SourceStats?.Invoke(key) ?? 0) == 0
+                ? ActorScale.Saturate((long)value + native) : value;
+        }
         if (!GolemBlindImmune(m) && BlindRoll(Source, spellHit, critical, random)
             && !RandomRolls.Chance(effects[Stat.AvoidBlindPct], 100, random))
         {
@@ -384,6 +397,7 @@ public static partial class Game
         // Native skill modifiers and the monster's permanent stats both contribute.
         ApplyContactDebuffsLocked(m, Source, spellHit, critical, now, random,
             targetWasFullLife: targetWasFullLife, hostileSource: source.Hostile);
+        ExposureOnHitLocked(m, Source, mitigated, now, random, null, recordPlayerEvent: false);
         if (blocksAilments || m.EntranceGrace || Source(Stat.NeverAnyAilment) != 0) return;
         int Defender(uint key) => key == Stat.AvoidAllElementalStatusPct
             ? ActorScale.Saturate((long)effects[key] + MinionShockAvoidance(effects)
@@ -974,7 +988,7 @@ public static partial class Game
                     settings, (100 - prevented) / 100d, multiplier, spellHit, attack, meleeThornsContact && !projectileContact,
                     suppressedRecently);
                 if (!attack.Secondary && mitigated.MinTotal > 0)
-                    AllyContactDebuffsLocked(player, g.Id, m, source, settings, mitigated, spellHit, critical, now,
+                    AllyContactDebuffsLocked(player, g.Id, m, source, attack, settings, mitigated, spellHit, critical, now,
                         targetWasFullLife, blocksAilments || elementalImmune, suppressedRecently);
             }
         }

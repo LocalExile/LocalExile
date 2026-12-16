@@ -964,7 +964,7 @@ public static partial class Game
             if (!blocksAilments)
                 AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
             if (!attack.Secondary)
-                AllyContactDebuffsLocked(player, comp.EntityId, m, source, MergeMonsterModAilments(attack.Ailments, source),
+                AllyContactDebuffsLocked(player, comp.EntityId, m, source, attack, MergeMonsterModAilments(attack.Ailments, source),
                     mitigated, spellHit, critical, now, targetWasFullLife, blocksAilments, suppressedRecently);
         }
         if (!blocked && actorSource)
