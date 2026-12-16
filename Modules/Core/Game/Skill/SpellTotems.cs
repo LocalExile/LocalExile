@@ -1405,7 +1405,7 @@ public static partial class Game
                     else if (HydrosphereEffect(effect))
                     {
                         var source = SupportedSkill(player, totem.SkillId);
-                        session.ReleaseHydrosphere(totem.Id, gem.Effect, source.Stats, at, Current,
+                        session.ReleaseHydrosphere(totem.Id, totem.SkillId, gem.Effect, source.Stats, at, Current,
                             (centre, radius, drenched, cold, lightning) => TotemNovaLocked(player, session, totem, centre, radius,
                                 sequence, targetFilter: drenched, capturedGem: HydroDamageSource(source, cold, lightning)));
                     }

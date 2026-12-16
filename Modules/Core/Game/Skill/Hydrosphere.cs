@@ -59,6 +59,7 @@ public static partial class Game
         {
             public uint Id { get; } = id;
             public uint Caster;
+            public ushort Skill;
             public ProjectileVector From = Vector(at), Destination = Vector(at);
             public long StartMove, EndMove, Until, NextPulse, LastDrench, HitAgain;
             public int MoveGeneration;
@@ -80,7 +81,7 @@ public static partial class Game
 
         WaterSphere? waterSphere;
 
-        internal void ReleaseHydrosphere(uint caster, int effect, IReadOnlyDictionary<uint, int> own,
+        internal void ReleaseHydrosphere(uint caster, ushort skill, int effect, IReadOnlyDictionary<uint, int> own,
             (int X, int Y) aim, Func<bool> current,
             Action<(int X, int Y), int, Func<uint, (int X, int Y), bool>, int, int> hit)
         {
@@ -92,7 +93,7 @@ public static partial class Game
             double duration = Seconds(Stat.BaseSkillEffectDuration);
             if (duration <= 0 || Own(Stat.HydroSphereBasePulseFrequencyMs) <= 0) return;
             var sphere = waterSphere;
-            if (sphere is not null && !HydroCurrent(sphere, Runtime.Now))
+            if (sphere is not null && (sphere.Skill != skill || !HydroCurrent(sphere, Runtime.Now)))
             {
                 RemoveHydrosphere(sphere, retire: false);
                 sphere = null;
@@ -100,6 +101,7 @@ public static partial class Game
             bool created = sphere is null;
             sphere ??= new WaterSphere(Player.TakeObjectId(), aim);
             sphere.Caster = caster;
+            sphere.Skill = skill;
             sphere.Current = current;
             sphere.Hit = hit;
             sphere.DrenchRadius = SkillRadius(Player, HydroDrenchRadius, own, spell: true, effect);

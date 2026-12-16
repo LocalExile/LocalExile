@@ -124,7 +124,7 @@ public static partial class Game
                 }
                 if (HydrosphereEffect(effect))
                 {
-                    ReleaseHydrosphere(Player.Id, gem.Effect, source.Stats, aim, Current,
+                    ReleaseHydrosphere(Player.Id, gem.Id, gem.Effect, source.Stats, aim, Current,
                         (centre, radius, drenched, cold, lightning) => Hit(centre, radius, ProjectileWorldTime(Player),
                             targetFilter: drenched, spellSource: HydroDamageSource(source, cold, lightning)));
                     return;

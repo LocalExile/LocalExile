@@ -1725,7 +1725,7 @@ public static partial class Game
             else if (hydrosphere)
             {
                 session.ScheduleContact(ProjectileRuntime.Time(now), Current,
-                    () => session.ReleaseHydrosphere(player.Id, placed.Effect, placed.Own, placed.At, Current, Pulse));
+                    () => session.ReleaseHydrosphere(player.Id, placed.Skill, placed.Effect, placed.Own, placed.At, Current, Pulse));
                 void Pulse((int X, int Y) centre, int radius, Func<uint, (int X, int Y), bool> drenched, int cold, int lightning)
                 {
                     var contact = placed;
