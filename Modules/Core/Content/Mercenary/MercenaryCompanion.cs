@@ -2461,6 +2461,13 @@ public sealed partial class MercenaryModule
                 if (trap.HasVisual) comp.RetiringTrapVisuals.Add((trap.Id, now + .6 + Math.Max(0, displaySeconds)));
                 continue;
             }
+            if (trap.Effect == 5818 && NativeMonsterSkillStats(SkillsFor(player), trap.Effect, comp.Monster.Level) is { } vortex)
+            {
+                comp.SupportStatsByEffect.TryGetValue(trap.Effect, out var support);
+                var own = support is null ? vortex : MergeSkillStats(vortex, support);
+                ProjectilesFor(player).PlaceVortexGround(trap.At, trap.Effect, own, 1,
+                    casterOverride: comp.Monster.Effects.Stats, companionTrap: true);
+            }
             if (trap.Effect == 5179 && NativeMonsterSkillStats(SkillsFor(player), trap.Effect, comp.Monster.Level) is { } iceTrap)
             {
                 var session = ProjectilesFor(player);
