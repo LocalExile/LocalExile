@@ -270,7 +270,10 @@ public static partial class Game
                 !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
             if (critical && !shot.NoExtraCriticalDamage)
                 hit = hit.Scale(Math.Max(0, shot.CriticalMultiplier) / 100d);
-            ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng);
+            bool ownHit = shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.FromTotem;
+            ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng, ownHit: ownHit);
+            if (ownHit && SkillsFor(Player).EffectId(shot.Effect) == "Frenzy" && (shot.FirstHit?.Claim() ?? true))
+                ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Frenzy hit"));
             return ProjectileHitResult.Hit;
         }
 
