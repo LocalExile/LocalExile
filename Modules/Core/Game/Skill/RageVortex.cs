@@ -82,9 +82,10 @@ public static partial class Game
     {
         sealed class RageVortexStorm(Visual visual, ProjectileVector origin, ProjectileVector destination, long start,
             long travelTime, long expires, int radius, bool followsPlayer, double startedAt,
-            double baseDrainPerSec, double accelPctPerSec)
+            double baseDrainPerSec, double accelPctPerSec, int effect)
         {
             public readonly Visual Visual = visual;
+            public readonly int Effect = effect;
             public readonly ProjectileVector Origin = origin;
             public readonly ProjectileVector Destination = destination;
             long motionAt = start;
@@ -158,7 +159,7 @@ public static partial class Game
             long travelTime = !followsPlayer && destination != origin
                 ? ProjectileRuntime.Time(Dist(origin, destination) / travelPace) : 0;
             var storm = new RageVortexStorm(visual, Vector(origin), Vector(destination), start, travelTime, expires,
-                radius, followsPlayer, now, baseDrainPerSec, accelPctPerSec);
+                radius, followsPlayer, now, baseDrainPerSec, accelPctPerSec, gem.Effect);
             rageVortices.Add(storm);
 
             var effect = new EffectObject(origin.X, origin.Y, "Metadata/Effects/Spells/blood_sand_storm/storm_BLOOD.ao")

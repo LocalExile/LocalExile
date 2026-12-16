@@ -263,6 +263,16 @@ public static partial class Game
             }
         }
 
+        internal void ReconcileStormWeapons()
+        {
+            if (bladestorms is { } blades)
+                foreach (var storm in blades.Where(s => WeaponRestricted(Player, s.Effect) is not null).ToArray())
+                    RemoveBladestorm(storm);
+            if (rageVortices is { } vortices)
+                foreach (var storm in vortices.Where(s => WeaponRestricted(Player, s.Effect) is not null).ToArray())
+                    RemoveRageVortex(storm);
+        }
+
         void ClearBladestorms()
         {
             if (bladestorms is { } active)
