@@ -2108,6 +2108,7 @@ public static partial class Game
             Dead = inputs.Dead,
             AilmentSourceType = inputs.AilmentSourceType,
             Prismatic = inputs.Types.Contains(101),
+            TriggeredSpell = !inputs.Attack && !inputs.Secondary && inputs.Types.Contains(36),
             AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
         };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
