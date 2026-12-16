@@ -3822,6 +3822,13 @@ public sealed partial class MercenaryModule
             nativeVolley = new() { Angles = angles };
         }
         profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley };
+        if (effect == 12361 && Get(Stat.ProjectilesForkAfterTravelingXUnitsDistance) is > 0 and var forkDistance)
+            profile = profile with
+            {
+                Pierce = -1,
+                Fork = Math.Clamp(profile.Fork, 0, 8),
+                ForkAfterDistance = forkDistance,
+            };
         double returnMultiplier = ProjectileReturn.DamageMore(Get);
         var strikeElement = comp.StrikeElement; // this use's: the next Wild Strike rolls another while this one flies
         bool canReturn = (profile.Returns || profile.ReturnChancePercent > 0) && !profile.CannotReturn;
