@@ -589,8 +589,21 @@ public static class MercenaryEquipment
                 || slot.Item1 is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)).ToArray();
         var equipped = equipment.Select(slot => slot.i.Item).Concat(RingReflections(equipment, _ => true, Program.Items.Mods)).ToArray();
         var rings = ConditionalRings(equipment);
+        var counts = EquipmentConditionValues(equipment, Program.Items);
+        var main = equipment.Where(e => e.Item1 == PlayerInventories.Weapon1).Select(e => e.i).ToArray();
+        var off = equipment.Where(e => e.Item1 == PlayerInventories.Offhand1).Select(e => e.i).ToArray();
+        var profile = WeaponProfileFrom(row => row == PlayerInventories.Weapon1 ? main : off,
+            static _ => false, Program.Items, activeSet: true, static () => false);
+        var flags = QualifiedEquipmentItemFlags(rings.Flags, equipment, Program.Items);
         var modStats = ItemModStats.Sum(equipped, Program.Items.Mods,
-            subject: new StatConditions.Subject(ItemValue: rings.Value));
+            subject: new StatConditions.Subject(
+                DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
+                OneHanded: profile.OneHand, OffHandEmpty: off.Length == 0, Axe: profile.Axe,
+                Value: key => counts.TryGetValue(key, out int value) ? value : null,
+                ItemValue: rings.Value, Flags: flags, NamedConditions: NamedItemConditionSuffixes,
+                // The hit builder already reads these coefficients when using both weapons.
+                DeferFold: static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"),
+            statExists: Stats.Has);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
