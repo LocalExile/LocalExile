@@ -4386,8 +4386,8 @@ public sealed partial class MercenaryModule
                 ApplyInfernalCryDebuffLocked(player, 0, effect, infernalOwn, here, radius, now, m);
                 GrantCompanionInfernalCryLocked(player, m, infernalOwn, here, radius, now);
             }
-            if (effect == 4836)
-                GrantInspiringCryLocked(player, comp.EntityId, use.Stats, here, 45, now, duration);
+            if (effect == 4836 && native is not null && CryStat(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) == 0)
+                GrantInspiringCryLocked(player, comp.EntityId, native, here, SkillArea.Radius(45, CryStat, spell: false), now, duration);
             if (catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
             {
                 int additional = use.Stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges);
