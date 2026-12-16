@@ -3587,6 +3587,22 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 1017 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } wall)
+        {
+            var session = ProjectilesFor(player);
+            comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+            var own = support is null ? wall : MergeSkillStats(wall, support);
+            bool Current() => session.Active && !comp.Closed && !m.Dead && player.Companion?.EntityId == comp.EntityId;
+            session.ReleaseFrostWall(comp.EntityId, effect, own, m.Effects.Stats, pending.From, pending.Aim, Current, contact =>
+            {
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack, contact.At, contact.Radius,
+                    ProjectileWorldTime(player), pending.UseOffHand, damageScale: contact.More, sequence: pending.Sequence,
+                    contactFilter: contact.Covers, onHit: contact.Hit);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
+            return false;
+        }
+
         if (effect == 9580)
         {
             ReleaseCompanionVaalGroundSlamLocked(player, comp, pending, now);
