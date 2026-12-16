@@ -86,6 +86,8 @@ public sealed class BreachBosses
         uint id = await SpawnMonster(runner, BreachEncounter.Risen(variety), level, MonsterRarity.Unique, at.X, at.Y,
             alone: false, extraMods: extra);
         if (id == 0) return 0;
+        // map_breach_faridun_empowered_monsters (3.30 Mirage): Vruun is Astral-touched.
+        if (atlas.FaridunEmpoweredMonsters) MakeAstralTouched(runner, id);
 
         // Once he is up his id is returned whatever a send below does, so the Breach waits for him.
         try { await SetMonsterStates(runner, id, ("minimap_icon", 1), ("boss_life_bar", 1), ("spawned_in_breach", 1), ("breachenraged", 1)); }
