@@ -289,12 +289,13 @@ public static partial class Game
                 {
                     double now = area.Time;
                     int speed = (int)Math.Round(100 * (MonsterActionFactor(monster, now, freeze: false) - 1));
+                    var (groundTar, groundOil) = ProjectileSession.GroundSlow(area, monster, now);
                     SyncMonsterWalkLocked(area, entity.Value, monster, now, speed,
                         ToxicWalkFactor(monster), BearTrapWalkFactor(monster, now), EnsnaredWalkFactor(monster, now),
                         MonsterGroundHinder(area, monster, now), StepMonsterGraspingVinesLocked(area, entity.Value, monster, now),
-                        MonsterOnLowLife(monster) && after[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0,
+                        MonsterLifeMovementPct(monster) != 0,
                         after.MovementPct != monster.Mods.Effects.MovementPct,
-                        tarSlow: Math.Max(BlockTarSlowPct(area, monster, now), ProjectileSession.TarGroundSlow(area, monster, now)));
+                        tarSlow: Math.Max(BlockTarSlowPct(area, monster, now), groundTar) + groundOil);
                 }
                 if (frames?.View is { } swingView && monster.Attack is not null)
                     SendAttackerSlows(swingView, entity.Value);
