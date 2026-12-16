@@ -109,6 +109,25 @@ public static partial class Game
             || state.PerMinute[2] > 0 && now < state.CritUntil && !session.Converted(ChargeType.Power) && session.Effective(ChargeType.Power) > 0);
     }
 
+    // The source owns elapsed time and the guard window. The final type owns the
+    // resistance, damage multipliers and the resource from which the amount is paid.
+    static int TakeSelfDotComponent(Player player, DamageType type, double raw, double now,
+        IReadOnlyDictionary<uint, int> stats, Func<uint, int> Get, (int Physical, int Elemental) reduction,
+        ref double takenCarry, ref double bypassCarry)
+    {
+        double resistance = type == DamageType.Physical ? 0
+            : Math.Clamp((long)DamageTakenResistance(player, type) + (type == DamageType.Chaos
+                ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), -200, MaxResistance(player, type));
+        int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d) * TypedDotFinalFactor(type, Get),
+            Get, ref takenCarry, IncomingResourceDefences.LessTakenPct(player.Pools, Get),
+            typedIncreasedPct: TypedDotIncreasedPct(type, Get, player.InCausticCloud)
+                + (type == DamageType.Physical && player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
+            reductionPct: type == DamageType.Physical ? reduction.Physical : type == DamageType.Chaos ? 0 : reduction.Elemental,
+            finalTakenPct: DamageTypes.IsElemental(type) ? 0 : Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
+        return type == DamageType.Chaos ? DamagePlayerChaosOverTime(player, damage, now, stats)
+            : DamagePlayerNonChaosOverTime(player, type, damage, now, Get, ref bypassCarry);
+    }
+
     public static int AdvanceChargeDegenerationLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
     {
         var session = ChargesOf(player); var state = session.Degeneration;
@@ -128,17 +147,8 @@ public static partial class Game
             if (raw <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || !CurrentGameWork
                 || InTown(player) || player.Immune || Get(Stat.BaseCannotBeDamaged) != 0 || HardcoreProgressBlocked(player)
                 || immune.Contains(type)) continue;
-            double resistance = type == DamageType.Physical ? 0
-                : Math.Clamp((long)DamageTakenResistance(player, type) + (type == DamageType.Chaos
-                    ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), -200, MaxResistance(player, type));
-            int damage = PlayerTakenOverTime(player, raw * (1 - resistance / 100d) * TypedDotFinalFactor(type, Get),
-                Get, ref state.TakenCarry[i], IncomingResourceDefences.LessTakenPct(player.Pools, Get),
-                typedIncreasedPct: TypedDotIncreasedPct(type, Get, player.InCausticCloud)
-                    + (type == DamageType.Physical && player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
-                reductionPct: type == DamageType.Physical ? reduction.Physical : type == DamageType.Chaos ? 0 : reduction.Elemental,
-                finalTakenPct: DamageTypes.IsElemental(type) ? 0 : Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-            int life = type == DamageType.Chaos ? DamagePlayerChaosOverTime(player, damage, now, stats)
-                : DamagePlayerNonChaosOverTime(player, type, damage, now, Get, ref state.BypassCarry[i]);
+            int life = TakeSelfDotComponent(player, type, raw, now, stats, Get, reduction,
+                ref state.TakenCarry[i], ref state.BypassCarry[i]);
             life = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, life, now, Get);
             player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
             total = ActorScale.Saturate((long)total + life);
