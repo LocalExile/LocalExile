@@ -1500,7 +1500,13 @@ public sealed partial class AccountStash
 
     /// <summary>Takes <paramref name="amount"/> off a stack in a tab (a split: less than the whole stack). Returns the
     /// stack as it is now, or null (nothing changes).</summary>
-    public InventoryItem? Shrink(int tab, uint itemId, int amount)
+    public InventoryItem? Shrink(int tab, uint itemId, int amount) => Shrink(tab, itemId, amount, freshId: false);
+
+    /// <summary>Takes <paramref name="amount"/> off a stack in a tab (a split: less than the whole stack). When
+    /// <paramref name="freshId"/> is true, the remaining stack receives a fresh stash item id (as retail PoE emits for
+    /// continuously usable stacks so the client's <c>AutoRepeatApplyHandler</c> sees a new item id and continues firing
+    /// while held). Returns the stack as it is now, or null (nothing changes).</summary>
+    public InventoryItem? Shrink(int tab, uint itemId, int amount, bool freshId)
     {
         InventoryItem result;
         lock (_lock)
@@ -1509,7 +1515,9 @@ public sealed partial class AccountStash
             var items = _tabs[tab].Items;
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0 || amount < 1 || amount >= items[at].Item.StackSize) return null;
-            result = items[at] = items[at] with { Item = items[at].Item with { StackSize = (ushort)(items[at].Item.StackSize - amount) } };
+            uint nextId = freshId ? _nextItemId++ : items[at].Id;
+            result = items[at] = items[at] with { Id = nextId, Item = items[at].Item with { StackSize = (ushort)(items[at].Item.StackSize - amount) } };
+            if (freshId && result.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
         }
         Persist(tab);
         return result;

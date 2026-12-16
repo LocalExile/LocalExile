@@ -44,8 +44,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Breach Hive/Fortress/Colony drop legacy breachstones; Deepwater Captainsbane and Filthscrabble roll their uniques.
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
-  in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash). The card is
-  drawn from the character's league drops (`DropsFor`), as monster drops are.
+  in chat, and Shift + right-click or Ctrl + Shift + right-click drops one on the ground outside no-drop areas and
+  names it in chat (C→S 0x57 flag 1 / 2, from inventory or stash). Shrinking a Stacked Deck mints a fresh item id so
+  the client's native hold-to-open (`AutoRepeatApplyHandler`) repeats Ctrl + right-click and Ctrl + Shift + right-click
+  holds, flashing the remaining stack via `0x0174`. The card is drawn from the character's league drops (`DropsFor`),
+  as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
