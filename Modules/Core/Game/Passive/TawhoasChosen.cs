@@ -355,6 +355,8 @@ public static partial class Game
             uint meleeExcludedId = 0;
             ProjectileStrikeContact? wildStrikeContact = null;
             bool directContact = false;
+            bool frostBlades = IsFrostBlades(gem.Effect);
+            ProjectileStrikeContact? frostContact = null;
 
             if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
@@ -547,7 +549,8 @@ public static partial class Game
                     Bleed = ScaleSnipeIgnite(shot.Bleed, factor),
                     Poison = ScaleSnipePoison(shot.Poison, factor),
                 };
-                session.ReleaseNow(use with { Payload = mirageShot });
+                var volley = use with { Payload = mirageShot };
+                if (frostContact is { } contact)
                     volley = FrostBladesVolley(player, volley, skillStats, now, origin, aim, contact, more: 1);
                 if (wildStrikeElement is { } wildElement && wildStrikeFollowup is { } wildSource
                     && wildStrikeContact is { Excluded: { } wildPrimary } strike)
