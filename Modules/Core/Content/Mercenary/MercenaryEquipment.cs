@@ -57,6 +57,7 @@ public static class MercenaryEquipment
         public int MaxMana { get; init; }
         public WornGrantedSkills.Grant? Consecrate { get; init; }
         public PlayerMinions.Aura[] EquipmentAuras { get; init; } = [];
+        public uint[] AvatarHosts { get; init; } = [];
     }
 
     static readonly HashSet<string> TwoHandClasses = new(
@@ -982,6 +983,9 @@ public static class MercenaryEquipment
         {
             Weapons = weapons,
             EquipmentAuras = [.. ItemDamageAuras(ItemModStats.Sum(equipped, Program.Items.Mods, local: true))],
+            AvatarHosts = stats.GetValueOrDefault(Stat.AvatarOfFireRotationActive) > 0
+                ? [.. items.Where(item => ItemModStats.ModifierStatValue(item.Item, Program.Items.Mods,
+                    Stat.AvatarOfFireRotationActive) > 0).Select(item => item.Id).Order()] : [],
             Consecrate = WornGrantedSkillOwner(player).For(items.Select(item => ((byte)item.X, item)).ToArray())
                 .Where(IsConsecrateGrant).Select(grant => (WornGrantedSkills.Grant?)grant).FirstOrDefault(),
             MaxWard = maxWard,

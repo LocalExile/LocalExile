@@ -25,6 +25,7 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<int, Dictionary<uint, int>> SupportStatsByEffect = [];
         public ushort[] LastSentSkillIds { get; set; } = [];
         public readonly Dictionary<int, double> Cooldowns = [];
+        public readonly AvatarOfFireRotation Avatar = new();
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
         public PlayerMinions.Aura? SmiteAura;
@@ -334,6 +335,7 @@ public sealed partial class MercenaryModule
         foreach (var (eff, row) in builtKit.EffectToSkillRow) runtime.EffectToSkillRow[eff] = row;
         foreach (var (eff, supp) in builtKit.SupportStatsByEffect) runtime.SupportStatsByEffect[eff] = supp;
         runtime.ShieldPool.SetMaximum(computed.MaxEnergyShield, refill: true);
+        runtime.Avatar.Reconcile(null, 0, computed.AvatarHosts, runtime.LastTick);
 
         if (resume is not null)
         {
@@ -852,7 +854,7 @@ public sealed partial class MercenaryModule
         IReadOnlyDictionary<uint, int>? supportStats,
         IReadOnlyDictionary<uint, int>? selfBuffStats,
         CompanionLinkOffence linkOff, SpawnedMonster? target, double now, bool useOffHand, DamageType? strikeElement = null,
-        bool? hasEnergyShield = null, SpawnedMonster? companion = null, bool piercedTarget = false)
+        bool? hasEnergyShield = null, SpawnedMonster? companion = null, bool piercedTarget = false, bool avatar = false)
     {
         var catalog = SkillsFor(player);
         var baseAttack = entry.Attack;
@@ -863,7 +865,7 @@ public sealed partial class MercenaryModule
         double dmgEff = MercenaryTables.DamageEffectiveness(effect, merc.Level);
         if (!double.IsFinite(dmgEff) || dmgEff < 0) dmgEff = 1.0;
 
-        int Get(uint stat) => ActorScale.Saturate(
+        int Get(uint stat) => avatar && stat == Stat.DealNoNonFireDamage ? 1 : ActorScale.Saturate(
             (long)computed.StatValues.GetValueOrDefault(stat)
             + (supportStats?.GetValueOrDefault(stat) ?? 0)
             + (selfBuffStats?.GetValueOrDefault(stat) ?? 0)
@@ -1151,6 +1153,12 @@ public sealed partial class MercenaryModule
             Include(supportStats);
             Include(selfBuffStats);
             var conversion = DamageStats.Conversion(conversionStats, Stats, baseAttack.Secondary ? null : isAttack);
+            if (avatar)
+            {
+                conversion.AddGlobal(DamageType.Physical, DamageType.Fire, 50 + Get(Stat.PhysicalDamagePctToConvertToFireWhileYouHaveAvatarOfFire));
+                conversion.AddGlobal(DamageType.Cold, DamageType.Fire, 50);
+                conversion.AddGlobal(DamageType.Lightning, DamageType.Fire, 50);
+            }
             if (unholyMight) conversion.AddGlobal(DamageType.Physical, DamageType.Chaos, 100);
             if (strikeElement is { } element)
                 conversion.AddSkill(DamageType.Physical, element, Get(Stat.ElementalStrikePhysicalDamagePctToConvert));
@@ -2560,7 +2568,7 @@ public sealed partial class MercenaryModule
         var baseEntry = comp.BaseKit.FirstOrDefault(k => k.Effect == skill.Effect) ?? skill;
         comp.SupportStatsByEffect.TryGetValue(skill.Effect, out var supp);
         var offence = EvaluateCompanionOffence(player, m.Variety!, comp.Mercenary, comp.Computed, baseEntry, supp,
-            m.BuffStats, default, target, now, useOffHand, comp.StrikeElement, comp.ShieldPool.Current > 0, m);
+            m.BuffStats, default, target, now, useOffHand, comp.StrikeElement, comp.ShieldPool.Current > 0, m, avatar: comp.Avatar.Read(now).Active);
         var attack = offence.Attack with { SkillId = skill.Attack.SkillId };
 
         Player? guardRecipient = null;
@@ -3621,7 +3629,7 @@ public sealed partial class MercenaryModule
             : default;
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
             baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
-            comp.ShieldPool.Current > 0, comp.Monster, piercedTarget);
+            comp.ShieldPool.Current > 0, comp.Monster, piercedTarget, avatar: comp.Avatar.Read(now).Active);
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
@@ -3644,6 +3652,7 @@ public sealed partial class MercenaryModule
         int spellCrit = offence.Attack.Spell ? comp.Computed.StatValues.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct)
             + (supportStats?.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct) ?? 0) : 0;
         int flatAccuracy = offence.Attack.Spell ? 0 : comp.Computed.StatValues.GetValueOrDefault(Stat.AccuracyRating);
+        if (comp.Avatar.Read(now).Active) spellCrit += m.Effects[Stat.CriticalStrikeChancePlusPctWhileYouHaveAvatarOfFire];
         bool hasOverlay = (supportStats is { Count: > 0 }) || spellCrit != 0 || flatAccuracy != 0
             || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0;
         if (hasOverlay)
