@@ -922,7 +922,9 @@ public static class MavenWitnessing
         if (fight is { IsVoid: true })
         {
             usedHashes.AddRange(fight.WitnessAreaHashes);
-            bosses.AddRange(MapBossFights.Current.CrucibleWitnesses(fight.ItemRow));
+            foreach (string boss in MapBossFights.Current.CrucibleWitnesses(fight.ItemRow))
+                bosses.Add(fight.Id == "Void5" && boss == "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss"
+                    ? "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Standalone" : boss);
             return (bosses, usedHashes);
         }
 
