@@ -5368,7 +5368,8 @@ public static partial class Game
         if (!preventDamagingAilments)
             ApplyMonsterDamagingAilmentsLocked(player, id, m, ailmentBaseHit, blocked, now, attack: attackHit, prepared: stats,
                 skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
-                skillAlwaysBleeds: a.AlwaysBleedsOnHit);
+                skillAlwaysBleeds: a.AlwaysBleedsOnHit, skillStats: a.Ailments.SourceStats,
+                spell: spellHit, melee: meleeHit);
         if (!damageSuppressed)
         {
             ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
