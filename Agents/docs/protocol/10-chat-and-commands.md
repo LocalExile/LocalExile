@@ -373,7 +373,7 @@ Sent, in order: **0x20** (once per variety and level on a connection), **0x2bb**
        (`0x141e9afc0`, otherwise checked every 0.25 s). Lockstep starts directly. Both modes end Emerge with its clip
        (`0x141e99d50`), with no additional recovery tail; the monster then becomes eligible to chase and attack.
     Which monster rises when is the official server's (its `.ais` AI files are not in the client); the Gateway raises
-    one when the player comes within 24 cells, or its aggro range if shorter, or when a lurking one is hit. The clip's
+    one when the player comes within 60 cells, or its aggro range if shorter, or when a lurking one is hit. The clip's
     time is game time (a pause stops it). Rising does not depend on `/ai`: a `/spawn_mob` emerge monster rises next to
     the player at once. Types that list `num_states` (SpiderBoss, Tukohama's totem: 3) are created transitioned as
     before.

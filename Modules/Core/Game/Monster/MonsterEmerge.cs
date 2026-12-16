@@ -47,17 +47,10 @@ public sealed class MonsterEmerge
     }
 
     /// <summary>How near (grid cells) the player comes before a monster rises; its aggro range when that is shorter. The
-    /// official server decides it in the monster's .ais file, which the client does not have: 24 cells keeps the emerge
-    /// on screen.</summary>
-    public const int Range = 24;
-
-    // Eight 3.29.3b opening-capture events support this bounded calibration.
-    public const int StrandDrownedRange = 60;
-
-    static int WakeRange(string areaId, MonsterCatalog.Variety? variety) =>
-        areaId == TutorialObjects.Strand && variety?.Id.StartsWith(
-            "Metadata/Monsters/ZombieDismember/ZombieDrownedStrandWake", StringComparison.Ordinal) == true
-            ? StrandDrownedRange : Range;
+    /// official server decides it in the monster's .ais file, which the client does not have. The only captured
+    /// distance (eight 3.29.3b opening-capture events, the Twilight Strand's Drowned) is 60 cells; at 24 a sleeping
+    /// Frozen Titan stayed untargetable until the player walked onto it.</summary>
+    public const int Range = 60;
 
     /// <summary>How long a monster without a known Emerge clip takes to rise.</summary>
     public const double DefaultSeconds = 1.5;
@@ -227,7 +220,7 @@ public sealed class MonsterEmerge
             at = m.Walk.Position(now);
             double dx = at.X - playerAt.X, dy = at.Y - playerAt.Y;
             d2 = dx * dx + dy * dy;
-            int range = WakeRange(player.Layout.Id, m.Variety);
+            int range = Range;
             double eff = m.AggroRange > 0 ? Math.Min(range, m.AggroRange) : range;
             return d2 <= eff * eff;
         }

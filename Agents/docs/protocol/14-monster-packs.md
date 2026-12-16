@@ -280,7 +280,7 @@ placement algorithms remain unknown.
   future map-affix system may add more.
 - `Grounds` (Drowned on wet beach) is not checked; we have no ground-type grid.
 - Emerge packs (Gravel Eaters, Dripping Dead, the Strand's Drowned, Tide Striders …) are placed waiting and rise within
-  24 cells of the player ([10](10-chat-and-commands.md) §5); the distance is ours (the official one is in the server's
+  60 cells of the player ([10](10-chat-and-commands.md) §5); the distance is ours (the official one is in the server's
   AI files). The pack rule for the 161 varieties whose Id contains "Emerge": the 85 without a Transitionable are
   ordinary monsters and are placed now (before, every "Emerge" Id was skipped; e.g. PusElementalEmerge in 1_4_6_3
   stands as usual); the 63 whose type waits to rise are placed waiting; the 13 whose Transitionable is something else
