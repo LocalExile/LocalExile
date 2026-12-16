@@ -538,20 +538,10 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         var combined = MergeSkillStats(playerStats, gem.Stats);
         int Get(uint stat) => GolemStat(combined, stat);
-        var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
-        double mult = coefficients.Base > 0 ? coefficients.Base / 10000d : 1d;
-        var basePacket = WeaponFor(player).HitDamage(playerStats).Scale(mult);
-
-        if (!basePacket.IsZero)
+        if (SupportedHitInputsFor(player, skillId, area: false, projectile: true, capturedGem: gem) is { } inputs)
         {
-            var conversion = DamageStats.Conversion(combined, Stats, attack: true);
-            var modifiers = gem.Supports.SelectMany(s => s.Stats)
-                .Where(s => player.PlayerLife == 0 || s.Key != Stat.CastOnDeathDamagePlusPctFinalWhileDead)
-                .Select(s => (s.Key, s.Value)).ToList();
-            var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
-            var packet = PlayerHitDamage.Resolve(basePacket, Get, conversion,
-                spell: false, area: false, projectile: true, supportModifiers: modifiers, skillTypes: types);
-            if (!packet.IsZero)
+            var attack = TriggeredAttackHit.Of(inputs with { Projectile = true });
+            if (!attack.Hit.IsZero)
             {
                 int baseCount = effectId == TriggeredStarfallEffect
                     ? Math.Max(1, gem.Stats.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) : 1;
@@ -604,7 +594,7 @@ public static partial class Game
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
-                            baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage) is not { } accepted)
+                            baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage) is not { } accepted)
                             continue;
                         if (accepted.StageStarts)
                         {
