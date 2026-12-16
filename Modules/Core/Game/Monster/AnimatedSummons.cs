@@ -63,6 +63,20 @@ public static partial class Game
             return AnimatedEnemiesInRange(player, at, now, watched);
     }
 
+    public static void ApplyWornAbyssBonuses(IReadOnlyList<Item> sources, ItemCatalog catalog, Dictionary<uint, int> stats)
+    {
+        AbyssJewels.Count(sources, catalog, Stats, stats);
+        ApplyAbyssJewelBonuses(stats);
+        int count = stats.GetValueOrDefault(Stat.NumberOfAbyssJewels);
+        void AddPool(uint target, uint perJewel)
+        {
+            if (stats.GetValueOrDefault(perJewel) is int bonus and not 0)
+                stats[target] = ActorScale.Saturate(stats.GetValueOrDefault(target) + (long)bonus * count);
+        }
+        AddPool(Stat.MaximumLifePlusPct, Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou);
+        AddPool(Stat.MaximumManaPlusPct, Stat.MaximumManaPlusPctPerAbyssalJewelAffectingYou);
+    }
+
     static IReadOnlyDictionary<uint, int> GuardianItemStats(GolemState.Golem fighter, ItemCatalog catalog,
         Dictionary<string, bool>? presence)
     {
@@ -75,12 +89,14 @@ public static partial class Game
         var profile = WeaponProfileFrom(row => fighter.Equipment.TryGetValue(row, out var item)
             ? [new InventoryItem(row, 0, 0, item)] : [], static _ => false, catalog, activeSet: true, static () => false);
         // Socketed abyss jewels contribute rolls. Only their hosts count as worn pieces.
-        var stats = ItemModStats.Sum(AbyssJewels.Sources(fighter.Equipment.Values, catalog), catalog.Mods,
+        var sources = AbyssJewels.Sources(fighter.Equipment.Values, catalog).ToArray();
+        var stats = ItemModStats.Sum(sources, catalog.Mods,
             subject: new(DualWield: profile.DualWield, Shield: profile.Shield, TwoHanded: profile.TwoHand,
                 OneHanded: profile.OneHand, Axe: profile.Axe, Flags: flags,
                 Value: key => counts.TryGetValue(key, out int value) ? value : null,
                 NamedConditions: NamedItemConditionSuffixes, InfluencedEquipment: fighter.Equipment.Values),
             statExists: Stats.Has);
+        if (sources.Length > fighter.Equipment.Count) ApplyWornAbyssBonuses(sources, catalog, stats);
         if (counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
             stats.Remove(Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems);
         ItemStatAliases.Apply(stats);
@@ -130,17 +146,18 @@ public static partial class Game
                 [StatConditions.CelestialBossInPresence] = (state.Applied & GearPresence.Pinnacle) != 0,
             };
         }
+        var equipped = items as IReadOnlyList<Item> ?? items.ToArray();
         if (fighter.Definition.Kind == "AnimatedGuardian")
             fighter.Gear = new(GuardianItemStats(fighter, catalog, flags));
         else
         {
             // Expand only after selecting the clone's inherited items. Other player sockets stay with the owner.
-            var sources = AbyssJewels.Sources(items, catalog);
+            var sources = AbyssJewels.Sources(equipped, catalog).ToArray();
             fighter.Gear = flags is not null
                 ? new(ItemModStats.Sum(sources, catalog.Mods, subject: new(Flags: flags)))
                 : new(WornItemSum(player, sources));
+            if (sources.Length > equipped.Count) ApplyWornAbyssBonuses(sources, catalog, fighter.Gear);
         }
-        var equipped = items as IReadOnlyList<Item> ?? items.ToArray();
         if (inheritGloves)
         {
             // Count only the clone's bow, quiver and inherited gloves.

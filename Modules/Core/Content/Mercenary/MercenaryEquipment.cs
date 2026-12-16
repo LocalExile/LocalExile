@@ -822,19 +822,7 @@ public static class MercenaryEquipment
                 (long)stats.GetValueOrDefault(Stat.BaseLifeRegenerationRatePerMinute)
                 + stats.GetValueOrDefault(Stat.LifeRegenerationPerMinuteWithNoCorruptedEquippedItems));
         }
-        if (sources.Length > equipped.Length)
-        {
-            AbyssJewels.Count(sources, Program.Items, Stats, stats);
-            ApplyAbyssJewelBonuses(stats);
-            int count = stats.GetValueOrDefault(Stat.NumberOfAbyssJewels);
-            void AddPool(uint target, uint perJewel)
-            {
-                if (stats.GetValueOrDefault(perJewel) is int bonus and not 0)
-                    stats[target] = ActorScale.Saturate(stats.GetValueOrDefault(target) + (long)bonus * count);
-            }
-            AddPool(Stat.MaximumLifePlusPct, Stat.MaximumLifePlusPctPerAbyssalJewelAffectingYou);
-            AddPool(Stat.MaximumManaPlusPct, Stat.MaximumManaPlusPctPerAbyssalJewelAffectingYou);
-        }
+        if (sources.Length > equipped.Length) ApplyWornAbyssBonuses(sources, Program.Items, stats);
         const uint conflux = Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems;
         if (stats.ContainsKey(conflux)
             && counts["equipped_unique_influence_amoung_equipped_non_amulet"] < 6)
