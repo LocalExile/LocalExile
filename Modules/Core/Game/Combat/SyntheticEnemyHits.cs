@@ -35,6 +35,7 @@ public static partial class Game
             var incoming = DamagePacket.Of(type, amount, amount);
             if (source is not null)
                 incoming = incoming.Scale(source.Ailments.ChillDamageDealtFactor(now)
+                    * Math.Max(0, 1 + PlaguebringerEnemyDamageReducedLocked(player, source, now) / 100.0));
             var shifted = PlayerDamageTaken.Shift(incoming, stats.GetValueOrDefault);
             var kept = PlayerDamageTaken.Avoid(shifted, stats.GetValueOrDefault, player.IncomingHitRandom, out var avoided,
                 ElusiveAvoidPct(player));
