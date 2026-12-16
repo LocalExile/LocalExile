@@ -1464,14 +1464,15 @@ public static partial class Game
         }
         bool prey = IsPrey(player, g.Own, id, target, now);
         int roll = a.RepeatCriticalRoll ?? (effects[MinionCritProhibition] == 0 && effects[Stat.AlwaysCrit] == 0 ? AreaRng(player).Next(10_000) : 0);
-        var targetCrit = MinionTargetCritical(player, g, a, id, target, now);
+        MinionHitProfiles.TryGetValue(a, out var profile);
+        var against = MinionContactEffects(player, g, a, profile, id, target, now, projectile);
         bool critical = CanCritTarget(target, effects.Stats, now) && !GolemCannotCrit(a, g.Monster.Mods)
             && (effects[Stat.AlwaysCrit] != 0 || AlwaysCritShockedTarget(target, effects.Stats, a.Stats, now)
                 || roll < GolemCriticalChanceCore(a, g.Monster.Mods,
-                    ActorScale.Saturate(targetCrit.CritChanceIncreased + IcicleMineCriticalChance(target, now)
+                    ActorScale.Saturate(against.CritChanceIncreased + IcicleMineCriticalChance(target, now)
                         + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0)),
-                    ActorScale.Saturate(targetCrit.BaseCritPermyriad + HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now)),
-                    targetCrit.CritChanceMoreFactor) + BrittleCriticalChance(target, now));
+                    ActorScale.Saturate(against.BaseCritPermyriad + HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now)),
+                    against.CritChanceMoreFactor) + BrittleCriticalChance(target, now));
         if (critical && !target.Effects.NoExtraCriticalDamage)
         {
             double criticalBonus;
@@ -1483,7 +1484,7 @@ public static partial class Game
                 if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
                 criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
                     + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
-                    + (double)targetCrit.CritMultiplierPlus
+                    + (double)against.CritMultiplierPlus
                     + GolemBlockCriticalMultiplier(player, g, now)
                     + (now - g.LastNonCriticalHitAt is >= 0 and <= RecentEvents.WindowSeconds
                         ? effects[Stat.CriticalStrikeMultiplierPlusIfHaveDealtNonCritRecently] : 0)
@@ -1496,15 +1497,11 @@ public static partial class Game
             factor *= 1 + criticalBonus;
         }
         int extraDoubleDamage = ActorScale.Saturate((long)MinionDoubleDamageChanceLocked(player, g, fullLife, now)
-            + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance);
-        MinionHitProfiles.TryGetValue(a, out var profile);
+            + HighImpactDoubleDamage(target, now) + a.RepeatDoubleDamageChance + against.DoubleDamageChance);
         var addedFire = ImmolateAddedFire(player, supported.Stats, target, now).Add(projectileAddedFire);
         int hinderedDamage = effects[Stat.DamagePlusPctVsHinderedEnemies] is int bonus and not 0
             && IsMonsterHindered(player.Area, target, now) ? bonus : 0;
         var weaponLocal = !a.Attack.Spell && !a.Attack.Secondary ? g.Weapon?.LocalSources : null;
-        var addedChaos = weaponLocal is not null && target.Poisons.Stacks(now) >= 5
-            ? new DamageRange(weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons),
-                weaponLocal.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons)) : default;
         DamageRange addedLightning = default;
         if (!a.Attack.Spell && !a.Attack.Secondary && g.RecentShockedKills is { } kills)
         {
@@ -1513,7 +1510,7 @@ public static partial class Game
                 effects[Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently]).Scale(kills.Count);
         }
         var hitPacket = MinionHitAgainst(a, profile, target, now, addedFire, MasterOfMetalAddedPhysical(g.Auras, target),
-            addedChaos, hinderedDamage, addedLightning);
+            default, hinderedDamage, addedLightning, against);
         int bloodlust = GolemStat(g.Own, Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies);
         if (bloodlust != 0 && !a.Attack.Secondary && target.Bleeds.IgnitedAt(now))
             hitPacket = hitPacket.ScalePhysicalOrigin(1 + bloodlust / 100d);
@@ -1549,6 +1546,8 @@ public static partial class Game
                 DamageTypes.IsElemental(component.Type) && component.Range.Max > 0)
             && RandomRolls.Chance(inversionChance, 100, random);
         var penetration = profile?.Penetration ?? default;
+        if (against.FirePenetration != 0)
+            penetration = penetration with { Fire = ActorScale.Saturate((long)penetration.Fire + against.FirePenetration) };
         if (now - g.BlockedAt is >= 0 and <= RecentEvents.WindowSeconds)
             penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
         penetration = MinionCursedEnemyPenetration(penetration, target, now,
@@ -1896,22 +1895,26 @@ public static partial class Game
     }
 
     // Evaluate the attacker's own stats against the target before the hit changes its life or ailments.
-    static TargetStateEffects MinionTargetCritical(Player player, GolemState.Golem g, GolemState.Ability a,
-        uint id, SpawnedMonster target, double now)
+    static TargetStateEffects MinionContactEffects(Player player, GolemState.Golem g, GolemState.Ability a,
+        MinionHitProfile? profile, uint id, SpawnedMonster target, double now, bool projectile)
     {
         var stats = g.Monster.Effects.Stats;
         int Sum(uint key) => ActorScale.Saturate((long)GolemStat(stats, key) + GolemStat(a.Stats, key));
-        MinionHitProfiles.TryGetValue(a, out var profile);
         var context = profile?.TargetContext ?? new(Spell: a.Attack.Spell, Secondary: a.Attack.Secondary, Melee: MinionMelee(player, a));
         int blind = Sum(Stat.CriticalStrikeChancePlusPctVsBlindedEnemies);
         int poison = Sum(Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies);
         TargetStateEffects result = default;
-        if ((profile?.CheckTargetCrit ?? MinionHasTargetCritical(stats, a.Stats, context)) || MaimCriticalChanceMore(target, now) != 0)
+        if ((profile?.CheckTarget ?? MinionHasTargetCritical(stats, a.Stats, context)) || MaimCriticalChanceMore(target, now) != 0)
         {
-            var state = TargetStateSnapshot.From(target, now, g.Id,
-                burning: Sum(Stat.CriticalStrikeMultiplierPlusVsBurningEnemies) != 0 && BurningTarget(player, target, now),
-                onConsecratedGround: EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
-            result = TargetStateModifiers.Evaluate(in state, context, stats, a.Stats);
+            var state = AllyTargetSnapshot(player, g.Monster, target, now, projectile) with
+            {
+                // The existing abyssal profile and pierced-arrow alternative already include their increases.
+                Abyssal = false,
+                Blinded = Blinded(player, id, now),
+                OnConsecratedGround = EnemyOnConsecratedGround(player, id),
+            };
+            result = TargetStateModifiers.Evaluate(in state, context, stats, a.Stats,
+                context.Attack ? g.Weapon?.LocalSources : null);
         }
         else result = result with { CritChanceMoreFactor = 1 };
         long increase = result.CritChanceIncreased;

@@ -368,6 +368,9 @@ public static partial class Game
             AddStat(Stat.BaseAvoidChillPct, values.GetValueOrDefault(Stat.BaseAvoidChillPctWhileHaveOnslaught));
         if (golem.CombatCharges is { } charges)
         {
+            if (values.ContainsKey(Stat.DamageVsEnemiesOnFullLifePerPowerChargePlusPct)
+                || values.ContainsKey(Stat.DamageVsEnemiesOnLowLifePerPowerChargePlusPct))
+                values[Stat.CurrentPowerCharges] = charges.Held(ChargeType.Power);
             int frenzy = charges.Held(ChargeType.Frenzy);
             values[Stat.AttackSpeedPlusPct] = values.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 4 * frenzy;
             values[Stat.CastSpeedPlusPct] = values.GetValueOrDefault(Stat.CastSpeedPlusPct) + 4 * frenzy;
@@ -938,11 +941,13 @@ public static partial class Game
             bool trackPhysicalOrigin = types.Contains(19) && Own(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0;
             var areaTypes = coneConversion is not null ? new HashSet<int>(types) { 7 }
                 : SpectreExplosiveArrow(effect) ? new HashSet<int>(types.Where(t => t is not (0 or 19))) { 7 } : null;
-            (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited, bool areaHit = false, bool secondary = false)
+            (DamagePacket Hit, DamagePacket Ignited) ResolveDamage(DamagePacket source, int againstIgnited,
+                bool areaHit = false, bool secondary = false, TargetStateEffects against = default)
             {
                 var modified = DamagePacket.Empty;
                 var versusIgnited = DamagePacket.Empty;
-                foreach (var path in (areaHit ? coneConversion ?? conversion : conversion).Trace(source))
+                var contactConversion = against.ApplyConversionGain(areaHit ? coneConversion ?? conversion : conversion);
+                foreach (var path in contactConversion.Trace(source))
                 {
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell && !secondary)
@@ -952,6 +957,9 @@ public static partial class Game
                             + ArcaneMight.Increase(key => mods[key] + Raw(key)))
                         + (areaHit || Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0)
                         + (zombieSlam ? Own(Stat.ZombieSlamDamagePlusPct) + GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct) : 0);
+                    increase += against.HitIncreased;
+                    if ((path.History & DamageTypeHistory.Physical) != 0) increase += against.PhysicalIncreased;
+                    if ((path.History & DamageTypeHistory.Elemental) != 0) increase += against.ElementalIncreased;
                     if (lowLifeClaw && !secondary)
                     {
                         increase += mods[Stat.ClawDamagePlusPctWhileOnLowLife];
@@ -1088,21 +1096,21 @@ public static partial class Game
                 : DamagePacket.Empty;
             var targetContext = new TargetStateContext(Spell: spell, Melee: types.Contains(19), Projectile: projectileSkill,
                 Bow: golem.Weapon is { Bow: true }, HasWeapon: golem.Weapon is not null, EffectId: id);
-            bool checkTargetCrit = MinionHasTargetCritical(mods.Stats, raw, targetContext);
+            bool checkTarget = MinionHasTargetCritical(mods.Stats, raw, targetContext)
+                || TargetStateModifiers.HasAnyHitModifier(key => mods[key] | Raw(key), weaponLocal)
+                || mods[Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies] != 0
+                || Raw(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies) != 0
+                || Raw(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies) != 0
+                || mods[Stat.ReduceEnemyFireResistancePctVsBlindedEnemies] != 0;
             bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
-            DamageRange againstBleeding = default;
-            if (canAddDamage && !spell && golem.Definition.Kind == "Clone")
-            {
-                int min = Math.Max(0, mods[Stat.MinimumAddedPhysicalDamageVsBleedingEnemies]);
-                againstBleeding = new(min, Math.Max(min, mods[Stat.MaximumAddedPhysicalDamageVsBleedingEnemies]));
-            }
-            bool drillneck = !spell && projectile is not null && golem.Definition.Kind == "Clone"
-                && golem.Weapon is { Bow: true } && mods[Stat.ArrowDamagePlus50PctVsPiercedTargets] != 0;
+            int pierceIncrease = !spell && projectile is not null && golem.Weapon is { Bow: true }
+                ? ActorScale.Saturate((long)mods[Stat.ArrowDamagePlusPctVsPiercedTargets]
+                    + (mods[Stat.ArrowDamagePlus50PctVsPiercedTargets] != 0 ? 50 : 0)) : 0;
             var profile = BuildHitProfile(0) with { AgainstPierced = PiercedAlternative(0) };
             GolemState.Ability? PiercedAlternative(int increase)
             {
-                if (!drillneck) return null;
-                int total = ActorScale.Saturate((long)increase + 50);
+                if (pierceIncrease == 0) return null;
+                int total = ActorScale.Saturate((long)increase + pierceIncrease);
                 return Alternative(total, ResolveDamage(rawDamage, total).Item2, pierced: true);
             }
             GolemState.Ability? Alternative(int increase, DamagePacket packet, GolemState.Ability? ignited = null, bool blinded = false, bool pierced = false)
@@ -1184,21 +1192,22 @@ public static partial class Game
                 return new(ignite, bleed, poison, chance, AilmentStat(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies),
                     penetration, lifeLeech, shieldLeech)
                 {
-                    AddedPhysicalAgainstBleeding = againstBleeding,
                     TargetContext = secondary ? targetContext with { Spell = false, Melee = false, Secondary = true } : targetContext,
-                    CheckTargetCrit = checkTargetCrit,
+                    CheckTarget = checkTarget,
                     HitWithAddedDamage = canAddDamage && contactDamage is null ? WithAddedDamage : null,
                 };
 
-                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange chaos, int hitIncrease, DamageRange lightning)
+                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire, DamageRange chaos, int hitIncrease, DamageRange lightning,
+                    TargetStateEffects against)
                 {
-                    var additional = rawDamage;
+                    var additional = against.AddBaseTo(rawDamage, addedDamageEffectiveness);
+                    additional = against.AddHitOnlyTo(additional, addedDamageEffectiveness);
                     if (!lightning.IsZero) additional = additional.Add(DamageType.Lightning, lightning.Scale(addedDamageEffectiveness));
                     if (!chaos.IsZero) additional = additional.Add(DamageType.Chaos, chaos.Scale(addedDamageEffectiveness));
                     if (!physical.IsZero) additional = additional.Add(DamageType.Physical, physical.Scale(addedDamageEffectiveness));
                     if (!fire.IsZero) additional = additional.Add(DamageType.Fire, fire.Scale(addedDamageEffectiveness));
                     int increase = ActorScale.Saturate((long)extraDamage + hitIncrease);
-                    var (hit, conditionalHit) = ResolveDamage(additional, increase, iceCone);
+                    var (hit, conditionalHit) = ResolveDamage(additional, increase, iceCone, against: against);
                     if (increase != 0) hit = conditionalHit;
                     return spell ? hit : Volatility.Apply(hit, name => mods[name] + Raw(name));
                 }
