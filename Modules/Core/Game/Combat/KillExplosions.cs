@@ -119,6 +119,7 @@ public static partial class Game
     }
 
     sealed record AttackKillExplosion(int PhysicalChance, int WandChaosChance);
+    static readonly RuleTable<SpawnedMonster, object> ChestExplosions = new();
     static readonly RuleTable<SpawnedMonster, AttackKillExplosion> AttackKillExplosions = new();
     sealed record WarcryTaunt(uint Caster, double Until);
     static readonly RuleTable<SpawnedMonster, WarcryTaunt> WarcryTauntedUntil = new();
@@ -597,7 +598,12 @@ public static partial class Game
                 chaosChance += attack.WandChaosChance;
                 AttackKillExplosions.Remove(corpse);
             }
-            if (physicalChance > 0 && rng.Next(100) < physicalChance) percent += 10;
+            if (physicalChance > 0 && rng.Next(100) is var explosionRoll && explosionRoll < physicalChance)
+            {
+                percent += 10;
+                if (explosionRoll < Get(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePct))
+                    ChestExplosions.AddOrUpdate(corpse, new());
+            }
             // Quarter-life chaos sources share the same roll and damage; Al Dhih and Sporeguard add 8% / 10% chaos.
             int warcryTauntChance = WasWarcryTaunted(corpse, player.Id, now)
                 ? Get(Stat.EnemiesTauntedByWarcryExplodeOnDeathPctChanceDealing8PctLifeAsChaosDamage) : 0;

@@ -110,7 +110,8 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !kill.PlayerKill) return;
         var sources = StatSourceValues(player);
         bool bino = sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesOnKill) > 0;
-        bool masterToxicist = sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesDuringFlaskEffect) > 0
+        bool masterToxicist = !ChestExplosions.TryGetValue(kill.Monster, out _)
+            && sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesDuringFlaskEffect) > 0
             && AnyFlaskEffect(player);
         if (!bino && !masterToxicist) return;
         bool regenerates = bino && sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyAlliesAs200LifeRegenerationPerSecondOnKill) > 0;
