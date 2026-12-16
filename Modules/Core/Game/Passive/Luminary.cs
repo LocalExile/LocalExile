@@ -761,7 +761,7 @@ public static partial class Game
                 return false;
             }
         }
-        var rolled = MonsterHitAgainstAlly(player, source, attack, m, RollHitAgainstAlly(source, attack, m, random, now),
+        var rolled = MonsterHitAgainstAlly(player, source, attack, m, RollHitAgainstAlly(player, source, attack, m, random, now),
             random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
                 ? MonsterEffectiveCharges(m, ChargeType.Power)
                 : m.Effects[stat]), out bool critical)

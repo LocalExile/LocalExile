@@ -693,7 +693,7 @@ public static partial class Game
         bool critical = false;
         var rolled = reflectedPhysical ? attack.Damage
             : MonsterHitAgainstAlly(player, source, attack, m,
-                RollHitAgainstAlly(source, attack, m, random, now), random, now, CriticalReduction, out critical)
+                RollHitAgainstAlly(player, source, attack, m, random, now, g), random, now, CriticalReduction, out critical)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)

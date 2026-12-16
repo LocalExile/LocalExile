@@ -176,8 +176,8 @@ public static partial class Game
         MonsterModHitAgainstTarget(m, rolled, playerLife, playerMaxLife, random, out critical, selfCriticalReduction, now,
             cannotCrit, additionalCritical, extraCriticalMultiplier, baseCritPermyriad, increasedCriticalAgainstTarget: 0, damageSuppressed: MonsterDamageSuppressed(m, now));
 
-    static DamagePacket RollHitAgainstAlly(SpawnedMonster source, MonsterAttack attack, SpawnedMonster target,
-        Random random, double now)
+    static DamagePacket RollHitAgainstAlly(Player player, SpawnedMonster source, MonsterAttack attack, SpawnedMonster target,
+        Random random, double now, GolemState.Golem? minion = null)
     {
         var effects = target.Effects;
         long extra = effects[Stat.BaseEnemyExtraDamageRolls];
@@ -195,7 +195,14 @@ public static partial class Game
         {
             EnemyPhysicalExtraRolls = effects[Stat.EnemiesExtraDamageRollsWithPhysicalDamage],
         };
-        return RollModifiedMonsterHit(MonsterTemporaryHit(source, attack, random), random, rolls,
+        var hit = MonsterTemporaryHit(source, attack, random);
+        int frenzy = effects[Stat.FromSelfMaximumAddedColdDamageTakenPerFrenzyCharge] <= 0 ? 0
+            : minion is null ? MonsterEffectiveCharges(target, ChargeType.Frenzy)
+            : MinionEffectiveCharges(minion, minion.Player, effects.Stats, ChargeType.Frenzy);
+        hit = ApplyIncomingDamageMods(hit, effects.Stats, !attack.Spell && !attack.Secondary, player, frenzy);
+        double more = MonsterOutgoingDamageMoreFactor(player, source);
+        if (more != 1) hit = hit.Scale(more);
+        return RollModifiedMonsterHit(hit, random, rolls,
             ActorScale.Saturate(lightning), BoneFeederHitUnlucky(source, now));
     }
 
