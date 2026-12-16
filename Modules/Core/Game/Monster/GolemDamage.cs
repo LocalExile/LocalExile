@@ -536,7 +536,8 @@ public static partial class Game
             if (RandomRolls.Chance(effects[Stat.TakeHalfAreaDamageFromHitPctChance], 100, random)) taken *= .5;
             if (RandomRolls.Chance(effects[Stat.VirtualTake20PctLessAreaDamageFromHitsPctChance], 100, random)) taken *= .8;
         }
-        if (MonsterOnFullLife(m)) increasedTaken += effects[Stat.DamageTakenPlusPctOnFullLife];
+        bool targetWasFullLife = MonsterOnFullLife(m);
+        if (targetWasFullLife) increasedTaken += effects[Stat.DamageTakenPlusPctOnFullLife];
         if (effects[Stat.DamageTakenPlusPctIfNotHitRecentlyFinal] is int first and not 0
             && !(MinionItemEvents.TryGetValue(g, out var recent) && recent.Happened(StatConditions.BeenHit, now)))
             taken *= Math.Max(0, 1 + first / 100d);
@@ -875,7 +876,10 @@ public static partial class Game
                         if (receivedBlind.Inflict(now, seconds, Source(Stat.BlindEffectPlusPct), immune: false))
                             player.Area.Buffs.Set(g.Id, new(179, g.Id, U68: Buff.Seconds(seconds)));
                     }
-                    ApplyContactDebuffsLocked(m, Source, spellHit, critical, now, random);
+                    // Native skills carry their on-hit modifiers separately from the
+                    // monster's permanent effects. Test full Life before this hit's loss.
+                    ApplyContactDebuffsLocked(m, settings.SourceStat, spellHit, critical, now, random,
+                        targetWasFullLife: targetWasFullLife, hostileSource: source.Hostile);
                     AlternateAilmentsOnHitLocked(m, mitigated, critical, now, Source, random);
                 }
             }

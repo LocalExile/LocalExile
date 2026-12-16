@@ -584,7 +584,7 @@ public static partial class Game
     }
 
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife = false, bool minionAttack = false, bool chaosSpell = false)
+        Random random, bool targetWasFullLife = false, bool minionAttack = false, bool chaosSpell = false, bool hostileSource = false)
     {
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
@@ -623,7 +623,7 @@ public static partial class Game
         int graspingVines = get(Stat.AddXGraspingVinesOnHit);
         for (int i = 0; i < graspingVines; i++)
             AddMonsterGraspingVineLocked(m, now);
-        CoverInAshOnHitLocked(m, get(Stat.CoverInAshOnHitPct), now, random);
+        CoverInAshOnHitLocked(m, get(Stat.CoverInAshOnHitPct), now, random, hostileSource);
         if (!m.Invulnerable && (get(Stat.CoverInFrostOnHit) != 0
             || RandomRolls.Chance(get(Stat.CoverInFrostOnHitPct), 100, random)))
         {
@@ -638,9 +638,9 @@ public static partial class Game
         return chance > 0 && PlayerBurningAt(player, now) ? chance : 0;
     }
 
-    static void CoverInAshOnHitLocked(SpawnedMonster m, int chance, double now, Random random)
+    static void CoverInAshOnHitLocked(SpawnedMonster m, int chance, double now, Random random, bool hostileSource = false)
     {
-        if (m.Hostile && !m.Invulnerable && RandomRolls.Chance(chance, 100, random))
+        if (m.Hostile != hostileSource && !m.Invulnerable && RandomRolls.Chance(chance, 100, random))
         {
             m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + HitDebuffSeconds / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();
