@@ -518,7 +518,9 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         // the gain leaves.
         var l = ChargeMaxima.LimitsOf(gain.Type, Observed, after);
         limits[(int)gain.Type] = l;
-        var (before, now2) = State.Gain(gain.Type, gain.Count, now, l, toMaximum);
+        // A named duration times only this gain; the cached limits keep the character's own duration.
+        var timed = gain.DurationMs is int ms ? l with { DurationMs = Math.Max(0, ms) } : l;
+        var (before, now2) = State.Gain(gain.Type, gain.Count, now, timed, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
         // cannot manufacture a standard-charge gain history.
@@ -529,7 +531,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                 ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
         }
         log.Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
-            (toMaximum ? " (to maximum)" : "") + $", {l.DurationMs / 1000.0:0.###} s");
+            (toMaximum ? " (to maximum)" : "") + $", {timed.DurationMs / 1000.0:0.###} s");
         // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple, The Gluttonous Tide): only the gain that reaches it.
         if (before < l.Maximum && now2 >= l.Maximum && !Converted(gain.Type))
         {
