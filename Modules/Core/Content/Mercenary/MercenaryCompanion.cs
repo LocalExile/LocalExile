@@ -5648,6 +5648,12 @@ public sealed partial class MercenaryModule
         var at = player.Layout.Near(aim);
         double speed = SkillsFor(player).Projectile("Metadata/Projectiles/OfferingOfJudgementProjectileChaos")?.Speed ?? 1000;
         double arrival = now + Dist(from, at) / Math.Max(1, speed / WorldUnits.PerCell);
+        session.ScheduleContact(ProjectileRuntime.Time(arrival),
+            () => session.Active && !comp.Closed && !actor.Dead && player.Companion?.EntityId == comp.EntityId,
+            () => session.PlaceDamageGround(ProjectileSession.Vector(at), radius, duration, DamageType.Chaos,
+                dps, session.Runtime.Now, groundArt: "ChaosOfferingOfJudgement"));
+    }
+
     static void ScheduleCompanionRainImpacts(ProjectileSession session, ProjectileUse use,
         IReadOnlyList<ProjectileVector> points, int radius, double delay, double interval,
         string stage, string drop, string impact, Func<bool> current)
