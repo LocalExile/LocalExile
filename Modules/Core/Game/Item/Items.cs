@@ -2998,12 +2998,8 @@ public static partial class Game
 
             async Task<Item?> RollCurrency()
             {
-                if (foreseeing) return CurrencyResult(player, target.Item, used.Item, random);
-                foreach (var (owner, run) in GameEvents.CurrencyCraftingWithCost.Subscribers(player))
-                {
-                    if (GameEventOwners.Guard(owner, nameof(GameEvents.CurrencyCraftingWithCost),
-                        () => { paidCraft = run(player, target.Item, used.Item.TypeHash, random); }) && paidCraft is not null) break;
-                }
+                paidCraft = PreparePaidCraft(player, target.Item, used.Item.TypeHash, random);
+                if (foreseeing && paidCraft is null) return CurrencyResult(player, target.Item, used.Item, random);
                 var crafted = paidCraft?.Result ?? await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random);
                 if (crafted is null) return CurrencyResult(player, target.Item, used.Item, random);
                 // A guaranteed unique from an Omen of Fortune bypasses the ordinary Chance roll.
@@ -3026,6 +3022,7 @@ public static partial class Game
             return;
         }
         bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
+            && type?.Id is not (CurrencyEffects.OrbOfChance or CurrencyEffects.JewellersOrb or CurrencyEffects.OrbOfFusing or CurrencyEffects.ChromaticOrb)
             && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
             && foresightReq.TargetInventoryId == use.TargetInventoryId && foresightReq.InventoryId == use.InventoryId
             && foresightReq.CurrencyId == used.Id && foresightReq.Seed == target.Item.ForeseeSeed;
