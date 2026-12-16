@@ -365,9 +365,8 @@ public static partial class Game
         bool partialBlock = effects[Stat.KeystoneGlancingBlows] != 0 || effects[Stat.BaseBlockPctDamageTaken] > 0
             || effects[Stat.BlockPctDamageTakenFromElemental] > 0;
         uint shieldBeforeBlock = g.Shield;
-        long blockLuck = (long)effects[Stat.BaseBlockLuck]
-            + effects[attack.Spell ? Stat.SpellBlockLuck : Stat.AttackBlockLuck]
-            + effects[attack.Spell ? Stat.BaseSpellBlockLuck : Stat.BaseAttackBlockLuck];
+        long blockLuck = PlayerHitMitigation.BlockLuck(effects.Stats.GetValueOrDefault, attack.Spell,
+            now - g.BlockedAt is >= 0 and < RecentEvents.WindowSeconds);
         bool blocked = !attack.Secondary && !attack.CannotBeBlockedDodgedOrSuppressed
             && DamageModel.Blocks(GolemBlockChance(player, g, attack.Spell, protective, now, projectileContact, source),
                 blockLuck == 0 ? random.Next(100) : random.NextDouble() * 100, blockLuck > 0, blockLuck < 0);
