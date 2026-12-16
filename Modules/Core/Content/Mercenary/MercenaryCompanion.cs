@@ -3713,6 +3713,8 @@ public sealed partial class MercenaryModule
             m.Mods = savedMods with { Effects = new MonsterModEffects(merged) };
         }
 
+        int webShieldGain = m.Effects[Stat.EnergyShieldGainWhenYouHitEnemyAffectedBySpidersWeb];
+        bool restoreWebShield = webShieldGain > 0 && target.SpiderWebs.Count(now) > 0;
         const uint rareHitCharge = Stat.ChanceToGainPowerChargeOnRareOrUniqueEnemyHitPct;
         int powerChargeOnRareHit = m.Effects[rareHitCharge];
         if (offence.Attack.Effect is int attackEffect
@@ -3852,6 +3854,12 @@ public sealed partial class MercenaryModule
             if (offence.Attack.Effect is int effect && SkillsFor(player).EffectId(effect) == "SmiteMercenary"
                 && player.Companion is { IsPermanent: true } ownerCompanion && ownerCompanion.EntityId == comp.EntityId)
                 StartCompanionSmiteAura(player, comp, ownerCompanion, effect, now);
+            if (restoreWebShield)
+            {
+                comp.ShieldPool.Gain(webShieldGain);
+                comp.LastSentEs = comp.ShieldPool.Current;
+                player.Area.Life.Set(comp.EntityId, AreaLife.EnergyShieldPool, comp.ShieldPool.Current);
+            }
             OnCompanionHitEnemyLocked(player, comp, target, now);
             if (player.Companion is { } activeComp && activeComp.EntityId == comp.EntityId)
                 ReleaseCompanionIntuitiveLinkLocked(player, activeComp, to, now);
