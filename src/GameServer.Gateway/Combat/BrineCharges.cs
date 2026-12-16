@@ -29,6 +29,8 @@ public sealed class BrineCharges
 
     public void Present() => Presented = new(Held, ExpiresAt, (ushort)(Held > 0 ? 1 : 0));
 
+    public void ForgetPresented() => Presented = default;
+
     /// <summary>Gains charges up to the maximum; their duration starts again, at the maximum too.</summary>
     public void Gain(int count, double expiresAt, int maximum)
     {

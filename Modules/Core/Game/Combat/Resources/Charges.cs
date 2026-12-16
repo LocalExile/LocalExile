@@ -662,6 +662,15 @@ public static partial class Game
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label} ({c.Remaining:0.0} s left)")));
             }
         }
+        if (player.PlayerLife > 0)
+        {
+            // A hot-reload retired the previous session and cleared Buffs on the player; re-state any surviving charges
+            // against current limits before the first step clamps them to the default maximum of 3.
+            session.ForgetShown();
+            if (player.Connection.PlayerSent
+                && (session.State.Brine.Held > 0 || Charges.Types.Any(t => session.State.Held(t) > 0)))
+                session.Observe(PlayerStatValues(player).GetValueOrDefault);
+        }
         session.Woken = () => WakeCharges(player);
         WakeCharges(player);
     }
@@ -698,7 +707,7 @@ public static partial class Game
         {
             var session = ChargesOf(player);
             if (PlayerUpdatesCurrent(player, updates) && (session.TimesCharges || session.AnyPresentationHeld(updates.Schedule.Now(player))
-                || ChargePresentationPending(session) || session.BowArrowsChanged
+                || ChargePresentationPending(session) || session.BowArrowsChanged || session.BrineChanged
                 || ChargePoolRefreshes.GetOrCreateValue(player).Pending)) return true;
             ChargeTickers.Remove(updates);
             return false;
@@ -767,8 +776,9 @@ public static partial class Game
             if (!PlayerUpdatesCurrent(player, updates)) return;
             if (countsChanged)
             {
-                await SendChargeStats(player,
-                    string.Join(", ", Charges.Types.Select(t => $"{session.Effective(t)} {Charges.Label(t, session.Converted(t))}")));
+                string summary = string.Join(", ", Charges.Types.Select(t => $"{session.Effective(t)} {Charges.Label(t, session.Converted(t))}"));
+                if (session.Brine > 0) summary += $", {session.Brine} brine";
+                await SendChargeStats(player, summary);
             }
         }
         catch (OperationCanceledException) when (updates.Stop.IsCancellationRequested) { }

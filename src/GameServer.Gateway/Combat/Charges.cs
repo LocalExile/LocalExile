@@ -134,6 +134,7 @@ public static class Charges
     /// left (seconds). <paramref name="Brine"/>: the Brine Charges, held beside the Endurance ones.</summary>
     public readonly record struct Carried(ChargeType Type, int Held, double Remaining, bool Brine = false)
     {
+        public Carried(ChargeType type, int held, double remaining) : this(type, held, remaining, false) { }
         public string Label => Brine ? "brine" : Name(Type);
     }
 
@@ -270,6 +271,12 @@ public static class Charges
             held[i] = cap;
             if (cap == 0) expiresAt[i] = double.NegativeInfinity;
             return true;
+        }
+
+        public void ForgetPresented()
+        {
+            Array.Clear(Presented);
+            Brine.ForgetPresented();
         }
 
         /// <summary>Every gained charge goes (death). Returns whether any was held.</summary>

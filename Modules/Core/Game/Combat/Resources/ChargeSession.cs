@@ -182,7 +182,10 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         enduranceChargeLost = false;
         bool hadBowArrows = BowArrows != 0;
         BowArrows = 0;
-        if (hadBowArrows) Woken?.Invoke();
+        bool hadBrine = appliedBrine != 0;
+        appliedBrine = 0;
+        if (hadBrine && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (any || hadBowArrows || hadBrine) Woken?.Invoke();
         return any;
     }
 
@@ -364,6 +367,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             observed[ChargeGains.ToMaximumStat(type)] = stats(ChargeGains.ToMaximumStat(type));
         observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
         observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
+        observed[Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge] = stats(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
+        observed[Charges.ConversionFlag(ChargeType.Endurance)] = stats(Charges.ConversionFlag(ChargeType.Endurance));
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
         if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
         if (e is ChargeEvent.Set set)
@@ -504,14 +509,13 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             log.Add($"{gain.Source}: cannot gain {Charges.Name(gain.Type)} charges");
             return;
         }
-        gain = TakeBrine(gain, now, rng, log);
-        if (gain.Count == 0) return;
+        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
+        if (TakeBrine(gain, toMaximum, now, rng, log)) return;
         int after = Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
         // The duration of charges counted per Frenzy Charge (frenzy_charge_duration_+%_per_frenzy_charge) uses the count
         // the gain leaves.
         var l = ChargeMaxima.LimitsOf(gain.Type, Observed, after);
         limits[(int)gain.Type] = l;
-        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
         var (before, now2) = State.Gain(gain.Type, gain.Count, now, l, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
@@ -575,6 +579,6 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         return changes;
     }
 
-    /// <summary>Forgets the buffs sent (a new player object has none).</summary>
-    public void ForgetShown() => Array.Clear(shown);
+    /// <summary>Forgets the buffs sent (a new player object or post-reload session has none).</summary>
+    public void ForgetShown() => State.ForgetPresented();
 }
