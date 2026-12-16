@@ -214,8 +214,17 @@ public static partial class Game
 
     static void MinionUnholyMightOnKillLocked(Player player, GolemState.Golem fighter, double now)
     {
-        int chance = fighter.Monster.Effects[Stat.ChanceToGainUnholyMightOnKillFor4SecondsPct];
-        TryGrantMinionUnholyMightLocked(player, fighter, chance, now);
+        if (fighter.Monster.Dead || fighter.Monster.Life == 0 || !GolemCurrent(player, fighter)) return;
+        double seconds = MinionKillUnholyMightSeconds(fighter.Monster.Effects, AreaRng(player));
+        if (seconds > 0) GrantMinionUnholyMight(fighter, now + seconds);
+    }
+
+    static double MinionKillUnholyMightSeconds(MonsterModEffects effects, Random random)
+    {
+        double seconds = Math.Max(0, effects[Stat.UnholyMightOnKillDurationMs]) / 1000d;
+        int chance = effects[Stat.ChanceToGainUnholyMightOnKillFor4SecondsPct];
+        if (chance > 0 && RandomRolls.Chance(chance, 100, random)) seconds = Math.Max(seconds, 4);
+        return seconds;
     }
 
     static void MinionUnholyMightOnSpellHitLocked(Player player, GolemState.Golem fighter, bool spell, int chance, double now)
@@ -227,8 +236,13 @@ public static partial class Game
     {
         if (chance <= 0 || fighter.Monster.Dead || !GolemCurrent(player, fighter)
             || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
-        if (fighter.UnholyMightUntil >= now + 4) return;
-        fighter.UnholyMightUntil = now + 4;
+        GrantMinionUnholyMight(fighter, now + 4);
+    }
+
+    static void GrantMinionUnholyMight(GolemState.Golem fighter, double until)
+    {
+        if (fighter.UnholyMightUntil >= until) return;
+        fighter.UnholyMightUntil = until;
         fighter.InputHash = 0;
     }
 
