@@ -1284,6 +1284,8 @@ public static partial class Game
             && player.FlaskEffects.CategoriesAt(now).Life)
             AddMonsterVineLocked(MonsterVines, m, now, vineLimit);
         long chanceToTaunt = (long)Player(Stat.ChanceToTauntOnHitPct) + Skill(Stat.ChanceToTauntOnHitPct);
+        if (!secondaryHit && !spell && (defaultWeaponAttack || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)))
+            chanceToTaunt += (long)Player(Stat.AttacksChanceToTauntOnHitPct) + Skill(Stat.AttacksChanceToTauntOnHitPct);
         if (projectileDamage)
             chanceToTaunt += (long)Player(Stat.TauntOnProjectileHitChancePct) + Skill(Stat.TauntOnProjectileHitChancePct);
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable
