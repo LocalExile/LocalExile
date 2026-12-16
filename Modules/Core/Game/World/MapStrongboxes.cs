@@ -485,7 +485,9 @@ public static partial class MapStrongboxes
             return boxes;
         }
         var mods = AreaMods(player);
-        var random = new Random(unchecked((int)(player.Seed ^ 0x53544258)));
+        // A Mirage has its source's seed: the boxes stand where they stood, but their types, rarities and mods reroll
+        // (the wiki's Mirage page, Strongbox row).
+        var random = new Random(unchecked((int)(player.Seed ^ 0x53544258 ^ (IsRecreatedArea(player) ? 0x4D495241u : 0u))));
         bool hardMode = LeagueFor(player).HardMode;
         bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
         var catalog = ItemsFor(player).Mods;
