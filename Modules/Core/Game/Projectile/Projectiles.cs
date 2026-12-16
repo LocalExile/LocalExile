@@ -1639,8 +1639,8 @@ public static partial class Game
             if (!immune) steel?.Targets.Add(contact.Target);
             if (canGainResonance && !immune && (hit.Value.Life < lifeBefore || MonsterEnergyShieldOf(target).Current < shieldBefore))
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
-            if (!immune && hit.Value.Life > 0 && shot.SomaticApplications is not null)
-                ApplySomaticShell(contact, target, shot, player);
+            if (!immune && shot.SomaticApplications is not null)
+                ApplySomaticShell(contact, target, shot, player, targetSurvived: hit.Value.Life > 0);
             Player.RecentEvents.RecordCriticalOutcome(at, critical);
             if (ElementalOverloadCritLocked(Player, shot.SourceSkill, null, player, critical) is { } eoBuff)
                 Packet(eoBuff, $"elemental overload on skill 0x{shot.SourceSkill:x4}");
