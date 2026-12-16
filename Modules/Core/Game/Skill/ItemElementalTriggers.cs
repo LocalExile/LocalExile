@@ -432,11 +432,14 @@ public static partial class Game
             basePacket = basePacket.Add(DamageType.Fire, new(extraFireMin, extraFireMax));
         if (extraChaosMax > 0)
             basePacket = basePacket.Add(DamageType.Chaos, new(extraChaosMin, extraChaosMax));
+        bool spellDamage = effectId != DeathWalkEffect;
+        if (spellDamage && Get(Stat.KeystoneBattlemage) != 0
+            && WeaponIn(player, ActiveMainHand(player))?.LocalDamage is { } mainHandDamage)
+            basePacket = basePacket.Add(mainHandDamage.Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
         if (effectId == FireBurstOnHitEffect)
             basePacket = DamageStats.RawAdded(basePacket, Get, spell: true, AddedEffectiveness(player, gem.Effect, gem.Level));
 
         // Death Walk is a spell trigger, but its native corpse-life hit is secondary damage.
-        bool spellDamage = effectId != DeathWalkEffect;
         if (!basePacket.IsZero)
         {
             int radius = SkillRadius(player, baseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
