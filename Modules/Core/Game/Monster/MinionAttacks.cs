@@ -370,7 +370,7 @@ public static partial class Game
         uint lifeBefore = t.Life;
         bool targetWasFullLife = MonsterLifeIsFull(t, lifeBefore);
         var ailmentHit = supported is not null && beast is not null
-            ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell, critical, chaosDamage,
+            ? MinionAilmentConditions(player, t, now, !a.Spell && !a.Secondary, a.Spell, critical, targetWasFullLife, chaosDamage,
                 key => ActorScale.Saturate((long)effects[key] + GolemStat(supported.Stats, key)))
             : default;
         uint shieldBefore = feedingFrenzy || leeches ? MonsterEnergyShieldOf(t).Current : 0;

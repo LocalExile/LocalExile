@@ -71,6 +71,8 @@ public static partial class Game
     readonly record struct MinionAilmentHit(int ElementalChance, int FreezeDuration,
         int BleedChance, int PoisonChance, bool AlwaysPoison)
     {
+        public bool WasFullLife { get; init; }
+        public int WitherChance { get; init; }
         public int ShockChance { get; init; }
         public int CriticalEffect { get; init; }
         public int ColdEffect { get; init; }
@@ -92,6 +94,9 @@ public static partial class Game
             {
                 Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal or Stat.LocalHitsWithThisWeaponFreezeAsThoughDamagePlusPctFinal
                     => Weapon?.GetValueOrDefault(stat) ?? 0,
+                // Both the wither roll and its stack insertion check current life after damage.
+                Stat.CanOnlyInflictWitherAgainstFullLifeEnemies when WasFullLife => 0,
+                Stat.WitheredOnHitFor2SecondsPctChance => ActorScale.Saturate((long)value + WitherChance),
                 Stat.VirtualFreezeDurationPlusPct => ActorScale.Saturate((long)value + FreezeDuration),
                 Stat.VirtualShockEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect + ShockEffect + LightningEffect),
                 Stat.VirtualSapEffectPlusPct => ActorScale.Saturate((long)value + CriticalEffect + LightningEffect),
@@ -106,7 +111,7 @@ public static partial class Game
     }
 
     static MinionAilmentHit MinionAilmentConditions(Player player, SpawnedMonster target, double now, bool attack,
-        bool spell, bool critical, int chaosDamage, Func<uint, int> get, IReadOnlyDictionary<uint, int>? local = null)
+        bool spell, bool critical, bool wasFullLife, int chaosDamage, Func<uint, int> get, IReadOnlyDictionary<uint, int>? local = null)
     {
         bool cursed = target.HasCurses && target.Curses.HasActive(now);
         int chance = cursed ? get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) : 0;
@@ -128,6 +133,9 @@ public static partial class Game
         return new(chance, freeze, ActorScale.Saturate(bleed), ActorScale.Saturate(poison),
             cursed && get(Stat.PoisonCursedEnemiesOnHit) != 0 || chaosDamage > 0 && get(Stat.ChaosDamagePoisons) != 0)
         {
+            WasFullLife = wasFullLife,
+            WitherChance = ActorScale.Saturate((cursed ? (long)get(Stat.WitheredOnHitChancePctVsCursedEnemies) : 0)
+                + (local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0)),
             ShockChance = spell ? Against(Stat.SpellChanceToShockFrozenEnemiesPct, MonsterElementalAilments.Kind.Freeze) : 0,
             CriticalEffect = critical && get(Stat.KeystoneElementalOverload) == 0 ? get(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0,
             ColdEffect = Against(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies, MonsterElementalAilments.Kind.Shock),

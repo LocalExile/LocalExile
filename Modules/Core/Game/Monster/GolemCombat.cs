@@ -1628,7 +1628,8 @@ public static partial class Game
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         bool targetWasFullLife = MonsterOnFullLife(target);
         var ailmentHit = MinionAilmentConditions(player, target, now, !a.Attack.Spell && !a.Attack.Secondary,
-            a.Attack.Spell, critical, chaosDamage, key => ActorScale.Saturate((long)effects[key] + GolemStat(a.Stats, key)), weaponLocal);
+            a.Attack.Spell, critical, targetWasFullLife, chaosDamage,
+            key => ActorScale.Saturate((long)effects[key] + GolemStat(a.Stats, key)), weaponLocal);
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
