@@ -4883,6 +4883,18 @@ public static partial class Game
         || ActiveMinionTaunter(player, target.ObjectId, target, now) is not null
         || ActiveCompanionTaunter(player, target, now) is not null;
 
+    static int NearbyBastionBlock(Player owner, (int X, int Y) at, double now, bool spell, bool includeOwner)
+    {
+        uint stat = spell ? Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently : Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently;
+        string condition = spell ? StatConditions.CastSpell : StatConditions.UsedAttack;
+        int block = 0;
+        foreach (var ally in AreaPlayers(owner))
+            if ((includeOwner || !ReferenceEquals(ally, owner)) && ally.PlayerLife > 0
+                && ally.RecentEvents.Happened(condition, now) && Dist(at, ally.Walk.Position(now)) <= 60)
+                block = Math.Max(block, ally.StatSourcesCache?.Sources.GetValueOrDefault(stat) ?? 0);
+        return block;
+    }
+
     // The player's chance to block a monster's hit (0 when blocking is disabled). Shared by monster hits and map Thorns.
     internal static int PlayerBlockChanceAgainst(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> stats,
         MapMods? map, double now, bool spell, bool projectile, bool attackHit)
@@ -4891,6 +4903,13 @@ public static partial class Game
         int blockChance = spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance;
         if (projectile)
             blockChance = stats.GetValueOrDefault(spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
+        int nearby = NearbyBastionBlock(player, player.Walk.Position(now), now, spell, includeOwner: false);
+        string condition = spell ? StatConditions.CastSpell : StatConditions.UsedAttack;
+        int own = player.RecentEvents.Happened(condition, now)
+            ? StatOf(spell ? Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently : Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0;
+        if (nearby > own)
+            blockChance = (int)Math.Clamp((long)blockChance + nearby - own, 0,
+                Math.Max(0, spell ? player.Pools.SpellBlockChanceMax : player.Pools.BlockChanceMax));
         if (attackHit && !spell) blockChance = RecentFireBlock(player, stats, blockChance, now);
         if (attackHit && !spell)
         {

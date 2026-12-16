@@ -210,14 +210,12 @@ public static partial class Game
             long chance = forSpell
                 ? (long)GolemStat(golem.Player, Stat.MinionAdditionalSpellBlockPct) + block.Spell
                     + (MonsterOnLowLife(golem.Monster) ? effects[Stat.SpellBlockPctWhileOnLowLife] : 0)
-                    + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
-                        ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
+                + NearbyBastionBlock(player, golem.Monster.Walk.Position(now), now, spell: true, includeOwner: true)
                 : (long)GolemStat(golem.Player, Stat.MinionBlockPct) + block.Attack
                     + (projectileContact ? effects[Stat.AdditionalBlockChanceAgainstProjectilesPct] : 0)
                     + (attacker?.Curses.HasActive(now) == true ? effects[Stat.BlockChancePctVsCursedEnemies] : 0)
                     + (Math.Max(0, effects[Stat.Strength]) / 50) * effects[Stat.BlockChancePctPer50Strength]
-                    + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
-                        ? GolemStat(golem.Player, Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
+                + NearbyBastionBlock(player, golem.Monster.Walk.Position(now), now, spell: false, includeOwner: true);
             if (GolemBlocks.TryGetValue(golem, out var history)
                 && MinionBlockRecent(forSpell ? history.Attack : history.Spell, now))
                 chance += effects[forSpell ? Stat.SpellBlockPctIfBlockedAnAttackRecently : Stat.AttackBlockPctIfBlockedASpellRecently];
