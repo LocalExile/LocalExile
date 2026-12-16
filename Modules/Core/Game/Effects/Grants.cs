@@ -44,6 +44,7 @@ public static partial class Game
                 values[(int)type] = GameServer.Core.World.DamageModel.Capped(Resistance(source, type), MaxResistance(source, type));
         }
     }
+    static readonly uint EyeOfMaliceMarker = Stat.Of("server_eye_of_malice");
     static readonly uint SharedResistanceMarker = Stat.Of("server_shared_resistance");
 
     sealed record StandingGrant(string Key, string Name, string To, IReadOnlyDictionary<uint, int> Stats, double Radius, Func<bool> On)
@@ -202,6 +203,9 @@ public static partial class Game
         var set = GrantSets.GetOrCreateValue(player);
         bool hasPlayers = to is "players_area" or "allies_near";
         var monsterStats = ForMonsters(stats, LeagueFor(player));
+        // Keep Eye separate from unrelated resistance increases so overlapping helmets apply once.
+        if (standing.Stat == Stat.LocalDisplayFireAndColdResistDebuff)
+            monsterStats = new Dictionary<uint, int> { [EyeOfMaliceMarker] = monsterStats.GetValueOrDefault(Stat.FireDamageResistancePlusPct) };
         lock (set)
             set.Standing = [.. set.Standing, new($"fx:{player.Id}:{++set.Serial}:{bundle.Name}", bundle.Name, to,
                 hasPlayers ? stats : monsterStats, radius, standing.On)

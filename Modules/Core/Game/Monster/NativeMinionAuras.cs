@@ -194,10 +194,11 @@ public static partial class Game
 
         void Sync(ZoneKind kind, ushort buff, int radius, string stat, int value)
         {
+            uint key = unchecked((uint)value);
             void Refresh(EntityId id)
             {
                 if (player.Area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
-                int applied = InZone(player, entity, kind, buff, id.Value) ? value : 0;
+                int applied = InZone(player, entity, kind, key, id.Value) ? value : 0;
                 target.SetSourceValue(entity, stat, applied);
                 if (applied == 0) player.Area.Buffs.Clear(id.Value, buff, entity);
                 else
@@ -208,8 +209,7 @@ public static partial class Game
                 }
             }
             var rules = new ZoneRules(ReachesHostileMonsters(player, body: false), new(entity), Refresh);
-            SyncZones(player, entity, kind, [], rules);
-            if (value != 0) SyncZones(player, entity, kind, [(buff, radius, default)], rules);
+            SyncZones(player, entity, kind, value == 0 ? [] : [(key, radius, default)], rules);
         }
     }
 

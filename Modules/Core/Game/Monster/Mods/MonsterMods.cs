@@ -258,7 +258,7 @@ public static partial class Game
             _ => 0,
         }) != 0;
 
-    static int ScaleMonsterResistance(MonsterModEffects effects, DamageType type, int total)
+    static int ScaleMonsterResistance(MonsterModEffects effects, DamageType type, int total, int eye = 0)
     {
         int resistancePct = type switch
         {
@@ -271,6 +271,7 @@ public static partial class Game
             DamageType.Chaos => effects[Stat.AllDamageResistancePlusPct],
             _ => 0,
         };
+        resistancePct = ActorScale.Saturate((long)resistancePct + eye);
         if (resistancePct != 0)
             total = (int)Math.Clamp((decimal)total * Math.Max(0L, 100L + resistancePct) / 100m, int.MinValue, int.MaxValue);
         return total;
@@ -324,7 +325,16 @@ public static partial class Game
             + ScorchedResistance(m, type, now)
             + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
             + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)));
-        total = ScaleMonsterResistance(m.Effects, type, total);
+        int eye = 0;
+        if (type is DamageType.Fire or DamageType.Cold)
+        {
+            if (m.Effects[EyeOfMaliceMarker] != 0)
+                foreach (var grant in m.TemporaryStats.Values)
+                    eye = Math.Max(eye, grant.GetValueOrDefault(EyeOfMaliceMarker));
+            if (m.HasSourceValues)
+                foreach (var (_, percent) in m.SourceValues(EyeOfMaliceResistance)) eye = Math.Max(eye, percent);
+        }
+        total = ScaleMonsterResistance(m.Effects, type, total, eye);
         return resistance with { Value = total,
             Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
                 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
