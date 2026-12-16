@@ -577,6 +577,9 @@ public static partial class Game
                 int blindChilled = Get(Stat.BlindChilledEnemiesOnHitPct);
                 if (blindChilled != 0 && t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0) blindChilled = 0;
                 t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random, ailmentArea);
+                if (damage > 0 && mitigated.MinTotal > 0)
+                    AlternateAilmentsOnHitLocked(t, mitigated.Scale(damage / mitigated.MinTotal), critical, now,
+                        Get, random, attack: !a.Spell && !a.Secondary, source: id);
                 HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random,
                     targetWasFullLife, minionAttack: !a.Spell && !a.Secondary);
                 WitherOnHitLocked(t, Get, now, random);
