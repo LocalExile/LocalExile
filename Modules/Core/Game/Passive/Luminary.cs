@@ -858,6 +858,13 @@ public static partial class Game
         nonChaosDamage -= wardNonChaos;
         chaosDamage -= absorbedWard - wardNonChaos;
         finalDamage -= absorbedWard;
+        if (finalDamage > 0 && comp.ModifyTakenHitLocked is { } modify)
+        {
+            int remaining = Math.Clamp(modify(finalDamage, now), 0, finalDamage);
+            chaosDamage = (int)((long)chaosDamage * remaining / finalDamage);
+            nonChaosDamage = remaining - chaosDamage;
+            finalDamage = remaining;
+        }
         if (finalDamage > 0 && linkDef.SoulLinkEsInterceptPct > 0 && player.EnergyShield.Current > 0)
         {
             int intercept = (int)((long)finalDamage * linkDef.SoulLinkEsInterceptPct / 100);

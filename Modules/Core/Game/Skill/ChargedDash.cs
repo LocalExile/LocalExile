@@ -4,10 +4,10 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const ushort ChargedDashAction = 0x2d76;
-    const double ChargedDashWaveStep = .03125;
+    public const double ChargedDashWaveStep = .03125;
     static readonly RuleTable<Player, ChargedDashChannel> ChargedDashChannels = new();
 
-    internal sealed class ChargedDashPath((int X, int Y) origin, int travelPct)
+    public sealed class ChargedDashPath((int X, int Y) origin, int travelPct)
     {
         readonly double reach = Math.Max(0, 60 + 60L * travelPct / 100);
         readonly double budget = Math.Max(0, 90 + 90L * travelPct / 100);
@@ -20,7 +20,7 @@ public static partial class Game
         public (int X, int Y) End => ((int)Math.Floor(x), (int)Math.Floor(y));
         public double Progress => reach > 0 ? Math.Min(1, (Distance + 1e-8) / reach) : 0;
 
-        internal void Advance((int X, int Y) aim, double advance, AreaLayout layout,
+        public void Advance((int X, int Y) aim, double advance, AreaLayout layout,
             IReadOnlySet<(int X, int Y)> barriers)
         {
             if (Stopped || advance <= 0) return;
@@ -63,7 +63,7 @@ public static partial class Game
         }
 
         // Releasing copies the recorded contacts. Only a projection that has stopped records its unsampled endpoint.
-        internal (int X, int Y)[] WavePoints() => Stopped && wave[^1] != End ? [.. wave, End] : [.. wave];
+        public (int X, int Y)[] WavePoints() => Stopped && wave[^1] != End ? [.. wave, End] : [.. wave];
 
         internal (int X, int Y) Landing(AreaLayout layout, IReadOnlySet<(int X, int Y)> barriers,
             IReadOnlyList<ClientPathfinder.Blocker> blockers)
@@ -203,10 +203,10 @@ public static partial class Game
         && SameTriggerSource(dash.Source, SupportedSkill(player, dash.Skill))
         && GemSkillInstanceDisabled(player, dash.Source.Effect, dash.Skill) is null;
 
-    internal static int ChargedDashRadius(double progress, int scale, int finalBonus) =>
+    public static int ChargedDashRadius(double progress, int scale, int finalBonus) =>
         (int)((long)(14 + finalBonus + (int)(12 * Math.Clamp(progress, 0, 1))) * scale / 100);
 
-    internal static (double Hit, double Ailment) ChargedDashDamage(IReadOnlyDictionary<uint, int> stats,
+    public static (double Hit, double Ailment) ChargedDashDamage(IReadOnlyDictionary<uint, int> stats,
         bool release, bool stopped, int stages)
     {
         if (release)

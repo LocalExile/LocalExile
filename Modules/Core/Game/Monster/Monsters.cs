@@ -171,8 +171,13 @@ public static partial class Game
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
+        // Explicitly zero totem placement flags on proxy skills (as SpellTotems.TotemProxy does): omitting them leaves
+        // GrantedEffectStatSets.ImplicitStats intact on the client, which tries to play LayTrap on the totem body.
         var totem = TotemFlags.ToHashSet();
-        return [.. stats.Where(s => !totem.Contains(s.Item1))];
+        return [.. stats.Where(s => !totem.Contains(s.Item1)
+                && s.Item1 is not (Stat.SkillIsNonPathing or Stat.UsesNoMana or Stat.ManaCost)),
+            .. TotemFlags.Select(static flag => (flag, 0)),
+            (Stat.SkillIsNonPathing, 1), (Stat.UsesNoMana, 1), (Stat.ManaCost, 0)];
     }
 
     /// <summary>The flags that make a skill a totem's summon (SpellTotems.TotemProxy clears the same).</summary>

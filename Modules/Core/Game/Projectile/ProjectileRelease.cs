@@ -565,7 +565,7 @@ public static partial class Game
         };
     }
 
-    static ProjectileProfile SparkFlight(ProjectileProfile profile, ushort sequence, uint owner, double life,
+    public static ProjectileProfile SparkFlight(ProjectileProfile profile, ushort sequence, uint owner, double life,
         int randomDuration, uint repeatsLeft = 0, bool unpredictable = false, bool leash = true) =>
         profile with
         {

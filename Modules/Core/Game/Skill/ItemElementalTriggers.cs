@@ -703,6 +703,15 @@ public static partial class Game
     {
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
+        PlaceAlliedShockedGroundLocked(player, centre, radius, baseShock, duration, playerStats, now);
+        return true;
+    }
+
+    public static void PlaceAlliedShockedGroundLocked(Player player, (int X, int Y) centre, int radius,
+        int baseShock, double duration, IReadOnlyDictionary<uint, int> caster, double now)
+    {
+        var session = ProjectilesFor(player);
+        if (!session.Active || duration <= 0 || radius <= 0) return;
         var patch = new ItemShockedGroundPatch
         {
             SourceId = (ulong)Interlocked.Increment(ref NextItemShockedGroundId),
@@ -711,7 +720,7 @@ public static partial class Game
             EndsAt = now + duration,
             BaseShockPct = baseShock,
             Epoch = player.ProjectileEpoch,
-            PlayerStats = playerStats,
+            PlayerStats = caster,
         };
         var list = ItemShockedGrounds.GetOrCreateValue(player);
         list.Add(patch);
@@ -729,19 +738,17 @@ public static partial class Game
             int objEpoch = player.ProjectileEpoch;
             session.Enqueue(() => SendWorldCreate(player, id,
                 () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()),
-                $"0x02bb {effectId} shocked ground",
+                "0x02bb allied shocked ground",
                 still: () => CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea));
             AfterSeconds(player, duration + 0.05, () =>
             {
                 player.UntrackProjectileObject(id);
                 if (CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea)
-                    _ = SendWorldRemoval(player, id, $"0x02bd {effectId} shocked ground end");
+                    _ = SendWorldRemoval(player, id, "0x02bd allied shocked ground end");
             });
         }
 
         ApplyItemShockedGroundPulseLocked(player, patch, now);
-
-        return true;
     }
 
     internal static void TickItemShockedGroundsLocked(Player player, double now)

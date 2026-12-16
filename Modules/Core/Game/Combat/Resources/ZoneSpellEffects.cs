@@ -18,6 +18,8 @@ public static partial class Game
         public readonly Dictionary<Player, FrostShieldZone> Shields = [];
         public readonly Dictionary<Player, FrostShieldZone> CompanionShields = [];
         public readonly Dictionary<Player, SigilZone> Sigils = [];
+        public readonly Dictionary<Player, SigilZone> CompanionSigils = [];
+        public IEnumerable<SigilZone> AllSigils => Sigils.Values.Concat(CompanionSigils.Values);
     }
 
     static bool TryZoneSpellArea(Player player, [NotNullWhen(true)] out ZoneSpellArea? area)
@@ -42,7 +44,8 @@ public static partial class Game
 
         public abstract ushort Buff { get; }
         public bool Protects => this is FrostShieldZone;
-        public bool Active(double at) => !Ended && at < Until && Owner is { Closed: false, LeavingArea: false, PlayerLife: > 0 };
+        public bool Active(double at) => !Ended && at < Until && Owner is { Closed: false, LeavingArea: false, PlayerLife: > 0 }
+            && ReferenceEquals(Owner.Area, Area) && (this is not SigilZone { CompanionCurrent: { } current } || current());
 
         public bool Contains((int X, int Y) point)
         {
@@ -51,7 +54,7 @@ public static partial class Game
         }
 
         public bool SourceCurrent() => Owner is { Closed: false, LeavingArea: false, PlayerLife: > 0 }
-            && ReferenceEquals(Owner.Area, Area) && source is not null && GemSourceLifetimeCurrentLocked(Owner, skill, effect, source);
+            && ReferenceEquals(Owner.Area, Area) && (source is not null ? GemSourceLifetimeCurrentLocked(Owner, skill, effect, source) : this is SigilZone { CompanionCurrent: { } current } && current());
     }
 
     sealed class FrostShieldZone(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime? source,
@@ -79,7 +82,7 @@ public static partial class Game
         public override ushort Buff => FrostShieldBuff;
     }
 
-    sealed class SigilZone(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime source,
+    sealed class SigilZone(Player owner, ushort skill, int effect, GemSourceLifetimes.SourceLifetime? source,
         (int X, int Y) centre, int radius, double placed, double duration, IReadOnlyDictionary<uint, int> stats,
         IReadOnlyDictionary<uint, int> areaStats, bool fromProxy)
         : ZoneSpell(owner, skill, effect, source, centre, radius, placed, duration)
@@ -98,6 +101,7 @@ public static partial class Game
         public double NextStage = placed + 1;
 
         public bool SelfOnly;
+        public Func<bool>? CompanionCurrent;
 
         public override ushort Buff => SigilOfPowerBuff;
     }
@@ -160,7 +164,7 @@ public static partial class Game
     {
         if (player.Instance is not { } instance || companion.Monster.Dead || player.Closed || player.LeavingArea) return;
         var caster = companion.Monster.Effects.Stats;
-        var area = SkillAreaStats(player, own, effect, caster);
+        var area = NonPlayerSkillAreaStats(player, own, effect, caster);
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(player, effect));
         int basis = area.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
@@ -178,6 +182,36 @@ public static partial class Game
         UpdateZoneRecipients(shield, now, changedStage: false);
     }
 
+    public static void CastCompanionSigil(Player player, int effect, (int X, int Y) target,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, Func<bool> current)
+    {
+        if (player.Instance is not { } instance || !current()) return;
+        var area = NonPlayerSkillAreaStats(player, own, effect, caster);
+        int basis = area.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        if (basis <= 0) basis = 30;
+        int radius = SkillArea.Radius(basis, area.GetValueOrDefault, spell: true);
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(player, effect));
+        if (radius <= 0 || duration <= 0) return;
+        double now = AreaTime(player);
+        var state = ZoneSpellAreas.GetOrCreateValue(instance);
+        using var mutation = ProjectileMutation(player, advance: false);
+        if (state.CompanionSigils.Remove(player, out var old)) EndZoneSpell(old, now);
+        var sigil = new SigilZone(player, 0, effect, default, player.Layout.Near(target), radius, now, duration, own, area, false)
+            { CompanionCurrent = current };
+        state.CompanionSigils.Add(player, sigil);
+        ShowZoneSpell(sigil, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao", basis);
+        UpdateZoneRecipients(sigil, now, changedStage: false);
+    }
+
+    public static void EndCompanionZoneSpellsLocked(Player player)
+    {
+        if (!TryZoneSpellArea(player, out var area)) return;
+        double now = AreaTime(player);
+        if (area.CompanionShields.Remove(player, out var companionShield)) EndZoneSpell(companionShield, now);
+        if (area.CompanionSigils.Remove(player, out var companionSigil)) EndZoneSpell(companionSigil, now);
+    }
+
     static void ShowZoneSpell(ZoneSpell zone, string art, int basis)
     {
         var visual = new EffectObject(zone.Centre.X, zone.Centre.Y, art) { Scale = zone.Radius / (float)basis };
@@ -189,7 +223,7 @@ public static partial class Game
     internal static Task TickZoneSpells(Player player)
     {
         if (!TryZoneSpellArea(player, out var area)
-            || !(area.Shields.ContainsKey(player) || area.CompanionShields.ContainsKey(player) || area.Sigils.ContainsKey(player)))
+            || !(area.Shields.ContainsKey(player) || area.CompanionShields.ContainsKey(player) || area.Sigils.ContainsKey(player) || area.CompanionSigils.ContainsKey(player)))
             return Task.CompletedTask;
         using var mutation = ProjectileMutation(player, advance: false);
         double now = AreaTime(player);
@@ -237,6 +271,15 @@ public static partial class Game
                 UpdateZoneRecipients(sigil, now, changedStage: false);
             }
         }
+        if (area.CompanionSigils.TryGetValue(player, out var companion))
+        {
+            if (companion.Active(now)) UpdateZoneRecipients(companion, now, changedStage: false);
+            else
+            {
+                area.CompanionSigils.Remove(player);
+                EndZoneSpell(companion, now);
+            }
+        }
         return Task.CompletedTask;
     }
 
@@ -251,6 +294,7 @@ public static partial class Game
             if (area.Shields.Remove(player, out var shield)) EndZoneSpell(shield, now);
             if (area.CompanionShields.Remove(player, out var companionShield)) EndZoneSpell(companionShield, now);
             if (area.Sigils.Remove(player, out var sigil)) EndZoneSpell(sigil, now);
+            if (area.CompanionSigils.Remove(player, out var companion)) EndZoneSpell(companion, now);
         }
         if (activeArea.Driven && !activeArea.Owned) activeArea.Defer(Remove);
         else Remove(activeArea);
@@ -391,7 +435,7 @@ public static partial class Game
 
     internal static Dictionary<uint, int> ZoneSpellPlayerStats(Player player, Dictionary<uint, int> stats)
     {
-        if (!TryZoneSpellArea(player, out var area) || (area.Shields.Count == 0 && area.Sigils.Count == 0))
+        if (!TryZoneSpellArea(player, out var area) || (area.Shields.Count == 0 && area.Sigils.Count == 0 && area.CompanionSigils.Count == 0))
             return stats;
         double now = AreaTime(player);
         var here = player.Walk.Position(now);
@@ -404,7 +448,7 @@ public static partial class Game
         return stats;
     }
 
-    static void AddMinionSigilLightning(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
+    public static void AddMinionSigilLightning(Player player, (int X, int Y) here, double now, Dictionary<uint, int> stats)
     {
         if (TryZoneSpellArea(player, out var area)) AddSigilStats(area, here, now, stats);
     }
@@ -412,7 +456,7 @@ public static partial class Game
     static void AddSigilStats(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats, Player? recipient = null)
     {
         SigilZone? best = null;
-        foreach (var sigil in area.Sigils.Values)
+        foreach (var sigil in area.AllSigils)
         {
             if (!sigil.Active(now) || !sigil.Contains(here) || sigil.SelfOnly && !ReferenceEquals(sigil.Owner, recipient)) continue;
             if (best is null || ((long)sigil.LightningMax * sigil.Stages, (long)sigil.CritPerStage * sigil.Stages)
@@ -437,23 +481,28 @@ public static partial class Game
 
     static void SigilManaSpent(Player player, uint amount, double now)
     {
-        if (!TryZoneSpellArea(player, out var area) || !area.Sigils.TryGetValue(player, out var sigil)
-            || !sigil.UsesOwnerMana || !sigil.Active(now) || sigil.Stages >= sigil.MaxStages
-            || !sigil.Contains(player.Walk.Position(now))) return;
-        sigil.Mana = Math.Min((long)sigil.ManaPerStage * (sigil.MaxStages - sigil.Stages), sigil.Mana + amount);
-        if (sigil.Mana < sigil.ManaPerStage || now < sigil.NextStage) return;
-        sigil.Mana -= sigil.ManaPerStage;
-        sigil.Stages++;
-        sigil.NextStage = now + 1;
-        UpdateZoneRecipients(sigil, now, changedStage: true);
+        if (amount == 0 || !TryZoneSpellArea(player, out var area)) return;
+        if (area.Sigils.TryGetValue(player, out var own)) Charge(own);
+        foreach (var companion in area.CompanionSigils.Values) Charge(companion);
+
+        void Charge(SigilZone sigil)
+        {
+            if (!sigil.UsesOwnerMana || !sigil.Active(now) || sigil.Stages >= sigil.MaxStages || !ZoneReaches(sigil, player, now)) return;
+            sigil.Mana = Math.Min((long)sigil.ManaPerStage * (sigil.MaxStages - sigil.Stages), sigil.Mana + amount);
+            if (sigil.Mana < sigil.ManaPerStage || now < sigil.NextStage) return;
+            sigil.Mana -= sigil.ManaPerStage;
+            sigil.Stages++;
+            sigil.NextStage = now + 1;
+            UpdateZoneRecipients(sigil, now, changedStage: true);
+        }
     }
 
     internal static double SigilEnemyDamageFactor(Player player, SpawnedMonster attacker, double now)
     {
-        if (!attacker.Hostile || !TryZoneSpellArea(player, out var area) || area.Sigils.Count == 0) return 1;
+        if (!attacker.Hostile || !TryZoneSpellArea(player, out var area) || (area.Sigils.Count == 0 && area.CompanionSigils.Count == 0)) return 1;
         int modifier = 0;
         var here = attacker.Walk.Position(now);
-        foreach (var sigil in area.Sigils.Values)
+        foreach (var sigil in area.AllSigils)
             if (sigil.Stages >= sigil.MaxStages && sigil.Active(now) && sigil.Contains(here))
                 modifier = Math.Min(modifier, sigil.EnemyDamage);
         return Math.Max(0, 1 + modifier / 100d);

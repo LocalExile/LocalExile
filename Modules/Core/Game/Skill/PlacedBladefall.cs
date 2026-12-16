@@ -7,6 +7,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         BladefallTrarthusState? placedBladefallBlades;
+        BladefallTrarthusState? companionBladefallBlades;
         const string BladefallVolleyArt = "Metadata/Effects/Spells/rain_of_blade_02/bladefall.ao";
         const double BladefallVolleyInterval = .1;
         const int BladefallVolleyGap = 8;
@@ -32,6 +33,21 @@ public static partial class Game
             ReleaseBladefall(totem.SkillId, source.Effect, source.Stats, totem.At, aim, current,
                 volley => TotemNovaLocked(Player, this, totem, volley.At, volley.Radius, sequence,
                     damageMore: volley.More, spellImpale: impales, extraCriticalIncrease: volley.CriticalIncrease));
+        }
+
+        public void ReleaseCompanionBladefall(ushort skill, int radius, IReadOnlyDictionary<uint, int> own,
+            Func<uint, int> caster, (int X, int Y) from, (int X, int Y) aim, Func<bool> current,
+            Action<(int X, int Y), int, double> hit)
+        {
+            int Own(uint stat) => own.GetValueOrDefault(stat);
+            var pattern = new BladefallPattern(
+                Math.Clamp(Own(Stat.BladefallNumberOfVolleys) + caster(Stat.BladefallNumberOfVolleys), 0, 64),
+                Own(Stat.BladefallBladeLeftInGroundForEveryXVolleys), Own(Stat.MaximumNumberOfBladesLeftInGround),
+                radius, false, Own(Stat.BladefallDamagePerStagePlusPctFinal), 0,
+                SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster, Own),
+                BladefallVolleyGap * Math.Max(0, 1 + (Own(Stat.BladefallVolleyGapDistancePlusPct)
+                    + caster(Stat.BladefallVolleyGapDistancePlusPct)) / 100d));
+            ReleaseBladefall(skill, pattern, from, aim, current, wave => hit(wave.At, wave.Radius, wave.More), companion: true);
         }
 
         readonly record struct BladefallPattern(int Count, int BladeEvery, int BladeLimit, int Radius, bool Expanding,
@@ -65,7 +81,7 @@ public static partial class Game
             ReleaseBladefall(skill, CaptureBladefall(effect, own), from, at, current, hit);
 
         long ReleaseBladefall(ushort skill, BladefallPattern pattern, (int X, int Y) from, (int X, int Y) at,
-            Func<bool> current, Action<BladefallVolley> hit)
+            Func<bool> current, Action<BladefallVolley> hit, bool companion = false)
         {
             var direction = Vector(at) - Vector(from);
             direction = direction.Length > 0 ? direction.Unit : new(1, 0);
@@ -87,7 +103,9 @@ public static partial class Game
                         pattern.CriticalIncrease(volley)));
                     if (pattern.BladeEvery <= 0 || (volley + 1) % pattern.BladeEvery != 0 || pattern.BladeLifetime <= 0
                         || !Player.Layout.WalkableFor(centre.X, centre.Y, 0)) return;
-                    var blades = placedBladefallBlades ??= new(0, 0, skill) { Ended = true };
+                    var blades = companion
+                        ? (companionBladefallBlades ??= new(0, 0, skill) { Ended = true })
+                        : (placedBladefallBlades ??= new(0, 0, skill) { Ended = true });
                     LeaveProjectileBlade(blades, centre, angle, 1, pattern.BladeLimit, due + ProjectileRuntime.Time(pattern.BladeLifetime));
                 });
             }
