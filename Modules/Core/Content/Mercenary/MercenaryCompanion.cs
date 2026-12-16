@@ -2976,6 +2976,12 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        if (effect == 10478)
+        {
+            ReleaseCompanionConvictionLocked(player, comp, pending, now);
+            return false;
+        }
+
         if (effect == 4807)
         {
             ReleaseCompanionIceCrashLocked(player, comp, pending, now);
@@ -4951,6 +4957,24 @@ public sealed partial class MercenaryModule
             int stage = phase;
             session.ScheduleContact(ProjectileRuntime.Time(now + phase * IceCrashUse.Interval), Current, () => Strike(stage));
         }
+    }
+
+    static void ReleaseCompanionConvictionLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now)
+    {
+        var actor = comp.Monster;
+        int effect = pending.Skill.Effect;
+        if (NativeMonsterSkillStats(SkillsFor(player), effect, actor.Level) is not { } stats) return;
+        var session = ProjectilesFor(player);
+        var from = actor.Walk.Position(now);
+        bool Current() => session.Active && !actor.Dead && player.Companion?.EntityId == comp.EntityId
+            && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(comp.EntityId), actor);
+        session.ReleaseConvictionWave(comp.EntityId, effect, stats, actor.Effects.Stats, from, pending.Aim, Current,
+            (at, radius, covers) =>
+            {
+                ApplyCompanionAreaDamageLocked(player, comp, effect, pending.ScaledAttack, at, Math.Max(1, radius),
+                    ProjectileWorldTime(player), pending.UseOffHand, sequence: pending.Sequence, contactFilter: covers);
+                session.Enqueue(() => PublishMinionOutcomes(player));
+            });
     }
 
 }
