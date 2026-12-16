@@ -18,6 +18,7 @@ public static partial class Game
         EyrieArcherSpawnCrystal = 9855, EyrieArcherCrystalImpact = 7063;
     const int DemonHarpyScreechCast = 8243, DemonHarpyScreechImpact = 7329,
         RhexScreechCast = 8157, RhexScreechImpact = 7102;
+    const int SpectreUnrighteousFire = 720;
     const int WarlordImmortalCall = 311;
     const ushort ImmortalCallBuff = 108;
     static readonly Dictionary<uint, int> WarlordImmortalCallStats = new() { [Stat.PhysicalImmunity] = 1 };
@@ -31,7 +32,8 @@ public static partial class Game
 
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or SpectreFireOffering or SpectreChaosOffering
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
-        or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or ThunderbirdScreechCast or ThunderbirdDashCast
+        or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire
+        or ThunderbirdScreechCast or ThunderbirdDashCast
         or SecretPoliceDaggersCast or EyrieArcherTrickshot;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
@@ -75,6 +77,8 @@ public static partial class Game
             return distance <= 32;
         if (ability.Effect == ThunderbirdDashCast)
             return distance <= 45;
+        if (ability.Effect == SpectreUnrighteousFire)
+            return !fighter.Hazards.Any(hazard => hazard.Effect == SpectreUnrighteousFire);
         if (SpectreUtilityAction(ability.Effect)) return true;
         if (!HasPositiveDamage(ability.Attack.Damage)) return false;
         return Program.Skills is not { } catalog || IsSpectreEffectPlayable(catalog, fighter.Monster.Variety, ability.Effect);
@@ -148,6 +152,18 @@ public static partial class Game
         if (action.Ability.Effect == SpectreDischarge)
         {
             ReleaseSpectreDischargeLocked(player, fighter, now);
+            return true;
+        }
+        if (action.Ability.Effect == SpectreUnrighteousFire)
+        {
+            var ability = action.Ability;
+            var (dps, basis, increase) = GolemHazardDamage(player, fighter, now,
+                GolemStat(ability.Stats, Stat.BaseFireDamageToDealPerMinute) / 60d, area: true);
+            System.Diagnostics.Debug.Assert(ability.Radius > 0 && basis > 0);
+            if (dps > 0 && !fighter.Hazards.Any(hazard => hazard.Effect == ability.Effect))
+                fighter.Hazards.Add(new(ability.Effect, fighter.Monster.Walk.Position(now), double.PositiveInfinity,
+                    ability.Radius, dps, DamageType.Fire, Follows: true, UnitDamagePerSecond: basis,
+                    NormalDamageIncrease: increase) { LastAt = now });
             return true;
         }
         if (ReleaseSpectreTimedPayloadLocked(player, fighter, action, now)) return true;

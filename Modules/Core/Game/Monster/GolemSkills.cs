@@ -965,6 +965,8 @@ public static partial class Game
                 attack = attack with { Range = radius, Ranged = false };
                 cd = Math.Max(cd, 4);
             }
+            if (effect == SpectreUnrighteousFire)
+                attack = attack with { Range = radius, Ranged = false };
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
                 Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit)
             { RandomAddedElement = !spell || mods[Stat.BaseConvertPctPhysicalDamageToRandomElement] > 0 ? randomAddedElement : null };

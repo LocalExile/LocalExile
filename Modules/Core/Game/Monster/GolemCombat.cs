@@ -303,7 +303,8 @@ public static partial class Game
                 && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
                 && distance <= a.Attack.Range + LivingCollision.Size(target.M)
                 && CanHitFromHere(a, clearShot))
-            .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage).ThenByDescending(a => a.Cooldown > 0)
+            .OrderByDescending(a => a.Effect is NavalCannonFire or SlashingHorrorEnrage or SpectreUnrighteousFire)
+            .ThenByDescending(a => a.Cooldown > 0)
             .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)
@@ -343,7 +344,7 @@ public static partial class Game
         if (ability.Effect == 10802 && g.Combo >= 3)
             ability = ability with { Attack = ability.Attack with { Seconds = ability.Attack.Seconds / Math.Max(.1,
                 1 + GolemStat(ability.Stats, Stat.BoneGolemAttackSpeedPlusPctFinalAfterThirdComboIndex) / 100.0) } };
-        if (ability.Effect == MonsterSkills.ProximityShieldEffect)
+        if (ability.Effect is MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire or SpectreDischarge)
             GolemReserveLocked(player, g, ability, 0, null, here, now);
         else
             GolemReserveLocked(player, g, ability, target.Key, target.M, target.At, now);
