@@ -4922,6 +4922,12 @@ public static partial class Game
         return DamageModel.Blocks(chance, player.IncomingHitRandom.NextDouble() * 100, luck > 0 || forceLucky, luck < 0);
     }
 
+    static bool MonsterAttackCannotBeEvaded(MonsterModEffects source, IReadOnlyDictionary<uint, int> target) =>
+        target.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || target.GetValueOrDefault(Stat.CannotEvade) != 0
+        || target.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || target.GetValueOrDefault(Stat.MapCannotEvade) != 0
+        || target.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0 || source[Stat.GlobalAlwaysHit] != 0
+        || source[Stat.ResoluteTechnique] != 0 || source[Stat.MapMonstersAlwaysHit] != 0;
+
     // The chance a monster's hit lands on the player before the evasion entropy roll: its accuracy against the player's
     // evasion rating, the cannot-evade list and the attack-only evade terms. Shared by monster hits and map Thorns.
     internal static int AttackHitChanceAgainstPlayer(Player player, uint id, SpawnedMonster m,
@@ -4933,9 +4939,7 @@ public static partial class Game
         evasion = TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, stats));
         evasion = EvasionKeystones.Rating(evasion, projectile, melee, stats);
         int hitChance = DamageModel.AccuracyHitChance(evasion, monsterAccuracy);
-        cannotEvade = stats.GetValueOrDefault(Stat.KeystoneUnwaveringStance) != 0 || stats.GetValueOrDefault(Stat.CannotEvade) != 0
-            || stats.GetValueOrDefault(Stat.BaseCannotEvade) != 0 || stats.GetValueOrDefault(Stat.MapCannotEvade) != 0
-            || stats.GetValueOrDefault(Stat.AttacksAlwaysHitYou) != 0 || m.Effects[Stat.GlobalAlwaysHit] != 0;
+        cannotEvade = MonsterAttackCannotBeEvaded(m.Effects, stats);
         if (attackHit && !cannotEvade && stats.GetValueOrDefault(Stat.ChanceToEvadeAttacksPct) is int additionalEvade and not 0)
             hitChance = (int)Math.Clamp((long)hitChance - additionalEvade, 5L, 100L);
         if (attackHit && !cannotEvade && melee && !projectile

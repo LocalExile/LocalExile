@@ -351,11 +351,15 @@ public static partial class Game
             if (GolemBlind.TryGetValue(m, out var blind)) evasion = blind.Apply(evasion, now, GolemBlindImmune(m));
             return evasion;
         }
-        if (!attack.Spell && !attack.Secondary && !unwavering)
+        if (!attack.Spell && !attack.Secondary)
         {
-            int accuracy = MonsterBlindRating(player, attacker, source,
-                source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
-            if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(Evasion(), accuracy))) return false;
+            if (effects[Stat.AttacksNeverHitYou] != 0) return false;
+            if (!MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
+            {
+                int accuracy = MonsterBlindRating(player, attacker, source,
+                    source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0), now, currentPlayer);
+                if (random.Next(100) >= MonsterAdditionalEvasion(m, DamageModel.AccuracyHitChance(Evasion(), accuracy))) return false;
+            }
         }
         bool spellHit = attack.Spell && !attack.Secondary;
         bool acrobatics = effects[Stat.KeystoneAcrobatics] != 0;

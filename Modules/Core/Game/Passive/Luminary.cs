@@ -576,11 +576,9 @@ public static partial class Game
             + (acrobatics ? Math.Max(0, suppression) / 2 : 0), 0, DamageModel.SpellDodgeChanceCap);
         if (spellHit && !attack.CannotBeBlockedDodgedOrSuppressed && spellDodge > 0
             && RandomRolls.Chance(spellDodge, 100, random)) return false;
-        if (!attack.Spell && !attack.Secondary && effects[Stat.KeystoneUnwaveringStance] == 0
-            && effects[Stat.CannotEvade] == 0 && effects[Stat.BaseCannotEvade] == 0
-            && effects[Stat.AttacksAlwaysHitYou] == 0
-            && source.Effects[Stat.GlobalAlwaysHit] == 0 && source.Effects[Stat.ResoluteTechnique] == 0
-            && source.Effects[Stat.MapMonstersAlwaysHit] == 0)
+        bool attackHit = !attack.Spell && !attack.Secondary;
+        if (attackHit && effects[Stat.AttacksNeverHitYou] != 0) return false;
+        if (attackHit && !MonsterAttackCannotBeEvaded(source.Effects, effects.Stats))
         {
             int evasion = CompanionEvasionAt(comp, now);
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Variety, source.Level) ?? 0);
@@ -813,7 +811,6 @@ public static partial class Game
             value = PlayerHitMitigation.AfterResistance(type, value, physReduction,
                 elementalReduction, (int)Math.Min(int.MaxValue, armourAtImpact), share, Get(Stat.KeystoneSacredBastion) != 0,
                 source.Effects[Stat.EnemyPhysReductionPctPenaltyVsHit]);
-            bool attackHit = !attack.Spell && !attack.Secondary;
             long flat = PlayerDamageTaken.Flat(type, attackHit, Get);
             if (spellHit) flat += (long)Get(Stat.SpellDamageTakenPlusPerBarkskinStack) * Math.Max(0, Get(Stat.CurrentBarkskinStacks));
             value = (int)Math.Clamp(value + flat, 0, int.MaxValue);
