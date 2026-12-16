@@ -451,7 +451,7 @@ public static partial class Game
     /// <summary>Called when an enemy hit lands on the player (including blocked hits, excluding evaded/dodged hits):
     /// clears all Gale Force stacks for Wind Ward (<c>lose_all_gale_force_when_hit</c>) and immediately evaluates
     /// Champion First to Strike, Last to Fall low-life Adrenaline.</summary>
-    public static void OnPlayerHitAscendancyLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats, uint lifeBefore)
+    public static void OnPlayerHitAscendancyLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats, uint? lifeBefore = null)
     {
         if (stats.GetValueOrDefault(Stat.LoseAllGaleForceWhenHit) != 0
             && AscendancyBuffStates.TryGetValue(player, out var state) && state.GaleForceExpiries.Count > 0)
@@ -915,6 +915,8 @@ public static partial class Game
         // 5. Ramako / Settling Ash stationary state change triggers EnemyDebuffsTick.
         bool ramakoActive = hasRamako && player.PlayerLife > 0 && !player.Walk.Moving(now);
         if (ramakoActive != state.LastRamakoActive) { state.LastRamakoActive = ramakoActive; nearbyDirty = true; }
+        if (double.IsFinite(player.StationarySince) && player.Walk.LastDisplacementAt > player.StationarySince)
+            player.StationarySince = player.Walk.LastDisplacementAt;
         bool ashActive = settlingAshSeconds > 0 && player.PlayerLife > 0 && !player.Walk.Moving(now)
             && double.IsFinite(player.StationarySince) && now - player.StationarySince >= settlingAshSeconds;
         if (ashActive != state.LastSettlingAshActive) { state.LastSettlingAshActive = ashActive; nearbyDirty = true; }

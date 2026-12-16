@@ -1321,7 +1321,7 @@ public static partial class Game
             string? shotEffectId = SkillsFor(Player).EffectId(shot.Effect);
             if (shot.Spider is not null || shot.SpiderArea is not null)
             {
-                var tsSource = shot.Spider ?? shot.SpiderArea!;
+                var tsSource = contact.IsArea && shot.SpiderArea is not null ? shot.SpiderArea : shot.Spider ?? shot.SpiderArea!;
                 var pEntity = contact.Projectile;
                 bool piercing = !pEntity.Profile.CannotPierce && !pEntity.Profile.StopOnEnemy
                     && (pEntity.PiercesRemaining != 0 || pEntity.Phase > 0 && pEntity.Profile.PierceAllOnReturn

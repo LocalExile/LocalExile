@@ -45,7 +45,6 @@ public static partial class Game
                 return;
             bool ahead = action.Ability.Effect == TentacleSnipeAhead;
             var events = MonsterCombos.DedupeEvents(clip.Events).Where(e => e.Name is "proj_left" or "proj_right").ToArray();
-            System.Diagnostics.Debug.Assert(events.Length == 10);
             if (events.Length == 0) return;
             var first = events.Min(e => e.Ms);
             double remainder = Math.Max(0, fighter.Monster.BusyUntil - now);

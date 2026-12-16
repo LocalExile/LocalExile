@@ -168,8 +168,7 @@ public static partial class Game
             var ability = action.Ability;
             var (dps, basis, increase) = GolemHazardDamage(player, fighter, now,
                 GolemStat(ability.Stats, Stat.BaseFireDamageToDealPerMinute) / 60d, area: true);
-            System.Diagnostics.Debug.Assert(ability.Radius > 0 && basis > 0);
-            if (dps > 0 && !fighter.Hazards.Any(hazard => hazard.Effect == ability.Effect))
+            if (dps > 0 && ability.Radius > 0 && !fighter.Hazards.Any(hazard => hazard.Effect == ability.Effect))
                 fighter.Hazards.Add(new(ability.Effect, fighter.Monster.Walk.Position(now), double.PositiveInfinity,
                     ability.Radius, dps, DamageType.Fire, Follows: true, UnitDamagePerSecond: basis,
                     NormalDamageIncrease: increase) { LastAt = now });

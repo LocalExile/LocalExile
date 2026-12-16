@@ -885,6 +885,7 @@ public sealed class PlayerWalk
         _kept = default;
         _rest = here;
         _restSince = now;
+        if (here != to) LastDisplacementAt = now;
         SettleTravel(now);
         Reached = true;
         _goalReached = true;

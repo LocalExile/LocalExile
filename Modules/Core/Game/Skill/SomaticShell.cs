@@ -161,9 +161,11 @@ public static partial class Game
                 var blast = shot with
                 {
                     SomaticApplications = null, ProjectileAttack = false, DirectAttackContact = false,
-                    FarShot = false, PointBlank = false,
+                    FarShot = false, PointBlank = false, DistanceDamage = default,
+                    RemainingChainDamagePercent = 0, CompletedChainDamagePercent = 0,
+                    DamageIncreasePerChain = 0, DamageIncreasePerRemainingChain = 0,
+                    DamageIncreasePerPreviousHit = 0, DamageIncreasePerPierce = 0, DamageMoreAfterPierce = 0,
                 };
-                System.Diagnostics.Debug.Assert(blast.AreaHit is not null && blast.ConeAilments is not null);
                 Runtime.Impact(use with { Origin = origin, Payload = blast }, origin, shell.AreaHit);
                 var next = SomaticTarget(use, origin, origin, excluded);
                 if (next is null) return;

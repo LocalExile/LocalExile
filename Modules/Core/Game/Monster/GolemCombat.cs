@@ -184,8 +184,10 @@ public static partial class Game
             ResetMinionStuck(g);
             if (GolemActionClocks.TryGetValue(g, out var unpowered) && unpowered.Charge is not null)
                 EndSpectreShieldCharge(player, g, unpowered, now, rate: 1);
+            bool endedBlight = unpowered is not null && (unpowered.Blight is not null || g.Pending?.Ability.Effect == SpectreBlight);
+            if (endedBlight) GolemActionClocks.Remove(g);
             bool endedChannel = StopEldritchEyeChannelLocked(player, g, now);
-            if (!endedChannel && g.Pending is { Started: true })
+            if (!endedChannel && (endedBlight || g.Pending is { Started: true }))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
             g.Repeat = null;
@@ -571,7 +573,8 @@ public static partial class Game
             g.Monster.Walk.SetSpeed(speed, starts);
             g.Monster.Walk.Charge(destination.Item1, destination.Item2, MonsterSkills.ChargeDistance, starts);
             g.Monster.BusyUntil = Math.Max(starts, g.Monster.Walk.ArrivesAt) + player.LockstepActionTail;
-            SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct, nativeMovement + bonus)]);
+            SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct,
+                MonsterClientMovementPct(g.Monster.Mods.Effects, nativeMovement + bonus))]);
             int AreaStat(uint key) => GolemStat(a.Stats, key) + g.Monster.Mods.Effects[key];
             timing.Charge = new(a, from, SkillArea.Modifier(AreaStat, spell: false));
             GolemStartCooldown(g, a, now);
@@ -640,6 +643,11 @@ public static partial class Game
         }
         if (m.ActionGeneration == timing.Generation && timing.Blight is { } blight)
         {
+            if (m.FlinchUntil > now)
+            {
+                GolemActionClocks.Remove(g);
+                return;
+            }
             double interval = timing.Duration / SpectreBlightPulses;
             while (timing.BlightPulse < SpectreBlightPulses
                 && timing.Clock.Deadline((timing.BlightPulse + 1) * interval) <= now)
@@ -687,7 +695,8 @@ public static partial class Game
         GolemActionClocks.Remove(g);
         g.Monster.Walk.ChargesThrough = false;
         g.Monster.Walk.SetSpeed(GolemWalkSpeed(g, now, rate), now);
-        SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct, g.Monster.Mods.Effects.MovementPct)]);
+        SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct,
+            MonsterClientMovementPct(g.Monster.Mods.Effects, g.Monster.Mods.Effects.MovementPct))]);
         if (timing.Generation == g.Monster.ActionGeneration)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, g.Monster, WorldId: g.Id));
     }
@@ -2115,11 +2124,11 @@ public static partial class Game
                 if (hit) s.Enqueue(() => PublishMinionOutcomes(player));
                 return hit ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
             }) { Quiet = true };
-            System.Diagnostics.Debug.Assert(seconds > 0 && perArrow > 0);
-            offense = offense with { OnEnd = end => session.AddSpectreExplosiveFuse(end,
-                Math.Max(1, ProjectileRuntime.Time(seconds)), (use, centre, count) =>
-                    session.ImpactSpectreExplosiveFuse(use with { Payload = Blast(count) }, centre,
-                        Math.Max(1, Math.Floor((15 + perArrow * (count - 1)) * areaScale)))) };
+            if (seconds > 0)
+                offense = offense with { OnEnd = end => session.AddSpectreExplosiveFuse(end,
+                    Math.Max(1, ProjectileRuntime.Time(seconds)), (use, centre, count) =>
+                        session.ImpactSpectreExplosiveFuse(use with { Payload = Blast(count) }, centre,
+                            Math.Max(1, Math.Floor((15 + perArrow * (count - 1)) * areaScale)))) };
         }
         if (a.Effect is 4375 or 4377 or SpectreSlaveNet)
         {

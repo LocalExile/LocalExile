@@ -201,7 +201,8 @@ public static partial class Game
         int Own(uint key) => GolemStat(ability.Stats, key);
         int Get(uint key) => effects[key];
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Get, Own);
-        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Get, Own);
+        double hinder = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Get, Own,
+            SkillDurationModifiers.Kinds.Secondary);
         int limit = Own(Stat.DisplayMaxBlightStacks);
         if (seconds <= 0 || limit <= 0) return;
         var (_, unitDps, increase) = MinionHazardDamage(player, fighter, now,
@@ -209,7 +210,7 @@ public static partial class Game
         double increased = (double)increase + Get(Stat.ChaosDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
-        double more = ChaosAreaDotSupportMore.Aggregate(1d, (factor, key) => factor * Math.Max(0, 1 + Own(key) / 100d));
+        double more = ChaosAreaDotSupportMore.Aggregate(1d, (factor, key) => factor * Math.Max(0, 1 + Get(key) / 100d));
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
             : unitDps * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)

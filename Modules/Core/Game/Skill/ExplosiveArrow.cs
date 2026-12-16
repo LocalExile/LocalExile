@@ -272,30 +272,40 @@ public static partial class Game
             var use = value.Projectile.Use;
             long expiry = value.At + duration;
             ExplosiveFuses group;
+            bool first, immediate = false;
             if (value.HitTarget is { } key && Player.Area.Monsters.TryGetValue(key.Id, out var target)
                 && Key(key.Id, target) == key && !target.Invulnerable)
             {
+                int limit = target.Effects[Stat.MaxFuseArrowOrbs] is > 0 and var max ? max : 5;
                 var fuses = FusedEnemies.GetOrCreateValue(target);
                 lock (fuses)
                 {
-                    var existing = fuses.Find(candidate => candidate.LegacyImpact is not null && !candidate.Detonated
+                    fuses.RemoveAll(candidate => !candidate.Session.Active || candidate.Detonated);
+                    var existing = fuses.Find(candidate => candidate.LegacyImpact is not null
                         && ReferenceEquals(candidate.Session, this) && candidate.First.Owner == use.Owner);
+                    first = existing is null;
                     group = existing ?? new(this, use, null, value.Position, target, key.Id) { LegacyImpact = impact };
-                    group.AddLegacy(target.Dead ? value.At : expiry);
-                    if (existing is null) fuses.Add(group);
+                    immediate = target.Dead || group.Count + 1 >= limit;
+                    group.AddLegacy(immediate ? value.At : expiry);
+                    if (immediate) fuses.Remove(group);
+                    else if (first) fuses.Add(group);
                 }
             }
             else
             {
                 if (value.Reason != ProjectileEndReason.Terrain) return;
+                first = true;
                 group = new(this, use, null, value.Position, null, 0) { LegacyImpact = impact };
                 group.AddLegacy(expiry);
             }
-            lock (activeExplosiveFuses) activeExplosiveFuses.Add(group);
-            long deadline = group.LegacyExpiry;
-            Runtime.Schedule(deadline, () =>
+            if (first)
             {
-                if (group.LegacyExpiry == deadline) DetonateExplosiveArrow(group, Runtime.Now);
+                lock (activeExplosiveFuses) activeExplosiveFuses.Add(group);
+            }
+            long deadline = group.LegacyExpiry;
+            Runtime.Schedule(immediate ? Math.Max(Runtime.Now, value.At) : deadline, () =>
+            {
+                if (immediate || group.LegacyExpiry == deadline) DetonateExplosiveArrow(group, Runtime.Now);
             });
         }
 
