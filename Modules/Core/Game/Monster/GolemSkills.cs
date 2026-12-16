@@ -310,11 +310,18 @@ public static partial class Game
         if (golem.Gear.Count > 0 && golem.Monster is { } wearer && MonsterOnLowLife(wearer))
         {
             AddStat(Stat.AccuracyRatingPlusPct, GolemStat(golem.Gear, Stat.AccuracyRatingPlusPctWhenOnLowLife));
+            AddStat(Stat.BaseResistAllElementsPct, GolemStat(golem.Gear, Stat.ElementalResistancePctWhenOnLowLife));
+            AddStat(Stat.BaseCannotBeStunned, GolemStat(golem.Gear, Stat.CannotBeStunnedWhenOnLowLife));
+            AddStat(Stat.BaseEnergyShieldRegenerationRatePerMinutePct, GolemStat(golem.Gear, Stat.EnergyShieldRegenerationRatePerMinutePctWhileOnLowLife));
+            AddStat(Stat.CastSpeedPlusPct, GolemStat(golem.Gear, Stat.CastSpeedPlusPctWhenOnLowLife));
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife));
             AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife));
         }
         if (golem.Gear.Count > 0 && golem.Monster is { } full && MonsterOnFullLife(full))
+        {
             AddStat(Stat.AttackSpeedPlusPct, GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife));
+            AddStat(Stat.CastSpeedPlusPct, GolemStat(golem.Gear, Stat.CastSpeedPlusPctWhenOnFullLife));
+        }
         if (MinionShockedRecently(golem, now))
             AddStat(Stat.DamagePlusPct, GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently));
         if (golem.Monster is { } fighter && MonsterOnFullLife(fighter))
@@ -1648,6 +1655,7 @@ public static partial class Game
         if (GolemStat(golem.Gear, Stat.EvasionRatingPlusWhenOnFullLife) != 0
             || GolemStat(golem.Gear, Stat.MovementVelocityPlusPctWhenOnFullLife) != 0
             || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnFullLife) != 0
+            || GolemStat(golem.Gear, Stat.CastSpeedPlusPctWhenOnFullLife) != 0
             || scalesFromEvasion)
             hash.Add(golem.Monster is { } full && MonsterOnFullLife(full));
         if (scalesFromEvasion && golem.Monster is { } evader
@@ -1659,6 +1667,10 @@ public static partial class Game
         if (GolemStat(golem.Gear, Stat.DamagePlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.AttackSpeedPlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.AccuracyRatingPlusPctWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.ElementalResistancePctWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.CannotBeStunnedWhenOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.EnergyShieldRegenerationRatePerMinutePctWhileOnLowLife) != 0
+            || GolemStat(golem.Gear, Stat.CastSpeedPlusPctWhenOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.ClawDamagePlusPctWhileOnLowLife) != 0
             || GolemStat(golem.Gear, Stat.PhysicalClawDamagePlusPctWhenOnLowLife) != 0
             || scalesFromEvasion
