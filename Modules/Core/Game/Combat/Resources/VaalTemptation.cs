@@ -80,7 +80,7 @@ public static partial class Game
             && Get(Stat.BaseCannotBeDamaged) == 0)
         {
             var immune = PlayerImmunities(player, stats);
-            var reduction = PlayerDamageReduction(player, stats);
+            var reduction = PlayerDamageReduction(player, stats, hit: false);
             int life = 0;
             foreach (var type in DamageTypes.ConversionOrder)
             {

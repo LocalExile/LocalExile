@@ -186,7 +186,7 @@ public static partial class Game
             return 0;
         }
         var immune = PlayerImmunities(player, stats);
-        var reduction = PlayerDamageReduction(player, stats);
+        var reduction = PlayerDamageReduction(player, stats, hit: false);
         var split = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(DamageType.Physical, 1, 1), Get);
         int life = 0;
         foreach (var (type, portion) in split.Components)

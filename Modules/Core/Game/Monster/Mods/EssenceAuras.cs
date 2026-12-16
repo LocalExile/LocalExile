@@ -161,11 +161,16 @@ public static partial class Game
                 state.MinionCarry[g.Id] = carry = new double[5];
             var packet = DamagePacket.Of(DamageType.Chaos, raw, raw);
             var (life, healed, damaged) = ApplyMinionGroundPacket(player, g, packet, seconds, now, carry);
+            if (damaged) PublishEnergyShieldLocked(player, g);
             m.Life = (uint)Math.Max(0, (long)m.Life - life);
             if (life > 0) MinionHeldAtOneLife(player, g, now);
             if (damaged || healed)
                 player.Minions.OutputQueue.Add(new([], "Essence aura changes minion life", g.Id, m, PlayerMinions.OutputKind.Life));
-            if (m.Life == 0) GolemDieLocked(player, g, now);
+            if (m.Life == 0)
+            {
+                state.MinionCarry.Remove(g.Id);
+                GolemDieLocked(player, g, now);
+            }
         }
     }
 }

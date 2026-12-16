@@ -273,7 +273,12 @@ public static partial class Game
                 exposure.Accrue(player, start, end, .33 * (player.PlayerMaxLife + (double)player.Pools.EnergyShield));
                 TakeSelfFireDamage(player, now, stats, exposure);
             }
-            if (now >= st.HerBlessingUntil) player.Area.Buffs.Clear(player.Id, 512, player.Id);
+            else st.BlessingExposure?.Clear();
+            if (now >= st.HerBlessingUntil)
+            {
+                st.BlessingExposure?.Clear();
+                player.Area.Buffs.Clear(player.Id, 512, player.Id);
+            }
         }
         if (st.DivinityUntil > from && now >= st.DivinityUntil) player.Area.Buffs.Clear(player.Id, 1292, player.Id);
         if (st.Harvest is not { } harvest) return;

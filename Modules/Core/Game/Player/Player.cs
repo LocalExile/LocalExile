@@ -1556,7 +1556,7 @@ public static partial class Game
             if (bloodRage > 0)
             {
                 stats ??= CharacterPlayerStats(player);
-                double physFactor = 1 - Math.Clamp(PlayerDamageReduction(player, stats).Physical,
+                double physFactor = 1 - Math.Clamp(PlayerDamageReduction(player, stats, hit: false).Physical,
                     0, DamageModel.DamageReductionCap) / 100d;
                 double finalFactor = final * Math.Max(0, 1 + incomingStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100d);
                 stepRate += bloodRage * physFactor * BloodRageTakenFactor(player, stats, now, incomingStat) * finalFactor;

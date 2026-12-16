@@ -7,14 +7,19 @@ public static partial class Game
     sealed class BloodState
     {
         public readonly List<double> Stacks = new(10);
-        public double Started, Until, Settled, Accrued, Carry, ProtectedUntil, BuffUntil, ExpiryRate = 1;
+        public readonly double[] Guarded = new double[5];
+        public double Started, Until, Settled, Carry, ProtectedUntil, BuffUntil, ExpiryRate = 1;
         public ushort? Buff;
         public double[]? ShiftedCarry;
 
-        public void Settle(double now, DamageTakenWindow damageTime)
+        public void Settle(Player player, double now)
         {
             if (now <= Settled) return;
-            Accrued += damageTime.Seconds(Settled, Math.Min(now, Until)) * Stacks.Sum();
+            double end = Math.Min(now, Until);
+            double dps = Stacks.Sum();
+            if (end > Settled && dps > 0)
+                foreach (var type in DamageTypes.ConversionOrder)
+                    Guarded[(int)type] += GuardDamageOverTime(player, type).Seconds(Settled, end) * dps;
             Settled = now;
             if (now >= Until) Stacks.Clear();
         }
@@ -54,7 +59,7 @@ public static partial class Game
                 [skill.PhysicalPerMinute, hit.MinTotal, hit.MaxTotal, skill.AverageHitPercentPerMinute], LeagueFor(player));
         if (dps <= 0 || RandomRolls.Chance(Get(Stat.AvoidCorruptedBloodPctChance), 100, player.IncomingHitRandom)) return;
         var state = Blood.GetValue(player, _ => new());
-        state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
+        state.Settle(player, now);
         if (now < state.ProtectedUntil || state.Stacks.Count >= 5 && Get(Stat.CannotGainCorruptedBloodWhileYouHaveAtLeast5Stacks) != 0) return;
         if (state.Stacks.Count == 0) state.Started = now;
         for (int i = 0; i < Math.Min(10, skill.Stacks); i++)
@@ -132,7 +137,7 @@ public static partial class Game
     {
         if (CorruptedBloodStacks(player, now) == 0) return;
         var state = Blood.GetValue(player, _ => new());
-        state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
+        state.Settle(player, now);
         state.Stacks.Clear();
         state.Until = now;
         Volatile.Write(ref state.ProtectedUntil, Math.Max(state.ProtectedUntil, now + protection));
@@ -152,7 +157,7 @@ public static partial class Game
         bool physicalImmune, double letheFactor, HashSet<DamageType>? shiftedImmunities)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
+        state.Settle(player, now);
         bool immune = Get(Stat.ImmuneToCorruptedBlood) != 0;
         if (immune) state.Stacks.Clear();
         if (state.Stacks.Count == 0)
@@ -169,23 +174,33 @@ public static partial class Game
                 BloodIcon(player, state, now);
             }
         }
-        double damage = state.Accrued;
-        state.Accrued = 0;
+        double damage = state.Guarded[(int)DamageType.Physical];
+        Span<double> guarded = stackalloc double[5];
+        state.Guarded.CopyTo(guarded);
+        Array.Clear(state.Guarded);
         bool unaffected = Get(Stat.UnaffectedByCorruptedBlood) != 0
             || Get(Stat.UnaffectedByCorruptedBloodWhileLeeching) != 0 && Get(Stat.IsLeeching) != 0;
+        double takenFactor = 0;
         if (immune || unaffected || physicalImmune || player.Immune || InGracePeriod(player) || Get(Stat.BaseCannotBeDamaged) != 0)
         {
             damage = state.Carry = 0;
             state.ShiftedCarry = null;
         }
-        else if (damage > 0)
-            damage *= PlayerAilmentDamageTakenFactor(player, now, 0) * letheFactor;
+        else
+        {
+            takenFactor = PlayerAilmentDamageTakenFactor(player, now, 0) * letheFactor;
+            damage *= takenFactor;
+        }
         if (state.Stacks.Count == 0 && now >= state.ProtectedUntil) Blood.Remove(player);
         if (shiftedImmunities is not null)
         {
-            // Settle already integrated the guard window. Only mitigation and resource routing remain.
-            return damage <= 0 ? 0 : ApplyShiftedOverTimeDamageLocked(player, DamageType.Physical, damage,
-                now, now, stats, shiftedImmunities, out _, out _, typedCarry: state.ShiftedCarry ??= new double[5]);
+            bool anyGuarded = false;
+            for (int i = 0; i < guarded.Length; i++)
+                if (guarded[i] > 0) { anyGuarded = true; break; }
+            // Settle already integrated each destination's guard window. Only mitigation and resource routing remain.
+            return takenFactor <= 0 || !anyGuarded ? 0 : ApplyShiftedOverTimeDamageLocked(player, DamageType.Physical, takenFactor,
+                now, now, stats, shiftedImmunities, out _, out _, typedCarry: state.ShiftedCarry ??= new double[5],
+                guarded: guarded);
         }
         if (damage > 0) damage *= MonsterPrideTakenFactorLocked(player, now) * TypedDotFinalFactor(DamageType.Physical, Get);
         int whole = PlayerTakenOverTime(player, damage, Get, ref state.Carry,

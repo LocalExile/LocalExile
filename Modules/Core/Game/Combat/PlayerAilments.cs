@@ -299,7 +299,12 @@ public static partial class Game
         var immunities = PlayerImmunities(player, stats);
         bool chaosShifted = HasOverTimeShift(DamageType.Chaos, Get, out var chaosUnitShift);
         var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities, until) : default;
-        bool chaosDotCanDamage = chaosShifted ? chaosProfile.Factor > 0 : !immunities.Contains(DamageType.Chaos);
+        bool chaosHasUnimmuneTarget = chaosShifted
+            ? chaosUnitShift.Components.Any(c => c.Range.Min > 0 && !immunities.Contains(c.Type))
+            : !immunities.Contains(DamageType.Chaos);
+        bool chaosDotCanDamage = chaosShifted
+            ? chaosHasUnimmuneTarget && (chaosProfile.Factor > 0 || player.Walk.Moving(until))
+            : !immunities.Contains(DamageType.Chaos);
         double ailmentStart = player.IncomingAilments.LatestDamageStart(chaosDotCanDamage);
         double dotStart = Math.Max(Math.Max(ailmentStart, player.ElementalAilments.LatestIgniteStart), PlayerDecayStarted(player));
         if (Blood.TryGetValue(player, out var blood)) dotStart = Math.Max(dotStart, blood.Started);
@@ -434,10 +439,12 @@ public static partial class Game
                 shiftedPhysical: shiftedPhysical, shiftedChaos: shiftedChaos));
         }
         lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvancePlayerDecayLocked(player, until, stats,
-            !chaosDotCanDamage, letheFactor, from, chaosShifted ? immunities : null));
+            !chaosHasUnimmuneTarget, letheFactor, from, chaosShifted ? immunities : null));
         if (blood is not null)
         {
-            bool cbImmune = physShifted ? physProfile.Factor <= 0 : immunities.Contains(DamageType.Physical);
+            bool cbImmune = physShifted
+                ? !physUnitShift.Components.Any(c => c.Range.Min > 0 && !immunities.Contains(c.Type))
+                : immunities.Contains(DamageType.Physical);
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
                 cbImmune, letheFactor, physShifted ? immunities : null));
         }
@@ -908,7 +915,9 @@ public static partial class Game
         if (raw[DamageType.Fire].Min > 0 && !immune.Contains(DamageType.Fire))
             player.TakingHazardFireUntil = Math.Max(player.TakingHazardFireUntil, now + seconds * 1.5);
         if (raw.IsZero) return 0;
-        var reduction = PlayerDamageReduction(player, stats);
+        var reduction = PlayerDamageReduction(player, stats, hit: false);
+        int physReduction = Math.Clamp(reduction.Physical, 0, DamageModel.DamageReductionCap);
+        int elementalReduction = Math.Clamp(reduction.Elemental, 0, DamageModel.DamageReductionCap);
         double final = PlayerFinalOverTimeTakenFactor(player, Get, player.FlaskEffects.CategoriesAt(now).Life);
         long common = (long)Get(Stat.BaseDamageTakenPlusPct) + Get(Stat.DegenEffectPlusPct)
             + IncomingResourceDefences.IncreasedWhileLeeching(Get);
@@ -935,8 +944,8 @@ public static partial class Game
             if (type is DamageType.Physical or DamageType.Chaos)
                 factor *= Math.Max(0, 1 + Get(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100d);
             else
-                factor *= Math.Max(0, 1 - reduction.Elemental / 100d);
-            double resistance = type == DamageType.Physical ? reduction.Physical
+                factor *= Math.Max(0, 1 - elementalReduction / 100d);
+            double resistance = type == DamageType.Physical ? physReduction
                 : Math.Min((long)DamageTakenResistance(player, type) + (type == DamageType.Chaos
                     ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0), MaxResistance(player, type));
             int slot = (int)type;
@@ -1108,7 +1117,8 @@ public static partial class Game
 
     static int ApplyShiftedOverTimeDamageLocked(Player player, DamageType source, double rawDamage,
         double from, double until, IReadOnlyDictionary<uint, int> stats, HashSet<DamageType> immunities,
-        out int mitigatedTotal, out int chaosHealing, bool deferChaosHealing = false, double[]? typedCarry = null)
+        out int mitigatedTotal, out int chaosHealing, bool deferChaosHealing = false, double[]? typedCarry = null,
+        ReadOnlySpan<double> guarded = default)
     {
         mitigatedTotal = chaosHealing = 0;
         if (rawDamage <= 0) return 0;
@@ -1121,8 +1131,10 @@ public static partial class Game
         foreach (var (type, range) in shifted.Components)
         {
             if (range.Min <= 0 || immunities.Contains(type)) continue;
-            double guardRatio = interval > 0 ? GuardDamageOverTime(player, type).Seconds(from, until) / interval : 1;
-            double part = range.Min * guardRatio;
+            double part = guarded.IsEmpty
+                ? range.Min * (interval > 0 ? GuardDamageOverTime(player, type).Seconds(from, until) / interval : 1)
+                : guarded[(int)type] * range.Min;
+            if (part <= 0) continue;
             if (type == DamageType.Physical)
                 part *= MonsterPrideTakenFactorLocked(player, until);
             else

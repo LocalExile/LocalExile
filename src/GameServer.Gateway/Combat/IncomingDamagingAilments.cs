@@ -122,7 +122,7 @@ public sealed class IncomingDamagingAilments
         double until = now + seconds / expiryRate;
         if (hasOverrides)
             until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / expiryRate]);
-        if (bleeds.Count == 0) BleedSeries++;
+        if (!Bleeding(now)) BleedSeries++;
         bleeds.Add(new(now, until, perSecond, source, reflected));
         latestBleedStart = now;
         bleedRevision++;
@@ -150,7 +150,7 @@ public sealed class IncomingDamagingAilments
         double until = now + seconds / poisonExpiryRate;
         if (hasOverrides)
             until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / poisonExpiryRate]);
-        if (poisons.Count == 0) PoisonSeries++;
+        if (PoisonStacks(now) == 0) PoisonSeries++;
         poisons.Add(new(now, until, perSecond, source, reflected));
         latestPoisonStart = now;
         poisonRevision++;

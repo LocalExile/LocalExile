@@ -182,11 +182,16 @@ public static partial class Game
                 state.MinionCarry[g.Id] = carry = new double[5];
             var packet = DamagePacket.Of(DamageType.Physical, raw, raw);
             var (life, healed, damaged) = ApplyMinionGroundPacket(conn, g, packet, seconds, now, carry);
+            if (damaged) PublishEnergyShieldLocked(conn, g);
             m.Life = (uint)Math.Max(0, (long)m.Life - life);
             if (life > 0) MinionHeldAtOneLife(conn, g, now);
             if (damaged || healed)
                 conn.Minions.OutputQueue.Add(new([], "Remnant aura changes minion life", g.Id, m, PlayerMinions.OutputKind.Life));
-            if (m.Life == 0) GolemDieLocked(conn, g, now);
+            if (m.Life == 0)
+            {
+                state.MinionCarry.Remove(g.Id);
+                GolemDieLocked(conn, g, now);
+            }
         }
     }
 }

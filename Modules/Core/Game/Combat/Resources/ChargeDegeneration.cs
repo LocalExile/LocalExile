@@ -122,7 +122,8 @@ public static partial class Game
             Get, ref takenCarry, IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: TypedDotIncreasedPct(type, Get, player.InCausticCloud)
                 + (type == DamageType.Physical && player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
-            reductionPct: type == DamageType.Physical ? reduction.Physical : type == DamageType.Chaos ? 0 : reduction.Elemental,
+            reductionPct: type == DamageType.Physical ? Math.Clamp(reduction.Physical, 0, DamageModel.DamageReductionCap)
+                : type == DamageType.Chaos ? 0 : Math.Clamp(reduction.Elemental, 0, DamageModel.DamageReductionCap),
             finalTakenPct: DamageTypes.IsElemental(type) ? 0 : Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return type == DamageType.Chaos ? DamagePlayerChaosOverTime(player, damage, now, stats)
             : DamagePlayerNonChaosOverTime(player, type, damage, now, Get, ref bypassCarry);
@@ -138,14 +139,14 @@ public static partial class Game
         int Get(uint name) => GolemStat(stats, name);
         state.Advance(now, session, player.Walk.MovingSeconds, session.DegenerationDamageTime, Get);
         var immune = PlayerImmunities(player, stats);
-        var reduction = PlayerDamageReduction(player, stats);
+        var reduction = PlayerDamageReduction(player, stats, hit: false);
         int total = 0;
         for (int i = 0; i < ChargeDegeneration.Destinations.Length; i++)
         {
             double raw = state.Pending[i]; state.Pending[i] = 0;
             var type = ChargeDegeneration.Destinations[i];
             if (raw <= 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea || !CurrentGameWork
-                || InTown(player) || player.Immune || Get(Stat.BaseCannotBeDamaged) != 0 || HardcoreProgressBlocked(player)
+                || InGracePeriod(player) || InTown(player) || player.Immune || Get(Stat.BaseCannotBeDamaged) != 0 || HardcoreProgressBlocked(player)
                 || immune.Contains(type)) continue;
             int life = TakeSelfDotComponent(player, type, raw, now, stats, Get, reduction,
                 ref state.TakenCarry[i], ref state.BypassCarry[i]);

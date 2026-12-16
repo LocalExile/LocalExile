@@ -115,7 +115,7 @@ public static partial class Game
             if (raw <= 0) continue;
             ref double carry = ref (type == DamageType.Chaos ? ref progress.TakenCarry : ref progress.TypedCarry[(int)type]);
             int loss = TakeSelfDotComponent(player, type, raw * portion.Min, now, stats, Get,
-                type == DamageType.Chaos ? default : PlayerDamageReduction(player, stats),
+                type == DamageType.Chaos ? default : PlayerDamageReduction(player, stats, hit: false),
                 ref carry, ref progress.BypassCarry);
             life = ActorScale.Saturate((long)life + loss);
         }
