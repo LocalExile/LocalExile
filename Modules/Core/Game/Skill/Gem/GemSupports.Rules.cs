@@ -641,7 +641,8 @@ public static partial class Game
         var mods = ItemsFor(player).Mods;
         foreach (var (row, worn) in equipment)
         {
-            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2) || inactive?.Contains(worn.Id) == true)
+            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2 or PlayerInventories.Ring3)
+                || inactive?.Contains(worn.Id) == true)
                 continue;
             for (int n = 0; n < PearlRolls.Length; n++)
             {
