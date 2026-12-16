@@ -248,6 +248,11 @@ public static partial class Game
                 && RandomRolls.Chance(powerChargeOnRareHit, 100, random))
                 GrantMonsterChargeLocked(player.Area, sourceId, source, ChargeType.Power, now, count: 1, allowFriendly: true);
         }
+        if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
+            && skillStats?.GetValueOrDefault(Stat.ChanceToIntimidateOnHitPct) is > 0 and var chanceToIntimidate
+            && RandomRolls.Chance(chanceToIntimidate, 100, random))
+            ApplyIntimidateLocked(target, now, now + HitDebuffSeconds / target.RecipientDebuffRate,
+                effects[Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct], key => effects[key]);
         if (damage > 0 && player.Companion is { } companion && companion.EntityId == sourceId)
             CompanionMapThornsOnHitLocked(player, companion, targetId, target, rolled, critical, now);
         if (damage > 0 && hit.Life > 0 && player.Companion?.EntityId == sourceId
