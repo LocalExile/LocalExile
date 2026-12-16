@@ -948,7 +948,7 @@ public static partial class Game
     }
 
     static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken,
-        GolemState.Golem? minion = null)
+        GolemState.Golem? minion = null, bool spell = false)
     {
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects.IsImmuneTo(type)) return 0;
         var resistance = MonsterDotResistance(m, type, now);
@@ -964,7 +964,7 @@ public static partial class Game
         increasedTaken += FleshrendDamageTaken(m, now);
         increasedTaken += MonsterDotIncrease(m, minion, type, now);
         double factor = (100 - DamageModel.Capped(resistance.Value, resistance.Maximum)) / 100.0
-            * MonsterDamageTaken(m, spell: false, now, DamageTypes.IsElemental(type), hit: false,
+            * MonsterDamageTaken(m, spell, now, DamageTypes.IsElemental(type), hit: false,
                 chaos: type == DamageType.Chaos, increasedPct: increasedTaken, overTime: true, maimTaken: maimTaken);
         // Pride is a separate more multiplier; Flesh and Stone's Blood Stance affects hits only.
         if (type == DamageType.Physical)
