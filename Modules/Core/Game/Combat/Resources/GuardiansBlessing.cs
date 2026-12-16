@@ -84,10 +84,10 @@ public static partial class Game
         double elapsed = to - Math.Max(from, timing.Started);
         var body = minion.Monster;
         double fireShare = Math.Clamp(body.Effects[Stat.PhysicalHitAndDotDamagePctTakenAsFire], 0, 100) / 100d;
-        double physicalTaken = MonsterDotTaken(body, DamageType.Physical, to) * (100 - body.Effects.PhysicalReduction) / 100d;
+        double physicalTaken = MinionDotTaken(minion, DamageType.Physical, to);
         double fireTaken = fireShare > 0 && !GolemElementalImmune(minion)
             && body.Effects[Stat.BaseElementalDamageHeals] == 0
-            ? MonsterDotTaken(body, DamageType.Fire, to) * GolemElementalReductionFactor(body.Effects) : 0;
+            ? MinionDotTaken(minion, DamageType.Fire, to) : 0;
         double taken = (physicalTaken * (1 - fireShare) + fireTaken * fireShare)
             * linkDamageTaken * companionshipReduction * GolemMeatShieldDamageFactor(minion);
         double total = carry.Fraction + ((double)minion.Monster.MaxLife + minion.MaximumShield) * rate / 6000 * elapsed * taken;

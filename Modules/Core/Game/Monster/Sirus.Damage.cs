@@ -112,14 +112,7 @@ static partial class Sirus
                     foreach (var (type, range) in hit.Components)
                     {
                         if (g.Monster.Effects.IsImmuneTo(type) || elementalImmune && DamageTypes.IsElemental(type)) continue;
-                        double taken = range.Min * damageSeconds;
-                        if (type == DamageType.Physical)
-                            taken *= (100 - g.Monster.Effects.PhysicalReduction) / 100d;
-                        else
-                        {
-                            var res = MonsterHitResistance(g.Monster, type, default, now);
-                            taken = DamageModel.Mitigate(taken, res.Value, res.Maximum);
-                        }
+                        double taken = range.Min * damageSeconds * MinionDotTaken(g, type, now);
                         int slot = (int)type;
                         double exact = slots[slot] + taken;
                         double whole = Math.Floor(exact);

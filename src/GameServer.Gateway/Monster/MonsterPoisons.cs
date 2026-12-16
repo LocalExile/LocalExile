@@ -280,6 +280,30 @@ public sealed class MonsterPoisons
 
     public double Until => active.Count == 0 ? 0 : active.Max(p => p.Until);
 
+    /// <summary>Seconds with any poison and seconds summed over all stacks, before Advance removes expired ones.</summary>
+    public (double Poisoned, double Stacked) ActiveSeconds(double from, double until)
+    {
+        if (from >= until || active.Count == 0) return default;
+        // Normally appended in combat order. Delayed hits can arrive with an earlier start.
+        List<Poison> ordered = active;
+        for (int i = 1; i < active.Count; i++)
+            if (active[i].From < active[i - 1].From)
+            {
+                ordered = [.. active.OrderBy(p => p.From)];
+                break;
+            }
+        double covered = from, poisoned = 0, stacked = 0;
+        foreach (var poison in ordered)
+        {
+            double start = Math.Max(from, poison.From), end = Math.Min(until, poison.Until);
+            if (start >= end) continue;
+            stacked += end - start;
+            poisoned += Math.Max(0, end - Math.Max(covered, start));
+            covered = Math.Max(covered, end);
+        }
+        return (poisoned, stacked);
+    }
+
     public int Stacks(double now)
     {
         int count = 0;
