@@ -776,7 +776,6 @@ public static partial class Game
                     var resisted = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, targetId, now, penetration),
                         cannotPenetrate, lowestElemental, invertElemental: invert);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);
-                    uint lifeBefore = m.Life;
                     int damage = MonsterTakesMitigated(m, resisted, false, now, random: rng, additionalElementalTakenPct: witheredElemental);
                     int criticalMultiplier = 100;
                     if (critical)
@@ -790,10 +789,12 @@ public static partial class Game
                     int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage, taken);
                     void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                         MonsterTakenComponents(m, resisted, spell: false, now, taken), damage, leech!, targetId, critical: critical);
-                    var cull = Cull.Of(stats, null, critical, spell: false, weaponHit: false);
+                    var rolledStun = SecondaryExplosionStun(player, -1, m, damage, resisted, critical, stats, null, true);
+                    var cull = StunCullsLocked(ref rolledStun, Cull.Of(stats, null, critical, spell: false, weaponHit: false),
+                        m, stats, null, now, rng);
                     if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: stats, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromExplosion, breakdown: resisted) is not { } applied) continue;
-                    StunHit? stun = null;
+                    StunHit? stun = damage > 0 ? rolledStun : null;
                     if (applied.Life > 0 && damage > 0)
                     {
                         var poisonOnTarget = default(MonsterPoisons.Settings);
@@ -807,7 +808,6 @@ public static partial class Game
                         ApplySecondaryExplosionOnHitLocked(player, targetId, m, resisted, critical, criticalMultiplier,
                             stats, null, -1, true, centreNow, now, rng, poisonOnTarget, blind);
                         SecondaryExplosionIgnite(player, targetId, m, igniteOnTarget, contact, critical, now, stats, null, true);
-                        stun = SecondaryExplosionStun(player, -1, m, damage, resisted, critical, stats, null, lifeBefore, true);
                     }
                     if (applied.StageStarts)
                     {
