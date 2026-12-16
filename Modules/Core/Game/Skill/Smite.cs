@@ -114,7 +114,7 @@ public static partial class Game
             Hit(at);
         }
         if (!hit) return;
-        double seconds = VaalAuraSeconds(GolemStat(skill.Stats, Stat.BaseSkillEffectDuration), CharacterPlayerStats(player), skill.Stats);
+        double seconds = TemporaryAuraSeconds(GolemStat(skill.Stats, Stat.BaseSkillEffectDuration), stats, skill.Stats, vaal);
         if (seconds <= 0) return;
         // Normal and Vaal Smite grant one family of buff: keep the stronger live version.
         var state = TemporaryAuraStates.GetOrCreateValue(player);
