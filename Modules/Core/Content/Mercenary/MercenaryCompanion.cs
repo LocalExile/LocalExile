@@ -3958,6 +3958,31 @@ public sealed partial class MercenaryModule
                 ProjectileTargets = landing?.Targets,
                 ProjectileSpeeds = landing?.Speeds,
             });
+        if (effect == 9781 && skillStats is not null)
+        {
+            var caster = m.Effects.Stats;
+            int Own(uint key) => skillStats.GetValueOrDefault(key) + (supp?.GetValueOrDefault(key) ?? 0);
+            var (radius, podSpread) = RainArea(player, "ToxicRain", effect, skillStats, caster);
+            int arrows = GatewayProjectileDefaults.Resolve("Metadata/Projectiles/DefaultArrow", Get, 1000, true, true).Count;
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
+            double dps = ToxicPodDps(Get, Own);
+            long land = session.Runtime.Now + ProjectileRuntime.Time(.35);
+            var podUse = use with { CanEmit = Current };
+            if (radius > 0 && duration > 0)
+                foreach (var at in RainLandings("ToxicRain", toVec, Math.Clamp(arrows, 1, 256), podSpread, [], AreaRng(player)))
+                {
+                    var cell = ((int)Math.Round(at.X), (int)Math.Round(at.Y));
+                    if (!player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) || !MeleeArcSight(player, from, cell)) continue;
+                    session.ScheduleContact(land, Current, () =>
+                    {
+                        session.RainImpact(podUse, at, new("Toxic Rain landing", radius));
+                        session.RainArt(at, Art.ObjectModel("toxic_rain_spore", 0), duration, clip: 1, endClip: (2, .966));
+                        session.PlaceToxicPod(podUse, at, radius, duration, dps,
+                            -Get(Stat.RainOfSporesVinesMovementSpeedPlusPctFinal),
+                            -Get(Stat.MinimumRainOfSporesMovementSpeedPlusPctFinalCap), Art.Animated("toxic_rain_explode", 0));
+                    });
+                }
+        }
         else if (effect == 9503 && skillStats is not null)
         {
             var area = SkillAreaStats(player, skillStats, effect, m.Effects.Stats);
