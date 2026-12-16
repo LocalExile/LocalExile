@@ -841,7 +841,8 @@ public static partial class Game
             var coneConversion = effect == SpectreDockhandIceShot ? BuildConversion(true) : null;
             DamageConversion BuildConversion(bool iceCone)
             {
-                var result = new DamageConversion();
+                var result = DamageStats.FixedConversion(mods.Stats,
+                    spell ? false : catalog.IsAttack(effect) ? true : null);
                 if (randomAddedElement is { } convertedElement)
                     result.AddGlobal(DamageType.Physical, convertedElement, mods[Stat.BaseConvertPctPhysicalDamageToRandomElement]);
                 if (!spell && catalog.IsAttack(effect) && golem.Weapon is { } weapon)
@@ -861,20 +862,9 @@ public static partial class Game
                     string slug = type.ToString().ToLowerInvariant();
                     result.AddSkill(DamageType.Physical, type, iceCone && type == DamageType.Cold ? 100
                         : Raw(Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")) + Raw(Stat.Of($"skill_physical_damage_%_to_convert_to_{slug}")));
-                    result.AddGlobal(DamageType.Physical, type, mods[Stat.Of($"physical_damage_%_to_convert_to_{slug}")]
-                        + mods[Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")]);
-                    uint gain = Stat.Of($"physical_damage_%_to_add_as_{slug}");
-                    result.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0));
-                }
-                result.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
-                result.AddGlobal(DamageType.Cold, DamageType.Chaos, mods[Stat.BaseColdDamagePctToConvertToChaos]);
-                result.AddGlobal(DamageType.Lightning, DamageType.Chaos, mods[Stat.BaseLightningDamagePctToConvertToChaos]);
-                int eleAsChaos = mods[Stat.ElementalDamagePctToAddAsChaos];
-                if (eleAsChaos != 0)
-                {
-                    result.AddGain(DamageType.Fire, DamageType.Chaos, eleAsChaos);
-                    result.AddGain(DamageType.Cold, DamageType.Chaos, eleAsChaos);
-                    result.AddGain(DamageType.Lightning, DamageType.Chaos, eleAsChaos);
+                    if (brined)
+                        result.AddGain(DamageType.Physical, type,
+                            BrineAllyStats.GetValueOrDefault(Stat.Of($"physical_damage_%_to_add_as_{slug}")));
                 }
                 int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage)
                     + (golem.Monster is { Walk: { } walk } && AllyOnChaoticMightProfaneGround(player, walk.Position(now), now)
@@ -886,18 +876,14 @@ public static partial class Game
                 if (effect == ElementalHitCloneShot) result.AddSkill(DamageType.Physical, prismatic, 100);
                 if (golem.Definition.Kind == LivingLightningFamily && effect == LivingLightningZapEffect)
                     result.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.MinionBasePhysicalDamagePctToConvertToLightning));
-                result.AddSkill(DamageType.Cold, DamageType.Fire,
-                    Raw(Stat.SkillColdDamagePctToConvertToFire) + Own(Stat.SkillColdDamagePctToConvertToFire));
-                result.AddGain(DamageType.Cold, DamageType.Fire, Raw(Stat.ColdDamagePctToAddAsFire) + mods[Stat.ColdDamagePctToAddAsFire]);
+                // GolemModifiers has already included support and equipment rolls in the actor's stats.
+                result.AddSkill(DamageType.Cold, DamageType.Fire, Raw(Stat.SkillColdDamagePctToConvertToFire));
+                result.AddGain(DamageType.Cold, DamageType.Fire, Raw(Stat.ColdDamagePctToAddAsFire));
                 if (!spell && catalog.IsAttack(effect))
                 {
-                    result.AddGain(DamageType.Physical, DamageType.Fire, mods[Stat.AttackPhysicalDamagePctToAddAsFire]);
-                    result.AddGain(DamageType.Physical, DamageType.Lightning, mods[Stat.AttackPhysicalDamagePctToAddAsLightning]);
                     result.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
                     if (randomAddedElement is { } element) result = result.WithRandomElement(element);
                 }
-                if (golem.Definition.Kind == "HolyArmament")
-                    result.AddSkill(DamageType.Physical, DamageType.Lightning, Own(Stat.SkillPhysicalDamagePctToConvertToLightning));
                 return result;
             }
             var weaponDamageStat = WeaponAttributeDamage.Read(!spell, stat => mods[stat]);

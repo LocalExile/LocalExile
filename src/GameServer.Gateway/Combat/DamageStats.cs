@@ -435,6 +435,15 @@ public static class DamageStats
 
     public static DamageConversion Conversion(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog, bool? attack)
     {
+        return BuildConversion(stats, attack, includeRandom: true);
+    }
+
+    /// <summary>Shared conversion and gain rules for callers that roll random elements separately at release.</summary>
+    public static DamageConversion FixedConversion(IReadOnlyDictionary<uint, int> stats, bool? attack) =>
+        BuildConversion(stats, attack, includeRandom: false);
+
+    static DamageConversion BuildConversion(IReadOnlyDictionary<uint, int> stats, bool? attack, bool includeRandom)
+    {
         var conversion = new DamageConversion();
         // Use direct lookups for player and skill dictionaries. Derived types can reimplement the interface.
         var dictionary = stats.GetType() == typeof(Dictionary<uint, int>) ? (Dictionary<uint, int>)stats : null;
@@ -498,6 +507,7 @@ public static class DamageStats
         if (elementalChaos > 0)
             foreach (var type in Types)
                 if (DamageTypes.IsElemental(type)) conversion.AddGain(type, DamageType.Chaos, elementalChaos);
+        if (!includeRandom) return conversion;
         int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
         if (randEleGain > 0) conversion.AddPhysicalRandomElementGain(randEleGain);
         int randEleConvert = Get(Stat.BaseConvertPctPhysicalDamageToRandomElement);
