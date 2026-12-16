@@ -1,0 +1,95 @@
+using GameServer.Core.World;
+
+public static partial class Game
+{
+    // A piercing projectile or splash can land after the next swing. Keep the once-per-use rolls
+    // with the companion, separate from the owner's skill and charge state.
+    public sealed class CompanionCharges
+    {
+        readonly Dictionary<ushort, SkillCriticalRoll> actions = [];
+        readonly Queue<ushort> order = [];
+
+        public void Hit(Player player, uint id, SpawnedMonster body, SpawnedMonster target, MonsterModEffects effects,
+            IReadOnlyDictionary<uint, int>? skill, WeaponProfile weapon, bool spell, bool melee, bool critical,
+            ushort sequence, Random random, double now)
+        {
+            if (body.Dead || body.Life == 0 || !target.Hostile) return;
+            bool primary = true;
+            SkillCriticalRoll? use = null;
+            if (sequence != 0xffff)
+            {
+                primary = !actions.TryGetValue(sequence, out use);
+                if (primary)
+                {
+                    if (order.Count >= 64) actions.Remove(order.Dequeue());
+                    order.Enqueue(sequence);
+                    actions[sequence] = use = new(0);
+                }
+            }
+
+            bool marked = target.MarkCastersAtDeath?.Contains(id) ?? (target.HasCurses && target.Curses.HasMark(id, now));
+            var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: target.Life == 0,
+                Skill: skill is null ? null : skill.GetValueOrDefault, Primary: primary,
+                Frozen: target.FrozenAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
+                Bleeding: target.Bleeds.BurningAt(now), Marked: marked,
+                SelfBleeding: body.Bleeds.BurningAt(now), SelfPoisoned: body.Poisons.Stacks(now) > 0)
+            {
+                CriticalUse = use,
+                NoArmour = AfterCorrosion(target, target.Effects.Armour(Monsters?.BaseArmour(target.Variety, target.Level) ?? 0), 5000) == 0,
+                NoEvasion = AfterCorrosion(target, target.Effects.Evasion(Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0), 1000) <= 0,
+                Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
+                Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = target.ShockedAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
+                Cursed = target.CursedAtDeath || (target.HasCurses && target.Curses.HasActive(now)),
+                WitherStacks = target.Life == 0 ? target.WitherStacksAtDeath : ReadWithered(target, now).Count,
+                Taunted = target.TauntedAtDeath || target.TauntedUntil > now,
+            };
+            Apply(player, id, body, effects, weapon, hit, random, now);
+        }
+
+        public void Killed(Player player, uint id, SpawnedMonster body, SpawnedMonster target, MonsterModEffects effects,
+            IReadOnlyDictionary<uint, int>? skill, WeaponProfile weapon, Random random, double now)
+        {
+            var kill = new ChargeEvent.Kill(target.Rarity, target.FrozenAtDeath ?? target.Ailments.FrozenAtDeath(now),
+                target.Poisons.StacksAtDeath(now), skill is null ? null : skill.GetValueOrDefault)
+            {
+                Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
+                Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = target.ShockedAtDeath ?? target.Ailments.ShockedAtDeath(now),
+                Cursed = target.CursedAtDeath,
+                WitherStacks = target.WitherStacksAtDeath,
+                Taunted = target.TauntedAtDeath || target.TauntedUntil > now,
+            };
+            Apply(player, id, body, effects, weapon, kill, random, now);
+        }
+
+        internal static void WhenHit(Player player, ActiveCompanion companion, MonsterModEffects effects,
+            bool blocked, bool spell, bool critical, Random random, double now, bool suppressed = false)
+        {
+            var body = companion.Monster;
+            if (body.Dead || body.Life == 0) return;
+            Apply(player, companion.EntityId, body, effects, default,
+                new ChargeEvent.WhenHit(critical) { Spell = spell, Suppressed = suppressed }, random, now);
+            if (blocked)
+                Apply(player, companion.EntityId, body, effects, default, new ChargeEvent.Block(spell), random, now);
+        }
+
+        static void Apply(Player player, uint id, SpawnedMonster body, MonsterModEffects effects, WeaponProfile weapon,
+            ChargeEvent trigger, Random random, double now)
+        {
+            int Get(uint key) => effects[key];
+            foreach (var gain in ChargeGains.Roll(player, trigger, Get, weapon, random))
+            {
+                if (gain.Count < 0)
+                    LoseMonsterChargeLocked(player.Area, id, body, gain.Type, now,
+                        gain.Count == ChargeGains.Gain.All ? 0 : -gain.Count);
+                else if (!ChargeTriggers.CannotGain(gain.Type, Get))
+                {
+                    bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Get(ChargeGains.ToMaximumStat(gain.Type)), random);
+                    GrantMonsterChargeLocked(player.Area, id, body, gain.Type, now,
+                        toMaximum ? MonsterChargeMaximum(body, gain.Type) : gain.Count, allowFriendly: true);
+                }
+            }
+        }
+    }
+}

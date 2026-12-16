@@ -952,11 +952,15 @@ public sealed partial class MercenaryModule
             bool esRecharging = false;
             var nearby = MercenaryEquipment.Presence.None;
             (int Endurance, int Frenzy, int Power) charges = default;
+            IReadOnlySet<string> recent = new HashSet<string>();
+            var wearer = MercenaryEquipment.Wearer.None;
             using (ProjectileMutation(player))
                 if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key)
                 {
                     received = ReceivedStats(reached);
                     charges = MonsterChargesOf(reached.Monster);
+                    recent = reached.HitRecovery.Recent.Snapshot(AreaTime(player));
+                    wearer = MercenaryEquipment.ReadWearer(reached.Monster, AreaTime(player));
                     esRecharging = reached.ShieldPool.Recharging;
                     var watched = equipmentChanged
                         ? MercenaryEquipment.Presence.Unique | MercenaryEquipment.Presence.Pinnacle
@@ -967,8 +971,8 @@ public sealed partial class MercenaryModule
                         nearby = PresenceAtLocked(player, reached.Monster.Walk.Position(now), now, watched);
                     }
                 }
-            var computed = MercenaryEquipment.ComputeActive(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
-                merc.Skills, received, esRecharging, nearby, charges);
+            var computed = MercenaryEquipment.ComputeInCombat(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
+                merc.Skills, received, esRecharging, nearby, charges, recent, wearer);
 
             uint entityId = 0;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;
@@ -1014,6 +1018,7 @@ public sealed partial class MercenaryModule
                     uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
                     if (emptyShield) activeComp.ShieldPool.Empty();
+                    activeComp.HitRecovery.PoolsChanged(monster, activeComp.ShieldPool, AreaTime(player));
                     activeComp.LastSentEsRecharging = activeComp.ShieldPool.Recharging;
                     if (activeComp.ShieldPool.Current != esBefore || activeComp.ShieldPool.Current != activeComp.LastSentEs)
                     {
