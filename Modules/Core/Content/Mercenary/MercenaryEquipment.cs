@@ -625,6 +625,10 @@ public static class MercenaryEquipment
         }
         // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
         EmptySocketPools.Apply(equipped, stats);
+        // Per-item rules read only the sockets on the item that owns the roll.
+        EmptySocketPools.ApplyItemSocketScaling(equipped, Program.Items.Mods, stats);
+        EmptySocketPools.ApplySocketedRedGemRecoup(equipped, Program.Items, stats);
+        EmptySocketPools.ApplySocketedImmortalAmbition(equipped, Program.Items, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
         if (receivedAuras is not null)
             foreach (var (k, v) in receivedAuras)
