@@ -9,15 +9,12 @@ public static partial class MemoryTears
 {
     const string MemoryAltarPath = "Metadata/MiscellaneousObjects/Memories_of_Zana/MemoryAltar";
 
-    // Stats nothing acts on yet: the lines that consume petals, the Originator's own packs (none are placed), the Delirium pack
-    // size and the Ultimatum reward tiers. A line with one of them is not offered, its choice would do less than it says. The
+    // Stats nothing acts on yet: the Originator's own packs (none are placed), the Delirium pack size and the Ultimatum reward
+    // tiers. A line with one of them is not offered, its choice would do less than it says. The
     // counts of the league lines (map_num_extra_blights, map_harvest_league, ...) are read by the area's league roll
     // (ExtraTerrainFeatures.LeagueStruct), not by name.
     static readonly HashSet<uint> MemoryAltarUnreadStats =
     [
-        Stat.MapConsumeXPetalsOnRareMonsterDeathAllNaturalDropsSameClass, Stat.MapConsumeXPetalsOnRareMonsterDeathDropNoItemsWithMods,
-        Stat.MapConsumeXPetalsOnRareMonsterDeathReviveOnce, Stat.MapConsumeXPetalsOnRareMonsterDeathConvertNonUniquesToGold,
-        Stat.MapConsumeXPetalsOnRareMonsterDeathStealMods,
         Stat.MapInfluencePackSizePlusPct, Stat.MapZanaInfluencePackPlus, Stat.MapZanaInfluenceNumberOfInfluencedMagicPacksPlusPct,
         Stat.MapZanaInfluenceNumberOfInfluencedRarePacksPlusPct, Stat.MapAfflictionPackSizePlusPct, Stat.MapUltimatumRewardTiersPlus,
     ];

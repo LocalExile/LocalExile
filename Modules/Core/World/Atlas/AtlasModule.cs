@@ -233,6 +233,9 @@ public sealed class AtlasModule : IModule
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
         GameEvents.Drops.Add(module.Manifest.Id, OriginatorStrandDrops.Equipment);
         GameEvents.Kill.Add(module.Manifest.Id, OriginatorPetals.OnKill);
+        // After the petals of the kill itself.
+        GameEvents.Kill.Add(module.Manifest.Id, MemoryAltarPetals.OnKill);
+        GameEvents.Drops.Add(module.Manifest.Id, MemoryAltarPetals.Drops);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, OriginatorPetals.OnEntered);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, OriginatorPetals.OnLeaving);
         GameEvents.PlayerDeath.Add(module.Manifest.Id, OriginatorPetals.OnDeath);
