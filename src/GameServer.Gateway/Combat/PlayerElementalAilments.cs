@@ -477,6 +477,7 @@ public sealed class PlayerElementalAilments
                 && Source(Stat.CannotFreezeShockIgniteOnCritical) == 0;
             bool forcedNonDamaging = forced && Source(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;
             if (!settings.NeverIgnite && Source(Stat.NeverDamagingAilments) == 0 && Source(Stat.ApplyScorchInsteadOfIgnite) == 0
+                && Source(Stat.DealNoIgniteDamageOverTime) == 0 && !DamageStats.ProhibitedOverTime(DamageType.Fire, Source)
                 && (forced && Source(Stat.CriticalStrikesDoNotAlwaysIgnite) == 0 || RandomRolls.Chance(settings.IgniteChance, 100, random)))
             {
                 double fire = 0;

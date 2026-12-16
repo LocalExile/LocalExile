@@ -621,7 +621,7 @@ public static partial class Game
             if (all || Source(Stat.BaseLightningDamageCanPoison) != 0) poisonBase += rolled[DamageType.Lightning].Min;
         }
         if (bleedChance > 0 && physical > 0 && Source(Stat.CannotCauseBleeding) == 0
-            && !DamageStats.Prohibited(DamageType.Physical, Source, attack)
+            && Source(Stat.DealNoBleedDamageOverTime) == 0 && !DamageStats.ProhibitedOverTime(DamageType.Physical, Source, attack)
             && Player(Stat.CannotGainBleeding) == 0
             && Player(Stat.BaseCannotGainBleeding) == 0
             && Player(Stat.VirtualImmuneToBleeding) == 0 && Player(Stat.ImmuneToBleeding) == 0
@@ -652,7 +652,8 @@ public static partial class Game
                 * Math.Max(0, 1 + bleedFinal / 100.0), seconds, source,
                 victim: victim, durationFactor: LetheShadeAilmentDuration(Player));
         }
-        if (poisonChance > 0 && poisonBase > 0 && !MonsterPoisons.Prohibited(Source)
+        if (poisonChance > 0 && poisonBase > 0 && Source(Stat.DealNoPoisonDamageOverTime) == 0
+            && !DamageStats.ProhibitedOverTime(DamageType.Chaos, Source)
             && (stacks == 0 || Source(Stat.CannotPoisonPoisonedEnemies) == 0)
             && !(Source(Stat.CannotPoisonEnemiesWithXPoisons) is > 0 and var cap && stacks >= cap)
             && Player(Stat.CannotBePoisoned) == 0

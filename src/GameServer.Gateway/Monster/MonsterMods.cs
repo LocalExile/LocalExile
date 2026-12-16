@@ -379,10 +379,7 @@ public sealed class MonsterModEffects
         // Decay and burning ground are not ailments. Check the final type, and keep
         // increased damage additive and the generic and typed DoT multipliers together.
         string name = type.ToString().ToLowerInvariant();
-        if (DamageStats.Prohibited(type, Get) || Get(Stat.DealNoDamage) != 0
-            || Get(Stat.DealNoDamageOverTime) != 0 || Get(Stat.BaseDealNoDamageOverTime) != 0
-            || Get(Stat.Of($"deal_no_{name}_damage")) != 0 || Get(Stat.Of($"deal_no_{name}_damage_over_time")) != 0)
-            return 0;
+        if (DamageStats.ProhibitedOverTime(type, Get)) return 0;
         double totalInc = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.Of(name + "_damage_+%"))
             + Get(Stat.DamageOverTimePlusPct) + extraIncreased
             + (GameServer.Core.World.DamageTypes.IsElemental(type) ? Get(Stat.ElementalDamagePlusPct) : 0)
