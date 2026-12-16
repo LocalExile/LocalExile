@@ -299,7 +299,7 @@ public static partial class Game
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
         if (!player.Connection.LockstepClient || OrdinaryRangedAttack.ProjectileId(weapon) is not { } projectileId) return [];
-        int bowArrows = weapon.Bow ? ChargesOf(player).BowArrows : 0;
+        int bowArrows = weapon.Bow ? PendingBowArrows(player) : 0;
         int Get(uint key) => ActorScale.Saturate((long)character.GetValueOrDefault(key)
             + (key == Stat.NumberOfAdditionalArrows ? bowArrows : 0));
         // A single default attack record cannot express alternating wand counts. Send the actual

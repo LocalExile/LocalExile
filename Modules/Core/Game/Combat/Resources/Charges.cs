@@ -662,10 +662,13 @@ public static partial class Game
         WakeCharges(player);
     }
 
+    static int PendingBowArrows(Player player) =>
+        ChargeSessions.TryGetValue(player, out var charges) ? charges.BowArrows : 0;
+
     /// <summary>The additional arrows waiting for the player's next bow attack (The Gluttonous Tide,
     /// <see cref="ChargeSession.BowArrows"/>). 0 for another attack and for a spell.</summary>
     static int BowArrowsFor(Player player, int effect) =>
-        ChargesOf(player).BowArrows is var arrows and not 0 && WeaponProfileFor(player, activeSet: true).Bow
+        PendingBowArrows(player) is var arrows and not 0 && WeaponProfileFor(player, activeSet: true).Bow
             && SkillsFor(player).IsAttack(effect) ? arrows : 0;
 
     /// <summary>The same arrows, for the bow attack the player releases now: the attack after it has none.</summary>
@@ -795,7 +798,7 @@ public static partial class Game
     // the same moment) takes the full SendCharacterStats.
     public static async Task SendChargeStats(Player player, string why)
     {
-        if (StatsPublishedByFrame(player)) return;
+        if (PublishByFrame(player, PlayerStatChange.Panel)) return;
         await PublishStatValues(player, $"charges {why}");
     }
 

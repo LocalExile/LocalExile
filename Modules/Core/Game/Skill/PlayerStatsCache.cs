@@ -125,6 +125,7 @@ public static partial class Game
         public long DerivedStatsEventRevision = -1;
         public long SourceHooksRevision = -1;
         public long SkillHooksRevision = -1;
+        public int BowArrows;
     }
 
     // The pools from what they are built of now (a new Pools marks the steps that read them). Smaller pools hold no more
@@ -425,6 +426,9 @@ public static partial class Game
         long skillHooksRev = GameHooks.SkillHooksRevision;
         bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
         frame.SkillHooksRevision = skillHooksRev;
+        int bowArrows = PendingBowArrows(player);
+        bool bowArrowsChanged = frame.BowArrows != bowArrows;
+        frame.BowArrows = bowArrows;
         // A moving or newly spawned enemy can cross the radius while the player stands still.
         if (player.StatSourcesCache?.Key.Flags is ReadFlags watched)
         {
@@ -458,7 +462,7 @@ public static partial class Game
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
-        if (built || skillHooksChanged || quantitiesChanged || fxChanged)
+        if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
             if (built) player.Frames.Area?.Life.Changed(player);
@@ -485,7 +489,7 @@ public static partial class Game
         bool renewedAura;
         lock (frame)
         {
-            if (built || skillHooksChanged || quantitiesChanged || fxChanged) frame.PublishValues = true;
+            if (built || skillHooksChanged || quantitiesChanged || fxChanged || bowArrowsChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
             renewedAura = frame.RenewedAura && frame.Publish is null;
             why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
