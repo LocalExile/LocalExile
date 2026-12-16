@@ -3256,7 +3256,8 @@ public sealed partial class MercenaryModule
         }
         else
         {
-            if (!player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+            if (!player.Closed && !player.LeavingArea && player.PlayerLife > 0
+                && (spec.Radius <= 0 || Dist(here, player.Walk.Position(now)) <= spec.Radius))
                 recipients.Add(player);
             if (spec.Radius > 0 && player.Instance is not null)
             {
