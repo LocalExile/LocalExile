@@ -17,6 +17,7 @@ public static class RecoveryPool
         if (current == 0 && minimum > 0) { carry = 0; return 0; }
         minimum = Math.Min(minimum, maximum);
         double change = carry + amount;
+        if (change > 0) change = SnapWholePoint(change);
         double whole = Math.Truncate(change);
         carry = change - whole;
         double target = current + whole;
