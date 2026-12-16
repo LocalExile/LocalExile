@@ -59,6 +59,10 @@ public static partial class Game
             double hitMore = InfusedChannellingHitFactor(player, now);
             int sourceTakenPct = source is { Hostile: true }
                 ? DamageTakenFromBlindedPct(player, source.ObjectId, stats) : 0;
+            if (spell && source is { Hostile: true }
+                && stats.GetValueOrDefault(Stat.SpellDamageTakenPlusPctFromBlindedEnemies) is int blindedSpell and not 0
+                && Blinded(player, source.ObjectId, now))
+                sourceTakenPct = ActorScale.Saturate((long)sourceTakenPct + blindedSpell);
             foreach (var (part, range) in mitigated.Components)
             {
                 if (immune.Contains(part)) continue;

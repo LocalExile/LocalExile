@@ -306,25 +306,27 @@ public static partial class Game
             foreach (var (name, value) in stolen.Stats())
                 AddStat(name, value);
         int addedStrength = SharedMinionStrength(playerStats);
-        if (addedStrength > 0)
+        var attributes = AttributeModifiers.From(key => values.GetValueOrDefault(key));
+        int baseStrength = Math.Max(0, values.GetValueOrDefault(Stat.Strength));
+        var (finalStrength, finalDexterity, finalIntelligence) = attributes.Apply(
+            baseStrength + addedStrength,
+            Math.Max(0, values.GetValueOrDefault(Stat.Dexterity)),
+            Math.Max(0, values.GetValueOrDefault(Stat.Intelligence)));
+        if (finalStrength != values.GetValueOrDefault(Stat.Strength)) values[Stat.Strength] = finalStrength;
+        if (finalDexterity != values.GetValueOrDefault(Stat.Dexterity)) values[Stat.Dexterity] = finalDexterity;
+        if (finalIntelligence != values.GetValueOrDefault(Stat.Intelligence)) values[Stat.Intelligence] = finalIntelligence;
+        if (finalStrength > baseStrength && values.GetValueOrDefault(Stat.GainNoInherentBonusFromStrength) == 0)
         {
-            int before = Math.Max(0, values.GetValueOrDefault(Stat.Strength));
-            AddStat(Stat.Strength, addedStrength);
-            int after = Math.Max(0, values.GetValueOrDefault(Stat.Strength));
-            if (values.GetValueOrDefault(Stat.GainNoInherentBonusFromStrength) == 0)
-            {
-                if (values.GetValueOrDefault(Stat.GainNoMaximumLifeFromStrength) == 0)
-                    AddStat(Stat.BaseMaximumLife, after / 2 - before / 2);
-                bool ironFortress = values.GetValueOrDefault(Stat.StrengthDamageBonusGrantsMeleePhysicalDamagePlus3PctPer10StrengthInstead) != 0;
-                AddStat(Stat.MeleePhysicalDamagePlusPct, ironFortress ? after / 10 * 3 - before / 10 * 3 : after / 5 - before / 5);
-            }
+            if (values.GetValueOrDefault(Stat.GainNoMaximumLifeFromStrength) == 0)
+                AddStat(Stat.BaseMaximumLife, finalStrength / 2 - baseStrength / 2);
+            bool ironFortress = values.GetValueOrDefault(Stat.StrengthDamageBonusGrantsMeleePhysicalDamagePlus3PctPer10StrengthInstead) != 0;
+            AddStat(Stat.MeleePhysicalDamagePlusPct, ironFortress
+                ? finalStrength / 10 * 3 - baseStrength / 10 * 3
+                : finalStrength / 5 - baseStrength / 5);
         }
         if (golem.Weapon is not null && golem.Equipment.GetValueOrDefault((byte)2) is { } mainHand
             && PlainItemSum(mainHand, ItemsFor(player).Mods).GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) is > 0 and var divisor)
             AddStat(Stat.DamagePlusPct, Math.Max(0, values.GetValueOrDefault(Stat.Strength)) / divisor);
-        if (values.GetValueOrDefault(Stat.AdditiveLifeModifiersApplyToAttackDamageAt30PctValue) != 0)
-            AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate(((long)values.GetValueOrDefault(Stat.MaximumLifePlusPct)
-                + values.GetValueOrDefault(Stat.MaximumLifeManaAndEnergyShieldPlusPct)) * 30 / 100));
         AddNecromanticShieldStats(player, playerStats, values);
         var guardianDefences = SharedGuardianDefences(player, golem, playerStats);
         AddStat(Stat.BasePhysicalDamageReductionRating, guardianDefences.Armour);
@@ -420,6 +422,9 @@ public static partial class Game
                 AddStat(Stat.AdditionalMaximumAllResistancesPct,
                     GolemStat(golem.Gear, Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges));
         }
+        if (values.GetValueOrDefault(Stat.AdditiveLifeModifiersApplyToAttackDamageAt30PctValue) != 0)
+            AddStat(Stat.AttackDamagePlusPct, ActorScale.Saturate(((long)values.GetValueOrDefault(Stat.MaximumLifePlusPct)
+                + values.GetValueOrDefault(Stat.MaximumLifeManaAndEnergyShieldPlusPct)) * 30 / 100));
         // Unnatural Strength: "Your Minions have Unholy Might". The buff row (BuffDefinitions unholy_might)
         // grants full physical-to-chaos conversion and a 25% chance to Wither on hit for 2 seconds; the minion's
         // own mods gain both here, so GolemAbilities converts the damage and the minion hit path rolls the wither

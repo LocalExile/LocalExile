@@ -71,7 +71,15 @@ public static partial class Game
         double maximumInstance = monster.MaxLife * LeechLimits.BaseInstancePercent / 100d;
         if (instant)
         {
-            RecoverMinionLifeLocked(player, minion, (long)Math.Min(amount, maximumInstance));
+            var effects = monster.Effects;
+            long recovered = (long)Math.Min(amount, maximumInstance);
+            if (recovered <= 0 || monster.Dead || monster.Life == 0 || !GolemCurrent(player, minion)
+                || effects[Stat.CannotRecoverLife] != 0 || effects[Stat.CannotLeech] != 0
+                || effects[Stat.BaseCannotLeech] != 0 || effects[Stat.CannotLeechLife] != 0
+                || effects[Stat.BaseCannotLeechLife] != 0) return;
+            monster.Life = (uint)Math.Min(monster.MaxLife, monster.Life + recovered);
+            if (monster.Life == monster.MaxLife) ClearMinionLifeLeechOnFullLocked(player, minion, now);
+            player.Minions.OutputQueue.Add(new([], null, minion.Id, monster, PlayerMinions.OutputKind.Life));
             return;
         }
         var leech = MinionLifeLeeches.GetOrCreateValue(minion);

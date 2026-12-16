@@ -25,7 +25,7 @@ public static partial class Game
             {
                 RecoverMinionLifeLocked(player, fighter, monster.Curses[Stat.LifeGrantedWhenKilled]);
                 if (!damageOverTime && !secondary && fighter.Definition.Kind == "Clone"
-                    && (monster.Ignites.Burning || monster.Ignites.DiedBurning))
+                    && (monster.Ignites.DiedBurning || monster.Ignites.IgnitedAt(now)))
                     RecoverMinionLifeLocked(player, fighter, fighter.Monster.Effects[Stat.LifeGainedOnKillingIgnitedEnemies]);
                 minionGearIiq = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundQuantityPlusPct]);
                 minionGearIir = Math.Max(0, fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
@@ -84,7 +84,7 @@ public static partial class Game
         var effects = fighter.Monster.Effects;
         if ((effects[Stat.MinimumAddedLightningDamagePerShockedEnemyKilledRecently] != 0
                 || effects[Stat.MaximumAddedLightningDamagePerShockedEnemyKilledRecently] != 0)
-            && victim.Ailments.ShockedAtDeath(now))
+            && (victim.ShockedAtDeath == true || victim.Ailments.ShockedAtDeath(now)))
             (fighter.RecentShockedKills ??= []).Enqueue(now);
         if (effects[Stat.EnemyShockOnKill] != 0 && !victim.Ailments.Shattered && !victim.CorpseConsumed)
         {

@@ -171,6 +171,8 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, GolemBlockHistory> GolemBlocks = new();
     static readonly RuleTable<GolemState.Golem, RecentEvents> GolemFireHits = new();
     const string FireHitDamage = "fire_hit_damage_taken";
+    static readonly string[] RandomWhenHitHexes = [.. CurseCatalog.All
+        .Where(pair => !pair.Value.Mark && pair.Value.Family is null).Select(pair => pair.Key)];
 
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
         effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
@@ -296,7 +298,7 @@ public static partial class Game
             if (!reflectedPhysical && effects[Stat.ScorchEnemiesInCloseRangeOnBlock] != 0)
             {
                 var position = m.Walk.Position(now);
-                foreach (var enemy in player.Area.Monsters.Values)
+                foreach (var (_, enemy) in player.Area.MonstersNear(position, TargetAccuracy.CloseRangeCells))
                     if (enemy is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
                         && TargetAccuracy.InCloseRange(Dist(position, enemy.Walk.Position(now))))
                         AlternateAilmentWithoutHit(enemy.RuleAilments, AlternateKind.Scorch, now,
@@ -375,9 +377,7 @@ public static partial class Game
             }
         }
         bool elementalImmune = GolemElementalImmune(g);
-        bool chaosNoBypass = Player(Stat.MinionChaosDamageDoesNotBypassEnergyShield) != 0
-            || effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
-            || effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] != 0 && !MonsterOnLowLife(m);
+        bool chaosNoBypass = !GolemChaosBypassesEnergyShield(g);
         if (reflectedPhysical && (effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
             || effects[Stat.VirtualCannotTakeReflectedPhysicalDamage] != 0))
             return false;
@@ -403,13 +403,13 @@ public static partial class Game
         double fireFactor = fireIncrease == 0 ? elementalTaken : effects.DamageTaken(spellHit, increasedTaken + elementalIncrease + fireIncrease);
         int prevented = 0;
         bool suppressed = false;
-        if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed && (!blocked || partialBlock))
+        if (spellHit && !acrobatics && !attack.CannotBeBlockedDodgedOrSuppressed)
         {
             suppressed = suppressionChance > 0 && RandomRolls.Chance((int)Math.Min(suppressionChance, 100), 100, random);
             if (suppressed)
                 prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
         }
-        if (suppressed && !reflectedPhysical && source.Hostile && !source.Dead && source.Life > 0
+        if (suppressed && actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source)
             && effects[Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell] is > 0 and var debilitateMs)
             ApplyDebilitateLocked(player, attacker, source, now, debilitateMs / 1000d);
         var rejuvenation = RejuvenationTotemAt(player, m.Walk.Position(now));
@@ -457,7 +457,8 @@ public static partial class Game
                     + (effects.PhysicalReduction - CrushReduction(m, now)
                         + (m.Walk.Moving(now) ? 0 : effects[Stat.PhysicalDamageReductionRatingPctWhileNotMoving])) / 100.0);
                 value = (int)Math.Round(value * (1 - reduction));
-                if (source.Variety?.Category == 4)
+                if (actorSource && !reflectedPhysical && source.Variety is { } beast
+                    && MonsterModRolls.HasVarietyTag(beast.Row, "beast"))
                     value = (int)Math.Clamp((long)value + effects[Stat.PhysicalDamageTakenPlusVsBeasts], 0, int.MaxValue);
                 if (!attack.Spell && !attack.Secondary)
                     value = WardBreakEffects.RangedPhysical(
@@ -716,18 +717,14 @@ public static partial class Game
         }
         int curseChance = Own(Stat.RandomCurseWhenHitPctIgnoringCurseLimit);
         var random = AreaRng(player);
-        if (golem.Monster.Life > 0 && RandomRolls.Chance(curseChance, 100, random))
+        if (golem.Monster.Life > 0 && source is { Hostile: true, Dead: false, Life: > 0, EntranceGrace: false, Invulnerable: false }
+            && RandomRolls.Chance(curseChance, 100, random) && RandomWhenHitHexes.Length > 0)
         {
-            var hexes = CurseCatalog.All.Where(pair => !pair.Value.Mark && pair.Value.Family is null)
-                .Select(pair => pair.Key).ToArray();
-            if (hexes.Length > 0)
-            {
-                string hex = hexes[random.Next(hexes.Length)];
-                var curse = ItemCurseStats(SkillsFor(player), hex, 1);
-                if (curse.Count != 0)
-                    ApplyCurseDataLocked(player, source, 0, hex, curse, now, false, golem.Monster.Effects.Stats,
-                        casterId: golem.Id, ignoresLimit: true);
-            }
+            string hex = RandomWhenHitHexes[random.Next(RandomWhenHitHexes.Length)];
+            var curse = ItemCurseStats(SkillsFor(player), hex, 1);
+            if (curse.Count != 0)
+                ApplyCurseDataLocked(player, source, 0, hex, curse, now, false, golem.Monster.Effects.Stats,
+                    casterId: golem.Id, ignoresLimit: true);
         }
         if (RandomRolls.Chance(Own(Stat.ChanceToFreezeEnemiesFor1SecondWhenHitPct), 100, random))
             InflictedLocked(player, source, source.Ailments.Freeze(1, now, Own, name => source.Effects[name],

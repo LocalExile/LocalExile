@@ -74,7 +74,7 @@ public static partial class Game
 
         double energyShieldIncreased = (long)effects[Stat.MaximumEnergyShieldPlusPct] + jointPools;
         double defencesIncreased = effects[Stat.GlobalDefencesPlusPct];
-        double joint = Math.Max(0, 1 + ((double)lifeIncreased + energyShieldIncreased + defencesIncreased) / 100);
+        double joint = Math.Max(0, 1 + ((double)lifeIncreased + energyShieldIncreased - jointPools + defencesIncreased) / 100);
         double energyShieldMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionEnergyShieldPlusPctFinal) / 100.0)
             * Math.Max(0, 1 + effects[Stat.EnergyShieldPlusPctFinalForMinion] / 100.0);
         double gained = rawBaseLife * Math.Max(0, effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield]

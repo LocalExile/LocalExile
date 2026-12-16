@@ -170,7 +170,7 @@ public static partial class Game
             resistances = ItemModStats.ModifierStatValue(helmet, mods, Stat.LocalDisplayNearbyEnemiesAllResistancesPct);
             if (damage.Count > 0)
                 auras.Add(new(AuraCatalog.TyrantCrownAlly, 0, UniqueHelmetAuraRadius,
-                    [.. damage.Select(stat => (stat.Key, stat.Value))]) { SharesWithAllies = true });
+                    [.. damage.Select(stat => (stat.Key, stat.Value))]) { SharesWithAllies = true, RadiusIncludesSourceArea = true });
         }
         if (leer > 0) auras.Add(NativeMinionAura("LeerCast", 221, GuardianItemAuraRadii.LeerCast, [(Stat.DamagePlusPct, leer)]));
         if (dyingBreath > 0)

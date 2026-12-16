@@ -53,6 +53,15 @@ public static partial class Game
         player.Area.Buffs.Clear(guardian.Id, DeathsOathDebuffRow, guardian.Id);
     }
 
+    static bool GolemChaosBypassesEnergyShield(GolemState.Golem golem)
+    {
+        var m = golem.Monster;
+        var effects = m.Effects;
+        return GolemStat(golem.Player, Stat.MinionChaosDamageDoesNotBypassEnergyShield) == 0
+            && effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+            && !(effects[Stat.ChaosDamageDoesNotBypassEnergyShieldWhileNotLowLife] != 0 && !MonsterOnLowLife(m));
+    }
+
     static double GolemMeatShieldDamageFactor(GolemState.Golem golem) =>
         Math.Max(0, 1 + GolemStat(golem.Own, Stat.SupportMinionDefensiveStanceMinionDamageTakenPlusPctFinal) / 100d);
 
@@ -119,7 +128,7 @@ public static partial class Game
             bool heals = DamageTypes.IsElemental(type) && body.Effects[Stat.BaseElementalDamageHeals] != 0;
             if (heals && !RecoverMinionElementalDamageAsLife(body, amount)) continue;
             int life = heals ? 0 : minion.ShieldPool.Damage(amount,
-                bypass: type == DamageType.Chaos && body.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0, now);
+                bypass: type == DamageType.Chaos && GolemChaosBypassesEnergyShield(minion), now);
             PublishEnergyShieldLocked(player, minion);
             if (heals || life > 0)
             {
@@ -237,7 +246,7 @@ public static partial class Game
         if (bleed > 0) lifeDamage += golem.ShieldPool.Damage(bleed, bypass: false, lastDamageAt!.Value);
         if (oath > 0 || poison > 0 || whispers > 0 || spiritSelfDamage > 0)
             lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)oath + poison + whispers + spiritSelfDamage),
-                m.Mods.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0, lastDamageAt!.Value);
+                GolemChaosBypassesEnergyShield(golem), lastDamageAt!.Value);
 
         // Affliction crosses its living explosion threshold even if one tick could drain all remaining Life.
         if (affliction > 0 && lifeDamage < m.Life)

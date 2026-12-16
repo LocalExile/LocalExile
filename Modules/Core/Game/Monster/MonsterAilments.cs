@@ -752,7 +752,7 @@ public static partial class Game
         int totalPct = basePct + onslaught + maimPct - hinderPct - tarSlow + lowLife + shockMove + extraMovementPct;
         bool debilitated = now < m.DebilitatedUntil;
         if (debilitated) totalPct = ActorScale.Saturate((100L + totalPct) * (100 + DebilitateMovementPct) / 100 - 100);
-        if ((maimPct != 0 || hinderPct != 0 || tarSlow != 0 || lowLife != 0 || shockMove != 0 || debilitated)
+        if ((maimPct != 0 || hinderPct != 0 || tarSlow != 0 || lowLife != 0 || shockMove != 0 || extraMovementPct != 0 || debilitated)
             && m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0)
             totalPct = Math.Max(0, totalPct);
         double Movement(double pct) => m.Variety is { } variety
@@ -1420,7 +1420,7 @@ public static partial class Game
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
             if (m.Poisons.Stacks(now) > poisonStacksBefore || m.Poisons.Until > poisonUntilBefore)
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
-            if (sourceTotem is { Ballista: true } && PlayerStat(player, Stat.PoisonReflectedToSelf) != 0)
+            if (sourceTotem is { Ballista: true } && Player(Stat.PoisonReflectedToSelf) != 0)
                 ReflectBallistaPoisonLocked(player, sourceTotem, now, poisonDps, poisonSeconds, m.Poisons.Stacks(now) - poisonStacksBefore);
             int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
                 : (ownHit ?? playerHit) && sourceEffect >= 0

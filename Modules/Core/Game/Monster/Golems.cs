@@ -244,6 +244,37 @@ public static partial class Game
         }
         replacement.BlockedAt = oldGolem.BlockedAt;
         replacement.LastNonCriticalHitAt = oldGolem.LastNonCriticalHitAt;
+        replacement.LastShockedEnemyAt = oldGolem.LastShockedEnemyAt;
+        replacement.ItemShockedGroundReadyAt = oldGolem.ItemShockedGroundReadyAt;
+        replacement.RecentShockedKills = oldGolem.RecentShockedKills;
+        if (GolemBlocks.TryGetValue(oldGolem, out var blocks))
+        {
+            GolemBlocks.Remove(oldGolem);
+            GolemBlocks.Add(replacement, blocks);
+        }
+        if (GolemFireHits.TryGetValue(oldGolem, out var fireHits))
+        {
+            GolemFireHits.Remove(oldGolem);
+            GolemFireHits.Add(replacement, fireHits);
+        }
+        if (GolemBlind.TryGetValue(old, out var blind))
+        {
+            GolemBlind.Remove(old);
+            GolemBlind.Add(target, blind);
+            player.Area.Buffs.Clear(oldGolem.Id, 179, oldGolem.Id);
+            if (blind.LatestOwnedEnd(now) is double blindUntil)
+                player.Area.Buffs.Set(replacement.Id, new(179, replacement.Id, U68: Buff.Seconds(blindUntil - now)));
+        }
+        if (oldGolem.DeathsOathDps > 0 && oldGolem.DeathsOathUntil > now)
+        {
+            replacement.DeathsOathFrom = oldGolem.DeathsOathFrom;
+            replacement.DeathsOathUntil = oldGolem.DeathsOathUntil;
+            replacement.DeathsOathDps = oldGolem.DeathsOathDps;
+            replacement.DeathsOathCarry = oldGolem.DeathsOathCarry;
+            ClearGuardianDeathsOathLocked(player, oldGolem);
+            player.Area.Buffs.Set(replacement.Id, new(DeathsOathDebuffRow, replacement.Id,
+                U68: Buff.Seconds(replacement.DeathsOathUntil - now)));
+        }
     }
 
     static void RetireReplacementLocked(Player player, SummonReplacementAdmission admission, double now)
