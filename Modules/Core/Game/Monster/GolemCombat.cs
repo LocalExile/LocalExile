@@ -916,7 +916,16 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.Life == 0) continue;
             if (area ? Dist(m.Walk.Position(now), centre) > a.Radius + LivingCollision.Size(m)
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
-            if (GolemHitLocked(player, g, a, id, m, now) && !area)
+            var hitAt = m.Walk.Position(now);
+            bool landed = GolemHitLocked(player, g, a, id, m, now);
+            if (landed && a.Effect == CannibalMoltenStrike && g.Definition.Kind == "Spectre"
+                && NamedProjectile(SkillsFor(player), CannibalMoltenChunk, lobbed: true) is { } magma)
+            {
+                int count = Math.Max(1, GolemStat(a.Stats, Stat.BaseNumberOfProjectiles))
+                    + GolemStat(a.Stats, Stat.NumberOfAdditionalProjectiles);
+                GolemLaunch(player, g, a with { Projectile = magma with { Count = count } }, hitAt, now, magmaOrigin: hitAt);
+            }
+            if (landed && !area)
                 GolemMeleeSplashLocked(player, g, a, id, m, now);
         }
         if (a.Effect == 5268)
@@ -1609,13 +1618,15 @@ public static partial class Game
             || roll < GolemCriticalChanceCore(ability, mods, additionalIncrease, additionalBaseChance) + additionalChance);
 
     static void GolemLaunch(Player player, GolemState.Golem g,
-        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false)
+        GolemState.Ability a, (int X, int Y) aim, double now, bool nova = false, (int X, int Y)? magmaOrigin = null)
     {
         if (a.Projectile is not { } p) return;
         bool nativeNova = nova;
         nova |= !p.Lobbed && (GolemStat(a.Stats, Stat.ProjectilesNova) != 0
             || GolemStat(g.Own, Stat.ProjectilesNova) != 0);
-        var session = ProjectilesFor(player); var from = ProjectileSession.Vector(g.Monster.Walk.Position(now));
+        var session = ProjectilesFor(player);
+        var caster = ProjectileSession.Vector(g.Monster.Walk.Position(now));
+        var from = magmaOrigin is { } hitAt ? ProjectileSession.Vector(hitAt) : caster;
         var to = nova ? from + new ProjectileVector(1, 0) : ProjectileSession.Vector(aim);
         double distance = Math.Max(1, (to - from).Length);
         var owner = session.ActorKey(g.Id, g.Monster);
@@ -1674,6 +1685,35 @@ public static partial class Game
         bool canReturn = !profile.CannotReturn && (profile.Returns || profile.ReturnChancePercent > 0);
         double returnMore = canReturn ? ProjectileReturn.DamageMore(name => mods[name] + GolemStat(a.Stats, name)) : 1;
         IReadOnlyList<ProjectileVector>? landings = null;
+        double[]? projectileSpeeds = null;
+        double magmaMore = 1;
+        if (magmaOrigin is not null)
+        {
+            int Get(uint name) => GolemStat(a.Stats, name) + mods[name];
+            int radiusPct = SkillArea.RadiusPercent(Get, spell: false);
+            var (min, max) = MoltenStrikeGeometry.DistanceBounds(radiusPct,
+                Get(Stat.ProjectileSpeedPlusPct) + Get(Stat.BaseProjectileSpeedPlusPct), Get(Stat.ChainingRangePlusPct));
+            double radius = SkillArea.Radius(MoltenStrikeGeometry.BaseExplosionRadius, Get, spell: false);
+            double clipSeconds = (SkillsFor(player).Clips(p.Metadata)?.Flight?.Ms ?? 633) / 1000d;
+            double speedScale = Math.Max(.01, 1 + Get(Stat.BaseProjectileSpeedPlusPct) / 100d);
+            int animation = MoltenStrikeGeometry.EffectiveAnimationSpeedPct(Get(Stat.MoltenStrikeProjectileAnimationSpeedPlusPct), p.Count);
+            var targets = new ProjectileVector[profile.Count];
+            projectileSpeeds = new double[profile.Count];
+            for (int i = 0; i < targets.Length; i++)
+                (targets[i], projectileSpeeds[i]) = MoltenStrikeGeometry.SampleBall(from, from - caster, min, max,
+                    clipSeconds / speedScale, animation, AreaRng(player));
+            landings = targets;
+            to = targets[0];
+            distance = (to - from).Length;
+            profile = profile with
+            {
+                Range = max, EndArea = new("molten-strike", radius),
+                CannotChain = true, CannotPierce = true, CannotFork = true, CannotSplit = true, CannotReturn = true,
+            };
+            canReturn = false;
+            magmaMore = Math.Max(0, 1 + Get(Stat.ActiveSkillProjectileDamagePlusPctFinal) / 100d);
+            System.Diagnostics.Debug.Assert(landings.Count == projectileSpeeds.Length && distance > 0);
+        }
         if (p.Lobbed && (SpectreShoulderMortar(a.Effect) || a.Effect == SpectreSpiderMortar) && GolemStat(a.Stats, Stat.ProjectileSpreadRadius) is > 0 and var scatter)
         {
             var random = AreaRng(player);
@@ -1697,10 +1737,10 @@ public static partial class Game
         {
             if (!CurrentGameWork || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { Hostile: true } victim) return ProjectileHitResult.Miss;
             double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
-            double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
+            double more = magmaMore * contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
             if (!a.Attack.Spell && mods[Stat.PlayerFarShot] != 0)
                 more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
-            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
+            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, magmaOrigin is not null || !contact.IsArea,
                 fireOnlySplash: false, out bool blocked,
                 projectileDistance: contact.IsArea ? null : contact.Projectile.Distance,
                 projectileAddedFire: ProjectileSession.FlameWallAddedFire(contact.Projectile),
@@ -1757,6 +1797,7 @@ public static partial class Game
                     ? target => player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } burning
                         && BurningTarget(player, burning, AreaTime(player))
                     : null,
+                ProjectileSpeeds = projectileSpeeds,
                 TargetSplit = (target, at) => player.Area.Monsters.GetValueOrDefault(target.Id) is { Hostile: true } victim
                     ? ProjectileCurseStat(victim, Stat.ProjectilesHittingSelfSplitIntoX,
                         at / (double)ProjectileRuntime.QuantaPerSecond) : 0

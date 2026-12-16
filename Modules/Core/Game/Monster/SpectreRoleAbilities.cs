@@ -8,6 +8,7 @@ public static partial class Game
     const string FrozenCannibal = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Hailrake/";
     const string FieryCannibal = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Firefury/";
     const int CannibalGlacialHammer = 1016, CannibalGlacialCascade = 3342, CannibalIceCrash = 4823, CannibalIceNova = 7601;
+    const string CannibalMoltenChunk = "Metadata/Projectiles/MoltenStrikeChunk";
     const int CannibalMoltenStrike = 3756, CannibalCremation = 8817;
     const string SerpentWarrior = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Basalisk";
     const int SerpentSword = 417, SerpentShroud = 6863, ConjurorCausticGround = 5778;
