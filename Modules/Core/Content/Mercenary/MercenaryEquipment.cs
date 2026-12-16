@@ -623,11 +623,15 @@ public static class MercenaryEquipment
         bool hasShield = false, hasQuiver = false, hasActionSpeedFloorAura = false;
         var skillCatalog = SkillsFor(player);
 
+        var hands = ConditionalHands(equipment, mods: Program.Items.Mods);
         WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
         {
             if (skillCatalog.WeaponBase(bt.Row) is not var (ms, min, max, range)) return null;
-            var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods);
-            var local = ItemModStats.Sum([item], Program.Items.Mods, local: true);
+            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key));
+            var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods, hand, Stats.Has, mercLevel);
+            var local = ItemModStats.Sum([item], Program.Items.Mods, local: true, subject: hand, statExists: Stats.Has);
+            if (hands.Value(item, "in_off_hand") != 1)
+                local.Remove(Stat.LocalChillOnHitMsIfInOffHand);
             int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
                 Program.Items.WeaponCritical(bt),
                 local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
@@ -754,6 +758,19 @@ public static class MercenaryEquipment
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
         var bonuses = LuminaryBonusesOf(player);
         var clientStats = new Dictionary<uint, int>();
+
+        // A divisor belongs to one weapon. Summing both copies first would halve the bonus.
+        void AddFromHand(Item? source, uint key, uint target)
+        {
+            if (source is null || !stats.ContainsKey(key)) return;
+            int divisor = ItemModStats.Sum([source], Program.Items.Mods).GetValueOrDefault(key);
+            if (divisor > 0)
+                stats[target] = ActorScale.Saturate((long)stats.GetValueOrDefault(target) + stats.GetValueOrDefault(Stat.Strength) / divisor);
+        }
+        AddFromHand(hands.Main, Stat.DamagePlus1PctPerXStrengthWhenInMainHand, Stat.DamagePlusPct);
+        AddFromHand(hands.Off, Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand, Stat.PhysicalDamageReductionRatingPlusPct);
+        AddFromHand(hands.Main, Stat.MaximumManaPlus1PctPerXStrengthWhenInMainHandFromFoulbornDoonCuebiyari, Stat.MaximumManaPlusPct);
+        AddFromHand(hands.Off, Stat.EnergyShieldPlus1PctPerXStrengthWhenInOffHandFromFoulbornDoonCuebiyari, Stat.MaximumEnergyShieldPlusPct);
 
         // Level-based item bonuses use the hireling's level, even in a lower-level area.
         void AddPerLevel(uint source, uint target)
