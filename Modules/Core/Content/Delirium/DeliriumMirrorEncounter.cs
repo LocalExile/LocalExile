@@ -97,6 +97,8 @@ public sealed class DeliriumMirrorEncounter
         public float PauseTimer { get; set; }
         public int DepthPercent { get; set; }
         public bool IsDeliriousMap { get; set; }
+        /// <summary>The one kind of Touch this encounter's monsters carry (<see cref="DeliriumTouches"/>).</summary>
+        public int? Touch { get; set; }
         public bool DoubleDistanceScaling { get; set; }
         public int Kills { get; set; }
         public int KillPoints { get; set; }
@@ -985,13 +987,14 @@ public sealed class DeliriumMirrorEncounter
                     if (needSave) SaveLocked(player, state);
                 }
             }
-            if (!playerPaused && !isDelirious && !shouldEnd && nowTime >= state.NextFogDifficultyAt)
+            if (!playerPaused && !shouldEnd && nowTime >= state.NextFogDifficultyAt)
             {
                 using var mutation = ProjectileMutation(player);
                 lock (state)
                 {
                     state.NextFogDifficultyAt = nowTime + FogDifficultyInterval;
-                    UpdateFogDifficulty(player, state, nowTime);
+                    if (!isDelirious) UpdateFogDifficulty(player, state, nowTime);
+                    DeliriumTouches.Update(player, state, nowTime, IsFogBorn);
                 }
             }
         }
@@ -1028,6 +1031,15 @@ public sealed class DeliriumMirrorEncounter
             (px, py, podPath) => SpawnPodPack(player, state, (px, py), podPath));
     }
 
+    bool IsFogBorn(SpawnedMonster monster) => _spawnedByMirror.TryGetValue(monster, out _)
+        || monster.Variety?.Id.StartsWith("Metadata/Monsters/LeagueAffliction/", StringComparison.Ordinal) == true;
+
+    public void OnHitReceived(Player player, SpawnedMonster monster, MonsterAttack attack, bool blocked)
+    {
+        if (!blocked && IsEligibleMap(player) && Existing(player) is { } state && IsActive(state))
+            DeliriumTouches.OnHit(player, state, monster);
+    }
+
     void UpdateFogDifficulty(Player player, MirrorState state, double now)
     {
         state.FogArea = player.Area;
@@ -1048,8 +1060,7 @@ public sealed class DeliriumMirrorEncounter
             : player.Area.MonstersNear((state.MirrorX, state.MirrorY), radius);
         foreach (var (_, monster) in candidates)
         {
-            if (monster is not { Hostile: true, Dead: false, Life: > 0 } || _spawnedByMirror.TryGetValue(monster, out _)
-                || monster.Variety?.Id.StartsWith("Metadata/Monsters/LeagueAffliction/", StringComparison.Ordinal) == true) continue;
+            if (monster is not { Hostile: true, Dead: false, Life: > 0 } || IsFogBorn(monster)) continue;
             var at = monster.Walk.Position(now);
             if (!state.IsCellInFog(at.X, at.Y)) continue;
             int band = state.DepthAt(at.X, at.Y) / 5;
@@ -1434,6 +1445,7 @@ public sealed class DeliriumMirrorEncounter
                 monsterIds = [.. state.Monsters];
                 state.Monsters.Clear();
                 ClearFogDifficulty(state);
+                DeliriumTouches.End(player);
                 SaveLocked(player, state);
                 snap = BuildSnapshotLocked(player, state);
             }
@@ -1452,6 +1464,7 @@ public sealed class DeliriumMirrorEncounter
             await PlayerOf(peer).Send((byte[])hideTimer.Clone(), "0x0163 hide Delirium fog timer (encounter ended)");
             if (snap is not null)
                 await PlayerOf(peer).Send((byte[])snap.Clone(), "0x02c9 ruleset AfflictionEncounterRules mode 0 (ended)");
+            await DeliriumTouches.Release(peer);
             await WorldOf(peer).RefreshStats();
         }
         await DeliriumVolatiles.Clear(player, state);

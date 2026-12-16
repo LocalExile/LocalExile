@@ -366,6 +366,12 @@ Neuroses uses the existing boss kits and places both bosses in the first spawned
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
 
+Touch modifiers (Mods rows 22734 to 22737) sit on a few of the map's own monsters in the fog. In five recorded areas
+15 of 2045 Normal and 15 of 256 Magic monsters had one, always the same kind within an area, and no Rare, Unique or
+fog-spawned monster did. Such a monster shows buff row 390 with visual 1310. Its unblocked hit adds one to the player's
+debuff (BuffDefinitions 1496 to 1499, at most ten, three seconds), which goes when the encounter ends. The debuff
+itself was not recorded: its time comes from the 3.10.0c notes.
+
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
