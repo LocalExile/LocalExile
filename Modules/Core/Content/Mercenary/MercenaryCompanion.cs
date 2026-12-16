@@ -1963,8 +1963,7 @@ public sealed partial class MercenaryModule
         Dictionary<uint, int>? sum = comp.AuraStats is { } auras ? new(auras) : null;
         foreach (var b in comp.ActiveSelfBuffs)
             if (IsShrineBuff(b))
-                if (b.Effect == CompanionOnslaughtKey && comp.Computed.Mods.Effects[Stat.CurrentlyHasOnslaught] != 0) continue;
-            foreach (var (k, v) in b.Stats)
+                foreach (var (k, v) in b.Stats)
                     (sum ??= [])[k] = ActorScale.Saturate((long)sum.GetValueOrDefault(k) + v);
         return sum;
     }
