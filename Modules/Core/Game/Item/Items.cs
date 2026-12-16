@@ -2086,6 +2086,9 @@ public static partial class Game
     public static async Task UseItem(Player player,
         InstanceItems.UseItemRequest use, string hex, bool sendResult = false)
     {
+        // The client repeats 0x57 while right mouse is held. Only the first request of a hold opens a card; the drain
+        // loop opens the rest. Ignore the repeats, including their 0x0174 reply, until the hold ends.
+        if (IsDeckHoldRepeat(player, use)) return;
         bool ok = await UseItemCore(player, use, hex);
         if (sendResult && !player.Closed && !player.LeavingArea)
             await Send(player, InstanceItems.ItemUseResult(use.InventoryId, use.ItemId, ok ? (byte)1 : (byte)0),
@@ -2384,6 +2387,14 @@ public static partial class Game
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, DeckDrainState> DeckDrains = new();
 
     static bool DeckIsHoldFlag(byte flag) => flag is DeckOpenToInventory or DeckOpenToGround or DeckOpenToGroundWithCtrl;
+
+    static bool IsDeckHoldRepeat(Player player, InstanceItems.UseItemRequest use)
+    {
+        if (!DeckIsHoldFlag(use.Flag) || !DeckDrains.TryGetValue(player, out var state)) return false;
+        lock (state)
+            return (state.Pending || state.Draining)
+                && state.InventoryId == use.InventoryId && state.ItemId == use.ItemId && state.Flag == use.Flag;
+    }
 
     static DeckDrainState? NoteDeckHold(Player player, uint inventoryId, uint itemId, byte flag)
     {
