@@ -377,13 +377,29 @@ public static partial class Game
                 + 4 * endurance;
             values[Stat.AdditionalElementalDamageReductionPct] = values.GetValueOrDefault(Stat.AdditionalElementalDamageReductionPct)
                 + 4 * endurance;
-            if (golem.Own.Count > 0)
+        }
+        // Animated weapons and clones use their own charge counts, including inherited gloves.
+        // Guardians have separate charge handling below. A missing charge state still means zero.
+        bool chargeGear = golem.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon" or "Clone"
+            || golem.SkeletonWeapon is not null;
+        if (golem.Own.Count > 0 || chargeGear && golem.Gear.Count > 0)
+        {
+            using var leagueScope = new GameEvents.ItemLeagueScope(player);
+            if (ChargeEffects.HasAny(golem.Own, ChargeScaling.RuleStats)
+                || chargeGear && ChargeEffects.HasAny(golem.Gear, ChargeScaling.RuleStats))
             {
-                using var leagueScope = new GameEvents.ItemLeagueScope(player);
-                if (ChargeEffects.HasAny(golem.Own, ChargeScaling.RuleStats))
-                    foreach (var (stat, value) in ChargeEffects.Expand(key => GolemStat(golem.Own, key),
-                        t => charges.Held(t), _ => false, ChargeScaling.Rules, includePhysicalReduction: false))
-                        AddStat(stat, value);
+                int Held(ChargeType type) => golem.CombatCharges?.Held(type) ?? 0;
+                int Maximum(ChargeType type)
+                {
+                    int? inherited = golem.ChargesFollowOwner || Get(Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                        ? ChargeMaxima.Of(type, Get) : null;
+                    return Charges.LimitsOf(type, key => GolemStat(values, key), Held(type), inherited).Maximum;
+                }
+                int Coefficient(uint key) => ActorScale.Saturate((long)GolemStat(golem.Own, key)
+                    + (chargeGear ? GolemStat(golem.Gear, key) : 0));
+                foreach (var (stat, value) in ChargeEffects.Expand(Coefficient, Held, static _ => false,
+                    ChargeScaling.Rules, Maximum, includePhysicalReduction: false))
+                    AddStat(stat, value);
             }
         }
         if (golem.Definition.Kind == "AnimatedGuardian")
