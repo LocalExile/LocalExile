@@ -182,7 +182,7 @@ Every state also exists with `a2q1/a2q2/a2q3-QuestRewardTaken` (3 more Orders ea
 | Orrery | `…/MaligaroOrrery_Main` (extends `QuestObjects/MapRoom/Orrery`: StateMachine, MinimapIcon) | same tile, record `temple_maporrery4_orrery` | not created | display only (StateMachine state) |
 | Sanctum portals | `Metadata/QuestObjects/Act7/MaligaroPortalTransition` (AreaTransition + Transitionable, icon 28) | not in any room/tile: spawned by the device | none | spawn after step 5 (destination `2_7_5_map`); not in `object-types.json` |
 | Maligaro | MV 5692 (boss bar) | `Area5Map/Rooms/boss.arm` `mapboss1` | NOT placed (no `mapboss`) | place at `mapboss1` |
-| Black Death / Fidelitas | MV 5698 / MV 5700 | same room `mapboss2` / `mapboss3` | NOT placed | place (Black Death drops the venom) |
+| Black Death / Fidelitas | MV 5698 / MV 5700 | same room `mapboss2` / `mapboss3` | NOT placed | place (BlackVenom drops from Maligaro's final death) |
 | Arena door | `MiscellaneousObjects/AnimateReversible` (maligarodoor.ao) | `boss.arm` (184, 138) | — | not needed for the driver |
 | Sin | `Metadata/NPC/Act7/SinMaligaro` (extends SinBossNoPantheon) | spawned at the kill | not created | spawn (or use SinTown 1108) |
 
@@ -245,7 +245,7 @@ Sanctum (a7q2).
 | 1 | Silk appears | `2_7_5_1` | `SilkSins` gated by `block_quest_flag = a7q3-SpawnSilk`, `unblock_quest_flag = a7q1-UsedKey` | — | client-side visibility (assumed: shown from the map pickup until the key is used) |
 | 2 | Get the quest | `2_7_5_1` | SilkSins NPCTalk 1046 "Black Venom" | `a7q3-QuestReceived` | |
 | 3 | Kill Black Death + Maligaro | `2_7_5_map` | kill MV 5698, MV 5692 | `a7q2-SeenBoss`, `a7q2-KilledBoss` | |
-| 4 | Take the venom | `2_7_5_map` | pick up `Metadata/Items/QuestItems/Act7/BlackVenom` (BIT 1588) | `a7q3-HaveItem`, extra `a7q3-SpawnSilk` | dropper not in the data (wiki/QS: Black Death) |
+| 4 | Take the venom | `2_7_5_map` | pick up `Metadata/Items/QuestItems/Act7/BlackVenom` (BIT 1588) | `a7q3-HaveItem`, extra `a7q3-SpawnSilk` | dropper not in the data; retail video: Maligaro on his final death (Black Death dies at the first vanish) |
 | 5 | Deliver | `2_7_5_1` | NPCTalk 1047 "Black Venom" | `a7q3-DeliveredItem` | Script `RemoveQuestItem("…/Act7/MaligaroMap")`; `.it` removes venom and map |
 | 6 | Reward | `2_7_5_1` | NPCTalk 1048 "Black Death Reward", offer 48 | `a7q3-QuestRewardSeen`; key pickup → `a7q1-HaveKey` | |
 | 7 | Barrier to L2 drops | `2_7_5_1` | `MaligaroSinsBarrier` transitions | `a7q2-ClearedSinBlock` | setter not in data (see Risks) |
@@ -255,7 +255,7 @@ Sanctum (a7q2).
 | What | Type / MV / item | Where | Server today | Needed |
 |---|---|---|---|---|
 | Silk | `Metadata/NPC/Act7/SilkSins` (NPC, MinimapIcon) | room `act7/area5level1/rooms/orrery.arm` (181, 92) | NOT created (out of town) | create the NPC with its Positioned quest flags |
-| Black Death | MV 5698 | `boss.arm` `mapboss2` | NOT placed | place; drop BlackVenom on death |
+| Black Death | MV 5698 | `boss.arm` `mapboss2` | NOT placed | place (BlackVenom drops from Maligaro's final death) |
 | Obsidian Key | `Metadata/Items/QuestItems/Act7/ObsidianKey` (BIT 1584) | offer 48 (QuestRewards 1065) | quest-item reward not built | reward offer of a quest item |
 | Barrier | `Metadata/QuestObjects/Act7/MaligaroSinsBarrier` (Positioned, BaseEvents, Animated, Transitionable, MinimapIcon `show_flag a7q1-HaveKey`, `hide_flag a7q2-ClearedSinBlock`); not in `object-types.json` | room lines `exit_strairsdown_1a/2a/3a.arm` (137, 68) | not created | create; transition on `a7q2-ClearedSinBlock` |
 | Barrier blockers ×9 | `…/MaligaroSinsBarrierBlocker` (`blocking`, `unblock_quest_flag = a7q2minusClearedSinBlock`, no_serialise) | same rooms | client-side | QuestBarriers until the flag |
