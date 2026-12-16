@@ -880,10 +880,13 @@ public static partial class Game
                 result.AddSkill(DamageType.Cold, DamageType.Fire,
                     Raw(Stat.SkillColdDamagePctToConvertToFire) + Own(Stat.SkillColdDamagePctToConvertToFire));
                 result.AddGain(DamageType.Cold, DamageType.Fire, Raw(Stat.ColdDamagePctToAddAsFire) + mods[Stat.ColdDamagePctToAddAsFire]);
-                if (!spell && golem.Definition.Kind == "AnimatedGuardian")
+                if (!spell && catalog.IsAttack(effect))
                 {
                     result.AddGain(DamageType.Physical, DamageType.Fire, mods[Stat.AttackPhysicalDamagePctToAddAsFire]);
                     result.AddGain(DamageType.Physical, DamageType.Lightning, mods[Stat.AttackPhysicalDamagePctToAddAsLightning]);
+                }
+                if (!spell && golem.Definition.Kind == "AnimatedGuardian")
+                {
                     result.AddPhysicalRandomElementGain(mods[Stat.PhysicalDamagePctToAddAsRandomElement]);
                     if (randomAddedElement is { } element) result = result.WithRandomElement(element);
                 }
