@@ -1127,10 +1127,16 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         var variety = Monsters.Find(SanctumTables.LyciaTrueFormBossId);
         if (variety is not null)
         {
-            // Of what the run does to monsters only the Relics' Damage taken is put on her.
-            int taken = LoadRun(player) is { } run ? SanctumCombat.DamageTakenPct(run, variety.Id) : 0;
+            // Of what the run does to monsters only the Relics' modifiers are put on her.
+            var relics = new Dictionary<uint, int>();
+            if (LoadRun(player) is { } run)
+            {
+                if (SanctumCombat.DamageTakenPct(run, variety.Id) is int taken and not 0) relics[Stat.BaseDamageTakenPlusPct] = taken;
+                foreach (uint stat in new[] { Stat.MapLycia2DamagePlusPctFinal, Stat.MapLycia2DamageTakenPlusPctFinal })
+                    if (SanctumRelics.UniqueRelicStat(run.ActiveUniqueRelic, stat) is int value and not 0) relics[stat] = value;
+            }
             uint id = await SpawnMonster(player, variety, (byte)level, MonsterRarity.Unique, bossSpot.X, bossSpot.Y, alone: true, shape: ActiveOnCreate(variety),
-                extraMods: taken == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = taken })));
+                extraMods: relics.Count == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(relics)));
             if (id != 0)
             {
                 session.ObjectiveMonsters.Add(id);
@@ -1925,6 +1931,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         int floorOffersBefore = run.DeferredEndOfFloor.Count;
         int sanctumOffersBefore = run.DeferredEndOfSanctum.Count;
         run.OnHeraldDefeated();
+        int converted = run.Aureus;
+        uint experience = SanctumCombat.ConvertAureusToExperience(run, player.Pools.Level);
         run.Completed = true;
         run.Active = false;
         SaveRun(player, run);
@@ -1937,6 +1945,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
                 if (run.DeferredEndOfSanctum[i].DeferredRewardRow >= 0)
                     await SanctumWire.SendAddDeferredReward(player, dupRuleRow, run.DeferredEndOfSanctum[i].DeferredRewardRow);
         }
+        if (run.Aureus != converted && SanctumTables.SanctumRulesRow is { } row) await SanctumWire.SendAureus(player, row, run.Aureus);
+        if (experience > 0) await GainExperience(player, experience, $"{converted} Aureus converted ({run.ActiveUniqueRelic})");
         await SanctumWire.SendRunCompleted(player);
 
         int relicCount = RollRelicDropCount(250, run.Relics.IncreasedRelicQuantityPct, rng);

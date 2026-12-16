@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 namespace GameServer.Modules.Sanctum;
 
@@ -542,6 +543,20 @@ public static class SanctumCombat
         var relics = run.Relics;
         return relics.MonsterResolveDamagePct + (SanctumTables.IsGuard(varietyId) ? relics.GuardResolveDamagePct : 0)
             + (SanctumTables.IsBoss(varietyId) ? relics.BossResolveDamagePct : 0);
+    }
+
+    // The wiki's figures (The First Crest); the client's data has no rate.
+    public const int ExperiencePerAureus = 30000, MaxAureusConverted = 10000;
+
+    /// <summary>The First Crest, "Aureus Coins are converted to Experience upon defeating the Herald of the Scourge": takes the
+    /// run's Aureus and gives the experience for it, after the level penalty that a kill in this area has.</summary>
+    public static uint ConvertAureusToExperience(SanctumRun run, int playerLevel)
+    {
+        if (run.Aureus <= 0 || SanctumRelics.UniqueRelicStat(run.ActiveUniqueRelic, Stat.MapLycia2AureusConvertedToExperience) <= 0) return 0;
+        double experience = (double)Math.Min(run.Aureus, MaxAureusConverted) * ExperiencePerAureus
+            * Progression.LevelPenalty(playerLevel, run.AreaLevel) * Progression.ExperienceMultiplier;
+        run.Aureus = 0;
+        return (uint)Math.Clamp(Math.Round(experience), 0, uint.MaxValue);
     }
 
     static bool HasNoResolveDefences(SanctumRun run) =>
