@@ -12,6 +12,7 @@ public static partial class Game
         TakenSavageHit = 32768, TakenSpellDamage = 65536, TakenDamage = 131072,
         Fortified = 524288, LifeLeech = 1048576, ShieldLeech = 2097152, Moving = 4194304,
         PowerGain = 8388608, FrenzyGain = 16777216,
+        LowLife = 33554432, FullLife = 67108864,
         Leech = LifeLeech | ShieldLeech,
         Offence = Hit | Critical, Kill = Killed | KilledCursed,
         Defence = BeenHit | Blocked | BlockedSpell | BlockedAttack | TakenSavageHit | TakenSpellDamage | TakenDamage,
@@ -20,6 +21,15 @@ public static partial class Game
     readonly record struct GearEffect(GearCondition When, uint Source, uint Target, bool Absent = false);
     static readonly GearEffect[] ConditionalGearEffects =
     [
+        new(GearCondition.LowLife, Stat.MinimumEnduranceChargesWhileOnLowLifePlus, Stat.BaseMinimumEnduranceCharges),
+        new(GearCondition.LowLife, Stat.MinimumPowerChargesWhileOnLowLifePlus, Stat.BaseMinimumPowerCharges),
+        new(GearCondition.FullLife, Stat.MeleeDamagePlusPctWhenOnFullLife, Stat.MeleeDamagePlusPct),
+        new(GearCondition.Poisoned, Stat.MovementSpeedPlusPctWhilePoisoned, Stat.BaseMovementVelocityPlusPct),
+        new(GearCondition.Bleeding, Stat.ImmuneToElementalAilmentsWhileBleeding, Stat.ImmuneToElementalAilments),
+        new(GearCondition.Ignited, Stat.PhysicalDamagePctToAddAsRandomElementWhileIgnited, Stat.PhysicalDamagePctToAddAsRandomElement),
+        new(GearCondition.Killed, Stat.SkillAreaOfEffectPlusPctIfEnemyKilledRecently, Stat.BaseSkillAreaOfEffectPlusPct),
+        new(GearCondition.Critical, Stat.GainCrimsonDanceIfHaveDealtCriticalStrikeRecently, Stat.KeystoneCrimsonDance),
+        new(GearCondition.BeenHit, Stat.YouHaveZealotsOathIfYouHaventBeenHitRecently, Stat.KeystoneZealotsOath, Absent: true),
         new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BaseEvasionRating),
         new(GearCondition.Fortified, Stat.ArmourAndEvasionRatingPlusWhileFortified, Stat.BasePhysicalDamageReductionRating),
         new(GearCondition.Fortified, Stat.AttackSpeedWhileFortifiedPlusPct, Stat.AttackSpeedPlusPct),
@@ -195,6 +205,8 @@ public static partial class Game
             if (Needs(GearCondition.ShieldLeech) && MinionShieldLeeching(fighter, now)) state |= GearCondition.ShieldLeech;
             if (m is not null)
             {
+                if (Needs(GearCondition.LowLife) && MonsterOnLowLife(m)) state |= GearCondition.LowLife;
+                if (Needs(GearCondition.FullLife) && MonsterOnFullLife(m)) state |= GearCondition.FullLife;
                 if (Needs(GearCondition.Moving) && m.Walk.Moving(now)) state |= GearCondition.Moving;
                 if (Needs(GearCondition.Bleeding) && m.Bleeds.BurningAt(now)) state |= GearCondition.Bleeding;
                 if (Needs(GearCondition.Poisoned) && m.Poisons.Stacks(now) > 0) state |= GearCondition.Poisoned;
