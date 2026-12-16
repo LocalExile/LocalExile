@@ -153,6 +153,27 @@ public sealed class AreaBuffs(GameArea area)
 
     public void Set(uint entity, Buff buff) { lock (gate) Stage(KeyOf(entity, buff), buff); }
 
+    /// <summary>Stages a buff only if an instance is available for it on this entity.</summary>
+    public bool TrySet(uint entity, Buff buff)
+    {
+        var key = KeyOf(entity, buff);
+        lock (gate)
+        {
+            // Written instances remain reserved until Publish processes their removals.
+            int reserved = writtenByEntity.GetValueOrDefault(entity)?.Count ?? 0;
+            if (!written.ContainsKey(key) && pending.GetValueOrDefault(key) is null)
+            {
+                const int capacity = MonsterElementalAilments.FirstInstance - 1;
+                if (pendingByEntity.TryGetValue(entity, out var keys) && reserved + keys.Count >= capacity)
+                    foreach (var staged in keys)
+                        if (pending[staged] is not null && !written.ContainsKey(staged)) reserved++;
+                if (reserved >= capacity) return false;
+            }
+            Stage(key, buff);
+            return true;
+        }
+    }
+
     static Key KeyOf(uint entity, Buff buff) => new(entity, buff.Row, buff.Source, buff.AuraSource, buff.Tag);
 
     /// <summary>The entity has this buff: unless it has it already, its countdown aside (a system that states its buffs

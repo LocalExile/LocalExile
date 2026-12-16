@@ -3,6 +3,22 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    const int MaxModStatSources = 64;
+    static int presentationFailureLogged;
+
+    static void NotifyMonsterPresentationChanged(SpawnedMonster monster)
+    {
+        foreach (var observer in Delegate.EnumerateInvocationList(monster.PresentationChanged))
+        {
+            try { observer(); }
+            catch (Exception ex)
+            {
+                if (Interlocked.Exchange(ref presentationFailureLogged, 1) == 0)
+                    Console.Error.WriteLine($"[monster] PresentationChanged failed: {ex.GetType().Name}");
+            }
+        }
+    }
+
     sealed class TemporaryStatEntry(GameArea area, uint id)
     {
         internal static readonly ConditionalWeakTable<SpawnedMonster, Dictionary<string, TemporaryStatEntry>> Entries = new();
@@ -268,7 +284,8 @@ public static partial class Game
     /// syncs walk/slow presentation, and optionally publishes a client-visible buff row (such as an enrage aura). When
     /// <paramref name="buffDurationSeconds"/> is specified, both the visual buff and the temporary stat entry expire
     /// together on the monster's <see cref="GameArea"/> frame clock unless refreshed or cleared earlier.
-    /// Off the driven area thread, true means queued. The area checks identity and lifetime before applying.</summary>
+    /// Up to 64 mod sources may be active per monster. A full source or visual pool rejects new entries.
+    /// Off the driven area thread, true means queued. The area checks identity, lifetime and capacity before applying.</summary>
     public static bool SetMonsterTemporaryStats(
         Player player,
         uint monsterId,
@@ -343,6 +360,7 @@ public static partial class Game
             {
                 if (!ReferenceEquals(monster.Binding, binding)) return false;
                 var old = map.GetValueOrDefault(sourceKey);
+                if (old is null && map.Count >= MaxModStatSources) return false;
                 if (visualBuffRow is ushort row and > 0 && global::BuffRows.Of(row) is not null)
                 {
                     ushort tag = 0;
@@ -359,6 +377,7 @@ public static partial class Game
                         }
                     }
                     entry.Visual = global::BuffRows.Spec(row, monsterId, snapshot, buffDurationSeconds, tag);
+                    if (!targetArea.Buffs.TrySet(monsterId, entry.Visual)) return false;
                 }
                 // The entry itself is the generation, even after a key has been removed and reused.
                 targetArea.Timers.Add(entry.Timer, targetArea.Frame);
@@ -366,7 +385,6 @@ public static partial class Game
                 monster.LeftArea += entry.OnLeave;
                 old?.Retire(monster);
                 entry.StatsVersion = monster.SetTemporaryStatsVersioned(sourceKey, snapshot);
-                if (entry.Visual is { } visual) targetArea.Buffs.Set(monsterId, visual);
             }
             if (!rules.IsActive || !ReferenceEquals(CombatLifetime, rules))
             {
@@ -376,7 +394,7 @@ public static partial class Game
             monster.RebuildStats();
             if (!ReferenceEquals(monster.Binding, binding)) return false;
             SyncMonsterStatEffectsChange(targetArea, initialFrames, monsterId, monster, beforeMovementPct, monster.Effects);
-            monster.PresentationChanged?.Invoke();
+            NotifyMonsterPresentationChanged(monster);
             return true;
         }
 
@@ -430,7 +448,7 @@ public static partial class Game
         monster.RebuildStats();
         if (!ReferenceEquals(monster.Binding, binding)) return true;
         SyncMonsterStatEffectsChange(area, frames, id, monster, beforeMovementPct, monster.Effects);
-        monster.PresentationChanged?.Invoke();
+        NotifyMonsterPresentationChanged(monster);
         return true;
     }
 

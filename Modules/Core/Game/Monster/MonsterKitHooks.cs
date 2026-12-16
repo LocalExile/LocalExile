@@ -625,7 +625,7 @@ public static class MonsterKitHooks
             Ground = attack.Ground is { } ground ? ground with { Stats = SnapshotStats(ground.Stats) } : null,
             ComboSteps = parentId is null ? null : Timeline(attack.ComboSteps, static step =>
             {
-                if (step is null || string.IsNullOrWhiteSpace(step.EventName)
+                if (step is null || !Enum.IsDefined(step.Dispatch) || string.IsNullOrWhiteSpace(step.EventName)
                     || step.Ms is < 0 or > 86_400_000 || !ValidFraction(step.Fraction) || !ValidPoint(step.Point))
                     throw new ArgumentException("Invalid monster combo step.");
                 return step with { ChildAttack = SnapshotAttack(step.ChildAttack, null) };
