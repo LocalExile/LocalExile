@@ -1198,9 +1198,10 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats)
     {
         playerStats ??= CharacterPlayerStats(player);
-        double milliseconds = Math.Max(playerStats.GetValueOrDefault(Stat.ExcommunicateOnMeleeAttackHitForXMs),
-            skill?.GetValueOrDefault(Stat.SupportExcommunicateOnMeleeAttackHitForXMs) ?? 0);
-        if (milliseconds > 0) m.ExcommunicatedUntil = Math.Max(m.ExcommunicatedUntil, now + milliseconds / 1000.0);
+        double duration = playerStats.GetValueOrDefault(Stat.ExcommunicateOnMeleeAttackHitForXMs) / 1000d;
+        if (skill?.GetValueOrDefault(Stat.SupportExcommunicateOnMeleeAttackHitForXMs) is > 0 and var milliseconds)
+            duration = Math.Max(duration, SkillDurationModifiers.Seconds(milliseconds, playerStats.GetValueOrDefault, skill.GetValueOrDefault));
+        if (duration > 0) m.ExcommunicatedUntil = Math.Max(m.ExcommunicatedUntil, now + duration);
     }
 
     // Record the killing blow's support before the death path decides whether the corpse can be consumed.
