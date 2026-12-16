@@ -1008,7 +1008,7 @@ public static partial class BreachGenesisTree
                 map[t] = map.TryGetValue(t, out double cur) ? cur * mult : mult;
         }
         Add(Stat.BrequelEquipmentFruitPhysicalModifierChancePlusPct, "physical", "physical_damage");
-        Add(Stat.BrequelEquipmentFruitFireModifierChancePlusPct, "fire", "fire_damage", "elemental");
+        Add(Stat.BrequelEquipmentFruitFireModifierChancePlusPct, "fire");
         Add(Stat.BrequelEquipmentFruitColdModifierChancePlusPct, "cold", "cold_damage", "elemental");
         Add(Stat.BrequelEquipmentFruitLightningModifierChancePlusPct, "lightning", "lightning_damage", "elemental");
         Add(Stat.BrequelEquipmentFruitChaosModifierChancePlusPct, "chaos", "chaos_damage");
