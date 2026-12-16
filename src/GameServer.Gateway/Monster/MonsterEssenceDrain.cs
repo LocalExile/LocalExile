@@ -23,7 +23,7 @@ public sealed class MonsterEssenceDrain
 
     // Each hit's instance counts from Start (when it landed) to Until.
     readonly List<(Cast Cast, double Start, double Until)> instances = [];
-    double last, carry;
+    double last, carry, expiryRate = 1;
     // The strongest instance it had when it died (Clear), with its expiry, for Contagion's spread on death.
     (Cast Cast, double Start, double Until)? diedWith;
 
@@ -42,11 +42,11 @@ public sealed class MonsterEssenceDrain
     }
 
     public Cast? ForHitSpread(double now) => Strongest(now, spreadOnly: true) is { } active
-        ? active.Cast with { Seconds = active.Until - now } : null;
+        ? active.Cast with { Seconds = (active.Until - now) * expiryRate } : null;
 
     public void ApplySpread(double now, Cast cast)
     {
-        double until = now + cast.Seconds;
+        double until = now + cast.Seconds / expiryRate;
         if (!instances.Any(active => active.Start <= now && active.Until >= until
             && active.Cast == (cast with { Seconds = active.Cast.Seconds })))
             Apply(now, cast);
@@ -77,7 +77,20 @@ public sealed class MonsterEssenceDrain
         }
         // A hit timed before the last advance starts counting from that advance (that time is already paid).
         double start = Math.Max(now, last);
-        instances.Add((cast, start, start + cast.Seconds));
+        instances.Add((cast, start, start + cast.Seconds / expiryRate));
+    }
+
+    public void SetExpiryRate(double now, double rate)
+    {
+        rate = Math.Max(.25, rate);
+        if (rate == expiryRate) return;
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var (cast, start, until) = instances[i];
+            double pivot = Math.Max(now, start);
+            if (until > pivot) instances[i] = (cast, start, pivot + (until - pivot) * expiryRate / rate);
+        }
+        expiryRate = rate;
     }
 
     /// <summary>The whole chaos damage dealt from the last advance to <paramref name="now"/> by the strongest instance at
@@ -171,7 +184,7 @@ public sealed class MonsterEssenceDrain
         diedWith = null;
         instances.Clear();
         carry = 0;
-        return taken is { } t && t.Until > now ? t.Cast with { Seconds = t.Until - now } : null;
+        return taken is { } t && t.Until > now ? t.Cast with { Seconds = (t.Until - now) * expiryRate } : null;
     }
 
     (Cast Cast, double Start, double Until)? Strongest(double t, bool spreadOnly = false, Func<Cast, double>? casterFactor = null)

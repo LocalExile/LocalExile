@@ -92,6 +92,7 @@ static partial class Game
     /// <summary>A projectile hit that the monster survived: puts the shot's Essence Drain debuff on it.</summary>
     public static void EssenceDrainOnHitLocked(uint id, SpawnedMonster m, MonsterEssenceDrain.Cast cast, double now)
     {
+        m.EssenceDrain.SetExpiryRate(now, m.RecipientDebuffRate);
         m.EssenceDrain.Apply(now, cast);
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
             $"{cast.Seconds:0.##} s, {cast.PlayerRegenerationPerSecond:0.##}/s base regeneration");

@@ -1290,6 +1290,7 @@ public static partial class Game
                 m.Bane?.SetExpiryRate(now, rate);
                 RetimeFrigidBondDamage(m, now, rate);
                 if (LeechReflectionDots.TryGetValue(m, out var reflection)) reflection.SetExpiryRate(now, rate);
+                m.EssenceDrain.SetExpiryRate(now, rate);
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);
