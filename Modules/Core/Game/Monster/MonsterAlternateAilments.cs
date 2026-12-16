@@ -393,7 +393,9 @@ public static partial class Game
             long bonus = critical ? Source(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
             bonus += a.Kind == AlternateKind.Brittle ? conditional.Cold : a.Kind == AlternateKind.Sap ? conditional.Lightning : 0;
             int Effect(uint key) => ActorScale.Saturate(PanelStats.Of(key, raw) + (key == a.VirtualEffect ? bonus : 0L));
-            int magnitude = AlternateMagnitude(a, damage * asThough, threshold, AlternateEffectModifier(a, Effect, Get));
+            double effect = AlternateEffectModifier(a, Effect, Get)
+                * Math.Max(0, 1 + Source(Stat.ActiveSkillNonDamagingAilmentEffectPlusPctFinal) / 100d);
+            int magnitude = AlternateMagnitude(a, damage * asThough, threshold, effect);
             double duration = Math.Max(0, 1 + PanelStats.Of(a.VirtualDuration, raw) / 100d)
                 * Math.Max(0, 1 + Source(Stat.ActiveSkillAilmentDurationPlusPctFinal) / 100d);
             bool extraScorch = a.Kind == AlternateKind.Scorch && Source(Stat.CanApplyAdditionalScorch) != 0;

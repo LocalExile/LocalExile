@@ -539,7 +539,8 @@ public sealed class PlayerElementalAilments
             double AsThough(MonsterElementalAilments.Kind kind) => MonsterElementalAilments.AsThough(kind, Source);
             long commonEffect = (long)Source(Stat.NonDamagingAilmentEffectPlusPct)
                 + (critical ? Source(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0);
-            double effectFinal = SourceFactor(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal);
+            double effectFinal = SourceFactor(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal)
+                * SourceFactor(Stat.ActiveSkillNonDamagingAilmentEffectPlusPctFinal);
             // Increased effect on the source and effect on the recipient scale independently.
             long chillSourcePct = commonEffect + Source(Stat.ColdAilmentEffectPlusPct)
                 + (long)(settings.SourceStats?.Invoke(Stat.ChillEffectPlusPct) ?? 0)
