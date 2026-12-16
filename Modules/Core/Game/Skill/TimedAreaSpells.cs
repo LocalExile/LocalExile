@@ -159,6 +159,7 @@ public static partial class Game
                     {
                         var task = AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
                             sequence: sequence, sacrifice: sacrifice, triggeredCurrent: Current, scheduledSession: this,
+                            repeat: effect == "OrbOfStormsAltX" ? repeat : 0,
                             contactTargets: targets, radiusOverride: reach, onHit: struck, hitAndAilmentMore: more * beidatMore,
                             extraUnnerveOnHit: extraUnnerveOnHit);
                         if (!task.IsCompleted) throw new InvalidOperationException("Orb of Storms contact must not yield.");
