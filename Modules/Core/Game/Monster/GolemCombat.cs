@@ -1967,6 +1967,7 @@ public static partial class Game
             Stat.MainHandWeaponType when g.Weapon is { Bow: true } => WeaponTypeStats.Bow,
             Stat.MainHandWeaponType when g.Weapon is { WieldingWand: true } => WeaponTypeStats.Of("Wand"),
             Stat.SkillCanFireArrows or Stat.SkillCanFireWandProjectiles => GolemStat(a.Stats, key),
+            Stat.ProjectileSpeedVariationPlusPct => mods[key] + GolemStat(a.Stats, key),
             Stat.ProjectilesFork => mods[key] != 0 || GolemStat(a.Stats, key) != 0 ? 1 : 0,
             _ => mods[key],
         };
