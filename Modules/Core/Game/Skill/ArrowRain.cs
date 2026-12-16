@@ -144,7 +144,7 @@ public static partial class Game
         }
     }
 
-    static IReadOnlyList<ProjectileVector> ArtilleryLandings(ProjectileVector origin, ProjectileVector aim, int count,
+    public static IReadOnlyList<ProjectileVector> ArtilleryLandings(ProjectileVector origin, ProjectileVector aim, int count,
         bool cross, bool focus, double range, IReadOnlyList<ProjectileVector> enemies)
     {
         if (focus)
@@ -518,4 +518,3 @@ public static partial class Game
             * Game.SupportedDotMore(DamageType.Chaos, get);
     }
 }
-
