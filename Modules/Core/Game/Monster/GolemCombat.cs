@@ -1222,7 +1222,7 @@ public static partial class Game
             penetration = penetration with { Fire = penetration.Fire + effects[Stat.FirePenetrationPctIfYouHaveBlockedRecently] };
         penetration = MinionCursedEnemyPenetration(penetration, target, now,
             GolemStat(g.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies));
-        var mitigated = rolled.Select((type, range) =>
+        var mitigated = PlayerDamageTaken.ShiftMonsterHit(target.Effects, rolled).Select((type, range) =>
         {
             if (range.IsZero || target.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(target, random)) return default;
             var resistance = MonsterHitResistance(target, type, penetration, now);
