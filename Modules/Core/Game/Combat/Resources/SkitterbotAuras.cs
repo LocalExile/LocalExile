@@ -44,7 +44,9 @@ public static partial class Game
             state.Covered.Clear();
             state.Curse = hex?.Effect;
         }
-        int radius = SkitterAuraRadius(player, fighter, now);
+        int radius = hex is null
+            ? SkitterAuraRadius(player, fighter, now)
+            : SkillArea.Radius(30, CharacterPlayerStats(player).GetValueOrDefault, spell: false);
         var at = fighter.Monster.Walk.Position(now);
         int AilmentStat(uint stat) => SkitterAilmentStat(fighter, stat);
         bool coldTaken = cold && AilmentStat(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
