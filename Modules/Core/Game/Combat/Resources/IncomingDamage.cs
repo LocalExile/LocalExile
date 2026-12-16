@@ -46,12 +46,13 @@ public static partial class Game
         bool usesArmour = nonPhysicalArmour || ArmourRelevant(DamageType.Physical, shifted[DamageType.Physical]);
         var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats,
             nonPhysicalRelevant: nonPhysicalArmour);
-        int reflectedTaken = reflectedPhysical ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
-            + Get(Stat.PhysicalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
-            + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct))
-            : reflectedElemental ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
-                + Get(Stat.ElementalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
-                + Get(Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct)) : 0;
+        bool reflected = reflectedPhysical || reflectedElemental;
+        long reflectedCommon = reflected ? (long)Get(Stat.ReflectDamageTakenPlusPct)
+            + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct) : 0;
+        long reflectedPhys = reflected ? (long)Get(Stat.PhysicalReflectDamageTakenPlusPct)
+            + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct) : 0;
+        long reflectedElem = reflected ? (long)Get(Stat.ElementalReflectDamageTakenPlusPct)
+            + Get(Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct) : 0;
         double hitMore = InfusedChannellingHitFactor(player, now);
         var taken = shifted.Select((type, range) =>
         {
@@ -61,6 +62,8 @@ public static partial class Game
                 : DamageModel.Mitigate((int)range.Min,
                     type == DamageType.Chaos && Get(Stat.ZeroChaosResistance) != 0 ? 0 : Resistance(player, type),
                     MaxResistance(player, type));
+            int reflectedTaken = ActorScale.Saturate(reflectedCommon + (type == DamageType.Physical
+                ? reflectedPhys : DamageTypes.IsElemental(type) ? reflectedElem : 0));
             int damage = immune.Contains(type) ? 0 : FortificationDamageTaken(player,
                 TakenAfterResistance(player, type, resisted, armour.ArmourFor(type), stats,
                     attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken,
