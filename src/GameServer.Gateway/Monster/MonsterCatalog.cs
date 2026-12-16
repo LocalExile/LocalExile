@@ -163,10 +163,18 @@ public sealed class MonsterCatalog
     /// row (the monster then just does not flinch). A clip without a length (a file from before "lengths") has 0 s, so
     /// the 0.4 s minimum applies.
     /// </summary>
-    public IReadOnlyList<HitAnimation> TakeHit(string id) =>
-        !string.IsNullOrEmpty(id) && Volatile.Read(ref _timingOverrides).TryGetValue(id, out var ov) && ov.TakeHit is { } custom
-            ? custom
-            : _takeHit.GetValueOrDefault(TimingId(id)) ?? [];
+    public IReadOnlyList<HitAnimation> TakeHit(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return [];
+        var state = Volatile.Read(ref _timingState);
+        if (state.Overrides.TryGetValue(id, out var ov) && ov.TakeHit is { } custom)
+            return custom;
+        string timingId = state.Aliases.IsEmpty ? id : state.Aliases.GetValueOrDefault(id, id);
+        if (!string.Equals(timingId, id, StringComparison.OrdinalIgnoreCase)
+            && state.Overrides.TryGetValue(timingId, out var baseOv) && baseOv.TakeHit is { } inherited)
+            return inherited;
+        return _takeHit.GetValueOrDefault(timingId) ?? [];
+    }
 
     /// <summary>Nothing left to build: the constructor reads the life tables and the take-hit animations. Kept for the game
     /// module's startup warm-up.</summary>
@@ -177,10 +185,18 @@ public sealed class MonsterCatalog
     /// remove_collidability event; client.db's monster_takehit death_unblock), null when it has none: the client then
     /// clears the body with the death itself. 150 without the table (most varieties' value).
     /// </summary>
-    public int? CorpseUnblockMs(string id) =>
-        !string.IsNullOrEmpty(id) && Volatile.Read(ref _timingOverrides).TryGetValue(id, out var ov) && ov.CorpseUnblockMs is { } custom
-            ? custom
-            : _corpse is { } known ? known.GetValueOrDefault(TimingId(id)) : 150;
+    public int? CorpseUnblockMs(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return _corpse is not null ? null : 150;
+        var state = Volatile.Read(ref _timingState);
+        if (state.Overrides.TryGetValue(id, out var ov) && ov.CorpseUnblockMs is { } custom)
+            return custom;
+        string timingId = state.Aliases.IsEmpty ? id : state.Aliases.GetValueOrDefault(id, id);
+        if (!string.Equals(timingId, id, StringComparison.OrdinalIgnoreCase)
+            && state.Overrides.TryGetValue(timingId, out var baseOv) && baseOv.CorpseUnblockMs is { } inherited)
+            return inherited;
+        return _corpse is { } known ? known.GetValueOrDefault(timingId) : 150;
+    }
 
     private readonly Dictionary<string, int?>? _corpse;
 
@@ -625,10 +641,14 @@ public sealed class MonsterCatalog
 
     sealed record CustomTiming(IReadOnlyList<HitAnimation>? TakeHit, int? CorpseUnblockMs, HitAnimation? Emerge);
     sealed record TimingAlias(long Key, string Id, string? From, CustomTiming? Custom);
+    sealed record TimingState(
+        ImmutableDictionary<string, string> Aliases,
+        ImmutableDictionary<string, CustomTiming> Overrides);
 
     static ImmutableArray<TimingAlias> _timingAliasList = [];
-    static ImmutableDictionary<string, string> _timingAliases = ImmutableDictionary<string, string>.Empty;
-    static ImmutableDictionary<string, CustomTiming> _timingOverrides = ImmutableDictionary<string, CustomTiming>.Empty;
+    static TimingState _timingState = new(
+        ImmutableDictionary<string, string>.Empty,
+        ImmutableDictionary<string, CustomTiming>.Empty);
     static long _timingAliasNextKey;
     static readonly Lock _timingAliasLock = new();
 
@@ -644,14 +664,28 @@ public sealed class MonsterCatalog
     public static string TimingId(string id)
     {
         if (string.IsNullOrEmpty(id)) return id;
-        var map = Volatile.Read(ref _timingAliases);
+        var map = Volatile.Read(ref _timingState).Aliases;
         return map.IsEmpty ? id : map.GetValueOrDefault(id, id);
     }
 
     /// <summary>Custom Emerge clip registered by the latest shared <see cref="RegisterOverlay"/> for
-    /// <paramref name="id"/>, or null when none is set.</summary>
-    public static HitAnimation? EmergeClipOverride(string id) =>
-        !string.IsNullOrEmpty(id) && Volatile.Read(ref _timingOverrides).TryGetValue(id, out var ov) ? ov.Emerge : null;
+    /// <paramref name="id"/> (falling back to any custom Emerge clip registered on <see cref="TimingId"/>),
+    /// or null when none is set.</summary>
+    public static HitAnimation? EmergeClipOverride(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        var state = Volatile.Read(ref _timingState);
+        HitAnimation? direct = state.Overrides.TryGetValue(id, out var ov) ? ov.Emerge : null;
+        string timingId = state.Aliases.IsEmpty ? id : state.Aliases.GetValueOrDefault(id, id);
+        if (string.Equals(timingId, id, StringComparison.OrdinalIgnoreCase)
+            || !state.Overrides.TryGetValue(timingId, out var baseOv)
+            || baseOv.Emerge is not { } inherited)
+            return direct;
+        if (direct is not { } d) return inherited;
+        return new HitAnimation(
+            d.Index >= 0 ? d.Index : inherited.Index,
+            d.Seconds > 0 ? d.Seconds : inherited.Seconds);
+    }
 
     static Action AddTimingAlias(Variety variety)
     {
@@ -698,8 +732,7 @@ public sealed class MonsterCatalog
             if (e.Custom is null) overrides.Remove(e.Id);
             else overrides[e.Id] = e.Custom;
         }
-        Volatile.Write(ref _timingAliases, map.ToImmutable());
-        Volatile.Write(ref _timingOverrides, overrides.ToImmutable());
+        Volatile.Write(ref _timingState, new(map.ToImmutable(), overrides.ToImmutable()));
     }
 
     /// <summary>Registers a runtime <see cref="Variety"/> overlay on this <see cref="MonsterCatalog"/> instance until
