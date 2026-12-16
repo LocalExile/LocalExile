@@ -125,13 +125,13 @@ public static partial class Game
             || PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
         var effects = beast.Monster.Effects;
         int Get(uint key) => effects[key];
+        ExpireBeastChargesLocked(player, beast, now);
         if (ChargeTriggers.CannotGain(type, Get) || (type == ChargeType.Endurance
             && Get(Stat.CannotGainEnduranceChargesWhileHaveOnslaught) != 0 && Get(Stat.CurrentlyHasOnslaught) != 0))
             return;
         int maximum = BeastChargeMaximum(player, effects, type);
         if (maximum <= 0) return;
         var charges = BeastCharges.GetOrCreateValue(beast);
-        if (charges.Held(type) > 0 && now >= charges.ExpiresAt(type)) charges.Set(type, 0, now, default);
         var limits = Charges.LimitsOf(type, Get, charges.Held(type), maximum);
         bool toMaximum = Get(ChargeGains.ToMaximumStat(type)) is > 0 and var chance && ChargeGains.Rolls(chance, AreaRng(player));
         if (type == ChargeType.Frenzy && Get(Stat.FrenzyChargeDurationPlusPctPerFrenzyCharge) != 0)
@@ -140,10 +140,63 @@ public static partial class Game
             limits = Charges.LimitsOf(type, Get, after, maximum);
         }
         if (limits.DurationMs <= 0) return;
-        var (_, count) = charges.Gain(type, Math.Min(amount, maximum), now, limits, toMaximum);
-        if (count > 0)
+        var (before, count) = charges.Gain(type, Math.Min(amount, maximum), now, limits, toMaximum);
+        bool reached = before < maximum && count == maximum;
+        if (reached && (type == ChargeType.Power && Get(Stat.LoseAllPowerChargesOnReachingMaximumPowerCharges) != 0
+            || type == ChargeType.Endurance && Get(Stat.LoseAllEnduranceChargesWhenReachingMaximum) != 0))
+        {
+            charges.Set(type, 0, now, limits);
+            player.Area.Buffs.Clear(beast.Id, ChargeBuffs.Row(type), beast.Id);
+            BeastChargeLossLocked(player, beast, type, count - limits.Minimum, now);
+        }
+        else if (count > 0)
             player.Area.Buffs.Set(beast.Id, new(ChargeBuffs.Row(type), beast.Id,
                 U68: Buff.Seconds(charges.Remaining(type, now)), Stacks: (ushort)Math.Clamp(count, 0, ushort.MaxValue)));
+        if (!reached || type != ChargeType.Power) return;
+        if (Get(Stat.ShockedFor4SecondsOnReachingMaximumPowerCharges) != 0)
+            beast.Monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 4, now, static _ => 0, Get);
+        if (Get(Stat.GainFrenzyChargeOnReachingMaximumPowerCharges) != 0)
+            GrantBeastChargeLocked(player, beast, ChargeType.Frenzy, 1, now);
+    }
+
+    static void BeastChargeLossLocked(Player player, BeastCompanions.ActiveBeast beast, ChargeType type, int lost, double now)
+    {
+        if (lost <= 0 || type == ChargeType.Frenzy) return;
+        var m = beast.Monster;
+        int Get(uint key) => m.Effects[key];
+        foreach (var trigger in ChargeTriggers.OnLoss(type, lost, Get))
+        {
+            if (trigger.Gain is { } grant)
+                GrantBeastChargeLocked(player, beast, grant.Type, grant.Count, now);
+            if (trigger.Life <= 0 || LifeRecovery.NonLeechBlocked(Get)) continue;
+            uint ceiling = MonsterRecoveryCeiling(m, m.Life, m.MaxLife);
+            if (m.Life >= ceiling) continue;
+            m.Life = (uint)Math.Min(ceiling, (long)m.Life + trigger.Life);
+            if (m.Life == m.MaxLife) MonsterLifeLeeches.Remove(m);
+            player.Minions.OutputQueue.Add(new([], null, beast.Id, m, PlayerMinions.OutputKind.Life));
+        }
+    }
+
+    static void ExpireBeastChargesLocked(Player player, BeastCompanions.ActiveBeast beast, double now)
+    {
+        if (!BeastCharges.TryGetValue(beast, out var charges)) return;
+        int Expire(ChargeType type)
+        {
+            int held = charges.Held(type);
+            if (held <= 0 || now < charges.ExpiresAt(type)) return 0;
+            var effects = beast.Monster.Effects;
+            var limits = Charges.LimitsOf(type, key => effects[key], held, BeastChargeMaximum(player, effects, type));
+            charges.Set(type, 0, now, limits);
+            player.Area.Buffs.Clear(beast.Id, ChargeBuffs.Row(type), beast.Id);
+            return Math.Max(0, Math.Min(held, limits.Maximum) - limits.Minimum);
+        }
+        // Drain all due clocks before a loss grants a new charge, even when two types expire together.
+        int endurance = Expire(ChargeType.Endurance);
+        Expire(ChargeType.Frenzy);
+        int power = Expire(ChargeType.Power);
+        if (endurance + (long)power == 0 || PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
+        BeastChargeLossLocked(player, beast, ChargeType.Endurance, endurance, now);
+        BeastChargeLossLocked(player, beast, ChargeType.Power, power, now);
     }
 
     static int BeastChargeCount(Player player, uint id, SpawnedMonster monster, double now, ChargeType type)
@@ -226,6 +279,7 @@ public static partial class Game
                 && player.Area.Monsters.TryGetValue(active.Id, out var held) && ReferenceEquals(held, active.Monster);
             bool keep = !InTown(player) && present && player.PlayerLife > 0 && !active.Monster.Dead && active.Monster.Life > 0
                 && BeastSourceGenerationCurrentLocked(player, active.Source);
+            if (keep) ExpireBeastChargesLocked(player, active, now);
             if (!keep) RetireBeastCompanionLocked(player, active, now,
                 output: ReferenceEquals(active.Area, player.Instance) && ReferenceEquals(active.Lifetime, rules));
             else if (active.RecentMovementPending && now >= active.SummonedAt + RecentEvents.WindowSeconds
