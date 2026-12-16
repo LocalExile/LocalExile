@@ -608,7 +608,7 @@ public static partial class Game
             else if (weaponApplied)
             {
                 if (stat == Stat.PenetrateElementalResistancesPctPerToxicityWithTincturedWeapons && stacks > 0)
-                    AddKey(Stat.ReduceEnemyElementalResistanceWithWeaponsPct, ActorScale.Saturate((long)value * stacks));
+                    AddKey(Stat.ReduceEnemyElementalResistanceWithWeaponsPct, (int)Math.Min(200, (long)value * stacks));
                 else
                     foreach (var (source, target) in TinctureWeaponStatMap)
                         if (stat == source) { AddKey(target, value); break; }
