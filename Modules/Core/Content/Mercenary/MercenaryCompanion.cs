@@ -2272,7 +2272,8 @@ public sealed partial class MercenaryModule
                 comp.ActiveSummons.RemoveAt(i);
                 continue;
             }
-            if (now < s.NextActAt) continue;
+            if (now < s.NextActAt || s.OwnerActivationRange > 0
+                && Dist(s.At, comp.Monster.Walk.Position(now)) > s.OwnerActivationRange) continue;
             s.NextActAt = now + Math.Max(0.4, s.BodyAttack.Seconds);
 
             var tgt = NearestCompanionTargetLocked(player, s.At, player.Walk.Position(now), now, CompanionAggroRange, CompanionOwnerMaxRange);
