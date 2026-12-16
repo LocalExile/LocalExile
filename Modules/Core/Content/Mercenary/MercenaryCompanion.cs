@@ -66,6 +66,7 @@ public sealed partial class MercenaryModule
         public (double Until, int Radius, int Stacks, double WitherSeconds) WitheringStep;
         public int IntimidatingExerts;
         public double NextSpiderPulse;
+        public readonly HashSet<SpawnedMonster> PrideTargets = [];
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -676,7 +677,7 @@ public sealed partial class MercenaryModule
 
             var suppStats = MercenaryTables.SupportStatsOf([rolled]);
 
-            if (skills.EffectId(effect) == "AspectOfTheSpiderMercenary")
+            if (skills.EffectId(effect) is "AspectOfTheSpiderMercenary" or "PrideMercenary")
             {
                 supportStatsByEffect[effect] = suppStats;
                 continue;
@@ -1794,6 +1795,7 @@ public sealed partial class MercenaryModule
             if (!grace && player.PlayerLife > 0)
             {
                 PulseCompanionSpiderAspectLocked(player, comp, now);
+                PulseCompanionPrideLocked(player, comp, now);
             }
             if (!grace && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.2)
             {
@@ -3793,6 +3795,33 @@ public sealed partial class MercenaryModule
             enemy.SpiderWebs.Apply(comp.EntityId, now, seconds, maximum, taken,
                 Get(Stat.ResistAllPctForEnemiesYouInflictSpidersWebUpon), Get(Stat.DamagePlusPctForEnemiesYouInflictSpidersWebUpon));
         }
+    }
+
+    static void PulseCompanionPrideLocked(Player player, CompanionRuntime comp, double now)
+    {
+        const int pride = 10684;
+        if (!comp.SupportStatsByEffect.TryGetValue(pride, out var support)
+            || NativeMonsterSkillStats(SkillsFor(player), pride, comp.Monster.Level) is not { } native) return;
+        int Get(uint k) => ActorScale.Saturate((long)native.GetValueOrDefault(k) + comp.Monster.Effects[k]
+            + support.GetValueOrDefault(k));
+        double effect = Math.Max(0, 1 + (Get(Stat.AuraEffectPlusPct) + Get(Stat.NonCurseAuraEffectPlusPct)) / 100d);
+        int minimum = (int)Math.Round(native.GetValueOrDefault(Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct) * effect);
+        int maximum = (int)Math.Round(native.GetValueOrDefault(Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPctMax) * effect);
+        int radius = SkillArea.Radius(AuraCatalog.BaseRadius, Get, spell: true);
+        var here = comp.Monster.Walk.Position(now);
+        comp.PrideTargets.RemoveWhere(enemy =>
+        {
+            if (MinionMayTarget(enemy) && Dist(here, enemy.Walk.Position(now)) <= radius) return false;
+            SetCompanionPrideLocked(player, comp.EntityId, comp.Monster, enemy, radius, 0, 0, now);
+            return true;
+        });
+        foreach (var (_, enemy) in player.Area.MonstersNear(here, radius))
+            if (MinionMayTarget(enemy) && !ArenaHazards.Untargetable(player, enemy)
+                && Dist(here, enemy.Walk.Position(now)) <= radius)
+            {
+                comp.PrideTargets.Add(enemy);
+                SetCompanionPrideLocked(player, comp.EntityId, comp.Monster, enemy, radius, minimum, maximum, now);
+            }
     }
 
     static MonsterAttack UnscaledBaseAttack(CompanionRuntime comp, int effect, MonsterAttack fallback)
