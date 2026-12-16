@@ -452,7 +452,10 @@ public sealed class DeliriumMirrorEncounter
                 }
                 else
                 {
-                    var spot = PickMirrorSpot(player.Layout, rng);
+                    // A Mirage (recreated area) puts its Delirium Mirror beside the entrance, not 80+ cells out.
+                    var spot = stats.GetValueOrDefault(Stat.MapIsDjinnRecreatedArea) > 0
+                        ? PickMirrorSpotNearArrival(player, rng)
+                        : PickMirrorSpot(player.Layout, rng);
                     int extra = stats.GetValueOrDefault(Stat.MapAfflictionEncounterRewardTypesPlus);
                     if (rng.Next(100) < stats.GetValueOrDefault(Stat.MapDeliriumAdditionalRewardTypeChancePct))
                         extra += 1;
@@ -473,6 +476,7 @@ public sealed class DeliriumMirrorEncounter
                     state.Rewards = [.. rewards];
                     state.EnsureRewardArrays();
                     state.Why = stats.GetValueOrDefault(Stat.MapAfflictionLeague) > 0 ? "forced by map_affliction_league" : "league roll Delirium";
+                    Console.WriteLine($"[delirium] mirror area={player.Layout.Id} at ({spot.X}, {spot.Y}): {state.Why}");
                 }
             }
             if (!ReferenceEquals(state.ShownArea, player.Area))
@@ -552,6 +556,28 @@ public sealed class DeliriumMirrorEncounter
     [ThreadStatic] static bool[]? t_reachSeen;
     [ThreadStatic] static int[]? t_reachQueue;
 
+    /// <summary>Mirror 14..29 cells from the arrival cell (the transfer's <c>ArriveAt</c>, else the layout spawn),
+    /// on floor reachable from the arrival (a window flooded from it); falls back to the arrival itself.</summary>
+    static (int X, int Y) PickMirrorSpotNearArrival(Player player, Random rng)
+    {
+        var layout = player.Layout;
+        var origin = layout.Near(player.ArriveAt ?? (layout.SpawnX, layout.SpawnY));
+        var reach = ReachableWindow(layout, origin);
+        bool Usable((int X, int Y) cell) => layout.WalkableFor(cell.X, cell.Y, 1) && (reach is not { } r
+            || (uint)(cell.X - r.X0) < (uint)r.W && (uint)(cell.Y - r.Y0) < (uint)r.H
+            && r.Seen[(cell.Y - r.Y0) * r.W + (cell.X - r.X0)]);
+        double baseAngle = rng.NextDouble() * Math.PI * 2;
+        for (int attempt = 0; attempt < 24; attempt++)
+        {
+            double a = baseAngle + attempt * (Math.PI / 6);
+            int dist = 14 + (attempt % 4) * 5;
+            var candidate = layout.Near((origin.X + (int)Math.Round(Math.Cos(a) * dist),
+                origin.Y + (int)Math.Round(Math.Sin(a) * dist)));
+            if (Usable(candidate)) return candidate;
+        }
+        return origin;
+    }
+
     static (int X, int Y) PickMirrorSpot(AreaLayout layout, Random rng)
     {
         // Near alone cannot promise a usable cell: it returns the probe unchanged when no floor is within rings
@@ -604,13 +630,14 @@ public sealed class DeliriumMirrorEncounter
     // the window instead of the whole map (a route that leaves the window is not followed), and no area-transition
     // gates (Reachable's localTransitions: there is no gate to cross inside one window, and the mirror only needs
     // the arrival's own floor). Null when the arrival itself is not a walkable cell, as in Reachable.
-    static (int X0, int Y0, int W, int H, bool[] Seen)? ReachableWindow(AreaLayout layout)
+    static (int X0, int Y0, int W, int H, bool[] Seen)? ReachableWindow(AreaLayout layout, (int X, int Y)? from = null)
     {
         const int diameter = 2 * ReachWindowRadius + 1; // 241
-        int x0 = Math.Max(0, layout.SpawnX - ReachWindowRadius);
-        int y0 = Math.Max(0, layout.SpawnY - ReachWindowRadius);
-        int x1 = Math.Min(layout.GridW - 1, layout.SpawnX + ReachWindowRadius);
-        int y1 = Math.Min(layout.GridH - 1, layout.SpawnY + ReachWindowRadius);
+        var (cx, cy) = from ?? (layout.SpawnX, layout.SpawnY);
+        int x0 = Math.Max(0, cx - ReachWindowRadius);
+        int y0 = Math.Max(0, cy - ReachWindowRadius);
+        int x1 = Math.Min(layout.GridW - 1, cx + ReachWindowRadius);
+        int y1 = Math.Min(layout.GridH - 1, cy + ReachWindowRadius);
         int w = x1 - x0 + 1, h = y1 - y0 + 1;
         if (w <= 0 || h <= 0) return null;
         t_reachWalkable ??= new bool[diameter * diameter];
@@ -622,7 +649,7 @@ public sealed class DeliriumMirrorEncounter
         Func<int, int, bool> walk = layout.Walkable ?? ((_, _) => true);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++) walkable[y * w + x] = walk(x0 + x, y0 + y);
-        int ax = layout.SpawnX - x0, ay = layout.SpawnY - y0;
+        int ax = cx - x0, ay = cy - y0;
         if ((uint)ax >= (uint)w || (uint)ay >= (uint)h || !walkable[ay * w + ax]) return null;
         Array.Clear(seen, 0, w * h);
         int head = 0, tail = 0;
