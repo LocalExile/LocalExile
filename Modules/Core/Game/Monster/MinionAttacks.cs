@@ -586,7 +586,7 @@ public static partial class Game
                         Get, random, attack: !a.Spell && !a.Secondary, source: id);
                 HitDebuffsOnHitLocked(t, Get, a.Spell, critical, now, random,
                     targetWasFullLife, minionAttack: !a.Spell && !a.Secondary);
-                WitherOnHitLocked(t, Get, now, random);
+                WitherOnHitLocked(t, Get, now, random, id);
                 var blind = BlindHitInput.Capture(Get);
                 if (blindChilled != 0) blind = blind with { GlobalChance = ActorScale.Saturate((long)blind.GlobalChance + blindChilled) };
                 InflictMonsterBlind(player, targetId, t, now, blind, a.Spell, critical, random, ownerStats: null);
@@ -622,8 +622,21 @@ public static partial class Game
                 Stat.PhysicalDamageCanChill when settings.PhysicalDamageCanChill => 1,
                 _ => PanelStats.Of(key, sourceStat),
             };
-            ExposureOnHitLocked(t, sourceStat, mitigated, now, random, null, recordPlayerEvent: false);
-            AllyHitDebuffsLocked(player, targetId, t, a, critical, targetWasFullLife, now, sourceStat, random, id);
+            int ContactStat(uint key)
+            {
+                int native = key switch
+                {
+                    Stat.MaimOnHitPct => a.MaimChance,
+                    Stat.GlobalChanceToBlindOnHitPct => a.BlindChance,
+                    Stat.BaseInflictFireExposureOnHitPctChance => a.FireExposureChance,
+                    _ => 0,
+                };
+                // Some monster kits store the same skill chance on both the action and its stat reader.
+                return native != 0 && (settings.SourceStats?.Invoke(key) ?? 0) == 0
+                    ? ActorScale.Saturate((long)sourceStat(key) + native) : sourceStat(key);
+            }
+            ExposureOnHitLocked(t, ContactStat, mitigated, now, random, null, recordPlayerEvent: false);
+            AllyHitDebuffsLocked(player, targetId, t, a, critical, targetWasFullLife, now, ContactStat, random, id);
             t.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(t), now, Get, stat => t.Effects[stat], random);
             AlternateAilmentsOnHitLocked(t, mitigated, critical, now, Get, random, attack: !a.Spell && !a.Secondary, source: id);
         }
