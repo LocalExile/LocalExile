@@ -120,12 +120,14 @@ public static partial class Game
     {
         public StandingGrant[] Standing = [];
         public readonly Dictionary<(SpawnedMonster Monster, string Key), (uint Id, double Until, ushort? Shows)> Timed = [];
+        public readonly Dictionary<string, double> TimedArea = new(StringComparer.Ordinal);
         public int Serial;
         public bool Stepping;
     }
 
     static readonly RuleTable<Player, GrantSet> GrantSets = new();
     static readonly RuleTable<SpawnedMonster, StrongBox<bool>> GrantLifeFollows = new();
+    static readonly RuleTable<SpawnedMonster, Dictionary<string, (uint Source, ushort Row)>> GrantRows = new();
     // A bundle at one roll and effect, built once: an on-hit grant asks for the same one at every hit.
     static readonly RuleTable<StatBundle, System.Collections.Concurrent.ConcurrentDictionary<(double, double, double, int), IReadOnlyDictionary<uint, int>>> BundleRolls = new();
 
@@ -160,6 +162,25 @@ public static partial class Game
         {
             GainStandingStats(player, [.. stats.Select(s => (s.Key, s.Value))], standing.On);
             Console.WriteLine($"[gateway] {player.Connection.Remote} has \"{bundle.Name}\" ({stats.Count} stat(s)) while its line is there");
+            return;
+        }
+        if (to == "item_self")
+        {
+            if (ResolveItem(standing.Source, null, to) is not { } itemTarget) return;
+            var itemSet = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (itemSet) key = $"fx:{player.Id}:{++itemSet.Serial}:{bundle.Name}";
+            SetItemRuleGrant(itemTarget.Item, key, stats, standing.On);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            return;
+        }
+        if (to == "area")
+        {
+            if (player.Area is null) return;
+            var areaSet = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (areaSet) key = $"fx:{player.Id}:{++areaSet.Serial}:area:{bundle.Name}";
+            SetAreaRuleGrant(player.Area, key, stats, () => standing.On() && !player.Closed && !player.LeavingArea);
             return;
         }
         if (to is not ("enemies_area" or "enemies_near" or "players_area" or "allies_near" or "minions")) return;
@@ -206,12 +227,37 @@ public static partial class Game
         StartGrantSteps(player, set);
     }
 
+    static void StandListedStats(Player player, EffectRules.Source? source, string to, (uint Key, int Value)[] scaled, Func<bool> on)
+    {
+        if (scaled.Length == 0) return;
+        var map = new Dictionary<uint, int>(scaled.Length);
+        foreach (var (statKey, statValue) in scaled)
+            map[statKey] = ActorScale.Saturate((long)map.GetValueOrDefault(statKey) + statValue);
+        if (to == "item_self")
+        {
+            if (ResolveItem(source, null, to) is not { } itemTarget) return;
+            var set = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (set) key = $"fx:{player.Id}:{++set.Serial}:stats";
+            SetItemRuleGrant(itemTarget.Item, key, map, on);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            return;
+        }
+        if (to == "area" && player.Area is not null)
+        {
+            var set = GrantSets.GetOrCreateValue(player);
+            string key;
+            lock (set) key = $"fx:{player.Id}:{++set.Serial}:area_stats";
+            SetAreaRuleGrant(player.Area, key, map, () => on() && !player.Closed && !player.LeavingArea);
+        }
+    }
+
     /// <summary>An event's grant: the bundle goes to the resolved target(s) for "seconds"; a later one restarts the time.</summary>
     static void GrantOnEvent(EffectRules.Fire fire)
     {
         string to = fire.Word("to") ?? "";
         double seconds = fire.Number("seconds");
-        if (seconds <= 0) return;
+        if (seconds <= 0 && to is not ("item_self" or "item_target")) return;
         var player = fire.Conn;
         var bundle = (StatBundle)fire.Data!;
         if (bundle.OfLine)
@@ -226,6 +272,28 @@ public static partial class Game
         var taken = fire.Event as ChargeEvent;
         double now = hit?.At ?? taken?.HitAt ?? ProjectileWorldTime(player);
         var league = LeagueFor(player);
+
+        if (to is "item_self" or "item_target")
+        {
+            if (ResolveItem(fire.Source, fire.Event, to) is not { } itemTarget) return;
+            string key = $"fx:{player.Id}:hit:item:{bundle.Name}";
+            double until = seconds > 0 ? now + seconds : double.PositiveInfinity;
+            SetItemRuleGrant(itemTarget.Item, key, stats, null, until);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            return;
+        }
+
+        if (to == "area")
+        {
+            if (player.Area is null) return;
+            var set = GrantSets.GetOrCreateValue(player);
+            string key = $"fx:{player.Id}:hit:area:{bundle.Name}";
+            double until = now + seconds;
+            SetAreaRuleGrant(player.Area, key, stats, null, until);
+            lock (set) set.TimedArea[key] = until;
+            StartGrantSteps(player, set);
+            return;
+        }
 
         if (to is "self" or "players_area" or "allies_near")
         {
@@ -275,8 +343,13 @@ public static partial class Game
         foreach (var (id, m) in targets)
         {
             if (id == 0 || m.Dead || m.Life == 0) continue;
-            lock (set) set.Timed[(m, key)] = (id, until, bundle.Shows);
-            if (!m.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
+            bool rowChanged;
+            lock (set)
+            {
+                rowChanged = set.Timed.TryGetValue((m, key), out var old) && old.Shows != bundle.Shows;
+                set.Timed[(m, key)] = (id, until, bundle.Shows);
+            }
+            if (rowChanged || !m.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
                 ChangeGrantLocked(player, id, m, key, monsterStats, bundle.Shows, bundle: bundle);
             any = true;
         }
@@ -294,7 +367,7 @@ public static partial class Game
         {
             lock (set)
             {
-                if (set.Standing.Length > 0 || set.Timed.Count > 0 || HasPendingRuleTimers(player)) return true;
+                if (set.Standing.Length > 0 || set.Timed.Count > 0 || set.TimedArea.Count > 0 || HasPendingRuleTimers(player)) return true;
                 set.Stepping = false;
                 return false;
             }
@@ -494,6 +567,7 @@ public static partial class Game
                     }
             }
         }
+        List<string>? expiredArea = null;
         lock (set)
         {
             if (set.Timed.Count > 0)
@@ -506,12 +580,34 @@ public static partial class Game
                     if (!key.Monster.Dead) ChangeGrantLocked(player, id, key.Monster, key.Key, null, shows);
                 }
             }
+            if (set.TimedArea.Count > 0)
+            {
+                foreach (var (areaKey, until) in set.TimedArea.ToArray())
+                {
+                    if (now < until) continue;
+                    set.TimedArea.Remove(areaKey);
+                    (expiredArea ??= []).Add(areaKey);
+                }
+            }
         }
+        if (expiredArea is not null && player.Area is not null)
+            foreach (string areaKey in expiredArea) SetAreaRuleGrant(player.Area, areaKey, null);
         StepRuleTimersLocked(player, timerNow ?? now);
     }
 
     sealed record AreaStepEvent : CombatEvent;
     static readonly AreaStepEvent DummyAreaEvent = new();
+
+    // All callbacks of one stat rebuild see the same before/after pair. Use the maximum
+    // captured before the rebuild, never a maximum another callback has already scaled.
+    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects)
+    {
+        int before = Math.Max(1, was.MaxLife(100000)), after = effects.MaxLife(100000);
+        long flat = (long)effects[Stat.BaseMaximumLife] - was[Stat.BaseMaximumLife];
+        if (flat == 0) return (uint)Math.Clamp((long)baseline * after / before, 1, uint.MaxValue);
+        double own = baseline * 100000.0 / before;
+        return (uint)Math.Clamp(Math.Round((own + flat) * after / 100000.0), 1, uint.MaxValue);
+    }
 
     /// <summary>Puts a granted layer on a monster or minion (or takes it off: <paramref name="stats"/> null). Its maximum
     /// life follows from the frame its stats are built in, as a shrine's aura does it (MonsterAuraEffect), and flat life
@@ -519,16 +615,32 @@ public static partial class Game
     static void ChangeGrantLocked(Player player, uint id, SpawnedMonster m, string key, IReadOnlyDictionary<uint, int>? stats,
         ushort? shows = null, bool tell = true, bool followLife = true, StatBundle? bundle = null)
     {
-        // The buff the bundle shows as, on the monster while it carries it: stated as an aura's is (EnemyDebuffs).
-        if (shows is ushort row && tell && !m.Dead && (stats is null ? m.TemporaryStats.ContainsKey(key) : !m.TemporaryStats.ContainsKey(key)))
+        var area = player.Area;
+        bool current = !m.Dead && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m);
+        // Several grants of one source can own the same buff. Retire the row only with its last owner.
+        if (GrantRows.TryGetValue(m, out var rows) && rows.TryGetValue(key, out var old)
+            && (stats is null || old.Row != shows))
         {
-            if (stats is null) player.Area.Buffs.Clear(id, row, player.Id);
-            else player.Area.Buffs.Set(id, new(row, player.Id));
+            rows.Remove(key);
+            if (current && !rows.ContainsValue(old)) area.Buffs.Clear(id, old.Row, old.Source);
         }
+        if (current && tell && stats is not null && shows is ushort row)
+        {
+            rows ??= GrantRows.GetOrCreateValue(m);
+            if (!rows.ContainsValue((player.Id, row))) area.Buffs.Set(id, new(row, player.Id));
+            rows[key] = (player.Id, row);
+        }
+        ChangeGrantLayer(area, id, m, key, stats, bundle, LeagueFor(player), tell, followLife);
+    }
+
+    static void ChangeGrantLayer(GameArea area, uint id, SpawnedMonster m, string key,
+        IReadOnlyDictionary<uint, int>? stats, StatBundle? bundle, LeagueRuntime? league, bool tell = true, bool followLife = true)
+    {
         // One follow-up per build, from the stats as they were before the first change of the frame: two layers
         // changed in one frame are one step from before to after.
         var follows = followLife ? GrantLifeFollows.GetOrCreateValue(m) : null;
-        var was = follows is null || follows.Value || m.Dead ? null : m.Effects;
+        bool removing = stats is null;
+        var was = follows is null || follows.Value || m.Dead && !removing ? null : m.Effects;
         if (stats is null)
         {
             DetachProjectedBundleRules(m, key);
@@ -537,25 +649,21 @@ public static partial class Game
         else
         {
             m.SetTemporaryStats(key, stats);
-            AttachProjectedBundleRules(player.Area, m, key, bundle, LeagueFor(player));
+            AttachProjectedBundleRules(area, m, key, bundle, league);
         }
         if (was is null) return;
         follows!.Value = true;
-        // Avoid capturing a departing/leaving Player inside monster callbacks so closed sessions and Game ALCs collect.
-        Player? viewer = tell && !player.Closed && !player.LeavingArea ? player : null;
+        uint baseline = m.MaxLife;
         m.AfterStatsRebuild((_, effects) =>
         {
             follows.Value = false;
-            int before = was.MaxLife(100000), after = effects.MaxLife(100000);
-            int flat = effects[Stat.BaseMaximumLife] - was[Stat.BaseMaximumLife];
-            if (before == after && flat == 0) return;
+            if (m.Dead && !removing || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
             uint oldLife = m.MaxLife;
-            double own = oldLife * 100000.0 / Math.Max(1, before);   // its life before its percent modifiers
-            uint maximum = (uint)Math.Clamp(Math.Round((own + flat) * after / 100000.0), 1, uint.MaxValue);
+            uint maximum = RebuiltMonsterMaximum(baseline, was, effects);
             if (maximum == oldLife) return;
             m.MaxLife = maximum;
             if (m.Life > 0) m.Life = (uint)Math.Clamp(Math.Ceiling(m.Life * (double)maximum / Math.Max(1, oldLife)), 1, maximum);
-            if (viewer is { Closed: false, LeavingArea: false }) SetStats(viewer, id, [(Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum))]);
+            if (tell && !m.Dead) area.Stats.Set(id, Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum));
         });
     }
 
@@ -576,6 +684,7 @@ public static partial class Game
                     if (entry.Shows is ushort row) showsByKey[key.Key] = row;
                 set.Standing = [];
                 set.Timed.Clear();
+                set.TimedArea.Clear();
             }
             foreach (var grant in standing)
             {
@@ -605,8 +714,10 @@ public static partial class Game
                     ChangeGrantLocked(player, id, m, key, null, ShowsOf(key), tell: !player.Closed && !player.LeavingArea, followLife: followLife);
             }
         }
+        ClearItemRuleGrantsByPrefix(prefix);
         if (player.Area is { } area)
         {
+            ClearAreaRuleGrantsByPrefix(area, prefix);
             Forget(area.Monsters, followLife: true);
             Forget(area.DormantMonsters, followLife: false);
         }

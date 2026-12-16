@@ -134,11 +134,11 @@ public static partial class Game
             if (poison.Seconds > 0
                 && (poison.AllDamageWithWeapon || source.Effects[Stat.AllDamageCanPoison] != 0
                     || rolled[DamageType.Physical].Min + rolled[DamageType.Chaos].Min > 0)
-                && target.Effects[Stat.CannotBePoisoned] == 0
+                && !CannotBePoisoned(target.Effects)
                 && RandomRolls.Chance(ActorScale.Saturate((long)poison.Chance + poison.WeaponChance
                     + (critical ? poison.WeaponCriticalChance : 0)
                     + (rolled[DamageType.Chaos].Min > 0 ? source.Effects[Stat.ChaosDamageChanceToPoisonPct] : 0)), 100, random)
-                && !RandomRolls.Chance(target.Effects[Stat.AvoidPoisonPct], 100, random))
+                && !RandomRolls.Chance(AvoidPoisonPct(target.Effects), 100, random))
             {
                 var (min, max) = critical ? (poison.CriticalMin, poison.CriticalMax) : (poison.Min, poison.Max);
                 double dps = min + (Math.Max(min, max) - min) * random.NextDouble();

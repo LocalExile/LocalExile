@@ -557,6 +557,7 @@ public static partial class MapTorment
         if (PendingDerivedStats.TryGetValue(monster, out _)) return;
         PendingDerivedStats.GetValue(monster, static _ => new object());
         var world = player.Area;
+        uint baseline = monster.MaxLife;
         monster.AfterStatsRebuild((_, after) =>
         {
             PendingDerivedStats.Remove(monster);
@@ -566,9 +567,9 @@ public static partial class MapTorment
             if (oldScale != newScale)
             {
                 uint oldMaximum = monster.MaxLife;
-                monster.MaxLife = (uint)Math.Clamp((long)oldMaximum * newScale / Math.Max(1, oldScale), 1, uint.MaxValue);
+                monster.MaxLife = RebuiltMonsterMaximum(baseline, before, after);
                 monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)monster.MaxLife / Math.Max(1, oldMaximum)), 1, monster.MaxLife);
-                world.Life.Set(id, AreaLife.LifePool, monster.Life);
+                world.Life.Changed(id, InstanceProtocol.LifeReasonHit);
             }
             if (after.MovementPct != before.MovementPct)
                 monster.Walk.SetSpeed(monster.Walk.Speed * (100.0 + after.MovementPct)

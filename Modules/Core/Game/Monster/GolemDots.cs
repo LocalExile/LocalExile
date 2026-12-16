@@ -290,15 +290,13 @@ public static partial class Game
         if (minion is null || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return false;
 
         var effects = minion.Monster.Effects;
-        if (!RandomRolls.Chance(effects[Stat.AvoidIgnitePct] + effects[Stat.BaseAvoidIgnitePct],
-            100, player.IncomingHitRandom))
+        if (!RandomRolls.Chance(AvoidIgnitePct(effects), 100, player.IncomingHitRandom))
             AddGolemIgniteLocked(player, minion, attacker, now, damagePerSecond, seconds);
         return true;
     }
 
     static bool CanIgniteMinion(MonsterModEffects target) =>
-        target[Stat.ImmuneToIgnite] == 0 && target[Stat.CannotBeIgnited] == 0
-        && target[Stat.BaseCannotBeIgnited] == 0;
+        !CannotBeIgnited(target);
 
     static void AddGolemIgniteLocked(Player player, GolemState.Golem golem, uint attacker, double now,
         double damagePerSecond, double seconds)
@@ -328,8 +326,9 @@ public static partial class Game
         // damaging ailments, so remove only the hit multiplier before deriving ailment bases.
         var baseHit = critical ? rolled.Scale(1 / hitCriticalMultiplier) : rolled;
         if (damagingAilmentFactor != 1) baseHit = baseHit.Scale(damagingAilmentFactor);
+        if (effects[Stat.KeystoneElementalOverload] != 0) critical = false;
+        if (!critical && effects[Stat.KeystoneAilmentCrit] != 0) return;
         double physical = baseHit[DamageType.Physical].Min;
-        double chaos = baseHit[DamageType.Chaos].Min;
         bool elementalImmune = GolemElementalImmune(golem);
 
         if (!elementalImmune)
@@ -338,7 +337,7 @@ public static partial class Game
             int IgniteStat(uint n) => n switch
             {
                 Stat.BaseChanceToIgnitePct => ailments.IgniteChance,
-                Stat.AlwaysIgnite => 0, // Already included in the combined chance.
+                Stat.AlwaysIgnite or Stat.ChanceToIgnitePct or Stat.ChanceToFreezeShockIgnitePct => 0, // Already included.
                 Stat.CriticalAilmentDotMultiplierPlus => ActorScale.Saturate(30L + effects[n]),
                 _ => IgniteIncreases.Contains(n) ? 0 : effects[n],
             };
@@ -347,8 +346,7 @@ public static partial class Game
             if (!ailments.NeverIgnite && fire > 0 && CanIgniteMinion(victim)
                 && now - target.Ignites.LastApplied >= victim[Stat.IgnitePreventionMsWhenIgnited] / 1000d
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
-                && !RandomRolls.Chance(victim[Stat.AvoidIgnitePct] + victim[Stat.BaseAvoidIgnitePct]
-                    + victim[Stat.AvoidAllElementalStatusPct], 100, random))
+                && !RandomRolls.Chance(AvoidIgnitePct(victim, critical), 100, random))
                 AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond, ignite.RemainingSeconds);
         }
 
@@ -363,17 +361,18 @@ public static partial class Game
         double bleedSeconds = Ailments.BleedDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0)
             * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: true);
-        if (bleedChance > 0 && bleedDamage > 0)
+        if (bleedChance > 0 && bleedDamage > 0 && effects[Stat.CannotCauseBleeding] == 0
+            && effects[Stat.NeverDamagingAilments] == 0)
         {
             double bleedCrit = Math.Max(1.0, 1.3 + effects[Stat.CriticalAilmentDotMultiplierPlus] / 100.0);
             var settings = new MonsterIgnites.Settings(bleedChance, bleedDamage, bleedDamage,
                 bleedDamage * bleedCrit, bleedDamage * bleedCrit, bleedSeconds);
             target.Bleeds.Stacks = settings.Stacks;
-            bool immune = victim[Stat.ImmuneToBleeding] != 0 || victim[Stat.CannotGainBleeding] != 0
-                || victim[Stat.BaseCannotGainBleeding] != 0;
+            bool immune = CannotGainBleeding(victim);
             if (!immune && RandomRolls.Chance(settings.Chance, 100, random)
                 && target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now,
-                    victim[Stat.AvoidBleedPct] + victim[Stat.BaseAvoidBleedPct], immune, random)
+                    ActorScale.Saturate(CriticalAilmentAvoidance(victim, critical) + victim[Stat.AvoidBleedPct]
+                        + victim[Stat.BaseAvoidBleedPct]), immune, random)
                 && LabyrinthTrials.BleedingBuffRow is ushort row)
             {
                 target.Bleeds.BuffSource = attacker;
@@ -382,15 +381,21 @@ public static partial class Game
             }
         }
 
-        int poisonChance = Math.Max(effects[Stat.GlobalPoisonOnHit] != 0 ? 100 : 0,
-            effects[Stat.BaseChanceToPoisonOnHitPct]);
-        if (attack) poisonChance = Math.Max(poisonChance,
-            effects[Stat.BaseAttacksPoison] != 0 ? 100 : effects[Stat.ChanceToPoisonOnHitWithAttacksPct]);
-        bool allCanPoison = effects[Stat.AllDamageCanPoison] != 0;
-        double poisonBase = allCanPoison
-            ? baseHit.Components.Where(c => !(elementalImmune && DamageTypes.IsElemental(c.Type)))
-                .Sum(c => c.Range.Min)
-            : physical + chaos;
+        int Get(uint stat) => effects[stat];
+        if (MonsterPoisons.Prohibited(Get)) return;
+        var limits = MonsterPoisons.SourceLimits.Read(Get);
+        double chaos = limits.ChaosBlocked ? 0 : baseHit[DamageType.Chaos].Min;
+        long chance = (long)effects[Stat.BaseChanceToPoisonOnHitPct]
+            + (attack ? effects[Stat.ChanceToPoisonOnHitWithAttacksPct] : 0)
+            + (chaos > 0 ? effects[Stat.ChaosDamageChanceToPoisonPct] : 0);
+        if (effects[Stat.GlobalPoisonOnHit] != 0 || attack && effects[Stat.BaseAttacksPoison] != 0
+            || chaos > 0 && effects[Stat.ChaosDamagePoisons] != 0)
+            chance = Math.Max(100, chance);
+        int poisonChance = ActorScale.Saturate(chance);
+        if (poisonChance <= 0) return;
+        double poisonBase = (limits.Allows(DamageType.Physical) ? physical : 0) + chaos;
+        if (!elementalImmune && !limits.OnlyChaos && effects[Stat.AllDamageCanPoison] != 0)
+            poisonBase += baseHit.Components.Where(c => DamageTypes.IsElemental(c.Type)).Sum(c => c.Range.Min);
         int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
             + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
         double poisonDamage = poisonBase * .30
@@ -399,15 +404,14 @@ public static partial class Game
         double poisonSeconds = Ailments.PoisonDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0)
             * MonsterPoisons.SelfDuration(name => victim[name]);
-        if (poisonChance > 0 && poisonDamage > 0)
+        if (poisonDamage > 0)
         {
             double poisonCrit = Math.Max(1.0, 1.3 + effects[Stat.CriticalAilmentDotMultiplierPlus] / 100.0);
             var settings = new MonsterPoisons.Settings(poisonChance, poisonDamage, poisonDamage,
                 poisonDamage * poisonCrit, poisonDamage * poisonCrit, poisonSeconds);
-            bool immune = victim[Stat.CannotBePoisoned] != 0 || victim[Stat.ImmuneToPoison] != 0
-                || victim[Stat.Of("base_cannot_be_poisoned")] != 0;
+            bool immune = CannotBePoisoned(victim) || victim[Stat.Of("base_cannot_be_poisoned")] != 0;
             if (target.Poisons.TryApply(settings, critical, now,
-                    victim[Stat.AvoidPoisonPct] + victim[Stat.BaseAvoidPoisonPct], immune, random))
+                    AvoidPoisonPct(victim, critical), immune, random))
             {
                 target.Poisons.BuffSource = attacker;
                 ShowGolemDotBuffLocked(player, golem, ref target.Poisons.Buff, ref target.Poisons.BuffSource, PoisonBuffRow, attacker,

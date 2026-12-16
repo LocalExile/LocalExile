@@ -90,6 +90,21 @@ public static partial class Game
             outputs.Sources = sources;
             foreach (var (k, v) in sources)
                 stats[k] = v;
+            if (HasActiveItemRuleGrants)
+            {
+                double itemNow = AreaTime(player);
+                double earliestItemGrantExpiry = double.PositiveInfinity;
+                foreach (var (_, equipped) in EquipmentForStats(player))
+                    if (!IsInactive(player, equipped.Id))
+                    {
+                        var itemGrantStats = ItemRuleStats(equipped.Item, itemNow, out double nextExpiry);
+                        foreach (var (k, v) in itemGrantStats)
+                            if (v != 0) AddTo(stats, k, v);
+                        if (nextExpiry < earliestItemGrantExpiry) earliestItemGrantExpiry = nextExpiry;
+                    }
+                if (double.IsFinite(earliestItemGrantExpiry))
+                    StatsChangeAt(earliestItemGrantExpiry, () => AreaTime(player));
+            }
             if (GetIn(stats, Stat.ImmuneToStatusAilmentsWhileFocused) != 0 && GetIn(stats, Stat.HasFocus) != 0)
             {
                 stats[Stat.ImmuneToElementalAilments] = 1;

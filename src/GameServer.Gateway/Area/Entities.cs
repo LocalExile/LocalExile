@@ -16,6 +16,7 @@ public sealed class Entities
     readonly List<IEntityStore> stores = [];
 
     public int Count => kinds.Count;
+    internal event Action<EntityId>? Removed;
     public bool Exists(EntityId id) => kinds.ContainsKey(id);
     public EntityKind? KindOf(EntityId id) => kinds.TryGetValue(id, out var kind) ? kind : null;
 
@@ -25,6 +26,7 @@ public sealed class Entities
     {
         if (!kinds.Remove(id)) return false;
         foreach (var store in stores) store.Remove(id);
+        Removed?.Invoke(id);
         return true;
     }
 

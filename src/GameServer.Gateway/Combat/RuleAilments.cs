@@ -133,7 +133,14 @@ public sealed class RuleAilments
     {
         if (Volatile.Read(ref count) == 0) return false;
         lock (instances)
-            return instances.Exists(e => e.Kind == kind && e.Source == source && e.From <= now && now < e.Until);
+        {
+            bool Matches(Instance e) => e.Kind == kind && e.Source == source && e.From <= now && now < e.Until;
+            if (instances.Exists(Matches)) return true;
+            if (held is not null)
+                foreach (var e in held.Values)
+                    if (Matches(e)) return true;
+            return false;
+        }
     }
 
     static readonly string[] DurationInputs = ["seconds", "rate"],
@@ -160,7 +167,11 @@ public sealed class RuleAilments
     }
 
     /// <summary>Holds an effect while an external source reaches the target, without changing timed applications.</summary>
-    public void Hold(int kind, uint source, double now, double until, double magnitude)
+    public void Hold(int kind, uint source, double now, double until, double magnitude) =>
+        Hold(kind, source, now, until, magnitude, source);
+
+    /// <summary>Use the object as the release key and its owner for credit.</summary>
+    public void Hold(int kind, uint source, double now, double until, double magnitude, uint owner)
     {
         bool changed = false;
         lock (instances)
@@ -169,9 +180,12 @@ public sealed class RuleAilments
             {
                 held ??= [];
                 var key = (kind, source);
-                if (!held.TryGetValue(key, out var current) || current.Until != until || current.Magnitude != magnitude)
+                if (!held.TryGetValue(key, out var current) || current.Until != until || current.Magnitude != magnitude
+                    || current.Source != owner || now < current.From)
                 {
-                    held[key] = new(kind, now, until, magnitude);
+                    double from = current is not null && current.Source == owner && current.Magnitude == magnitude
+                        && current.From <= now && now < current.Until ? current.From : now;
+                    held[key] = new(kind, from, until, magnitude) { Source = owner };
                     changed = true;
                 }
             }
@@ -204,7 +218,10 @@ public sealed class RuleAilments
                 clamped = Math.Max(.25, Quantities.OfDouble("rule_ailment_expiry_rate", clamped, RateInputs, [rate]));
             retimed = clamped != expiryRate && instances.Count > 0;
             for (int i = 0; i < instances.Count; i++)
-                instances[i] = instances[i] with { Until = RecipientEffectTime.RetimedDeadline(instances[i].Until, now, expiryRate, clamped) };
+            {
+                var e = instances[i];
+                instances[i] = e with { Until = RecipientEffectTime.RetimedDeadline(e.Until, Math.Max(now, e.From), expiryRate, clamped) };
+            }
             expiryRate = clamped;
         }
         if (retimed) Changed?.Invoke();
@@ -246,6 +263,9 @@ public sealed class RuleAilments
         lock (instances)
         {
             removed = instances.RemoveAll(e => e.Kind == kind && e.From <= now && now < e.Until);
+            if (held is not null)
+                foreach (var (key, e) in held)
+                    if (key.Kind == kind && e.From <= now && now < e.Until && held.Remove(key)) removed++;
             count = instances.Count + (held?.Count ?? 0);
         }
         if (removed > 0) Changed?.Invoke();

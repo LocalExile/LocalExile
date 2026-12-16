@@ -40,7 +40,7 @@ static class TempleLoot
         var rolls = RollsFor(player);
         var stats = StatsOf(catalog, type, rng);
         int S(uint key) => stats.GetValueOrDefault(key);
-        var (iiq, iir) = AreaQuantityRarityPct(MapModsOf(player), player.Instance);
+        var (iiq, iir) = AreaQuantityRarityPct(player, MapModsOf(player), player.Instance);
         var scale = ContainerLoot.Of(player, LootModifiers.Neutral with { AreaIiqPct = iiq, AreaIirPct = iir },
             partyExempt: S(Stat.MapDisableChestDropScaling) != 0, at: at);
         int rarity = scale.IncreasedRarity(S(Stat.ChestItemRarityPlusPct) + S(Stat.ChestHiddenItemRarityPlusPct));

@@ -680,9 +680,9 @@ public static partial class Game
             MonsterIgnites.SpreadingIgnite? best = null;
             uint from = 0;
             int conversion = 0;
-            var e = m.Mods.Effects;
+            var e = m.Effects;
             if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
-                && e[Stat.ImmuneToIgnite] == 0 && e[Stat.CannotBeIgnited] == 0)
+                && !CannotBeIgnited(e))
             {
                 var at = m.Walk.Position(now);
                 foreach (var s in sources)
@@ -1455,7 +1455,9 @@ public static partial class Game
         }
         else
         {
-            if (!FilterReflectedElementalAilments(added, playerStats, ownHit ?? playerHit)) return froze;
+            if (owned && alternate.Count > 0)
+                ReflectAlternateAilmentsLocked(player, alternate, now, Player, random, individualOnly: true);
+            if (!FilterReflectedElementalAilments(added, playerStats, owned)) return froze;
         }
         if (added.Count == 0) return froze;
         if (reflected is not null) reflected.AddRange(added);

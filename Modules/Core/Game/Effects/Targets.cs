@@ -13,6 +13,18 @@ public static partial class Game
     /// <summary>One living enemy monster with its area object id.</summary>
     public readonly record struct RuleEnemyTarget(uint Id, SpawnedMonster Monster);
 
+    /// <summary>An item resolved for a rule's <c>item_self</c> or <c>item_target</c> target.</summary>
+    public readonly record struct RuleItemTarget(Item Item, uint ItemId);
+
+    /// <summary>Resolves an item target (<c>item_self</c> from the rule's carrier, or <c>item_target</c> from the
+    /// event's <see cref="CombatEvent.TargetItem"/>), returning the latest modified copy if already changed.</summary>
+    public static RuleItemTarget? ResolveItem(EffectRules.Source? source, CombatEvent? e, string to) => to switch
+    {
+        "item_self" when source?.Thing is Item own => new(ModifiedItemOf(own), source.ItemId),
+        "item_target" when e?.TargetItem is { } target => new(ModifiedItemOf(target), e.TargetItemId),
+        _ => null,
+    };
+
     // Flags encoded in the "flags" name parameter for target options (e.g. "players_only", "exclude_self").
     internal static bool TargetFlag(string? flags, string name)
     {
@@ -79,8 +91,9 @@ public static partial class Game
     /// <summary>Resolves the monster id for a known <see cref="SpawnedMonster"/> in <paramref name="player"/>'s area.</summary>
     internal static uint MonsterIdOf(Player player, SpawnedMonster monster, uint hint = 0)
     {
-        if (hint != 0) return hint;
-        if (monster.ObjectId != 0) return monster.ObjectId;
+        var monsters = player.Area.Monsters;
+        if (hint != 0 && ReferenceEquals(monsters.GetValueOrDefault(hint), monster)) return hint;
+        if (monster.ObjectId != 0 && ReferenceEquals(monsters.GetValueOrDefault(monster.ObjectId), monster)) return monster.ObjectId;
         foreach (var (id, known) in player.Area.Monsters)
             if (ReferenceEquals(known, monster)) return id;
         return 0;
@@ -97,10 +110,10 @@ public static partial class Game
         if (to == "enemy")
         {
             if (e.Monster is { Dead: false, Life: > 0, Hostile: true } m
-                && !m.EntranceGrace && !BanditChoices.IsProtectedLeader(player, m))
+                && !m.Invulnerable && !BanditChoices.IsProtectedLeader(player, m))
             {
                 uint id = MonsterIdOf(player, m, (e as HitLanded)?.MonsterId ?? (e as ChargeEvent)?.MonsterId ?? 0);
-                result.Add(new(id, m));
+                if (id != 0) result.Add(new(id, m));
             }
             return result;
         }
@@ -208,7 +221,8 @@ public static partial class Game
             "random" when of == "enemy" => enemyPos,
             _ => selfPos,
         };
-        if (at is "self" or "enemy" && n == 1) return [centre];
+        bool centreOpen = Walkable(centre.X, centre.Y);
+        if (at is "self" or "enemy" && n == 1) return centreOpen ? [centre] : [];
 
         double spread = radius > 0 ? radius : 20;
         var rng = AreaRng(player);
@@ -217,7 +231,7 @@ public static partial class Game
             if (player.Layout.Walkable is { } floor && !floor(x, y)) return false;
             return !player.Barrier.Contains((x, y));
         }
-        (int X, int Y) RandomPoint()
+        (int X, int Y)? RandomPoint()
         {
             for (int tries = 0; tries < 16; tries++)
             {
@@ -225,15 +239,17 @@ public static partial class Game
                 double dist = Math.Sqrt(rng.NextDouble()) * spread;
                 int x = centre.X + (int)Math.Round(Math.Cos(angle) * dist);
                 int y = centre.Y + (int)Math.Round(Math.Sin(angle) * dist);
-                if (Walkable(x, y)) return (x, y);
+                if (Dist(centre, (x, y)) <= spread && Walkable(x, y)) return (x, y);
             }
-            return centre;
+            return centreOpen ? centre : null;
         }
         var points = new (int X, int Y)[n];
-        int start = 0;
-        if (at is "self" or "enemy") { points[0] = centre; start = 1; }
-        for (int i = start; i < n; i++) points[i] = RandomPoint();
-        return points;
+        int used = 0;
+        bool anchored = at is "self" or "enemy";
+        if (anchored && centreOpen) points[used++] = centre;
+        for (int i = anchored ? 1 : 0; i < n; i++)
+            if (RandomPoint() is { } point) points[used++] = point;
+        return used == n ? points : points[..used];
     }
 
     /// <summary>Recovers or drains a minion's life (or energy shield) from a rule's <c>recover</c> action.</summary>
@@ -282,24 +298,25 @@ public static partial class Game
             switch (does)
             {
                 case "to_maximum":
-                    var limits = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], fighter.CombatCharges?.Held(type) ?? 0);
-                    GrantMinionChargeLocked(owner, fighter, type, Math.Max(1, limits.Maximum), now);
+                    GrantMinionChargeLocked(owner, fighter, type, 1, now, toMaximum: true);
                     break;
                 case "lose_all":
-                    if (fighter.CombatCharges is { } all)
-                    {
-                        var l = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], all.Held(type));
-                        all.Set(type, l.Minimum, now, l);
-                        PublishMinionChargeLocked(owner, fighter, type, l.Minimum, double.NegativeInfinity, now);
-                    }
-                    break;
                 case "lose_one":
-                    if (fighter.CombatCharges is { } one && one.Held(type) > 0)
+                    if (fighter.ChargesFollowOwner) break;
+                    ExpireMinionChargesLocked(owner, fighter, now);
+                    if (fighter.CombatCharges is { } charges && charges.Held(type) > 0)
                     {
-                        var l = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], one.Held(type));
-                        int next = Math.Max(l.Minimum, one.Held(type) - 1);
-                        one.Set(type, next, now, l);
-                        PublishMinionChargeLocked(owner, fighter, type, next, next > 0 ? one.ExpiresAt(type) : double.NegativeInfinity, now);
+                        int? maximum = PlayerStat(owner, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+                            ? ChargeMaxima.Of(type, key => PlayerStat(owner, key)) : null;
+                        var limits = Charges.LimitsOf(type, key => fighter.Monster.Effects[key], charges.Held(type), maximum);
+                        var (before, next) = charges.Lose(type, does == "lose_all" ? int.MaxValue : 1, limits);
+                        if (next == before) break;
+                        PublishMinionChargeLocked(owner, fighter, type, next,
+                            next <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(type), now);
+                        if (next == 0 && charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0
+                            && charges.Held(ChargeType.Power) == 0
+                            && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)
+                            fighter.CombatCharges = null;
                     }
                     break;
                 default:
@@ -317,7 +334,7 @@ public static partial class Game
                 LoseMonsterChargeLocked(owner.Area, minion.Id, minion.Monster, type, now, count: 1);
                 break;
             case "to_maximum":
-                GrantMonsterChargeLocked(owner.Area, minion.Id, minion.Monster, type, now, 3, allowFriendly: true);
+                GrantMonsterChargeLocked(owner.Area, minion.Id, minion.Monster, type, now, MonsterChargeMaximum(minion.Monster, type), allowFriendly: true);
                 break;
             default:
                 if (count > 0) GrantMonsterChargeLocked(owner.Area, minion.Id, minion.Monster, type, now, count, allowFriendly: true);
@@ -364,5 +381,164 @@ public static partial class Game
             ground = new(resolved, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, resolved, at, radius), 0);
         player.FlaskGrounds.Add(ground);
         PresentNearby(player);
+    }
+
+    // ---- Item-level rule stat layers (targets: item_self, item_target) -----------------------------------------------
+
+    sealed class ItemGrantStore
+    {
+        public readonly Dictionary<string, (IReadOnlyDictionary<uint, int> Stats, Func<bool>? On, double Until)> Layers = new(StringComparer.Ordinal);
+    }
+
+    static readonly RuleTable<Item, ItemGrantStore> ItemRuleGrants = new();
+    static int _hasItemRuleGrants;
+
+    internal static bool HasActiveItemRuleGrants => Volatile.Read(ref _hasItemRuleGrants) != 0;
+
+    internal static void SetItemRuleGrant(Item item, string key, IReadOnlyDictionary<uint, int>? stats,
+        Func<bool>? on = null, double until = double.PositiveInfinity)
+    {
+        if (stats is null)
+        {
+            if (ItemRuleGrants.TryGetValue(item, out var existing))
+                lock (existing) existing.Layers.Remove(key);
+            return;
+        }
+        Volatile.Write(ref _hasItemRuleGrants, 1);
+        var store = ItemRuleGrants.GetOrCreateValue(item);
+        lock (store) store.Layers[key] = (stats, on, until);
+    }
+
+    /// <summary>Active stats granted to <paramref name="item"/> by <c>item_self</c> or <c>item_target</c> rules.</summary>
+    public static Dictionary<uint, int> ItemRuleStats(Item item, double now = 0) =>
+        ItemRuleStats(item, now, out _);
+
+    internal static Dictionary<uint, int> ItemRuleStats(Item item, double now, out double nextExpiry)
+    {
+        nextExpiry = double.PositiveInfinity;
+        var result = new Dictionary<uint, int>();
+        if (!ItemRuleGrants.TryGetValue(item, out var store)) return result;
+        lock (store)
+        {
+            List<string>? stale = null;
+            foreach (var (key, (stats, on, until)) in store.Layers)
+            {
+                if ((on is not null && !on()) || (now > 0 && now >= until))
+                {
+                    (stale ??= []).Add(key);
+                    continue;
+                }
+                if (double.IsFinite(until) && until < nextExpiry) nextExpiry = until;
+                foreach (var (stat, value) in stats)
+                    result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);
+            }
+            if (stale is not null)
+                foreach (string key in stale) store.Layers.Remove(key);
+        }
+        return result;
+    }
+
+    internal static void ClearItemRuleGrantsByPrefix(string prefix)
+    {
+        if (!HasActiveItemRuleGrants) return;
+        foreach (var (_, store) in ItemRuleGrants.ToArray())
+            lock (store)
+                foreach (string key in store.Layers.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                    store.Layers.Remove(key);
+    }
+
+    internal static void MigrateItemRuleGrants(Item from, Item to)
+    {
+        if (ReferenceEquals(from, to) || !HasActiveItemRuleGrants || !ItemRuleGrants.TryGetValue(from, out var oldStore)) return;
+        KeyValuePair<string, (IReadOnlyDictionary<uint, int> Stats, Func<bool>? On, double Until)>[] snapshot;
+        lock (oldStore)
+        {
+            if (oldStore.Layers.Count == 0) return;
+            snapshot = [.. oldStore.Layers];
+        }
+        var nextStore = ItemRuleGrants.GetOrCreateValue(to);
+        lock (nextStore)
+            foreach (var (key, layer) in snapshot)
+                nextStore.Layers[key] = layer;
+    }
+
+    internal static void ResetRuleTargetGrantsOnUnload()
+    {
+        Volatile.Write(ref _hasItemRuleGrants, 0);
+        Volatile.Write(ref _hasAreaRuleGrants, 0);
+        foreach (var (_, store) in ItemRuleGrants.ToArray())
+            lock (store) store.Layers.Clear();
+        ItemRuleGrants.Clear();
+        foreach (var (_, store) in AreaRuleGrants.ToArray())
+            lock (store) store.Layers.Clear();
+        AreaRuleGrants.Clear();
+    }
+
+    // ---- Area-level rule stat layers (target: area) ------------------------------------------------------------------
+
+    sealed class AreaGrantStore
+    {
+        public readonly Dictionary<string, (IReadOnlyDictionary<uint, int> Stats, Func<bool>? On, double Until)> Layers = new(StringComparer.Ordinal);
+    }
+
+    static readonly RuleTable<GameArea, AreaGrantStore> AreaRuleGrants = new();
+    static int _hasAreaRuleGrants;
+
+    internal static bool HasActiveAreaRuleGrants => Volatile.Read(ref _hasAreaRuleGrants) != 0;
+
+    internal static void SetAreaRuleGrant(GameArea area, string key, IReadOnlyDictionary<uint, int>? stats,
+        Func<bool>? on = null, double until = double.PositiveInfinity)
+    {
+        if (stats is null)
+        {
+            if (AreaRuleGrants.TryGetValue(area, out var existing))
+                lock (existing) existing.Layers.Remove(key);
+            return;
+        }
+        Volatile.Write(ref _hasAreaRuleGrants, 1);
+        var store = AreaRuleGrants.GetOrCreateValue(area);
+        lock (store) store.Layers[key] = (stats, on, until);
+    }
+
+    internal static void ClearAreaRuleGrantsByPrefix(GameArea area, string prefix)
+    {
+        if (!AreaRuleGrants.TryGetValue(area, out var store)) return;
+        lock (store)
+            foreach (string key in store.Layers.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                store.Layers.Remove(key);
+    }
+
+    /// <summary>Active stats granted to <paramref name="player"/>'s area itself by <c>area</c>-targeted rules
+    /// (both <see cref="FxRules.AreaGrants"/> from map modifiers and player standing/timed grants).</summary>
+    public static Dictionary<uint, int> AreaRuleStats(Player player, double now = 0)
+    {
+        var result = new Dictionary<uint, int>();
+        if (!EffectRules.Enabled || player.Area is null) return result;
+        if (MapModsOf(player) is { } mods)
+            foreach (var grant in EffectRules.AreaGrantsFor(LeagueFor(player)))
+                if (grant.Target == "area" && mods.Get(grant.Stat) is int has and not 0)
+                    foreach (var (stat, value) in BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has))
+                        result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);
+        if (AreaRuleGrants.TryGetValue(player.Area, out var store))
+        {
+            double time = now > 0 ? now : AreaTime(player);
+            lock (store)
+            {
+                List<string>? stale = null;
+                foreach (var (key, (stats, on, until)) in store.Layers)
+                {
+                    if ((on is not null && !on()) || time >= until)
+                    {
+                        (stale ??= []).Add(key);
+                        continue;
+                    }
+                    foreach (var (stat, value) in stats)
+                        result[stat] = ActorScale.Saturate((long)result.GetValueOrDefault(stat) + value);
+                }
+                if (stale is not null)
+                    foreach (string key in stale) store.Layers.Remove(key);
+            }
+        }
+        return result;
     }
 }

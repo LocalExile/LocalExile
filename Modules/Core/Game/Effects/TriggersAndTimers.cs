@@ -1016,16 +1016,12 @@ public static partial class Game
             "blind" => fx[Stat.CannotBeBlinded] != 0,
             "exposure" => fx[Stat.ImmuneToExposure] != 0,
             "wither" => fx[Stat.ImmuneToWither] != 0,
-            "chill" => fx[Stat.ImmuneToChill] != 0 || fx[Stat.BaseImmuneToChill] != 0
-                || fx[Stat.CannotBeChilled] != 0 || fx[Stat.BaseCannotBeChilled] != 0,
-            "freeze" => fx[Stat.ImmuneToFreeze] != 0 || fx[Stat.BaseImmuneToFreeze] != 0
-                || fx[Stat.CannotBeFrozen] != 0 || fx[Stat.BaseCannotBeFrozen] != 0,
-            "shock" => fx[Stat.ImmuneToShock] != 0 || fx[Stat.BaseImmuneToShock] != 0
-                || fx[Stat.CannotBeShocked] != 0 || fx[Stat.BaseCannotBeShocked] != 0,
-            "ignite" => fx[Stat.ImmuneToIgnite] != 0 || fx[Stat.BaseImmuneToIgnite] != 0
-                || fx[Stat.CannotBeIgnited] != 0 || fx[Stat.BaseCannotBeIgnited] != 0,
-            "bleed" or "bleeding" => fx[Stat.ImmuneToBleeding] != 0 || fx[Stat.VirtualImmuneToBleeding] != 0,
-            "poison" => fx[Stat.ImmuneToPoison] != 0 || fx[Stat.CannotBePoisoned] != 0,
+            "chill" => PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Chill, key => fx[key]),
+            "freeze" => PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Freeze, key => fx[key]),
+            "shock" => PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Shock, key => fx[key]),
+            "ignite" => PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Ignite, key => fx[key]),
+            "bleed" or "bleeding" => CannotGainBleeding(fx),
+            "poison" => CannotBePoisoned(fx),
             "curse" => fx[Stat.ImmuneToCurses] != 0,
             "hex" => fx[Stat.ImmuneToCurses] != 0,
             _ => false,
@@ -1080,7 +1076,8 @@ public static partial class Game
 
     sealed class ScheduledRuleEffect
     {
-        public double NextAt;
+        public double FirstAt, NextAt;
+        public long Repeats;
         public readonly double RepeatSeconds;
         /// <summary>Remaining executions (&gt;0: finite count; -1: unlimited while <see cref="StandingOn"/> holds).</summary>
         public int Remaining;
@@ -1091,7 +1088,7 @@ public static partial class Game
         public ScheduledRuleEffect(double nextAt, double repeatSeconds, int remaining, bool isStanding, Func<bool>? standingOn,
             Func<double, EffectRules.Fire> buildFire)
         {
-            NextAt = nextAt;
+            FirstAt = NextAt = nextAt;
             RepeatSeconds = repeatSeconds;
             Remaining = remaining;
             IsStanding = isStanding;
@@ -1103,6 +1100,7 @@ public static partial class Game
     sealed class RuleTimerSet
     {
         public readonly List<ScheduledRuleEffect> Entries = [];
+        public bool Stepping;
     }
 
     static readonly RuleTable<Player, RuleTimerSet> RuleTimers = new();
@@ -1133,75 +1131,77 @@ public static partial class Game
     public static void StepRuleTimersLocked(Player player, double now)
     {
         if (!RuleTimers.TryGetValue(player, out var timers)) return;
-        List<ScheduledRuleEffect>? due = null;
+        ScheduledRuleEffect[] snapshot;
         lock (timers)
         {
-            for (int i = timers.Entries.Count - 1; i >= 0; i--)
-            {
-                var entry = timers.Entries[i];
-                if (player.Closed || player.LeavingArea
-                    || (entry.StandingOn is { } on && !on()))
-                {
-                    timers.Entries.RemoveAt(i);
-                    continue;
-                }
-                if (player.PlayerLife == 0)
-                {
-                    if (!entry.IsStanding) { timers.Entries.RemoveAt(i); continue; }
-                    if (entry.RepeatSeconds > 0 && now >= entry.NextAt) entry.NextAt = now + entry.RepeatSeconds;
-                    continue;
-                }
-                if (InTown(player))
-                {
-                    if (entry.RepeatSeconds > 0 && now >= entry.NextAt) entry.NextAt = now + entry.RepeatSeconds;
-                    continue;
-                }
-                if (now >= entry.NextAt) (due ??= []).Add(entry);
-            }
+            if (timers.Stepping || timers.Entries.Count == 0) return;
+            timers.Stepping = true;
+            snapshot = timers.Entries.ToArray();
         }
-        if (due is null) return;
-        foreach (var entry in due)
+        try
         {
-            int guard = 0;
-            while (now >= entry.NextAt && guard++ < 64)
+            // The priority also carries registration order for effects due at the same instant.
+            var due = new PriorityQueue<(ScheduledRuleEffect Entry, int Runs), (double At, int Order)>();
+            double cutoff = Math.BitIncrement(now);
+            for (int i = 0; i < snapshot.Length; i++)
             {
-                if (player.Closed || player.LeavingArea
-                    || (entry.StandingOn is { } on && !on()))
+                var entry = snapshot[i];
+                if (Ready(entry)) due.Enqueue((entry, 0), (entry.NextAt, i));
+            }
+            while (due.TryDequeue(out var item, out var priority))
+            {
+                var (entry, runs) = item;
+                if (!Ready(entry)) continue;
+                try
                 {
-                    entry.Remaining = 0;
-                    break;
+                    var fire = entry.BuildFire(entry.NextAt);
+                    fire.Kind.Run(fire);
                 }
-                if (player.PlayerLife == 0)
-                {
-                    if (!entry.IsStanding) { entry.Remaining = 0; break; }
-                    if (entry.RepeatSeconds > 0) entry.NextAt = now + entry.RepeatSeconds;
-                    break;
-                }
-                if (InTown(player))
-                {
-                    if (entry.RepeatSeconds > 0) entry.NextAt = now + entry.RepeatSeconds;
-                    break;
-                }
-                double fireTime = entry.NextAt;
-                var fire = entry.BuildFire(fireTime);
-                try { fire.Kind.Run(fire); }
-                catch (Exception ex) { Console.WriteLine($"[rules] timed effect {fire.Kind.Name} failed: {ex.Message}"); }
+                catch (Exception ex) { Console.WriteLine($"[rules] timed effect failed: {ex.Message}"); }
                 if (entry.Remaining > 0) entry.Remaining--;
-                if (entry.Remaining == 0 || entry.RepeatSeconds <= 0)
+                if (entry.Remaining == 0 || entry.RepeatSeconds <= 0) continue;
+                entry.NextAt = entry.FirstAt + ++entry.Repeats * entry.RepeatSeconds;
+                if (runs + 1 < 64 && entry.NextAt <= cutoff)
+                    due.Enqueue((entry, runs + 1), (entry.NextAt, priority.Order));
+            }
+
+            bool Ready(ScheduledRuleEffect entry)
+            {
+                if (entry.Remaining == 0) return false;
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0 && !entry.IsStanding
+                    || entry.StandingOn is { } on && !on())
                 {
                     entry.Remaining = 0;
-                    break;
+                    return false;
                 }
-                entry.NextAt += entry.RepeatSeconds;
+                if (entry.NextAt > cutoff) return false;
+                if (player.PlayerLife > 0 && !InTown(player)) return true;
+                if (entry.RepeatSeconds > 0)
+                {
+                    entry.FirstAt = now;
+                    entry.Repeats = 1;
+                    entry.NextAt = now + entry.RepeatSeconds;
+                }
+                return false;
             }
         }
-        lock (timers)
-            timers.Entries.RemoveAll(e => e.Remaining == 0);
+        finally
+        {
+            lock (timers)
+            {
+                timers.Entries.RemoveAll(e => e.Remaining == 0);
+                timers.Stepping = false;
+            }
+        }
     }
 
     internal static void ForgetRuleTimers(Player player)
     {
-        if (RuleTimers.TryGetValue(player, out var timers))
-            lock (timers) timers.Entries.Clear();
+        if (!RuleTimers.TryGetValue(player, out var timers)) return;
+        lock (timers)
+        {
+            foreach (var entry in timers.Entries) entry.Remaining = 0;
+            timers.Entries.Clear();
+        }
     }
 }

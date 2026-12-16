@@ -6,10 +6,14 @@
 /// </summary>
 public sealed class AreaEvents
 {
-    sealed record Handler(int Order, long Seq, Delegate Run, object? Source);
+    sealed record Handler(int Order, long Seq, Delegate Run, object? Source)
+    {
+        public bool Removed;
+    }
 
     readonly Dictionary<Type, List<Handler>> handlers = [];
-    readonly Queue<Action> pending = new();
+    readonly Queue<(Type Type, Action Deliver)> pending = new();
+    bool draining;
     long seq;
 
     public int MaxPerDrain { get; set; } = 100_000;
@@ -26,14 +30,26 @@ public sealed class AreaEvents
     public void Raise<T>(T e)
     {
         if (!handlers.TryGetValue(typeof(T), out var list) || list.Count == 0) return;
-        pending.Enqueue(() => { foreach (var h in list.ToArray()) ((Action<T>)h.Run)(e); });
+        long cutoff = seq;
+        pending.Enqueue((typeof(T), () =>
+        {
+            foreach (var h in list.ToArray())
+                if (!h.Removed && h.Seq < cutoff) ((Action<T>)h.Run)(e);
+        }));
     }
 
     /// <summary>Delivers the queued events. Returns how many.</summary>
     public int Drain()
     {
+        // A nested drain would jump ahead of the remaining handlers and reset the per-drain limit.
+        if (draining) return 0;
         int n = 0;
-        while (n < MaxPerDrain && pending.TryDequeue(out var deliver)) { deliver(); n++; }
+        draining = true;
+        try
+        {
+            while (n < MaxPerDrain && pending.TryDequeue(out var item)) { item.Deliver(); n++; }
+        }
+        finally { draining = false; }
         if (pending.Count > 0) Console.WriteLine($"[area] {pending.Count} events left for the next drain (over {MaxPerDrain} in one)");
         return n;
     }
@@ -41,6 +57,18 @@ public sealed class AreaEvents
     /// <summary>Removes every handler <paramref name="source"/> registered (a module unloading).</summary>
     public void Drop(object source)
     {
-        foreach (var list in handlers.Values) list.RemoveAll(h => ReferenceEquals(h.Source, source));
+        foreach (var (type, list) in handlers.ToArray())
+        {
+            foreach (var h in list)
+                if (ReferenceEquals(h.Source, source)) h.Removed = true;
+            list.RemoveAll(static h => h.Removed);
+            if (list.Count == 0) handlers.Remove(type);
+        }
+        // Release queued payloads of unloaded event types, preserving the order of the others.
+        for (int i = pending.Count; i > 0; i--)
+        {
+            var item = pending.Dequeue();
+            if (handlers.ContainsKey(item.Type)) pending.Enqueue(item);
+        }
     }
 }

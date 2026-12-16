@@ -326,7 +326,7 @@ public static partial class Game
         if (through > from && !player.VaalSoulsRetired && player.VaalPreventionUntil <= VaalResourceTime(player)
             && !VaalImmortalCallActive(player, now) && !SoulGainPreventedByStats(CharacterPlayerStats(player)))
         {
-            res.VaalSoulCarry += perMin * (through - from) / 60.0;
+            res.VaalSoulCarry += VaalSoulsPerSecond(perMin, LeagueFor(player)) * (through - from);
             int whole = (int)Math.Floor(res.VaalSoulCarry + 1e-9);
             if (whole > 0)
             {

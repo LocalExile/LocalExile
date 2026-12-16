@@ -379,6 +379,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
 - Weapon-conditioned attack damage, bow bleeding, attack ignite and spell poison read their qualifying stats.
   Trap and mine damage, Battlemage, Perseverance, physical reduction bypass and elemental ailment swaps apply offline.
+- Offline checks cover incoming ailment restrictions, accrued damage at cleanse, minion poison and replacement timers.
 - Acrobatics, The Agnostic, Solipsism, Runebinder, Ghost Dance, Divine Shield, Imbalanced Guard, Wicked Ward,
   Corrupted Soul and Transcendence resolve their defences and drawbacks (not checked live).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.
@@ -1013,6 +1014,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ballista and Spell Totem Support totems take the client's model for the skill, Rain of Arrows places as a ballista,
   and players walk through their own totems and minions, which still block enemies.
 - Minions inherit spell suppression chance and the minion damage over time multiplier from their owner.
+- Server checks cover temporary ailment defences on minions, reserved monster life, charge transfers,
+  zone membership and the expiry of grants from overlapping sources.
 - Holy Flame Totem and its Ire variant use their native projectiles. Leaving the area retires totem objects and their
   ground effects.
   Docs: [11](../docs/protocol/11-skills.md) Â§10g.
@@ -1026,8 +1029,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Player and hostile monster skill hits share the Frenzy and Power charge rules.
   The separate Power-on-hit roll is player-only.
   Ice Bite uses the same frozen-kill rule for a player and a supported minion; the killer gains the Frenzy Charge.
-  The unified effect-rules engine adds general triggers, actions, standing grants, `fx_reads_as`, `effect_skills`,
-  `effect_buffs`, and league-scoped `ModFxData` (`fx_rules.json`) data-only mod overlays.
+  The unified effect-rules engine adds general triggers, actions (`summon`, `projectile`, mercenary-safe `item`,
+  `area`, and data-driven `curse` `"effect"` for `curse_flammability_on_block`), `item_self`/`item_target`/`area`
+  grants, `fx_reads_as`, `effect_skills`, `effect_buffs`, `587` audited `fx_quantities` formulas, and league-scoped
+  `ModFxData` (`fx_rules.json`) overlays (verified by unit tests; not checked live).
 - Skill casts and AoE sweeps run through the decomposed `SkillCastContext` pipeline reusing scoped gem/player stats.
   Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.
@@ -1110,8 +1115,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   An applicable resistance penalty follows its Withered application, with only the strongest active penalty in effect.
 - Channel-dependent item modifiers follow the player's active channel through release, interruption and skill removal.
 - Self-targeted spells, including Convocation and corpse offerings. Docs: [11](../docs/protocol/11-skills.md) §9a.
-- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies. A totem's stages decay
-  when it loses its target. Black Zenith starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
+- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies; mortars stop at
+  terrain and impacts do not hit enemies behind it. A totem's stages decay when it loses its target. Black Zenith
+  starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Dark Bargain runs its skeleton-chain path in all cast contexts; placed devices cannot sacrifice their last life point.
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner spend melee Valour to plant a local aura with a finite radius and duration.

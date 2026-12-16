@@ -244,18 +244,44 @@ public static partial class Game
         public bool DeathRulesFired;
     }
 
-    sealed class StandingPlayerGrant(uint sourceId, SpawnedMonster source, ushort? shows, (uint Key, int Value)[] stats)
+    sealed class StandingPlayerGrant(uint sourceId, SpawnedMonster source, ushort? shows, IReadOnlyDictionary<uint, int> stats)
     {
         public readonly uint SourceId = sourceId;
         public readonly SpawnedMonster Source = source;
         public readonly ushort? Shows = shows;
-        public readonly (uint Key, int Value)[] Stats = stats;
+        public readonly (uint Key, int Value)[] Stats = [.. stats.Select(s => (s.Key, s.Value))];
+
+        public bool Matches(SpawnedMonster actor, ushort? row, IReadOnlyDictionary<uint, int> values) =>
+            ReferenceEquals(actor, Source) && row == Shows && values.Count == Stats.Length
+            && Stats.All(s => values.TryGetValue(s.Key, out int value) && value == s.Value);
         public readonly Dictionary<Player, StrongBox<bool>> Players = [];
         public bool Ended;
     }
 
     sealed class AreaMonsterGrantState
     {
+        // Multiple timed grants may share one row. Keep its longest outstanding duration.
+        readonly Dictionary<(SpawnedMonster Target, uint Source, ushort Row), Dictionary<string, double>> rows = new();
+
+        public void UpdateRow(GameArea area, SpawnedMonster target, uint id, uint source, string key,
+            ushort row, double now, double? until)
+        {
+            var index = (target, source, row);
+            if (!rows.TryGetValue(index, out var holders))
+            {
+                if (until is null) return;
+                rows[index] = holders = new(StringComparer.Ordinal);
+            }
+            if (until.HasValue) holders[key] = until.Value;
+            else holders.Remove(key);
+            if (holders.Count == 0) rows.Remove(index);
+            if (!ReferenceEquals(area.Monsters.GetValueOrDefault(id), target)) return;
+            double maxUntil = holders.Count > 0 ? holders.Values.Max() : double.NegativeInfinity;
+            if (holders.Count == 0 || target.Dead || target.Life == 0 || maxUntil <= now)
+                area.Buffs.Clear(id, row, source);
+            else area.Buffs.Set(id, new(row, source, U68: Buff.Seconds(maxUntil - now)));
+        }
+
         public readonly Dictionary<(SpawnedMonster Target, string Key), (uint Id, uint SourceId, double Until, ushort? Shows)> Timed = [];
         public readonly Dictionary<string, (uint SourceId, SpawnedMonster Source, HashSet<(uint Id, SpawnedMonster Monster)> Given, ushort? Shows)> Standing = new(StringComparer.Ordinal);
         public readonly Dictionary<string, StandingPlayerGrant> StandingPlayers = new(StringComparer.Ordinal);
@@ -381,12 +407,13 @@ public static partial class Game
                     ChargeType type;
                     if (act.Word1 == "random") type = Charges.Types[rng.Next(Charges.Types.Length)];
                     else if (!Enum.TryParse(act.Word1, ignoreCase: true, out type)) break;
-                    int count = act.Word2 == "to_maximum" ? 3 : Math.Max(1, (int)Math.Round(val));
+                    int count = Math.Max(1, (int)Math.Round(val));
                     foreach (var (tid, target) in MonsterAllyTargets(area, sourceId, source, act.Target, radius, act.ExcludeSelf, now))
                     {
                         if (act.Word2 is "lose_all" or "lose_one")
                             LoseMonsterChargeLocked(area, tid, target, type, now, act.Word2 == "lose_one" ? 1 : 0);
-                        else GrantMonsterChargeLocked(area, tid, target, type, now, count, allowFriendly: !target.Hostile);
+                        else GrantMonsterChargeLocked(area, tid, target, type, now,
+                            act.Word2 == "to_maximum" ? MonsterChargeMaximum(target, type) : count, allowFriendly: !target.Hostile);
                     }
                     break;
                 }
@@ -405,7 +432,7 @@ public static partial class Game
                         target.Life = lose
                             ? (uint)Math.Max(1, (long)before - Math.Min(before - 1, delta))
                             : (uint)Math.Min(target.MaxLife, (long)before + delta);
-                        if (target.Life != before) area.Life.Set(tid, AreaLife.LifePool, target.Life);
+                        if (target.Life != before) area.Life.Changed(tid, InstanceProtocol.LifeReasonHit);
                     }
                     break;
                 }
@@ -428,15 +455,13 @@ public static partial class Game
                     foreach (var (tid, target) in MonsterAllyTargets(area, sourceId, source, act.Target, radius, act.ExcludeSelf, now))
                     {
                         if (target.Dead || target.Life == 0) continue;
+                        if (grantState.Timed.TryGetValue((target, key), out var old) && old.Shows is ushort previous && previous != bundle.Shows)
+                            grantState.UpdateRow(area, target, tid, old.SourceId, key, previous, now, null);
                         grantState.Timed[(target, key)] = (tid, sourceId, now + seconds, bundle.Shows);
-                        bool isNew = !target.TemporaryStats.ContainsKey(key);
                         if (!target.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
-                        {
-                            target.SetTemporaryStats(key, monsterStats);
-                            AttachProjectedBundleRules(area, target, key, bundle, area.League);
-                        }
-                        if (isNew && bundle.Shows is ushort showRow)
-                            area.Buffs.Set(tid, new(showRow, sourceId, U68: Buff.Seconds(seconds)));
+                            ChangeGrantLayer(area, tid, target, key, monsterStats, bundle, area.League);
+                        if (bundle.Shows is ushort showRow)
+                            grantState.UpdateRow(area, target, tid, sourceId, key, showRow, now, now + seconds);
                     }
                     break;
                 }
@@ -631,6 +656,27 @@ public static partial class Game
         if (monsterProj.Length > 0) DetachAllProjectedBundleRules(dead);
     }
 
+    static void EndStandingPlayerGrant(GameArea area, StandingPlayerGrant pGrant)
+    {
+        pGrant.Ended = true;
+        foreach (var (other, box) in pGrant.Players)
+        {
+            if (!box.Value) continue;
+            box.Value = false;
+            if (pGrant.Shows is ushort row)
+                area.Buffs.Clear(other.Id, row, pGrant.SourceId);
+            if (!other.Closed && !other.LeavingArea) MarkPlayerStats(other, PlayerStatStep.Sources);
+        }
+        pGrant.Players.Clear();
+    }
+
+    static void EndStandingMonsterGrant(GameArea area, uint id, SpawnedMonster target, string key, uint source, ushort? shows)
+    {
+        ChangeGrantLayer(area, id, target, key, null, null, area.League);
+        if (shows is ushort row && ReferenceEquals(area.Monsters.GetValueOrDefault(id), target))
+            area.Buffs.Clear(id, row, source);
+    }
+
     /// <summary>Steps standing (<c>active</c>) monster rules and expires timed monster-rule grants in the area.</summary>
     public static void StepMonsterRulesLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now,
         IReadOnlyList<Player>? players = null)
@@ -650,14 +696,11 @@ public static partial class Game
         {
             foreach (var (key, (tid, srcId, until, shows)) in grantState.Timed.ToArray())
             {
-                if (now < until && !key.Target.Dead) continue;
+                if (now < until && !key.Target.Dead && key.Target.Life > 0) continue;
                 grantState.Timed.Remove(key);
-                DetachProjectedBundleRules(key.Target, key.Key);
-                if (!key.Target.Dead)
-                {
-                    key.Target.RemoveTemporaryStats(key.Key);
-                    if (shows is ushort row) area.Buffs.Clear(tid, row, srcId);
-                }
+                ChangeGrantLayer(area, tid, key.Target, key.Key, null, null, area.League);
+                if (shows is ushort row)
+                    grantState.UpdateRow(area, key.Target, tid, srcId, key.Key, row, now, null);
             }
         }
 
@@ -698,9 +741,11 @@ public static partial class Game
                                 if (!source.Hostile && act.Target != "players_area") continue;
                                 if (players is not { Count: > 0 }) continue;
                                 (activePlayerKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
-                                if (!grantState.StandingPlayers.TryGetValue(key, out var pGrant))
+                                if (!grantState.StandingPlayers.TryGetValue(key, out var pGrant)
+                                    || !pGrant.Matches(source, bundle.Shows, stats))
                                 {
-                                    pGrant = new(sourceId, source, bundle.Shows, [.. stats.Select(s => (s.Key, s.Value))]);
+                                    if (pGrant is not null) EndStandingPlayerGrant(area, pGrant);
+                                    pGrant = new(sourceId, source, bundle.Shows, stats);
                                     grantState.StandingPlayers[key] = pGrant;
                                 }
                                 var wantedPlayers = new HashSet<Player>();
@@ -735,7 +780,7 @@ public static partial class Game
                                     if (departed) pGrant.Players.Remove(other);
                                     if (!box.Value) continue;
                                     box.Value = false;
-                                    if (pGrant.Shows is ushort showRow && !departed) area.Buffs.Clear(other.Id, showRow, sourceId);
+                                    if (pGrant.Shows is ushort showRow) area.Buffs.Clear(other.Id, showRow, sourceId);
                                     if (!departed) MarkPlayerStats(other, PlayerStatStep.Sources);
                                 }
                                 continue;
@@ -743,8 +788,15 @@ public static partial class Game
                             if (act.Target is not ("self" or "allies_near")) continue;
                             (activeKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
                             var monsterStats = ForMonsters(stats, area.League);
-                            if (!grantState.Standing.TryGetValue(key, out var tracked))
+                            if (!grantState.Standing.TryGetValue(key, out var tracked)
+                                || !ReferenceEquals(tracked.Source, source) || tracked.Shows != bundle.Shows)
                             {
+                                if (tracked.Given is not null)
+                                {
+                                    foreach (var old in tracked.Given)
+                                        EndStandingMonsterGrant(area, old.Id, old.Monster, key, tracked.SourceId, tracked.Shows);
+                                    tracked.Given.Clear();
+                                }
                                 tracked = (sourceId, source, [], bundle.Shows);
                                 grantState.Standing[key] = tracked;
                             }
@@ -754,10 +806,7 @@ public static partial class Game
                                 wanted.Add(pair);
                                 bool added = !pair.Monster.TemporaryStats.ContainsKey(key);
                                 if (!pair.Monster.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
-                                {
-                                    pair.Monster.SetTemporaryStats(key, monsterStats);
-                                    AttachProjectedBundleRules(area, pair.Monster, key, bundle, area.League);
-                                }
+                                    ChangeGrantLayer(area, pair.Id, pair.Monster, key, monsterStats, bundle, area.League);
                                 if (added && tracked.Shows is ushort showRow)
                                     area.Buffs.Set(pair.Id, new(showRow, sourceId));
                                 tracked.Given.Add(pair);
@@ -765,12 +814,7 @@ public static partial class Game
                             foreach (var old in tracked.Given.ToArray())
                                 if (!wanted.Contains(old))
                                 {
-                                    DetachProjectedBundleRules(old.Monster, key);
-                                    if (!old.Monster.Dead)
-                                    {
-                                        old.Monster.RemoveTemporaryStats(key);
-                                        if (tracked.Shows is ushort showRow) area.Buffs.Clear(old.Id, showRow, sourceId);
-                                    }
+                                    EndStandingMonsterGrant(area, old.Id, old.Monster, key, sourceId, tracked.Shows);
                                     tracked.Given.Remove(old);
                                 }
                         }
@@ -817,14 +861,7 @@ public static partial class Game
             {
                 if (activeKeys is not null && activeKeys.Contains(key)) continue;
                 foreach (var (gid, target) in given)
-                {
-                    DetachProjectedBundleRules(target, key);
-                    if (!target.Dead)
-                    {
-                        target.RemoveTemporaryStats(key);
-                        if (shows is ushort row) area.Buffs.Clear(gid, row, srcId);
-                    }
-                }
+                    EndStandingMonsterGrant(area, gid, target, key, srcId, shows);
                 grantState.Standing.Remove(key);
             }
         }
@@ -833,16 +870,7 @@ public static partial class Game
             foreach (var (key, pGrant) in grantState.StandingPlayers.ToArray())
             {
                 if (activePlayerKeys is not null && activePlayerKeys.Contains(key)) continue;
-                pGrant.Ended = true;
-                foreach (var (other, box) in pGrant.Players)
-                {
-                    if (!box.Value) continue;
-                    box.Value = false;
-                    if (pGrant.Shows is ushort row && !other.Closed && !other.LeavingArea)
-                        area.Buffs.Clear(other.Id, row, pGrant.SourceId);
-                    if (!other.Closed && !other.LeavingArea) MarkPlayerStats(other, PlayerStatStep.Sources);
-                }
-                pGrant.Players.Clear();
+                EndStandingPlayerGrant(area, pGrant);
                 grantState.StandingPlayers.Remove(key);
             }
         }
@@ -862,28 +890,21 @@ public static partial class Game
                     foreach (var ((target, key), (tid, srcId, _, shows)) in grantState.Timed.ToArray())
                     {
                         target.RemoveTemporaryStats(key);
-                        if (shows is ushort row) area.Buffs.Clear(tid, row, srcId);
+                        if (shows is ushort row && ReferenceEquals(area.Monsters.GetValueOrDefault(tid), target))
+                            area.Buffs.Clear(tid, row, srcId);
                     }
                     grantState.Timed.Clear();
                     foreach (var (key, (srcId, _, given, shows)) in grantState.Standing.ToArray())
                         foreach (var (gid, target) in given)
                         {
                             target.RemoveTemporaryStats(key);
-                            if (shows is ushort row) area.Buffs.Clear(gid, row, srcId);
+                            if (shows is ushort row && ReferenceEquals(area.Monsters.GetValueOrDefault(gid), target))
+                                area.Buffs.Clear(gid, row, srcId);
                         }
                     grantState.Standing.Clear();
                     foreach (var pGrant in grantState.StandingPlayers.Values.ToArray())
                     {
-                        pGrant.Ended = true;
-                        foreach (var (other, box) in pGrant.Players)
-                        {
-                            if (!box.Value) continue;
-                            box.Value = false;
-                            if (pGrant.Shows is ushort row && !other.Closed && !other.LeavingArea)
-                                area.Buffs.Clear(other.Id, row, pGrant.SourceId);
-                            if (!other.Closed && !other.LeavingArea) MarkPlayerStats(other, PlayerStatStep.Sources);
-                        }
-                        pGrant.Players.Clear();
+                        EndStandingPlayerGrant(area, pGrant);
                     }
                     grantState.StandingPlayers.Clear();
                     foreach (var (_, m) in area.Monsters)

@@ -229,12 +229,15 @@ public static partial class Game
         }
         MinionHitProfile? profile = null;
         if (supported is not null) MinionHitProfiles.TryGetValue(supported, out profile);
-        int chieftainIncrease = player.Minions.OwnsSpiritChieftain(id, m)
+        int allyIncrease = player.Minions.OwnsSpiritChieftain(id, m)
             ? CharacterPlayerStats(player).GetValueOrDefault(Stat.MinionDamagePlusPct) : 0;
+        // The conversion belongs to the area, even when another player now drives the ally.
+        if (m.TemporarilyAllied && player.Area.Buffs.Get(id, ConversionTrapBuffRow)?.Values is [var increase, ..])
+            allyIncrease = unchecked((int)increase);
         if (supported is not null && beast is not null)
             addedFire = ImmolateAddedFire(player, beast.Own, t, now).Add(addedFire);
         DamagePacket offense = supported is not null
-            ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(m, a, t, now, addedFire, chieftainIncrease);
+            ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(m, a, t, now, addedFire, allyIncrease);
         if (t.Rarity == MonsterRarity.Unique && m.Variety?.Id == "Metadata/Monsters/Masters/Einhar")
         {
             int increased = MapModsOf(player)?.Get(Stat.MapEinharDamageVsUniqueMonstersPlusPctFinal) ?? 0;
@@ -245,7 +248,7 @@ public static partial class Game
         int Flat(string bound) => player.Minions.Owns(id) && Stats.Key($"non_golem_minion_global_{bound}_added_physical_damage") is uint key
             ? player.Golems.OwnerStats.GetValueOrDefault(key) : 0;
         if (supported is null && Flat("maximum") > 0) offense = offense.Add(GameServer.Core.World.DamageType.Physical,
-            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + chieftainIncrease) / 100.0)));
+            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + allyIncrease) / 100.0)));
         bool critical = false, controlledBlaze = false;
         int recentIgnites = 0;
         double ailmentFactor = 1;
