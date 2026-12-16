@@ -1455,7 +1455,9 @@ public static partial class Game
         }
         else
         {
-            if (!FilterReflectedElementalAilments(added, playerStats, ownHit ?? playerHit)) return froze;
+            if (owned && alternate.Count > 0)
+                ReflectAlternateAilmentsLocked(player, alternate, now, Player, random, individualOnly: true);
+            if (!FilterReflectedElementalAilments(added, playerStats, owned)) return froze;
         }
         if (added.Count == 0) return froze;
         if (reflected is not null) reflected.AddRange(added);

@@ -93,7 +93,7 @@ public sealed class MonsterElementalAilments
         rate = Math.Max(.25, rate);
         for (int i = 0; i < effects.Count; i++)
             if (!effects[i].FixedGroundExpiry)
-                effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
+                effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, Math.Max(now, effects[i].From), expiryRate, rate) };
         expiryRate = rate;
     }
     // The strongest of each kind another enemy's proliferation puts on this one, set again on every AI tick.
@@ -458,19 +458,21 @@ public sealed class MonsterElementalAilments
         // together stop hits inflicting any ailment (poewiki /wiki/Perfect_Agony).
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return added;
+        int critAvoid = critical ? Math.Max(0, target(Stat.AvoidAilmentsPctFromCrit)) : 0;
         void Add(Effect effect)
         {
             int avoidance = effect.Kind switch
             {
-                Kind.Chill => ActorScale.Saturate((long)target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct) + target(Stat.AvoidAllElementalStatusPct)),
-                Kind.Freeze => ActorScale.Saturate((long)target(Stat.BaseAvoidFreezePct) + target(Stat.AvoidFreezePct) + target(Stat.AvoidAllElementalStatusPct)),
-                Kind.Shock => ActorScale.Saturate((long)target(Stat.BaseAvoidShockPct) + target(Stat.AvoidShockPct) + target(Stat.AvoidAllElementalStatusPct)),
+                Kind.Chill => ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct) + target(Stat.AvoidAllElementalStatusPct)),
+                Kind.Freeze => ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidFreezePct) + target(Stat.AvoidFreezePct) + target(Stat.AvoidAllElementalStatusPct)),
+                Kind.Shock => ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidShockPct) + target(Stat.AvoidShockPct) + target(Stat.AvoidAllElementalStatusPct)),
                 _ => 0,
             };
             if (effect.Magnitude <= 0 || RandomRolls.Chance(avoidance, 100, random)) return;
             if (Apply(effect, attacker, target, rules) is { } e) added.Add(e);
         }
-        bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;
+        bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0
+            && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
         double freezing = Inflicting(Kind.Freeze, DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting(Kind.Shock, DamageType.Lightning, damage, attacker, critical);
         bool chillIncreasesColdTaken = coldTakenFromChill || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
@@ -478,7 +480,7 @@ public sealed class MonsterElementalAilments
         // the one this hit is about to add.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
         // The chill of the hit itself is not rolled in Add, so its avoidance rolls here, before the chill is applied.
-        if (!RandomRolls.Chance(ActorScale.Saturate((long)target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct)
+        if (!RandomRolls.Chance(ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct)
                 + target(Stat.AvoidAllElementalStatusPct)), 100, random)
             && ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken,
                 includeAllDamage: false, source: 0, maceChillDamage) is { } chilled)
@@ -561,7 +563,7 @@ public sealed class MonsterElementalAilments
     /// "Your Elemental Damage can Shock". Each type counts once. "Your Cold Damage cannot Freeze" (Replica Tasalio's
     /// Sign) keeps a type out whatever lets it, as a cannot does. A critical strike also lets every type with "All Damage
     /// from Critical Strikes can Shock" (all_damage_from_critical_strikes_can_*: Stormblood during its effect).</summary>
-    static double Inflicting(Kind kind, DamageType own, DamagePacket damage, Func<uint, int> attacker,
+    internal static double Inflicting(Kind kind, DamageType own, DamagePacket damage, Func<uint, int> attacker,
         bool critical = false, DamagePacket? additionalEligible = null)
     {
         var stats = Stats[(int)kind];
@@ -808,7 +810,7 @@ public sealed class MonsterElementalAilments
             Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal],
     };
 
-    static double AsThough(Kind kind, Func<uint, int> attacker)
+    internal static double AsThough(Kind kind, Func<uint, int> attacker)
     {
         double more = 1;
         foreach (uint name in AsThoughStats[kind]) more *= Math.Max(0, 1 + attacker(name) / 100.0);

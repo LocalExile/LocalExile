@@ -326,6 +326,8 @@ public static partial class Game
         // damaging ailments, so remove only the hit multiplier before deriving ailment bases.
         var baseHit = critical ? rolled.Scale(1 / hitCriticalMultiplier) : rolled;
         if (damagingAilmentFactor != 1) baseHit = baseHit.Scale(damagingAilmentFactor);
+        if (effects[Stat.KeystoneElementalOverload] != 0) critical = false;
+        if (!critical && effects[Stat.KeystoneAilmentCrit] != 0) return;
         double physical = baseHit[DamageType.Physical].Min;
         bool elementalImmune = GolemElementalImmune(golem);
 
@@ -335,7 +337,7 @@ public static partial class Game
             int IgniteStat(uint n) => n switch
             {
                 Stat.BaseChanceToIgnitePct => ailments.IgniteChance,
-                Stat.AlwaysIgnite => 0, // Already included in the combined chance.
+                Stat.AlwaysIgnite or Stat.ChanceToIgnitePct or Stat.ChanceToFreezeShockIgnitePct => 0, // Already included.
                 Stat.CriticalAilmentDotMultiplierPlus => ActorScale.Saturate(30L + effects[n]),
                 _ => IgniteIncreases.Contains(n) ? 0 : effects[n],
             };
@@ -344,7 +346,7 @@ public static partial class Game
             if (!ailments.NeverIgnite && fire > 0 && CanIgniteMinion(victim)
                 && now - target.Ignites.LastApplied >= victim[Stat.IgnitePreventionMsWhenIgnited] / 1000d
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
-                && !RandomRolls.Chance(AvoidIgnitePct(victim), 100, random))
+                && !RandomRolls.Chance(AvoidIgnitePct(victim, critical), 100, random))
                 AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond, ignite.RemainingSeconds);
         }
 
@@ -369,7 +371,8 @@ public static partial class Game
             bool immune = CannotGainBleeding(victim);
             if (!immune && RandomRolls.Chance(settings.Chance, 100, random)
                 && target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now,
-                    ActorScale.Saturate((long)victim[Stat.AvoidBleedPct] + victim[Stat.BaseAvoidBleedPct]), immune, random)
+                    ActorScale.Saturate(CriticalAilmentAvoidance(victim, critical) + victim[Stat.AvoidBleedPct]
+                        + victim[Stat.BaseAvoidBleedPct]), immune, random)
                 && LabyrinthTrials.BleedingBuffRow is ushort row)
             {
                 target.Bleeds.BuffSource = attacker;
@@ -408,7 +411,7 @@ public static partial class Game
                 poisonDamage * poisonCrit, poisonDamage * poisonCrit, poisonSeconds);
             bool immune = CannotBePoisoned(victim) || victim[Stat.Of("base_cannot_be_poisoned")] != 0;
             if (target.Poisons.TryApply(settings, critical, now,
-                    AvoidPoisonPct(victim), immune, random))
+                    AvoidPoisonPct(victim, critical), immune, random))
             {
                 target.Poisons.BuffSource = attacker;
                 ShowGolemDotBuffLocked(player, golem, ref target.Poisons.Buff, ref target.Poisons.BuffSource, PoisonBuffRow, attacker,
