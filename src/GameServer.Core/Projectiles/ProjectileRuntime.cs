@@ -40,6 +40,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     public long Release(ProjectileUse use)
     {
         Validate(use.Profile);
+        if (!double.IsFinite(use.EnemyContactsFrom) || use.EnemyContactsFrom < 0)
+            throw new ArgumentOutOfRangeException(nameof(use), "EnemyContactsFrom must be finite and non-negative.");
         if (use.ProjectilePayloads is { } payloads && payloads.Count != use.Profile.Count)
             throw new ArgumentException("Payload count must match initial projectile count.", nameof(use));
         if (use.ProjectileTargets is { } targets)
@@ -508,6 +510,16 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
 
         if (!contactsEnemies) return best;
+        if (p.Distance < p.Use.EnemyContactsFrom - CircleTolerance)
+        {
+            // No enemy is contacted yet: stop where that ends, so that the next sweep starts there.
+            double closed = p.Use.EnemyContactsFrom - p.Distance;
+            if (closed > p.Remaining) return best;
+            double opensIn = Math.Max(1, Math.Ceiling(TravelSeconds(p, closed) * QuantaPerSecond));
+            if (opensIn > end - Now) return best;
+            long at = Now + (long)opensIn;
+            return best is null || at < best.Value.At ? new(at, p, null, null, default) : best;
+        }
         var directRule = DirectHitRule(p);
         bool skipDenied = p.Phase == 0 ? p.Profile.SkipDeniedContacts || p.Profile.OutboundHitLimit is not null
             : p.Profile.SkipDeniedReturnContacts || p.Profile.ReturnHitLimit is not null;
@@ -660,6 +672,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Distance -= excess; p.Remaining += excess; p.Position = point;
         }
         if (c.Interaction is { } interaction) { Interact(p, interaction, actors); return; }
+        if (c.Target is null && c.End is null) return; // Enemy contacts open here (ProjectileUse.EnemyContactsFrom).
         if (c.Target is { } target)
         {
             p.Contacts.Add(target.Key);

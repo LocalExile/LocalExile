@@ -79,6 +79,16 @@ public static class SupportedAttackDamage
         return sources.ToFrozenDictionary();
     }
 
+    public static Dictionary<uint, int> WeaponSources(Item item, ModCatalog mods,
+        StatConditions.Subject subject, Func<string, bool>? statExists = null)
+    {
+        var sources = ItemModStats.Sum([item], mods, local: true, subject: subject, statExists: statExists);
+        var other = ItemModStats.Sum([item], mods, local: false, subject: subject);
+        for (int i = 0; i < WeaponScopedStats.Length; i++)
+            if (other.TryGetValue(WeaponScopedStats[i], out int value)) sources[WeaponScopedStats[i]] = value;
+        return sources;
+    }
+
     // The tree's "with <weapon type>" rows for the attacking hand (issue #1102, batch 1), including ModParser's
     // "with Claws" (Claw + Hit, not an ailment increase). WeaponTypeDamage reads the hand's family through
     // WeaponIdentity, so a weapon that counts as all one-hand melee types (Varunastra) takes every family's row.
