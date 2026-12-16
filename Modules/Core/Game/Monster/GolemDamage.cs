@@ -886,7 +886,7 @@ public static partial class Game
         player.Minions.StatRevision++;
         MarkPlayerStats(player, PlayerStatStep.Sources);
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
-        OwnedMinionDeathEffectsLocked(player, g, now);
+        OwnedMinionDeathEffectsLocked(player, g, now, nativeDeath: !ownerConsumed && canReform);
         ClearSpectreSpecialAuras(player, g);
         ClearSharedMinionAuras(player, g.Id);
         ClearMinionFlasksLocked(player, g, now);
