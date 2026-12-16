@@ -4504,6 +4504,18 @@ public sealed partial class MercenaryModule
             QueueCompanionFiringTotemLocked(player, comp, effect, summon, bodyAttack, placeAt);
             return;
         }
+        if (effect == 2348 && NativeMonsterSkillStats(SkillsFor(player), effect, comp.Monster.Level) is { } holy)
+        {
+            const string spray = "Metadata/Projectiles/TotemHolyFireSpray";
+            bodyAttack = bodyAttack with
+            {
+                Range = holy.GetValueOrDefault(Stat.BaseTotemRange), Ranged = true,
+                Projectile = new(spray, SkillsFor(player).Projectile(spray)?.Speed ?? 900, false, 1)
+                    { Count = Math.Max(1, holy.GetValueOrDefault(Stat.BaseNumberOfProjectiles)) },
+            };
+            QueueCompanionFiringTotemLocked(player, comp, effect, summon, bodyAttack, placeAt);
+            return;
+        }
         // If the skill itself deals immediate hit damage (e.g. Absolution / Holy Strike), apply that hit too!
         if (effect != 6055 && !pending.ScaledAttack.Damage.IsZero && !pending.Target.Dead && MinionMayTarget(pending.Target))
         {
@@ -6343,11 +6355,15 @@ public sealed partial class MercenaryModule
     }
 
     static void PlaceCompanionConsecratedGroundLocked(Player player, (int X, int Y) at, double seconds, double now,
-        int radius, bool flush = true)
+        int radius, bool flush = true, Func<double, bool>? sourceAlive = null, bool grantsCurseImmunity = false)
     {
         if (seconds <= 0) return;
         const FlaskGrounds.Kind kind = FlaskGrounds.Kind.ConsecratedGround;
-        player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius)));
+        player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius))
+        {
+            SourceAlive = sourceAlive,
+            GrantsCurseImmunity = grantsCurseImmunity,
+        });
         PresentNearby(player);
         if (flush) CompanionProjectileSessionLocked(player, now)?.Enqueue(() => PublishFlaskChanges(player));
     }
@@ -6618,6 +6634,16 @@ public sealed partial class MercenaryModule
                     PruneWeaponFighters(player, comp, born);
                     comp.WeaponFighters[id] = body;
                     comp.ActiveSummons.Add(new(effect, attack, at, body.ExpiresAt, born + .3) { FiringTotem = body });
+                    if (effect == 2348 && NativeMonsterSkillStats(catalog, effect, comp.Monster.Level) is { } native)
+                    {
+                        comp.SupportStatsByEffect.TryGetValue(effect, out var support);
+                        int Get(uint key) => ActorScale.Add(key, comp.Monster.Effects[key], native.GetValueOrDefault(key),
+                            support?.GetValueOrDefault(key) ?? 0);
+                        int radius = SkillArea.Radius(16, key => Get(key) + (key == SkillArea.Increase
+                            ? Get(Stat.HolyFlameTotemConsecratedGroundAreaPlusPct) : 0), spell: true);
+                        PlaceCompanionConsecratedGroundLocked(player, at, body.ExpiresAt - born, born, radius,
+                            sourceAlive: _ => CompanionFiringTotemAlive(player, body), grantsCurseImmunity: Get(Stat.ConsecratedGroundImmuneToCurses) != 0);
+                    }
                 });
             await PublishMinionOutcomes(player);
         });
