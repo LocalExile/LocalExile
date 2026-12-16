@@ -14,7 +14,11 @@ public static partial class Game
     {
         public (int X, int Y)? LastIcePatch;
         public IReadOnlyDictionary<uint, int>? ChillStats;
+        public GolemState.Action? Blight;
+        public int BlightPulse = 1;
     }
+    // shortcut: bound the AI's channelling time until the native AI hold condition is available.
+    const int SpectreBlightPulses = 5;
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
@@ -172,6 +176,13 @@ public static partial class Game
         double actionRate = MonsterActionFactor(m, now);
         if (actionRate == 0)
         {
+            if (GolemActionClocks.TryGetValue(g, out var interrupted)
+                && (interrupted.Blight is not null || g.Pending?.Ability.Effect == SpectreBlight))
+            {
+                GolemActionClocks.Remove(g);
+                m.BusyUntil = now;
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
+            }
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
@@ -455,6 +466,7 @@ public static partial class Game
         g.Pending = pending = pending with { Ability = a };
         var clock = new ActionTimeClock(now, rate);
         double seconds = MonsterBuffedSkillSeconds(g.Monster, a.Attack, a.Attack.Seconds);
+        if (a.Effect == SpectreBlight) seconds *= SpectreBlightPulses;
         var timing = new GolemActionClock(pending.Generation, clock, seconds);
         GolemActionClocks.AddOrUpdate(g, timing);
         pending.Started = true;
@@ -498,6 +510,18 @@ public static partial class Game
     {
         if (!GolemActionClocks.TryGetValue(g, out var timing)) return;
         var m = g.Monster;
+        if (m.ActionGeneration == timing.Generation && timing.Blight is { } blight)
+        {
+            double interval = timing.Duration / SpectreBlightPulses;
+            while (timing.BlightPulse < SpectreBlightPulses
+                && timing.Clock.Deadline((timing.BlightPulse + 1) * interval) <= now)
+            {
+                double at = timing.Clock.Deadline(++timing.BlightPulse * interval);
+                PulseSpectreBlight(player, g, blight, at);
+            }
+            if (now >= m.BusyUntil)
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
+        }
         if (m.ActionGeneration != timing.Generation || now >= m.BusyUntil)
         {
             GolemActionClocks.Remove(g);

@@ -12,7 +12,7 @@ public static partial class Game
     const string SerpentWarrior = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Basalisk";
     const int SerpentSword = 417, SerpentShroud = 6863, ConjurorCausticGround = 5778;
     const int NavalCannonFire = 10349, NavalCannonImpact = 7603, SlashingHorrorEnrage = 3361;
-    const int TentacleSnipe = 8069, TentacleSnipeAhead = 8070, SpectreTemporalChains = 1144;
+    const int TentacleSnipe = 8069, TentacleSnipeAhead = 8070, SpectreTemporalChains = 1144, SpectreBlight = 5858;
     static bool TentacleSnipeParent(int effect) => effect is TentacleSnipe or TentacleSnipeAhead;
     const int SecretPoliceDaggersCast = 8003,
         SecretPoliceDagger1 = 6525, SecretPoliceDagger2 = 6526, SecretPoliceDagger3 = 6527;
@@ -36,7 +36,7 @@ public static partial class Game
         or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast or ConjurorCausticGround or SlashingHorrorEnrage
         or DemonHarpyScreechCast or RhexScreechCast or MonsterSkills.ProximityShieldEffect or SpectreUnrighteousFire
         or ThunderbirdScreechCast or ThunderbirdDashCast
-        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains;
+        or SecretPoliceDaggersCast or EyrieArcherTrickshot or TentacleSnipe or TentacleSnipeAhead or SpectreSlaveNet or SpectreTemporalChains or SpectreBlight;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
         fighter.Monster.Variety?.Id.StartsWith(family, StringComparison.Ordinal) == true;
@@ -166,6 +166,13 @@ public static partial class Game
                 fighter.Hazards.Add(new(ability.Effect, fighter.Monster.Walk.Position(now), double.PositiveInfinity,
                     ability.Radius, dps, DamageType.Fire, Follows: true, UnitDamagePerSecond: basis,
                     NormalDamageIncrease: increase) { LastAt = now });
+            return true;
+        }
+        if (action.Ability.Effect == SpectreBlight)
+        {
+            PulseSpectreBlight(player, fighter, action, now);
+            if (GolemActionClocks.TryGetValue(fighter, out var channel) && channel.Generation == action.Generation)
+                channel.Blight = action;
             return true;
         }
         if (action.Ability.Effect == SpectreTemporalChains)
