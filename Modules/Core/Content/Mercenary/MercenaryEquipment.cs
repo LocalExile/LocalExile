@@ -741,6 +741,14 @@ public static class MercenaryEquipment
         var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        if (equipped.All(item => !item.Corrupted))
+        {
+            stats[Stat.MaximumLifePlusPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.MaximumLifePlusPct)
+                + stats.GetValueOrDefault(Stat.LifePlusPctWithNoCorruptedEquippedItems));
+            stats[Stat.BaseLifeRegenerationRatePerMinute] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.BaseLifeRegenerationRatePerMinute)
+                + stats.GetValueOrDefault(Stat.LifeRegenerationPerMinuteWithNoCorruptedEquippedItems));
+        }
         if (sources.Length > equipped.Length)
         {
             AbyssJewels.Count(sources, Program.Items, Stats, stats);
