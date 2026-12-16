@@ -583,6 +583,7 @@ public static partial class Game
                 .FirstOrDefault(a => a.Effect == ability.Effect) ?? ability;
         ResetMinionStuck(g);
         int generation = ++m.ActionGeneration;
+        ability = ReserveMinionChargeUse(g, ability);
         g.Pending = new(ability, target, victim, aim, now + ability.Attack.Seconds * ability.Contact, generation);
         m.BusyUntil = double.PositiveInfinity;
         player.Minions.OutputQueue.Add(new([], $"golem {g.Id:x} uses {ability.Id}", g.Id, m, PlayerMinions.OutputKind.GolemAction, Action: generation));
@@ -1485,6 +1486,7 @@ public static partial class Game
         if (piercedTarget && MinionHitProfiles.TryGetValue(current, out var piercingProfile)
             && piercingProfile.AgainstPierced is { } pierced)
             current = pierced;
+        var accepted = a;
         if (releasedByShattering is null && !committedCast) a = CurrentMinionHit(a, current);
         if (target.HasCurses)
         {
@@ -1778,6 +1780,7 @@ public static partial class Game
             GrantMinionChargeLocked(player, g, ChargeType.Endurance, 1, now);
         RefreshSummonDurationOnHit(player, g, target, currentPlayer, now, random);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
+        MinionItemHitChargesLocked(player, g, target, accepted, critical, a.Attack.Spell, melee, hit.Life == 0, now, random);
         MinionHitChargesLocked(player, g, target, supported.Stats, critical, hit.Life == 0, now, random);
         if (melee)
             MinionBeheadOnStrikeLocked(player, g, a, target, supported.Stats, hit.Life == 0);
@@ -1980,19 +1983,53 @@ public static partial class Game
             || RandomRolls.Chance(ActorScale.Saturate((long)effects[chance] + (skill?.GetValueOrDefault(chance) ?? 0) + ownerMinionIgnore), 100, random);
     }
 
+    // A projectile can land after the next attack. Give each use its own roll state and
+    // carry it into repeat and splash copies, without changing the reusable ability template.
+    sealed class MinionChargeUse
+    {
+        public bool Hit;
+        public readonly SkillCriticalRoll Critical = new(0);
+    }
+    static readonly RuleTable<GolemState.Ability, MinionChargeUse> MinionChargeUses = new();
+
+    static GolemState.Ability ReserveMinionChargeUse(GolemState.Golem fighter, GolemState.Ability ability)
+    {
+        var effects = fighter.Monster.Effects;
+        if (effects[Stat.AddFrenzyChargeOnSkillHitPct] == 0 && effects[Stat.AddPowerChargeOnCriticalStrikePct] == 0)
+            return ability;
+        var reserved = ability with { };
+        if (MinionHitProfiles.TryGetValue(ability, out var profile)) MinionHitProfiles.Add(reserved, profile);
+        MinionChargeUses.Add(reserved, new());
+        return reserved;
+    }
+
+    static void MinionItemHitChargesLocked(Player player, GolemState.Golem fighter, SpawnedMonster target,
+        GolemState.Ability accepted, bool critical, bool spell, bool melee, bool killed, double now, Random random)
+    {
+        if (!target.Hostile || !UsesMinionItemCharges(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        var body = fighter.Monster;
+        var effects = body.Effects;
+        MinionChargeUses.TryGetValue(accepted, out var use);
+        bool primary = use?.Hit != true;
+        if (use is not null) use.Hit = true;
+        var hit = new ChargeEvent.Hit(critical, spell, melee, target.Rarity, Killed: killed, Primary: primary,
+            Frozen: target.FrozenAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0,
+            Bleeding: target.Bleeds.BurningAt(now),
+            Marked: target.MarkCastersAtDeath?.Contains(fighter.Id) ?? (target.HasCurses && target.Curses.HasMark(fighter.Id, now)),
+            SelfBleeding: body.Bleeds.BurningAt(now), SelfPoisoned: body.Poisons.Stacks(now) > 0)
+        {
+            CriticalUse = use?.Critical,
+            NoArmour = effects[Stat.EnduranceChargeOnHitPctVsNoArmour] != 0
+                && AfterCorrosion(target, target.Effects.Armour(Monsters.BaseArmour(target.Variety, target.Level) ?? 0), 5000) == 0,
+            NoEvasion = effects[Stat.FrenzyChargeOnHitPctVsNoEvasionRating] != 0
+                && AfterCorrosion(target, target.Effects.Evasion(Monsters.BaseEvasion(target.Variety, target.Level) ?? 0), 1000) <= 0,
+        };
+        ApplyMinionItemCharges(player, fighter, hit, MinionWeaponProfile(player, fighter), now, random);
+    }
+
     internal static void MinionHitChargesLocked(Player owner, GolemState.Golem fighter, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> skillStats, bool critical, bool killed, double now, Random random)
     {
-        if (fighter.Definition.Kind == "AnimatedGuardian" && target.Hostile)
-        {
-            var effects = fighter.Monster.Effects;
-            if (effects[Stat.GainFrenzyChargeOnHitWhileBleeding] != 0 && fighter.Monster.Bleeds.BurningAt(now))
-                GrantMinionChargeLocked(owner, fighter, ChargeType.Frenzy, 1, now);
-            if (critical && effects[Stat.GainPowerChargePerEnemyYouCrit] != 0)
-                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
-            if (RandomRolls.Chance(effects[Stat.AddPowerChargeOnSkillHitPct], 100, random))
-                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
-        }
         if (!ItemEffectRules.Enabled)
         {
             if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))

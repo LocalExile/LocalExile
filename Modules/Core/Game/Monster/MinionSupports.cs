@@ -144,6 +144,7 @@ public static partial class Game
                 Poison = p with { Min = p.Min * ailmentMore, Max = p.Max * ailmentMore,
                     CriticalMin = p.CriticalMin * ailmentMore, CriticalMax = p.CriticalMax * ailmentMore } });
         }
+        if (MinionChargeUses.TryGetValue(original, out var use)) MinionChargeUses.Add(scaled, use);
         MinionDamageScalings.TryGetValue(original, out var previous);
         var overrides = previous is null ? new Dictionary<uint, int>() : new(previous.Overrides);
         if (stats is not null)
