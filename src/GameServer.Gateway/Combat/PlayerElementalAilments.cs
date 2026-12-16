@@ -660,18 +660,16 @@ public sealed class PlayerElementalAilments
         }
     }
 
-    void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
+    bool AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null,
         Func<double, double, bool>? redirect = null, double sourceSeconds = 0, int freezeMinimumMs = 0)
     {
         if (now < protectedUntil[(int)kind]
             || kind == Kind.Shock && now < latestShockStart + RecentEvents.WindowSeconds
-                && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return;
-        if (canInflict is not null && !canInflict(kind)) return;
-        if (AdmissionGate is { } gate && !gate(kind)) return;
-        int reducedPct = get(KindStats[(int)kind].SelfDuration);
-        // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
-        if (get(Stat.KeystoneSolipsism) != 0)
+                && get(Stat.CannotBeShockedIfYouHaveBeenShockedRecently) != 0) return false;
+        if (canInflict is not null && !canInflict(kind)) return false;
+        if (AdmissionGate is { } gate && !gate(kind)) return false;
+        if (!reflected)
         {
             int reducedPct = get(KindStats[(int)kind].SelfDuration);
             // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
@@ -687,7 +685,7 @@ public sealed class PlayerElementalAilments
             seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         }
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
-            || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
+            || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return false;
         // A minimum can extend a successful freeze only after the 300 ms check.
         if (kind == Kind.Freeze && freezeMinimumMs > 0) seconds = Math.Max(seconds, freezeMinimumMs / 1000d);
         if (redirect?.Invoke(magnitude, sourceSeconds) == true) return false;
@@ -711,6 +709,7 @@ public sealed class PlayerElementalAilments
             latestShock = (magnitude, seconds, source);
         }
         Changed?.Invoke();
+        return true;
     }
 
     public static double SelfDurationFactor(bool ignite, int reduction, Func<uint, int> get)
@@ -759,6 +758,12 @@ public sealed class PlayerElementalAilments
             bool applied = AddLocked(kind, magnitude, seconds, now, get, random, source: source, canInflict: canInflict,
                 reflected: reflected, chillColdTaken: chillColdTaken, chillLessDealt: chillLessDealt, shockSpread: shockSpread);
             if (applied && kind == Kind.Shock && chillOnShock is { } chill)
+            {
+                double equivalent = Scale(Kind.Chill, magnitude, chill.Limit);
+                if (equivalent >= 5)
+                    AddLocked(Kind.Chill, equivalent, seconds, now, get, random, canInflict: canInflict,
+                        reflected: reflected, chillColdTaken: chill.ColdTaken, chillLessDealt: chill.LessDealt);
+            }
         }
     }
 

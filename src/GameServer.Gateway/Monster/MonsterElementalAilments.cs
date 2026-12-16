@@ -17,6 +17,7 @@ public sealed class MonsterElementalAilments
         public int FreezeDamageTakenPct { get; init; }
         public bool LessDealt { get; init; }
         public bool StartsChill { get; init; }
+        public ShockChill? ChillOnShock { get; init; }
         public int CastSpeedPct { get; init; }
         public int MovementSpeedPct { get; init; }
         internal double ThawChillMagnitude { get; init; }
@@ -34,6 +35,8 @@ public sealed class MonsterElementalAilments
         internal int PhysicalToLightning { get; init; }
         public double Duration { get; init; }
     }
+    public readonly record struct ShockChill(int Limit, bool ColdTaken, bool LessDealt);
+
     public readonly record struct ShockRules(int MagnitudeLimit, int StackLimit)
     {
         internal double ClampMagnitude(double value) => MagnitudeLimit > 0 ? Math.Min(MagnitudeLimit, value) : value;
@@ -458,11 +461,17 @@ public sealed class MonsterElementalAilments
         // together stop hits inflicting any ailment (poewiki /wiki/Perfect_Agony).
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return added;
+        bool chillIncreasesColdTaken = coldTakenFromChill || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
+        ShockChill? chillOnShock = attacker(Stat.InflictEquivalentChillOnInflictingShockWithHits) != 0
+            && !CannotInflict("chill", attacker)
+            ? new(ChillCap(attacker), chillIncreasesColdTaken, attacker(Stat.EnemiesChilledByHitsDealDamageLessenedByChillEffect) != 0)
+            : null;
         int critAvoid = critical ? Math.Max(0, target(Stat.AvoidAilmentsPctFromCrit)) : 0;
         // Condition both the attacker and recipient on the chill that existed before this hit.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
         void Add(Effect effect)
         {
+            if (effect.Kind == Kind.Shock) effect = effect with { ChillOnShock = chillOnShock };
             int avoidance = effect.Kind switch
             {
                 Kind.Chill => ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct) + target(Stat.AvoidAllElementalStatusPct)),
@@ -479,7 +488,6 @@ public sealed class MonsterElementalAilments
             && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
         double freezing = Inflicting(Kind.Freeze, DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting(Kind.Shock, DamageType.Lightning, damage, attacker, critical);
-        bool chillIncreasesColdTaken = coldTakenFromChill || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
         // The chill of the hit itself is not rolled in Add, so its avoidance rolls here, before the chill is applied.
         if (!RandomRolls.Chance(ActorScale.Saturate((long)critAvoid + target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct)
                 + target(Stat.AvoidAllElementalStatusPct)), 100, random)
@@ -525,9 +533,7 @@ public sealed class MonsterElementalAilments
             && attacker(Stat.InflictEquivalentShockOnInflictingChillWithHits) != 0
             && !CannotInflict("shock", attacker))
             Add(new(Kind.Shock, now, now + ShockBaseSeconds, chill.Magnitude) { Spread = SpreadRadius(Kind.Shock, attacker, area) });
-        if (naturalShock is { } shock
-            && attacker(Stat.InflictEquivalentChillOnInflictingShockWithHits) != 0
-            && !CannotInflict("chill", attacker))
+        if (naturalShock is { } shock && chillOnShock is not null)
             Add(new(Kind.Chill, now, now + ChillBaseSeconds, shock.Magnitude)
                 { ColdTaken = chillIncreasesColdTaken, Spread = SpreadRadius(Kind.Chill, attacker, area) });
         return added;
