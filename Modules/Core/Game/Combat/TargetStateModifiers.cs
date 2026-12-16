@@ -94,8 +94,11 @@ public readonly record struct TargetStateSnapshot(
         bool withered = HasActiveWither(target, now);
         bool lightningExposure = Game.MonsterExposure(target, DamageType.Lightning, now) < 0;
         bool hasEs = Game.MonsterEnergyShieldOf(target).Current > 0;
-        bool lowLife = target.MaxLife > 0 && target.Life * 2 <= target.MaxLife;
-        bool fullLife = target.MaxLife > 0 && target.Life >= target.MaxLife;
+        bool lowLife = Game.MonsterOnLowLife(target);
+        bool fullLife = target.Life >= target.MaxLife && target.MaxLife > 0
+            || ((target.Effects[Stat.FullLifeThresholdPctOverride] > 0
+                || target.Effects[Stat.YouCountAsFullLifeWhileAffectedByVulnerability] != 0)
+                && Game.CountsAsFullLife(target.Life, target.MaxLife, target.Effects.Stats));
         int baseEvasion = Game.Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0;
         bool noEvasion = Game.AfterCorrosion(target, target.Effects.Evasion(baseEvasion), 1000) <= 0;
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);

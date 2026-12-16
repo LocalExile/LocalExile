@@ -32,8 +32,8 @@ public static partial class Game
         LoadMonsterPackBeaconModData();
     }
 
-    static bool MonsterOnLowLife(SpawnedMonster monster) => !monster.Dead && monster.Life > 0
-        && (ulong)monster.Life * 2 <= monster.MaxLife;
+    internal static bool MonsterOnLowLife(SpawnedMonster monster) =>
+        !monster.Dead && LowLife.Is(monster.Life, monster.MaxLife, LowLifeThresholdPct(monster.Effects.Stats));
     // Monster-domain Mods.dat rows, their names and effects; loaded with the first magic or rare monster.
     public static MonsterModCatalog MonsterModRolls = default!;
 
