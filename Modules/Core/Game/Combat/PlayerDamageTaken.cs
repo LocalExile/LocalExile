@@ -78,6 +78,9 @@ public static class PlayerDamageTaken
         ..PurityShifts,
     ];
 
+    internal static readonly uint[] OverTimeShiftStats = OverTimeShifts.Select(s => s.Stat)
+        .Append(Stat.FireDamageTakenPctCausesAdditionalPhysicalDamage).Distinct().ToArray();
+
     const uint Increased = Stat.BaseDamageTakenPlusPct, ElementalIncreased = Stat.ElementalDamageTakenPlusPct,
         MeleeIncreased = Stat.MeleeDamageTakenPlusPct, SpellIncreased = Stat.BaseSpellDamageTakenPlusPct,
         FlatPhysicalFromAttacks = Stat.PhysicalAttackDamageTakenPlus,
