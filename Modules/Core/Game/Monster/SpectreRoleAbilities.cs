@@ -173,7 +173,7 @@ public static partial class Game
         if (SpectreVarietyStartsWith(fighter, SerpentWarrior) && (action.Ability.Effect == SerpentSword || SpectreShoulderMortar(action.Ability.Effect)))
         {
             var source = SupportedSkill(player, fighter.Source);
-            var (_, defensive) = MinionStance(source.Stats, fighter.Player, false, now - fighter.BlockedAt is >= 0 and <= 4);
+            var (_, defensive) = MinionStance(source.Stats, fighter.Player, false, MinionBlockRecent(fighter.BlockedAt, now));
             if (!source.RequirementsMet || (defensive && !HearsWhispers(fighter, now)) != SpectreShoulderMortar(action.Ability.Effect)) return true;
         }
         if (action.Ability.Effect == EldritchEyeChannel) return true;
@@ -403,9 +403,7 @@ public static partial class Game
             {
                 PublishMinionChargeLocked(player, fighter, ChargeType.Endurance, after,
                     after <= limits.Minimum ? double.PositiveInfinity : charges.ExpiresAt(ChargeType.Endurance), now);
-                if (consumed > 0)
-                    RecoverMinionLifeLocked(player, fighter, (long)consumed
-                        * fighter.Monster.Effects[Stat.GainXLifeWhenEnduranceChargeExpiresOrConsumed]);
+                MinionChargeLossLocked(player, fighter, ChargeType.Endurance, consumed, now);
                 if (after == 0 && charges.Held(ChargeType.Endurance) == 0 && charges.Held(ChargeType.Frenzy) == 0
                     && charges.Held(ChargeType.Power) == 0
                     && charges.Presented[0].Buff == 0 && charges.Presented[1].Buff == 0 && charges.Presented[2].Buff == 0)
