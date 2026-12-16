@@ -510,12 +510,15 @@ public sealed class MonsterModEffects
     public bool IsImmuneTo(DamageType type) =>
         _immunityMask != 0 && (uint)type < 5 && (_immunityMask & (1 << (int)type)) != 0;
 
-    public int MaximumResistance(DamageType type)
+    public int MaximumResistance(DamageType type) => MaximumResistance(type, 0);
+
+    public int MaximumResistance(DamageType type, long additional)
     {
         int allBonus = this[Stat.AdditionalMaximumAllResistancesPct];
         bool isElemental = type is DamageType.Fire or DamageType.Cold or DamageType.Lightning;
         int eleBonus = isElemental ? this[Stat.AdditionalMaximumAllElementalResistancesPct] : 0;
-        int code = Math.Clamp(MaxResistance + allBonus + eleBonus, 0, 90);
+        allBonus = (int)Math.Clamp(allBonus + additional, int.MinValue, int.MaxValue);
+        int code = (int)Math.Clamp(MaxResistance + (long)allBonus + eleBonus, 0, 90);
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("monster_max_resistance", code, s_monsterMaxResistanceInputs,
                 [allBonus, eleBonus, isElemental ? 1 : 0]), 0, 90);

@@ -281,9 +281,37 @@ public static partial class Game
     /// Monster.ot's 75% cap; penetration subtracts once after that cap, the cold one against a chilled monster at
     /// <paramref name="now"/> too (without a time it is not chilled).</summary>
     public static DamageModel.ResistanceValue MonsterHitResistance(SpawnedMonster m, DamageType type,
-        Penetration.PerType pen, double now = double.NaN)
+        Penetration.PerType pen, double now = double.NaN) =>
+        MonsterResistance(m, type, pen, now, overTime: false);
+
+    static int MonsterMaximumResistance(SpawnedMonster m, DamageType type)
+    {
+        var e = m.Effects;
+        long bonus = type switch
+        {
+            DamageType.Fire => e[Stat.BaseMaximumFireDamageResistancePct],
+            DamageType.Cold => e[Stat.BaseMaximumColdDamageResistancePct],
+            DamageType.Lightning => e[Stat.BaseMaximumLightningDamageResistancePct],
+            DamageType.Chaos => e[Stat.BaseMaximumChaosDamageResistancePct],
+            _ => 0,
+        };
+        if (type is DamageType.Cold or DamageType.Lightning
+            && e[Stat.ModifiersToMaximumFireResistanceApplyToMaximumColdAndLightningResistance] != 0)
+            bonus += e[Stat.BaseMaximumFireDamageResistancePct];
+        if (DamageTypes.IsElemental(type) && e[Stat.KeystonePrismaticBulwark] != 0) bonus -= 15;
+        if (e[Stat.AdditionalMaximumAllResistancesPctWithNoEnduranceCharges] is int empty and not 0
+            && MonsterEffectiveCharges(m, ChargeType.Endurance) == 0) bonus += empty;
+        return e.MaximumResistance(type, bonus);
+    }
+
+    static DamageModel.ResistanceValue MonsterResistance(SpawnedMonster m, DamageType type,
+        Penetration.PerType pen, double now, bool overTime)
     {
         var resistance = HitMitigation.Resistance(Monsters, m.Variety, m.Level, type);
+        var e = m.Effects;
+        int maximum = MonsterMaximumResistance(m, type);
+        if (type == DamageType.Lightning && e[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0)
+            return new(0, maximum, 0);
         int ColdVsChilledPen() => type == DamageType.Cold
             && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0;
         if ((type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
@@ -293,7 +321,7 @@ public static partial class Game
             return resistance with
             {
                 Value = 0,
-                Maximum = m.Effects.MaximumResistance(type),
+                Maximum = maximum,
                 Penetration = pen.Of(type) + ColdVsChilledPen(),
             };
         // Multiple sources (including Doryani's Prototype) use the lowest active resistance.
@@ -314,14 +342,32 @@ public static partial class Game
                 return resistance with
                 {
                     Value = ownResist,
-                    Maximum = m.Effects.MaximumResistance(type),
+                    Maximum = maximum,
                     Penetration = pen.Of(type) + ColdVsChilledPen(),
                 };
+        }
+        int fixedValue = type switch
+        {
+            DamageType.Fire => e[Stat.FireDamageResistanceIsPct],
+            DamageType.Cold => e[Stat.ColdDamageResistanceIsPct],
+            DamageType.Lightning => e[Stat.LightningDamageResistanceIsPct],
+            _ => 0,
+        };
+        if (fixedValue != 0) return new(fixedValue, maximum, pen.Of(type) + ColdVsChilledPen());
+
+        // Add conditional points to uncapped resistance before scaling it. Penetration is hit-only.
+        long conditional = 0;
+        if (type == DamageType.Fire && MonsterOnLowLife(m)) conditional += e[Stat.FireDamageResistancePctWhenOnLowLife];
+        if (type == DamageType.Chaos)
+        {
+            if (MonsterOnLowLife(m)) conditional += e[Stat.ChaosDamageResistancePctWhenOnLowLife];
+            if (!m.Walk.Moving(now)) conditional += e[Stat.ChaosDamageResistancePctWhenStationary];
+            if (overTime) conditional += e[Stat.AdditionalChaosResistanceAgainstDamageOverTimePct];
         }
         int tyrant = 0;
         if (type != DamageType.Physical && m.HasSourceValues)
             foreach (var (_, value) in m.SourceValues(TyrantCrownResistance)) tyrant = Math.Min(tyrant, value);
-        int total = ActorScale.Saturate((long)resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now) + tyrant
+        int total = ActorScale.Saturate(conditional + resistance.Value + m.Effects.Resistance(type) + MonsterExposure(m, type, now) + tyrant
             + ScorchedResistance(m, type, now)
             + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
             + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)));
@@ -335,9 +381,9 @@ public static partial class Game
                 foreach (var (_, percent) in m.SourceValues(EyeOfMaliceResistance)) eye = Math.Max(eye, percent);
         }
         total = ScaleMonsterResistance(m.Effects, type, total, eye);
-        return resistance with { Value = total,
-            Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) + (type == DamageType.Cold
-                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
+        if (type == DamageType.Chaos && e[Stat.ChaosDamageResistanceIsDoubled] != 0)
+            total = ActorScale.Saturate(2L * total);
+        return new(total, maximum, pen.Of(type) + ColdVsChilledPen());
     }
 
     readonly record struct ElementalHitResistanceSample(DamageModel.ResistanceValue Fire, DamageModel.ResistanceValue Cold,
@@ -854,33 +900,6 @@ public static partial class Game
     public static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now = double.NaN) =>
         MonsterDotTaken(m, type, now, maimTaken: null);
 
-    static DamageModel.ResistanceValue AdjustedDotResistance(SpawnedMonster m, DamageType type, double now,
-        DamageModel.ResistanceValue resistance)
-    {
-        if (type == DamageType.Physical) return resistance;
-        var effects = m.Effects;
-        if (type == DamageType.Lightning && effects[Stat.LightningResistanceDoesNotApplyToLightingDamage] != 0)
-            return resistance with { Value = 0 };
-        if (MonsterResistanceIsZero(effects, type)
-            || type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
-            return resistance;
-        if (type == DamageType.Fire && MonsterOnLowLife(m))
-            resistance = resistance with { Value = ActorScale.Add(Stat.FireDamageResistancePctWhenOnLowLife,
-                resistance.Value, effects[Stat.FireDamageResistancePctWhenOnLowLife]) };
-        if (type == DamageType.Chaos)
-            resistance = resistance with { Value = ActorScale.Saturate((long)resistance.Value
-                + effects[Stat.AdditionalChaosResistanceAgainstDamageOverTimePct]
-                + (!m.Walk.Moving(now) ? effects[Stat.ChaosDamageResistancePctWhenStationary] : 0)) };
-        int maximum = effects[type switch
-        {
-            DamageType.Fire => Stat.BaseMaximumFireDamageResistancePct,
-            DamageType.Cold => Stat.BaseMaximumColdDamageResistancePct,
-            DamageType.Lightning => Stat.BaseMaximumLightningDamageResistancePct,
-            _ => Stat.BaseMaximumChaosDamageResistancePct,
-        }];
-        return resistance with { Maximum = (int)Math.Clamp((long)resistance.Maximum + maximum, 0, 90) };
-    }
-
     static double MonsterDotIncrease(SpawnedMonster m, GolemState.Golem? minion, DamageType type, double now)
     {
         var effects = m.Effects;
@@ -925,7 +944,7 @@ public static partial class Game
 
     static DamageModel.ResistanceValue MonsterDotResistance(SpawnedMonster m, DamageType type, double now)
     {
-        var resistance = AdjustedDotResistance(m, type, now, MonsterHitResistance(m, type, default, now));
+        var resistance = MonsterResistance(m, type, default, now, overTime: true);
         // Ramako, Sun's Light: nearby enemies' Fire Resistance against Damage over Time is -20% (0% in Hardmode) while stationary.
         if (type == DamageType.Fire && RamakoFireDotResistance(m) is int ramakoResist)
             resistance = resistance with { Value = ramakoResist };
