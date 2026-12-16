@@ -120,9 +120,10 @@ public static partial class Game
                 UnderBlind(player, targetId, EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now)),
                 accuracy)), random.Next(100))) return false;
         }
-        bool cannotBlockOrSuppress = hitEffects is not null
-            && TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, sourceId, effects.Stats, skillStats);
-        blocked = !attack.Secondary && !cannotBlockOrSuppress && MonsterBlocks(target, random, attack.Spell);
+        bool cannotBlockOrSuppress = attack.CannotBeBlockedDodgedOrSuppressed
+            || TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, sourceId, effects.Stats, skillStats);
+        blocked = !attack.Secondary && !cannotBlockOrSuppress
+            && MonsterBlocks(target, random, attack.Spell, now, skillStats, effects.Stats, projectile, sourceId);
         bool noDamageNotLowLife = player.Companion?.EntityId == sourceId
             && effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(source);
         if (noDamageNotLowLife)
@@ -242,7 +243,9 @@ public static partial class Game
         else
         {
             mitigated = MitigateMonsterHit(target, rolled, now, penetration);
-            damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
+            damage = MonsterTakesMitigatedCore(target, mitigated, attack.Spell, now, 0, ignorePhysicalReduction, random,
+                cannotSuppress: cannotBlockOrSuppress || effects[Stat.YourSpellsCannotBeSuppressed] != 0
+                    || (skillStats?.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0);
             taken = new(0, 0, ignorePhysicalReduction);
         }
         hitCode = HitCode(mitigated);
