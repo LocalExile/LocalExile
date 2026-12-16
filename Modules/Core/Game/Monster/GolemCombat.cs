@@ -2468,8 +2468,9 @@ public static partial class Game
     {
         var effects = fighter.Monster.Effects;
         int Effect(uint key) => effects[key];
-        if (DamageStats.Prohibited(DamageType.Fire, Effect)) return;
         int Own(uint key) => GolemStat(ability.Stats, key);
+        if (DamageStats.ProhibitedOverTime(DamageType.Fire, Effect)
+            || DamageStats.ProhibitedOverTime(DamageType.Fire, Own)) return;
         int perMinute = Own(Stat.BaseFireDamageToDealPerMinute);
         if (perMinute <= 0) return;
         double now = end.At / (double)ProjectileRuntime.QuantaPerSecond;

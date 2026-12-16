@@ -301,7 +301,7 @@ public static partial class Game
         double radius = MinionFireRadius(guardian, effects[Stat.DesecrateOnBlockBaseRadius]);
         double basis = effects[Stat.DesecrateOnBlockBaseChaosDamageToDealPerMinute] / 60d;
         var (dps, _, _) = MinionHazardDamage(player, guardian, now, basis, area: true);
-        if (seconds <= 0 || radius <= 0 || dps <= 0 || DamageStats.Prohibited(DamageType.Chaos, stat => effects[stat])) return;
+        if (seconds <= 0 || radius <= 0 || dps <= 0 || DamageStats.ProhibitedOverTime(DamageType.Chaos, stat => effects[stat])) return;
         var at = guardian.Monster.Walk.Position(now);
         const int effect = (int)Stat.DesecrateOnBlockPctChanceToCreate;
         if (guardian.Hazards.FirstOrDefault(h => h.Effect == effect && h.At == at && h.Radius == radius) is { } existing)
