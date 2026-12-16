@@ -176,7 +176,7 @@ public static partial class Game
                 * Math.Max(0, 1 + RecoveryStat(Stat.LifeRegenerationRatePlusPct) / 100d);
         if (g.Definition.Kind == "Spectre") recovery += SpectreLifeRecoveryLocked(player, g, elapsed, now);
         if (LifeRecovery.NonLeechBlocked(RecoveryStat)) { recovery = 0; g.Regeneration = 0; }
-        g.Regeneration += recovery * recoveryRate;
+        g.Regeneration = RecoveryPool.SnapWholePoint(g.Regeneration + recovery * recoveryRate);
         int heal = (int)Math.Min(int.MaxValue, g.Regeneration); g.Regeneration -= heal;
         int leechedLife = TakeMinionLifeLeech(player, g, now, recoveryRate);
         if (RecoveryStat(Stat.CannotRecoverLife) != 0) leechedLife = 0;

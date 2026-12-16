@@ -3,6 +3,14 @@ public static class RecoveryPool
 {
     static readonly string[] ClampedTargetInputs = ["current", "whole", "minimum", "maximum"];
 
+    // Percentage multipliers and split ticks can leave a whole point just below the integer boundary.
+    // Only snap upwards, so tiny positive amounts continue to accumulate across frames.
+    public static double SnapWholePoint(double amount)
+    {
+        double next = Math.Ceiling(amount);
+        return next - amount <= 1e-9 ? next : amount;
+    }
+
     public static uint Advance(uint current, uint maximum, double amount, ref double carry, uint minimum = 0)
     {
         // Life regeneration and flasks never resurrect. Mana can recover from zero.
