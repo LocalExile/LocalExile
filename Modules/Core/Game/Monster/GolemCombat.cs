@@ -930,6 +930,23 @@ public static partial class Game
             }
             return;
         }
+        if (a.Effect == 1074)
+        {
+            double outer = a.Radius * ShockNovaRingOuter / ShockNovaRadius;
+            double inner = a.Radius * ShockNovaRingInner / ShockNovaRadius;
+            System.Diagnostics.Debug.Assert(inner <= outer && outer <= a.Radius);
+            double ringMore = Math.Max(0, 1 + GolemStat(a.Stats, Stat.NewshocknovaFirstRingDamagePlusPctFinal) / 100d);
+            foreach (var (id, target) in player.Area.MonstersNear(at, outer + 8).ToArray())
+            {
+                int size = LivingCollision.Size(target);
+                double distance = Dist(target.Walk.Position(now), at);
+                if (distance - size <= outer && distance + size >= inner)
+                    ResolveGolemHitLocked(player, g, a, id, target, now, ringMore, projectile: false);
+            }
+            double due = now + ShockNovaOuterDelay;
+            g.Pulses.Add(new(a, at, due, 1, Once: true) { Next = due });
+            return;
+        }
         if (a.Projectile is not null)
         { GolemLaunch(player, g, a, action.Aim, now, nova: a.Effect == 5026); return; }
         if (a.Effect is 3347 or 10799 or 10800
