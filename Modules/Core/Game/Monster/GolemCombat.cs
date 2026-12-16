@@ -1890,7 +1890,9 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = targetHadEs,
         }, effects, a.Stats, targetWasFullLife, critical);
-        if (melee)
+        // WithMinionItemStun reads the combined gear and support chance from
+        // GolemModifiers. Keep the separate callback only for support-only actors.
+        if (melee && !HasMinionItemStats(g))
         {
             int gain = GolemStat(supported.Stats, Stat.GainEnduranceChargeOnMeleeStun) != 0 ? 100
                 : GolemStat(supported.Stats, Stat.GainEnduranceChargeOnMeleeStunPct);
