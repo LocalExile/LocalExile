@@ -59,7 +59,7 @@ public static partial class Game
         double faster = MonsterIgnites.Faster(attacker);
         double seconds = faster > 0 ? ignite.RemainingSeconds * Math.Max(0, 1 + (attacker(Stat.IgniteDurationPlusPct)
             + UnappliedAilmentDurationPct(player ?? Program.ActingPlayer.Value, StatConditions.IgnitedEnemy, attacker)) / 100.0)
-            * MonsterIgnites.SelfDuration(name => m.Mods.Effects[name]) / faster : 0;
+            * MonsterIgnites.SelfDuration(name => m.Effects[name]) / faster : 0;
         return ignite.DamagePerSecond > 0 && seconds > 0
             ? ignite with { DamagePerSecond = ignite.DamagePerSecond * faster, RemainingSeconds = seconds } : null;
     }
@@ -377,8 +377,7 @@ public static partial class Game
             + e[Stat.BaseAvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct]);
 
     static bool CannotBeIgnited(MonsterModEffects e) =>
-        e[Stat.BaseImmuneToIgnite] != 0 || e[Stat.ImmuneToIgnite] != 0
-            || e[Stat.CannotBeIgnited] != 0 || e[Stat.BaseCannotBeIgnited] != 0;
+        PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Ignite, key => e[key]);
 
     // A lethal hit never puts its ignite on the monster (there is nothing left to burn), but one that would have ignited it
     // killed an ignited enemy ("Ignited Enemies you Kill Explode"). No on-ignite effect runs for it.

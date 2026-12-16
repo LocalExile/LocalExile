@@ -79,7 +79,12 @@ public static partial class Game
         ConvertedMonsters.GetOrCreateValue(player.Area).Add(target.Key);
         ResetConversionTarget(player, target.Key, monster, now);
         // The native buff takes damage, taunt chance and original team. The area owns its instance for all observers.
-        player.Area.Buffs.Set(target.Key, new(ConversionTrapBuffRow, Values: [0, 0, 1],
+        var playerStats = PlayerStatValues(player);
+        int damage = ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.ConvertedEnemiesDamagePlusPct)
+            + playerStats.GetValueOrDefault(Stat.ConversationTrapConvertedEnemyDamagePlusPct)
+            + placed.Own.GetValueOrDefault(Stat.ConvertedEnemiesDamagePlusPct)
+            + placed.Own.GetValueOrDefault(Stat.ConversationTrapConvertedEnemyDamagePlusPct));
+        player.Area.Buffs.Set(target.Key, new(ConversionTrapBuffRow, Values: [unchecked((uint)damage), 0, 1],
             U68: Buff.Seconds(placed.EffectDurationSeconds)));
         records.World(target.Key, InstanceProtocol.SetTeam(target.Key, 0), "Conversion Trap sets player team");
         records.World(target.Key, InstanceProtocol.ActionEnded(target.Key), "Conversion Trap changes allegiance");
@@ -136,6 +141,7 @@ public static partial class Game
 
     static void ResetConversionTarget(Player player, uint id, SpawnedMonster monster, double now)
     {
+        player.Area.Zones.Invalidate();
         monster.ActionGeneration++;
         Game.CancelMonsterAction(player.Area, monster);
         monster.Target = null;

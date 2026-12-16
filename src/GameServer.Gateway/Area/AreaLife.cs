@@ -28,7 +28,7 @@ public sealed class AreaLife(GameArea area)
     {
         public Player? Player;
         public SpawnedMonster? Monster;
-        public int First, Last, Count;
+        public int First, Previous, Last, Count;
         public (uint Before, byte Reason, WorldOrder Order)? Loss;
     }
 
@@ -78,7 +78,16 @@ public sealed class AreaLife(GameArea area)
                     value = value with { Force = true };
                 }
                 // On overflow retain the first transitions (especially damage) and the authoritative endpoint.
-                if (p.Count == MaxSteps) { steps[p.Last] = value with { Force = last.Force || value.Force }; return; }
+                if (p.Count == MaxSteps)
+                {
+                    // Keep the lowest life reached in the overflow tail as well as its final value.
+                    // A recovery must not replace the only record of a lethal hit.
+                    if (pool == LifePool && last.Current < steps[p.Previous].Current && last.Current < value.Current)
+                        steps[p.Previous] = last with { Next = p.Last, Force = last.Force || steps[p.Previous].Force };
+                    steps[p.Last] = value with { Force = last.Force || value.Force };
+                    return;
+                }
+                p.Previous = p.Last;
                 steps[p.Last] = last with { Next = steps.Count };
             }
             p.Last = steps.Count;
@@ -192,6 +201,16 @@ public sealed class AreaLife(GameArea area)
     {
         area.AssertOwner();
         lock (gate) (pending, publishing) = (publishing, pending);
+        try { PublishBatch(); }
+        finally
+        {
+            publishing.Pools.Clear();
+            publishing.Steps.Clear();
+        }
+    }
+
+    void PublishBatch()
+    {
         foreach (var (key, p) in publishing.Pools)
         {
             if (p.Count == 0 || p.Monster != null && area.Monsters.GetValueOrDefault(key.Id) != p.Monster) continue;
@@ -229,7 +248,5 @@ public sealed class AreaLife(GameArea area)
                     reservation.Bp, step.Reason, order.Key, order.Checkpoint));
             }
         }
-        publishing.Pools.Clear();
-        publishing.Steps.Clear();
     }
 }

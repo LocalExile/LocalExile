@@ -393,14 +393,11 @@ public sealed class MonsterElementalAilments
 
     // Cache only the ids. Server-only names acquire an id on first use, so avoid
     // registering every possible damage/ailment pair when a monster is created.
-    sealed class AilmentStats(string name, string past)
+    sealed class AilmentStats(string name)
     {
         static Lazy<uint> Key(string id) => new(() => Stat.Of(id));
 
         public readonly string Name = name;
-        public readonly Lazy<uint> Immune = Key($"immune_to_{name}");
-        public readonly Lazy<uint> Cannot = Key($"cannot_be_{past}");
-        public readonly Lazy<uint> BaseCannot = Key($"base_cannot_be_{past}");
         public readonly Lazy<uint> Effect = Key($"virtual_{name}_effect_+%");
         public readonly Lazy<uint> Duration = Key($"virtual_{name}_duration_+%");
         public readonly Lazy<uint> SelfDuration = Key($"base_self_{name}_duration_-%");
@@ -412,19 +409,15 @@ public sealed class MonsterElementalAilments
         }).ToArray();
     }
 
-    static readonly AilmentStats[] Stats = [new("chill", "chilled"), new("freeze", "frozen"), new("shock", "shocked")];
+    static readonly AilmentStats[] Stats = [new("chill"), new("freeze"), new("shock")];
 
-    static bool Immune(Kind kind, Func<uint, int> get)
-    {
-        var stats = Stats[(int)kind];
-        uint baseImmunity = kind switch
+    static bool Immune(Kind kind, Func<uint, int> get) =>
+        PlayerElementalAilments.Immune(kind switch
         {
-            Kind.Chill => Stat.BaseImmuneToChill,
-            Kind.Freeze => Stat.BaseImmuneToFreeze,
-            _ => Stat.BaseImmuneToShock,
-        };
-        return get(baseImmunity) != 0 || get(stats.Immune.Value) != 0 || get(stats.Cannot.Value) != 0 || get(stats.BaseCannot.Value) != 0;
-    }
+            Kind.Chill => PlayerElementalAilments.Kind.Chill,
+            Kind.Freeze => PlayerElementalAilments.Kind.Freeze,
+            _ => PlayerElementalAilments.Kind.Shock,
+        }, get);
 
     /// <summary>
     /// One hit's ailments from the damage the monster took per type (<paramref name="damage"/>, critical multiplier

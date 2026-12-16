@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -358,7 +359,7 @@ static partial class Game
                 await WinterOrbVolley(player, runtime);
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
         finally
         {
             uint id = 0;
@@ -470,22 +471,31 @@ static partial class Game
             .Select(e => (e.Key, e.At))];
         if (targets.Count == 0) return;
         if (runtime.Stages <= 0) return;
-        var anchor = targets[0].At;
+        var session = ProjectilesFor(player);
+        (int X, int Y)? anchor = null;
+        foreach (var target in targets)
+            if (WinterOrbTerrainClear(player, session, from, target.At))
+            {
+                anchor = target.At;
+                break;
+            }
+        if (anchor is not { } aim) return;
         // Counted once per volley through the general projectile path, on the player's sheet laid over the skill's own,
         // so additional projectiles, the count gate and the single-projectile cap apply as they do for other skills.
         // One SupportedSkill per volley: the count lambda used to call it once per key the general path queries.
         var playerStats = CharacterPlayerStats(player);
-        var landings = WinterOrbVolleyLandings(from, anchor, playerStats, source.Stats);
+        var landings = WinterOrbVolleyLandings(from, aim, playerStats, source.Stats);
         int? radius = WinterOrbVolleyRadius(player, gem.Effect, source.Stats, playerStats, runtime.Stages);
         // One stat sheet for the whole volley: its shots leave together, so its speed cannot change between them.
         float cellsPerSecond = WinterOrbProjectileSpeed(gem.Effect, playerStats, source.Stats);
         double damageMore = runtime.PactDamageMore * WinterOrbFocusedMore(runtime, source.Stats, AreaTime(player));
         foreach (var landing in landings)
         {
-            double seconds = WinterOrbFlightSeconds(cellsPerSecond, from, landing);
-            uint projectile = await WinterOrbProjectile(player, from, landing, seconds);
+            var at = WinterOrbTerrainStop(player, session, from, landing);
+            double seconds = WinterOrbFlightSeconds(cellsPerSecond, from, at);
+            uint projectile = await WinterOrbProjectile(player, from, at, seconds);
             if (projectile == 0) continue;
-            _ = LandWinterOrbProjectile(player, skillId, sequence, gem, source, epoch, projectile, from, landing, seconds, damageMore, radius);
+            _ = LandWinterOrbProjectile(player, skillId, sequence, gem, source, epoch, projectile, from, at, seconds, damageMore, radius);
         }
     }
 
@@ -522,6 +532,29 @@ static partial class Game
     /// <summary>The row's own mortar: its Projectiles.dat AOFiles are <c>FrostFury/projectile.ao</c>, so the client
     /// animates the shot itself once the object names this metadata.</summary>
     const string WinterOrbProjectileArt = "Metadata/Projectiles/FrostFuryMortar";
+
+    static bool WinterOrbTerrainClear(Player player, ProjectileSession session, (int X, int Y) from, (int X, int Y) to) =>
+        MeleeArcSight(player, from, to)
+        && session.TraceTerrain(ProjectileSession.Vector(from), ProjectileSession.Vector(to)) is null;
+
+    /// <summary>
+    /// Stops a mortar's landing cell just before the first terrain cell between the launch cell and
+    /// <paramref name="landing"/>: the shot hits the wall instead of crossing it.
+    /// </summary>
+    static (int X, int Y) WinterOrbTerrainStop(Player player, ProjectileSession session, (int X, int Y) from, (int X, int Y) landing)
+    {
+        var start = ProjectileSession.Vector(from);
+        var end = ProjectileSession.Vector(landing);
+        var wall = session.TraceTerrain(start, end);
+        if (wall is null && player.Layout.Sight is { } sight
+            && ProjectileGrid.Of(player.Layout.Id, player.Seed) is null)
+            wall = ProjectileGeometry.TraceGrid(start, end, (x, y) => sight(x, y) < 1);
+        if (wall is not { } hit) return landing;
+        var direction = end - start;
+        var contact = start + direction * hit.Fraction - direction.Unit * .01;
+        if ((contact - start).Dot(direction) <= 0) contact = start;
+        return ((int)Math.Round(contact.X), (int)Math.Round(contact.Y));
+    }
 
     /// <summary>
     /// The row's own speed through <see cref="ProjectileSpeed"/>, so projectile speed modifiers move the landing.
@@ -581,8 +614,10 @@ static partial class Game
             await Send(player, InstanceProtocol.RemoveObject(projectile), null);
             await WinterOrbImpact(player, at);
             if (!player.ProjectileActive(epoch) || !SameTriggerSource(source, SupportedSkill(player, skillId))) return;
+            var session = ProjectilesFor(player);
             await AreaSkillHitForUse(null, player, skillId, gem, from, at, immediate: true, sequence: sequence,
-                hitAndAilmentMore: damageMore, projectileImpact: true, radiusOverride: radius);
+                hitAndAilmentMore: damageMore, projectileImpact: true, radiusOverride: radius,
+                targetFilter: (_, target) => WinterOrbTerrainClear(player, session, at, target));
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }

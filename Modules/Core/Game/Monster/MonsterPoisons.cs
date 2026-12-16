@@ -203,15 +203,15 @@ public static partial class Game
 
         if (!settings.TriggeredSpellPoisonsOnHit && !poisonAgainstVines && !(cursed && Get(Stat.PoisonCursedEnemiesOnHit) != 0)
             && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
-        if (target.Mods.Effects[Stat.CannotBePoisoned] != 0) return false;
-        int avoid = ActorScale.Saturate(CriticalAilmentAvoidance(target.Effects, critical) + target.Mods.Effects[Stat.AvoidPoisonPct]);
+        if (CannotBePoisoned(target.Effects)) return false;
+        int avoid = AvoidPoisonPct(target.Effects, critical);
         if (avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
 
         var ranges = poisonAgainstVines && settings.AllDamageAgainstVines is { } vines
             ? vines : new(settings.Min, settings.Max, settings.CriticalMin, settings.CriticalMax);
         var (min, max) = critical ? (ranges.CriticalMin, ranges.CriticalMax) : (ranges.Min, ranges.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
-        seconds = duration * MonsterPoisons.SelfDuration(name => target.Mods.Effects[name]);
+        seconds = duration * MonsterPoisons.SelfDuration(name => target.Effects[name]);
         // Master Toxicist: "Poisons you inflict during any Flask Effect have N% chance to deal 100% more Damage", rolled for
         // each poison applied.
         int doubleChance = Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
@@ -253,6 +253,13 @@ public static partial class Game
         ReservationPoisonLocked(player, now);
         return true;
     }
+
+    static bool CannotBePoisoned(MonsterModEffects e) =>
+        e[Stat.CannotBePoisoned] != 0 || e[Stat.VirtualCannotBePoisoned] != 0
+        || e[Stat.ImmuneToPoison] != 0 || e[Stat.VirtualImmuneToPoison] != 0;
+
+    static int AvoidPoisonPct(MonsterModEffects e, bool critical = false) =>
+        ActorScale.Saturate(CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidPoisonPct] + e[Stat.BaseAvoidPoisonPct]);
 
     static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, Func<uint, int> get,
         IReadOnlyDictionary<uint, int> playerStats, bool recoverOnNewChill)
