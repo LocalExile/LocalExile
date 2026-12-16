@@ -1053,7 +1053,7 @@ public sealed partial class MercenaryModule
         IReadOnlyDictionary<uint, int>? supportStats,
         IReadOnlyDictionary<uint, int>? selfBuffStats,
         CompanionLinkOffence linkOff, SpawnedMonster? target, double now, bool useOffHand, DamageType? strikeElement = null,
-        bool? hasEnergyShield = null, SpawnedMonster? companion = null, bool piercedTarget = false, bool avatar = false)
+        bool? hasEnergyShield = null, SpawnedMonster? companion = null, bool piercedTarget = false, bool avatar = false, bool iceShotCone = false)
     {
         var catalog = SkillsFor(player);
         var baseAttack = entry.Attack;
@@ -1377,6 +1377,7 @@ public sealed partial class MercenaryModule
             Include(skillStats);
             Include(supportStats);
             Include(selfBuffStats);
+        if (iceShotCone) conversionStats[Stat.SkillPhysicalDamagePctToConvertToCold] = 100;
             var conversion = DamageStats.Conversion(conversionStats, Stats, baseAttack.Secondary ? null : isAttack);
             var local = attackHit ? hand?.LocalStats : null;
             var contact = target is not null && companion is not null
@@ -3339,6 +3340,10 @@ public sealed partial class MercenaryModule
 
         // 8. Projectiles (fire real server projectiles on ProjectileSession against hostiles!)
         if (attack.Projectile is { } projectile)
+        var emittedProjectile = attack.Projectile;
+        if (emittedProjectile is null && effect is 2262 or 12349)
+            emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
+        if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
             var aim = !pending.Target.Dead && MinionMayTarget(pending.Target)
@@ -4712,6 +4717,8 @@ public sealed partial class MercenaryModule
         {
             11456 => "SplittingSteel",
             10038 => "ShatteringSteel",
+            2262 => "IceShot",
+            12349 => "VaalIceShot",
             _ => null,
         };
         if (nativeProjectile is not null)
@@ -4806,8 +4813,7 @@ public sealed partial class MercenaryModule
                 return ProjectileHitResult.Miss;
             double hitAt = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase, strikeElement,
-                piercedTarget: !contact.IsArea && contact.PiercesTarget);
-            double scale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0);
+                piercedTarget: !contact.IsArea && contact.PiercesTarget, iceShotCone: contact.Stage == "ice-shot-cone");
             if (Math.Abs(scale - 1.0) > 1e-6)
                 hitOff = hitOff with { Attack = hitOff.Attack with { Damage = hitOff.Attack.Damage.Scale(scale) } };
             bool hit = CommitCompanionSingleHitLocked(player, comp, contact.Target.Id, victim, hitOff, hitAt, isProjectile: !contact.IsArea,
@@ -4909,7 +4915,7 @@ public sealed partial class MercenaryModule
 
     static CompanionOffence EvaluateForEffectLocked(Player player, CompanionRuntime comp, int effect,
         MonsterAttack fallbackAttack, SpawnedMonster? target, double now, bool useOffHand, bool useOverrideBase = false,
-        DamageType? strikeElement = null, bool piercedTarget = false)
+        DamageType? strikeElement = null, bool piercedTarget = false, bool iceShotCone = false)
     {
         var baseEntry = useOverrideBase
             ? new MonsterKitSkill(effect, fallbackAttack, 0)
@@ -4929,6 +4935,7 @@ public sealed partial class MercenaryModule
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
             baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement,
             comp.ShieldPool.Current > 0, comp.Monster, piercedTarget, avatar: comp.Avatar.Read(now).Active);
+            comp.ShieldPool.Current > 0, comp.Monster, piercedTarget, avatar: comp.Avatar.Read(now).Active, iceShotCone: iceShotCone);
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
