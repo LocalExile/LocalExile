@@ -29,6 +29,9 @@ public sealed class IncomingDamagingAilments
     /// <summary>The mitigated bleed amount passed to the non-chaos resource route in the last Advance. A chaos-converted bleed joins poison.</summary>
     public int LastBleedTaken { get; private set; }
     long bleedRevision, poisonRevision;
+    // Per-type resource rounding must survive additional stacks but not a fresh application after a clear.
+    public long BleedSeries { get; private set; }
+    public long PoisonSeries { get; private set; }
 
     public bool Bleeding(double now) => bleeds.Any(b => Active(b.From, b.Until, now));
     public int PoisonStacks(double now) => poisons.Count(p => Active(p.From, p.Until, now));
@@ -119,6 +122,7 @@ public sealed class IncomingDamagingAilments
         double until = now + seconds / expiryRate;
         if (hasOverrides)
             until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / expiryRate]);
+        if (bleeds.Count == 0) BleedSeries++;
         bleeds.Add(new(now, until, perSecond, source, reflected));
         latestBleedStart = now;
         bleedRevision++;
@@ -146,6 +150,7 @@ public sealed class IncomingDamagingAilments
         double until = now + seconds / poisonExpiryRate;
         if (hasOverrides)
             until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / poisonExpiryRate]);
+        if (poisons.Count == 0) PoisonSeries++;
         poisons.Add(new(now, until, perSecond, source, reflected));
         latestPoisonStart = now;
         poisonRevision++;
