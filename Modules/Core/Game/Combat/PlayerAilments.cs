@@ -74,7 +74,12 @@ public static partial class Game
         PlayerElementalAilments.HitSettings settings, uint? source = null)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int extraChance = Get(Stat.ChanceToBeFrozenShockedIgnitedPct);
+        int vsCurse = settings.SourceStat(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
+        int freezeDuration = settings.SourceStat(Stat.FreezeDurationAgainstCursedEnemiesPlusPct);
+        int shockEffect = settings.SourceStat(Stat.ShockEffectAgainstCursedEnemiesPlusPct);
+        bool cursed = (vsCurse != 0 || freezeDuration != 0 || shockEffect != 0)
+            && PlayerIsCursed(player, stats, now, Get(Stat.CursedByVulnerability) != 0);
+        long extraChance = (long)Get(Stat.ChanceToBeFrozenShockedIgnitedPct) + (cursed ? vsCurse : 0);
         int shieldPct = Get(Stat.ChillAndFreezeDurationBasedOnPctEnergyShield);
         if (shieldPct > 0)
             settings = settings with
@@ -88,6 +93,8 @@ public static partial class Game
             IgniteChance = ActorScale.Saturate((long)settings.IgniteChance + extraChance + Get(Stat.ChanceToBeIgnitedPct)),
             FreezeChance = ActorScale.Saturate((long)settings.FreezeChance + extraChance + Get(Stat.ChanceToBeFrozenPct)),
             ShockChance = ActorScale.Saturate((long)settings.ShockChance + extraChance + Get(Stat.ChanceToBeShockedPct)),
+            FreezeDurationPlusPct = ActorScale.Saturate((long)settings.FreezeDurationPlusPct + (cursed ? freezeDuration : 0)),
+            ShockEffectPlusPct = ActorScale.Saturate((long)settings.ShockEffectPlusPct + (cursed ? shockEffect : 0)),
             AllDamageCanIgnite = settings.AllDamageCanIgnite || Get(Stat.AllDamageTakenCanIgnite) != 0,
         };
         // Changing Seasons lets any hit chill (all_damage_taken_can_chill), so a physical one is not skipped, and so does

@@ -443,6 +443,7 @@ public sealed class PlayerElementalAilments
             Reconcile(get);
             // The caller's duration factor scales the ailments a hit puts on you; a reflected one (Inflict) is excluded.
             int Source(uint key) => settings.SourceStat(key);
+            if (Source(Stat.NeverAnyAilment) != 0) return;
             if (Source(Stat.KeystoneElementalOverload) != 0) critical = false;
             if (!critical && Source(Stat.KeystoneAilmentCrit) != 0) return;
             int critAvoid = critical ? Math.Max(0, get(Stat.AvoidAilmentsPctFromCrit)) : 0;
@@ -470,7 +471,8 @@ public sealed class PlayerElementalAilments
             // Elemental Mastery: critical strikes against you no longer inherently ignite, freeze or shock;
             // the ordinary chance roll still applies.
             bool hasOverrides = Quantities.HasOverrides;
-            bool forced = critical && get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+            bool forced = critical && get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0
+                && Source(Stat.CannotFreezeShockIgniteOnCritical) == 0;
             bool forcedNonDamaging = forced && Source(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;
             if (!settings.NeverIgnite && Source(Stat.NeverDamagingAilments) == 0 && Source(Stat.ApplyScorchInsteadOfIgnite) == 0
                 && (forced && Source(Stat.CriticalStrikesDoNotAlwaysIgnite) == 0 || RandomRolls.Chance(settings.IgniteChance, 100, random)))
@@ -480,6 +482,7 @@ public sealed class PlayerElementalAilments
                     if (settings.CanIgniteWith(type)) fire += range.Min;
                 double burnPct = (settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                     + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
+                    + (wasChilled ? Source(Stat.IgniteDamagePlusPctVsChilledEnemies) : 0)
                     + settings.IgniteDamageIncreasedPct + Source(Stat.DamageOverTimePlusPct)
                     + Source(Stat.BaseAilmentDamagePlusPct) + Source(Stat.FireDamageOverTimePlusPct)
                     + (settings.Attack ? Source(Stat.AttackAilmentDamagePlusPct) : 0);
@@ -536,7 +539,8 @@ public sealed class PlayerElementalAilments
             double effectFinal = SourceFactor(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal);
             long chillSelfPct = commonEffect + EffectOnSelfPct(Kind.Chill, get) + Source(Stat.ColdAilmentEffectPlusPct)
                 + (long)(settings.SourceStats?.Invoke(Stat.ChillEffectPlusPct) ?? 0)
-                + settings.ChillEffectPlusPct;
+                + settings.ChillEffectPlusPct
+                + (Magnitude(Kind.Shock, now) > 0 ? Source(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies) : 0);
             int chillEffectFinalPct = WithMonster(settings.ChillEffectFinalPct, Stat.ActiveSkillChillEffectPlusPctFinal);
             double chillMod = effectFinal * Math.Max(0, 1 + chillSelfPct / 100.0)
                 * Math.Max(0, 1 + chillEffectFinalPct / 100.0);
@@ -557,7 +561,8 @@ public sealed class PlayerElementalAilments
                     * Duration(Stat.FreezeDurationPlusPct, settings.FreezeDurationPlusPct));
             long shockSelfPct = commonEffect + EffectOnSelfPct(Kind.Shock, get) + Source(Stat.LightningAilmentEffectPlusPct)
                 + (long)(settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0)
-                + settings.ShockEffectPlusPct;
+                + settings.ShockEffectPlusPct
+                + (wasChilled ? Source(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies) : 0);
             int shockSkillFinalPct = Source(Stat.ActiveSkillShockEffectPlusPctFinal);
             double shockMod = effectFinal * Math.Max(0, 1 + shockSelfPct / 100.0) * Math.Max(0, 1 + shockSkillFinalPct / 100d);
             if (hasOverrides)
