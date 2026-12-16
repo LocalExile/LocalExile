@@ -1468,12 +1468,12 @@ public static partial class Game
             {
                 double witherBonus = GolemStat(currentPlayer, Stat.MinionsHavePlusPctCriticalStrikeMultiplierPerWitherOnEnemies);
                 if (witherBonus != 0) witherBonus *= ReadWithered(target, now).Count;
-                criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + (g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
+                criticalBonus = (g.Monster.Variety?.Row is 10220 or 10221 or 10222 ? .5 : .3) + ((long)g.Monster.Mods.Effects[Stat.BaseCriticalStrikeMultiplierPlus]
                     + g.Monster.Mods.Effects[Stat.Of("critical_strike_multiplier_+")]
                     + GolemBlockCriticalMultiplier(player, g, now)
                     + (now - g.LastNonCriticalHitAt is >= 0 and <= RecentEvents.WindowSeconds
                         ? effects[Stat.CriticalStrikeMultiplierPlusIfHaveDealtNonCritRecently] : 0)
-                    + (!a.Attack.Spell && g.Weapon is { Melee: true } ? effects[Stat.MeleeWeaponCriticalStrikeMultiplierPlus] : 0)
+                    + MinionCriticalMultiplier(a, g)
                     + HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, now) + witherBonus
                     + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
             }
@@ -1916,6 +1916,27 @@ public static partial class Game
             ? extraDoubleDamage + (fullLife ? effects[Stat.ChanceToDealDoubleDamageWhileOnFullLifePct] : 0) : 0, spell).ForWeapon(weaponLocal);
         if (tripleDamage) modifiers = modifiers with { TripleDamageChance = 100 };
         return modifiers.RollOutgoingHit(damage, random);
+    }
+
+    static long MinionCriticalMultiplier(GolemState.Ability ability, GolemState.Golem golem)
+    {
+        var hand = MinionHitProfiles.TryGetValue(ability, out var hit) ? hit.Hand : default;
+        var effects = golem.Monster.Mods.Effects;
+        int Get(uint key) => effects[key];
+        long bonus = hand.Bow ? Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow)
+            : hand.Staff ? Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0;
+        if (ability.Attack.Secondary) return bonus;
+        if (ability.Attack.Spell)
+            return bonus + Get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + Get(Stat.SpellCriticalStrikeMultiplierPlus);
+        bonus += Get(Stat.AttackCriticalStrikeMultiplierPlus) + AttackFamilyCriticalMultiplier(hand, Get);
+        if (hand.Melee) bonus += Get(Stat.Of("melee_critical_strike_multiplier_+"));
+        if (hand.OneHandMelee) bonus += Get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus);
+        if (hand.TwoHandMelee) bonus += Get(Stat.TwoHandedMeleeCriticalStrikeMultiplierPlus);
+        if (hand.Claw || hand.Dagger) bonus += Get(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers);
+        if (hand.Bow) bonus += Get(Stat.BowCriticalStrikeMultiplierPlus);
+        if (hand.Staff) bonus += Get(Stat.StaffCriticalStrikeMultiplierPlus);
+        if (golem.Weapon is { Melee: true }) bonus += Get(Stat.MeleeWeaponCriticalStrikeMultiplierPlus);
+        return bonus;
     }
 
     static double GolemBlockCriticalMultiplier(Player player, GolemState.Golem golem, double now)
