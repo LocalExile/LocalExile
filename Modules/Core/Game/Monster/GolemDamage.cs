@@ -375,13 +375,8 @@ public static partial class Game
             g.BlockedAt = now;
             if (!partialBlock && !reflectedPhysical)
                 RecordMinionItemDefence(g, now, spellHit, true, false, false, 0);
-            if (effects[Stat.LoseAllPowerChargesOnBlock] != 0 && !g.ChargesFollowOwner
-                && g.CombatCharges is { } charges && charges.Held(ChargeType.Power) is > 0 and var held)
-            {
-                var limits = Charges.LimitsOf(ChargeType.Power, key => effects[key], held);
-                var (_, remaining) = charges.Lose(ChargeType.Power, int.MaxValue, limits);
-                PublishMinionChargeLocked(player, g, ChargeType.Power, remaining, charges.ExpiresAt(ChargeType.Power), now);
-            }
+            if (UsesMinionItemCharges(g) || effects[Stat.LoseAllPowerChargesOnBlock] != 0)
+                ApplyMinionItemCharges(player, g, new ChargeEvent.Block(spellHit), default, now, random);
             if (effects[Stat.PermanentlyIntimidateEnemyOnBlock] != 0
                 && source is { Hostile: true, Dead: false, Life: > 0 }
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source))
@@ -413,7 +408,7 @@ public static partial class Game
             }
             if (!reflectedPhysical && !partialBlock) GolemWhenHitLocked(player, g, source, now);
             if (source.Hostile && !reflectedPhysical && !partialBlock)
-                GuardianChargesWhenHitLocked(player, g, critical: false, now, random);
+                MinionChargesWhenHitLocked(player, g, critical: false, spellHit, now, random);
             if (actorSource && !reflectedPhysical
                 && effects[Stat.CurseOnBlockLevel5Vulnerability] is > 0 and var vulnerabilityLevel
                 && GolemBlockAttackerCurrent(player, attacker, source))
@@ -790,7 +785,7 @@ public static partial class Game
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour
                 + Math.Max(0, unblockedMitigated[DamageType.Physical].Min - mitigated[DamageType.Physical].Min), now);
-            if (source.Hostile) GuardianChargesWhenHitLocked(player, g, critical, now, random);
+            if (source.Hostile) MinionChargesWhenHitLocked(player, g, critical, spellHit, now, random);
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
             if (!blocked)
             {
@@ -889,31 +884,42 @@ public static partial class Game
                 AilmentArea(Own, _ => 0, spell: false)));
     }
 
-    static void GuardianChargesWhenHitLocked(Player player, GolemState.Golem guardian, bool critical, double now, Random random)
+    static bool UsesMinionItemCharges(GolemState.Golem fighter) =>
+        fighter.Gear.Count > 0 || GolemStat(fighter.Player, Stat.MinionsGetShieldStatsInsteadOfYou) != 0;
+
+    static void ApplyMinionItemCharges(Player player, GolemState.Golem fighter, ChargeEvent trigger,
+        WeaponProfile weapon, double now, Random random)
     {
-        if (guardian.Definition.Kind != "AnimatedGuardian") return;
-        var effects = guardian.Monster.Effects;
-        int onslaughtPerCharge = effects[Stat.UniqueGainOnslaughtWhenHitDurationMsPerEnduranceCharge];
-        bool loseCharges = effects[Stat.UniqueLoseAllEnduranceChargesWhenHit] != 0;
-        if (onslaughtPerCharge > 0 || loseCharges)
+        if (fighter.ChargesFollowOwner || fighter.Monster.Dead || fighter.Monster.Life == 0) return;
+        var effects = fighter.Monster.Effects;
+        foreach (var gain in ChargeGains.Roll(player, trigger, key => effects[key], weapon, random))
         {
-            ExpireMinionChargesLocked(player, guardian, now);
-            if (guardian.CombatCharges is { } charges)
+            if (gain.Count > 0)
             {
-                const ChargeType type = ChargeType.Endurance;
-                int held = charges.Held(type);
-                if (held > 0 && onslaughtPerCharge > 0)
-                    GainMinionOnslaughtLocked(player, guardian, now, held * (onslaughtPerCharge / 1000d));
-                if (held > 0 && loseCharges && !guardian.ChargesFollowOwner)
-                {
-                    var limits = Charges.LimitsOf(type, key => effects[key], held);
-                    var (_, remaining) = charges.Lose(type, int.MaxValue, limits);
-                    PublishMinionChargeLocked(player, guardian, type, remaining, charges.ExpiresAt(type), now);
-                }
+                GrantMinionChargeLocked(player, fighter, gain.Type, gain.Count, now, gain.ToMaximum);
+                continue;
             }
+            ExpireMinionChargesLocked(player, fighter, now);
+            if (fighter.CombatCharges is not { } charges || charges.Held(gain.Type) is not (> 0 and var held)) continue;
+            var limits = Charges.LimitsOf(gain.Type, key => effects[key], held);
+            int loss = gain.Count == ChargeGains.Gain.All ? int.MaxValue : -gain.Count;
+            var (_, remaining) = charges.Lose(gain.Type, loss, limits);
+            if (remaining != held)
+                PublishMinionChargeLocked(player, fighter, gain.Type, remaining, charges.ExpiresAt(gain.Type), now);
         }
-        if (critical && RandomRolls.Chance(effects[Stat.GainMaximumEnduranceChargesWhenCritChancePct], 100, random))
-            GrantMinionChargeLocked(player, guardian, ChargeType.Endurance, 1, now, toMaximum: true);
+    }
+
+    static void MinionChargesWhenHitLocked(Player player, GolemState.Golem fighter, bool critical, bool spell, double now, Random random)
+    {
+        if (!UsesMinionItemCharges(fighter) && fighter.Definition.Kind != "AnimatedGuardian") return;
+        // Daresso's Defiance reads the charges held before the hit takes them away.
+        if (fighter.Monster.Effects[Stat.UniqueGainOnslaughtWhenHitDurationMsPerEnduranceCharge] is > 0 and var perCharge)
+        {
+            ExpireMinionChargesLocked(player, fighter, now);
+            if (fighter.CombatCharges?.Held(ChargeType.Endurance) is > 0 and var held)
+                GainMinionOnslaughtLocked(player, fighter, now, held * (perCharge / 1000d));
+        }
+        ApplyMinionItemCharges(player, fighter, new ChargeEvent.WhenHit(critical) { Spell = spell }, default, now, random);
     }
 
     static bool ShatteringIceGolemBurstLocked(Player player, GolemState.Golem g, double now)
