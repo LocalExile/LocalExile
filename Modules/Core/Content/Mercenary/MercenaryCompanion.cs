@@ -5165,6 +5165,7 @@ public sealed partial class MercenaryModule
                 };
         }
 
+        int damagePerRemainingChain = effect == 10791 ? Get(Stat.CobraLashHitAndAilmentDamagePlusPctFinalForEachRemainingChain) : 0;
         bool creepingFrost = catalog.EffectId(effect) == "CreepingFrostTrapMercenary" && skillStats is not null;
         var offense = new ObjectProjectileOffense($"mercenary 0x{comp.EntityId:x} {scaledProj.Metadata}", (s, contact) =>
         {
@@ -5178,8 +5179,12 @@ public sealed partial class MercenaryModule
             double hitAt = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase, strikeElement,
                 piercedTarget: !contact.IsArea && contact.PiercesTarget, iceShotCone: contact.Stage == "ice-shot-cone");
+            double chainsMore = Math.Max(0, 1 + (double)damagePerRemainingChain * contact.Projectile.ChainsRemaining / 100);
+            double scale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0) * chainsMore;
             if (Math.Abs(scale - 1.0) > 1e-6)
                 hitOff = hitOff with { Attack = hitOff.Attack with { Damage = hitOff.Attack.Damage.Scale(scale) } };
+            if (chainsMore != 1)
+                hitOff = hitOff with { Ignite = hitOff.Ignite.ScaleDamage(chainsMore), Bleed = hitOff.Bleed.ScaleDamage(chainsMore), Poison = hitOff.Poison.ScaleDamage(chainsMore) };
             bool hit = CommitCompanionSingleHitLocked(player, comp, contact.Target.Id, victim, hitOff, hitAt, isProjectile: !contact.IsArea,
                 sequence: sequence);
             if (hit)
