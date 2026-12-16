@@ -3605,6 +3605,8 @@ public sealed partial class MercenaryModule
             emittedProjectile = new("Metadata/Projectiles/FrozenSphere", 300, false, 1);
         if (emittedProjectile is null && effect == 5)
             emittedProjectile = new("Metadata/Projectiles/Fireball", 1040, false, 1);
+        if (emittedProjectile is null && effect == 5100)
+            emittedProjectile = new("Metadata/Projectiles/MagmaOrbShort", 750, true, 1);
         if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
@@ -4937,6 +4939,8 @@ public sealed partial class MercenaryModule
                 0, int.MaxValue);
         }
         var scaledProj = off.Attack.Projectile ?? off.Attack.Trap?.Projectile ?? proj;
+        if (effect == 5100)
+            scaledProj = scaledProj with { Metadata = "Metadata/Projectiles/MagmaOrbShort", Lobbed = true };
         var baseProj = useOverrideBase
             ? proj
             : (UnscaledBaseAttack(comp, effect, attack).Projectile
@@ -4999,6 +5003,7 @@ public sealed partial class MercenaryModule
         string? nativeProjectile = effect switch
         {
             5 => "FireballAltX",
+            5100 => "RollingMagma",
             938 => "Spark",
             11456 => "SplittingSteel",
             10038 => "ShatteringSteel",
