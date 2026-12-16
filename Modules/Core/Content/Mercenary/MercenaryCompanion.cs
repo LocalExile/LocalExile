@@ -215,7 +215,8 @@ public sealed partial class MercenaryModule
         Penetration.PerType Penetration,
         bool CannotCrit,
         bool IgnoreEvasion,
-        int SkillIgnorePhysicalReductionChance,
+        IReadOnlyDictionary<uint, int>? SkillStats,
+        bool OffHand,
         bool CannotInflictAilments,
         MonsterIgnites.Settings Ignite,
         MonsterIgnites.Settings Bleed,
@@ -892,12 +893,12 @@ public sealed partial class MercenaryModule
     };
 
     static WeaponProfile AttackingProfile(MercenaryEquipment.EquippedWeapons weapons, MercenaryEquipment.WeaponHand? hand,
-        bool melee, bool bow, bool wand)
+        bool melee, bool bow, bool wand, bool unarmed)
     {
         static bool Claw(MercenaryEquipment.WeaponHand? w) => WeaponIdentity.CountsAs(w?.ItemClass, w?.LocalStats, "Claw");
         bool oneHandMelee = hand is { IsMelee: true, IsTwoHand: false };
         var shape = new WeaponProfile(weapons.HasShield, weapons.IsDualWielding, hand?.ItemClass is "Staff" or "Warstaff",
-            bow, Claw(weapons.MainHand) && Claw(weapons.OffHand), Unarmed: hand is null,
+            bow, Claw(weapons.MainHand) && Claw(weapons.OffHand), Unarmed: unarmed,
             OneHand: oneHandMelee || wand, TwoHand: hand?.IsTwoHand == true, Melee: melee,
             OneHandMelee: oneHandMelee, TwoHandMelee: hand is { IsMelee: true, IsTwoHand: true });
         return WithAttackFamily(shape, hand?.ItemClass, hand?.LocalStats) with { Wand = wand };
@@ -1029,7 +1030,8 @@ public sealed partial class MercenaryModule
             }
         }
 
-        var attacking = AttackingProfile(weapons, hand, isMelee, isBow, isWand);
+        var attacking = AttackingProfile(weapons, hand, isMelee, isBow, isWand,
+            unarmed: !isShieldAttack && hand is null && !isBow && !isWand);
         bool attackContact = isAttack && !baseAttack.Secondary;
         int additionalAccuracy = 0, additionalAccuracyPct = 0, resolvedAccuracy = 0;
         if (attackContact)
@@ -1291,7 +1293,13 @@ public sealed partial class MercenaryModule
                     : isShieldAttack || (useOffHand && weapons.OffHand is not null) ? "off_hand"
                     : "main_hand";
                 var context = new AilmentPanelStats.Context(ailmentHand, isSpell && !baseAttack.Secondary, isMelee)
-                    { WeaponStats = attackHit ? hand?.LocalStats : null };
+                {
+                    WeaponStats = attackHit ? hand?.LocalStats : null,
+                    BleedIncreased = against.BleedIncreased,
+                    BleedMorePct = against.BleedMorePct,
+                    BleedDotMultiplierPlus = against.BleedDotMultiplierPlus,
+                    IgniteIncreased = against.IgniteIncreased,
+                };
                 int AilmentStat(uint key) => key switch
                 {
                     Stat.CriticalAilmentDotMultiplierPlus => ActorScale.Saturate((long)AddedStat(key) + 50),
@@ -1301,15 +1309,23 @@ public sealed partial class MercenaryModule
                     Stat.ElementalDamagePlusPct => ActorScale.Saturate((long)AddedStat(key) + against.ElementalIncreased),
                     _ => AddedStat(key),
                 };
-                var ailmentBase = companion is not null && contact.AilmentMore != 1 ? damage.Scale(contact.AilmentMore) : damage;
+                double ailmentMore = (companion is not null ? contact.AilmentMore : 1.0) * against.GeneralMoreFactor;
+                var ailmentBase = ailmentMore != 1 ? damage.Scale(ailmentMore) : damage;
                 var rows = AilmentPanelStats.Compute(context, ailmentBase, conversion, AilmentStat);
                 if (Get(Stat.DealNoElementalDamage) == 0 && Get(Stat.ApplyScorchInsteadOfIgnite) == 0)
+                {
                     ignite = MonsterIgnites.Settings.From(rows, ailmentHand, AilmentStat);
+                    if (attackHit && ailmentHand == "main_hand"
+                        && hand?.LocalStats?.GetValueOrDefault(Stat.UniqueIgniteChancePctWhenInMainHand) is > 0 and var dyadusIgnite)
+                        ignite = ignite with { Chance = (int)Math.Min(100, (long)ignite.Chance + dyadusIgnite) };
+                }
                 if (attackHit)
                     bleed = BleedSettings(rows, ailmentHand, AilmentStat, hand?.LocalStats, isMelee, isBow, isProjectile);
                 if (effect == 1087 && attackHit)
                 {
                     poison = MonsterPoisons.Settings.From(rows, ailmentHand, AilmentStat, hand?.LocalStats);
+                    if (companion is not null && contact.ChaosMore != 0)
+                        poison = RepeatAilment(poison, Math.Max(0.0, 1.0 + contact.ChaosMore / 100.0));
                     poison = poison with
                     {
                         Seconds = poison.Seconds * Get(Stat.BaseSkillEffectDuration) / (1000 * Ailments.PoisonDurationSeconds),
@@ -1403,7 +1419,7 @@ public sealed partial class MercenaryModule
                 commonMore = MulMore(commonMore, Get(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal));
 
             weaponIncreases = against.CombineIncreases(weaponIncreases);
-            int blindFire = Get(Stat.FireDamagePlusPctToBlindedEnemies);
+            int blindFire = companion is null ? Get(Stat.FireDamagePlusPctToBlindedEnemies) : 0;
             var extra = weaponIncreases with
             {
                 Elemental = ActorScale.Saturate((long)weaponIncreases.Elemental
@@ -1414,7 +1430,7 @@ public sealed partial class MercenaryModule
                 Fire = ActorScale.Saturate((long)weaponIncreases.Fire + contact.Fire
                     + (target is not null && blindFire != 0 && Blinded(player, target.ObjectId, now) ? blindFire : 0)),
                 Physical = ActorScale.Saturate((long)weaponIncreases.Physical + contact.Physical
-                    + (attackHit && isMelee && weapons.IsDualWielding ? Get(Stat.PhysicalDamageWhileDualWieldingPlusPct) : 0)),
+                    + (attackHit && weapons.IsDualWielding ? Get(Stat.PhysicalDamageWhileDualWieldingPlusPct) : 0)),
             };
 
             double SkillMore(DamageTypeHistory history)
@@ -1556,13 +1572,18 @@ public sealed partial class MercenaryModule
         // Generic chance and multiplier are already on the hit snapshot. Only project
         // the typed bonuses and the active skill's own contribution into those buckets.
         bool spellHit = isSpell && !baseAttack.Secondary;
+        bool strikingOffHand = attackContact && !isShieldAttack && useOffHand && weapons.OffHand is not null;
         int intrinsic = hand?.BaseCritPermyriad ?? MonsterModEffects.DefaultBaseCriticalChance;
+        if (strikingOffHand)
+            intrinsic = ActorScale.Saturate((long)intrinsic
+                + Get(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding)
+                + Get(Stat.AdditionalOffHandCriticalStrikeChancePermyriad));
         if (attackContact && !isShieldAttack)
         {
             int replacement = Get(hand is null ? AttackBaseCriticalStrike.UnarmedBaseStat : AttackBaseCriticalStrike.WeaponOverrideStat);
             if (replacement > 0) intrinsic = replacement;
         }
-        long basis = isAttack && linkOff.MainHandCrit is int linkedCrit ? linkedCrit
+        long basis = isAttack && !isShieldAttack && !strikingOffHand && linkOff.MainHandCrit is int linkedCrit ? linkedCrit
             : isSpell ? (long)(catalog.SpellCritChance(effect, merc.Level) ?? MonsterModEffects.DefaultBaseCriticalChance)
                 + Get(Stat.BaseSpellCriticalStrikeChance)
             : (long)intrinsic + (catalog.AttackCritChance(effect, merc.Level) ?? 0);
@@ -1576,15 +1597,13 @@ public sealed partial class MercenaryModule
         long critIncrease = 0, critMultiplier = 0;
         if (attackContact)
         {
-            var selected = useOffHand && weapons.OffHand is not null ? AttackHand.Off : AttackHand.Main;
+            var selected = strikingOffHand ? AttackHand.Off : AttackHand.Main;
             critIncrease = AttackBaseCriticalStrike.IncreasedSum(attacking, key => Typed(key))
                 + (long)Get(Stat.AttackCriticalStrikeChancePlusPctPer200AccuracyRating) * (resolvedAccuracy / 200);
-            critMultiplier = AttackCriticalMultiplierBonus(attacking, Typed);
+            critMultiplier = AttackCriticalMultiplierBonus(attacking, Typed)
+                + JewelRound5SkillCriticalMultiplierBonus(catalog, effect, attacking, hand is not null ? selected : AttackHand.Main, Get);
             if (hand is not null)
-            {
                 critIncrease += JewelRound5AttackCriticalChanceBonusPct(computed.StatValues, selected);
-                critMultiplier += JewelRound5SkillCriticalMultiplierBonus(catalog, effect, attacking, selected, Get);
-            }
         }
         else if (spellHit)
         {
@@ -1647,7 +1666,8 @@ public sealed partial class MercenaryModule
             CannotCrit: rt || Get(Stat.GlobalCannotCrit) != 0 || Get(Stat.VirtualGlobalCannotCrit) != 0
                 || attackContact && Get(Stat.CannotCriticalStrikeWithAttacks) != 0,
             IgnoreEvasion: rt || Get(Stat.GlobalAlwaysHit) != 0,
-            SkillIgnorePhysicalReductionChance: skillStats.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance),
+            SkillStats: skillStats.Count > 0 ? skillStats : null,
+            OffHand: strikingOffHand,
             CannotInflictAilments: Get(Stat.CannotInflictStatusAilments) != 0,
             Ignite: ignite,
             Bleed: bleed,
@@ -3807,7 +3827,7 @@ public sealed partial class MercenaryModule
         // the next step. Start with the current snapshot, including buffs and curses.
         var effects = m.Effects;
         if (supportStats is { Count: > 0 } || offence.AdditionalAccuracy != 0 || offence.AdditionalAccuracyPct != 0
-            || offence.SkillIgnorePhysicalReductionChance != 0 || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
+            || offence.CriticalIncrease != 0 || offence.CriticalMultiplier != 0
             || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0)
         {
             var merged = new Dictionary<uint, int>(effects.Stats);
@@ -3823,7 +3843,6 @@ public sealed partial class MercenaryModule
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
             AddStat(Stat.CriticalStrikeChancePlusPct, offence.CriticalIncrease);
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, offence.CriticalMultiplier);
-            AddStat(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance, offence.SkillIgnorePhysicalReductionChance);
             AddStat(Stat.AccuracyRating, offence.AdditionalAccuracy);
             AddStat(Stat.AccuracyRatingPlusPct, offence.AdditionalAccuracyPct);
             effects = new MonsterModEffects(merged);
@@ -3877,7 +3896,8 @@ public sealed partial class MercenaryModule
                     RebuildCompanionBuffStatsLocked(comp);
                     player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(row, comp.EntityId, stats, seconds, tag: tag));
                 }
-            });
+            },
+            skillStats: offence.SkillStats, offHand: offence.OffHand);
 
         if (hit)
         {
@@ -3887,10 +3907,10 @@ public sealed partial class MercenaryModule
             byte kind = 0x03, angle = HitAngle(to.X - at.X, to.Y - at.Y);
             ushort speed = 0, distance = 0;
             if (isProjectile && attackDamageDealt && target.Life > 0 && comp.Computed.Weapons.MainHand?.IsBow == true
-                && (m.Effects[Stat.UniqueChinSolCloseRangeKnockback] != 0
+                && (effects[Stat.UniqueChinSolCloseRangeKnockback] != 0
                     || offence.WeaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
                 && TargetAccuracy.InCloseRange(Dist(at, to))
-                && KnockbackOnHitLocked(player, target, m.Effects.Stats, null, now, rng,
+                && KnockbackOnHitLocked(player, target, effects.Stats, null, now, rng,
                     origin: at, attackerSize: LivingCollision.Size(m), guaranteed: true))
                 ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out speed, out distance);
             player.Minions.OutputQueue.Add(new(
@@ -3902,7 +3922,7 @@ public sealed partial class MercenaryModule
             if (!target.Dead)
             {
                 if (offence.WitherChancePct > 0 && rng.Next(100) < offence.WitherChancePct)
-                    ApplyWitherStacksLocked(target, 1, 2.0, k => m.Effects[k], now, comp.EntityId);
+                    ApplyWitherStacksLocked(target, 1, 2.0, k => effects[k], now, comp.EntityId);
                 if (offence.CoverInAshChancePct > 0 && rng.Next(100) < offence.CoverInAshChancePct)
                     target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + 4.0 / target.RecipientDebuffRate);
                 if (offence.CrushChancePct > 0 && rng.Next(100) < offence.CrushChancePct)

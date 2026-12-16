@@ -715,8 +715,9 @@ public static class MercenaryEquipment
             Value: key => counts.TryGetValue(key, out int value) ? value : null,
             ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), Flags: flags, NamedConditions: NamedItemConditionSuffixes,
             InfluencedEquipment: equipped,
-            // The hit builder already reads these coefficients when using both weapons.
-            DeferFold: static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%");
+            // The hit builder reads these dual-wield and striking-hand stats directly.
+            DeferFold: static name => name is "physical_damage_while_dual_wielding_+%" or "attack_speed_while_dual_wielding_+%"
+                or "unique_ignite_chance_%_when_in_main_hand");
         var modStats = ItemModStats.Sum(sources, Program.Items.Mods, subject: subject, statExists: Stats.Has);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
@@ -768,7 +769,7 @@ public static class MercenaryEquipment
         WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
         {
             if (skillCatalog.WeaponBase(bt.Row) is not var (ms, min, max, range)) return null;
-            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key));
+            var hand = new StatConditions.Subject(Value: key => hands.Value(item, key), Flags: flags);
             var calc = ItemWeaponStats.Calculate(item, (ms, min, max, range), Program.Items.Mods, hand, Stats.Has, mercLevel);
             var local = SupportedAttackDamage.WeaponSources(item, Program.Items.Mods, hand, Stats.Has);
             if (hands.Value(item, "in_off_hand") != 1)
@@ -776,7 +777,8 @@ public static class MercenaryEquipment
             int baseCrit = AddedBaseCriticalStrike.LocalWeaponChance(
                 Program.Items.WeaponCritical(bt),
                 local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct));
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
+                local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0);
             if (baseCrit <= 0) baseCrit = MonsterModEffects.DefaultBaseCriticalChance;
             int effRange = Math.Max(1, range + local.GetValueOrDefault(Stat.LocalWeaponRangePlus));
             bool isBow = string.Equals(bt.Class, "Bow", StringComparison.OrdinalIgnoreCase);

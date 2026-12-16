@@ -55,7 +55,8 @@ public static partial class Game
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
-        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0)
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0,
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool offHand = false)
     {
         hitCode = 0;
         blocked = false;
@@ -77,7 +78,7 @@ public static partial class Game
                     || effects[Stat.HitsCannotBeEvadedVsBlindedEnemies] != 0 && Blinded(player, targetId, now);
                 int close = effects[Stat.AccuracyRatingPlusPctFinalVsEnemiesInCloseRangeFromMastery];
                 int unique = effects[Stat.AccuracyRatingPlusPctFinalVsUniqueEnemiesFromMastery];
-                int marked = TargetStateModifiers.MarkedAccuracyMorePct(effects.Stats);
+                int marked = TargetStateModifiers.MarkedAccuracyMorePct(effects.Stats, skillStats);
                 if (!ignoreEvasion && (close != 0 || unique != 0 || marked != 0))
                     accuracy = TargetAccuracy.AgainstTarget(accuracy, unique, close, target.Rarity == MonsterRarity.Unique,
                         close != 0 && TargetAccuracy.InCloseRange(Dist(source.Walk.Position(now), target.Walk.Position(now))),
@@ -88,7 +89,7 @@ public static partial class Game
                 accuracy)), random.Next(100))) return false;
         }
         bool cannotBlockOrSuppress = hitEffects is not null
-            && TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, sourceId, effects.Stats);
+            && TargetStateModifiers.CannotBeBlockedOrSuppressed(target, now, sourceId, effects.Stats, skillStats);
         blocked = !attack.Secondary && !cannotBlockOrSuppress && MonsterBlocks(target, random, attack.Spell);
         bool noDamageNotLowLife = player.Companion?.EntityId == sourceId
             && effects[Stat.DealNoDamageWhenNotOnLowLife] != 0 && !MonsterOnLowLife(source);
@@ -101,32 +102,46 @@ public static partial class Game
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;
         bool melee = !attack.Spell && !attack.Ranged && !attack.Secondary;
-        int increasedCrit = 0, extraMultiplier = 0;
+        int increasedCrit = 0, extraMultiplier = 0, additionalCritical = 0;
         double moreCrit = 1;
         bool forceCritical = false;
         if (hitEffects is not null && !cannotCrit && !target.Effects.CannotBeCrit)
         {
             var stats = effects.Stats;
-            forceCritical = AlwaysCritShockedTarget(target, stats, null, now);
+            bool HasCritStat(uint key) => effects[key] != 0 || (skillStats?.GetValueOrDefault(key) ?? 0) != 0;
+            additionalCritical = ActorScale.Saturate((long)BrittleCriticalChance(target, now)
+                + HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf, now));
+            extraMultiplier = HitCurseStat(target, Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf, now);
+            if (!attack.Spell && !attack.Secondary
+                && weaponLocal?.GetValueOrDefault(Stat.HitsHaveCriticalStrikeMultiplerPlusPerMonsterPower) is int perPower and not 0)
+                extraMultiplier = ActorScale.Saturate((long)extraMultiplier + (long)perPower * WarcryPower(target.Rarity));
+            long targetCritInc = IcicleMineCriticalChance(target, now);
+            int vsBlinded = ActorScale.Saturate((long)effects[VsBlindedCriticalStat] + (skillStats?.GetValueOrDefault(VsBlindedCriticalStat) ?? 0));
+            if (vsBlinded != 0 && Blinded(player, targetId, now)) targetCritInc += vsBlinded;
+            int vsPoisoned = ActorScale.Saturate((long)effects[Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies]
+                + (skillStats?.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies) ?? 0));
+            if (vsPoisoned != 0 && target.Poisons.Stacks(now) > 0) targetCritInc += vsPoisoned;
+            forceCritical = AlwaysCritShockedTarget(target, stats, skillStats, now);
             // MonsterModHitAgainstTarget applies the ordinary full-life increase once.
-            if (TargetStateModifiers.HasAnyCriticalModifier(stats, null, attack.Spell, melee, includeFullLifeIncrease: false)
-                || effects[Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies] != 0
-                || effects[Stat.CriticalStrikeMultiplierPlusVsBurningEnemies] != 0
-                || effects[Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife] != 0
-                || effects[Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife] != 0
+            if (TargetStateModifiers.HasAnyCriticalModifier(stats, skillStats, attack.Spell, melee, includeFullLifeIncrease: false)
+                || HasCritStat(Stat.CriticalStrikeMultiplierPlusVsStunnedEnemies)
+                || HasCritStat(Stat.CriticalStrikeMultiplierPlusVsBurningEnemies)
+                || HasCritStat(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife)
+                || HasCritStat(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife)
                 || MaimCriticalChanceMore(target, now) != 0)
             {
                 var state = TargetStateSnapshot.From(target, now, sourceId,
-                    burning: effects[Stat.CriticalStrikeMultiplierPlusVsBurningEnemies] != 0 && BurningTarget(player, target, now),
+                    burning: HasCritStat(Stat.CriticalStrikeMultiplierPlusVsBurningEnemies) && BurningTarget(player, target, now),
                     onConsecratedGround: EnemyOnConsecratedGround(player, targetId)) with { League = LeagueFor(player) };
                 var bonus = TargetStateModifiers.Evaluate(in state,
                     new TargetStateContext(Spell: attack.Spell, Secondary: attack.Secondary, Melee: melee),
-                    stats, includeFullLifeCritIncrease: false);
-                crit = ActorScale.Saturate(Math.Max(0, crit + bonus.BaseCritPermyriad));
-                increasedCrit = ActorScale.Saturate(bonus.CritChanceIncreased);
-                extraMultiplier = bonus.CritMultiplierPlus;
+                    stats, skillStats, weaponLocal, includeFullLifeCritIncrease: false);
+                crit = ActorScale.Saturate(Math.Max(0L, crit + bonus.BaseCritPermyriad));
+                targetCritInc += bonus.CritChanceIncreased;
+                extraMultiplier = ActorScale.Saturate((long)extraMultiplier + bonus.CritMultiplierPlus);
                 moreCrit = bonus.CritChanceMoreFactor;
             }
+            increasedCrit = ActorScale.Saturate(targetCritInc);
         }
         var baseHit = FriendlyHitAgainst(source, attack, target, now);
         HitRollModifiers rolls = default;
@@ -135,11 +150,12 @@ public static partial class Game
         DamagePacket rolledBase;
         if (hitEffects is not null)
         {
-            // Support stats are already in this contact's snapshot. Only pass skill-only
-            // values to ForSkill. MonsterModHit owns Enfeeble and Debilitate, and the
-            // companion's corpse aura is applied below.
+            // Support stats are already in this contact's snapshot. Pass skill-only values
+            // to ForSkill without re-adding stats HitRollModifiers.From already read from effects.
             int SkillOnly(uint key) => key is Stat.ChanceToDealDoubleDamagePctPer10Intelligence
-                or Stat.AlwaysDealDoubleDamage ? effects[key] : 0;
+                or Stat.AlwaysDealDoubleDamage
+                ? ActorScale.Saturate((long)effects[key] + (skillStats?.GetValueOrDefault(key) ?? 0))
+                : skillStats?.GetValueOrDefault(key) ?? 0;
             int skill = attack.Effect ?? -1;
             rolls = (HitRollModifiers.From(key => effects[key]) with { EnfeebleDamageMorePct = 0, DebilitateDamagePct = 0 })
                 .ForSkill(SkillOnly, attack.Spell, intelligence: effects[Stat.Intelligence],
@@ -147,7 +163,7 @@ public static partial class Game
                     area: attack.AreaRadius > 0 || skill >= 0 && SkillsFor(player).IsArea(skill))
                 .ForWeapon(weaponLocal).Against(target, now);
             rolls = WithAilmentDoubleDamage(rolls, sourceId, target, now, effects.Stats);
-            criticalDouble = HitRollModifiers.CriticalDoubleDamageOf(effects.Stats, null);
+            criticalDouble = HitRollModifiers.CriticalDoubleDamageOf(effects.Stats, skillStats);
             rolledBase = rolls.RollBeforeCritical(baseHit, random, criticalDouble, out lightningLuck);
         }
         else
@@ -163,7 +179,7 @@ public static partial class Game
                 || effects[Stat.VirtualCriticalStrikesDealNoExtraDamage] != 0
                 || target.Effects.NoExtraCriticalDamage
                 ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
-            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, additionalCritical: 0,
+            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, additionalCritical: additionalCritical,
             extraCriticalMultiplier: extraMultiplier == 0 ? null : () => extraMultiplier,
             baseCritPermyriad: crit, increasedCriticalAgainstTarget: increasedCrit, damageSuppressed: MonsterDamageSuppressed(source, now),
             forceCritical: forceCritical, hitEffects: effects, criticalMore: moreCrit);
@@ -181,12 +197,15 @@ public static partial class Game
         if (hitEffects is not null)
         {
             bool attackHit = !attack.Spell && !attack.Secondary;
-            var mods = HitResistMods(effects.Stats, null, weaponLocal);
+            var mods = HitResistMods(effects.Stats, skillStats, weaponLocal);
             if (ignorePhysicalReduction) mods = mods with { IgnorePhysicalReduction = true };
+            bool invertElemental = (attackHit && offHand && OffHandInvertsElementalResistance(AttackHand.Off, effects.Stats))
+                || rolls.InvertsResistance(random, skillStats?.GetValueOrDefault(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance) ?? 0);
             (damage, _, mitigated, taken) = ResolveMonsterHit(target, rolled, critical, attackHit, now, mods,
-                penetration, rolls.InvertsResistance(random), random, spell: attack.Spell,
-                overwhelmPhysicalReduction: TargetStateModifiers.OverwhelmPhysicalPct(effects.Stats, null, weaponLocal, attackHit),
-                cannotSuppress: cannotBlockOrSuppress || effects[Stat.YourSpellsCannotBeSuppressed] != 0);
+                penetration, invertElemental, random, spell: attack.Spell,
+                overwhelmPhysicalReduction: TargetStateModifiers.OverwhelmPhysicalPct(effects.Stats, skillStats, weaponLocal, attackHit),
+                cannotSuppress: cannotBlockOrSuppress || effects[Stat.YourSpellsCannotBeSuppressed] != 0
+                    || (skillStats?.GetValueOrDefault(Stat.YourSpellsCannotBeSuppressed) ?? 0) != 0);
         }
         else
         {
@@ -214,7 +233,7 @@ public static partial class Game
             return false;
         }
         var cull = player.Companion?.EntityId == sourceId
-            ? Cull.Of(effects.Stats, null, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
+            ? Cull.Of(effects.Stats, skillStats, critical, attack.Spell, weaponHit: !attack.Spell && !attack.Secondary)
             : default;
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken);
         ImpaleContact? impale = player.Companion?.EntityId == sourceId && target.Impale.Stacks > 0
@@ -259,7 +278,7 @@ public static partial class Game
                 && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, playerIgnite: false) is not null
                 && player.Companion?.EntityId == sourceId)
                 ApplyPolaricAshOnIgniteLocked(target, now,
-                    source.Effects[Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy]);
+                    effects[Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy]);
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
                 BleedOnHitLocked(player, targetId, target, bleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);

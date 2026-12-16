@@ -197,7 +197,7 @@ public static partial class Game
         int cursed = Get(Stat.HitAndAilmentDamagePlusPctVsCursedEnemies);
         if (cursed != 0 && target.HasCurses && target.Curses.HasActive(at)) ailment += cursed;
         int marked = Get(Stat.DamagePlusPctAgainstEnemiesMarkedByYou);
-        if (marked != 0 && target.Curses.HasMark(ally?.ObjectId ?? player.Id, at)) ailment += marked;
+        if (marked != 0 && target.HasCurses && target.Curses.HasMark(ally?.ObjectId ?? player.Id, at)) ailment += marked;
         int opportunistic = Get(Stat.DamagePlusPctFinalIfThereIsAtMost1RareOrUniqueEnemyNearby);
         if (opportunistic != 0 && !AtMostOneRareEnemy(player, at, ally)) opportunistic = 0;
         int poison = Get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons);
@@ -238,12 +238,13 @@ public static partial class Game
         int physical = 0, fire = 0, general = 0;
         if (HasTypedTargetDamage(get))
         {
+            bool blinded = get(FireVsBlinded) != 0 && Blinded(player, target.ObjectId, now);
             int Delta(uint key)
             {
                 int Source(uint id) => id == Stat.CurrentFrenzyCharges && MonsterChargesOf(ally).Frenzy is > 0 and var frenzy
                     ? frenzy : get(id);
                 return ActorScale.Saturate((long)TypedTargetDamageStat(Source, key, target.Ignites.IgnitedAt(now),
-                    target.Bleeds.IgnitedAt(now), low, attack) - get(key));
+                    target.Bleeds.IgnitedAt(now), low, attack, blinded) - get(key));
             }
             physical = Delta(Stat.PhysicalDamagePlusPct);
             fire = Delta(Stat.FireDamagePlusPct);
