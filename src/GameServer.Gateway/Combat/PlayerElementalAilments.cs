@@ -466,16 +466,23 @@ public sealed class PlayerElementalAilments
                     if (settings.CanIgniteWith(type)) fire += range.Min;
                 double burnPct = (settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                     + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
-                    + settings.IgniteDamageIncreasedPct;
+                    + settings.IgniteDamageIncreasedPct + Source(Stat.DamageOverTimePlusPct)
+                    + Source(Stat.BaseAilmentDamagePlusPct) + Source(Stat.FireDamageOverTimePlusPct);
                 int monsterIgniteFinal = (settings.MonsterIgniteDamageFinalPct ?? MonsterModEffects.InnateIgniteDamageFinalPct)
                     + (settings.SourceStats?.Invoke(Stat.MonsterIgniteDamagePlusPctFinal) ?? 0);
-                double igniteDps = fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
+                long multiplier = (long)Source(Stat.DotMultiplierPlus) + Source(Stat.AilmentDotMultiplierPlus)
+                    + Source(Stat.FireDotMultiplierPlus) + Source(Stat.IgniteDotMultiplierPlus);
+                if (critical)
+                    multiplier += (long)Source(Stat.CriticalAilmentDotMultiplierPlus) + Source(Stat.CriticalIgniteDotMultiplierPlus);
+                double dot = Math.Max(0, (critical ? MonsterCriticalAilmentMultiplier : 1) + multiplier / 100d);
+                double igniteDps = fire * .9 * dot
                     * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + burnPct / 100d);
                 if (hasOverrides)
                     igniteDps = Quantities.OfDouble("player_ailment_ignite_dps", igniteDps, s_playerAilmentIgniteDpsInputs,
                         [fire, critical ? 1 : 0, settings.IgniteDamageFinalPct, burnPct]);
                 double speed = MonsterIgnites.Faster(Source);
-                igniteDps *= speed * Math.Max(0, 1 + monsterIgniteFinal / 100.0);
+                igniteDps *= speed * Math.Max(0, 1 + monsterIgniteFinal / 100.0)
+                    * Math.Max(0, 1 + Source(Stat.ActiveSkillAilmentDamagePlusPctFinal) / 100d);
                 if (igniteDps > 0 && RandomRolls.Chance(Source(Stat.IgniteDamagePlus100PctFinalChance), 100, random))
                     igniteDps *= 2;
                 double seconds = speed <= 0 ? 0 : Ailments.IgniteDurationSeconds / speed
