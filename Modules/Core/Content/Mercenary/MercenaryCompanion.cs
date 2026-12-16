@@ -796,9 +796,12 @@ public sealed partial class MercenaryModule
         // Pure utility and deferred payloads have no immediate hit for the generic kit filter.
         foreach (int effect in combatEffects)
         {
-            if (effect != 2843 || baseKit.Any(entry => entry.Effect == effect)) continue;
+            if (effect is not (2843 or 669) || baseKit.Any(entry => entry.Effect == effect)) continue;
             var cast = BossKits.AttackFor(player, variety, merc.Level, effect, (ushort)(0x4000 + baseKit.Count))
-                with { Effect = effect, Spell = true, Use = new(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>()) };
+                with { Effect = effect, Spell = true };
+            cast = effect == 2843
+                ? cast with { Use = new(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>()) }
+                : cast with { Use = null, Ranged = true, Range = 45 };
             baseKit.Add(new(effect, cast, skills.CooldownMs(effect, skills.MaxLevelAt(effect, merc.Level)) / 1000d));
         }
         // Actor skills name rolled slots (0x8080 + 0x400*index); the AI orders the same ids.
@@ -3073,6 +3076,12 @@ public sealed partial class MercenaryModule
                 m.Walk.Position(now), pending.Aim, now, pending.UseOffHand, sequence: pending.Sequence);
         }
 
+        if (effect == 669)
+        {
+            QueueCompanionFallingZombieLocked(player, comp, pending.Aim);
+            return false;
+        }
+
         if (effect == 9792)
         {
             QueueCompanionHolyRelicLocked(player, comp, now);
@@ -5266,6 +5275,58 @@ public sealed partial class MercenaryModule
             session.Enqueue(() => PublishMinionOutcomes(player));
         });
     }
+
+    static void QueueCompanionFallingZombieLocked(Player player, CompanionRuntime comp, (int X, int Y) aim)
+    {
+        const int impact = 7133;
+        const string path = "Metadata/Monsters/RaisedZombies/RaisedZombieStandard";
+        byte level = comp.Monster.Level;
+        if (Monsters.Find(path) is not { Supported: true } variety
+            || BossKits.BodyAttack(player, variety, level, impact, 0x4000) is not { } attack) return;
+        var at = aim;
+        var skills = BossKits.SkillsOf(player, variety, level, [new(impact, attack, 0)]);
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && CurrentGameWork && !comp.Closed && !comp.Monster.Dead
+            && !player.Closed && !player.LeavingArea && player.Companion?.EntityId == comp.EntityId;
+        session.EnqueueLater(async () =>
+        {
+            await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y, friendly: true, instanceOwned: true,
+                nonBlocking: true, ownedCurrent: Current, ownedSkills: skills,
+                ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                owned: (id, body) =>
+                {
+                    body.SummonerId = comp.EntityId;
+                    body.NoRewards = body.DamageImmune = true;
+                    comp.WeaponFighters[id] = body;
+                    ushort sequence = body.NextSequence();
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y,
+                        attack.SkillId, sequence, player.MonsterOrderFlags), null, id, body, WorldId: id));
+                    // GAZombieCorpseGroundImpact defines its circle in GeometryAttack, not the stat set.
+                    double radius = ClientTables.TableOrNull("GeometryAttack")?.By("Id")[SkillsFor(player).BehaviourVariation(impact)]
+                        .Where(static row => row.IntOrNull("__col4") == 1)
+                        .Select(static row => row.IntOrNull("__col6")).FirstOrDefault() ?? attack.AreaRadius;
+                    session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(Math.Max(.05, attack.Seconds * (attack.Release?.Fraction ?? .5))),
+                        Current, () =>
+                        {
+                            if (!comp.WeaponFighters.Remove(id) || body.Dead) return;
+                            double when = ProjectileWorldTime(player);
+                            foreach (var (targetId, target) in player.Area.MonstersNear(at, radius + 8).ToArray())
+                            {
+                                var point = target.Walk.Position(when);
+                                if (MinionMayTarget(target) && Dist(at, point) <= radius + LivingCollision.Size(target)
+                                    && MeleeArcSight(player, at, point))
+                                    ScriptedAllyHitLocked(player, id, body, targetId, target, attack, when, AreaRng(player));
+                            }
+                            if (RetireCompanionSentinelLocked(player, id, body))
+                                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), null,
+                                    WorldId: id, RemovesObject: true));
+                            session.Enqueue(() => PublishMinionOutcomes(player));
+                        });
+                });
+            await PublishMinionOutcomes(player);
+        });
+    }
+
 
     const int CompanionTempestShield = 1571;
 

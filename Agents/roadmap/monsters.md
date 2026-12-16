@@ -72,6 +72,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Mercenaries have in-place wild duels (`0x01be` team 70 -> 1), rolled `0x8080+` actor skills, allied follower
   BaseData/stats wire parity, build armour and voice cues. Verify `kitava_heart_damage_taken` damage scaling,
   voice timing, walk-off distance and cover-closing distance against a reference.
+  Compare the Relic of Binding trigger radius and damage estimate with reference captures of enemy travel skills.
   Check hired follower collision in narrow passages with a late-joining party member in both movement modes.
   Emerge monsters: the official emerge distance and whether a pack rises together are unknown (the server's `.ais`
   files); types whose Transitionable lists more states (SpiderBoss: 3) are still created risen.
