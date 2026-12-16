@@ -425,7 +425,7 @@ public static partial class Game
         int perSec = BrandStat(player, "unattached_sigil_attachment_range_+%_per_second")
             + BrandStat(own, "unattached_sigil_attachment_range_+%_per_second");
         if (perSec > 0 && detachedSeconds > 0)
-            pct += (long)Math.Floor(detachedSeconds) * perSec;
+            pct += (long)Math.Min(100, Math.Floor(detachedSeconds) * perSec);
         return Math.Max(5, BrandBaseAttachmentRangeCells * Math.Max(0.1, 1 + pct / 100.0));
     }
 
