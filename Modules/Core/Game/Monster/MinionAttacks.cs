@@ -215,8 +215,13 @@ public static partial class Game
         var hit = CompanionCharges.ChargeHit(beast.Id, beast.Monster, target, ability.Stats,
             ability.Attack.Spell, melee, critical, primary, use, now);
         ApplyBeastChargeEvent(player, beast, effects, hit, random, now);
+        var at = beast.Monster.Walk.Position(now);
+        AllyGrantsNearbyChargesLocked(player, beast.Id, effects, at, now, random, kill: false);
         if (target.Life == 0)
+        {
             ApplyBeastChargeEvent(player, beast, effects, CompanionCharges.ChargeKill(target, ability.Stats, now), random, now);
+            AllyGrantsNearbyChargesLocked(player, beast.Id, effects, at, now, random, kill: true);
+        }
     }
 
     static void ApplyBeastChargeEvent(Player player, BeastCompanions.ActiveBeast beast, MonsterModEffects effects,

@@ -125,19 +125,36 @@ public static partial class Game
     static void MinionGrantsNearbyChargesOnHitLocked(Player player, GolemState.Golem fighter,
         (int X, int Y) at, double now, Random random)
     {
-        int chance = fighter.Monster.Effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct];
-        if (GameServer.Core.World.RandomRolls.Chance(chance, 100, random))
-            GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius, new(ChargeType.Frenzy, 1, "minion hit"),
-                includeOwner: true, exceptFighter: fighter.Id);
+        AllyGrantsNearbyChargesLocked(player, fighter.Id, fighter.Monster.Effects, at, now, random, kill: false);
     }
 
     static void MinionGrantsNearbyChargesOnKillLocked(Player player, GolemState.Golem fighter, double now)
     {
         var body = fighter.Monster;
-        if (GameServer.Core.World.RandomRolls.Chance(body.Effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct],
-            100, AreaRng(player)))
-            GrantNearbyChargesLocked(player, body.Walk.Position(now), now, NearbyChargeRadius,
-                new(ChargeType.Power, 1, "minion kill"), includeOwner: true, exceptFighter: fighter.Id);
+        AllyGrantsNearbyChargesLocked(player, fighter.Id, body.Effects, body.Walk.Position(now), now, AreaRng(player), kill: true);
+    }
+
+    static void AllyGrantsNearbyChargesLocked(Player player, uint id, MonsterModEffects effects,
+        (int X, int Y) at, double now, Random random, bool kill, bool mercenary = false)
+    {
+        void Grant(uint key, ChargeType type)
+        {
+            if (!GameServer.Core.World.RandomRolls.Chance(effects[key], 100, random)) return;
+            string reason = mercenary ? (kill ? "mercenary kill" : "mercenary hit") : (kill ? "minion kill" : "minion hit");
+            GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius, new(type, 1, reason),
+                includeOwner: true, exceptFighter: id);
+        }
+
+        if (kill)
+        {
+            Grant(Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct, ChargeType.Power);
+            Grant(Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnKillPct, ChargeType.Frenzy);
+        }
+        else
+        {
+            Grant(Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct, ChargeType.Frenzy);
+            Grant(Stat.ChanceToGrantEnduranceChargeToNearbyAlliesOnHitPct, ChargeType.Endurance);
+        }
     }
 
     static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now,

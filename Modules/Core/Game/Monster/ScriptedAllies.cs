@@ -296,12 +296,9 @@ public static partial class Game
                 StealMonsterChargesOnHitLocked(player, target, now,
                     effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], random, ally: source);
             var at = source.Walk.Position(now);
-            if (RandomRolls.Chance(effects[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct], 100, random))
-                GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
-                    new(ChargeType.Frenzy, 1, "mercenary hit"), includeOwner: true, exceptFighter: sourceId);
-            if (hit.Life == 0 && RandomRolls.Chance(effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct], 100, random))
-                GrantNearbyChargesLocked(player, at, now, NearbyChargeRadius,
-                    new(ChargeType.Power, 1, "mercenary kill"), includeOwner: true, exceptFighter: sourceId);
+            AllyGrantsNearbyChargesLocked(player, sourceId, effects, at, now, random, kill: false, mercenary: true);
+            if (hit.Life == 0)
+                AllyGrantsNearbyChargesLocked(player, sourceId, effects, at, now, random, kill: true, mercenary: true);
         }
         if (critical) onCriticalHit?.Invoke();
         if (damage > 0 && !attack.Spell && !attack.Secondary)
