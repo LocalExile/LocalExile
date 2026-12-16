@@ -3607,6 +3607,8 @@ public sealed partial class MercenaryModule
             emittedProjectile = new("Metadata/Projectiles/Fireball", 1040, false, 1);
         if (emittedProjectile is null && effect == 5100)
             emittedProjectile = new("Metadata/Projectiles/MagmaOrbShort", 750, true, 1);
+        if (emittedProjectile is null && effect is 3160 or 3161)
+            emittedProjectile = new("Metadata/Projectiles/DefaultArrow", 1000, false, 1);
         if (emittedProjectile is { } projectile)
         {
             var from = m.Walk.Position(now);
@@ -5004,6 +5006,7 @@ public sealed partial class MercenaryModule
         {
             5 => "FireballAltX",
             5100 => "RollingMagma",
+            3160 or 3161 => "Barrage",
             938 => "Spark",
             11456 => "SplittingSteel",
             10038 => "ShatteringSteel",
@@ -5276,6 +5279,27 @@ public sealed partial class MercenaryModule
             int localSpeed = Math.Max(-90, Get(Stat.AttackSpeedPlusPct) + Get(Stat.ProjectileSpeedPlusPct) / 2);
             ScheduleTrarthusBlastRain(session, use with { CanEmit = Current }, radius, wave, localSpeed, burn, now, Current);
         }
+        else if (effect is 3160 or 3161 && Get(Stat.ProjectilesBarrage) != 0)
+        {
+            int shots = Math.Clamp(count + Get(Stat.BarrageNumOfAdditionalProjectiles), 1, 24);
+            int extra = Math.Clamp(Get(Stat.BarrageFinalVolleyFiresXAdditionalProjectilesSimultaneously), 0, 24);
+            double interval = Math.Max(.03, attack.Seconds / (2 * shots));
+            int generation = m.ActionGeneration;
+            m.BusyUntil = Math.Max(m.BusyUntil, now + shots * interval);
+            for (int i = 0; i < shots; i++)
+            {
+                int ordinal = i;
+                int arrows = i == shots - 1 ? 1 + extra : 1;
+                var volley = profile with { Count = arrows, NativeVolley = null, SequentialDelay = 0,
+                    SpreadRadians = arrows == 1 ? 0 : Math.Max(.2, profile.SpreadRadians) };
+                session.Schedule(ProjectileRuntime.Time(now + ordinal * interval), () => Current() && m.ActionGeneration == generation, () =>
+                {
+                    double angle = Get(Stat.NoBarrageProjectileSpread) != 0 ? 0 : (AreaRng(player).NextDouble() - .5) * Math.PI / 36;
+                    return use with { Profile = volley, Aim = fromVec + (toVec - fromVec).Rotate(angle) };
+                });
+            }
+        }
+        else session.Schedule(ProjectileRuntime.Time(now), Current, () => use);
         return true;
     }
 
