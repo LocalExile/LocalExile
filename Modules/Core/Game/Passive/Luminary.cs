@@ -967,6 +967,8 @@ public static partial class Game
                 AllyContactDebuffsLocked(player, comp.EntityId, m, source, MergeMonsterModAilments(attack.Ailments, source),
                     mitigated, spellHit, critical, now, targetWasFullLife, blocksAilments, suppressedRecently);
         }
+        if (!blocked && actorSource)
+            EnemyHitAllyLocked(player, attacker, source, attack, effects, mitigated, finalDamage, now);
         if (actorSource && melee)
             AllyMeleeThornsLocked(player, attacker, source, effects, now, mitigated[DamageType.Physical].Min);
         if (!blocked) EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);

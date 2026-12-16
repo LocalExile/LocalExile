@@ -180,6 +180,22 @@ public static partial class Game
     static bool GolemTracksBlockTypes(MonsterModEffects effects) =>
         effects[Stat.SpellBlockPctIfBlockedAnAttackRecently] != 0 || effects[Stat.AttackBlockPctIfBlockedASpellRecently] != 0;
 
+    // A hit on an ally must not run charge theft against the player.
+    static void EnemyHitAllyLocked(Player player, uint attacker, SpawnedMonster source, MonsterAttack attack,
+        MonsterModEffects defender, DamagePacket mitigated, long damage, double now)
+    {
+        if (!GolemBlockAttackerCurrent(player, attacker, source)) return;
+        GainMonsterHitChargesLocked(player.Area, attacker, source, now, player.IncomingHitRandom, attack.Spell && !attack.Secondary);
+        if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
+        if (damage <= 0 || defender[Stat.CannotHaveLifeLeechedFrom] != 0) return;
+        double scale = mitigated.MinTotal > 0 ? damage / mitigated.MinTotal : 0;
+        double physical = mitigated[DamageType.Physical].Min * scale;
+        double elemental = (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min
+            + mitigated[DamageType.Lightning].Min) * scale;
+        LeechFromMonsterHit(source, now, damage, !attack.Spell && !attack.Secondary ? (long)physical : 0,
+            physical, elemental, resistance: defender[Stat.ResistLifeLeechPct]);
+    }
+
     static void AllyReturnOnBlockLocked(Player player, uint attacker, SpawnedMonster source,
         MonsterModEffects effects, double now, Random random)
     {
@@ -925,14 +941,11 @@ public static partial class Game
             EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
             if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
                 ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
-            StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
-            GainMonsterHitChargesLocked(player.Area, attacker, source, now, random, attack.Spell);
-            double leechScale = mitigated.MinTotal > 0 ? damageAfterInterception / mitigated.MinTotal : 0;
-            LeechFromMonsterHit(source, now, damageAfterInterception,
-                !attack.Spell && !attack.Secondary ? (long)(mitigated[DamageType.Physical].Min * leechScale) : 0,
-                mitigated[DamageType.Physical].Min * leechScale,
-                (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
-            if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
+            if (actorSource && !reflectedPhysical && GolemBlockAttackerCurrent(player, attacker, source))
+            {
+                StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
+                EnemyHitAllyLocked(player, attacker, source, attack, effects, mitigated, damageAfterInterception, now);
+            }
             if (!elementalImmune && !blocksAilments && m.Life > 0)
                 AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now, g);
             if (EqualisingPercent(player, source) is > 0 and var equalising)
