@@ -208,6 +208,7 @@ public sealed partial class MercenaryModule
     readonly record struct CompanionOffence(
         MonsterAttack Attack,
         int BaseCritPermyriad,
+        int CriticalMultiplierBonus,
         Penetration.PerType Penetration,
         bool CannotCrit,
         bool IgnoreEvasion,
@@ -1478,6 +1479,7 @@ public sealed partial class MercenaryModule
         return new CompanionOffence(
             Attack: scaledAttack,
             BaseCritPermyriad: baseCrit,
+            CriticalMultiplierBonus: isAttack && !baseAttack.Secondary && hand?.IsMelee == true ? Get(Stat.MeleeWeaponCriticalStrikeMultiplierPlus) : 0,
             Penetration: pen,
             CannotCrit: rt,
             IgnoreEvasion: rt || Get(Stat.GlobalAlwaysHit) != 0,
@@ -3698,6 +3700,7 @@ public sealed partial class MercenaryModule
                     LeechCompanionAttackLife(comp, target, mitigated, damage, now);
                 },
                 onNewChill: m.Effects[Stat.RecoverPctLifeWhenYouChillANonChilledEnemy] > 0 ? RecoverFromChill : null,
+                criticalMultiplierBonus: offence.CriticalMultiplierBonus,
                 powerChargeOnRareHit: powerChargeOnRareHit,
                 onKill: () =>
                 {

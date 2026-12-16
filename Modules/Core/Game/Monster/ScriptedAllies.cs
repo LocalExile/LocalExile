@@ -30,7 +30,7 @@ public static partial class Game
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false,
         MonsterIgnites.Settings ignite = default, IReadOnlyDictionary<uint, int>? weaponLocal = null,
         MonsterIgnites.Settings bleed = default, MonsterPoisons.Settings poison = default,
-        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0, Action? onNewChill = null)
+        Action<DamagePacket, int>? onAttackHit = null, Action? onKill = null, int powerChargeOnRareHit = 0, Action? onNewChill = null, int criticalMultiplierBonus = 0)
     {
         hitCode = 0;
         blocked = false;
@@ -64,7 +64,8 @@ public static partial class Game
                 || source.Effects[Stat.VirtualCriticalStrikesDealNoExtraDamage] != 0
                 || target.Effects.NoExtraCriticalDamage
                 ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
-            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit);
+            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit,
+            extraCriticalMultiplier: criticalMultiplierBonus == 0 ? null : () => criticalMultiplierBonus);
         rolled = default(HitRollModifiers).ForWeapon(weaponLocal).Against(target, now).ApplyDamageMultiplier(rolled, random);
         if (player.Companion?.EntityId == sourceId) rolled = rolled.Scale(MinionNecromancerCorpseDamage(source.Effects));
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
