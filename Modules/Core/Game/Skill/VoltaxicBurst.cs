@@ -227,7 +227,7 @@ public static partial class Game
         internal void ScheduleVoltaxicBurst((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
             SkillCriticalRoll? critical, SacrificeUse sacrifice, Func<bool> current, ushort sequence, int repeat,
-            double damageMore, SpawnedMonster? brandedTarget, double beidatMore)
+            double damageMore, SpawnedMonster? brandedTarget, double beidatMore, (int X, int Y)? triggeredOrigin)
         {
             if (!Active || !current()) return;
             double delay = VoltaxicBurstDelaySeconds(Player, gem.Effect, own, caster);
@@ -244,7 +244,10 @@ public static partial class Game
                 double now = ProjectileWorldTime(Player);
                 var centre = VoltaxicBurstTargetsCursor(liveCaster) ? aim : Player.Walk.Position(now);
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, liveSource.Stats, liveCaster);
-                double stackMore = VoltaxicBurstStackMore(Player, remainingStacks, liveSource.Effect, liveSource.Quality, liveSource.Stats);
+                double stackMore = VoltaxicBurstStackMore(remainingStacks, liveSource.Stats);
+                if (triggeredOrigin is { } origin && !VoltaxicBurstTargetsCursor(liveCaster)) centre = origin;
+                if (remainingStacks > 0 && liveSource.Quality > 0)
+                    stackMore = VoltaxicBurstStackMore(Player, remainingStacks, liveSource.Effect, liveSource.Quality, liveSource.Stats);
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
                     sequence: sequence, repeat: repeat, damageMore: damageMore, radiusOverride: radius,
