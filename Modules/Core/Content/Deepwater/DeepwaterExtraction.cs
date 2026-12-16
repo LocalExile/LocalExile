@@ -89,23 +89,28 @@ internal static class DeepwaterExtraction
 
     // ---- the plan ----
 
-    /// <summary>The run's start devices: the Bathysphere on the ground at cell 0's <c>bathysphere</c> point (H), and for
-    /// a Voyage an entry capsule beside it plus a capsule at every other cell's <c>bathysphere</c> point. Individual 1×1
-    /// Charts (including the tutorial Chart) have only the starting Bathysphere — no Allflame Capsules.</summary>
+    /// <summary>Places the Bathysphere and a capsule at the start, plus a capsule in each other Voyage cell.</summary>
     public static void Plan(Player player, DeepwaterRun run, (int X, int Y) start, Action<string> log)
     {
-        var devices = new List<Device> { new() { Kind = Kind.Bathysphere, Id = player.TakeObjectId(), X = start.X, Y = start.Y, Landed = 2 } };
-        if (run.Voyage)
+        var at = player.Layout.Near((start.X + BackupBeside, start.Y));
+        uint bathysphereId = player.TakeObjectId();
+        var entry = new Device
         {
-            var at = player.Layout.Near((start.X + BackupBeside, start.Y));
-            devices.Add(new() { Kind = Kind.Capsule, Entry = true, Id = player.TakeObjectId(), X = at.X, Y = at.Y });
+            Kind = run.Voyage ? Kind.Capsule : Kind.Backup,
+            Entry = run.Voyage, Id = player.TakeObjectId(), X = at.X, Y = at.Y,
+        };
+        var devices = new List<Device>
+        {
+            new() { Kind = Kind.Bathysphere, Id = bathysphereId, X = start.X, Y = start.Y, Landed = 2 },
+            entry,
+        };
+        if (run.Voyage)
             foreach (var cell in run.Board.Cells.Skip(1))
                 if (cell.Point("bathysphere") is { } p)
                     devices.Add(new() { Kind = Kind.Capsule, Id = player.TakeObjectId(), X = p.X, Y = p.Y });
-        }
         lock (run.Gate) run.Devices.AddRange(devices);
-        log($"Allflame extraction: Bathysphere at ({start.X}, {start.Y})" + (run.Voyage
-            ? $", entry capsule at ({devices[1].X}, {devices[1].Y}), {devices.Count(d => d.Kind == Kind.Capsule && !d.Entry)} cell capsules" : ""));
+        log($"Allflame extraction: Bathysphere at ({start.X}, {start.Y}), {entry.Name} at ({entry.X}, {entry.Y})"
+            + (run.Voyage ? $", {devices.Count - 2} cell capsules" : ""));
     }
 
     // ---- the objects ----
